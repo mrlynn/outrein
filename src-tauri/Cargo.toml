@@ -27,6 +27,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 reqwest = { version = "0.13", features = ["json", "stream"] }
 tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "process", "time"] }
 tauri-plugin-dialog = "2"
+rmcp = { version = "3", default-features = false, features = ["client", "transport-child-process"] }
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"

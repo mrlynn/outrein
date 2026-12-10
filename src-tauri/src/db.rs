@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppResult;
+use crate::mcp::ServerConfig;
 
 const MIGRATIONS: &[&str] = &[
     // v1
@@ -39,6 +40,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN tool_call_id TEXT;
     ALTER TABLE messages ADD COLUMN tool_name TEXT;
     ALTER TABLE messages ADD COLUMN tool_ok INTEGER;
+    "#,
+    // v3: MCP servers
+    r#"
+    CREATE TABLE mcp_servers (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL UNIQUE,
+        command     TEXT NOT NULL,
+        args        TEXT NOT NULL,
+        env         TEXT NOT NULL,
+        enabled     INTEGER NOT NULL,
+        created_at  TEXT NOT NULL
+    );
     "#,
 ];
 
@@ -278,6 +291,66 @@ pub fn insert_message_with(
     Ok(m)
 }
 
+pub fn list_mcp_servers(conn: &Connection) -> AppResult<Vec<ServerConfig>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, command, args, env, enabled FROM mcp_servers ORDER BY created_at ASC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let args: String = r.get(3)?;
+        let env: String = r.get(4)?;
+        Ok(ServerConfig {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            command: r.get(2)?,
+            args: serde_json::from_str(&args).unwrap_or_default(),
+            env: serde_json::from_str(&env).unwrap_or_default(),
+            enabled: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn insert_mcp_server(conn: &Connection, s: &ServerConfig) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO mcp_servers (id, name, command, args, env, enabled, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            s.id,
+            s.name,
+            s.command,
+            serde_json::to_string(&s.args).unwrap_or_default(),
+            serde_json::to_string(&s.env).unwrap_or_default(),
+            s.enabled,
+            now()
+        ],
+    )
+    .map_err(|e| match e {
+        rusqlite::Error::SqliteFailure(f, _)
+            if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            crate::error::AppError::Other(format!(
+                "an MCP server named `{}` already exists",
+                s.name
+            ))
+        }
+        other => other.into(),
+    })?;
+    Ok(())
+}
+
+pub fn set_mcp_enabled(conn: &Connection, id: &str, enabled: bool) -> AppResult<()> {
+    conn.execute(
+        "UPDATE mcp_servers SET enabled = ?2 WHERE id = ?1",
+        params![id, enabled],
+    )?;
+    Ok(())
+}
+
+pub fn delete_mcp_server(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM mcp_servers WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
 pub fn get_setting(conn: &Connection, key: &str) -> AppResult<Option<String>> {
     Ok(conn
         .query_row(
@@ -368,6 +441,35 @@ mod tests {
         assert_eq!(msgs[1].tool_ok, Some(true));
         set_workspace(&conn, &c.id, None).unwrap();
         assert_eq!(get_workspace(&conn, &c.id).unwrap(), None);
+    }
+
+    #[test]
+    fn mcp_servers_crud() {
+        let conn = mem();
+        let s = ServerConfig {
+            id: "a".into(),
+            name: "fs".into(),
+            command: "npx".into(),
+            args: vec!["-y".into(), "pkg".into()],
+            env: [("K".to_string(), "V".to_string())].into(),
+            enabled: true,
+        };
+        insert_mcp_server(&conn, &s).unwrap();
+        let dup = ServerConfig {
+            id: "b".into(),
+            ..s.clone()
+        };
+        assert!(
+            insert_mcp_server(&conn, &dup)
+                .unwrap_err()
+                .to_string()
+                .contains("already exists")
+        );
+        assert_eq!(list_mcp_servers(&conn).unwrap(), vec![s.clone()]);
+        set_mcp_enabled(&conn, "a", false).unwrap();
+        assert!(!list_mcp_servers(&conn).unwrap()[0].enabled);
+        delete_mcp_server(&conn, "a").unwrap();
+        assert!(list_mcp_servers(&conn).unwrap().is_empty());
     }
 
     #[test]

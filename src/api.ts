@@ -28,8 +28,25 @@ export interface ToolSetting {
   name: string;
   description: string;
   risk: string;
-  defaultPermission: Permission;
+  /** "Built-in" or the MCP server's name. */
+  source: string;
   permission: Permission;
+}
+
+export type McpStatus =
+  | { state: "stopped" }
+  | { state: "starting" }
+  | { state: "running"; serverName: string | null; protocolVersion: string; toolCount: number }
+  | { state: "failed"; error: string };
+
+export interface McpServer {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  enabled: boolean;
+  status: McpStatus;
 }
 
 export type Decision = "approve" | "alwaysAllow" | "deny";
@@ -70,6 +87,14 @@ export const api = {
   listToolSettings: () => invoke<ToolSetting[]>("list_tool_settings"),
   setToolPermission: (name: string, permission: Permission) =>
     invoke<void>("set_tool_permission", { name, permission }),
+  listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
+  addMcpServer: (name: string, commandLine: string, env: Record<string, string>) =>
+    invoke<void>("add_mcp_server", { name, commandLine, env }),
+  importMcpServers: (json: string) => invoke<number>("import_mcp_servers", { json }),
+  setMcpServerEnabled: (id: string, enabled: boolean) =>
+    invoke<void>("set_mcp_server_enabled", { id, enabled }),
+  restartMcpServer: (id: string) => invoke<void>("restart_mcp_server", { id }),
+  removeMcpServer: (id: string) => invoke<void>("remove_mcp_server", { id }),
   renameConversation: (id: string, title: string) =>
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),

@@ -1,6 +1,7 @@
 mod agent;
 mod db;
 mod error;
+mod mcp;
 mod ollama;
 mod tools;
 
@@ -15,7 +16,7 @@ use tauri::{Manager, State};
 
 use agent::{ChatEvent, Decision, Pending};
 use db::{Conversation, Message};
-use error::AppResult;
+use error::{AppError, AppResult};
 use ollama::{ModelInfo, Ollama};
 use tools::Permission;
 
@@ -28,6 +29,7 @@ pub struct AppState {
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Tool calls waiting for approval, keyed by call id.
     pending: Mutex<HashMap<String, Pending>>,
+    mcp: mcp::McpManager,
 }
 
 impl AppState {
@@ -127,20 +129,145 @@ fn respond_tool_call(state: State<'_, AppState>, call_id: String, decision: Deci
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ToolSetting {
-    #[serde(flatten)]
-    spec: tools::ToolSpec,
+    name: String,
+    description: String,
+    risk: String,
+    /// "Built-in" or the MCP server's name.
+    source: String,
     permission: Permission,
 }
 
 #[tauri::command]
-fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSetting>> {
-    tools::specs()
+async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSetting>> {
+    let mut out = Vec::new();
+    for spec in tools::specs() {
+        out.push(ToolSetting {
+            name: spec.name.into(),
+            description: spec.description.into(),
+            risk: spec.risk.into(),
+            source: "Built-in".into(),
+            permission: agent::permission_for(&state, spec.name)?,
+        });
+    }
+    for t in state.mcp.tools().await {
+        out.push(ToolSetting {
+            permission: agent::permission_for(&state, &t.exposed_name)?,
+            risk: if t.description.is_empty() {
+                format!("Runs `{}` on the {} server.", t.tool_name, t.server_name)
+            } else {
+                t.description.clone()
+            },
+            name: t.exposed_name,
+            description: t.description,
+            source: t.server_name,
+        });
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpServerView {
+    #[serde(flatten)]
+    config: mcp::ServerConfig,
+    status: mcp::ServerStatus,
+}
+
+#[tauri::command]
+fn list_mcp_servers(state: State<'_, AppState>) -> AppResult<Vec<McpServerView>> {
+    let configs = db::list_mcp_servers(&state.db.lock().unwrap())?;
+    Ok(configs
         .into_iter()
-        .map(|spec| {
-            let permission = agent::permission_for(&state, spec.name)?;
-            Ok(ToolSetting { spec, permission })
+        .map(|config| {
+            let status = state.mcp.status(&config.id);
+            McpServerView { config, status }
         })
-        .collect()
+        .collect())
+}
+
+/// Saves new servers and starts the enabled ones. A server that fails to start
+/// shows that in its status instead of failing the save.
+async fn add_servers(state: &AppState, servers: Vec<mcp::ServerConfig>) -> AppResult<()> {
+    {
+        let conn = state.db.lock().unwrap();
+        for s in &servers {
+            db::insert_mcp_server(&conn, s)?;
+        }
+    }
+    for s in servers.iter().filter(|s| s.enabled) {
+        let _ = state.mcp.start(s).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn add_mcp_server(
+    state: State<'_, AppState>,
+    name: String,
+    command_line: String,
+    env: HashMap<String, String>,
+) -> AppResult<()> {
+    let mut parts = mcp::split_command_line(&command_line).into_iter();
+    let command = parts
+        .next()
+        .ok_or_else(|| AppError::Other("enter a command to run".into()))?;
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::Other("enter a name".into()));
+    }
+    let cfg = mcp::ServerConfig {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        command,
+        args: parts.collect(),
+        env,
+        enabled: true,
+    };
+    add_servers(&state, vec![cfg]).await
+}
+
+#[tauri::command]
+async fn import_mcp_servers(state: State<'_, AppState>, json: String) -> AppResult<usize> {
+    let servers = mcp::parse_import(&json)?;
+    let n = servers.len();
+    add_servers(&state, servers).await?;
+    Ok(n)
+}
+
+fn find_server(state: &AppState, id: &str) -> AppResult<mcp::ServerConfig> {
+    db::list_mcp_servers(&state.db.lock().unwrap())?
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| AppError::Other("no such MCP server".into()))
+}
+
+#[tauri::command]
+async fn set_mcp_server_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> AppResult<()> {
+    db::set_mcp_enabled(&state.db.lock().unwrap(), &id, enabled)?;
+    if enabled {
+        let cfg = find_server(&state, &id)?;
+        let _ = state.mcp.start(&cfg).await;
+    } else {
+        state.mcp.stop(&id).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn restart_mcp_server(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let cfg = find_server(&state, &id)?;
+    let _ = state.mcp.start(&cfg).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn remove_mcp_server(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.mcp.stop(&id).await;
+    db::delete_mcp_server(&state.db.lock().unwrap(), &id)
 }
 
 #[tauri::command]
@@ -206,6 +333,16 @@ pub fn run() {
                     .build()?,
                 running: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
+                mcp: mcp::McpManager::default(),
+            });
+            // Start enabled MCP servers in the background so the window opens right away.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = handle.state::<AppState>();
+                let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
+                for s in servers.into_iter().filter(|s| s.enabled) {
+                    let _ = state.mcp.start(&s).await;
+                }
             });
             Ok(())
         })
@@ -224,6 +361,12 @@ pub fn run() {
             respond_tool_call,
             list_tool_settings,
             set_tool_permission,
+            list_mcp_servers,
+            add_mcp_server,
+            import_mcp_servers,
+            set_mcp_server_enabled,
+            restart_mcp_server,
+            remove_mcp_server,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

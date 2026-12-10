@@ -143,7 +143,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .unwrap()
         .insert(conv.clone(), cancel.clone());
     let client = state.ollama()?;
-    let tool_defs = tools::ollama_tool_defs();
+    let mut tool_defs = tools::ollama_tool_defs();
+    tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
     let ws_path = workspace.as_ref().map(PathBuf::from);
     let mut tps = None;
 
@@ -293,8 +294,13 @@ async fn run_one(
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
-    let known = tools::specs().iter().any(|s| s.name == call.name);
-    if !known {
+    let builtin = tools::specs().iter().any(|s| s.name == call.name);
+    let mcp_tool = if builtin {
+        None
+    } else {
+        state.mcp.find(&call.name).await
+    };
+    if !builtin && mcp_tool.is_none() {
         return Ok((
             false,
             format!("Error: there is no tool named `{}`.", call.name),
@@ -343,6 +349,9 @@ async fn run_one(
                 Decision::Approve => {}
             }
         }
+    }
+    if let Some(t) = mcp_tool {
+        return Ok(state.mcp.call(&t, &call.arguments).await);
     }
     let out = tools::execute(&call.name, &call.arguments, workspace, &state.http).await;
     Ok((out.ok, out.content))
@@ -450,6 +459,7 @@ mod tests {
             http: reqwest::Client::new(),
             running: std::sync::Mutex::new(HashMap::new()),
             pending: std::sync::Mutex::new(HashMap::new()),
+            mcp: crate::mcp::McpManager::default(),
         }
     }
 
@@ -573,5 +583,55 @@ mod tests {
         assert_eq!(msgs[2].tool_ok, Some(false));
         assert!(msgs[2].content.contains("denied"));
         assert_eq!(msgs[3].content, "OK, I won't.");
+    }
+
+    #[tokio::test]
+    async fn routes_calls_to_mcp_servers() {
+        if std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"demo__echo\",\"arguments\":{\"text\":\"ping\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let script = std::env::temp_dir().join(format!("oh-mcp-{}.py", uuid::Uuid::new_v4()));
+        std::fs::write(&script, crate::mcp::tests::FAKE_SERVER).unwrap();
+        let cfg = crate::mcp::ServerConfig {
+            id: "s".into(),
+            name: "demo".into(),
+            command: "python3".into(),
+            args: vec![script.to_string_lossy().into()],
+            env: Default::default(),
+            enabled: true,
+        };
+        state.mcp.start(&cfg).await.unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &permission_key("demo__echo"), "allow").unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "echo ping".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(seen.lock().unwrap()[0].contains("demo__echo"));
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[2].content, "echo: ping");
+        assert_eq!(msgs[2].tool_ok, Some(true));
     }
 }
