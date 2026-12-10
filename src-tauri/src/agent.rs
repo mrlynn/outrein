@@ -12,9 +12,11 @@ use tauri::ipc::Channel;
 use tokio::sync::oneshot;
 
 use crate::AppState;
+use crate::backend;
 use crate::db::{self, Message, MessageExtras, StoredToolCall};
 use crate::error::{AppError, AppResult};
-use crate::ollama::{self, ChatMessage, ToolCall, ToolCallFunction};
+use crate::ollama::{ChatMessage, ToolCall, ToolCallFunction};
+use crate::prompt_tools;
 use crate::tools::{self, Permission};
 
 /// Stops a model that keeps calling tools without ever answering.
@@ -57,6 +59,28 @@ pub struct Pending {
     pub tx: oneshot::Sender<Decision>,
 }
 
+/// How a model is asked to call tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolMode {
+    /// Try the API's native tool calling; switch to Prompt if the model can't.
+    Auto,
+    Native,
+    /// Describe tools in the system prompt and parse `<tool_call>` blocks.
+    Prompt,
+}
+
+pub fn tool_mode_key(model_key: &str) -> String {
+    format!("tool_mode.{model_key}")
+}
+
+pub fn tool_mode(state: &AppState, model_key: &str) -> AppResult<ToolMode> {
+    let conn = state.db.lock().unwrap();
+    Ok(db::get_setting(&conn, &tool_mode_key(model_key))?
+        .and_then(|v| serde_json::from_value(Value::String(v)).ok())
+        .unwrap_or(ToolMode::Auto))
+}
+
 pub fn permission_key(tool: &str) -> String {
     format!("tool_permission.{tool}")
 }
@@ -97,6 +121,7 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
                 calls
                     .iter()
                     .map(|c| ToolCall {
+                        id: Some(c.id.clone()),
                         function: ToolCallFunction {
                             name: c.name.clone(),
                             arguments: c.arguments.clone(),
@@ -105,6 +130,7 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
                     .collect()
             }),
             tool_name: m.tool_name.clone(),
+            tool_call_id: m.tool_call_id.clone(),
         })
         .collect()
 }
@@ -121,10 +147,10 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         conversation_id: conv,
         model,
         content,
-        mut use_tools,
+        use_tools,
     } = args;
 
-    let (user_message, workspace) = {
+    let (user_message, workspace, profile) = {
         let conn = state.db.lock().unwrap();
         let is_first = db::list_messages(&conn, &conv)?.is_empty();
         let m = db::insert_message(&conn, &conv, "user", &content, None)?;
@@ -132,7 +158,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         if is_first {
             db::rename_conversation(&conn, &conv, &crate::title_from(&content))?;
         }
-        (m, db::get_workspace(&conn, &conv)?)
+        (
+            m,
+            db::get_workspace(&conn, &conv)?,
+            crate::profiles::for_conversation(&conn, &conv)?,
+        )
     };
     send(on_event, ChatEvent::Started { user_message })?;
 
@@ -142,10 +172,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .lock()
         .unwrap()
         .insert(conv.clone(), cancel.clone());
-    let client = state.ollama()?;
+    let (client, model_name) = state.client_for(&model)?;
     let mut tool_defs = tools::ollama_tool_defs();
     tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
+    if let Some(p) = &profile {
+        tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
+    }
+    let profile_prompt = profile
+        .as_ref()
+        .map(|p| p.system_prompt.trim().to_string())
+        .filter(|p| !p.is_empty());
     let ws_path = workspace.as_ref().map(PathBuf::from);
+    let mode = tool_mode(state, &model)?;
+    let mut prompt_mode = use_tools && mode == ToolMode::Prompt;
     let mut tps = None;
 
     let result: AppResult<()> = async {
@@ -156,53 +195,90 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             };
             let mut wire = Vec::with_capacity(history.len() + 1);
             if use_tools {
-                wire.push(ChatMessage::text("system", system_prompt(workspace.as_deref())));
+                let mut sys = system_prompt(workspace.as_deref());
+                if let Some(pp) = &profile_prompt {
+                    sys.push_str("\n\n");
+                    sys.push_str(pp);
+                }
+                if prompt_mode {
+                    sys.push_str(&prompt_tools::instructions(&tool_defs));
+                }
+                wire.push(ChatMessage::text("system", sys));
+            } else if let Some(pp) = &profile_prompt {
+                wire.push(ChatMessage::text("system", pp.clone()));
             }
-            wire.extend(to_wire(&history));
+            if prompt_mode {
+                wire.extend(prompt_tools::to_plain_history(to_wire(&history)));
+            } else {
+                wire.extend(to_wire(&history));
+            }
+            let native_tools = (use_tools && !prompt_mode).then_some(tool_defs.as_slice());
 
             let mut text = String::new();
+            let mut shown = 0usize;
             let mut calls: Vec<ToolCall> = Vec::new();
             let stream = client
-                .chat_stream(&model, &wire, use_tools.then_some(tool_defs.as_slice()), |chunk| {
+                .chat_stream(&model_name, &wire, native_tools, |chunk| {
                     if cancel.load(Ordering::SeqCst) {
                         return Err(AppError::Other("cancelled".into()));
                     }
                     if let Some(m) = chunk.message {
                         if !m.content.is_empty() {
                             text.push_str(&m.content);
-                            send(on_event, ChatEvent::Delta { text: m.content })?;
+                            // In prompt mode, hold back anything that may be a <tool_call> block.
+                            let upto = if prompt_mode { prompt_tools::visible_len(&text) } else { text.len() };
+                            if upto > shown {
+                                send(on_event, ChatEvent::Delta { text: text[shown..upto].to_string() })?;
+                                shown = upto;
+                            }
                         }
                         if let Some(c) = m.tool_calls {
                             calls.extend(c);
                         }
                     }
                     if let (Some(n), Some(ns)) = (chunk.eval_count, chunk.eval_duration)
-                        && ns > 0 {
-                            tps = Some(n as f64 / (ns as f64 / 1e9));
-                        }
+                        && ns > 0
+                    {
+                        tps = Some(n as f64 / (ns as f64 / 1e9));
+                    }
                     Ok(())
                 })
                 .await;
 
             if let Err(e) = stream {
-                if use_tools && step == 0 && text.is_empty() && ollama::is_tools_unsupported(&e) {
-                    use_tools = false;
+                if mode == ToolMode::Auto
+                    && native_tools.is_some()
+                    && step == 0 && text.is_empty() && backend::is_tools_unsupported(&e) {
+                    prompt_mode = true;
+                    {
+                        let conn = state.db.lock().unwrap();
+                        db::set_setting(&conn, &tool_mode_key(&model), "prompt")?;
+                    }
                     send(
                         on_event,
                         ChatEvent::Notice {
-                            text: format!("{model} doesn't support tool calling in Ollama, so this reply is plain chat."),
+                            text: format!(
+                                "{model_name} has no native tool calling, so OpenHarness switched it to prompt-based tool calling. You can change this next to the Tools switch."
+                            ),
                         },
                     )?;
                     continue;
                 }
                 // Save whatever streamed before a cancel so it isn't lost.
                 if cancel.load(Ordering::SeqCst) && !text.is_empty() {
+                    let visible = if prompt_mode { prompt_tools::parse(&text).0 } else { text.clone() };
                     let conn = state.db.lock().unwrap();
-                    let message = db::insert_message(&conn, &conv, "assistant", &text, Some(&model))?;
+                    let message = db::insert_message(&conn, &conv, "assistant", &visible, Some(&model))?;
                     drop(conn);
                     send(on_event, ChatEvent::Assistant { message })?;
                 }
                 return Err(e);
+            }
+
+            if prompt_mode {
+                let (visible, parsed) = prompt_tools::parse(&text);
+                text = visible;
+                calls.extend(parsed);
             }
 
             let stored: Vec<StoredToolCall> = calls
@@ -234,7 +310,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             }
 
             for call in stored {
-                let (ok, output) = run_one(state, &conv, &call, ws_path.as_deref(), on_event, &cancel).await?;
+                let (ok, output) = run_one(state, &conv, &call, ws_path.as_deref(), profile.as_ref(), on_event, &cancel).await?;
                 let message = {
                     let conn = state.db.lock().unwrap();
                     db::insert_message_with(
@@ -291,9 +367,21 @@ async fn run_one(
     conv: &str,
     call: &StoredToolCall,
     workspace: Option<&std::path::Path>,
+    profile: Option<&crate::profiles::Profile>,
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
+    if let Some(p) = profile
+        && !p.allows(&call.name)
+    {
+        return Ok((
+            false,
+            format!(
+                "Error: `{}` is not enabled in the `{}` profile.",
+                call.name, p.name
+            ),
+        ));
+    }
     let builtin = tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
@@ -440,8 +528,15 @@ mod tests {
                         break;
                     }
                 }
+                // A body starting with a status code is sent as an error response.
+                let (status, body) = match body.split_once(' ') {
+                    Some((code, rest)) if code.len() == 3 && code.parse::<u16>().is_ok() => {
+                        (format!("{code} Error"), rest.to_string())
+                    }
+                    _ => ("200 OK".to_string(), body),
+                };
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 {status}\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
                     body
                 );
@@ -633,5 +728,124 @@ mod tests {
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         assert_eq!(msgs[2].content, "echo: ping");
         assert_eq!(msgs[2].tool_ok, Some(true));
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_prompt_tools_when_model_lacks_support() {
+        let (url, seen) = fake_ollama(vec![
+            "400 {\"error\":\"registry.ollama.ai/library/tiny:1b does not support tools\"}".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Checking. <tool_call>{\\\"name\\\": \\\"read_file\\\", \\\"arguments\\\": {\\\"path\\\": \\\"a.txt\\\"}}</tool_call>\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"It says hello.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "tiny:1b".into(),
+                content: "read a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(tool_mode(&state, "tiny:1b").unwrap(), ToolMode::Prompt);
+        let reqs = seen.lock().unwrap();
+        assert!(reqs[0].contains("\"tools\""));
+        assert!(!reqs[1].contains("\"tools\""));
+        assert!(reqs[1].contains("<tool_call>"));
+        assert!(reqs[2].contains("<tool_result name=\\\"read_file\\\">"));
+
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[1].content, "Checking.");
+        assert_eq!(msgs[1].tool_calls.as_ref().unwrap()[0].name, "read_file");
+        assert_eq!(msgs[2].content, "hello");
+        assert_eq!(msgs[3].content, "It says hello.");
+
+        // The raw <tool_call> block never reached the UI as streamed text.
+        let streamed: String = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "delta")
+            .map(|e| e["data"]["text"].as_str().unwrap().to_string())
+            .collect();
+        assert!(!streamed.contains("<tool_call>"), "{streamed}");
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "notice")
+        );
+    }
+
+    #[tokio::test]
+    async fn profile_limits_tools_and_adds_its_prompt() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Can't read it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "secret");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let p = crate::profiles::save(
+                &conn,
+                crate::profiles::Profile {
+                    id: String::new(),
+                    name: "Lister".into(),
+                    system_prompt: "Only ever list folders.".into(),
+                    model: None,
+                    use_tools: true,
+                    allowed_tools: Some(vec!["list_dir".into()]),
+                },
+            )
+            .unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws)).unwrap();
+            crate::profiles::set_for_conversation(&conn, &c.id, Some(&p.id)).unwrap();
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "read a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let req: Value = serde_json::from_str(&seen.lock().unwrap()[0]).unwrap();
+        let names: Vec<&str> = req["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["list_dir"]);
+        assert!(
+            req["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Only ever list folders.")
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[2].tool_ok, Some(false));
+        assert!(msgs[2].content.contains("not enabled"));
+        assert!(!msgs[2].content.contains("secret"));
     }
 }

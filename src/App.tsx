@@ -6,6 +6,7 @@ import {
   Chip,
   FormControlLabel,
   IconButton,
+  ListSubheader,
   MenuItem,
   Select,
   Switch,
@@ -18,7 +19,19 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import SendIcon from "@mui/icons-material/ArrowUpward";
 import StopIcon from "@mui/icons-material/Stop";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import { api, formatBytes, type Conversation, type Decision, type Message, type ModelInfo } from "./api";
+import {
+  api,
+  formatBytes,
+  modelName,
+  normalizeModelKey,
+  type Conversation,
+  type Decision,
+  type Message,
+  type ModelEntry,
+  type Profile,
+  type ToolMode,
+} from "./api";
+import { ProfilesDialog } from "./components/ProfilesDialog";
 import { ToolCallCard } from "./components/ToolCallCard";
 import { Sidebar } from "./components/Sidebar";
 import { MessageBubble } from "./components/MessageBubble";
@@ -32,8 +45,12 @@ function basename(path: string): string {
 }
 
 export default function App() {
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [model, setModel] = useState<string>(localStorage.getItem(LAST_MODEL_KEY) ?? "");
+  const [models, setModels] = useState<ModelEntry[]>([]);
+  const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
+  const [toolMode, setToolMode] = useState<ToolMode>("auto");
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -53,13 +70,19 @@ export default function App() {
 
   const loadModels = useCallback(async () => {
     try {
-      const list = await api.listModels();
+      const { models: list, unreachable } = await api.listModels();
       setModels(list);
-      setError(null);
-      setModel((cur) => (list.some((m) => m.name === cur) ? cur : (list[0]?.name ?? "")));
+      setModel((cur) => (list.some((m) => m.key === cur) ? cur : (list[0]?.key ?? "")));
+      setError(
+        list.length === 0
+          ? `No models found. Start Ollama, LM Studio or an MLX server, or check Settings. (${unreachable
+              .map((u) => u.backendName)
+              .join(", ")} not reachable)`
+          : null,
+      );
     } catch (e) {
       setModels([]);
-      setError(`Couldn't list models. Is Ollama running? (${e})`);
+      setError(`Couldn't list models: ${e}`);
     }
   }, []);
 
@@ -67,14 +90,25 @@ export default function App() {
     setConversations(await api.listConversations());
   }, []);
 
+  const loadProfiles = useCallback(async () => {
+    setProfiles(await api.listProfiles());
+  }, []);
+
   useEffect(() => {
     loadModels();
     loadConversations();
-  }, [loadModels, loadConversations]);
+    loadProfiles();
+  }, [loadModels, loadConversations, loadProfiles]);
 
   useEffect(() => {
     if (model) localStorage.setItem(LAST_MODEL_KEY, model);
+    if (model) api.getToolMode(model).then(setToolMode);
   }, [model]);
+
+  const changeToolMode = (mode: ToolMode) => {
+    setToolMode(mode);
+    api.setToolMode(model, mode);
+  };
 
   useEffect(() => {
     localStorage.setItem(USE_TOOLS_KEY, String(useTools));
@@ -82,6 +116,21 @@ export default function App() {
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+  const profileId = selectedId ? (current?.profileId ?? null) : draftProfileId;
+
+  const chooseProfile = async (id: string | null) => {
+    if (selectedId) {
+      await api.setConversationProfile(selectedId, id);
+      loadConversations();
+    } else {
+      setDraftProfileId(id);
+    }
+    const p = profiles.find((x) => x.id === id);
+    if (p) {
+      setUseTools(p.useTools);
+      if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    }
+  };
 
   const chooseWorkspace = async () => {
     const picked = await openDialog({ directory: true, multiple: false, title: "Choose a workspace folder" });
@@ -120,7 +169,8 @@ export default function App() {
     api.listMessages(selectedId).then(setMessages);
     setNotices([]);
     const conv = conversations.find((c) => c.id === selectedId);
-    if (conv?.model && models.some((m) => m.name === conv.model)) setModel(conv.model);
+    const convModel = conv?.model ? normalizeModelKey(conv.model) : null;
+    if (convModel && models.some((m) => m.key === convModel)) setModel(convModel);
     // only when switching conversations
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
@@ -135,6 +185,7 @@ export default function App() {
     setTps(null);
     setNotices([]);
     setDraftWorkspace(null);
+    setDraftProfileId(null);
   };
 
   const deleteChat = async (id: string) => {
@@ -154,6 +205,10 @@ export default function App() {
     if (!convId) {
       const conv = await api.createConversation(model, draftWorkspace);
       convId = conv.id;
+      if (draftProfileId) {
+        await api.setConversationProfile(conv.id, draftProfileId);
+        conv.profileId = draftProfileId;
+      }
       setConversations((cs) => [conv, ...cs]);
       setSelectedId(conv.id);
     }
@@ -182,6 +237,7 @@ export default function App() {
             break;
           case "notice":
             setNotices((n) => [...n, ev.data.text]);
+            api.getToolMode(model).then(setToolMode);
             break;
           case "finished":
             setTps(ev.data.tokensPerSecond);
@@ -227,34 +283,63 @@ export default function App() {
         >
           <Select
             size="small"
-            value={models.some((m) => m.name === model) ? model : ""}
+            value={models.some((m) => m.key === model) ? model : ""}
             displayEmpty
             onChange={(e) => setModel(e.target.value)}
-            sx={{ minWidth: 260 }}
+            sx={{ minWidth: 280 }}
             disabled={busy}
             aria-label="Model"
+            renderValue={(v) => (v ? modelName(v) : "No models found")}
           >
             {models.length === 0 && (
               <MenuItem value="" disabled>
                 No models found
               </MenuItem>
             )}
-            {models.map((m) => (
-              <MenuItem key={m.name} value={m.name}>
-                <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 2 }}>
-                  <span>{m.name}</span>
-                  <Typography variant="caption" color="text.secondary">
-                    {[m.parameterSize, formatBytes(m.size)].filter(Boolean).join(" · ")}
-                  </Typography>
-                </Box>
-              </MenuItem>
-            ))}
+            {[...new Set(models.map((m) => m.backendName))].flatMap((backendName) => [
+              <ListSubheader key={`h-${backendName}`}>{backendName}</ListSubheader>,
+              ...models
+                .filter((m) => m.backendName === backendName)
+                .map((m) => (
+                  <MenuItem key={m.key} value={m.key}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 2 }}>
+                      <span>{m.name}</span>
+                      <Typography variant="caption" color="text.secondary">
+                        {[m.parameterSize, m.size ? formatBytes(m.size) : null].filter(Boolean).join(" · ")}
+                      </Typography>
+                    </Box>
+                  </MenuItem>
+                )),
+            ])}
           </Select>
           <Tooltip title="Refresh models">
             <IconButton size="small" onClick={loadModels} aria-label="Refresh models">
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+          <Select
+            size="small"
+            value={profileId ?? ""}
+            displayEmpty
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.value === "__manage") setProfilesOpen(true);
+              else chooseProfile(e.target.value || null);
+            }}
+            renderValue={(v) => (v ? (profiles.find((p) => p.id === v)?.name ?? "Profile") : "No profile")}
+            aria-label="Agent profile"
+            sx={{ minWidth: 140 }}
+          >
+            <MenuItem value="">No profile</MenuItem>
+            {profiles.map((p) => (
+              <MenuItem key={p.id} value={p.id}>
+                {p.name}
+              </MenuItem>
+            ))}
+            <MenuItem value="__manage" divider={false} sx={{ borderTop: 1, borderColor: "divider", fontStyle: "italic" }}>
+              Manage profiles…
+            </MenuItem>
+          </Select>
           <Tooltip title="Let the model call tools (files, shell, web) in an agent loop">
             <FormControlLabel
               sx={{ ml: 1 }}
@@ -262,6 +347,22 @@ export default function App() {
               label="Tools"
             />
           </Tooltip>
+          {useTools && (
+            <Tooltip title="How the model is asked to call tools. Auto uses native tool calling and switches to Prompt if the model doesn't support it.">
+              <Select
+                size="small"
+                value={toolMode}
+                onChange={(e) => changeToolMode(e.target.value as ToolMode)}
+                disabled={busy || !model}
+                aria-label="Tool calling mode"
+                sx={{ minWidth: 110 }}
+              >
+                <MenuItem value="auto">Auto</MenuItem>
+                <MenuItem value="native">Native</MenuItem>
+                <MenuItem value="prompt">Prompt</MenuItem>
+              </Select>
+            </Tooltip>
+          )}
           <Tooltip title={workspace ? `Workspace: ${workspace}` : "Choose the folder the agent may work in"}>
             <Chip
               icon={<FolderOpenOutlinedIcon />}
@@ -294,7 +395,7 @@ export default function App() {
             return (
               <Box key={m.id}>
                 {(m.content || !m.toolCalls?.length) && (
-                  <MessageBubble role={m.role} content={m.content} model={m.model} />
+                  <MessageBubble role={m.role} content={m.content} model={m.model ? modelName(m.model) : null} />
                 )}
                 {m.toolCalls?.map((call) => (
                   <ToolCallCard
@@ -315,7 +416,7 @@ export default function App() {
             </Alert>
           ))}
           {busy && awaiting.size === 0 && (
-            <MessageBubble role="assistant" content={streamingText ?? ""} model={model} streaming />
+            <MessageBubble role="assistant" content={streamingText ?? ""} model={modelName(model)} streaming />
           )}
           <div ref={bottomRef} />
         </Box>
@@ -325,7 +426,7 @@ export default function App() {
             fullWidth
             multiline
             maxRows={10}
-            placeholder={model ? `Message ${model}` : "Select a model first"}
+            placeholder={model ? `Message ${modelName(model)}` : "Select a model first"}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -347,6 +448,18 @@ export default function App() {
           )}
         </Box>
       </Box>
+
+      <ProfilesDialog
+        open={profilesOpen}
+        models={models}
+        onClose={(changed) => {
+          setProfilesOpen(false);
+          if (changed) {
+            loadProfiles();
+            loadConversations();
+          }
+        }}
+      />
 
       <SettingsDialog
         open={settingsOpen}
