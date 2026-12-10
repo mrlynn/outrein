@@ -5,6 +5,7 @@ mod error;
 mod mcp;
 mod ollama;
 mod openai;
+mod profiles;
 mod prompt_tools;
 mod tools;
 
@@ -71,6 +72,33 @@ fn save_backends(
         }
     }
     backend::save(&state.db.lock().unwrap(), &backends)
+}
+
+#[tauri::command]
+fn list_profiles(state: State<'_, AppState>) -> AppResult<Vec<profiles::Profile>> {
+    profiles::list(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_profile(
+    state: State<'_, AppState>,
+    profile: profiles::Profile,
+) -> AppResult<profiles::Profile> {
+    profiles::save(&state.db.lock().unwrap(), profile)
+}
+
+#[tauri::command]
+fn delete_profile(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    profiles::delete(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn set_conversation_profile(
+    state: State<'_, AppState>,
+    id: String,
+    profile_id: Option<String>,
+) -> AppResult<()> {
+    profiles::set_for_conversation(&state.db.lock().unwrap(), &id, profile_id.as_deref())
 }
 
 #[tauri::command]
@@ -382,6 +410,10 @@ pub fn run() {
             save_backends,
             get_tool_mode,
             set_tool_mode,
+            list_profiles,
+            save_profile,
+            delete_profile,
+            set_conversation_profile,
             list_conversations,
             create_conversation,
             rename_conversation,

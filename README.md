@@ -14,6 +14,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
   - `list_dir`, `read_file`, `write_file` confined to the chat's workspace folder (no `..` or symlink escapes)
   - `run_shell` in the workspace (login shell, 60s timeout)
   - `fetch_url` for web pages and text
+- **Agent profiles**: save instructions, a default model, tools on/off and an allow-list of tools (including "all tools from this MCP server") as a named profile, then pick it per chat. A profile's tools are the only ones the model sees, and calls to anything else are refused
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
 - **MCP servers** (Settings → MCP servers): add any local stdio server by command line, or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
@@ -72,6 +73,7 @@ src-tauri/src/
   ollama.rs          Ollama client (model list, NDJSON chat + tool-call streaming)
   openai.rs          OpenAI-compatible client (SSE streaming, tool-call reassembly)
   prompt_tools.rs    Prompt-based tool calling for models without native support
+  profiles.rs        Agent profiles and per-chat tool allow-lists
   db.rs              SQLite schema, migrations and queries
 ```
 

@@ -150,7 +150,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         use_tools,
     } = args;
 
-    let (user_message, workspace) = {
+    let (user_message, workspace, profile) = {
         let conn = state.db.lock().unwrap();
         let is_first = db::list_messages(&conn, &conv)?.is_empty();
         let m = db::insert_message(&conn, &conv, "user", &content, None)?;
@@ -158,7 +158,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         if is_first {
             db::rename_conversation(&conn, &conv, &crate::title_from(&content))?;
         }
-        (m, db::get_workspace(&conn, &conv)?)
+        (
+            m,
+            db::get_workspace(&conn, &conv)?,
+            crate::profiles::for_conversation(&conn, &conv)?,
+        )
     };
     send(on_event, ChatEvent::Started { user_message })?;
 
@@ -171,6 +175,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let (client, model_name) = state.client_for(&model)?;
     let mut tool_defs = tools::ollama_tool_defs();
     tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
+    if let Some(p) = &profile {
+        tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
+    }
+    let profile_prompt = profile
+        .as_ref()
+        .map(|p| p.system_prompt.trim().to_string())
+        .filter(|p| !p.is_empty());
     let ws_path = workspace.as_ref().map(PathBuf::from);
     let mode = tool_mode(state, &model)?;
     let mut prompt_mode = use_tools && mode == ToolMode::Prompt;
@@ -185,10 +196,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             let mut wire = Vec::with_capacity(history.len() + 1);
             if use_tools {
                 let mut sys = system_prompt(workspace.as_deref());
+                if let Some(pp) = &profile_prompt {
+                    sys.push_str("\n\n");
+                    sys.push_str(pp);
+                }
                 if prompt_mode {
                     sys.push_str(&prompt_tools::instructions(&tool_defs));
                 }
                 wire.push(ChatMessage::text("system", sys));
+            } else if let Some(pp) = &profile_prompt {
+                wire.push(ChatMessage::text("system", pp.clone()));
             }
             if prompt_mode {
                 wire.extend(prompt_tools::to_plain_history(to_wire(&history)));
@@ -293,7 +310,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             }
 
             for call in stored {
-                let (ok, output) = run_one(state, &conv, &call, ws_path.as_deref(), on_event, &cancel).await?;
+                let (ok, output) = run_one(state, &conv, &call, ws_path.as_deref(), profile.as_ref(), on_event, &cancel).await?;
                 let message = {
                     let conn = state.db.lock().unwrap();
                     db::insert_message_with(
@@ -350,9 +367,21 @@ async fn run_one(
     conv: &str,
     call: &StoredToolCall,
     workspace: Option<&std::path::Path>,
+    profile: Option<&crate::profiles::Profile>,
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
+    if let Some(p) = profile
+        && !p.allows(&call.name)
+    {
+        return Ok((
+            false,
+            format!(
+                "Error: `{}` is not enabled in the `{}` profile.",
+                call.name, p.name
+            ),
+        ));
+    }
     let builtin = tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
@@ -758,5 +787,65 @@ mod tests {
                 .iter()
                 .any(|e| e["event"] == "notice")
         );
+    }
+
+    #[tokio::test]
+    async fn profile_limits_tools_and_adds_its_prompt() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Can't read it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "secret");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let p = crate::profiles::save(
+                &conn,
+                crate::profiles::Profile {
+                    id: String::new(),
+                    name: "Lister".into(),
+                    system_prompt: "Only ever list folders.".into(),
+                    model: None,
+                    use_tools: true,
+                    allowed_tools: Some(vec!["list_dir".into()]),
+                },
+            )
+            .unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws)).unwrap();
+            crate::profiles::set_for_conversation(&conn, &c.id, Some(&p.id)).unwrap();
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "read a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let req: Value = serde_json::from_str(&seen.lock().unwrap()[0]).unwrap();
+        let names: Vec<&str> = req["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["list_dir"]);
+        assert!(
+            req["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Only ever list folders.")
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[2].tool_ok, Some(false));
+        assert!(msgs[2].content.contains("not enabled"));
+        assert!(!msgs[2].content.contains("secret"));
     }
 }

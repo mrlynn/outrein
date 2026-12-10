@@ -28,8 +28,10 @@ import {
   type Decision,
   type Message,
   type ModelEntry,
+  type Profile,
   type ToolMode,
 } from "./api";
+import { ProfilesDialog } from "./components/ProfilesDialog";
 import { ToolCallCard } from "./components/ToolCallCard";
 import { Sidebar } from "./components/Sidebar";
 import { MessageBubble } from "./components/MessageBubble";
@@ -46,6 +48,9 @@ export default function App() {
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -85,10 +90,15 @@ export default function App() {
     setConversations(await api.listConversations());
   }, []);
 
+  const loadProfiles = useCallback(async () => {
+    setProfiles(await api.listProfiles());
+  }, []);
+
   useEffect(() => {
     loadModels();
     loadConversations();
-  }, [loadModels, loadConversations]);
+    loadProfiles();
+  }, [loadModels, loadConversations, loadProfiles]);
 
   useEffect(() => {
     if (model) localStorage.setItem(LAST_MODEL_KEY, model);
@@ -106,6 +116,21 @@ export default function App() {
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+  const profileId = selectedId ? (current?.profileId ?? null) : draftProfileId;
+
+  const chooseProfile = async (id: string | null) => {
+    if (selectedId) {
+      await api.setConversationProfile(selectedId, id);
+      loadConversations();
+    } else {
+      setDraftProfileId(id);
+    }
+    const p = profiles.find((x) => x.id === id);
+    if (p) {
+      setUseTools(p.useTools);
+      if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    }
+  };
 
   const chooseWorkspace = async () => {
     const picked = await openDialog({ directory: true, multiple: false, title: "Choose a workspace folder" });
@@ -160,6 +185,7 @@ export default function App() {
     setTps(null);
     setNotices([]);
     setDraftWorkspace(null);
+    setDraftProfileId(null);
   };
 
   const deleteChat = async (id: string) => {
@@ -179,6 +205,10 @@ export default function App() {
     if (!convId) {
       const conv = await api.createConversation(model, draftWorkspace);
       convId = conv.id;
+      if (draftProfileId) {
+        await api.setConversationProfile(conv.id, draftProfileId);
+        conv.profileId = draftProfileId;
+      }
       setConversations((cs) => [conv, ...cs]);
       setSelectedId(conv.id);
     }
@@ -287,6 +317,29 @@ export default function App() {
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+          <Select
+            size="small"
+            value={profileId ?? ""}
+            displayEmpty
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.value === "__manage") setProfilesOpen(true);
+              else chooseProfile(e.target.value || null);
+            }}
+            renderValue={(v) => (v ? (profiles.find((p) => p.id === v)?.name ?? "Profile") : "No profile")}
+            aria-label="Agent profile"
+            sx={{ minWidth: 140 }}
+          >
+            <MenuItem value="">No profile</MenuItem>
+            {profiles.map((p) => (
+              <MenuItem key={p.id} value={p.id}>
+                {p.name}
+              </MenuItem>
+            ))}
+            <MenuItem value="__manage" divider={false} sx={{ borderTop: 1, borderColor: "divider", fontStyle: "italic" }}>
+              Manage profiles…
+            </MenuItem>
+          </Select>
           <Tooltip title="Let the model call tools (files, shell, web) in an agent loop">
             <FormControlLabel
               sx={{ ml: 1 }}
@@ -395,6 +448,18 @@ export default function App() {
           )}
         </Box>
       </Box>
+
+      <ProfilesDialog
+        open={profilesOpen}
+        models={models}
+        onClose={(changed) => {
+          setProfilesOpen(false);
+          if (changed) {
+            loadProfiles();
+            loadConversations();
+          }
+        }}
+      />
 
       <SettingsDialog
         open={settingsOpen}

@@ -27,6 +27,16 @@ export interface BackendConfig {
 
 export type ToolMode = "auto" | "native" | "prompt";
 
+export interface Profile {
+  id: string;
+  name: string;
+  systemPrompt: string;
+  model: string | null;
+  useTools: boolean;
+  /** null allows every tool; `server__*` allows all of an MCP server's tools. */
+  allowedTools: string[] | null;
+}
+
 /** Keys saved before multiple backends existed are plain Ollama model names. */
 export function normalizeModelKey(key: string): string {
   return key.includes("::") ? key : `ollama::${key}`;
@@ -42,6 +52,7 @@ export interface Conversation {
   title: string;
   model: string | null;
   workspace: string | null;
+  profileId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,6 +118,11 @@ export const api = {
   listModels: () => invoke<ModelList>("list_models"),
   listBackends: () => invoke<BackendConfig[]>("list_backends"),
   saveBackends: (backends: BackendConfig[]) => invoke<void>("save_backends", { backends }),
+  listProfiles: () => invoke<Profile[]>("list_profiles"),
+  saveProfile: (profile: Profile) => invoke<Profile>("save_profile", { profile }),
+  deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
+  setConversationProfile: (id: string, profileId: string | null) =>
+    invoke<void>("set_conversation_profile", { id, profileId }),
   getToolMode: (model: string) => invoke<ToolMode>("get_tool_mode", { model }),
   setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
   listConversations: () => invoke<Conversation[]>("list_conversations"),

@@ -53,6 +53,19 @@ const MIGRATIONS: &[&str] = &[
         created_at  TEXT NOT NULL
     );
     "#,
+    // v4: agent profiles
+    r#"
+    CREATE TABLE profiles (
+        id             TEXT PRIMARY KEY,
+        name           TEXT NOT NULL,
+        system_prompt  TEXT NOT NULL,
+        model          TEXT,
+        use_tools      INTEGER NOT NULL,
+        allowed_tools  TEXT,
+        created_at     TEXT NOT NULL
+    );
+    ALTER TABLE conversations ADD COLUMN profile_id TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -90,6 +103,7 @@ pub struct Conversation {
     pub title: String,
     pub model: Option<String>,
     pub workspace: Option<String>,
+    pub profile_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -130,7 +144,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Conversation {
@@ -140,6 +154,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             workspace: r.get(3)?,
             created_at: r.get(4)?,
             updated_at: r.get(5)?,
+            profile_id: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -156,6 +171,7 @@ pub fn create_conversation(
         title: "New chat".into(),
         model,
         workspace,
+        profile_id: None,
         created_at: ts.clone(),
         updated_at: ts,
     };
