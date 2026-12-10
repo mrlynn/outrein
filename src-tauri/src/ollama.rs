@@ -37,10 +37,38 @@ struct TagDetails {
     family: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
+    #[serde(default)]
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCall>>,
+    /// Set on `role: "tool"` messages: which tool produced this result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+}
+
+impl ChatMessage {
+    pub fn text(role: &str, content: impl Into<String>) -> Self {
+        Self {
+            role: role.into(),
+            content: content.into(),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub function: ToolCallFunction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCallFunction {
+    pub name: String,
+    #[serde(default)]
+    pub arguments: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -48,6 +76,13 @@ struct ChatRequest<'a> {
     model: &'a str,
     messages: &'a [ChatMessage],
     stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a [serde_json::Value]>,
+}
+
+/// Ollama answers with this when a model has no tool-calling template.
+pub fn is_tools_unsupported(err: &AppError) -> bool {
+    err.to_string().contains("does not support tools")
 }
 
 /// One line of Ollama's NDJSON chat stream.
@@ -105,6 +140,7 @@ impl Ollama {
         &self,
         model: &str,
         messages: &[ChatMessage],
+        tools: Option<&[serde_json::Value]>,
         mut on_chunk: F,
     ) -> AppResult<()>
     where
@@ -117,6 +153,7 @@ impl Ollama {
                 model,
                 messages,
                 stream: true,
+                tools,
             })
             .send()
             .await?;
@@ -196,6 +233,25 @@ mod tests {
     }
 
     #[test]
+    fn parses_tool_calls() {
+        let c = parse_line(br#"{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"index":0,"name":"read_file","arguments":{"path":"a.txt"}}}]},"done":false}"#).unwrap();
+        let calls = c.message.unwrap().tool_calls.unwrap();
+        assert_eq!(calls[0].function.name, "read_file");
+        assert_eq!(calls[0].function.arguments["path"], "a.txt");
+    }
+
+    #[test]
+    fn tool_result_serializes_tool_name() {
+        let m = ChatMessage {
+            tool_name: Some("read_file".into()),
+            ..ChatMessage::text("tool", "x")
+        };
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["tool_name"], "read_file");
+        assert!(v.get("tool_calls").is_none());
+    }
+
+    #[test]
     fn surfaces_backend_errors() {
         assert!(parse_line(br#"{"error":"model not found"}"#).is_err());
     }
@@ -228,7 +284,7 @@ mod tests {
         let mut text = String::new();
         let mut done = false;
         client
-            .chat_stream("m", &[], |c| {
+            .chat_stream("m", &[], None, |c| {
                 if let Some(m) = c.message {
                     text.push_str(&m.content);
                 }

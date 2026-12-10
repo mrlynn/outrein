@@ -6,19 +6,25 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 ## Status
 
-**Step 1 of 4: skeleton app.** What works now:
+**Step 2 of 4: agent loop with tools.**
 
 - Lists the models installed in your local Ollama, with size and parameter count
-- Streaming chat with markdown rendering and a Stop button
-- Conversations and messages saved to SQLite and restored on launch
-- Tokens per second shown after each reply
-- Configurable Ollama URL (Settings, gear icon)
+- Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
+- **Agent mode** (the Tools switch): the model can call tools in a loop until it has an answer
+  - `list_dir`, `read_file`, `write_file` confined to the chat's workspace folder (no `..` or symlink escapes)
+  - `run_shell` in the workspace (login shell, 60s timeout)
+  - `fetch_url` for web pages and text
+- Every tool call shows as a card with its arguments and result
+- Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
+- Models without tool support in Ollama fall back to plain chat with a notice
 - Follows macOS light and dark mode
+
+Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Step 3 adds a prompt-based fallback for models that don't.
 
 ## Roadmap
 
 1. ✅ Skeleton app talking to Ollama
-2. Agent loop with built-in tools (files in a chosen folder, shell, fetch URL), each gated by an approve/deny prompt, with a visible trace of every step
+2. ✅ Agent loop with built-in tools, approvals and a visible trace
 3. MCP servers as tools, LM Studio and MLX backends, and fallback tool calling for models without native support
 4. Side-by-side model comparison, saved agent profiles, signed release builds
 
@@ -45,20 +51,22 @@ The database lives at `~/Library/Application Support/dev.openharness.app/openhar
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
   App.tsx            Main window: model picker, chat, composer
-  components/        Sidebar, message bubble, settings dialog
+  components/        Sidebar, message bubble, tool call card, settings dialog
 src-tauri/src/
   lib.rs             Tauri commands and app state
-  ollama.rs          Ollama client (model list, NDJSON chat streaming)
+  agent.rs           Agent loop: stream, run tools with approvals, repeat
+  tools.rs           Built-in tools, workspace sandboxing, permissions
+  ollama.rs          Ollama client (model list, NDJSON chat + tool-call streaming)
   db.rs              SQLite schema, migrations and queries
 ```
 
-The frontend never talks to Ollama directly. All model calls go through the Rust core, which is where the agent loop and tool permissions will live.
+The frontend never talks to Ollama or runs tools directly. Model calls, the agent loop, tools and permission checks all live in the Rust core.
 
 ## Tests
 
 ```sh
 npm run build                                       # type-check + bundle the UI
-cargo test --manifest-path src-tauri/Cargo.toml     # Rust unit tests, incl. a fake Ollama stream
+cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. full agent runs against a fake Ollama
 ```
 
 ## License

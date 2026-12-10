@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::AppResult;
 
@@ -32,11 +32,27 @@ const MIGRATIONS: &[&str] = &[
         value  TEXT NOT NULL
     );
     "#,
+    // v2: agent mode
+    r#"
+    ALTER TABLE conversations ADD COLUMN workspace TEXT;
+    ALTER TABLE messages ADD COLUMN tool_calls TEXT;
+    ALTER TABLE messages ADD COLUMN tool_call_id TEXT;
+    ALTER TABLE messages ADD COLUMN tool_name TEXT;
+    ALTER TABLE messages ADD COLUMN tool_ok INTEGER;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
     let conn = Connection::open(path)?;
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+#[cfg(test)]
+pub fn open_in_memory() -> AppResult<Connection> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
     migrate(&conn)?;
     Ok(conn)
 }
@@ -60,6 +76,7 @@ pub struct Conversation {
     pub id: String,
     pub title: String,
     pub model: Option<String>,
+    pub workspace: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -73,38 +90,86 @@ pub struct Message {
     pub content: String,
     pub model: Option<String>,
     pub created_at: String,
+    /// On assistant messages: the tools the model asked to call.
+    pub tool_calls: Option<Vec<StoredToolCall>>,
+    /// On tool messages: which call this is the result of.
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_ok: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+
+/// Extra fields for agent-mode messages.
+#[derive(Default)]
+pub struct MessageExtras {
+    pub tool_calls: Option<Vec<StoredToolCall>>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_ok: Option<bool>,
 }
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, created_at, updated_at FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Conversation {
             id: r.get(0)?,
             title: r.get(1)?,
             model: r.get(2)?,
-            created_at: r.get(3)?,
-            updated_at: r.get(4)?,
+            workspace: r.get(3)?,
+            created_at: r.get(4)?,
+            updated_at: r.get(5)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub fn create_conversation(conn: &Connection, model: Option<String>) -> AppResult<Conversation> {
+pub fn create_conversation(
+    conn: &Connection,
+    model: Option<String>,
+    workspace: Option<String>,
+) -> AppResult<Conversation> {
     let ts = now();
     let c = Conversation {
         id: uuid::Uuid::new_v4().to_string(),
         title: "New chat".into(),
         model,
+        workspace,
         created_at: ts.clone(),
         updated_at: ts,
     };
     conn.execute(
-        "INSERT INTO conversations (id, title, model, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![c.id, c.title, c.model, c.created_at, c.updated_at],
+        "INSERT INTO conversations (id, title, model, workspace, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![c.id, c.title, c.model, c.workspace, c.created_at, c.updated_at],
     )?;
     Ok(c)
+}
+
+pub fn get_workspace(conn: &Connection, id: &str) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT workspace FROM conversations WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+pub fn set_workspace(conn: &Connection, id: &str, workspace: Option<&str>) -> AppResult<()> {
+    conn.execute(
+        "UPDATE conversations SET workspace = ?2 WHERE id = ?1",
+        params![id, workspace],
+    )?;
+    Ok(())
 }
 
 pub fn rename_conversation(conn: &Connection, id: &str, title: &str) -> AppResult<()> {
@@ -130,10 +195,12 @@ pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
 
 pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Message>> {
     let mut stmt = conn.prepare(
-        "SELECT id, conversation_id, role, content, model, created_at
-         FROM messages WHERE conversation_id = ?1 ORDER BY created_at ASC, rowid ASC",
+        "SELECT id, conversation_id, role, content, model, created_at,
+                tool_calls, tool_call_id, tool_name, tool_ok
+         FROM messages WHERE conversation_id = ?1 ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id], |r| {
+        let calls: Option<String> = r.get(6)?;
         Ok(Message {
             id: r.get(0)?,
             conversation_id: r.get(1)?,
@@ -141,6 +208,10 @@ pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<
             content: r.get(3)?,
             model: r.get(4)?,
             created_at: r.get(5)?,
+            tool_calls: calls.and_then(|c| serde_json::from_str(&c).ok()),
+            tool_call_id: r.get(7)?,
+            tool_name: r.get(8)?,
+            tool_ok: r.get(9)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -153,6 +224,24 @@ pub fn insert_message(
     content: &str,
     model: Option<&str>,
 ) -> AppResult<Message> {
+    insert_message_with(
+        conn,
+        conversation_id,
+        role,
+        content,
+        model,
+        MessageExtras::default(),
+    )
+}
+
+pub fn insert_message_with(
+    conn: &Connection,
+    conversation_id: &str,
+    role: &str,
+    content: &str,
+    model: Option<&str>,
+    extras: MessageExtras,
+) -> AppResult<Message> {
     let m = Message {
         id: uuid::Uuid::new_v4().to_string(),
         conversation_id: conversation_id.into(),
@@ -160,10 +249,31 @@ pub fn insert_message(
         content: content.into(),
         model: model.map(str::to_string),
         created_at: now(),
+        tool_calls: extras.tool_calls,
+        tool_call_id: extras.tool_call_id,
+        tool_name: extras.tool_name,
+        tool_ok: extras.tool_ok,
     };
+    let calls_json = m
+        .tool_calls
+        .as_ref()
+        .map(|c| serde_json::to_string(c).unwrap_or_default());
     conn.execute(
-        "INSERT INTO messages (id, conversation_id, role, content, model, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![m.id, m.conversation_id, m.role, m.content, m.model, m.created_at],
+        "INSERT INTO messages (id, conversation_id, role, content, model, created_at,
+                               tool_calls, tool_call_id, tool_name, tool_ok)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            m.id,
+            m.conversation_id,
+            m.role,
+            m.content,
+            m.model,
+            m.created_at,
+            calls_json,
+            m.tool_call_id,
+            m.tool_name,
+            m.tool_ok
+        ],
     )?;
     Ok(m)
 }
@@ -201,7 +311,7 @@ mod tests {
     #[test]
     fn conversation_roundtrip_and_cascade() {
         let conn = mem();
-        let c = create_conversation(&conn, Some("llama3".into())).unwrap();
+        let c = create_conversation(&conn, Some("llama3".into()), None).unwrap();
         insert_message(&conn, &c.id, "user", "hi", None).unwrap();
         insert_message(&conn, &c.id, "assistant", "hello", Some("llama3")).unwrap();
         let msgs = list_messages(&conn, &c.id).unwrap();
@@ -211,6 +321,53 @@ mod tests {
         assert_eq!(list_conversations(&conn).unwrap()[0].title, "Greeting");
         delete_conversation(&conn, &c.id).unwrap();
         assert!(list_messages(&conn, &c.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn tool_messages_roundtrip() {
+        let conn = mem();
+        let c = create_conversation(&conn, None, Some("/tmp/ws".into())).unwrap();
+        assert_eq!(
+            get_workspace(&conn, &c.id).unwrap().as_deref(),
+            Some("/tmp/ws")
+        );
+        let call = StoredToolCall {
+            id: "call-1".into(),
+            name: "read_file".into(),
+            arguments: serde_json::json!({"path": "a"}),
+        };
+        insert_message_with(
+            &conn,
+            &c.id,
+            "assistant",
+            "",
+            Some("m"),
+            MessageExtras {
+                tool_calls: Some(vec![call]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        insert_message_with(
+            &conn,
+            &c.id,
+            "tool",
+            "contents",
+            None,
+            MessageExtras {
+                tool_call_id: Some("call-1".into()),
+                tool_name: Some("read_file".into()),
+                tool_ok: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let msgs = list_messages(&conn, &c.id).unwrap();
+        assert_eq!(msgs[0].tool_calls.as_ref().unwrap()[0].name, "read_file");
+        assert_eq!(msgs[1].tool_call_id.as_deref(), Some("call-1"));
+        assert_eq!(msgs[1].tool_ok, Some(true));
+        set_workspace(&conn, &c.id, None).unwrap();
+        assert_eq!(get_workspace(&conn, &c.id).unwrap(), None);
     }
 
     #[test]
