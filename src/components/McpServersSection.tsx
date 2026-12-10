@@ -115,9 +115,6 @@ export function McpServersSection({ onToolsChanged }: Props) {
 
   return (
     <Box>
-      <Typography variant="subtitle1" sx={{ mt: 3, mb: 0.5, fontWeight: 600 }}>
-        MCP servers
-      </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
         Local MCP servers run as child processes, and their tools join the built-in ones. New MCP tools start on Ask.
         Environment values are stored unencrypted in the app's database for now.
@@ -210,7 +207,9 @@ export function McpServersSection({ onToolsChanged }: Props) {
             <Button variant="contained" onClick={add} disabled={busy || !name.trim() || !commandLine.trim()}>
               Add and start
             </Button>
-            <Button onClick={() => setMode("none")}>Cancel</Button>
+            <Button variant="outlined" onClick={() => setMode("none")}>
+              Cancel
+            </Button>
           </Stack>
         </Stack>
       )}
@@ -231,7 +230,9 @@ export function McpServersSection({ onToolsChanged }: Props) {
             <Button variant="contained" onClick={importJson} disabled={busy || !json.trim()}>
               Import
             </Button>
-            <Button onClick={() => setMode("none")}>Cancel</Button>
+            <Button variant="outlined" onClick={() => setMode("none")}>
+              Cancel
+            </Button>
           </Stack>
         </Stack>
       )}
