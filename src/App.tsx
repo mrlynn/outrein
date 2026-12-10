@@ -1,88 +1,138 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  FormControlLabel,
-  IconButton,
-  ListSubheader,
-  MenuItem,
-  Select,
-  Switch,
-  TextField,
-  Tooltip,
-  Typography,
-} from "@mui/material";
-import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import SendIcon from "@mui/icons-material/ArrowUpward";
-import StopIcon from "@mui/icons-material/Stop";
-import RefreshIcon from "@mui/icons-material/Refresh";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
+import NewChatIcon from "@mui/icons-material/EditNoteRounded";
+import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
+import BuildIcon from "@mui/icons-material/HandymanOutlined";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
+import ChatIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
+import SettingsIcon from "@mui/icons-material/SettingsOutlined";
+import MemoryIcon from "@mui/icons-material/MemoryRounded";
+import StopIcon from "@mui/icons-material/StopCircleOutlined";
+import RefreshIcon from "@mui/icons-material/RefreshRounded";
+import CheckIcon from "@mui/icons-material/CheckRounded";
 import {
   api,
-  formatBytes,
   modelName,
   normalizeModelKey,
   type Conversation,
-  type Decision,
-  type Message,
   type ModelEntry,
   type Profile,
   type ToolMode,
 } from "./api";
 import { ProfilesDialog } from "./components/ProfilesDialog";
-import { ToolCallCard } from "./components/ToolCallCard";
-import { Sidebar } from "./components/Sidebar";
-import { MessageBubble } from "./components/MessageBubble";
+import { CompareView } from "./components/CompareView";
+import { Sidebar, type BackendStatus } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { Composer, ComposerChip } from "./components/Composer";
+import { ModelMenu, ModelPill } from "./components/ModelPill";
+import { CommandPalette, type Command } from "./components/CommandPalette";
+import { EmptyState } from "./components/EmptyState";
+import { InlineNote, MessageList } from "./components/MessageList";
+import { useAgentRun } from "./useAgentRun";
+import { useStickToBottom } from "./useStickToBottom";
 
 const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
+const SIDEBAR_KEY = "openharness.sidebar";
+const SIDEBAR_W = 252;
 
 function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
+/** Each comparison once, in sidebar order: what ⌥⌘↑/↓ steps through. */
+function chatOrder(conversations: Conversation[]): Conversation[] {
+  const seen = new Set<string>();
+  return conversations.filter((c) => {
+    if (!c.compareGroup) return true;
+    if (seen.has(c.compareGroup)) return false;
+    seen.add(c.compareGroup);
+    return true;
+  });
+}
+
+type CommandId =
+  | "new-chat"
+  | "new-comparison"
+  | "settings"
+  | "palette"
+  | "toggle-sidebar"
+  | "stop"
+  | "focus-composer"
+  | "find"
+  | "choose-model"
+  | "prev-chat"
+  | "next-chat"
+  | "toggle-tools";
+
+/** Shortcuts, matching the menu bar. Used in the browser preview and as a fallback. */
+function shortcutFor(e: KeyboardEvent): CommandId | null {
+  if (!e.metaKey) return null;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && k === "s") return "toggle-sidebar";
+  if (e.altKey && e.key === "ArrowUp") return "prev-chat";
+  if (e.altKey && e.key === "ArrowDown") return "next-chat";
+  if (e.ctrlKey || e.altKey) return null;
+  if (k === "n") return e.shiftKey ? "new-comparison" : "new-chat";
+  if (k === "m" && e.shiftKey) return "choose-model";
+  if (k === "t" && e.shiftKey) return "toggle-tools";
+  if (e.shiftKey) return null;
+  if (k === "k") return "palette";
+  if (k === ",") return "settings";
+  if (k === ".") return "stop";
+  if (k === "l") return "focus-composer";
+  if (k === "f") return "find";
+  return null;
+}
+
 export default function App() {
   const [models, setModels] = useState<ModelEntry[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState<string[]>([]);
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [view, setView] = useState<"chat" | "compare">("chat");
+  const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
-  const [streamingText, setStreamingText] = useState<string | null>(null);
-  const [tps, setTps] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(localStorage.getItem(SIDEBAR_KEY) !== "false");
+  const [search, setSearch] = useState("");
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
-  // Workspace for a chat that hasn't been created yet.
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
-  const [awaiting, setAwaiting] = useState<Set<string>>(new Set());
-  const [notices, setNotices] = useState<string[]>([]);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "profile" | "mode" } | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
 
-  const busy = streamingText !== null;
+  const run = useAgentRun(view === "chat" ? selectedId : null);
+  const busy = run.busy;
+  const scroll = useStickToBottom<HTMLDivElement>([run.messages, run.streamingText, run.awaiting, run.notices]);
 
   const loadModels = useCallback(async () => {
+    setModelsLoading(true);
     try {
       const { models: list, unreachable } = await api.listModels();
       setModels(list);
+      setUnreachable(unreachable.map((u) => u.backendName));
       setModel((cur) => (list.some((m) => m.key === cur) ? cur : (list[0]?.key ?? "")));
-      setError(
-        list.length === 0
-          ? `No models found. Start Ollama, LM Studio or an MLX server, or check Settings. (${unreachable
-              .map((u) => u.backendName)
-              .join(", ")} not reachable)`
-          : null,
-      );
     } catch (e) {
       setModels([]);
       setError(`Couldn't list models: ${e}`);
+    } finally {
+      setModelsLoading(false);
     }
   }, []);
 
@@ -105,18 +155,39 @@ export default function App() {
     if (model) api.getToolMode(model).then(setToolMode);
   }, [model]);
 
-  const changeToolMode = (mode: ToolMode) => {
-    setToolMode(mode);
-    api.setToolMode(model, mode);
-  };
-
+  // The agent may switch a model to prompt-based tool calls and say so in a notice.
   useEffect(() => {
-    localStorage.setItem(USE_TOOLS_KEY, String(useTools));
-  }, [useTools]);
+    if (model && run.notices.length) api.getToolMode(model).then(setToolMode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.notices.length]);
+
+  useEffect(() => localStorage.setItem(USE_TOOLS_KEY, String(useTools)), [useTools]);
+  useEffect(() => localStorage.setItem(SIDEBAR_KEY, String(sidebarOpen)), [sidebarOpen]);
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
   const profileId = selectedId ? (current?.profileId ?? null) : draftProfileId;
+  const profile = profiles.find((p) => p.id === profileId);
+  const compareGroup = current?.compareGroup
+    ? conversations.filter((c) => c.compareGroup === current.compareGroup).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    : null;
+
+  const windowTitle = view === "compare" ? (current?.title ?? "New Comparison") : (current?.title ?? "New Chat");
+  useEffect(() => {
+    document.title = windowTitle;
+    getCurrentWindow()
+      .setTitle(windowTitle)
+      .catch(() => {});
+  }, [windowTitle]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const conv = conversations.find((c) => c.id === selectedId);
+    const convModel = conv?.model ? normalizeModelKey(conv.model) : null;
+    if (convModel && models.some((m) => m.key === convModel)) setModel(convModel);
+    // only when switching conversations
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
 
   const chooseProfile = async (id: string | null) => {
     if (selectedId) {
@@ -152,45 +223,48 @@ export default function App() {
     }
   };
 
-  const decide = (callId: string, decision: Decision) => {
-    api.respondToolCall(callId, decision);
-    setAwaiting((s) => {
-      const next = new Set(s);
-      next.delete(callId);
-      return next;
-    });
+  const changeToolMode = (mode: ToolMode) => {
+    setToolMode(mode);
+    api.setToolMode(model, mode);
   };
 
-  useEffect(() => {
-    if (!selectedId) {
-      setMessages([]);
-      return;
-    }
-    api.listMessages(selectedId).then(setMessages);
-    setNotices([]);
-    const conv = conversations.find((c) => c.id === selectedId);
-    const convModel = conv?.model ? normalizeModelKey(conv.model) : null;
-    if (convModel && models.some((m) => m.key === convModel)) setModel(convModel);
-    // only when switching conversations
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamingText]);
+  const focusComposer = () => setTimeout(() => composerRef.current?.focus(), 0);
 
   const newChat = () => {
+    setView("chat");
     setSelectedId(null);
-    setMessages([]);
-    setTps(null);
-    setNotices([]);
     setDraftWorkspace(null);
     setDraftProfileId(null);
+    setError(null);
+    focusComposer();
+  };
+
+  const newComparison = () => {
+    setSelectedId(null);
+    setView("compare");
+    setCompareKey((k) => k + 1);
+  };
+
+  const selectChat = (id: string) => {
+    setSelectedId(id);
+    const c = conversations.find((x) => x.id === id);
+    setView(c?.compareGroup ? "compare" : "chat");
+    setCompareKey((k) => k + 1);
+    setError(null);
   };
 
   const deleteChat = async (id: string) => {
-    await api.deleteConversation(id);
-    if (id === selectedId) newChat();
+    const group = conversations.find((c) => c.id === id)?.compareGroup;
+    const ids = group ? conversations.filter((c) => c.compareGroup === group).map((c) => c.id) : [id];
+    for (const x of ids) await api.deleteConversation(x);
+    if (selectedId && ids.includes(selectedId)) newChat();
+    loadConversations();
+  };
+
+  const renameChat = async (id: string, title: string) => {
+    const group = conversations.find((c) => c.id === id)?.compareGroup;
+    const ids = group ? conversations.filter((c) => c.compareGroup === group).map((c) => c.id) : [id];
+    for (const x of ids) await api.renameConversation(x, title);
     loadConversations();
   };
 
@@ -199,255 +273,438 @@ export default function App() {
     if (!content || !model || busy) return;
     setError(null);
     setDraft("");
-    setTps(null);
-
-    let convId = selectedId;
-    if (!convId) {
-      const conv = await api.createConversation(model, draftWorkspace);
-      convId = conv.id;
-      if (draftProfileId) {
-        await api.setConversationProfile(conv.id, draftProfileId);
-        conv.profileId = draftProfileId;
-      }
-      setConversations((cs) => [conv, ...cs]);
-      setSelectedId(conv.id);
-    }
-
-    setNotices([]);
-    setStreamingText("");
+    scroll.pin();
     try {
-      await api.sendMessage(convId, model, content, useTools, (ev) => {
-        switch (ev.event) {
-          case "started":
-            setMessages((m) => [...m, ev.data.userMessage]);
-            loadConversations();
-            break;
-          case "delta":
-            setStreamingText((t) => (t ?? "") + ev.data.text);
-            break;
-          case "assistant":
-            setMessages((m) => [...m, ev.data.message]);
-            setStreamingText("");
-            break;
-          case "approvalNeeded":
-            setAwaiting((s) => new Set(s).add(ev.data.callId));
-            break;
-          case "toolResult":
-            setMessages((m) => [...m, ev.data.message]);
-            break;
-          case "notice":
-            setNotices((n) => [...n, ev.data.text]);
-            api.getToolMode(model).then(setToolMode);
-            break;
-          case "finished":
-            setTps(ev.data.tokensPerSecond);
-            setStreamingText(null);
-            setAwaiting(new Set());
-            break;
+      if (selectedId) {
+        await run.send(model, content, useTools);
+      } else {
+        const conv = await api.createConversation(model, draftWorkspace);
+        if (draftProfileId) {
+          await api.setConversationProfile(conv.id, draftProfileId);
+          conv.profileId = draftProfileId;
         }
-      });
+        setConversations((cs) => [conv, ...cs]);
+        setSelectedId(conv.id);
+        const pending = run.send(model, content, useTools, conv.id);
+        // The first message gives the chat its title.
+        setTimeout(loadConversations, 600);
+        await pending;
+      }
     } catch (e) {
       setError(String(e));
     } finally {
-      setStreamingText(null);
       loadConversations();
     }
   };
 
-  const stop = () => {
-    if (selectedId) api.cancelGeneration(selectedId);
+  const step = (dir: 1 | -1) => {
+    const order = chatOrder(conversations);
+    if (!order.length) return;
+    const cur = order.findIndex(
+      (c) => c.id === selectedId || (!!c.compareGroup && c.compareGroup === current?.compareGroup),
+    );
+    const next = order[Math.min(Math.max(cur + dir, 0), order.length - 1)] ?? order[0];
+    selectChat(next.id);
   };
 
-  return (
-    <Box sx={{ display: "flex", height: "100vh", bgcolor: "background.default" }}>
-      <Sidebar
-        conversations={conversations}
-        selectedId={selectedId}
-        onSelect={(id) => setSelectedId(id)}
-        onNew={newChat}
-        onDelete={deleteChat}
-        onOpenSettings={() => setSettingsOpen(true)}
+  const actions: Record<CommandId, () => void> = {
+    "new-chat": newChat,
+    "new-comparison": newComparison,
+    settings: () => setSettingsOpen(true),
+    palette: () => setPaletteOpen((o) => !o),
+    "toggle-sidebar": () => setSidebarOpen((o) => !o),
+    stop: () => run.stop(),
+    "focus-composer": focusComposer,
+    find: () => {
+      setSidebarOpen(true);
+      setTimeout(() => searchRef.current?.focus(), 50);
+    },
+    "choose-model": () => {
+      if (view === "chat" && pillRef.current) setModelAnchor(pillRef.current.querySelector("button"));
+    },
+    "prev-chat": () => step(-1),
+    "next-chat": () => step(1),
+    "toggle-tools": () => !busy && setUseTools((t) => !t),
+  };
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  // The menu bar and the keyboard can both report one shortcut; act once.
+  const lastFired = useRef<{ id: string; at: number }>({ id: "", at: 0 });
+  const fire = useCallback((id: string) => {
+    const now = performance.now();
+    if (lastFired.current.id === id && now - lastFired.current.at < 200) return;
+    lastFired.current = { id, at: now };
+    actionsRef.current[id as CommandId]?.();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const id = shortcutFor(e);
+      if (!id) return;
+      e.preventDefault();
+      fire(id);
+    };
+    window.addEventListener("keydown", onKey);
+    const unlisten = listen<string>("menu", (e) => fire(e.payload));
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, [fire]);
+
+  const status: BackendStatus = {
+    modelCount: models.length,
+    reachable: [...new Set(models.map((m) => m.backendName))],
+    unreachable,
+    loading: modelsLoading && models.length === 0,
+  };
+
+  const commands: Command[] = useMemo(
+    () => [
+      { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
+      { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
+      {
+        id: "a-tools",
+        section: "Actions",
+        title: useTools ? "Turn Tools Off" : "Turn Tools On",
+        hint: "⇧⌘T",
+        icon: <BuildIcon />,
+        keywords: "agent",
+        run: () => setUseTools((t) => !t),
+      },
+      { id: "a-ws", section: "Actions", title: "Choose Workspace Folder…", icon: <FolderIcon />, keywords: "directory", run: chooseWorkspace },
+      { id: "a-prof", section: "Actions", title: "Manage Profiles…", icon: <PersonIcon />, run: () => setProfilesOpen(true) },
+      { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
+      { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
+      ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
+      { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
+      ...models.map((m) => ({
+        id: `m-${m.key}`,
+        section: "Models",
+        title: `Use ${m.name}`,
+        hint: m.key === model ? "Current" : m.backendName,
+        icon: m.key === model ? <CheckIcon /> : <MemoryIcon />,
+        keywords: m.backendName,
+        run: () => setModel(m.key),
+      })),
+      ...profiles.map((p) => ({
+        id: `p-${p.id}`,
+        section: "Profiles",
+        title: `Use profile ${p.name}`,
+        icon: <PersonIcon />,
+        run: () => chooseProfile(p.id),
+      })),
+      ...chatOrder(conversations).map((c) => ({
+        id: `c-${c.id}`,
+        section: "Chats",
+        title: c.title,
+        hint: c.model ? modelName(c.model) : undefined,
+        icon: c.compareGroup ? <CompareArrowsIcon /> : <ChatIcon />,
+        run: () => selectChat(c.id),
+      })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [models, model, profiles, conversations, useTools, sidebarOpen, busy],
+  );
+
+  const currentModel = models.find((m) => m.key === model);
+  const subtitle =
+    view === "compare"
+      ? "Same prompt, two models"
+      : [workspace ? basename(workspace) : null, profile?.name].filter(Boolean).join(", ") || "No workspace";
+  const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
+  const empty = run.messages.length === 0 && !busy;
+
+  const accessories = (
+    <>
+      <ComposerChip
+        icon={<BuildIcon />}
+        label="Tools"
+        active={useTools}
+        disabled={busy}
+        ariaLabel="Use tools"
+        tooltip={useTools ? "The model can call tools in an agent loop (⇧⌘T)" : "Tools are off: the model can only talk (⇧⌘T)"}
+        onClick={() => setUseTools((t) => !t)}
       />
+      {useTools && (
+        <ComposerChip
+          icon={null}
+          label={{ auto: "Auto", native: "Native", prompt: "Prompt" }[toolMode]}
+          disabled={busy || !model}
+          ariaLabel="Tool calling mode"
+          tooltip="How this model is asked to call tools"
+          onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "mode" })}
+        />
+      )}
+      <ComposerChip
+        icon={<FolderIcon />}
+        label={workspace ? basename(workspace) : "Workspace"}
+        active={!!workspace}
+        disabled={busy}
+        ariaLabel="Workspace folder"
+        tooltip={workspace ?? "Choose the folder the agent may work in"}
+        onClick={(e) => (workspace ? setMenuAnchor({ el: e.currentTarget, kind: "workspace" }) : chooseWorkspace())}
+      />
+      <ComposerChip
+        icon={<PersonIcon />}
+        label={profile?.name ?? "Profile"}
+        active={!!profile}
+        disabled={busy}
+        ariaLabel="Agent profile"
+        tooltip="A saved system prompt, model and tool set"
+        onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "profile" })}
+      />
+    </>
+  );
 
-      <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            px: 2,
-            py: 1,
-            borderBottom: 1,
-            borderColor: "divider",
-          }}
-        >
-          <Select
-            size="small"
-            value={models.some((m) => m.key === model) ? model : ""}
-            displayEmpty
-            onChange={(e) => setModel(e.target.value)}
-            sx={{ minWidth: 280 }}
-            disabled={busy}
-            aria-label="Model"
-            renderValue={(v) => (v ? modelName(v) : "No models found")}
-          >
-            {models.length === 0 && (
-              <MenuItem value="" disabled>
-                No models found
-              </MenuItem>
-            )}
-            {[...new Set(models.map((m) => m.backendName))].flatMap((backendName) => [
-              <ListSubheader key={`h-${backendName}`}>{backendName}</ListSubheader>,
-              ...models
-                .filter((m) => m.backendName === backendName)
-                .map((m) => (
-                  <MenuItem key={m.key} value={m.key}>
-                    <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 2 }}>
-                      <span>{m.name}</span>
-                      <Typography variant="caption" color="text.secondary">
-                        {[m.parameterSize, m.size ? formatBytes(m.size) : null].filter(Boolean).join(" · ")}
-                      </Typography>
-                    </Box>
-                  </MenuItem>
-                )),
-            ])}
-          </Select>
-          <Tooltip title="Refresh models">
-            <IconButton size="small" onClick={loadModels} aria-label="Refresh models">
-              <RefreshIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Select
-            size="small"
-            value={profileId ?? ""}
-            displayEmpty
-            disabled={busy}
-            onChange={(e) => {
-              if (e.target.value === "__manage") setProfilesOpen(true);
-              else chooseProfile(e.target.value || null);
-            }}
-            renderValue={(v) => (v ? (profiles.find((p) => p.id === v)?.name ?? "Profile") : "No profile")}
-            aria-label="Agent profile"
-            sx={{ minWidth: 140 }}
-          >
-            <MenuItem value="">No profile</MenuItem>
-            {profiles.map((p) => (
-              <MenuItem key={p.id} value={p.id}>
-                {p.name}
-              </MenuItem>
-            ))}
-            <MenuItem value="__manage" divider={false} sx={{ borderTop: 1, borderColor: "divider", fontStyle: "italic" }}>
-              Manage profiles…
-            </MenuItem>
-          </Select>
-          <Tooltip title="Let the model call tools (files, shell, web) in an agent loop">
-            <FormControlLabel
-              sx={{ ml: 1 }}
-              control={<Switch size="small" checked={useTools} onChange={(e) => setUseTools(e.target.checked)} disabled={busy} />}
-              label="Tools"
-            />
-          </Tooltip>
-          {useTools && (
-            <Tooltip title="How the model is asked to call tools. Auto uses native tool calling and switches to Prompt if the model doesn't support it.">
-              <Select
-                size="small"
-                value={toolMode}
-                onChange={(e) => changeToolMode(e.target.value as ToolMode)}
-                disabled={busy || !model}
-                aria-label="Tool calling mode"
-                sx={{ minWidth: 110 }}
-              >
-                <MenuItem value="auto">Auto</MenuItem>
-                <MenuItem value="native">Native</MenuItem>
-                <MenuItem value="prompt">Prompt</MenuItem>
-              </Select>
-            </Tooltip>
-          )}
-          <Tooltip title={workspace ? `Workspace: ${workspace}` : "Choose the folder the agent may work in"}>
-            <Chip
-              icon={<FolderOpenOutlinedIcon />}
-              label={workspace ? basename(workspace) : "No workspace"}
-              variant={workspace ? "filled" : "outlined"}
-              onClick={busy ? undefined : chooseWorkspace}
-              onDelete={workspace && !busy ? clearWorkspace : undefined}
-            />
-          </Tooltip>
-          <Box sx={{ flex: 1 }} />
-          {tps !== null && <Chip size="small" label={`${tps.toFixed(1)} tok/s`} />}
-        </Box>
-
-        <Box sx={{ flex: 1, overflowY: "auto", px: 3, py: 2 }}>
-          {error && (
-            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-              {error}
-            </Alert>
-          )}
-          {messages.length === 0 && !busy && (
-            <Box sx={{ textAlign: "center", mt: 12, color: "text.secondary" }}>
-              <Typography variant="h5" gutterBottom>
-                OpenHarness
-              </Typography>
-              <Typography variant="body2">Pick a local model and start a conversation.</Typography>
-            </Box>
-          )}
-          {messages.map((m) => {
-            if (m.role === "tool") return null;
-            return (
-              <Box key={m.id}>
-                {(m.content || !m.toolCalls?.length) && (
-                  <MessageBubble role={m.role} content={m.content} model={m.model ? modelName(m.model) : null} />
-                )}
-                {m.toolCalls?.map((call) => (
-                  <ToolCallCard
-                    key={call.id}
-                    call={call}
-                    result={messages.find((r) => r.role === "tool" && r.toolCallId === call.id)}
-                    awaitingApproval={awaiting.has(call.id)}
-                    running={busy}
-                    onDecide={(d) => decide(call.id, d)}
-                  />
-                ))}
-              </Box>
-            );
-          })}
-          {notices.map((n, i) => (
-            <Alert key={i} severity="info" sx={{ mb: 2 }}>
-              {n}
-            </Alert>
-          ))}
-          {busy && awaiting.size === 0 && (
-            <MessageBubble role="assistant" content={streamingText ?? ""} model={modelName(model)} streaming />
-          )}
-          <div ref={bottomRef} />
-        </Box>
-
-        <Box sx={{ p: 2, borderTop: 1, borderColor: "divider", display: "flex", gap: 1, alignItems: "flex-end" }}>
-          <TextField
-            fullWidth
-            multiline
-            maxRows={10}
-            placeholder={model ? `Message ${modelName(model)}` : "Select a model first"}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            disabled={!model}
+  return (
+    <Box sx={{ display: "flex", height: "100vh", position: "relative" }}>
+      {/* Sidebar (vibrant material shows through) */}
+      <Box
+        sx={{
+          width: sidebarOpen ? SIDEBAR_W : 0,
+          flexShrink: 0,
+          overflow: "hidden",
+          transition: "width 240ms cubic-bezier(0.2, 0.9, 0.3, 1)",
+          borderRight: sidebarOpen ? "0.5px solid var(--oh-separator)" : "none",
+        }}
+      >
+        <Box sx={{ width: SIDEBAR_W, height: "100%" }}>
+          <Sidebar
+            conversations={conversations}
+            selectedId={selectedId}
+            search={search}
+            onSearch={setSearch}
+            searchRef={searchRef}
+            onSelect={selectChat}
+            onDelete={deleteChat}
+            onRename={renameChat}
+            onOpenSettings={() => setSettingsOpen(true)}
+            status={status}
           />
-          {busy ? (
-            <Button variant="outlined" color="inherit" onClick={stop} startIcon={<StopIcon />}>
-              Stop
-            </Button>
-          ) : (
-            <Button variant="contained" onClick={send} disabled={!draft.trim() || !model} startIcon={<SendIcon />}>
-              Send
-            </Button>
-          )}
         </Box>
       </Box>
+
+      {/* Sidebar toggle stays beside the window controls, like Notes and Mail. */}
+      <Tooltip title={sidebarOpen ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"}>
+        <IconButton
+          size="small"
+          onClick={() => setSidebarOpen((o) => !o)}
+          aria-label="Toggle sidebar"
+          sx={{ position: "absolute", left: 80, top: 12, zIndex: 2 }}
+        >
+          <SidebarIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+
+      <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
+        {/* Unified toolbar */}
+        <Box
+          data-tauri-drag-region
+          sx={{
+            height: "var(--oh-toolbar-h)",
+            flexShrink: 0,
+            display: "grid",
+            gridTemplateColumns: "1fr auto 1fr",
+            alignItems: "center",
+            gap: 1,
+            pl: sidebarOpen ? 2 : 15,
+            pr: 1.5,
+            transition: "padding-left 240ms cubic-bezier(0.2, 0.9, 0.3, 1)",
+            borderBottom: "0.5px solid var(--oh-separator)",
+          }}
+        >
+          <Box data-tauri-drag-region sx={{ minWidth: 0 }}>
+            <Typography data-tauri-drag-region noWrap sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25 }}>
+              {windowTitle}
+            </Typography>
+            <Typography data-tauri-drag-region noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)", lineHeight: 1.25 }}>
+              {subtitle}
+            </Typography>
+          </Box>
+          <Box ref={pillRef} sx={{ minWidth: 0 }}>
+            {view === "chat" && (
+              <ModelPill
+                model={model}
+                models={models}
+                busy={!!run.streamingText}
+                rate={rate}
+                live={run.liveRate !== null}
+                onClick={(el) => !busy && setModelAnchor(el)}
+              />
+            )}
+          </Box>
+          <Box data-tauri-drag-region sx={{ display: "flex", justifyContent: "flex-end", gap: 0.25 }}>
+            <Tooltip title="Compare two models (⇧⌘N)">
+              <IconButton
+                size="small"
+                onClick={newComparison}
+                aria-label="Compare two models"
+                sx={view === "compare" && !selectedId ? { color: "var(--oh-accent)" } : undefined}
+              >
+                <CompareArrowsIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title="New chat (⌘N)">
+              <IconButton size="small" onClick={newChat} aria-label="New chat">
+                <NewChatIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        </Box>
+
+        {view === "compare" ? (
+          <CompareView
+            key={compareKey}
+            group={compareGroup}
+            models={models}
+            onCreated={(convs) => {
+              setConversations((cs) => [...convs, ...cs]);
+              setSelectedId(convs[0].id);
+            }}
+            onActivity={loadConversations}
+          />
+        ) : (
+          <>
+            <Box ref={scroll.ref} sx={{ flex: 1, overflowY: "auto" }}>
+              <Box sx={{ maxWidth: 800, mx: "auto", px: 4, pt: 3, pb: 2 }}>
+                {error && (
+                  <InlineNote tone="error" onClose={() => setError(null)}>
+                    {error}
+                  </InlineNote>
+                )}
+                {empty ? (
+                  <EmptyState
+                    model={currentModel}
+                    workspace={workspace}
+                    useTools={useTools}
+                    onSuggest={(t) => {
+                      setDraft(t);
+                      focusComposer();
+                    }}
+                  />
+                ) : (
+                  <MessageList
+                    messages={run.messages}
+                    streamingText={run.streamingText}
+                    streamingModel={model}
+                    awaiting={run.awaiting}
+                    notices={run.notices}
+                    error={run.error}
+                    onDismissError={() => run.setError(null)}
+                    onDecide={run.decide}
+                  />
+                )}
+              </Box>
+            </Box>
+            <Composer
+              inputRef={composerRef}
+              value={draft}
+              onChange={setDraft}
+              onSend={send}
+              onStop={run.stop}
+              busy={busy}
+              disabled={!model}
+              placeholder={model ? `Message ${modelName(model)}` : "Choose a model to start"}
+              accessories={accessories}
+            />
+          </>
+        )}
+      </Box>
+
+      <ModelMenu
+        anchor={modelAnchor}
+        models={models}
+        value={model}
+        onClose={() => setModelAnchor(null)}
+        onPick={setModel}
+        onRefresh={loadModels}
+      />
+
+      <Menu
+        anchorEl={menuAnchor?.el}
+        open={!!menuAnchor}
+        onClose={() => setMenuAnchor(null)}
+        anchorOrigin={{ vertical: "top", horizontal: "left" }}
+        transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+        slotProps={{ paper: { sx: { mt: -0.75, minWidth: 220 } } }}
+      >
+        {menuAnchor?.kind === "workspace" && [
+          <ListSubheader key="h">{workspace}</ListSubheader>,
+          <MenuItem
+            key="change"
+            onClick={() => {
+              setMenuAnchor(null);
+              chooseWorkspace();
+            }}
+          >
+            Choose Another Folder…
+          </MenuItem>,
+          <MenuItem
+            key="clear"
+            onClick={() => {
+              setMenuAnchor(null);
+              clearWorkspace();
+            }}
+          >
+            Remove Workspace
+          </MenuItem>,
+        ]}
+        {menuAnchor?.kind === "profile" && [
+          ...[{ id: null as string | null, name: "No profile" }, ...profiles].map((p) => (
+            <MenuItem
+              key={p.id ?? "none"}
+              onClick={() => {
+                setMenuAnchor(null);
+                chooseProfile(p.id);
+              }}
+              sx={{ gap: 1 }}
+            >
+              <Box sx={{ width: 14, display: "grid" }}>{p.id === profileId && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+              {p.name}
+            </MenuItem>
+          )),
+          <Box key="sep" sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />,
+          <MenuItem
+            key="manage"
+            onClick={() => {
+              setMenuAnchor(null);
+              setProfilesOpen(true);
+            }}
+            sx={{ pl: 4.25 }}
+          >
+            Manage Profiles…
+          </MenuItem>,
+        ]}
+        {menuAnchor?.kind === "mode" &&
+          (
+            [
+              ["auto", "Auto", "Native tool calls, switching to Prompt if the model can't"],
+              ["native", "Native", "The backend's tool-calling API"],
+              ["prompt", "Prompt", "Tools described in the prompt, for any model"],
+            ] as const
+          ).map(([value, label, detail]) => (
+            <MenuItem
+              key={value}
+              onClick={() => {
+                setMenuAnchor(null);
+                changeToolMode(value);
+              }}
+              sx={{ gap: 1, alignItems: "flex-start", py: 0.75 }}
+            >
+              <Box sx={{ width: 14, pt: "2px" }}>{toolMode === value && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+              <Box>
+                <Box>{label}</Box>
+                <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>
+                  {detail}
+                </Typography>
+              </Box>
+            </MenuItem>
+          ))}
+      </Menu>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
 
       <ProfilesDialog
         open={profilesOpen}

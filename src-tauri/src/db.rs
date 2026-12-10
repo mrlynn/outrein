@@ -66,6 +66,10 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE conversations ADD COLUMN profile_id TEXT;
     "#,
+    // v5: side-by-side comparisons share a group id
+    r#"
+    ALTER TABLE conversations ADD COLUMN compare_group TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -104,6 +108,8 @@ pub struct Conversation {
     pub model: Option<String>,
     pub workspace: Option<String>,
     pub profile_id: Option<String>,
+    /// Chats created together by Compare share this id.
+    pub compare_group: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -144,7 +150,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Conversation {
@@ -155,6 +161,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             created_at: r.get(4)?,
             updated_at: r.get(5)?,
             profile_id: r.get(6)?,
+            compare_group: r.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -172,6 +179,7 @@ pub fn create_conversation(
         model,
         workspace,
         profile_id: None,
+        compare_group: None,
         created_at: ts.clone(),
         updated_at: ts,
     };
@@ -180,6 +188,14 @@ pub fn create_conversation(
         params![c.id, c.title, c.model, c.workspace, c.created_at, c.updated_at],
     )?;
     Ok(c)
+}
+
+pub fn set_compare_group(conn: &Connection, id: &str, group: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE conversations SET compare_group = ?2 WHERE id = ?1",
+        params![id, group],
+    )?;
+    Ok(())
 }
 
 pub fn get_workspace(conn: &Connection, id: &str) -> AppResult<Option<String>> {
@@ -486,6 +502,19 @@ mod tests {
         assert!(!list_mcp_servers(&conn).unwrap()[0].enabled);
         delete_mcp_server(&conn, "a").unwrap();
         assert!(list_mcp_servers(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn compare_group_roundtrip() {
+        let conn = mem();
+        let a = create_conversation(&conn, Some("x::a".into()), None).unwrap();
+        set_compare_group(&conn, &a.id, "g1").unwrap();
+        assert_eq!(
+            list_conversations(&conn).unwrap()[0]
+                .compare_group
+                .as_deref(),
+            Some("g1")
+        );
     }
 
     #[test]

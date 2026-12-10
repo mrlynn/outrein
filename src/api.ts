@@ -53,6 +53,7 @@ export interface Conversation {
   model: string | null;
   workspace: string | null;
   profileId: string | null;
+  compareGroup: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -128,6 +129,8 @@ export const api = {
   listConversations: () => invoke<Conversation[]>("list_conversations"),
   createConversation: (model: string | null, workspace: string | null) =>
     invoke<Conversation>("create_conversation", { model, workspace }),
+  createComparison: (models: string[], workspace: string | null, profileId: string | null) =>
+    invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),
   setWorkspace: (id: string, workspace: string | null) =>
     invoke<void>("set_workspace", { id, workspace }),
   respondToolCall: (callId: string, decision: Decision) =>

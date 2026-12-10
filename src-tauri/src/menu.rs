@@ -1,0 +1,115 @@
+//! The macOS menu bar. Custom items send their id to the window as a `menu`
+//! event; the interface runs the matching command, so every shortcut is listed
+//! where Mac users look for it.
+
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Runtime};
+
+pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let item =
+        |id: &str, text: &str, accel: Option<&str>| MenuItem::with_id(app, id, text, true, accel);
+    let sep = || PredefinedMenuItem::separator(app);
+
+    let app_menu = Submenu::with_items(
+        app,
+        "OpenHarness",
+        true,
+        &[
+            &PredefinedMenuItem::about(
+                app,
+                Some("About OpenHarness"),
+                Some(AboutMetadata::default()),
+            )?,
+            &sep()?,
+            &item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
+            &sep()?,
+            &PredefinedMenuItem::services(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item("new-chat", "New Chat", Some("CmdOrCtrl+N"))?,
+            &item(
+                "new-comparison",
+                "New Comparison",
+                Some("CmdOrCtrl+Shift+N"),
+            )?,
+            &sep()?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+            &sep()?,
+            &item("find", "Find Chats…", Some("CmdOrCtrl+F"))?,
+        ],
+    )?;
+
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &item("toggle-sidebar", "Toggle Sidebar", Some("Ctrl+Cmd+S"))?,
+            &item("palette", "Command Palette…", Some("CmdOrCtrl+K"))?,
+            &sep()?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+
+    let chat = Submenu::with_items(
+        app,
+        "Chat",
+        true,
+        &[
+            &item("focus-composer", "Write a Message", Some("CmdOrCtrl+L"))?,
+            &item("choose-model", "Choose Model…", Some("CmdOrCtrl+Shift+M"))?,
+            &item("toggle-tools", "Toggle Tools", Some("CmdOrCtrl+Shift+T"))?,
+            &item("stop", "Stop Generating", Some("CmdOrCtrl+."))?,
+            &sep()?,
+            &item("prev-chat", "Previous Chat", Some("Alt+CmdOrCtrl+Up"))?,
+            &item("next-chat", "Next Chat", Some("Alt+CmdOrCtrl+Down"))?,
+        ],
+    )?;
+
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+        ],
+    )?;
+
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &chat, &window])
+}
+
+pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    app.set_menu(build(app)?)?;
+    app.on_menu_event(|app, event| {
+        let _ = app.emit("menu", event.id().0.as_str());
+    });
+    Ok(())
+}
