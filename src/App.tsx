@@ -4,22 +4,32 @@ import {
   Box,
   Button,
   Chip,
+  FormControlLabel,
   IconButton,
   MenuItem,
   Select,
+  Switch,
   TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
+import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import SendIcon from "@mui/icons-material/ArrowUpward";
 import StopIcon from "@mui/icons-material/Stop";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import { api, formatBytes, type Conversation, type Message, type ModelInfo } from "./api";
+import { api, formatBytes, type Conversation, type Decision, type Message, type ModelInfo } from "./api";
+import { ToolCallCard } from "./components/ToolCallCard";
 import { Sidebar } from "./components/Sidebar";
 import { MessageBubble } from "./components/MessageBubble";
 import { SettingsDialog } from "./components/SettingsDialog";
 
 const LAST_MODEL_KEY = "openharness.lastModel";
+const USE_TOOLS_KEY = "openharness.useTools";
+
+function basename(path: string): string {
+  return path.split("/").filter(Boolean).pop() ?? path;
+}
 
 export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -32,6 +42,11 @@ export default function App() {
   const [tps, setTps] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
+  // Workspace for a chat that hasn't been created yet.
+  const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
+  const [awaiting, setAwaiting] = useState<Set<string>>(new Set());
+  const [notices, setNotices] = useState<string[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const busy = streamingText !== null;
@@ -62,11 +77,48 @@ export default function App() {
   }, [model]);
 
   useEffect(() => {
+    localStorage.setItem(USE_TOOLS_KEY, String(useTools));
+  }, [useTools]);
+
+  const current = conversations.find((c) => c.id === selectedId);
+  const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+
+  const chooseWorkspace = async () => {
+    const picked = await openDialog({ directory: true, multiple: false, title: "Choose a workspace folder" });
+    if (typeof picked !== "string") return;
+    if (selectedId) {
+      await api.setWorkspace(selectedId, picked);
+      loadConversations();
+    } else {
+      setDraftWorkspace(picked);
+    }
+  };
+
+  const clearWorkspace = async () => {
+    if (selectedId) {
+      await api.setWorkspace(selectedId, null);
+      loadConversations();
+    } else {
+      setDraftWorkspace(null);
+    }
+  };
+
+  const decide = (callId: string, decision: Decision) => {
+    api.respondToolCall(callId, decision);
+    setAwaiting((s) => {
+      const next = new Set(s);
+      next.delete(callId);
+      return next;
+    });
+  };
+
+  useEffect(() => {
     if (!selectedId) {
       setMessages([]);
       return;
     }
     api.listMessages(selectedId).then(setMessages);
+    setNotices([]);
     const conv = conversations.find((c) => c.id === selectedId);
     if (conv?.model && models.some((m) => m.name === conv.model)) setModel(conv.model);
     // only when switching conversations
@@ -81,6 +133,8 @@ export default function App() {
     setSelectedId(null);
     setMessages([]);
     setTps(null);
+    setNotices([]);
+    setDraftWorkspace(null);
   };
 
   const deleteChat = async (id: string) => {
@@ -98,14 +152,16 @@ export default function App() {
 
     let convId = selectedId;
     if (!convId) {
-      const conv = await api.createConversation(model);
+      const conv = await api.createConversation(model, draftWorkspace);
       convId = conv.id;
+      setConversations((cs) => [conv, ...cs]);
       setSelectedId(conv.id);
     }
 
+    setNotices([]);
     setStreamingText("");
     try {
-      await api.sendMessage(convId, model, content, (ev) => {
+      await api.sendMessage(convId, model, content, useTools, (ev) => {
         switch (ev.event) {
           case "started":
             setMessages((m) => [...m, ev.data.userMessage]);
@@ -114,10 +170,23 @@ export default function App() {
           case "delta":
             setStreamingText((t) => (t ?? "") + ev.data.text);
             break;
+          case "assistant":
+            setMessages((m) => [...m, ev.data.message]);
+            setStreamingText("");
+            break;
+          case "approvalNeeded":
+            setAwaiting((s) => new Set(s).add(ev.data.callId));
+            break;
+          case "toolResult":
+            setMessages((m) => [...m, ev.data.message]);
+            break;
+          case "notice":
+            setNotices((n) => [...n, ev.data.text]);
+            break;
           case "finished":
-            setMessages((m) => [...m, ev.data.assistantMessage]);
             setTps(ev.data.tokensPerSecond);
             setStreamingText(null);
+            setAwaiting(new Set());
             break;
         }
       });
@@ -186,6 +255,22 @@ export default function App() {
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+          <Tooltip title="Let the model call tools (files, shell, web) in an agent loop">
+            <FormControlLabel
+              sx={{ ml: 1 }}
+              control={<Switch size="small" checked={useTools} onChange={(e) => setUseTools(e.target.checked)} disabled={busy} />}
+              label="Tools"
+            />
+          </Tooltip>
+          <Tooltip title={workspace ? `Workspace: ${workspace}` : "Choose the folder the agent may work in"}>
+            <Chip
+              icon={<FolderOpenOutlinedIcon />}
+              label={workspace ? basename(workspace) : "No workspace"}
+              variant={workspace ? "filled" : "outlined"}
+              onClick={busy ? undefined : chooseWorkspace}
+              onDelete={workspace && !busy ? clearWorkspace : undefined}
+            />
+          </Tooltip>
           <Box sx={{ flex: 1 }} />
           {tps !== null && <Chip size="small" label={`${tps.toFixed(1)} tok/s`} />}
         </Box>
@@ -204,10 +289,34 @@ export default function App() {
               <Typography variant="body2">Pick a local model and start a conversation.</Typography>
             </Box>
           )}
-          {messages.map((m) => (
-            <MessageBubble key={m.id} role={m.role} content={m.content} model={m.model} />
+          {messages.map((m) => {
+            if (m.role === "tool") return null;
+            return (
+              <Box key={m.id}>
+                {(m.content || !m.toolCalls?.length) && (
+                  <MessageBubble role={m.role} content={m.content} model={m.model} />
+                )}
+                {m.toolCalls?.map((call) => (
+                  <ToolCallCard
+                    key={call.id}
+                    call={call}
+                    result={messages.find((r) => r.role === "tool" && r.toolCallId === call.id)}
+                    awaitingApproval={awaiting.has(call.id)}
+                    running={busy}
+                    onDecide={(d) => decide(call.id, d)}
+                  />
+                ))}
+              </Box>
+            );
+          })}
+          {notices.map((n, i) => (
+            <Alert key={i} severity="info" sx={{ mb: 2 }}>
+              {n}
+            </Alert>
           ))}
-          {busy && <MessageBubble role="assistant" content={streamingText ?? ""} model={model} streaming />}
+          {busy && awaiting.size === 0 && (
+            <MessageBubble role="assistant" content={streamingText ?? ""} model={model} streaming />
+          )}
           <div ref={bottomRef} />
         </Box>
 

@@ -1,6 +1,21 @@
 import { useEffect, useState } from "react";
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
-import { api } from "../api";
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { api, type Permission, type ToolSetting } from "../api";
 
 interface Props {
   open: boolean;
@@ -9,10 +24,18 @@ interface Props {
 
 export function SettingsDialog({ open, onClose }: Props) {
   const [url, setUrl] = useState("");
+  const [tools, setTools] = useState<ToolSetting[]>([]);
 
   useEffect(() => {
-    if (open) api.getOllamaUrl().then(setUrl);
+    if (!open) return;
+    api.getOllamaUrl().then(setUrl);
+    api.listToolSettings().then(setTools);
   }, [open]);
+
+  const changePermission = async (name: string, permission: Permission) => {
+    await api.setToolPermission(name, permission);
+    setTools((ts) => ts.map((t) => (t.name === name ? { ...t, permission } : t)));
+  };
 
   const save = async () => {
     await api.setOllamaUrl(url);
@@ -20,7 +43,7 @@ export function SettingsDialog({ open, onClose }: Props) {
   };
 
   return (
-    <Dialog open={open} onClose={() => onClose(false)} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={() => onClose(false)} maxWidth="md" fullWidth>
       <DialogTitle>Settings</DialogTitle>
       <DialogContent>
         <TextField
@@ -30,8 +53,45 @@ export function SettingsDialog({ open, onClose }: Props) {
           onChange={(e) => setUrl(e.target.value)}
           fullWidth
           margin="dense"
-          autoFocus
         />
+
+        <Typography variant="subtitle1" sx={{ mt: 3, mb: 0.5, fontWeight: 600 }}>
+          Tool permissions
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          Allow runs a tool without asking, Ask pauses for your approval each time, and Deny blocks it. Changes save
+          immediately.
+        </Typography>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Tool</TableCell>
+              <TableCell>What it can do</TableCell>
+              <TableCell width={140}>Permission</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {tools.map((t) => (
+              <TableRow key={t.name}>
+                <TableCell sx={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{t.name}</TableCell>
+                <TableCell>{t.risk}</TableCell>
+                <TableCell>
+                  <Select
+                    size="small"
+                    fullWidth
+                    value={t.permission}
+                    onChange={(e) => changePermission(t.name, e.target.value as Permission)}
+                    aria-label={`Permission for ${t.name}`}
+                  >
+                    <MenuItem value="allow">Allow</MenuItem>
+                    <MenuItem value="ask">Ask</MenuItem>
+                    <MenuItem value="deny">Deny</MenuItem>
+                  </Select>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </DialogContent>
       <DialogActions>
         <Button onClick={() => onClose(false)}>Cancel</Button>
