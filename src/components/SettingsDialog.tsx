@@ -66,7 +66,7 @@ export function SettingsDialog({ open, onClose }: Props) {
 
   return (
     <Dialog open={open} onClose={() => onClose(false)} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ textAlign: "center", pb: 0.5 }}>{tabs.find((t) => t.id === tab)!.label}</DialogTitle>
+      <DialogTitle sx={{ textAlign: "center", pb: 0.5 }}>Settings</DialogTitle>
       <Box
         role="tablist"
         sx={{

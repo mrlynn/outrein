@@ -129,6 +129,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               select
               size="small"
               label="Default model"
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               value={editing.model ?? ""}
               onChange={(e) => setEditing({ ...editing, model: e.target.value || null })}
             >
@@ -198,7 +199,9 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
             Delete profile
           </Button>
         )}
-        <Button onClick={() => onClose(changed)}>Close</Button>
+        <Button variant="outlined" onClick={() => onClose(changed)}>
+          Close
+        </Button>
         <Button variant="contained" onClick={save}>
           Save profile
         </Button>

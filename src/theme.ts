@@ -185,8 +185,31 @@ export function makeTheme(accent: string) {
       MuiDialogTitle: { styleOverrides: { root: { fontSize: 15, fontWeight: 600, padding: "16px 20px 8px" } } },
       MuiDialogActions: { styleOverrides: { root: { padding: "12px 20px 16px" } } },
       MuiBackdrop: { styleOverrides: { root: { backgroundColor: "rgba(0,0,0,0.18)" } } },
+      // Mac forms put a plain label above each field instead of a floating one.
+      MuiTextField: { defaultProps: { slotProps: { inputLabel: { shrink: true } } } },
+      MuiInputLabel: {
+        styleOverrides: {
+          root: {
+            position: "static !important" as "static",
+            transform: "none !important",
+            maxWidth: "none",
+            marginBottom: 4,
+            fontSize: 12,
+            fontWeight: 500,
+            lineHeight: 1.4,
+            color: "var(--oh-label-2)",
+            "&.Mui-focused": { color: "var(--oh-label-2)" },
+            "&.Mui-disabled": { color: "var(--oh-label-3)" },
+          },
+        },
+      },
+      MuiFormHelperText: {
+        styleOverrides: { root: { marginLeft: 0, marginRight: 0, marginTop: 4, fontSize: 11, color: "var(--oh-label-2)" } },
+      },
       MuiOutlinedInput: {
         styleOverrides: {
+          notchedOutline: { top: 0, "& legend": { display: "none" } },
+          multiline: { padding: "6px 8px", "& textarea": { padding: 0 } },
           root: {
             borderRadius: 6,
             backgroundColor: "var(--oh-elevated)",

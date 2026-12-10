@@ -48,16 +48,13 @@ export function BackendsSection({ backends, onChange }: Props) {
 
   return (
     <Box>
-      <Typography variant="subtitle1" sx={{ mb: 0.5, fontWeight: 600 }}>
-        Model servers
-      </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         Models from every enabled server appear in the picker. LM Studio and MLX (<code>mlx_lm.server</code>) use the
         OpenAI-compatible API; so does anything you add here, such as llama.cpp or vLLM.
       </Typography>
       <Stack spacing={1.5}>
         {backends.map((b, i) => (
-          <Stack key={b.id} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+          <Stack key={b.id} direction="row" spacing={1} sx={{ alignItems: "flex-end" }}>
             <Switch
               size="small"
               checked={b.enabled}
