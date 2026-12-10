@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Box, IconButton, Tooltip, Typography } from "@mui/material";
+import { Box, Collapse, IconButton, Tooltip, Typography } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import CheckIcon from "@mui/icons-material/Check";
+import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -10,6 +11,36 @@ interface Props {
   content: string;
   model?: string | null;
   streaming?: boolean;
+  /** Live reasoning while a reply is streaming. Saved messages keep it inside `content`. */
+  reasoning?: string;
+}
+
+const THINK_OPEN = "<think>";
+const THINK_CLOSE = "</think>";
+
+/** Pulls reasoning out of a saved message. Unclosed blocks count as reasoning too. */
+export function splitThink(input: string): { visible: string; reasoning: string } {
+  let visible = "";
+  let reasoning = "";
+  let rest = input;
+  while (rest.length) {
+    const start = rest.indexOf(THINK_OPEN);
+    if (start < 0) {
+      visible += rest;
+      break;
+    }
+    visible += rest.slice(0, start);
+    const after = rest.slice(start + THINK_OPEN.length);
+    const end = after.indexOf(THINK_CLOSE);
+    if (end < 0) {
+      reasoning += after;
+      break;
+    }
+    if (reasoning) reasoning += "\n";
+    reasoning += after.slice(0, end);
+    rest = after.slice(end + THINK_CLOSE.length);
+  }
+  return { visible: visible.trim(), reasoning: reasoning.trim() };
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -79,7 +110,62 @@ const markdownComponents: Components = {
   },
 };
 
-export function MessageBubble({ role, content, model, streaming }: Props) {
+function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return null;
+  return (
+    <Box sx={{ mb: 0.75 }}>
+      <Box
+        component="button"
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        sx={{
+          all: "unset",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 0.25,
+          cursor: "pointer",
+          fontSize: 12,
+          fontWeight: 600,
+          color: "var(--oh-label-2)",
+          borderRadius: "6px",
+          px: 0.5,
+          "&:hover": { color: "var(--oh-label)", bgcolor: "var(--oh-fill)" },
+          "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+        }}
+      >
+        <ChevronRightIcon sx={{ fontSize: 16, transform: open ? "rotate(90deg)" : "none", transition: "transform 160ms" }} />
+        {streaming && !open ? "Reasoning…" : "Reasoning"}
+      </Box>
+      <Collapse in={open} timeout={160}>
+        <Box
+          component="pre"
+          className="selectable"
+          sx={{
+            m: 0,
+            mt: 0.5,
+            p: 1,
+            maxHeight: 240,
+            overflow: "auto",
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+            fontFamily: "var(--oh-mono)",
+            fontSize: 12,
+            lineHeight: 1.5,
+            color: "var(--oh-label-2)",
+            bgcolor: "var(--oh-code)",
+            borderRadius: "6px",
+          }}
+        >
+          {text}
+        </Box>
+      </Collapse>
+    </Box>
+  );
+}
+
+export function MessageBubble({ role, content, model, streaming, reasoning }: Props) {
   if (role === "user") {
     return (
       <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2.5, animation: "oh-rise 180ms ease-out" }}>
@@ -103,7 +189,10 @@ export function MessageBubble({ role, content, model, streaming }: Props) {
     );
   }
 
-  const empty = !content;
+  const saved = reasoning === undefined ? splitThink(content) : { visible: content, reasoning };
+  const visible = saved.visible;
+  const thought = saved.reasoning;
+  const empty = !visible;
   return (
     <Box sx={{ mb: 2.5, position: "relative", "&:hover .oh-actions": { opacity: 1 } }}>
       {model && (
@@ -111,14 +200,15 @@ export function MessageBubble({ role, content, model, streaming }: Props) {
           <Typography variant="caption" sx={{ color: "var(--oh-label-2)", fontWeight: 600 }}>
             {model}
           </Typography>
-          {!streaming && content && (
+          {!streaming && visible && (
             <Box className="oh-actions" sx={{ opacity: 0, transition: "opacity 120ms" }}>
-              <CopyButton text={content} label="Copy reply" />
+              <CopyButton text={visible} label="Copy reply" />
             </Box>
           )}
         </Box>
       )}
-      {streaming && empty ? (
+      <ThinkBlock text={thought} streaming={streaming} />
+      {empty && streaming && !thought && (
         <Typography
           sx={{
             fontSize: 14,
@@ -135,7 +225,8 @@ export function MessageBubble({ role, content, model, streaming }: Props) {
         >
           Thinking
         </Typography>
-      ) : (
+      )}
+      {!empty && (
         <Box
           className="selectable"
           sx={{
@@ -171,7 +262,7 @@ export function MessageBubble({ role, content, model, streaming }: Props) {
           }}
         >
           <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-            {content}
+            {visible}
           </Markdown>
         </Box>
       )}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Decision, type Message } from "./api";
+import { api, type ContextUsage, type Decision, type Message } from "./api";
 
 export interface RunStats {
   tokensPerSecond: number | null;
@@ -14,6 +14,8 @@ export interface RunStats {
 export function useAgentRun(conversationId: string | null) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [streamingText, setStreamingText] = useState<string | null>(null);
+  const [streamingThink, setStreamingThink] = useState("");
+  const [context, setContext] = useState<ContextUsage | null>(null);
   const [awaiting, setAwaiting] = useState<Set<string>>(new Set());
   const [notices, setNotices] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +33,8 @@ export function useAgentRun(conversationId: string | null) {
     setNotices([]);
     setError(null);
     setStats(null);
+    setContext(null);
+    setStreamingThink("");
     if (conversationId) api.listMessages(conversationId).then(setMessages);
     else setMessages([]);
   }, [conversationId]);
@@ -49,6 +53,7 @@ export function useAgentRun(conversationId: string | null) {
     setError(null);
     setStats(null);
     setStreamingText("");
+    setStreamingThink("");
     const started = performance.now();
     let chunks = 0;
     let firstChunk = 0;
@@ -61,6 +66,12 @@ export function useAgentRun(conversationId: string | null) {
         switch (ev.event) {
           case "started":
             setMessages((m) => [...m, ev.data.userMessage]);
+            break;
+          case "thinkDelta":
+            setStreamingThink((t) => t + ev.data.text);
+            break;
+          case "context":
+            setContext(ev.data);
             break;
           case "delta": {
             setStreamingText((t) => (t ?? "") + ev.data.text);
@@ -76,6 +87,7 @@ export function useAgentRun(conversationId: string | null) {
           case "assistant":
             setMessages((m) => [...m, ev.data.message]);
             setStreamingText("");
+            setStreamingThink("");
             break;
           case "approvalNeeded":
             setAwaiting((s) => new Set(s).add(ev.data.callId));
@@ -105,6 +117,7 @@ export function useAgentRun(conversationId: string | null) {
       setError(String(e));
     } finally {
       setStreamingText(null);
+      setStreamingThink("");
       setLiveRate(null);
     }
   }, []);
@@ -122,5 +135,20 @@ export function useAgentRun(conversationId: string | null) {
     });
   }, []);
 
-  return { messages, streamingText, busy, awaiting, notices, error, stats, liveRate, send, stop, decide, setError };
+  return {
+    messages,
+    streamingText,
+    streamingThink,
+    context,
+    busy,
+    awaiting,
+    notices,
+    error,
+    stats,
+    liveRate,
+    send,
+    stop,
+    decide,
+    setError,
+  };
 }

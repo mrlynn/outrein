@@ -1,9 +1,14 @@
-//! Minimal Ollama client: list local models and stream a chat completion.
-//! Later steps will put this behind a `Backend` trait alongside LM Studio and MLX.
+//! Ollama client: list local models and stream a chat completion.
+//! OpenAI-compatible servers go through `openai.rs`; `backend.rs` picks which.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
+use crate::context::GenParams;
 use crate::error::{AppError, AppResult};
 
 pub const DEFAULT_BASE_URL: &str = "http://localhost:11434";
@@ -68,6 +73,57 @@ pub struct ToolCall {
     #[serde(skip)]
     pub id: Option<String>,
     pub function: ToolCallFunction,
+    /// Set when the model emitted a tool call we could not parse. The loop
+    /// reports it back instead of running the tool.
+    #[serde(skip)]
+    pub parse_error: Option<String>,
+}
+
+impl ToolCall {
+    #[cfg(test)]
+    pub fn ok(name: impl Into<String>, arguments: Value) -> Self {
+        Self {
+            id: None,
+            function: ToolCallFunction {
+                name: name.into(),
+                arguments,
+            },
+            parse_error: None,
+        }
+    }
+
+    /// Turns argument strings into objects, and flags JSON that is not empty
+    /// and not valid so the agent can hand the error back.
+    pub fn normalize(&mut self) {
+        if self.parse_error.is_some() {
+            return;
+        }
+        let Value::String(raw) = &self.function.arguments else {
+            return;
+        };
+        let raw = raw.trim().to_string();
+        if raw.is_empty() {
+            self.function.arguments = json!({});
+            return;
+        }
+        match serde_json::from_str::<Value>(&raw) {
+            Ok(v) => self.function.arguments = v,
+            Err(e) => {
+                self.parse_error = Some(format!(
+                    "invalid JSON arguments: {e}; raw: {}",
+                    clip(&raw, 180)
+                ));
+                self.function.arguments = json!({});
+            }
+        }
+    }
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    s.chars().take(max).collect::<String>() + "…"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +140,17 @@ struct ChatRequest<'a> {
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<&'a [serde_json::Value]>,
+    /// Ask reasoning models to think, or not. Omitted when the user left it on the model default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    think: Option<bool>,
+    options: ChatOptions,
+}
+
+#[derive(Serialize)]
+struct ChatOptions {
+    num_ctx: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f32>,
 }
 
 /// One line of Ollama's NDJSON chat stream.
@@ -136,18 +203,23 @@ impl Ollama {
     }
 
     /// Streams a chat completion, calling `on_chunk` for each parsed line.
-    /// Returns when the backend reports `done` or the stream ends.
+    /// Returns when the backend reports `done`, the stream ends, or `cancel` is set.
     pub async fn chat_stream<F>(
         &self,
         model: &str,
         messages: &[ChatMessage],
         tools: Option<&[serde_json::Value]>,
+        params: &GenParams,
+        cancel: &AtomicBool,
         mut on_chunk: F,
     ) -> AppResult<()>
     where
         F: FnMut(ChatChunk) -> AppResult<()>,
     {
-        let res = self
+        if cancel.load(Ordering::SeqCst) {
+            return Err(cancelled());
+        }
+        let request = self
             .http
             .post(format!("{}/api/chat", self.base_url))
             .json(&ChatRequest {
@@ -155,9 +227,19 @@ impl Ollama {
                 messages,
                 stream: true,
                 tools,
+                think: params.think,
+                options: ChatOptions {
+                    num_ctx: params.num_ctx,
+                    temperature: params.temperature,
+                },
             })
-            .send()
-            .await?;
+            .send();
+        tokio::pin!(request);
+        let res = tokio::select! {
+            biased;
+            _ = wait_cancelled(cancel) => return Err(cancelled()),
+            res = &mut request => res?,
+        };
         if !res.status().is_success() {
             let status = res.status();
             let body = res.text().await.unwrap_or_default();
@@ -166,7 +248,13 @@ impl Ollama {
 
         let mut stream = res.bytes_stream();
         let mut buf: Vec<u8> = Vec::new();
-        while let Some(bytes) = stream.next().await {
+        loop {
+            let next = tokio::select! {
+                biased;
+                _ = wait_cancelled(cancel) => return Err(cancelled()),
+                next = stream.next() => next,
+            };
+            let Some(bytes) = next else { break };
             buf.extend_from_slice(&bytes?);
             for line in drain_lines(&mut buf) {
                 let chunk = parse_line(&line)?;
@@ -181,6 +269,17 @@ impl Ollama {
             on_chunk(parse_line(&buf)?)?;
         }
         Ok(())
+    }
+}
+
+pub fn cancelled() -> AppError {
+    AppError::Other("cancelled".into())
+}
+
+/// Resolves once `cancel` is set. Dropping the HTTP future aborts the request.
+pub async fn wait_cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
 
@@ -284,17 +383,85 @@ mod tests {
         let client = Ollama::new(format!("http://{addr}"));
         let mut text = String::new();
         let mut done = false;
+        let cancel = std::sync::atomic::AtomicBool::new(false);
         client
-            .chat_stream("m", &[], None, |c| {
-                if let Some(m) = c.message {
-                    text.push_str(&m.content);
-                }
-                done |= c.done;
-                Ok(())
-            })
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &cancel,
+                |c| {
+                    if let Some(m) = c.message {
+                        text.push_str(&m.content);
+                    }
+                    done |= c.done;
+                    Ok(())
+                },
+            )
             .await
             .unwrap();
         assert_eq!(text, "Hello");
         assert!(done);
+    }
+
+    #[test]
+    fn normalize_flags_broken_argument_json() {
+        use serde_json::json;
+        let mut ok = ToolCall::ok("read_file", json!("{\"path\":\"a.txt\"}"));
+        ok.normalize();
+        assert!(ok.parse_error.is_none());
+        assert_eq!(ok.function.arguments["path"], "a.txt");
+
+        let mut empty = ToolCall::ok("list_dir", json!("  "));
+        empty.normalize();
+        assert!(empty.parse_error.is_none());
+        assert_eq!(empty.function.arguments, json!({}));
+
+        let mut bad = ToolCall::ok("read_file", json!("{nope"));
+        bad.normalize();
+        assert!(bad.parse_error.as_ref().unwrap().contains("invalid JSON"));
+    }
+
+    /// A server that accepts the request and then never replies. Stop must
+    /// return without waiting out that stall.
+    #[tokio::test]
+    async fn cancel_aborts_a_stalled_request() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await;
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let err = client
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &cancel,
+                |_| Ok(()),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "elapsed {:?}",
+            started.elapsed()
+        );
+        assert!(err.to_string().contains("cancelled"));
     }
 }

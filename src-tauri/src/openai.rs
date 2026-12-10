@@ -3,14 +3,16 @@
 //! reassembles tool-call argument fragments.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::context::GenParams;
 use crate::error::{AppError, AppResult};
-use crate::ollama::{ChatChunk, ChatMessage, ModelInfo, ToolCall, ToolCallFunction};
+use crate::ollama::{self, ChatChunk, ChatMessage, ModelInfo, ToolCall, ToolCallFunction};
 
 pub struct OpenAiCompat {
     base_url: String,
@@ -131,29 +133,47 @@ impl OpenAiCompat {
         model: &str,
         messages: &[ChatMessage],
         tools: Option<&[Value]>,
+        params: &GenParams,
+        cancel: &AtomicBool,
         mut on_chunk: F,
     ) -> AppResult<()>
     where
         F: FnMut(ChatChunk) -> AppResult<()>,
     {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ollama::cancelled());
+        }
         let mut body = json!({
             "model": model,
             "messages": to_openai_messages(messages),
             "stream": true,
             "stream_options": { "include_usage": true },
+            "max_tokens": params.max_tokens,
         });
+        if let Some(t) = params.temperature {
+            body["temperature"] = json!(t);
+        }
+        // llama.cpp and MLX read this; servers that ignore unknown fields leave thinking alone.
+        if let Some(think) = params.think {
+            body["chat_template_kwargs"] = json!({ "enable_thinking": think });
+        }
         if let Some(t) = tools {
             body["tools"] = Value::from(t.to_vec());
         }
         let started = Instant::now();
-        let res = self
+        let request = self
             .req(
                 self.http
                     .post(format!("{}/chat/completions", self.base_url)),
             )
             .json(&body)
-            .send()
-            .await?;
+            .send();
+        tokio::pin!(request);
+        let res = tokio::select! {
+            biased;
+            _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
+            res = &mut request => res?,
+        };
         if !res.status().is_success() {
             let status = res.status();
             let text = res.text().await.unwrap_or_default();
@@ -164,7 +184,13 @@ impl OpenAiCompat {
         let mut completion_tokens = None;
         let mut buf: Vec<u8> = Vec::new();
         let mut stream = res.bytes_stream();
-        'outer: while let Some(bytes) = stream.next().await {
+        'outer: loop {
+            let next = tokio::select! {
+                biased;
+                _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
+                next = stream.next() => next,
+            };
+            let Some(bytes) = next else { break };
             buf.extend_from_slice(&bytes?);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
@@ -216,14 +242,19 @@ impl OpenAiCompat {
 
         let tool_calls: Vec<ToolCall> = calls
             .into_values()
-            .filter(|p| !p.name.is_empty())
-            .map(|p| ToolCall {
-                id: p.id,
-                function: ToolCallFunction {
-                    name: p.name,
-                    // Models sometimes send nothing or broken JSON for no-arg tools.
-                    arguments: serde_json::from_str(&p.args).unwrap_or_else(|_| json!({})),
-                },
+            .filter(|p| !p.name.is_empty() || !p.args.trim().is_empty())
+            .map(|p| {
+                let (arguments, parse_error) = assemble_arguments(&p.args);
+                let name = if p.name.is_empty() {
+                    "_invalid".to_string()
+                } else {
+                    p.name
+                };
+                ToolCall {
+                    id: p.id,
+                    function: ToolCallFunction { name, arguments },
+                    parse_error,
+                }
             })
             .collect();
         let elapsed = started.elapsed();
@@ -238,6 +269,25 @@ impl OpenAiCompat {
             eval_duration: completion_tokens.map(|_| elapsed.as_nanos() as u64),
             error: None,
         })
+    }
+}
+
+/// Empty argument text is a no-arg tool. Anything else must be JSON; a broken
+/// fragment is reported instead of being run as `{}`.
+fn assemble_arguments(raw: &str) -> (Value, Option<String>) {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return (json!({}), None);
+    }
+    match serde_json::from_str::<Value>(raw) {
+        Ok(v) => (v, None),
+        Err(e) => (
+            json!({}),
+            Some(format!(
+                "invalid JSON arguments: {e}; raw: {}",
+                raw.chars().take(180).collect::<String>()
+            )),
+        ),
     }
 }
 
@@ -311,14 +361,22 @@ mod tests {
         let mut text = String::new();
         let mut calls = Vec::new();
         let mut done = false;
-        c.chat_stream("m", &[ChatMessage::text("user", "hi")], Some(&[]), |ch| {
-            if let Some(m) = ch.message {
-                text.push_str(&m.content);
-                calls.extend(m.tool_calls.unwrap_or_default());
-            }
-            done |= ch.done;
-            Ok(())
-        })
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        c.chat_stream(
+            "m",
+            &[ChatMessage::text("user", "hi")],
+            Some(&[]),
+            &crate::context::GenParams::default(),
+            &cancel,
+            |ch| {
+                if let Some(m) = ch.message {
+                    text.push_str(&m.content);
+                    calls.extend(m.tool_calls.unwrap_or_default());
+                }
+                done |= ch.done;
+                Ok(())
+            },
+        )
         .await
         .unwrap();
         assert_eq!(text, "Let me look.");
@@ -332,10 +390,30 @@ mod tests {
     async fn surfaces_stream_errors() {
         let url = serve_once("data: {\"error\":{\"message\":\"model not loaded\"}}\n\n").await;
         let err = OpenAiCompat::new(url, None)
-            .chat_stream("m", &[], None, |_| Ok(()))
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &std::sync::atomic::AtomicBool::new(false),
+                |_| Ok(()),
+            )
             .await
             .unwrap_err();
         assert!(err.to_string().contains("model not loaded"));
+    }
+
+    #[test]
+    fn broken_argument_json_is_reported() {
+        let (value, err) = assemble_arguments("{");
+        assert_eq!(value, json!({}));
+        assert!(err.unwrap().contains("invalid JSON"));
+        let (value, err) = assemble_arguments("");
+        assert!(err.is_none());
+        assert_eq!(value, json!({}));
+        let (value, err) = assemble_arguments("{\"path\":\"a\"}");
+        assert!(err.is_none());
+        assert_eq!(value["path"], "a");
     }
 
     #[test]
@@ -349,6 +427,7 @@ mod tests {
                         name: "list_dir".into(),
                         arguments: json!({"path": "."}),
                     },
+                    parse_error: None,
                 }]),
                 ..Default::default()
             },

@@ -1,13 +1,16 @@
 mod agent;
 mod backend;
+mod context;
 mod db;
 mod error;
+mod ignore;
 mod mcp;
 mod menu;
 mod ollama;
 mod openai;
 mod profiles;
 mod prompt_tools;
+mod think;
 mod tools;
 
 use std::collections::HashMap;
@@ -119,6 +122,76 @@ fn set_tool_mode(
         &agent::tool_mode_key(&model),
         value.as_str().unwrap_or("auto"),
     )
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelPrefs {
+    num_ctx: u32,
+    temperature: Option<f32>,
+    think: Option<bool>,
+}
+
+fn prefs_of(state: &AppState, model: &str) -> AppResult<ModelPrefs> {
+    let conn = state.db.lock().unwrap();
+    let parsed = context::parse_prefs(
+        db::get_setting(&conn, &context::num_ctx_key(model))?.as_deref(),
+        db::get_setting(&conn, &context::temperature_key(model))?.as_deref(),
+        db::get_setting(&conn, &context::think_key(model))?.as_deref(),
+    );
+    Ok(ModelPrefs {
+        num_ctx: parsed.num_ctx,
+        temperature: parsed.temperature,
+        think: parsed.think,
+    })
+}
+
+#[tauri::command]
+fn get_model_prefs(state: State<'_, AppState>, model: String) -> AppResult<ModelPrefs> {
+    prefs_of(&state, &model)
+}
+
+/// `pref` is `numCtx`, `temperature`, or `think`. `value` null clears it back to the model default.
+#[tauri::command]
+fn set_model_pref(
+    state: State<'_, AppState>,
+    model: String,
+    pref: String,
+    value: Option<String>,
+) -> AppResult<ModelPrefs> {
+    let key = match pref.as_str() {
+        "numCtx" => context::num_ctx_key(&model),
+        "temperature" => context::temperature_key(&model),
+        "think" => context::think_key(&model),
+        other => return Err(AppError::Other(format!("unknown model setting `{other}`"))),
+    };
+    if let Some(value) = value.as_deref() {
+        if pref == "numCtx" {
+            let n: u32 = value
+                .parse()
+                .map_err(|_| AppError::Other("context window must be a number".into()))?;
+            if !(512..=131_072).contains(&n) {
+                return Err(AppError::Other(
+                    "context window must be between 512 and 131072".into(),
+                ));
+            }
+        } else if pref == "temperature" {
+            let t: f32 = value
+                .parse()
+                .map_err(|_| AppError::Other("temperature must be a number".into()))?;
+            if !(0.0..=2.0).contains(&t) {
+                return Err(AppError::Other(
+                    "temperature must be between 0 and 2".into(),
+                ));
+            }
+        } else if value != "on" && value != "off" {
+            return Err(AppError::Other("thinking must be on or off".into()));
+        }
+        db::set_setting(&state.db.lock().unwrap(), &key, value)?;
+    } else {
+        db::delete_setting(&state.db.lock().unwrap(), &key)?;
+    }
+    prefs_of(&state, &model)
 }
 
 #[tauri::command]
@@ -440,6 +513,8 @@ pub fn run() {
             save_backends,
             get_tool_mode,
             set_tool_mode,
+            get_model_prefs,
+            set_model_pref,
             list_profiles,
             save_profile,
             delete_profile,

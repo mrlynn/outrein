@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
 import { api, modelName, normalizeModelKey, type Conversation, type ModelEntry } from "../api";
+import { SamplingChip } from "./ModelPill";
 import { useAgentRun, type RunStats } from "../useAgentRun";
 import { useStickToBottom } from "../useStickToBottom";
 import { MessageList } from "./MessageList";
@@ -12,8 +15,17 @@ interface Props {
   /** The two chats of an existing comparison, or null to start a new one. */
   group: Conversation[] | null;
   models: ModelEntry[];
+  workspace: string | null;
+  profileId: string | null;
+  profileName: string | null;
+  initialUseTools: boolean;
+  onChooseWorkspace: () => void;
   onCreated: (convs: Conversation[]) => void;
   onActivity: () => void;
+}
+
+function basename(path: string): string {
+  return path.split("/").filter(Boolean).pop() ?? path;
 }
 
 function Stats({ stats, faster }: { stats: RunStats | null; faster: boolean }) {
@@ -78,8 +90,10 @@ function Pane({
           busy={!!run.streamingText}
           rate={run.liveRate}
           live={run.liveRate !== null}
+          context={run.context}
           onClick={(el) => !locked && !run.busy && setAnchor(el)}
         />
+        <SamplingChip model={model} disabled={run.busy} />
         <Box sx={{ flex: 1 }} />
         <Stats stats={run.stats} faster={faster} />
       </Box>
@@ -92,6 +106,7 @@ function Pane({
         <MessageList
           messages={run.messages}
           streamingText={run.streamingText}
+          streamingThink={run.streamingThink}
           streamingModel={model}
           awaiting={run.awaiting}
           notices={run.notices}
@@ -113,13 +128,23 @@ function Pane({
 }
 
 /** Sends each prompt to two models at once and shows the replies side by side. */
-export function CompareView({ group, models, onCreated, onActivity }: Props) {
+export function CompareView({
+  group,
+  models,
+  workspace,
+  profileId,
+  profileName,
+  initialUseTools,
+  onChooseWorkspace,
+  onCreated,
+  onActivity,
+}: Props) {
   const [ids, setIds] = useState<[string | null, string | null]>([group?.[0]?.id ?? null, group?.[1]?.id ?? null]);
   const [pick, setPick] = useState<[string, string]>([
     normalizeModelKey(group?.[0]?.model ?? models[0]?.key ?? ""),
     normalizeModelKey(group?.[1]?.model ?? models[1]?.key ?? models[0]?.key ?? ""),
   ]);
-  const [useTools, setUseTools] = useState(false);
+  const [useTools, setUseTools] = useState(initialUseTools);
   const [draft, setDraft] = useState("");
   const left = useAgentRun(ids[0]);
   const right = useAgentRun(ids[1]);
@@ -147,7 +172,7 @@ export function CompareView({ group, models, onCreated, onActivity }: Props) {
     if (!content || busy || !pick[0] || !pick[1]) return;
     setDraft("");
     if (!locked) {
-      const convs = await api.createComparison([pick[0], pick[1]], null, null);
+      const convs = await api.createComparison([pick[0], pick[1]], workspace, profileId);
       setIds([convs[0].id, convs[1].id]);
       onCreated(convs);
       await Promise.all([
@@ -185,15 +210,40 @@ export function CompareView({ group, models, onCreated, onActivity }: Props) {
         disabled={!pick[0] || !pick[1]}
         placeholder="Send the same message to both models"
         accessories={
-          <ComposerChip
-            icon={<BuildIcon />}
-            label="Tools"
-            active={useTools}
-            disabled={busy}
-            ariaLabel="Use tools"
-            tooltip="Comparisons have no workspace folder, so file and shell tools won't work; web and MCP tools do."
-            onClick={() => setUseTools((t) => !t)}
-          />
+          <>
+            <ComposerChip
+              icon={<BuildIcon />}
+              label="Tools"
+              active={useTools}
+              disabled={busy}
+              ariaLabel="Use tools"
+              tooltip={
+                workspace
+                  ? `File and shell tools use ${workspace}`
+                  : "Choose a workspace so file and shell tools have a folder"
+              }
+              onClick={() => setUseTools((t) => !t)}
+            />
+            <ComposerChip
+              icon={<FolderIcon />}
+              label={workspace ? basename(workspace) : "Workspace"}
+              active={!!workspace}
+              disabled={busy || locked}
+              ariaLabel="Workspace folder"
+              tooltip={workspace ?? "Choose the folder both models may work in"}
+              onClick={onChooseWorkspace}
+            />
+            {profileName && (
+              <ComposerChip
+                icon={<PersonIcon />}
+                label={profileName}
+                active
+                disabled
+                ariaLabel="Agent profile"
+                tooltip="Profile applied to both sides"
+              />
+            )}
+          </>
         }
       />
     </Box>

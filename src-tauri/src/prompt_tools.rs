@@ -41,8 +41,9 @@ pub fn parse(reply: &str) -> (String, Vec<ToolCall>) {
             // Unclosed block at the end of the reply: take what's there.
             None => (after, ""),
         };
-        if let Some(call) = parse_call(body) {
-            calls.push(call);
+        match parse_call(body) {
+            Ok(call) => calls.push(call),
+            Err(e) => calls.push(invalid_call(body, e)),
         }
         rest = next;
     }
@@ -50,41 +51,49 @@ pub fn parse(reply: &str) -> (String, Vec<ToolCall>) {
     (text.trim().to_string(), calls)
 }
 
-fn parse_call(body: &str) -> Option<ToolCall> {
+fn invalid_call(body: &str, error: String) -> ToolCall {
+    let raw = body.trim();
+    let shown: String = raw.chars().take(180).collect();
+    ToolCall {
+        id: None,
+        function: ToolCallFunction {
+            name: "_invalid".into(),
+            arguments: Value::Object(Default::default()),
+        },
+        parse_error: Some(format!("{error}; raw: {shown}")),
+    }
+}
+
+fn parse_call(body: &str) -> Result<ToolCall, String> {
     let body = body
         .trim()
         .trim_start_matches("```json")
         .trim_start_matches("```")
         .trim_end_matches("```")
         .trim();
-    let v: Value = serde_json::from_str(body).ok()?;
-    let name = v.get("name")?.as_str()?.to_string();
+    if body.is_empty() {
+        return Err("empty tool call".into());
+    }
+    let v: Value = serde_json::from_str(body).map_err(|e| format!("invalid JSON: {e}"))?;
+    let name = v
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "tool call JSON needs a string \"name\"".to_string())?
+        .to_string();
     let arguments = match v.get("arguments").or_else(|| v.get("parameters")) {
         // Some models send arguments as a JSON string.
         Some(Value::String(s)) => {
-            serde_json::from_str(s).unwrap_or(Value::Object(Default::default()))
+            serde_json::from_str(s).map_err(|e| format!("invalid JSON arguments: {e}"))?
         }
         Some(a) => a.clone(),
         None => Value::Object(Default::default()),
     };
-    Some(ToolCall {
+    Ok(ToolCall {
         id: None,
         function: ToolCallFunction { name, arguments },
+        parse_error: None,
     })
-}
-
-/// How much of the streamed reply can be shown without leaking the start of a
-/// `<tool_call>` block (including a partial tag at the very end).
-pub fn visible_len(reply: &str) -> usize {
-    if let Some(i) = reply.find(OPEN) {
-        return i;
-    }
-    for k in (1..OPEN.len()).rev() {
-        if reply.ends_with(&OPEN[..k]) {
-            return reply.len() - k;
-        }
-    }
-    reply.len()
 }
 
 /// Rewrites history for a model without tool roles: calls become `<tool_call>`
@@ -138,22 +147,39 @@ mod tests {
     }
 
     #[test]
-    fn ignores_garbage_and_handles_unclosed() {
-        let (_, calls) = parse("<tool_call>not json</tool_call>");
-        assert!(calls.is_empty());
+    fn broken_json_is_a_call_with_a_parse_error() {
+        let (text, calls) = parse("Trying. <tool_call>not json</tool_call>");
+        assert_eq!(text, "Trying.");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.name, "_invalid");
+        assert!(
+            calls[0]
+                .parse_error
+                .as_ref()
+                .unwrap()
+                .contains("invalid JSON")
+        );
+        let (_, calls) = parse("<tool_call>{\"arguments\": {}}</tool_call>");
+        assert!(calls[0].parse_error.as_ref().unwrap().contains("name"));
+    }
+
+    #[test]
+    fn ignores_nothing_and_handles_unclosed() {
         let (text, calls) = parse("x <tool_call>{\"name\":\"list_dir\",\"arguments\":{}}");
         assert_eq!(text, "x");
         assert_eq!(calls.len(), 1);
+        assert!(calls[0].parse_error.is_none());
         let (text, calls) = parse("plain answer");
         assert_eq!((text.as_str(), calls.len()), ("plain answer", 0));
     }
 
     #[test]
     fn hides_partial_tags_while_streaming() {
-        assert_eq!(visible_len("hello <tool"), 6);
-        assert_eq!(visible_len("hello <tool_call>{"), 6);
-        assert_eq!(visible_len("a < b"), 5);
-        assert_eq!(visible_len("ends with <"), 10);
+        let shown = |s: &str| crate::think::stream_view(s, true).visible;
+        assert_eq!(shown("hello <tool"), "hello ");
+        assert_eq!(shown("hello <tool_call>{"), "hello ");
+        assert_eq!(shown("a < b"), "a < b");
+        assert_eq!(shown("ends with <"), "ends with ");
     }
 
     #[test]
@@ -167,6 +193,7 @@ mod tests {
                         name: "list_dir".into(),
                         arguments: json!({"path": "."}),
                     },
+                    parse_error: None,
                 }]),
                 ..Default::default()
             },
