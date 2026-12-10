@@ -6,7 +6,8 @@ use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Runtime};
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let item = |id: &str, text: &str, accel: Option<&str>| MenuItem::with_id(app, id, text, true, accel);
+    let item =
+        |id: &str, text: &str, accel: Option<&str>| MenuItem::with_id(app, id, text, true, accel);
     let sep = || PredefinedMenuItem::separator(app);
 
     let app_menu = Submenu::with_items(
@@ -14,7 +15,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "OpenHarness",
         true,
         &[
-            &PredefinedMenuItem::about(app, Some("About OpenHarness"), Some(AboutMetadata::default()))?,
+            &PredefinedMenuItem::about(
+                app,
+                Some("About OpenHarness"),
+                Some(AboutMetadata::default()),
+            )?,
             &sep()?,
             &item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
             &sep()?,
@@ -34,7 +39,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         true,
         &[
             &item("new-chat", "New Chat", Some("CmdOrCtrl+N"))?,
-            &item("new-comparison", "New Comparison", Some("CmdOrCtrl+Shift+N"))?,
+            &item(
+                "new-comparison",
+                "New Comparison",
+                Some("CmdOrCtrl+Shift+N"),
+            )?,
             &sep()?,
             &PredefinedMenuItem::close_window(app, None)?,
         ],

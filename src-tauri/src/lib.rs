@@ -3,11 +3,11 @@ mod backend;
 mod db;
 mod error;
 mod mcp;
+mod menu;
 mod ollama;
 mod openai;
 mod profiles;
 mod prompt_tools;
-mod menu;
 mod tools;
 
 use std::collections::HashMap;
