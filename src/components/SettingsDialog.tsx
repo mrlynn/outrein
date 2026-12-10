@@ -16,6 +16,7 @@ import {
   Typography,
 } from "@mui/material";
 import { api, type Permission, type ToolSetting } from "../api";
+import { McpServersSection } from "./McpServersSection";
 
 interface Props {
   open: boolean;
@@ -31,6 +32,10 @@ export function SettingsDialog({ open, onClose }: Props) {
     api.getOllamaUrl().then(setUrl);
     api.listToolSettings().then(setTools);
   }, [open]);
+
+  const reloadTools = () => {
+    api.listToolSettings().then(setTools);
+  };
 
   const changePermission = async (name: string, permission: Permission) => {
     await api.setToolPermission(name, permission);
@@ -66,6 +71,7 @@ export function SettingsDialog({ open, onClose }: Props) {
           <TableHead>
             <TableRow>
               <TableCell>Tool</TableCell>
+              <TableCell>Source</TableCell>
               <TableCell>What it can do</TableCell>
               <TableCell width={140}>Permission</TableCell>
             </TableRow>
@@ -74,6 +80,7 @@ export function SettingsDialog({ open, onClose }: Props) {
             {tools.map((t) => (
               <TableRow key={t.name}>
                 <TableCell sx={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{t.name}</TableCell>
+                <TableCell>{t.source}</TableCell>
                 <TableCell>{t.risk}</TableCell>
                 <TableCell>
                   <Select
@@ -92,6 +99,8 @@ export function SettingsDialog({ open, onClose }: Props) {
             ))}
           </TableBody>
         </Table>
+
+        <McpServersSection onToolsChanged={reloadTools} />
       </DialogContent>
       <DialogActions>
         <Button onClick={() => onClose(false)}>Cancel</Button>
