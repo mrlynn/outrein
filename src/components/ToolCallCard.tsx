@@ -1,7 +1,15 @@
-import { useState } from "react";
-import { Box, Button, Chip, Collapse, Paper, Stack, Typography } from "@mui/material";
-import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { useEffect, useRef, useState } from "react";
+import { Box, Button, CircularProgress, Collapse, Typography } from "@mui/material";
+import TerminalIcon from "@mui/icons-material/TerminalRounded";
+import DescriptionIcon from "@mui/icons-material/DescriptionOutlined";
+import EditNoteIcon from "@mui/icons-material/EditNoteRounded";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import PublicIcon from "@mui/icons-material/PublicRounded";
+import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
+import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
+import CheckIcon from "@mui/icons-material/CheckRounded";
+import CloseIcon from "@mui/icons-material/CloseRounded";
+import PanToolIcon from "@mui/icons-material/PanToolOutlined";
 import type { Decision, Message, ToolCall } from "../api";
 
 interface Props {
@@ -9,95 +17,246 @@ interface Props {
   result: Message | undefined;
   awaitingApproval: boolean;
   running: boolean;
+  model?: string | null;
   onDecide: (decision: Decision) => void;
 }
 
-const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono)", fontSize: 12 };
 
-/** A one-line summary of the arguments that matter most for each tool. */
-function summary(call: ToolCall): string {
-  const a = call.arguments as Record<string, string | undefined>;
-  return a.command ?? a.url ?? a.path ?? JSON.stringify(call.arguments);
+type Arg = Record<string, string | undefined>;
+
+/** Plain words for what the call does, so a step reads like a sentence. */
+export function describeCall(call: ToolCall): { verb: string; object: string; Icon: typeof TerminalIcon } {
+  const a = call.arguments as Arg;
+  switch (call.name) {
+    case "run_shell":
+      return { verb: "Run", object: a.command ?? "", Icon: TerminalIcon };
+    case "read_file":
+      return { verb: "Read", object: a.path ?? "", Icon: DescriptionIcon };
+    case "write_file":
+      return { verb: "Write", object: a.path ?? "", Icon: EditNoteIcon };
+    case "list_dir":
+      return { verb: "List", object: a.path || ".", Icon: FolderIcon };
+    case "fetch_url":
+      return { verb: "Fetch", object: a.url ?? "", Icon: PublicIcon };
+    default: {
+      const [server, tool] = call.name.includes("__") ? call.name.split("__", 2) : [null, call.name];
+      return {
+        verb: server ? `${server} › ${tool}` : tool,
+        object: a.query ?? a.path ?? a.url ?? JSON.stringify(call.arguments),
+        Icon: ExtensionIcon,
+      };
+    }
+  }
 }
 
-export function ToolCallCard({ call, result, awaitingApproval, running, onDecide }: Props) {
-  const [open, setOpen] = useState(awaitingApproval);
-  const status = awaitingApproval
-    ? { label: "Needs approval", color: "warning" as const }
-    : result
-      ? result.toolOk
-        ? { label: "Done", color: "success" as const }
-        : { label: "Failed or denied", color: "error" as const }
-      : running
-        ? { label: "Running…", color: "info" as const }
-        : { label: "Not run", color: "default" as const };
+function askLine(call: ToolCall, model?: string | null): string {
+  const who = model ?? "The model";
+  switch (call.name) {
+    case "run_shell":
+      return `${who} wants to run a shell command`;
+    case "write_file":
+      return `${who} wants to write a file`;
+    case "read_file":
+      return `${who} wants to read a file`;
+    case "list_dir":
+      return `${who} wants to look inside a folder`;
+    case "fetch_url":
+      return `${who} wants to fetch a web page`;
+    default:
+      return `${who} wants to use ${call.name.replace("__", " › ")}`;
+  }
+}
+
+function StatusGlyph({ state }: { state: "ask" | "ok" | "fail" | "running" | "idle" }) {
+  const base = {
+    width: 18,
+    height: 18,
+    borderRadius: "50%",
+    display: "grid",
+    placeItems: "center",
+    flexShrink: 0,
+    color: "#fff",
+  } as const;
+  switch (state) {
+    case "ok":
+      return (
+        <Box sx={{ ...base, bgcolor: "var(--oh-green)" }}>
+          <CheckIcon sx={{ fontSize: 13 }} />
+        </Box>
+      );
+    case "fail":
+      return (
+        <Box sx={{ ...base, bgcolor: "var(--oh-red)" }}>
+          <CloseIcon sx={{ fontSize: 13 }} />
+        </Box>
+      );
+    case "ask":
+      return (
+        <Box sx={{ ...base, bgcolor: "var(--oh-orange)", animation: "oh-pulse 1.6s ease-in-out infinite" }}>
+          <PanToolIcon sx={{ fontSize: 10 }} />
+        </Box>
+      );
+    case "running":
+      return (
+        <Box sx={{ ...base, bgcolor: "var(--oh-content)" }}>
+          <CircularProgress size={14} thickness={5} sx={{ color: "var(--oh-accent)" }} />
+        </Box>
+      );
+    default:
+      return <Box sx={{ ...base, bgcolor: "var(--oh-content)", boxShadow: "inset 0 0 0 1.5px var(--oh-label-3)" }} />;
+  }
+}
+
+/**
+ * One step of the agent's trace: what it did, whether it worked, and, while the
+ * agent waits, the approval prompt. ↩ allows, ⎋ denies.
+ */
+export function ToolCallCard({ call, result, awaitingApproval, running, model, onDecide }: Props) {
+  const [open, setOpen] = useState(false);
+  const allowRef = useRef<HTMLButtonElement>(null);
+  const { verb, object, Icon } = describeCall(call);
+  const state = awaitingApproval ? "ask" : result ? (result.toolOk ? "ok" : "fail") : running ? "running" : "idle";
+
+  useEffect(() => {
+    if (awaitingApproval) allowRef.current?.focus();
+  }, [awaitingApproval]);
+
+  const expanded = open || awaitingApproval;
 
   return (
-    <Paper
-      variant="outlined"
-      sx={{ mb: 1.5, maxWidth: "80%", borderColor: awaitingApproval ? "warning.main" : "divider" }}
+    <Box
+      sx={{ position: "relative", display: "flex", gap: 1.25, pb: 0.75, maxWidth: 680 }}
+      onKeyDown={(e) => {
+        if (awaitingApproval && e.key === "Escape") {
+          e.stopPropagation();
+          onDecide("deny");
+        }
+      }}
     >
-      <Box
-        onClick={() => setOpen((o) => !o)}
-        sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 1, cursor: "pointer" }}
-      >
-        <BuildOutlinedIcon fontSize="small" color="action" />
-        <Typography sx={{ fontWeight: 600 }}>{call.name}</Typography>
-        <Typography noWrap color="text.secondary" sx={{ ...mono, flex: 1, minWidth: 0 }}>
-          {summary(call)}
-        </Typography>
-        <Chip size="small" label={status.label} color={status.color} variant="outlined" />
-        <ExpandMoreIcon
-          fontSize="small"
-          sx={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 150ms" }}
-        />
+      <Box sx={{ pt: "5px", zIndex: 1 }}>
+        <StatusGlyph state={state} />
       </Box>
-
-      <Collapse in={open || awaitingApproval}>
-        <Box sx={{ px: 1.5, pb: 1.5 }}>
-          <Typography variant="caption" color="text.secondary">
-            Arguments
-          </Typography>
-          <Box component="pre" sx={{ ...mono, m: 0, mb: 1, p: 1, borderRadius: 1, bgcolor: "action.hover", overflowX: "auto" }}>
-            {JSON.stringify(call.arguments, null, 2)}
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          borderRadius: "8px",
+          transition: "background-color 160ms, box-shadow 160ms",
+          ...(awaitingApproval
+            ? {
+                bgcolor: "color-mix(in srgb, var(--oh-orange) 9%, var(--oh-content))",
+                boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--oh-orange) 45%, transparent)",
+              }
+            : expanded
+              ? { bgcolor: "var(--oh-fill)" }
+              : {}),
+        }}
+      >
+        {awaitingApproval && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
+            <Icon sx={{ fontSize: 15, color: "var(--oh-label-2)" }} />
+            <Typography sx={{ fontWeight: 600, fontSize: 13 }}>{askLine(call, model)}</Typography>
           </Box>
-          {result && (
-            <>
-              <Typography variant="caption" color="text.secondary">
-                Result
-              </Typography>
+        )}
+        {!awaitingApproval && (
+          <Box
+            role="button"
+            tabIndex={0}
+            aria-expanded={expanded}
+            onClick={() => !awaitingApproval && setOpen((o) => !o)}
+            onKeyDown={(e) => {
+              if (!awaitingApproval && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                setOpen((o) => !o);
+              }
+            }}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 0.75,
+              px: 1.25,
+              minHeight: 28,
+              borderRadius: "8px",
+              color: "var(--oh-label-2)",
+              "&:hover": awaitingApproval ? {} : { bgcolor: "var(--oh-fill)", color: "var(--oh-label)" },
+            }}
+          >
+            <Icon sx={{ fontSize: 15, flexShrink: 0 }} />
+            <Typography sx={{ fontSize: 13, fontWeight: 500, color: "var(--oh-label)", flexShrink: 0 }}>
+              {verb}
+            </Typography>
+            <Typography noWrap sx={{ ...mono, flex: 1, minWidth: 0 }}>
+              {object}
+            </Typography>
+            <ChevronRightIcon
+              sx={{ fontSize: 16, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 160ms" }}
+            />
+          </Box>
+        )}
+
+        <Collapse in={expanded} timeout={180}>
+          <Box sx={{ px: 1.25, pb: 1.25 }}>
+            <Box
+              component="pre"
+              className="selectable"
+              sx={{
+                ...mono,
+                m: 0,
+                p: 1,
+                borderRadius: "6px",
+                bgcolor: "var(--oh-code)",
+                boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
+                overflowX: "auto",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {call.name === "run_shell" && typeof call.arguments.command === "string"
+                ? `$ ${call.arguments.command}`
+                : JSON.stringify(call.arguments, null, 2)}
+            </Box>
+            {result && (
               <Box
                 component="pre"
+                className="selectable"
                 sx={{
                   ...mono,
-                  m: 0,
+                  mt: 0.75,
+                  mb: 0,
                   p: 1,
-                  borderRadius: 1,
-                  bgcolor: "action.hover",
+                  borderRadius: "6px",
+                  color: result.toolOk ? "var(--oh-label)" : "var(--oh-red)",
+                  bgcolor: "var(--oh-code)",
+                  boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
                   overflow: "auto",
                   maxHeight: 280,
                   whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
                 }}
               >
-                {result.content}
+                {result.content || "(no output)"}
               </Box>
-            </>
-          )}
-          {awaitingApproval && (
-            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-              <Button size="small" variant="contained" onClick={() => onDecide("approve")}>
-                Approve
-              </Button>
-              <Button size="small" variant="outlined" onClick={() => onDecide("alwaysAllow")}>
-                Always allow {call.name}
-              </Button>
-              <Button size="small" color="error" onClick={() => onDecide("deny")}>
-                Deny
-              </Button>
-            </Stack>
-          )}
-        </Box>
-      </Collapse>
-    </Paper>
+            )}
+            {awaitingApproval && (
+              <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
+                <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
+                  Return to allow, Esc to deny
+                </Typography>
+                <Button variant="outlined" onClick={() => onDecide("deny")}>
+                  Deny
+                </Button>
+                <Button variant="outlined" onClick={() => onDecide("alwaysAllow")}>
+                  Always allow
+                </Button>
+                <Button ref={allowRef} variant="contained" onClick={() => onDecide("approve")}>
+                  Allow once
+                </Button>
+              </Box>
+            )}
+          </Box>
+        </Collapse>
+      </Box>
+    </Box>
   );
 }

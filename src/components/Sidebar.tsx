@@ -1,109 +1,333 @@
-import {
-  Box,
-  Button,
-  IconButton,
-  List,
-  ListItemButton,
-  ListItemText,
-  Tooltip,
-  Typography,
-} from "@mui/material";
-import AddIcon from "@mui/icons-material/Add";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
-import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
+import { useState, type Ref } from "react";
+import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import SearchIcon from "@mui/icons-material/SearchRounded";
+import SettingsIcon from "@mui/icons-material/SettingsOutlined";
+import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
+import ChatIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
+import CloseIcon from "@mui/icons-material/CancelRounded";
 import { modelName, type Conversation } from "../api";
+
+export interface BackendStatus {
+  modelCount: number;
+  reachable: string[];
+  unreachable: string[];
+  loading: boolean;
+}
 
 interface Props {
   conversations: Conversation[];
   selectedId: string | null;
+  search: string;
+  onSearch: (s: string) => void;
+  searchRef?: Ref<HTMLInputElement>;
   onSelect: (id: string) => void;
-  onNew: () => void;
   onDelete: (id: string) => void;
+  onRename: (id: string, title: string) => void;
   onOpenSettings: () => void;
-  onCompare: () => void;
+  status: BackendStatus;
+}
+
+interface Row {
+  conv: Conversation;
+  secondary: string | undefined;
+  compare: boolean;
 }
 
 /** Shows each comparison once, labelled with the models it compares. */
-function collapseGroups(conversations: Conversation[]) {
+function collapseGroups(conversations: Conversation[]): Row[] {
   const seen = new Set<string>();
-  const out: { conv: Conversation; secondary: string | undefined }[] = [];
+  const out: Row[] = [];
   for (const c of conversations) {
     if (!c.compareGroup) {
-      out.push({ conv: c, secondary: c.model ? modelName(c.model) : undefined });
+      out.push({ conv: c, secondary: c.model ? modelName(c.model) : undefined, compare: false });
       continue;
     }
     if (seen.has(c.compareGroup)) continue;
     seen.add(c.compareGroup);
     const members = conversations.filter((x) => x.compareGroup === c.compareGroup);
-    out.push({ conv: c, secondary: members.map((m) => modelName(m.model ?? "?")).join(" vs ") });
+    out.push({ conv: c, secondary: members.map((m) => modelName(m.model ?? "?")).join(" vs "), compare: true });
   }
   return out;
 }
 
-export function Sidebar({ conversations, selectedId, onSelect, onNew, onDelete, onOpenSettings, onCompare }: Props) {
+function bucket(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const day = 86_400_000;
+  const t = d.getTime();
+  if (t >= today.getTime()) return "Today";
+  if (t >= today.getTime() - day) return "Yesterday";
+  if (t >= today.getTime() - 7 * day) return "Previous 7 days";
+  if (t >= today.getTime() - 30 * day) return "Previous 30 days";
+  return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+}
+
+function SidebarRow({
+  row,
+  selected,
+  onSelect,
+  onContext,
+  onRenameStart,
+  renaming,
+  onRenameDone,
+}: {
+  row: Row;
+  selected: boolean;
+  onSelect: () => void;
+  onContext: (e: React.MouseEvent) => void;
+  onRenameStart: () => void;
+  renaming: boolean;
+  onRenameDone: (title: string | null) => void;
+}) {
+  const Icon = row.compare ? CompareArrowsIcon : ChatIcon;
+  return (
+    <Box
+      role="button"
+      tabIndex={0}
+      aria-current={selected ? "page" : undefined}
+      onClick={onSelect}
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        onRenameStart();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContext(e);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onSelect();
+      }}
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 1,
+        px: 1,
+        py: 0.625,
+        mx: 1,
+        borderRadius: "6px",
+        color: selected ? "#fff" : "var(--oh-label)",
+        bgcolor: selected ? "var(--oh-accent)" : "transparent",
+        "&:hover": { bgcolor: selected ? "var(--oh-accent)" : "var(--oh-fill)" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      <Icon sx={{ fontSize: 15, opacity: selected ? 0.9 : 0.55, flexShrink: 0 }} />
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        {renaming ? (
+          <InputBase
+            autoFocus
+            defaultValue={row.conv.title}
+            onClick={(e) => e.stopPropagation()}
+            onFocus={(e) => e.target.select()}
+            onBlur={(e) => onRenameDone(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              if (e.key === "Escape") onRenameDone(null);
+            }}
+            sx={{
+              fontSize: 13,
+              width: "100%",
+              bgcolor: "var(--oh-content)",
+              color: "var(--oh-label)",
+              borderRadius: "4px",
+              px: 0.5,
+              "& input": { p: 0 },
+            }}
+          />
+        ) : (
+          <Typography noWrap sx={{ fontSize: 13, lineHeight: 1.3, color: "inherit" }}>
+            {row.conv.title}
+          </Typography>
+        )}
+        {row.secondary && (
+          <Typography
+            noWrap
+            sx={{ fontSize: 11, lineHeight: 1.3, color: selected ? "rgba(255,255,255,0.78)" : "var(--oh-label-2)" }}
+          >
+            {row.secondary}
+          </Typography>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+export function Sidebar({
+  conversations,
+  selectedId,
+  search,
+  onSearch,
+  searchRef,
+  onSelect,
+  onDelete,
+  onRename,
+  onOpenSettings,
+  status,
+}: Props) {
   const selected = conversations.find((c) => c.id === selectedId);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  const q = search.trim().toLowerCase();
+  const rows = collapseGroups(conversations).filter(
+    (r) => !q || r.conv.title.toLowerCase().includes(q) || (r.secondary ?? "").toLowerCase().includes(q),
+  );
+  const groups: { label: string; rows: Row[] }[] = [];
+  for (const r of rows) {
+    const label = bucket(r.conv.updatedAt);
+    const g = groups.find((x) => x.label === label);
+    if (g) g.rows.push(r);
+    else groups.push({ label, rows: [r] });
+  }
+
+  const ok = status.modelCount > 0;
+  const statusText = status.loading
+    ? "Looking for models…"
+    : ok
+      ? `${status.modelCount} model${status.modelCount === 1 ? "" : "s"} on ${status.reachable.join(", ")}`
+      : "No model server found";
+
   return (
     <Box
       component="nav"
+      aria-label="Chats"
       sx={{
-        width: 260,
-        flexShrink: 0,
+        width: "100%",
+        height: "100%",
         display: "flex",
         flexDirection: "column",
-        bgcolor: "background.paper",
-        borderRight: 1,
-        borderColor: "divider",
+        bgcolor: "var(--oh-sidebar)",
       }}
     >
-      <Box sx={{ p: 1.5, display: "flex", gap: 1, alignItems: "center" }}>
-        <Button fullWidth variant="contained" startIcon={<AddIcon />} onClick={onNew}>
-          New chat
-        </Button>
-        <Tooltip title="Compare two models side by side">
-          <IconButton onClick={onCompare} size="small" aria-label="Compare models">
-            <CompareArrowsIcon fontSize="small" />
-          </IconButton>
+      <Box data-tauri-drag-region sx={{ height: "var(--oh-toolbar-h)", flexShrink: 0 }} />
+
+      <Box sx={{ px: 1.25, pb: 1 }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 0.5,
+            height: 28,
+            px: 0.75,
+            borderRadius: "7px",
+            bgcolor: "var(--oh-fill)",
+            "&:focus-within": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
+          }}
+        >
+          <SearchIcon sx={{ fontSize: 16, color: "var(--oh-label-2)" }} />
+          <InputBase
+            inputRef={searchRef}
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") onSearch("");
+            }}
+            placeholder="Search"
+            inputProps={{ "aria-label": "Search chats" }}
+            sx={{ flex: 1, fontSize: 13, "& input": { p: 0 } }}
+          />
+          {search && (
+            <IconButton size="small" onClick={() => onSearch("")} aria-label="Clear search" sx={{ p: 0.25 }}>
+              <CloseIcon sx={{ fontSize: 14 }} />
+            </IconButton>
+          )}
+        </Box>
+      </Box>
+
+      <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
+        {conversations.length === 0 && (
+          <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
+            Your chats appear here. Press ⌘N to start one.
+          </Typography>
+        )}
+        {conversations.length > 0 && rows.length === 0 && (
+          <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
+            No chats match “{search}”.
+          </Typography>
+        )}
+        {groups.map((g) => (
+          <Box key={g.label} sx={{ mb: 1 }}>
+            <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-3)" }}>
+              {g.label}
+            </Typography>
+            {g.rows.map((r) => (
+              <SidebarRow
+                key={r.conv.id}
+                row={r}
+                selected={r.conv.id === selectedId || (!!r.conv.compareGroup && r.conv.compareGroup === selected?.compareGroup)}
+                onSelect={() => onSelect(r.conv.id)}
+                onContext={(e) => setMenu({ x: e.clientX, y: e.clientY, id: r.conv.id })}
+                onRenameStart={() => setRenaming(r.conv.id)}
+                renaming={renaming === r.conv.id}
+                onRenameDone={(title) => {
+                  setRenaming(null);
+                  if (title && title.trim() && title.trim() !== r.conv.title) onRename(r.conv.id, title.trim());
+                }}
+              />
+            ))}
+          </Box>
+        ))}
+      </Box>
+
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 1,
+          px: 2,
+          height: 40,
+          flexShrink: 0,
+          borderTop: "0.5px solid var(--oh-separator)",
+        }}
+      >
+        <Box
+          sx={{
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            flexShrink: 0,
+            bgcolor: status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
+            boxShadow: ok ? "0 0 6px color-mix(in srgb, var(--oh-green) 60%, transparent)" : "none",
+          }}
+        />
+        <Tooltip title={status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : ""}>
+          <Typography noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)", flex: 1 }}>
+            {statusText}
+          </Typography>
         </Tooltip>
-        <Tooltip title="Settings">
-          <IconButton onClick={onOpenSettings} size="small" aria-label="Settings">
-            <SettingsOutlinedIcon fontSize="small" />
+        <Tooltip title="Settings (⌘,)">
+          <IconButton size="small" onClick={onOpenSettings} aria-label="Settings">
+            <SettingsIcon fontSize="small" />
           </IconButton>
         </Tooltip>
       </Box>
-      <List dense sx={{ flex: 1, overflowY: "auto", px: 1 }}>
-        {conversations.length === 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, py: 2 }}>
-            No conversations yet.
-          </Typography>
-        )}
-        {collapseGroups(conversations).map(({ conv: c, secondary }) => (
-          <ListItemButton
-            key={c.id}
-            selected={c.id === selectedId || (!!c.compareGroup && c.compareGroup === selected?.compareGroup)}
-            onClick={() => onSelect(c.id)}
-            sx={{ "& .del": { opacity: 0 }, "&:hover .del": { opacity: 1 } }}
-          >
-            {c.compareGroup && <CompareArrowsIcon fontSize="small" color="action" sx={{ mr: 1 }} />}
-            <ListItemText
-              primary={c.title}
-              secondary={secondary}
-              slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
-            />
-            <IconButton
-              className="del"
-              size="small"
-              aria-label={`Delete ${c.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(c.id);
-              }}
-            >
-              <DeleteOutlineIcon fontSize="small" />
-            </IconButton>
-          </ListItemButton>
-        ))}
-      </List>
+
+      <Menu
+        open={!!menu}
+        onClose={() => setMenu(null)}
+        anchorReference="anchorPosition"
+        anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}
+        slotProps={{ paper: { sx: { minWidth: 160 } } }}
+      >
+        <MenuItem
+          onClick={() => {
+            setRenaming(menu!.id);
+            setMenu(null);
+          }}
+        >
+          Rename
+        </MenuItem>
+        <Box sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />
+        <MenuItem
+          onClick={() => {
+            onDelete(menu!.id);
+            setMenu(null);
+          }}
+        >
+          Delete
+        </MenuItem>
+      </Menu>
     </Box>
   );
 }

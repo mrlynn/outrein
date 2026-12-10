@@ -4,7 +4,11 @@ import { CssBaseline, ThemeProvider } from "@mui/material";
 import { isTauri } from "@tauri-apps/api/core";
 import App from "./App";
 import { NotInTauri } from "./components/NotInTauri";
-import { theme } from "./theme";
+import { makeTheme, systemAccent } from "./theme";
+import "./styles/native.css";
+
+if (isTauri()) document.documentElement.classList.add("native");
+const theme = makeTheme(systemAccent());
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

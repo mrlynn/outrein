@@ -18,6 +18,8 @@ export function useAgentRun(conversationId: string | null) {
   const [notices, setNotices] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<RunStats | null>(null);
+  /** Streamed chunks per second while a reply is arriving: close to tokens per second. */
+  const [liveRate, setLiveRate] = useState<number | null>(null);
   const convRef = useRef(conversationId);
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
@@ -48,6 +50,10 @@ export function useAgentRun(conversationId: string | null) {
     setStats(null);
     setStreamingText("");
     const started = performance.now();
+    let chunks = 0;
+    let firstChunk = 0;
+    let lastPaint = 0;
+    setLiveRate(null);
     let toolCalls = 0;
     let failed = 0;
     try {
@@ -56,9 +62,17 @@ export function useAgentRun(conversationId: string | null) {
           case "started":
             setMessages((m) => [...m, ev.data.userMessage]);
             break;
-          case "delta":
+          case "delta": {
             setStreamingText((t) => (t ?? "") + ev.data.text);
+            const now = performance.now();
+            if (!firstChunk) firstChunk = now;
+            chunks += 1;
+            if (now - lastPaint > 250 && now - firstChunk > 400) {
+              lastPaint = now;
+              setLiveRate((chunks - 1) / ((now - firstChunk) / 1000));
+            }
             break;
+          }
           case "assistant":
             setMessages((m) => [...m, ev.data.message]);
             setStreamingText("");
@@ -91,6 +105,7 @@ export function useAgentRun(conversationId: string | null) {
       setError(String(e));
     } finally {
       setStreamingText(null);
+      setLiveRate(null);
     }
   }, []);
 
@@ -107,5 +122,5 @@ export function useAgentRun(conversationId: string | null) {
     });
   }, []);
 
-  return { messages, streamingText, busy, awaiting, notices, error, stats, send, stop, decide, setError };
+  return { messages, streamingText, busy, awaiting, notices, error, stats, liveRate, send, stop, decide, setError };
 }

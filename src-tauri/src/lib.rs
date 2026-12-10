@@ -7,6 +7,7 @@ mod ollama;
 mod openai;
 mod profiles;
 mod prompt_tools;
+mod menu;
 mod tools;
 
 use std::collections::HashMap;
@@ -409,6 +410,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            menu::install(app.handle())?;
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("openharness.db"))?;

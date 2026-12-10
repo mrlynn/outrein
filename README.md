@@ -24,6 +24,27 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Step 3 adds a prompt-based fallback for models that don't.
 
+## Using it
+
+The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. Every command is in the menu bar, and these are the ones worth learning:
+
+| Shortcut | Does |
+| --- | --- |
+| ⌘K | Command palette: actions, models, profiles and chats |
+| ⌘N / ⇧⌘N | New chat / new comparison |
+| ⇧⌘M | Choose model |
+| ⇧⌘T | Turn tools on or off |
+| ⌘L | Write a message |
+| ⌘. | Stop generating |
+| ⌥⌘↑ / ⌥⌘↓ | Previous / next chat |
+| ⌘F | Search chats |
+| ⌃⌘S | Show or hide the sidebar |
+| ⌘, | Settings |
+
+When the agent asks to run a tool, Return allows it once and Esc denies it. Right-click or double-click a chat in the sidebar to rename it.
+
+![A chat where the agent waits for approval to run a shell command](docs/screenshots/agent-light.png)
+
 ## Roadmap
 
 1. ✅ Skeleton app talking to Ollama

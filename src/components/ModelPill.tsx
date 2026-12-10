@@ -1,0 +1,153 @@
+import { Box, ListSubheader, Menu, MenuItem, Typography } from "@mui/material";
+import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
+import CheckIcon from "@mui/icons-material/CheckRounded";
+import { formatBytes, modelName, type ModelEntry } from "../api";
+
+/** Three bars that move while the model is producing tokens and rest when it isn't. */
+function EngineBars({ active }: { active: boolean }) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: "2px", height: 12, width: 12 }} aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <Box
+          key={i}
+          sx={{
+            width: 2.5,
+            height: "100%",
+            borderRadius: 1,
+            bgcolor: active ? "var(--oh-accent)" : "var(--oh-label-3)",
+            transformOrigin: "center",
+            transform: active ? undefined : `scaleY(${[0.45, 0.75, 0.55][i]})`,
+            animation: active ? `oh-bars 0.9s ${i * 0.15}s ease-in-out infinite` : "none",
+            transition: "background-color 200ms",
+          }}
+        />
+      ))}
+    </Box>
+  );
+}
+
+interface Props {
+  model: string;
+  models: ModelEntry[];
+  busy: boolean;
+  /** Live rate while streaming, else the last run's measured tokens per second. */
+  rate: number | null;
+  live: boolean;
+  onClick: (el: HTMLElement) => void;
+}
+
+/** The toolbar's model control: which engine is loaded, and how fast it's going. */
+export function ModelPill({ model, models, busy, rate, live, onClick }: Props) {
+  const entry = models.find((m) => m.key === model);
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-label="Choose model"
+      onClick={(e) => onClick(e.currentTarget)}
+      sx={{
+        all: "unset",
+        display: "flex",
+        alignItems: "center",
+        gap: 1,
+        height: 28,
+        pl: 1.25,
+        pr: 0.75,
+        borderRadius: "8px",
+        bgcolor: "var(--oh-fill)",
+        maxWidth: 360,
+        transition: "background-color 120ms",
+        "&:hover": { bgcolor: "var(--oh-fill-2)" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      <EngineBars active={busy} />
+      <Typography noWrap sx={{ fontSize: 13, fontWeight: 600, minWidth: 0 }}>
+        {model ? modelName(model) : "No model"}
+      </Typography>
+      {entry?.parameterSize && (
+        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
+      )}
+      {rate !== null && (
+        <Typography
+          sx={{
+            fontSize: 11,
+            fontVariantNumeric: "tabular-nums",
+            color: live ? "var(--oh-accent)" : "var(--oh-label-2)",
+            flexShrink: 0,
+            minWidth: 64,
+            textAlign: "right",
+          }}
+        >
+          {live ? "~" : ""}
+          {rate.toFixed(1)} tok/s
+        </Typography>
+      )}
+      <ExpandIcon sx={{ fontSize: 14, color: "var(--oh-label-2)" }} />
+    </Box>
+  );
+}
+
+interface MenuProps {
+  anchor: HTMLElement | null;
+  models: ModelEntry[];
+  value: string;
+  onClose: () => void;
+  onPick: (key: string) => void;
+  onRefresh: () => void;
+}
+
+/** Models grouped by where they run, with size details, like a native pop-up menu. */
+export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh }: MenuProps) {
+  const backends = [...new Set(models.map((m) => m.backendName))];
+  return (
+    <Menu
+      anchorEl={anchor}
+      open={!!anchor}
+      onClose={onClose}
+      anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      transformOrigin={{ vertical: "top", horizontal: "center" }}
+      slotProps={{ paper: { sx: { mt: 0.75, minWidth: 300, maxHeight: 480 } } }}
+    >
+      {models.length === 0 && (
+        <MenuItem disabled sx={{ fontSize: 12 }}>
+          No models found
+        </MenuItem>
+      )}
+      {backends.flatMap((b) => [
+        <ListSubheader key={`h-${b}`}>{b}</ListSubheader>,
+        ...models
+          .filter((m) => m.backendName === b)
+          .map((m) => (
+            <MenuItem
+              key={m.key}
+              selected={m.key === value}
+              onClick={() => {
+                onPick(m.key);
+                onClose();
+              }}
+              sx={{ gap: 1 }}
+            >
+              <Box sx={{ width: 14, display: "grid", placeItems: "center" }}>
+                {m.key === value && <CheckIcon sx={{ fontSize: 14 }} />}
+              </Box>
+              <Box sx={{ flex: 1 }}>{m.name}</Box>
+              <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>
+                {[m.parameterSize, m.size ? formatBytes(m.size) : null].filter(Boolean).join("  ")}
+              </Typography>
+            </MenuItem>
+          )),
+      ])}
+      <Box sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />
+      <MenuItem
+        onClick={() => {
+          onRefresh();
+          onClose();
+        }}
+        sx={{ pl: 4.25 }}
+      >
+        Refresh models
+      </MenuItem>
+    </Menu>
+  );
+}
