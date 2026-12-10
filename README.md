@@ -6,7 +6,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 ## Status
 
-**Step 3 of 4 done: MCP servers, multiple model servers, and tool calling for any model.**
+**All four planned steps are built** (signing is ready but off until there's a Developer ID).
 
 - **One model picker across servers**: Ollama, LM Studio and MLX (`mlx_lm.server`) out of the box, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …) with an optional API key. Servers that aren't running are skipped
 - Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
@@ -15,6 +15,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
   - `run_shell` in the workspace (login shell, 60s timeout)
   - `fetch_url` for web pages and text
 - **Agent profiles**: save instructions, a default model, tools on/off and an allow-list of tools (including "all tools from this MCP server") as a named profile, then pick it per chat. A profile's tools are the only ones the model sees, and calls to anything else are refused
+- **Compare two models side by side**: send one prompt to both, watch them stream, and see tokens/sec, time and tool-call counts for each. Comparisons are saved and grouped in the sidebar
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
 - **MCP servers** (Settings → MCP servers): add any local stdio server by command line, or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
@@ -28,7 +29,7 @@ Tool calling works best with models that support it natively, such as Qwen 3, Ll
 1. ✅ Skeleton app talking to Ollama
 2. ✅ Agent loop with built-in tools, approvals and a visible trace
 3. ✅ MCP servers as tools, LM Studio and MLX backends, and fallback tool calling for models without native support
-4. Side-by-side model comparison, saved agent profiles, signed release builds
+4. ✅ Side-by-side model comparison, saved agent profiles, and release builds (unsigned for now)
 
 ## Run it
 
@@ -63,7 +64,8 @@ The Release workflow builds Apple Silicon and Intel `.app`/`.dmg` files and atta
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
   App.tsx            Main window: model picker, chat, composer
-  components/        Sidebar, message bubble, tool call card, settings (servers, tools, MCP)
+  useAgentRun.ts     Hook that runs the agent for one chat and tracks its events
+  components/        Sidebar, chat and compare views, tool call cards, profiles, settings
 src-tauri/src/
   lib.rs             Tauri commands and app state
   agent.rs           Agent loop: stream, run tools with approvals, repeat

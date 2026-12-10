@@ -848,4 +848,41 @@ mod tests {
         assert!(msgs[2].content.contains("not enabled"));
         assert!(!msgs[2].content.contains("secret"));
     }
+
+    #[tokio::test]
+    async fn two_runs_proceed_side_by_side() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"answer\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"answer\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let (a, b) = {
+            let conn = state.db.lock().unwrap();
+            (
+                db::create_conversation(&conn, None, None).unwrap(),
+                db::create_conversation(&conn, None, None).unwrap(),
+            )
+        };
+        let (ch_a, _) = recording_channel();
+        let (ch_b, _) = recording_channel();
+        let args = |id: &str| RunArgs {
+            conversation_id: id.into(),
+            model: "m".into(),
+            content: "same prompt".into(),
+            use_tools: false,
+        };
+        let (ra, rb) = tokio::join!(
+            run(&state, args(&a.id), &ch_a),
+            run(&state, args(&b.id), &ch_b)
+        );
+        ra.unwrap();
+        rb.unwrap();
+        for c in [&a, &b] {
+            let msgs = db::list_messages(&state.db.lock().unwrap(), &c.id).unwrap();
+            assert_eq!(msgs.len(), 2);
+            assert_eq!(msgs[1].content, "answer");
+        }
+        assert!(state.running.lock().unwrap().is_empty());
+    }
 }

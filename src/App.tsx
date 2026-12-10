@@ -32,6 +32,7 @@ import {
   type ToolMode,
 } from "./api";
 import { ProfilesDialog } from "./components/ProfilesDialog";
+import { CompareView } from "./components/CompareView";
 import { ToolCallCard } from "./components/ToolCallCard";
 import { Sidebar } from "./components/Sidebar";
 import { MessageBubble } from "./components/MessageBubble";
@@ -51,6 +52,8 @@ export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [view, setView] = useState<"chat" | "compare">("chat");
+  const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -117,6 +120,11 @@ export default function App() {
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
   const profileId = selectedId ? (current?.profileId ?? null) : draftProfileId;
+  const compareGroup = current?.compareGroup
+    ? conversations
+        .filter((c) => c.compareGroup === current.compareGroup)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    : null;
 
   const chooseProfile = async (id: string | null) => {
     if (selectedId) {
@@ -189,8 +197,13 @@ export default function App() {
   };
 
   const deleteChat = async (id: string) => {
-    await api.deleteConversation(id);
-    if (id === selectedId) newChat();
+    const group = conversations.find((c) => c.id === id)?.compareGroup;
+    const ids = group ? conversations.filter((c) => c.compareGroup === group).map((c) => c.id) : [id];
+    for (const x of ids) await api.deleteConversation(x);
+    if (selectedId && ids.includes(selectedId)) {
+      newChat();
+      setView("chat");
+    }
     loadConversations();
   };
 
@@ -263,12 +276,37 @@ export default function App() {
       <Sidebar
         conversations={conversations}
         selectedId={selectedId}
-        onSelect={(id) => setSelectedId(id)}
-        onNew={newChat}
+        onSelect={(id) => {
+          setSelectedId(id);
+          const c = conversations.find((x) => x.id === id);
+          setView(c?.compareGroup ? "compare" : "chat");
+          setCompareKey((k) => k + 1);
+        }}
+        onNew={() => {
+          setView("chat");
+          newChat();
+        }}
         onDelete={deleteChat}
         onOpenSettings={() => setSettingsOpen(true)}
+        onCompare={() => {
+          setSelectedId(null);
+          setView("compare");
+          setCompareKey((k) => k + 1);
+        }}
       />
 
+      {view === "compare" ? (
+        <CompareView
+          key={compareKey}
+          group={compareGroup}
+          models={models}
+          onCreated={(convs) => {
+            setConversations((cs) => [...convs, ...cs]);
+            setSelectedId(convs[0].id);
+          }}
+          onActivity={loadConversations}
+        />
+      ) : (
       <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
         <Box
           sx={{
@@ -448,6 +486,7 @@ export default function App() {
           )}
         </Box>
       </Box>
+      )}
 
       <ProfilesDialog
         open={profilesOpen}

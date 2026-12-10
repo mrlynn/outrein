@@ -134,6 +134,34 @@ fn create_conversation(
     db::create_conversation(&state.db.lock().unwrap(), model, workspace)
 }
 
+/// Creates one chat per model, linked as a comparison, so the same prompt can
+/// be sent to each and the replies watched side by side.
+#[tauri::command]
+fn create_comparison(
+    state: State<'_, AppState>,
+    models: Vec<String>,
+    workspace: Option<String>,
+    profile_id: Option<String>,
+) -> AppResult<Vec<Conversation>> {
+    if models.len() < 2 {
+        return Err(AppError::Other(
+            "pick at least two models to compare".into(),
+        ));
+    }
+    let group = uuid::Uuid::new_v4().to_string();
+    let conn = state.db.lock().unwrap();
+    let mut out = Vec::new();
+    for m in models {
+        let mut c = db::create_conversation(&conn, Some(m), workspace.clone())?;
+        db::set_compare_group(&conn, &c.id, &group)?;
+        profiles::set_for_conversation(&conn, &c.id, profile_id.as_deref())?;
+        c.compare_group = Some(group.clone());
+        c.profile_id = profile_id.clone();
+        out.push(c);
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 fn rename_conversation(state: State<'_, AppState>, id: String, title: String) -> AppResult<()> {
     db::rename_conversation(&state.db.lock().unwrap(), &id, &title)
@@ -416,6 +444,7 @@ pub fn run() {
             set_conversation_profile,
             list_conversations,
             create_conversation,
+            create_comparison,
             rename_conversation,
             delete_conversation,
             set_workspace,
