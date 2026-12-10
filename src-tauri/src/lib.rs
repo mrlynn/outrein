@@ -1,8 +1,11 @@
 mod agent;
+mod backend;
 mod db;
 mod error;
 mod mcp;
 mod ollama;
+mod openai;
+mod prompt_tools;
 mod tools;
 
 use std::collections::HashMap;
@@ -17,10 +20,7 @@ use tauri::{Manager, State};
 use agent::{ChatEvent, Decision, Pending};
 use db::{Conversation, Message};
 use error::{AppError, AppResult};
-use ollama::{ModelInfo, Ollama};
 use tools::Permission;
-
-const SETTING_OLLAMA_URL: &str = "ollama_base_url";
 
 pub struct AppState {
     db: Mutex<Connection>,
@@ -33,33 +33,63 @@ pub struct AppState {
 }
 
 impl AppState {
-    fn ollama(&self) -> AppResult<Ollama> {
-        let url = {
-            let conn = self.db.lock().unwrap();
-            db::get_setting(&conn, SETTING_OLLAMA_URL)?
-        };
-        Ok(Ollama::new(
-            url.unwrap_or_else(|| ollama::DEFAULT_BASE_URL.into()),
-        ))
+    /// Resolves a `backend::model` key to a client and the backend's own model name.
+    fn client_for(&self, model_key: &str) -> AppResult<(backend::Client, String)> {
+        let (id, name) = backend::split_key(model_key);
+        let configs = backend::load(&self.db.lock().unwrap())?;
+        let cfg = configs
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| AppError::Other(format!("no backend named `{id}`; check Settings")))?;
+        Ok((backend::Client::for_config(cfg), name.to_string()))
     }
 }
 
 #[tauri::command]
-async fn list_models(state: State<'_, AppState>) -> AppResult<Vec<ModelInfo>> {
-    state.ollama()?.list_models().await
+async fn list_models(state: State<'_, AppState>) -> AppResult<backend::ModelList> {
+    let configs = backend::load(&state.db.lock().unwrap())?;
+    Ok(backend::list_all(configs).await)
 }
 
 #[tauri::command]
-fn get_ollama_url(state: State<'_, AppState>) -> AppResult<String> {
-    let conn = state.db.lock().unwrap();
-    Ok(db::get_setting(&conn, SETTING_OLLAMA_URL)?
-        .unwrap_or_else(|| ollama::DEFAULT_BASE_URL.into()))
+fn list_backends(state: State<'_, AppState>) -> AppResult<Vec<backend::BackendConfig>> {
+    backend::load(&state.db.lock().unwrap())
 }
 
 #[tauri::command]
-fn set_ollama_url(state: State<'_, AppState>, url: String) -> AppResult<()> {
-    let conn = state.db.lock().unwrap();
-    db::set_setting(&conn, SETTING_OLLAMA_URL, url.trim())
+fn save_backends(
+    state: State<'_, AppState>,
+    backends: Vec<backend::BackendConfig>,
+) -> AppResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for b in &backends {
+        if b.id.contains(backend::KEY_SEP) || b.id.is_empty() || !seen.insert(b.id.clone()) {
+            return Err(AppError::Other(format!(
+                "invalid or duplicate backend id `{}`",
+                b.id
+            )));
+        }
+    }
+    backend::save(&state.db.lock().unwrap(), &backends)
+}
+
+#[tauri::command]
+fn get_tool_mode(state: State<'_, AppState>, model: String) -> AppResult<agent::ToolMode> {
+    agent::tool_mode(&state, &model)
+}
+
+#[tauri::command]
+fn set_tool_mode(
+    state: State<'_, AppState>,
+    model: String,
+    mode: agent::ToolMode,
+) -> AppResult<()> {
+    let value = serde_json::to_value(mode).unwrap();
+    db::set_setting(
+        &state.db.lock().unwrap(),
+        &agent::tool_mode_key(&model),
+        value.as_str().unwrap_or("auto"),
+    )
 }
 
 #[tauri::command]
@@ -348,8 +378,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_models,
-            get_ollama_url,
-            set_ollama_url,
+            list_backends,
+            save_backends,
+            get_tool_mode,
+            set_tool_mode,
             list_conversations,
             create_conversation,
             rename_conversation,

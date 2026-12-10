@@ -1,10 +1,40 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export interface ModelInfo {
+export interface ModelEntry {
+  /** `backend::model`: what conversations store and the backend resolves. */
+  key: string;
   name: string;
+  backendId: string;
+  backendName: string;
   size: number;
   parameterSize: string | null;
-  family: string | null;
+}
+
+export interface ModelList {
+  models: ModelEntry[];
+  unreachable: { backendName: string; error: string }[];
+}
+
+export interface BackendConfig {
+  id: string;
+  name: string;
+  kind: "ollama" | "openai";
+  baseUrl: string;
+  apiKey: string | null;
+  enabled: boolean;
+  builtin: boolean;
+}
+
+export type ToolMode = "auto" | "native" | "prompt";
+
+/** Keys saved before multiple backends existed are plain Ollama model names. */
+export function normalizeModelKey(key: string): string {
+  return key.includes("::") ? key : `ollama::${key}`;
+}
+
+export function modelName(key: string): string {
+  const i = key.indexOf("::");
+  return i >= 0 ? key.slice(i + 2) : key;
 }
 
 export interface Conversation {
@@ -74,9 +104,11 @@ export type ChatEvent =
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
 
 export const api = {
-  listModels: () => invoke<ModelInfo[]>("list_models"),
-  getOllamaUrl: () => invoke<string>("get_ollama_url"),
-  setOllamaUrl: (url: string) => invoke<void>("set_ollama_url", { url }),
+  listModels: () => invoke<ModelList>("list_models"),
+  listBackends: () => invoke<BackendConfig[]>("list_backends"),
+  saveBackends: (backends: BackendConfig[]) => invoke<void>("save_backends", { backends }),
+  getToolMode: (model: string) => invoke<ToolMode>("get_tool_mode", { model }),
+  setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
   listConversations: () => invoke<Conversation[]>("list_conversations"),
   createConversation: (model: string | null, workspace: string | null) =>
     invoke<Conversation>("create_conversation", { model, workspace }),

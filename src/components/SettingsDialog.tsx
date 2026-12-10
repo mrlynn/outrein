@@ -12,10 +12,10 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  TextField,
   Typography,
 } from "@mui/material";
-import { api, type Permission, type ToolSetting } from "../api";
+import { api, type BackendConfig, type Permission, type ToolSetting } from "../api";
+import { BackendsSection } from "./BackendsSection";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
@@ -24,12 +24,14 @@ interface Props {
 }
 
 export function SettingsDialog({ open, onClose }: Props) {
-  const [url, setUrl] = useState("");
+  const [backends, setBackends] = useState<BackendConfig[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
 
   useEffect(() => {
     if (!open) return;
-    api.getOllamaUrl().then(setUrl);
+    api.listBackends().then(setBackends);
+    setSaveError(null);
     api.listToolSettings().then(setTools);
   }, [open]);
 
@@ -43,22 +45,24 @@ export function SettingsDialog({ open, onClose }: Props) {
   };
 
   const save = async () => {
-    await api.setOllamaUrl(url);
-    onClose(true);
+    try {
+      await api.saveBackends(backends);
+      onClose(true);
+    } catch (e) {
+      setSaveError(String(e));
+    }
   };
 
   return (
     <Dialog open={open} onClose={() => onClose(false)} maxWidth="md" fullWidth>
       <DialogTitle>Settings</DialogTitle>
       <DialogContent>
-        <TextField
-          label="Ollama URL"
-          helperText="Where your Ollama server listens. The default is http://localhost:11434."
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          fullWidth
-          margin="dense"
-        />
+        <BackendsSection backends={backends} onChange={setBackends} />
+        {saveError && (
+          <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+            {saveError}
+          </Typography>
+        )}
 
         <Typography variant="subtitle1" sx={{ mt: 3, mb: 0.5, fontWeight: 600 }}>
           Tool permissions

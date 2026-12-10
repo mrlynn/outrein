@@ -47,6 +47,9 @@ pub struct ChatMessage {
     /// Set on `role: "tool"` messages: which tool produced this result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
+    /// Set on `role: "tool"` messages for OpenAI-style APIs. Ollama doesn't use it.
+    #[serde(skip)]
+    pub tool_call_id: Option<String>,
 }
 
 impl ChatMessage {
@@ -61,6 +64,9 @@ impl ChatMessage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCall {
+    /// Call id for OpenAI-style APIs. Ollama doesn't use it.
+    #[serde(skip)]
+    pub id: Option<String>,
     pub function: ToolCallFunction,
 }
 
@@ -80,13 +86,8 @@ struct ChatRequest<'a> {
     tools: Option<&'a [serde_json::Value]>,
 }
 
-/// Ollama answers with this when a model has no tool-calling template.
-pub fn is_tools_unsupported(err: &AppError) -> bool {
-    err.to_string().contains("does not support tools")
-}
-
 /// One line of Ollama's NDJSON chat stream.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct ChatChunk {
     #[serde(default)]
     pub message: Option<ChatMessage>,
