@@ -1,0 +1,78 @@
+name: Release
+
+# Builds macOS app bundles and a .dmg for Apple Silicon and Intel and attaches
+# them to a draft GitHub release. Push a tag like v0.2.0 (matching the version in
+# src-tauri/tauri.conf.json) or run it by hand from the Actions tab.
+#
+# Signing: without Apple secrets the app is ad-hoc signed (bundle.macOS.signingIdentity "-"),
+# so people must allow it in System Settings > Privacy & Security on first launch.
+# To ship signed and notarized builds, add these repository secrets and nothing else changes:
+#   APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+          - target: x86_64-apple-darwin
+    runs-on: macos-latest
+    env:
+      HAS_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+      - run: npm ci
+
+      - name: Build (ad-hoc signed)
+        if: env.HAS_SIGNING != 'true'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: OpenHarness v__VERSION__
+          releaseBody: |
+            Unsigned preview build. On first launch, open System Settings > Privacy & Security and choose "Open Anyway".
+            Pick the aarch64 build for Apple Silicon Macs and x64 for Intel Macs.
+          releaseDraft: true
+          prerelease: true
+          args: --target ${{ matrix.target }}
+
+      - name: Build (signed and notarized)
+        if: env.HAS_SIGNING == 'true'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: v__VERSION__
+          releaseName: OpenHarness v__VERSION__
+          releaseBody: Pick the aarch64 build for Apple Silicon Macs and x64 for Intel Macs.
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ matrix.target }}

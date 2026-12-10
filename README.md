@@ -46,6 +46,16 @@ npm run tauri build
 
 The database lives at `~/Library/Application Support/dev.openharness.app/openharness.db`.
 
+## Releases
+
+Tag a version to build it. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The Release workflow builds Apple Silicon and Intel `.app`/`.dmg` files and attaches them to a **draft** GitHub release for you to review and publish. Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of `.github/workflows/release.yml`), so people must click "Open Anyway" in System Settings › Privacy & Security on first launch.
+
 ## Layout
 
 ```
