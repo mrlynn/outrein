@@ -1,0 +1,243 @@
+//! Minimal Ollama client: list local models and stream a chat completion.
+//! Later steps will put this behind a `Backend` trait alongside LM Studio and MLX.
+
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+
+use crate::error::{AppError, AppResult};
+
+pub const DEFAULT_BASE_URL: &str = "http://localhost:11434";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    pub name: String,
+    pub size: u64,
+    pub parameter_size: Option<String>,
+    pub family: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TagsResponse {
+    models: Vec<TagModel>,
+}
+
+#[derive(Deserialize)]
+struct TagModel {
+    name: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    details: Option<TagDetails>,
+}
+
+#[derive(Deserialize)]
+struct TagDetails {
+    parameter_size: Option<String>,
+    family: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Serialize)]
+struct ChatRequest<'a> {
+    model: &'a str,
+    messages: &'a [ChatMessage],
+    stream: bool,
+}
+
+/// One line of Ollama's NDJSON chat stream.
+#[derive(Debug, Deserialize)]
+pub struct ChatChunk {
+    #[serde(default)]
+    pub message: Option<ChatMessage>,
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub eval_count: Option<u64>,
+    #[serde(default)]
+    pub eval_duration: Option<u64>,
+}
+
+pub struct Ollama {
+    base_url: String,
+    http: reqwest::Client,
+}
+
+impl Ollama {
+    pub fn new(base_url: impl Into<String>) -> Self {
+        Self {
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            http: reqwest::Client::new(),
+        }
+    }
+
+    pub async fn list_models(&self) -> AppResult<Vec<ModelInfo>> {
+        let res: TagsResponse = self
+            .http
+            .get(format!("{}/api/tags", self.base_url))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        Ok(res
+            .models
+            .into_iter()
+            .map(|m| ModelInfo {
+                name: m.name,
+                size: m.size,
+                parameter_size: m.details.as_ref().and_then(|d| d.parameter_size.clone()),
+                family: m.details.and_then(|d| d.family),
+            })
+            .collect())
+    }
+
+    /// Streams a chat completion, calling `on_chunk` for each parsed line.
+    /// Returns when the backend reports `done` or the stream ends.
+    pub async fn chat_stream<F>(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        mut on_chunk: F,
+    ) -> AppResult<()>
+    where
+        F: FnMut(ChatChunk) -> AppResult<()>,
+    {
+        let res = self
+            .http
+            .post(format!("{}/api/chat", self.base_url))
+            .json(&ChatRequest {
+                model,
+                messages,
+                stream: true,
+            })
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            return Err(AppError::Other(format!("Ollama returned {status}: {body}")));
+        }
+
+        let mut stream = res.bytes_stream();
+        let mut buf: Vec<u8> = Vec::new();
+        while let Some(bytes) = stream.next().await {
+            buf.extend_from_slice(&bytes?);
+            for line in drain_lines(&mut buf) {
+                let chunk = parse_line(&line)?;
+                let done = chunk.done;
+                on_chunk(chunk)?;
+                if done {
+                    return Ok(());
+                }
+            }
+        }
+        if !buf.iter().all(u8::is_ascii_whitespace) {
+            on_chunk(parse_line(&buf)?)?;
+        }
+        Ok(())
+    }
+}
+
+/// Removes every complete newline-terminated line from `buf` and returns them.
+fn drain_lines(buf: &mut Vec<u8>) -> Vec<Vec<u8>> {
+    let mut lines = Vec::new();
+    while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+        let line: Vec<u8> = buf.drain(..=pos).collect();
+        if line.iter().any(|b| !b.is_ascii_whitespace()) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+fn parse_line(line: &[u8]) -> AppResult<ChatChunk> {
+    let chunk: ChatChunk = serde_json::from_slice(line)
+        .map_err(|e| AppError::Other(format!("bad chunk from Ollama: {e}")))?;
+    if let Some(err) = &chunk.error {
+        return Err(AppError::Other(err.clone()));
+    }
+    Ok(chunk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_partial_lines() {
+        let mut buf = b"{\"a\":1}\n{\"b\"".to_vec();
+        let lines = drain_lines(&mut buf);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(buf, b"{\"b\"");
+        buf.extend_from_slice(b":2}\n\n");
+        assert_eq!(drain_lines(&mut buf).len(), 1);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn parses_content_and_done() {
+        let c = parse_line(
+            br#"{"model":"x","message":{"role":"assistant","content":"Hi"},"done":false}"#,
+        )
+        .unwrap();
+        assert_eq!(c.message.unwrap().content, "Hi");
+        let d = parse_line(br#"{"model":"x","done":true,"eval_count":10,"eval_duration":1000}"#)
+            .unwrap();
+        assert!(d.done);
+        assert_eq!(d.eval_count, Some(10));
+    }
+
+    #[test]
+    fn surfaces_backend_errors() {
+        assert!(parse_line(br#"{"error":"model not found"}"#).is_err());
+    }
+
+    /// Spins up a fake Ollama on a random port and checks that streaming
+    /// stitches the chunks back together and stops at `done`.
+    #[tokio::test]
+    async fn streams_from_fake_server() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 4096];
+            let _ = sock.read(&mut req).await.unwrap();
+            let body = concat!(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"done\":false}\n",
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"lo\"},\"done\":false}\n",
+                "{\"done\":true,\"eval_count\":2,\"eval_duration\":1000000000}\n",
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+
+        let client = Ollama::new(format!("http://{addr}"));
+        let mut text = String::new();
+        let mut done = false;
+        client
+            .chat_stream("m", &[], |c| {
+                if let Some(m) = c.message {
+                    text.push_str(&m.content);
+                }
+                done |= c.done;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(text, "Hello");
+        assert!(done);
+    }
+}
