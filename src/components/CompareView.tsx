@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
-import { api, modelName, normalizeModelKey, type Conversation, type ModelEntry } from "../api";
+import { api, modelName, normalizeModelKey, type Conversation, type ModelEntry, type SpecRow } from "../api";
 import { SamplingChip } from "./ModelPill";
 import { useAgentRun, type RunStats } from "../useAgentRun";
 import { useStickToBottom } from "../useStickToBottom";
@@ -22,6 +22,9 @@ interface Props {
   onChooseWorkspace: () => void;
   onCreated: (convs: Conversation[]) => void;
   onActivity: () => void;
+  /** Hub or library ids to include in the spec table, up to four with the live models. */
+  libraryIds?: string[];
+  preview?: { names: string[]; rows: SpecRow[]; replies: string[] };
 }
 
 function basename(path: string): string {
@@ -131,8 +134,13 @@ function Pane({
   );
 }
 
-/** Sends each prompt to two models at once and shows the replies side by side. */
-export function CompareView({
+/** Sends one prompt to two, three, or four models and shows specs beside the replies. */
+export function CompareView(props: Props) {
+  if (props.preview) return <CompareStatic preview={props.preview} />;
+  return <CompareLive {...props} />;
+}
+
+function CompareLive({
   group,
   models,
   workspace,
@@ -142,79 +150,145 @@ export function CompareView({
   onChooseWorkspace,
   onCreated,
   onActivity,
+  libraryIds = [],
 }: Props) {
-  const [ids, setIds] = useState<[string | null, string | null]>([group?.[0]?.id ?? null, group?.[1]?.id ?? null]);
-  const [pick, setPick] = useState<[string, string]>([
-    normalizeModelKey(group?.[0]?.model ?? models[0]?.key ?? ""),
-    normalizeModelKey(group?.[1]?.model ?? models[1]?.key ?? models[0]?.key ?? ""),
-  ]);
+  const initialCount = Math.min(4, Math.max(2, group?.length ?? 2));
+  const [count, setCount] = useState(initialCount);
+  const [ids, setIds] = useState<(string | null)[]>(() => {
+    const next = [null, null, null, null] as (string | null)[];
+    group?.slice(0, 4).forEach((g, i) => {
+      next[i] = g.id;
+    });
+    return next;
+  });
+  const [pick, setPick] = useState<string[]>(() => {
+    const next = ["", "", "", ""];
+    for (let i = 0; i < 4; i += 1) {
+      next[i] = normalizeModelKey(group?.[i]?.model ?? models[i]?.key ?? models[0]?.key ?? "");
+    }
+    return next;
+  });
   const [useTools, setUseTools] = useState(initialUseTools);
   const [draft, setDraft] = useState("");
-  const left = useAgentRun(ids[0]);
-  const right = useAgentRun(ids[1]);
-  const busy = left.busy || right.busy;
+  const [rows, setRows] = useState<SpecRow[]>([]);
+  const [specsOpen, setSpecsOpen] = useState(true);
+  const run0 = useAgentRun(ids[0] ?? null);
+  const run1 = useAgentRun(ids[1] ?? null);
+  const run2 = useAgentRun(ids[2] ?? null);
+  const run3 = useAgentRun(ids[3] ?? null);
+  const runs = [run0, run1, run2, run3];
+  const busy = runs.slice(0, count).some((run) => run.busy);
   const locked = ids[0] !== null;
 
   useEffect(() => {
-    // The comparison we just created comes back as `group`; nothing to reset then.
     if (group?.length && group.every((g) => ids.includes(g.id))) return;
-    setIds([group?.[0]?.id ?? null, group?.[1]?.id ?? null]);
+    const nextIds = [null, null, null, null] as (string | null)[];
+    group?.slice(0, 4).forEach((g, i) => {
+      nextIds[i] = g.id;
+    });
+    setIds(nextIds);
     if (group?.length) {
-      setPick([normalizeModelKey(group[0].model ?? ""), normalizeModelKey(group[1]?.model ?? "")]);
+      setCount(Math.min(4, Math.max(2, group.length)));
+      setPick((cur) => cur.map((value, i) => normalizeModelKey(group[i]?.model ?? value)));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group]);
 
-  // Models list may arrive after this view opens.
   useEffect(() => {
     if (locked || !models.length) return;
-    setPick(([a, b]) => [a || models[0].key, b || (models[1] ?? models[0]).key]);
+    setPick((cur) => cur.map((value, i) => value || models[i]?.key || models[0].key));
   }, [models, locked]);
+
+  const chosen = pick.slice(0, count);
+  const specIds = [...new Set([...libraryIds, ...chosen.filter(Boolean)])].slice(0, 4);
+
+  useEffect(() => {
+    if (specIds.length < 2) {
+      setRows([]);
+      return;
+    }
+    let cancel = false;
+    api
+      .compareSpecs(specIds)
+      .then((next) => {
+        if (!cancel) setRows(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancel = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specIds.join("|")]);
 
   const send = async () => {
     const content = draft.trim();
-    if (!content || busy || !pick[0] || !pick[1]) return;
+    if (!content || busy || chosen.some((m) => !m)) return;
     setDraft("");
     if (!locked) {
-      const convs = await api.createComparison([pick[0], pick[1]], workspace, profileId);
-      setIds([convs[0].id, convs[1].id]);
+      const convs = await api.createComparison(chosen, workspace, profileId);
+      const nextIds = [null, null, null, null] as (string | null)[];
+      convs.forEach((c, i) => {
+        nextIds[i] = c.id;
+      });
+      setIds(nextIds);
       onCreated(convs);
-      await Promise.all([
-        left.send(pick[0], content, useTools, convs[0].id),
-        right.send(pick[1], content, useTools, convs[1].id),
-      ]);
+      await Promise.all(convs.map((c, i) => runs[i].send(chosen[i], content, useTools, c.id)));
     } else {
-      await Promise.all([left.send(pick[0], content, useTools), right.send(pick[1], content, useTools)]);
+      await Promise.all(chosen.map((m, i) => runs[i].send(m, content, useTools)));
     }
     onActivity();
   };
 
-  const stop = () => {
-    left.stop();
-    right.stop();
-  };
-
-  const both = left.stats && right.stats && !busy;
-  const leftFaster = !!both && left.stats!.seconds < right.stats!.seconds;
-  const rightFaster = !!both && right.stats!.seconds < left.stats!.seconds;
+  const finished = runs
+    .slice(0, count)
+    .map((run) => run.stats)
+    .filter((stats): stats is RunStats => !!stats && !busy);
+  const best = finished.length === count ? Math.min(...finished.map((stats) => stats.seconds)) : null;
 
   return (
     <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 }}>
+      <Box sx={{ px: 2, pt: 1.25, pb: 0.5, flexShrink: 0 }}>
+        <Button variant="text" onClick={() => setSpecsOpen((v) => !v)} aria-expanded={specsOpen}>
+          {specsOpen ? "Hide" : "Show"} specifications
+        </Button>
+        {specsOpen && <SpecTable rows={rows} names={specIds.map((id) => modelName(id))} />}
+      </Box>
       <Box sx={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <Pane run={left} model={pick[0]} models={models} onModel={(m) => setPick([m, pick[1]])} locked={locked} faster={leftFaster} />
-        <Box sx={{ width: "0.5px", bgcolor: "var(--oh-separator)" }} />
-        <Pane run={right} model={pick[1]} models={models} onModel={(m) => setPick([pick[0], m])} locked={locked} faster={rightFaster} />
+        {chosen.map((model, index) => (
+          <Box key={ids[index] ?? `slot-${index}`} sx={{ display: "flex", flex: 1, minWidth: 0 }}>
+            {index > 0 && <Box sx={{ width: "0.5px", bgcolor: "var(--oh-separator)" }} />}
+            <Pane
+              run={runs[index]}
+              model={model}
+              models={models}
+              onModel={(next) => setPick((cur) => cur.map((value, i) => (i === index ? next : value)))}
+              locked={locked}
+              faster={best !== null && runs[index].stats?.seconds === best}
+            />
+          </Box>
+        ))}
       </Box>
       <Composer
         value={draft}
         onChange={setDraft}
         onSend={send}
-        onStop={stop}
+        onStop={() => runs.slice(0, count).forEach((run) => run.stop())}
         busy={busy}
-        disabled={!pick[0] || !pick[1]}
-        placeholder="Send the same message to both models"
+        disabled={chosen.some((m) => !m)}
+        placeholder={count === 2 ? "Send the same message to both models" : `Send the same message to ${count} models`}
         accessories={
           <>
+            {!locked && count < 4 && (
+              <ComposerChip
+                icon={<PersonIcon />}
+                label="Add model"
+                active={false}
+                disabled={busy || models.length <= count}
+                ariaLabel="Add a model"
+                tooltip="Compare up to four models"
+                onClick={() => setCount((n) => Math.min(4, n + 1))}
+              />
+            )}
             <ComposerChip
               icon={<BuildIcon />}
               label="Tools"
@@ -250,6 +324,77 @@ export function CompareView({
           </>
         }
       />
+    </Box>
+  );
+}
+
+export function SpecTable({ rows, names }: { rows: SpecRow[]; names: string[] }) {
+  if (rows.length === 0) {
+    return (
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", px: 0.5, pb: 1 }}>
+        Specifications appear once two models are selected.
+      </Typography>
+    );
+  }
+  return (
+    <Box sx={{ overflowX: "auto", maxHeight: 196, mb: 0.5 }}>
+      <Box
+        component="table"
+        sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12, "& td, & th": { textAlign: "left", py: 0.55, pr: 1.5, fontWeight: 400 } }}
+      >
+        <Box component="thead">
+          <Box component="tr">
+            <Box component="th" sx={{ color: "var(--oh-label-3)", fontWeight: 600 }} />
+            {names.map((name) => (
+              <Box component="th" key={name} sx={{ fontWeight: 600 }}>
+                {name}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+        <Box component="tbody">
+          {rows.map((row) => (
+            <Box
+              component="tr"
+              key={row.key}
+              sx={{ bgcolor: row.differs ? "color-mix(in srgb, var(--oh-accent) 8%, transparent)" : "transparent" }}
+            >
+              <Box component="td" sx={{ color: "var(--oh-label-2)" }}>
+                {row.label}
+              </Box>
+              {row.values.map((value, index) => (
+                <Box component="td" key={`${row.key}-${index}`} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  {value}
+                </Box>
+              ))}
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+function CompareStatic({ preview }: { preview: { names: string[]; rows: SpecRow[]; replies: string[] } }) {
+  return (
+    <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0 }}>
+      <Box sx={{ px: 3, pt: 2 }}>
+        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 28, fontWeight: 600, letterSpacing: "-0.02em" }}>
+          Compare
+        </Typography>
+        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mb: 1.5 }}>
+          Differences are highlighted. The same prompt streams under the table.
+        </Typography>
+        <SpecTable rows={preview.rows} names={preview.names} />
+      </Box>
+      <Box sx={{ display: "flex", flex: 1, minHeight: 0, borderTop: "0.5px solid var(--oh-separator)" }}>
+        {preview.replies.map((reply, index) => (
+          <Box key={preview.names[index]} sx={{ flex: 1, minWidth: 0, p: 2.5, borderLeft: index ? "0.5px solid var(--oh-separator)" : "none" }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>{preview.names[index]}</Typography>
+            <Typography sx={{ fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{reply}</Typography>
+          </Box>
+        ))}
+      </Box>
     </Box>
   );
 }

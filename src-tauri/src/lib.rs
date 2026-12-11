@@ -1,27 +1,32 @@
 mod agent;
 mod backend;
 mod bakeoff;
+mod catalog;
 mod changeset;
 mod checkpoint;
 mod context;
 mod db;
 mod diff;
 mod error;
+mod huggingface;
 mod ignore;
 mod index;
 mod mcp;
 mod menu;
 mod ollama;
 mod openai;
+mod probes;
 mod profiles;
 mod prompt_tools;
 mod repo_map;
 mod router;
 mod think;
 mod tools;
+mod trace;
 mod verify;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -45,6 +50,10 @@ pub struct AppState {
     /// Changeset reviews the agent loop is waiting on, keyed by changeset id.
     reviews: Mutex<HashMap<String, agent::ReviewWait>>,
     mcp: mcp::McpManager,
+    /// Application support directory. Probe files the user adds live in `probes/`.
+    data_dir: PathBuf,
+    /// Harness timelines being recorded, keyed by conversation id.
+    trace_logs: Mutex<HashMap<String, trace::Builder>>,
 }
 
 impl AppState {
@@ -386,9 +395,9 @@ fn create_comparison(
     workspace: Option<String>,
     profile_id: Option<String>,
 ) -> AppResult<Vec<Conversation>> {
-    if models.len() < 2 {
+    if !(2..=4).contains(&models.len()) {
         return Err(AppError::Other(
-            "pick at least two models to compare".into(),
+            "pick two, three, or four models to compare".into(),
         ));
     }
     let group = uuid::Uuid::new_v4().to_string();
@@ -829,6 +838,364 @@ async fn send_message(
     .await
 }
 
+fn budget_of(state: &AppState) -> Option<u64> {
+    let prefs = db::runtime_prefs(&state.db.lock().unwrap()).ok()?;
+    ollama::effective_budget_bytes(&prefs.vram_budget)
+}
+
+fn locals_from(list: &backend::ModelList) -> Vec<catalog::LocalModel> {
+    list.models
+        .iter()
+        .filter(|m| m.backend_id == "ollama" || m.key.starts_with("ollama::"))
+        .map(|m| catalog::LocalModel {
+            key: m.key.clone(),
+            name: m.name.clone(),
+            size: m.size,
+            parameter_size: m.parameter_size.clone(),
+            family: None,
+            quantization: m.quantization.clone(),
+            fit: m.fit,
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn explore_library(
+    state: State<'_, AppState>,
+    query: Option<String>,
+) -> AppResult<catalog::ExplorePage> {
+    let query = query.unwrap_or_default();
+    let listed = list_models(state.clone()).await?;
+    let locals = locals_from(&listed);
+    let installed: Vec<_> = locals.iter().map(catalog::card_from_local).collect();
+    let hub = huggingface::Hub::new()?;
+    let (hub_cards, hub_error, hub_from_cache) =
+        match catalog::search_hub(&state.db, &hub, &query).await {
+            Ok((rows, cached)) => {
+                let names: Vec<&str> = locals.iter().map(|m| m.name.as_str()).collect();
+                let cards = rows
+                    .iter()
+                    .map(|row| {
+                        let pull = format!("hf.co/{}", row.id);
+                        let installed = names
+                            .iter()
+                            .any(|name| catalog::installed_names_match(name, &pull));
+                        catalog::card_from_summary(row, installed)
+                    })
+                    .collect();
+                (cards, None, cached)
+            }
+            Err(err) => (Vec::new(), Some(err.to_string()), false),
+        };
+    Ok(catalog::ExplorePage {
+        installed,
+        hub: hub_cards,
+        hub_error,
+        hub_from_cache,
+        explainers: catalog::explainers(),
+        detected_vram_gb: ollama::detect_vram_bytes().map(ollama::bytes_to_gb),
+    })
+}
+
+#[tauri::command]
+async fn model_detail(state: State<'_, AppState>, id: String) -> AppResult<catalog::ModelProfile> {
+    let budget = budget_of(&state);
+    if let Some(name) = id.strip_prefix("ollama::") {
+        let (client, model_name) = state.client_for(&format!("ollama::{name}"))?;
+        let show = match client {
+            backend::Client::Ollama(ollama) => ollama.show(&model_name).await?,
+            backend::Client::OpenAi(_) => {
+                return Err(AppError::Other(
+                    "model details from /api/show are available for Ollama models".into(),
+                ));
+            }
+        };
+        let listed = list_models(state.clone()).await.ok();
+        let size = listed.as_ref().and_then(|list| {
+            list.models
+                .iter()
+                .find(|m| m.name == model_name || m.key == format!("ollama::{model_name}"))
+                .map(|m| m.size)
+        });
+        return Ok(catalog::profile_from_show(name, &show, size, budget));
+    }
+    let repo = id
+        .strip_prefix("hf:")
+        .ok_or_else(|| AppError::Other("model id should start with ollama:: or hf:".into()))?;
+    let listed = list_models(state.clone()).await.ok();
+    let installed = listed.as_ref().is_some_and(|list| {
+        list.models.iter().any(|m| {
+            catalog::installed_names_match(&m.name, &format!("hf.co/{repo}"))
+                || m.name.eq_ignore_ascii_case(repo)
+        })
+    });
+    let hub = huggingface::Hub::new()?;
+    catalog::load_hub_profile(&state.db, &hub, repo, budget, installed).await
+}
+
+#[tauri::command]
+fn list_explainers() -> Vec<catalog::Explainer> {
+    catalog::explainers()
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+enum PullEvent {
+    #[serde(rename_all = "camelCase")]
+    Progress {
+        status: String,
+        completed: Option<u64>,
+        total: Option<u64>,
+    },
+    Finished {
+        name: String,
+    },
+}
+
+#[tauri::command]
+async fn pull_model(
+    state: State<'_, AppState>,
+    name: String,
+    on_event: Channel<PullEvent>,
+) -> AppResult<()> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.len() > 200 {
+        return Err(AppError::Other("that is not an Ollama model name".into()));
+    }
+    let configs = backend::load(&state.db.lock().unwrap())?;
+    let ollama = configs
+        .iter()
+        .find(|c| c.enabled && c.kind == backend::Kind::Ollama)
+        .cloned()
+        .ok_or_else(|| AppError::Other("no Ollama server is enabled in Settings".into()))?;
+    let client = ollama::Ollama::new(&ollama.base_url);
+    client
+        .pull(&name, |progress| {
+            on_event
+                .send(PullEvent::Progress {
+                    status: progress.status,
+                    completed: progress.completed,
+                    total: progress.total,
+                })
+                .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))
+        })
+        .await?;
+    on_event
+        .send(PullEvent::Finished { name: name.clone() })
+        .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn compare_specs(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> AppResult<Vec<catalog::SpecRow>> {
+    if !(2..=4).contains(&ids.len()) {
+        return Err(AppError::Other("compare two, three, or four models".into()));
+    }
+    let mut profiles = Vec::new();
+    for id in ids {
+        profiles.push(model_detail(state.clone(), id).await?);
+    }
+    Ok(catalog::spec_rows(&profiles))
+}
+
+#[tauri::command]
+fn list_probes(state: State<'_, AppState>) -> AppResult<Vec<probes::ProbeSummary>> {
+    let dir = state.data_dir.join("probes");
+    let loaded = probes::load_all(Some(&dir)).map_err(AppError::Other)?;
+    Ok(probes::summaries(&loaded))
+}
+
+#[tauri::command]
+fn probe_directory(state: State<'_, AppState>) -> String {
+    state.data_dir.join("probes").display().to_string()
+}
+
+#[tauri::command]
+async fn run_probes(
+    state: State<'_, AppState>,
+    probe_ids: Vec<String>,
+    models: Vec<String>,
+    on_event: Channel<probes::ProbeEvent>,
+) -> AppResult<probes::ProbeSession> {
+    if models.is_empty() || models.len() > 4 {
+        return Err(AppError::Other("pick one to four models".into()));
+    }
+    if probe_ids.is_empty() {
+        return Err(AppError::Other("pick at least one probe".into()));
+    }
+    let dir = state.data_dir.join("probes");
+    let loaded = probes::load_all(Some(&dir)).map_err(AppError::Other)?;
+    let selected: Vec<_> = probe_ids
+        .iter()
+        .filter_map(|id| {
+            loaded
+                .iter()
+                .find(|(p, _)| &p.id == id)
+                .map(|(p, _)| p.clone())
+        })
+        .collect();
+    if selected.is_empty() {
+        return Err(AppError::Other("none of those probes are installed".into()));
+    }
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let total = (selected.len() * models.len()) as u32;
+    on_event
+        .send(probes::ProbeEvent::Started {
+            session_id: session_id.clone(),
+            total,
+        })
+        .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+    let mut results = Vec::new();
+    let mut index = 0u32;
+    // One model at a time, so a laptop is not asked to load several at once.
+    for model_key in &models {
+        let (client, model_name) = state.client_for(model_key)?;
+        for probe in &selected {
+            on_event
+                .send(probes::ProbeEvent::ProbeStarted {
+                    probe_id: probe.id.clone(),
+                    model: model_key.clone(),
+                    index,
+                    total,
+                })
+                .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+            index += 1;
+            let outcome = probes::run_probe(&client, &model_name, model_key, probe).await;
+            let trace_id = {
+                let conn = state.db.lock().unwrap();
+                trace::persist(
+                    &conn,
+                    None,
+                    "probe",
+                    &probe.title,
+                    Some(model_key),
+                    &outcome.steps,
+                )?
+            };
+            let result = probes::ProbeResultView {
+                id: uuid::Uuid::new_v4().to_string(),
+                probe_id: probe.id.clone(),
+                title: probe.title.clone(),
+                category: probe.category.clone(),
+                model: model_key.clone(),
+                score: outcome.score.score,
+                passed: outcome.score.passed,
+                latency_ms: outcome.latency_ms,
+                tokens_per_second: outcome.tokens_per_second,
+                output: outcome.output,
+                detail: outcome.score.detail,
+                error: outcome.error,
+                trace_id: Some(trace_id),
+                steps: outcome.steps,
+            };
+            on_event
+                .send(probes::ProbeEvent::ProbeFinished {
+                    result: result.clone(),
+                })
+                .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+            results.push(result);
+        }
+    }
+    let title = format!("{} probes · {} models", selected.len(), models.len());
+    let session = {
+        let conn = state.db.lock().unwrap();
+        probes::save_session(&conn, &session_id, &title, &models, &results)?
+    };
+    on_event
+        .send(probes::ProbeEvent::Finished {
+            session: session.clone(),
+        })
+        .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+    Ok(session)
+}
+
+#[tauri::command]
+fn list_probe_sessions(state: State<'_, AppState>) -> AppResult<Vec<probes::ProbeSession>> {
+    probes::list_sessions(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn get_probe_session(state: State<'_, AppState>, id: String) -> AppResult<probes::ProbeSession> {
+    probes::get_session(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn inspect_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<trace::TraceView> {
+    trace::inspect_conversation(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RunSummary {
+    id: String,
+    kind: String,
+    title: String,
+    subtitle: String,
+    created_at: String,
+}
+
+#[tauri::command]
+fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<RunSummary>> {
+    let conn = state.db.lock().unwrap();
+    let mut runs: Vec<RunSummary> = Vec::new();
+    // Compare groups collapse to one row. The id stays a conversation id so
+    // the inspector can rebuild that side of the comparison.
+    let mut seen_groups: HashMap<String, usize> = HashMap::new();
+    for conv in db::list_conversations(&conn)? {
+        if let Some(group) = conv.compare_group.clone() {
+            if let Some(&idx) = seen_groups.get(&group) {
+                if let Some(model) = conv.model.filter(|m| !runs[idx].subtitle.contains(m)) {
+                    runs[idx].subtitle.push_str(" · ");
+                    runs[idx].subtitle.push_str(&model);
+                }
+                continue;
+            }
+            seen_groups.insert(group, runs.len());
+            runs.push(RunSummary {
+                id: conv.id,
+                kind: "compare".into(),
+                title: conv.title,
+                subtitle: conv.model.unwrap_or_else(|| "Compare".into()),
+                created_at: conv.updated_at,
+            });
+            continue;
+        }
+        runs.push(RunSummary {
+            id: conv.id,
+            kind: "chat".into(),
+            title: conv.title,
+            subtitle: conv.model.unwrap_or_else(|| "Chat".into()),
+            created_at: conv.updated_at,
+        });
+    }
+    for session in probes::list_sessions(&conn)? {
+        runs.push(RunSummary {
+            id: session.id,
+            kind: "probe".into(),
+            title: session.title,
+            subtitle: format!("{} results", session.results.len()),
+            created_at: session.created_at,
+        });
+    }
+    for bake in bakeoff::list_summaries(&conn)? {
+        runs.push(RunSummary {
+            id: bake.id,
+            kind: "bakeoff".into(),
+            title: crate::title_from(&bake.prompt),
+            subtitle: format!("{} models", bake.runs.len()),
+            created_at: bake.created_at,
+        });
+    }
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(runs)
+}
+
 pub(crate) fn title_from(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().take(8).collect();
     let mut t = words.join(" ");
@@ -848,6 +1215,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("openharness.db"))?;
+            let _ = std::fs::create_dir_all(dir.join("probes"));
             app.manage(AppState {
                 db: Mutex::new(conn),
                 http: reqwest::Client::builder()
@@ -857,6 +1225,8 @@ pub fn run() {
                 pending: Mutex::new(HashMap::new()),
                 reviews: Mutex::new(HashMap::new()),
                 mcp: mcp::McpManager::default(),
+                data_dir: dir,
+                trace_logs: Mutex::new(HashMap::new()),
             });
             // Start enabled MCP servers in the background so the window opens right away.
             let handle = app.handle().clone();
@@ -916,6 +1286,18 @@ pub fn run() {
             set_mcp_server_enabled,
             restart_mcp_server,
             remove_mcp_server,
+            explore_library,
+            model_detail,
+            list_explainers,
+            pull_model,
+            compare_specs,
+            list_probes,
+            probe_directory,
+            run_probes,
+            list_probe_sessions,
+            get_probe_session,
+            inspect_conversation,
+            list_runs,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

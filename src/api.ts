@@ -11,6 +11,7 @@ export interface ModelEntry {
   backendName: string;
   size: number;
   parameterSize: string | null;
+  quantization: string | null;
   /** True when Ollama reports this model loaded in memory. */
   loaded: boolean;
   sizeVram: number | null;
@@ -315,6 +316,170 @@ export type BakeoffEvent =
   | { event: "runFinished"; data: { run: BakeoffRun } }
   | { event: "finished"; data: { bakeoff: BakeoffDetail } };
 
+export interface Explainer {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface ModelCard {
+  id: string;
+  source: string;
+  name: string;
+  publisher: string | null;
+  family: string | null;
+  parameterLabel: string | null;
+  quantization: string | null;
+  downloads: number | null;
+  likes: number | null;
+  fit: VramFit | null;
+  installed: boolean;
+  pipeline: string | null;
+  blurb: string;
+}
+
+export interface BenchmarkClaim {
+  name: string;
+  score: string;
+  source: string;
+  excerpt: string;
+}
+
+export interface GgufFile {
+  filename: string;
+  size: number | null;
+  quant: string;
+}
+
+export interface SourceLink {
+  label: string;
+  url: string;
+}
+
+export interface ModelProfile {
+  id: string;
+  source: string;
+  name: string;
+  publisher: string | null;
+  family: string | null;
+  architecture: string | null;
+  parameterCount: number | null;
+  parameterLabel: string | null;
+  contextLength: number | null;
+  quantization: string | null;
+  quantizationNote: string;
+  license: string | null;
+  chatTemplate: string | null;
+  toolCalling: string;
+  toolCallingNote: string;
+  vramBytes: number | null;
+  fit: VramFit | null;
+  fitNote: string;
+  benchmarks: BenchmarkClaim[];
+  links: SourceLink[];
+  summary: string;
+  modelfile: string | null;
+  parameters: string | null;
+  gguf: GgufFile[];
+  downloads: number | null;
+  likes: number | null;
+  baseModel: string | null;
+  tags: string[];
+  pullName: string | null;
+  installed: boolean;
+  readmeExcerpt: string | null;
+  pipeline: string | null;
+  cached: boolean;
+  explainers: Explainer[];
+}
+
+export interface SpecRow {
+  key: string;
+  label: string;
+  values: string[];
+  differs: boolean;
+}
+
+export interface ExplorePage {
+  installed: ModelCard[];
+  hub: ModelCard[];
+  hubError: string | null;
+  hubFromCache: boolean;
+  explainers: Explainer[];
+  detectedVramGb: number | null;
+}
+
+export type PullEvent =
+  | { event: "progress"; data: { status: string; completed: number | null; total: number | null } }
+  | { event: "finished"; data: { name: string } };
+
+export interface ProbeSummary {
+  id: string;
+  title: string;
+  category: string;
+  categoryLabel: string;
+  blurb: string;
+  source: string;
+}
+
+export interface TraceStep {
+  kind: string;
+  title: string;
+  body: string;
+  atMs: number;
+  durationMs: number | null;
+}
+
+export interface TraceView {
+  id: string;
+  conversationId: string | null;
+  source: string;
+  title: string;
+  model: string | null;
+  createdAt: string;
+  steps: TraceStep[];
+  origin: string;
+}
+
+export interface ProbeResult {
+  id: string;
+  probeId: string;
+  title: string;
+  category: string;
+  model: string;
+  score: number;
+  passed: boolean;
+  latencyMs: number;
+  tokensPerSecond: number | null;
+  output: string;
+  detail: string;
+  error: string | null;
+  traceId: string | null;
+  steps: TraceStep[];
+}
+
+export interface ProbeSession {
+  id: string;
+  title: string;
+  models: string[];
+  createdAt: string;
+  results: ProbeResult[];
+}
+
+export type ProbeEvent =
+  | { event: "started"; data: { sessionId: string; total: number } }
+  | { event: "probeStarted"; data: { probeId: string; model: string; index: number; total: number } }
+  | { event: "probeFinished"; data: { result: ProbeResult } }
+  | { event: "finished"; data: { session: ProbeSession } };
+
+export interface RunSummary {
+  id: string;
+  kind: string;
+  title: string;
+  subtitle: string;
+  createdAt: string;
+}
+
 export interface TurnEdit {
   messageId: string;
   files: string[];
@@ -429,6 +594,31 @@ export const api = {
     invoke<Message[]>("list_messages", { conversationId }),
   cancelGeneration: (conversationId: string) =>
     invoke<void>("cancel_generation", { conversationId }),
+  exploreLibrary: (query: string) => invoke<ExplorePage>("explore_library", { query }),
+  modelDetail: (id: string) => invoke<ModelProfile>("model_detail", { id }),
+  listExplainers: () => invoke<Explainer[]>("list_explainers"),
+  compareSpecs: (ids: string[]) => invoke<SpecRow[]>("compare_specs", { ids }),
+  pullModel: (name: string, onEvent: (e: PullEvent) => void) => {
+    const channel = new Channel<PullEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("pull_model", { name, onEvent: channel });
+  },
+  listProbes: () => invoke<ProbeSummary[]>("list_probes"),
+  probeDirectory: () => invoke<string>("probe_directory"),
+  runProbes: (
+    probeIds: string[],
+    models: string[],
+    onEvent: (e: ProbeEvent) => void,
+  ) => {
+    const channel = new Channel<ProbeEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ProbeSession>("run_probes", { probeIds, models, onEvent: channel });
+  },
+  listProbeSessions: () => invoke<ProbeSession[]>("list_probe_sessions"),
+  getProbeSession: (id: string) => invoke<ProbeSession>("get_probe_session", { id }),
+  inspectConversation: (conversationId: string) =>
+    invoke<TraceView>("inspect_conversation", { conversationId }),
+  listRuns: () => invoke<RunSummary[]>("list_runs"),
   sendMessage: (
     conversationId: string,
     model: string,

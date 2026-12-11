@@ -1,0 +1,9 @@
+id = "custom.hello"
+title = "Say hello"
+category = "instruction_following"
+prompt = "Reply with exactly hello"
+blurb = "A probe you can copy and edit."
+
+[expect]
+type = "exact"
+text = "hello"

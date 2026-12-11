@@ -24,11 +24,19 @@ export function systemAccent(): string {
   return FALLBACK_ACCENT;
 }
 
+/** Light or dark for this load: a `?scheme=` override, otherwise the system appearance. */
+export function initialScheme(): "light" | "dark" {
+  const forced = new URLSearchParams(window.location.search).get("scheme");
+  if (forced === "dark" || forced === "light") return forced;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 /** Follows the macOS light/dark setting via CSS colour schemes. */
 export function makeTheme(accent: string) {
   document.documentElement.style.setProperty("--oh-accent", accent);
   return createTheme({
-    cssVariables: { colorSchemeSelector: "media" },
+    defaultColorScheme: initialScheme(),
+    cssVariables: { colorSchemeSelector: "data-oh-scheme" },
     colorSchemes: {
       light: {
         palette: {

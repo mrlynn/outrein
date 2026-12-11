@@ -1,6 +1,8 @@
 # OpenHarness
 
-A native macOS agent harness for open-weight models. It runs against models you already have locally — Ollama, LM Studio, MLX, and any OpenAI-compatible server such as llama.cpp or vLLM — and is a local agent workbench with tools, MCP servers, and side-by-side model comparison.
+A native Mac app for learning how agent harnesses and local models actually behave. Browse models you have in Ollama and models on Hugging Face, compare them spec for spec, run a small suite of probes, and open any run to see exactly what the harness sent and what came back.
+
+It still runs as a local agent workbench: Ollama, LM Studio, MLX, and any OpenAI-compatible server such as llama.cpp or vLLM, with tools, MCP servers, and side-by-side replies. No cloud model is required.
 
 Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite for local storage.
 
@@ -30,6 +32,10 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
+- **Explore**: a library of installed Ollama models (`/api/tags`, `/api/show`) and Hugging Face model cards (search, README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page
+- **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
+- **Test**: a curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens/sec). Results are a scorecard with the raw reply and the harness trace. Probes are JSON or TOML; drop your own into the probes folder next to the database. Bake-off history stays beside the probes
+- **Runs**: a timeline of a chat, a comparison, a probe, or a bake-off — system prompt, tool schemas, the rendered chat template, each model turn, tool results, repairs, and timing
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
 
@@ -40,6 +46,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | Shortcut | Does |
 | --- | --- |
 | ⌘K | Command palette: actions, models, profiles and chats |
+| ⌘1 … ⌘5 | Explore, Compare, Test, Runs, Chat |
 | ⌘N / ⇧⌘N | New chat / new comparison |
 | ⇧⌘M | Choose model |
 | ⇧⌘T | Turn tools on or off |
@@ -68,6 +75,8 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 3. ✅ Repository map in the prompt, and VRAM-aware Ollama loading
 4. ✅ Local code index with `search_code`, macOS Seatbelt around `run_shell`, and MCP over Streamable HTTP with roots and stderr
 5. ✅ Optional changeset review, and model bake-off on isolated workspace copies
+
+The app is now organized around learning the harness: Explore, Compare, Test, Runs, and Chat.
 
 ## Run it
 
@@ -101,11 +110,15 @@ The Release workflow builds Apple Silicon and Intel `.app`/`.dmg` files and atta
 ```
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
-  App.tsx            Main window: model picker, chat, composer
+  App.tsx            Main window: Explore, Compare, Test, Runs, and Chat
   useAgentRun.ts     Hook that runs the agent for one chat and tracks its events
-  components/        Sidebar, chat and compare views, tool call cards, profiles, settings
+  components/        Sidebar, model library, probes, inspector, chat, profiles, settings
 src-tauri/src/
   lib.rs             Tauri commands and app state
+  catalog.rs         Model cards, plain-language summaries, spec rows, Hub cache
+  huggingface.rs     Hugging Face search, model cards, config, and README benchmarks
+  probes.rs          Probe definitions (JSON/TOML), scoring, and the probe runner
+  trace.rs           Harness timeline: recorded while a chat runs, or rebuilt from messages
   agent.rs           Agent loop: stream, run tools with approvals, repeat
   context.rs         Token estimates, context-window compaction, sampling prefs
   think.rs           `<think>` blocks: stream them folded, omit them from history
@@ -135,7 +148,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 ```sh
 npm run build                                       # type-check + bundle the UI
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
-                                                    # Changeset review and bake-off use that same fake model server
+                                                    # Changeset review, bake-off, Hub fixtures, the probe runner, and traces use no network
 ```
 
 ## License
