@@ -38,6 +38,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Write", object: a.path ?? "", Icon: EditNoteIcon };
     case "search_replace":
       return { verb: "Edit", object: a.path ?? "", Icon: EditNoteIcon };
+    case "verify":
+      return { verb: "Verify", object: a.command ?? "", Icon: TerminalIcon };
     case "grep":
       return { verb: "Search", object: a.pattern ?? "", Icon: SearchIcon };
     case "glob":
@@ -66,6 +68,8 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to write a file`;
     case "search_replace":
       return `${who} wants to edit a file`;
+    case "verify":
+      return `${who} wants to run the verify command`;
     case "grep":
       return `${who} wants to search file contents`;
     case "glob":
@@ -79,6 +83,54 @@ function askLine(call: ToolCall, model?: string | null): string {
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }
+}
+
+function lineTone(line: string): { color: string } {
+  if (line.startsWith("+") && !line.startsWith("+++")) return { color: "var(--oh-green)" };
+  if (line.startsWith("-") && !line.startsWith("---")) return { color: "var(--oh-red)" };
+  if (line.startsWith("@@")) return { color: "var(--oh-accent)" };
+  if (line.startsWith("---") || line.startsWith("+++")) return { color: "var(--oh-label-2)" };
+  return { color: "var(--oh-label)" };
+}
+
+function DiffBlock({ diff }: { diff: string }) {
+  return (
+    <Box
+      component="pre"
+      className="selectable"
+      sx={{
+        ...mono,
+        m: 0,
+        p: 1,
+        borderRadius: "6px",
+        bgcolor: "var(--oh-code)",
+        boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
+        overflowX: "auto",
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+      }}
+    >
+      {diff.split("\n").map((line, i) => {
+        const tone = lineTone(line);
+        return (
+          <Box key={i} component="span" sx={{ display: "block", color: tone.color }}>
+            {line || " "}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+function callBody(call: ToolCall): string {
+  if (call.name === "run_shell" && typeof call.arguments.command === "string") return `$ ${call.arguments.command}`;
+  if (call.name === "verify" && typeof call.arguments.command === "string") {
+    const attempt = call.arguments.attempt;
+    const max = call.arguments.maxAttempts;
+    const which = typeof attempt === "number" && typeof max === "number" ? `  (attempt ${attempt} of ${max})` : "";
+    return `$ ${call.arguments.command}${which}`;
+  }
+  return JSON.stringify(call.arguments, null, 2);
 }
 
 function StatusGlyph({ state }: { state: "ask" | "ok" | "fail" | "running" | "idle" }) {
@@ -202,6 +254,11 @@ export function ToolCallCard({ call, result, awaitingApproval, running, model, o
             <Typography noWrap sx={{ ...mono, flex: 1, minWidth: 0 }}>
               {object}
             </Typography>
+            {call.name === "verify" && result && (
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: result.toolOk ? "var(--oh-green)" : "var(--oh-red)" }}>
+                {result.toolOk ? "Passed" : "Failed"}
+              </Typography>
+            )}
             <ChevronRightIcon
               sx={{ fontSize: 16, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 160ms" }}
             />
@@ -210,25 +267,32 @@ export function ToolCallCard({ call, result, awaitingApproval, running, model, o
 
         <Collapse in={expanded} timeout={180}>
           <Box sx={{ px: 1.25, pb: 1.25 }}>
-            <Box
-              component="pre"
-              className="selectable"
-              sx={{
-                ...mono,
-                m: 0,
-                p: 1,
-                borderRadius: "6px",
-                bgcolor: "var(--oh-code)",
-                boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
-                overflowX: "auto",
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-              }}
-            >
-              {call.name === "run_shell" && typeof call.arguments.command === "string"
-                ? `$ ${call.arguments.command}`
-                : JSON.stringify(call.arguments, null, 2)}
-            </Box>
+            {typeof call.diff === "string" ? (
+              <DiffBlock diff={call.diff} />
+            ) : (
+              <Box
+                component="pre"
+                className="selectable"
+                sx={{
+                  ...mono,
+                  m: 0,
+                  p: 1,
+                  borderRadius: "6px",
+                  bgcolor: "var(--oh-code)",
+                  boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
+                  overflowX: "auto",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
+                }}
+              >
+                {callBody(call)}
+              </Box>
+            )}
+            {call.name === "verify" && result && (
+              <Typography sx={{ mt: 0.75, fontSize: 12, fontWeight: 700, color: result.toolOk ? "var(--oh-green)" : "var(--oh-red)" }}>
+                {result.toolOk ? "Passed" : "Failed"}
+              </Typography>
+            )}
             {result && (
               <Box
                 component="pre"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ContextUsage, type Decision, type Message } from "./api";
+import { api, type ContextUsage, type Decision, type Message, type TurnEdit } from "./api";
 
 export interface RunStats {
   tokensPerSecond: number | null;
@@ -22,6 +22,11 @@ export function useAgentRun(conversationId: string | null) {
   const [stats, setStats] = useState<RunStats | null>(null);
   /** Streamed chunks per second while a reply is arriving: close to tokens per second. */
   const [liveRate, setLiveRate] = useState<number | null>(null);
+  const [stepModel, setStepModel] = useState<string | null>(null);
+  const [stepRoute, setStepRoute] = useState<string | null>(null);
+  /** True from a routed step event until that step's message is saved. */
+  const [stepLive, setStepLive] = useState(false);
+  const [turnEdits, setTurnEdits] = useState<TurnEdit[]>([]);
   const convRef = useRef(conversationId);
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
@@ -35,8 +40,16 @@ export function useAgentRun(conversationId: string | null) {
     setStats(null);
     setContext(null);
     setStreamingThink("");
-    if (conversationId) api.listMessages(conversationId).then(setMessages);
-    else setMessages([]);
+    setStepModel(null);
+    setStepRoute(null);
+    setStepLive(false);
+    if (conversationId) {
+      api.listMessages(conversationId).then(setMessages);
+      api.listTurnEdits(conversationId).then(setTurnEdits);
+    } else {
+      setMessages([]);
+      setTurnEdits([]);
+    }
   }, [conversationId]);
 
   const busy = streamingText !== null;
@@ -54,6 +67,9 @@ export function useAgentRun(conversationId: string | null) {
     setStats(null);
     setStreamingText("");
     setStreamingThink("");
+    setStepModel(null);
+    setStepRoute(null);
+    setStepLive(false);
     const started = performance.now();
     let chunks = 0;
     let firstChunk = 0;
@@ -73,6 +89,13 @@ export function useAgentRun(conversationId: string | null) {
           case "context":
             setContext(ev.data);
             break;
+          case "step":
+            setStepModel(ev.data.model);
+            setStepRoute(ev.data.route);
+            setStepLive(true);
+            setStreamingText("");
+            setStreamingThink("");
+            break;
           case "delta": {
             setStreamingText((t) => (t ?? "") + ev.data.text);
             const now = performance.now();
@@ -88,6 +111,7 @@ export function useAgentRun(conversationId: string | null) {
             setMessages((m) => [...m, ev.data.message]);
             setStreamingText("");
             setStreamingThink("");
+            setStepLive(false);
             break;
           case "approvalNeeded":
             setAwaiting((s) => new Set(s).add(ev.data.callId));
@@ -110,6 +134,7 @@ export function useAgentRun(conversationId: string | null) {
             });
             setStreamingText(null);
             setAwaiting(new Set());
+            api.listTurnEdits(id).then(setTurnEdits);
             break;
         }
       });
@@ -135,6 +160,18 @@ export function useAgentRun(conversationId: string | null) {
     });
   }, []);
 
+  const revert = useCallback(async (messageId: string) => {
+    const id = convRef.current;
+    if (!id) return;
+    try {
+      const report = await api.revertTurn(id, messageId);
+      setNotices((n) => [...n, report.summary]);
+      setTurnEdits(await api.listTurnEdits(id));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
   return {
     messages,
     streamingText,
@@ -146,9 +183,14 @@ export function useAgentRun(conversationId: string | null) {
     error,
     stats,
     liveRate,
+    stepModel,
+    stepRoute,
+    stepLive,
+    turnEdits,
     send,
     stop,
     decide,
+    revert,
     setError,
   };
 }

@@ -621,7 +621,16 @@ fn grep_search(
     Ok(out)
 }
 
-async fn run_shell(ws: &Path, cmd: &str) -> ToolOutput {
+pub struct ShellResult {
+    pub ok: bool,
+    pub code: String,
+    pub stdout: String,
+    pub stderr: String,
+    /// Set when the process never produced output (timeout or spawn error).
+    pub error: Option<String>,
+}
+
+async fn spawn_shell(ws: &Path, cmd: &str) -> Result<std::process::Output, String> {
     // Apps launched from Finder get a bare PATH, so on macOS use a login shell
     // to pick up Homebrew, nvm and the like from the user's profile.
     #[cfg(target_os = "macos")]
@@ -635,23 +644,47 @@ async fn run_shell(ws: &Path, cmd: &str) -> ToolOutput {
         .current_dir(ws)
         .kill_on_drop(true);
     match tokio::time::timeout(SHELL_TIMEOUT, command.output()).await {
-        Err(_) => ToolOutput::err(format!("timed out after {}s", SHELL_TIMEOUT.as_secs())),
-        Ok(Err(e)) => ToolOutput::err(e.to_string()),
-        Ok(Ok(out)) => {
-            let code = out
+        Err(_) => Err(format!("timed out after {}s", SHELL_TIMEOUT.as_secs())),
+        Ok(Err(e)) => Err(e.to_string()),
+        Ok(Ok(out)) => Ok(out),
+    }
+}
+
+/// Runs a command and returns the raw streams. Callers bound the text.
+pub async fn shell_raw(ws: &Path, cmd: &str) -> ShellResult {
+    match spawn_shell(ws, cmd).await {
+        Err(e) => ShellResult {
+            ok: false,
+            code: "error".into(),
+            stdout: String::new(),
+            stderr: String::new(),
+            error: Some(e),
+        },
+        Ok(out) => ShellResult {
+            ok: out.status.success(),
+            code: out
                 .status
                 .code()
-                .map_or("signal".to_string(), |c| c.to_string());
-            let text = format!(
-                "exit code: {code}\n--- stdout ---\n{}\n--- stderr ---\n{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            ToolOutput {
-                ok: out.status.success(),
-                content: truncate(text),
-            }
-        }
+                .map_or("signal".to_string(), |c| c.to_string()),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            error: None,
+        },
+    }
+}
+
+async fn run_shell(ws: &Path, cmd: &str) -> ToolOutput {
+    let result = shell_raw(ws, cmd).await;
+    if let Some(e) = result.error {
+        return ToolOutput::err(e);
+    }
+    let text = format!(
+        "exit code: {}\n--- stdout ---\n{}\n--- stderr ---\n{}",
+        result.code, result.stdout, result.stderr
+    );
+    ToolOutput {
+        ok: result.ok,
+        content: truncate(text),
     }
 }
 

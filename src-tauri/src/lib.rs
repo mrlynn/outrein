@@ -1,7 +1,9 @@
 mod agent;
 mod backend;
+mod checkpoint;
 mod context;
 mod db;
+mod diff;
 mod error;
 mod ignore;
 mod mcp;
@@ -10,8 +12,10 @@ mod ollama;
 mod openai;
 mod profiles;
 mod prompt_tools;
+mod router;
 mod think;
 mod tools;
+mod verify;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -253,6 +257,24 @@ fn set_workspace(
     workspace: Option<String>,
 ) -> AppResult<()> {
     db::set_workspace(&state.db.lock().unwrap(), &id, workspace.as_deref())
+}
+
+#[tauri::command]
+fn list_turn_edits(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Vec<checkpoint::TurnEdit>> {
+    checkpoint::list_turns(&state.db.lock().unwrap(), &conversation_id)
+}
+
+/// Restores every file the turn changed to the bytes snapshotted before the edit.
+#[tauri::command]
+fn revert_turn(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    message_id: String,
+) -> AppResult<checkpoint::RevertReport> {
+    checkpoint::revert_turn(&state.db.lock().unwrap(), &conversation_id, &message_id)
 }
 
 #[tauri::command]
@@ -525,6 +547,8 @@ pub fn run() {
             rename_conversation,
             delete_conversation,
             set_workspace,
+            list_turn_edits,
+            revert_turn,
             list_messages,
             send_message,
             cancel_generation,
