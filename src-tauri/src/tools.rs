@@ -83,6 +83,20 @@ pub fn specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: "search_code",
+            description: "Search indexed source in the workspace by meaning. Returns the closest snippets with file paths and line numbers. If the workspace is not indexed yet, the result says so; use grep for an exact search instead.",
+            risk: "Reads indexed snippets from the workspace.",
+            default_permission: Permission::Allow,
+            parameters: json!({
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string", "description": "What you are looking for, in ordinary words" },
+                    "k": { "type": "integer", "description": "How many snippets to return. Defaults to 8, at most 20." }
+                }
+            }),
+        },
+        ToolSpec {
             name: "read_file",
             description: "Read a UTF-8 text file inside the workspace. For a long file, pass offset (1-based line number) and limit (line count) instead of reading it all.",
             risk: "Reads file contents in the workspace.",
@@ -128,8 +142,8 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "run_shell",
-            description: "Run a shell command with the workspace as the working directory. Returns exit code, stdout and stderr. Times out after 60 seconds.",
-            risk: "Runs any command as you. It starts in the workspace but is not sandboxed.",
+            description: "Run a shell command with the workspace as the working directory. Returns exit code, stdout and stderr. Times out after 60 seconds. On macOS the command is sandboxed unless that is turned off in Settings.",
+            risk: "Runs a command as you. On macOS it is sandboxed unless you turn that off in Settings.",
             default_permission: Permission::Ask,
             parameters: json!({
                 "type": "object",
@@ -151,17 +165,197 @@ pub fn specs() -> Vec<ToolSpec> {
     ]
 }
 
-/// The `tools` array in Ollama's / OpenAI's request format.
+/// The `tools` array in Ollama's / OpenAI's request format, using the platform sandbox default.
+#[cfg(test)]
 pub fn ollama_tool_defs() -> Vec<Value> {
+    ollama_tool_defs_for(ShellPolicy::platform_default())
+}
+
+/// Same as [`ollama_tool_defs`], with the shell description matching the sandbox.
+pub fn ollama_tool_defs_for(shell: ShellPolicy) -> Vec<Value> {
     specs()
         .into_iter()
         .map(|s| {
+            let description = if s.name == "run_shell" {
+                shell.model_description()
+            } else {
+                s.description.to_string()
+            };
             json!({
                 "type": "function",
-                "function": { "name": s.name, "description": s.description, "parameters": s.parameters }
+                "function": { "name": s.name, "description": description, "parameters": s.parameters }
             })
         })
         .collect()
+}
+
+/// Whether the user asked for a Seatbelt sandbox around `run_shell`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellPolicy {
+    pub enabled: bool,
+}
+
+/// What actually happens when a command is spawned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxStatus {
+    Active,
+    Off,
+    Unsupported(&'static str),
+}
+
+impl ShellPolicy {
+    pub fn platform_default() -> Self {
+        Self {
+            enabled: cfg!(target_os = "macos"),
+        }
+    }
+
+    /// Empty or unknown values use the platform default: on for macOS, off elsewhere.
+    pub fn from_setting(raw: Option<&str>) -> Self {
+        match raw.map(str::trim) {
+            Some("on") => Self { enabled: true },
+            Some("off") => Self { enabled: false },
+            _ => Self::platform_default(),
+        }
+    }
+
+    pub fn resolve(self) -> SandboxStatus {
+        resolve_sandbox(
+            self.enabled,
+            cfg!(target_os = "macos"),
+            sandbox_exec_available(),
+        )
+    }
+
+    pub fn card_note(self) -> String {
+        match self.resolve() {
+            SandboxStatus::Active => {
+                "Sandboxed with Seatbelt: writes only in the workspace, /tmp, and /dev/null.".into()
+            }
+            SandboxStatus::Off => {
+                "Unsandboxed: this command runs as you and can write outside the workspace.".into()
+            }
+            SandboxStatus::Unsupported(msg) => format!("Unsandboxed: {msg}"),
+        }
+    }
+
+    pub fn risk(self) -> String {
+        match self.resolve() {
+            SandboxStatus::Active => {
+                "Runs a command as you, sandboxed so it can write only in the workspace, /tmp, and /dev/null.".into()
+            }
+            SandboxStatus::Off => {
+                "Runs any command as you. It starts in the workspace but is unsandboxed.".into()
+            }
+            SandboxStatus::Unsupported(msg) => format!("Runs any command as you. {msg}"),
+        }
+    }
+
+    pub fn model_description(self) -> String {
+        match self.resolve() {
+            SandboxStatus::Active => {
+                "Run a shell command with the workspace as the working directory. Seatbelt confines writes to the workspace, /tmp, $TMPDIR, and /dev/null. Reads of system binaries and toolchains are allowed. Returns exit code, stdout and stderr. Times out after 60 seconds.".into()
+            }
+            SandboxStatus::Off => {
+                "Run a shell command with the workspace as the working directory. The command is unsandboxed and can write outside the workspace. Returns exit code, stdout and stderr. Times out after 60 seconds.".into()
+            }
+            SandboxStatus::Unsupported(_) => {
+                "Run a shell command with the workspace as the working directory. Seatbelt sandboxing is unavailable here, so the command runs unsandboxed. Returns exit code, stdout and stderr. Times out after 60 seconds.".into()
+            }
+        }
+    }
+}
+
+pub fn resolve_sandbox(enabled: bool, macos: bool, binary_present: bool) -> SandboxStatus {
+    if !enabled {
+        SandboxStatus::Off
+    } else if !macos {
+        SandboxStatus::Unsupported(
+            "Seatbelt sandboxing is macOS-only, so this command runs unsandboxed.",
+        )
+    } else if !binary_present {
+        SandboxStatus::Unsupported("sandbox-exec was not found, so this command runs unsandboxed.")
+    } else {
+        SandboxStatus::Active
+    }
+}
+
+pub fn sandbox_exec_available() -> bool {
+    Path::new("/usr/bin/sandbox-exec").is_file()
+}
+
+fn sb_quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' | '"' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Seatbelt profile: read the system, write only inside the workspace, temp, and `/dev/null`.
+pub fn seatbelt_profile(workspace: &Path) -> String {
+    let mut paths = Vec::new();
+    let mut add = |p: &Path| {
+        if let Some(s) = p.to_str()
+            && !s.is_empty()
+        {
+            paths.push(s.to_string());
+        }
+        if let Ok(canon) = p.canonicalize()
+            && let Some(s) = canon.to_str()
+        {
+            paths.push(s.to_string());
+        }
+    };
+    add(workspace);
+    add(Path::new("/tmp"));
+    add(Path::new("/private/tmp"));
+    if let Some(tmp) = std::env::var_os("TMPDIR") {
+        add(Path::new(&tmp));
+    }
+    add(&std::env::temp_dir());
+    paths.sort();
+    paths.dedup();
+    let filters = paths
+        .iter()
+        .map(|p| format!("(subpath {})", sb_quote(p)))
+        .collect::<Vec<_>>()
+        .join("\n  ");
+    format!(
+        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n"
+    )
+}
+
+/// Program and arguments for a shell command, wrapping with `sandbox-exec` when active.
+pub fn shell_argv(workspace: &Path, command: &str, status: SandboxStatus) -> (String, Vec<String>) {
+    let (shell, flag) = if cfg!(target_os = "macos") {
+        ("/bin/zsh", "-lc")
+    } else {
+        ("/bin/sh", "-c")
+    };
+    match status {
+        SandboxStatus::Active => (
+            "/usr/bin/sandbox-exec".into(),
+            vec![
+                "-p".into(),
+                seatbelt_profile(workspace),
+                shell.into(),
+                flag.into(),
+                command.into(),
+            ],
+        ),
+        SandboxStatus::Off | SandboxStatus::Unsupported(_) => {
+            (shell.into(), vec![flag.into(), command.into()])
+        }
+    }
 }
 
 pub fn default_permission(name: &str) -> Permission {
@@ -213,11 +407,22 @@ fn arg_usize(args: &Value, key: &str) -> Result<Option<usize>, String> {
     Ok(Some(n as usize))
 }
 
+#[cfg(test)]
 pub async fn execute(
     name: &str,
     args: &Value,
     workspace: Option<&Path>,
     http: &reqwest::Client,
+) -> ToolOutput {
+    execute_with(name, args, workspace, http, ShellPolicy::platform_default()).await
+}
+
+pub async fn execute_with(
+    name: &str,
+    args: &Value,
+    workspace: Option<&Path>,
+    http: &reqwest::Client,
+    shell: ShellPolicy,
 ) -> ToolOutput {
     let str_arg = |k: &str| arg_str(args, k);
     let needs_ws = || workspace.ok_or("no workspace folder is set for this chat");
@@ -300,8 +505,11 @@ pub async fn execute(
             let (Ok(ws), Some(cmd)) = (needs_ws(), str_arg("command")) else {
                 return ToolOutput::err("needs a workspace and a `command`");
             };
-            run_shell(ws, cmd).await
+            run_shell(ws, cmd, shell).await
         }
+        "search_code" => ToolOutput::ok(
+            "search_code needs the workspace index. Index the folder from the workspace menu, and pick an embedding model in Settings. Use grep for an exact search meanwhile.",
+        ),
         "fetch_url" => match str_arg("url") {
             Some(url) if url.starts_with("http://") || url.starts_with("https://") => {
                 fetch_url(http, url).await
@@ -630,19 +838,21 @@ pub struct ShellResult {
     pub error: Option<String>,
 }
 
-async fn spawn_shell(ws: &Path, cmd: &str) -> Result<std::process::Output, String> {
+async fn spawn_shell(
+    ws: &Path,
+    cmd: &str,
+    policy: ShellPolicy,
+) -> Result<std::process::Output, String> {
     // Apps launched from Finder get a bare PATH, so on macOS use a login shell
     // to pick up Homebrew, nvm and the like from the user's profile.
-    #[cfg(target_os = "macos")]
-    let (shell, flag) = ("/bin/zsh", "-lc");
-    #[cfg(not(target_os = "macos"))]
-    let (shell, flag) = ("/bin/sh", "-c");
-    let mut command = tokio::process::Command::new(shell);
-    command
-        .arg(flag)
-        .arg(cmd)
-        .current_dir(ws)
-        .kill_on_drop(true);
+    let status = policy.resolve();
+    let (program, args) = shell_argv(ws, cmd, status);
+    let mut command = tokio::process::Command::new(&program);
+    command.args(&args).current_dir(ws).kill_on_drop(true);
+    if matches!(status, SandboxStatus::Active) {
+        // A login shell writes history into $HOME, which the profile denies.
+        command.env("HISTFILE", "/dev/null");
+    }
     match tokio::time::timeout(SHELL_TIMEOUT, command.output()).await {
         Err(_) => Err(format!("timed out after {}s", SHELL_TIMEOUT.as_secs())),
         Ok(Err(e)) => Err(e.to_string()),
@@ -651,8 +861,8 @@ async fn spawn_shell(ws: &Path, cmd: &str) -> Result<std::process::Output, Strin
 }
 
 /// Runs a command and returns the raw streams. Callers bound the text.
-pub async fn shell_raw(ws: &Path, cmd: &str) -> ShellResult {
-    match spawn_shell(ws, cmd).await {
+pub async fn shell_raw_with(ws: &Path, cmd: &str, policy: ShellPolicy) -> ShellResult {
+    match spawn_shell(ws, cmd, policy).await {
         Err(e) => ShellResult {
             ok: false,
             code: "error".into(),
@@ -673,14 +883,17 @@ pub async fn shell_raw(ws: &Path, cmd: &str) -> ShellResult {
     }
 }
 
-async fn run_shell(ws: &Path, cmd: &str) -> ToolOutput {
-    let result = shell_raw(ws, cmd).await;
+async fn run_shell(ws: &Path, cmd: &str, policy: ShellPolicy) -> ToolOutput {
+    let result = shell_raw_with(ws, cmd, policy).await;
     if let Some(e) = result.error {
         return ToolOutput::err(e);
     }
     let text = format!(
-        "exit code: {}\n--- stdout ---\n{}\n--- stderr ---\n{}",
-        result.code, result.stdout, result.stderr
+        "{}\nexit code: {}\n--- stdout ---\n{}\n--- stderr ---\n{}",
+        policy.card_note(),
+        result.code,
+        result.stdout,
+        result.stderr
     );
     ToolOutput {
         ok: result.ok,
@@ -1041,5 +1254,135 @@ mod tests {
         assert_eq!(ollama_tool_defs().len(), specs().len());
         assert_eq!(default_permission("run_shell"), Permission::Ask);
         assert_eq!(default_permission("read_file"), Permission::Allow);
+        assert_eq!(default_permission("search_code"), Permission::Allow);
     }
+
+    #[test]
+    fn sandbox_status_follows_the_platform_and_the_binary() {
+        assert_eq!(resolve_sandbox(false, true, true), SandboxStatus::Off);
+        assert!(matches!(
+            resolve_sandbox(true, false, true),
+            SandboxStatus::Unsupported(_)
+        ));
+        assert!(matches!(
+            resolve_sandbox(true, true, false),
+            SandboxStatus::Unsupported(_)
+        ));
+        assert_eq!(resolve_sandbox(true, true, true), SandboxStatus::Active);
+        assert!(ShellPolicy::from_setting(Some("on")).enabled);
+        assert!(!ShellPolicy::from_setting(Some("off")).enabled);
+        assert_eq!(
+            ShellPolicy::from_setting(None).enabled,
+            cfg!(target_os = "macos")
+        );
+    }
+
+    #[test]
+    fn seatbelt_profile_allows_workspace_temp_and_dev_null_only() {
+        let ws = tmp();
+        let nested = ws.join("sub dir");
+        std::fs::create_dir_all(&nested).unwrap();
+        let profile = seatbelt_profile(&nested);
+        assert!(profile.contains("(deny file-write*)"), "{profile}");
+        assert!(profile.contains("(allow default)"));
+        assert!(profile.contains("(literal \"/dev/null\")"));
+        assert!(profile.contains("/tmp") || profile.contains("temp"));
+        let canon = nested.canonicalize().unwrap();
+        let shown = canon.to_str().unwrap();
+        assert!(profile.contains(shown), "{profile}");
+        let (program, args) = shell_argv(&nested, "echo hi", SandboxStatus::Active);
+        assert_eq!(program, "/usr/bin/sandbox-exec");
+        assert_eq!(args[0], "-p");
+        assert!(args[1].contains(shown));
+        assert_eq!(*args.last().unwrap(), "echo hi");
+        let (plain, plain_args) = shell_argv(&nested, "echo hi", SandboxStatus::Off);
+        assert_ne!(plain, "/usr/bin/sandbox-exec");
+        assert_eq!(plain_args.last().unwrap(), "echo hi");
+        let (fallback, _) = shell_argv(
+            &nested,
+            "echo hi",
+            SandboxStatus::Unsupported(
+                "Seatbelt sandboxing is macOS-only, so this command runs unsandboxed.",
+            ),
+        );
+        assert_ne!(fallback, "/usr/bin/sandbox-exec");
+    }
+
+    #[tokio::test]
+    async fn shell_reports_when_sandboxing_is_not_applied() {
+        let ws = tmp();
+        let policy = ShellPolicy { enabled: true };
+        let out = execute_with(
+            "run_shell",
+            &json!({"command": "echo hello-sandbox"}),
+            Some(&ws),
+            &reqwest::Client::new(),
+            policy,
+        )
+        .await;
+        assert!(out.content.contains("hello-sandbox"), "{}", out.content);
+        let status = policy.resolve();
+        match status {
+            SandboxStatus::Active => {
+                assert!(out.ok, "{}", out.content);
+                assert!(out.content.contains("Sandboxed"), "{}", out.content);
+            }
+            SandboxStatus::Off | SandboxStatus::Unsupported(_) => {
+                assert!(out.ok, "{}", out.content);
+                assert!(out.content.contains("Unsandboxed"), "{}", out.content);
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn seatbelt_blocks_writes_outside_the_workspace() {
+        if !sandbox_exec_available() {
+            return;
+        }
+        let ws = tmp();
+        let policy = ShellPolicy { enabled: true };
+        let inside = execute_with(
+            "run_shell",
+            &json!({"command": "printf hi > inside.txt"}),
+            Some(&ws),
+            &reqwest::Client::new(),
+            policy,
+        )
+        .await;
+        assert!(inside.ok, "{}", inside.content);
+        assert_eq!(
+            std::fs::read_to_string(ws.join("inside.txt")).unwrap(),
+            "hi"
+        );
+
+        let escape = std::env::temp_dir().join(format!("oh-escape-{}", uuid::Uuid::new_v4()));
+        // A path outside the workspace that is also outside /tmp would be blocked,
+        // but temp itself is allowed. Write into $HOME instead.
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/var/root".into());
+        let outside =
+            PathBuf::from(&home).join(format!("oh-sandbox-escape-{}", uuid::Uuid::new_v4()));
+        let _ = std::fs::remove_file(&escape);
+        let cmd = format!("printf hi > {}", sb_quote_for_shell(&outside));
+        let blocked = execute_with(
+            "run_shell",
+            &json!({"command": cmd}),
+            Some(&ws),
+            &reqwest::Client::new(),
+            policy,
+        )
+        .await;
+        assert!(
+            !outside.exists(),
+            "sandbox allowed a write to {outside}: {}",
+            blocked.content
+        );
+        let _ = std::fs::remove_file(&outside);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sb_quote_for_shell(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    format!("'{}'", s.replace('\'', "'\\''"))
 }

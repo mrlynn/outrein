@@ -27,12 +27,14 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 reqwest = { version = "0.13", features = ["json", "stream"] }
 tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "process", "time"] }
 tauri-plugin-dialog = "2"
-rmcp = { version = "3", default-features = false, features = ["client", "transport-child-process"] }
+rmcp = { version = "3", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 thiserror = "2"
 regex = "1"
+sha2 = "0.10"
+http = "1"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

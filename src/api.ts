@@ -25,6 +25,23 @@ export interface RuntimeSettings {
   /** A duration such as `15m`, or `-1` to keep the model loaded. */
   keepAlive: string;
   detectedVramGb: number | null;
+  /** Ollama embedding model for `search_code`. Empty until one is chosen. */
+  embeddingModel: string;
+  /** Seatbelt toggle. On by default on macOS. */
+  shellSandbox: boolean;
+  /** True when `sandbox-exec` will wrap shell commands. */
+  shellSandboxActive: boolean;
+  shellSandboxNote: string;
+}
+
+export interface IndexStatus {
+  workspace: string;
+  configuredModel: string;
+  indexedModel: string | null;
+  fileCount: number;
+  chunkCount: number;
+  updatedAt: string | null;
+  truncated: boolean;
 }
 
 export function modelFitLabel(fit: VramFit | null | undefined): string | null {
@@ -150,6 +167,8 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
   /** Unified diff for write_file and search_replace. */
   diff?: string | null;
+  /** Extra context, such as whether a shell command is sandboxed. */
+  note?: string | null;
 }
 
 export type Permission = "allow" | "ask" | "deny";
@@ -176,6 +195,11 @@ export interface McpServer {
   args: string[];
   env: Record<string, string>;
   enabled: boolean;
+  url?: string | null;
+  headers?: Record<string, string>;
+  hasAuthToken?: boolean;
+  /** Recent stderr lines from a stdio server. */
+  stderr?: string[];
   status: McpStatus;
 }
 
@@ -224,8 +248,25 @@ export interface RevertReport {
 export const api = {
   listModels: () => invoke<ModelList>("list_models"),
   getRuntimeSettings: () => invoke<RuntimeSettings>("get_runtime_settings"),
-  setRuntimeSettings: (vramBudget: string, keepAlive: string) =>
-    invoke<RuntimeSettings>("set_runtime_settings", { vramBudget, keepAlive }),
+  setRuntimeSettings: (
+    vramBudget: string,
+    keepAlive: string,
+    embeddingModel: string,
+    shellSandbox: boolean,
+  ) =>
+    invoke<RuntimeSettings>("set_runtime_settings", {
+      vramBudget,
+      keepAlive,
+      embeddingModel,
+      shellSandbox,
+    }),
+  setShellSandbox: (enabled: boolean) =>
+    invoke<RuntimeSettings>("set_shell_sandbox", { enabled }),
+  listEmbeddingModels: () => invoke<string[]>("list_embedding_models"),
+  indexStatus: (workspace: string) => invoke<IndexStatus>("index_status", { workspace }),
+  indexWorkspace: (workspace: string) => invoke<IndexStatus>("index_workspace", { workspace }),
+  setActiveWorkspace: (workspace: string | null) =>
+    invoke<void>("set_active_workspace", { workspace }),
   listBackends: () => invoke<BackendConfig[]>("list_backends"),
   saveBackends: (backends: BackendConfig[]) => invoke<void>("save_backends", { backends }),
   listProfiles: () => invoke<Profile[]>("list_profiles"),
@@ -255,8 +296,14 @@ export const api = {
   setToolPermission: (name: string, permission: Permission) =>
     invoke<void>("set_tool_permission", { name, permission }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
-  addMcpServer: (name: string, commandLine: string, env: Record<string, string>) =>
-    invoke<void>("add_mcp_server", { name, commandLine, env }),
+  addMcpServer: (server: {
+    name: string;
+    commandLine?: string;
+    env?: Record<string, string>;
+    url?: string;
+    headers?: Record<string, string>;
+    authToken?: string;
+  }) => invoke<void>("add_mcp_server", server),
   importMcpServers: (json: string) => invoke<number>("import_mcp_servers", { json }),
   setMcpServerEnabled: (id: string, enabled: boolean) =>
     invoke<void>("set_mcp_server_enabled", { id, enabled }),

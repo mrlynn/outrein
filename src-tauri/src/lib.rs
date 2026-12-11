@@ -6,6 +6,7 @@ mod db;
 mod diff;
 mod error;
 mod ignore;
+mod index;
 mod mcp;
 mod menu;
 mod ollama;
@@ -94,13 +95,31 @@ struct RuntimeSettings {
     keep_alive: String,
     /// Gigabytes seen on this machine, when auto-detect could see a GPU or unified memory.
     detected_vram_gb: Option<f64>,
+    embedding_model: String,
+    /// Whether the Seatbelt toggle is on. On macOS that is the default.
+    shell_sandbox: bool,
+    /// True only when `sandbox-exec` will actually wrap the command.
+    shell_sandbox_active: bool,
+    shell_sandbox_note: String,
+}
+
+fn shell_policy(prefs: &db::RuntimePrefs) -> tools::ShellPolicy {
+    tools::ShellPolicy::from_setting(match prefs.shell_sandbox.trim() {
+        "" => None,
+        other => Some(other),
+    })
 }
 
 fn runtime_settings_view(prefs: &db::RuntimePrefs) -> RuntimeSettings {
+    let shell = shell_policy(prefs);
     RuntimeSettings {
         vram_budget: prefs.vram_budget.clone(),
         keep_alive: prefs.keep_alive.clone(),
         detected_vram_gb: ollama::detect_vram_bytes().map(ollama::bytes_to_gb),
+        embedding_model: prefs.embedding_model.clone(),
+        shell_sandbox: shell.enabled,
+        shell_sandbox_active: matches!(shell.resolve(), tools::SandboxStatus::Active),
+        shell_sandbox_note: shell.card_note(),
     }
 }
 
@@ -115,17 +134,91 @@ fn set_runtime_settings(
     state: State<'_, AppState>,
     vram_budget: String,
     keep_alive: String,
+    embedding_model: String,
+    shell_sandbox: bool,
 ) -> AppResult<RuntimeSettings> {
     let vram_budget = vram_budget.trim().to_string();
     let keep_alive = keep_alive.trim().to_string();
+    let embedding_model = embedding_model.trim().to_string();
     ollama::validate_vram_budget(&vram_budget).map_err(AppError::Other)?;
     ollama::validate_keep_alive(&keep_alive).map_err(AppError::Other)?;
+    ollama::validate_embedding_model(&embedding_model).map_err(AppError::Other)?;
     let prefs = db::RuntimePrefs {
         vram_budget,
         keep_alive,
+        embedding_model,
+        shell_sandbox: if shell_sandbox { "on" } else { "off" }.into(),
     };
     db::set_runtime_prefs(&state.db.lock().unwrap(), &prefs)?;
     Ok(runtime_settings_view(&prefs))
+}
+
+#[tauri::command]
+fn set_shell_sandbox(state: State<'_, AppState>, enabled: bool) -> AppResult<RuntimeSettings> {
+    let conn = state.db.lock().unwrap();
+    db::set_setting(
+        &conn,
+        db::SETTING_SHELL_SANDBOX,
+        if enabled { "on" } else { "off" },
+    )?;
+    let prefs = db::runtime_prefs(&conn)?;
+    Ok(runtime_settings_view(&prefs))
+}
+
+#[tauri::command]
+async fn list_embedding_models(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    let base = {
+        let conn = state.db.lock().unwrap();
+        index::ollama_base_url(&conn).map_err(AppError::Other)?
+    };
+    ollama::Ollama::new(&base).embedding_models().await
+}
+
+#[tauri::command]
+fn index_status(state: State<'_, AppState>, workspace: String) -> AppResult<index::IndexStatus> {
+    let path = std::path::PathBuf::from(&workspace);
+    let conn = state.db.lock().unwrap();
+    let key = index::workspace_key(&path).map_err(AppError::Other)?;
+    let model = db::get_setting(&conn, db::SETTING_EMBEDDING_MODEL)?.unwrap_or_default();
+    index::status(&conn, &key, model.trim())
+}
+
+#[tauri::command]
+async fn index_workspace(
+    state: State<'_, AppState>,
+    workspace: String,
+) -> AppResult<index::IndexStatus> {
+    let path = std::path::PathBuf::from(&workspace);
+    let (base, saved) = {
+        let conn = state.db.lock().unwrap();
+        let base = index::ollama_base_url(&conn).map_err(AppError::Other)?;
+        let saved = db::get_setting(&conn, db::SETTING_EMBEDDING_MODEL)?.unwrap_or_default();
+        (base, saved)
+    };
+    let model = index::resolve_model(&saved, &base)
+        .await
+        .map_err(AppError::Other)?;
+    if saved.trim().is_empty() {
+        let conn = state.db.lock().unwrap();
+        db::set_setting(&conn, db::SETTING_EMBEDDING_MODEL, &model)?;
+    }
+    let keep = {
+        let conn = state.db.lock().unwrap();
+        let raw = db::get_setting(&conn, db::SETTING_KEEP_ALIVE)
+            .ok()
+            .flatten();
+        ollama::keep_alive_from_setting(raw.as_deref())
+    };
+    index::reindex(&state.db, &path, &base, &model, Some(&keep)).await
+}
+
+#[tauri::command]
+async fn set_active_workspace(
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+) -> AppResult<()> {
+    state.mcp.set_workspace_root(workspace).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -389,12 +482,23 @@ struct ToolSetting {
 
 #[tauri::command]
 async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSetting>> {
+    let shell = {
+        let conn = state.db.lock().unwrap();
+        let raw = db::get_setting(&conn, db::SETTING_SHELL_SANDBOX)
+            .ok()
+            .flatten();
+        tools::ShellPolicy::from_setting(raw.as_deref())
+    };
     let mut out = Vec::new();
     for spec in tools::specs() {
         out.push(ToolSetting {
             name: spec.name.into(),
             description: spec.description.into(),
-            risk: spec.risk.into(),
+            risk: if spec.name == "run_shell" {
+                shell.risk()
+            } else {
+                spec.risk.into()
+            },
             source: "Built-in".into(),
             permission: agent::permission_for(&state, spec.name)?,
         });
@@ -421,6 +525,8 @@ struct McpServerView {
     #[serde(flatten)]
     config: mcp::ServerConfig,
     status: mcp::ServerStatus,
+    stderr: Vec<String>,
+    has_auth_token: bool,
 }
 
 #[tauri::command]
@@ -430,7 +536,14 @@ fn list_mcp_servers(state: State<'_, AppState>) -> AppResult<Vec<McpServerView>>
         .into_iter()
         .map(|config| {
             let status = state.mcp.status(&config.id);
-            McpServerView { config, status }
+            let stderr = state.mcp.recent_stderr(&config.id);
+            let has_auth_token = config.has_auth_token();
+            McpServerView {
+                config,
+                status,
+                stderr,
+                has_auth_token,
+            }
         })
         .collect())
 }
@@ -454,24 +567,46 @@ async fn add_servers(state: &AppState, servers: Vec<mcp::ServerConfig>) -> AppRe
 async fn add_mcp_server(
     state: State<'_, AppState>,
     name: String,
-    command_line: String,
-    env: HashMap<String, String>,
+    command_line: Option<String>,
+    env: Option<HashMap<String, String>>,
+    url: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    auth_token: Option<String>,
 ) -> AppResult<()> {
-    let mut parts = mcp::split_command_line(&command_line).into_iter();
-    let command = parts
-        .next()
-        .ok_or_else(|| AppError::Other("enter a command to run".into()))?;
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err(AppError::Other("enter a name".into()));
     }
+    let url = url.and_then(|u| {
+        let t = u.trim().to_string();
+        (!t.is_empty()).then_some(t)
+    });
+    let (headers, imported) = mcp::split_imported_headers(headers.unwrap_or_default());
+    let auth_token = auth_token
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .or(imported);
+    let (command, args) = if let Some(url) = &url {
+        mcp::http_transport_config(url, &headers, auth_token.as_deref())
+            .map_err(AppError::Other)?;
+        (String::new(), Vec::new())
+    } else {
+        let mut parts = mcp::split_command_line(&command_line.unwrap_or_default()).into_iter();
+        let command = parts
+            .next()
+            .ok_or_else(|| AppError::Other("enter a command to run, or a server url".into()))?;
+        (command, parts.collect())
+    };
     let cfg = mcp::ServerConfig {
         id: uuid::Uuid::new_v4().to_string(),
         name,
         command,
-        args: parts.collect(),
-        env,
+        args,
+        env: env.unwrap_or_default(),
         enabled: true,
+        url,
+        headers,
+        auth_token,
     };
     add_servers(&state, vec![cfg]).await
 }
@@ -601,6 +736,11 @@ pub fn run() {
             list_models,
             get_runtime_settings,
             set_runtime_settings,
+            set_shell_sandbox,
+            list_embedding_models,
+            index_status,
+            index_workspace,
+            set_active_workspace,
             list_backends,
             save_backends,
             get_tool_mode,

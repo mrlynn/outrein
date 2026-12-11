@@ -42,6 +42,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Verify", object: a.command ?? "", Icon: TerminalIcon };
     case "grep":
       return { verb: "Search", object: a.pattern ?? "", Icon: SearchIcon };
+    case "search_code":
+      return { verb: "Search", object: a.query ?? "", Icon: SearchIcon };
     case "glob":
       return { verb: "Find", object: a.pattern ?? "", Icon: FolderIcon };
     case "list_dir":
@@ -63,15 +65,21 @@ function askLine(call: ToolCall, model?: string | null): string {
   const who = model ?? "The model";
   switch (call.name) {
     case "run_shell":
-      return `${who} wants to run a shell command`;
+      return call.note
+        ? `${who} wants to run a shell command. ${call.note}`
+        : `${who} wants to run a shell command`;
     case "write_file":
       return `${who} wants to write a file`;
     case "search_replace":
       return `${who} wants to edit a file`;
     case "verify":
-      return `${who} wants to run the verify command`;
+      return call.note
+        ? `${who} wants to run the verify command. ${call.note}`
+        : `${who} wants to run the verify command`;
     case "grep":
       return `${who} wants to search file contents`;
+    case "search_code":
+      return `${who} wants to search the code index`;
     case "glob":
       return `${who} wants to find files`;
     case "read_file":
@@ -267,6 +275,9 @@ export function ToolCallCard({ call, result, awaitingApproval, running, model, o
 
         <Collapse in={expanded} timeout={180}>
           <Box sx={{ px: 1.25, pb: 1.25 }}>
+            {call.note && (call.name === "run_shell" || call.name === "verify") && (
+              <Typography sx={{ mb: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>{call.note}</Typography>
+            )}
             {typeof call.diff === "string" ? (
               <DiffBlock diff={call.diff} />
             ) : (

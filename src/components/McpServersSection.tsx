@@ -8,6 +8,7 @@ import {
   List,
   ListItem,
   ListItemText,
+  MenuItem,
   Stack,
   Switch,
   TextField,
@@ -62,6 +63,10 @@ export function McpServersSection({ onToolsChanged }: Props) {
   const [mode, setMode] = useState<"none" | "add" | "import">("none");
   const [name, setName] = useState("");
   const [commandLine, setCommandLine] = useState("");
+  const [transport, setTransport] = useState<"stdio" | "http">("stdio");
+  const [url, setUrl] = useState("");
+  const [headerText, setHeaderText] = useState("");
+  const [authToken, setAuthToken] = useState("");
   const [envText, setEnvText] = useState("");
   const [json, setJson] = useState("");
   const [busy, setBusy] = useState(false);
@@ -98,9 +103,24 @@ export function McpServersSection({ onToolsChanged }: Props) {
   };
 
   const add = async () => {
-    if (await run(() => api.addMcpServer(name, commandLine, parseEnv(envText)))) {
+    const added =
+      transport === "http"
+        ? await run(() =>
+            api.addMcpServer({
+              name,
+              url,
+              headers: parseEnv(headerText),
+              authToken,
+              env: parseEnv(envText),
+            }),
+          )
+        : await run(() => api.addMcpServer({ name, commandLine, env: parseEnv(envText) }));
+    if (added) {
       setName("");
       setCommandLine("");
+      setUrl("");
+      setHeaderText("");
+      setAuthToken("");
       setEnvText("");
       setMode("none");
     }
@@ -116,8 +136,9 @@ export function McpServersSection({ onToolsChanged }: Props) {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Local MCP servers run as child processes, and their tools join the built-in ones. New MCP tools start on Ask.
-        Environment values are stored unencrypted in the app's database for now.
+        MCP servers join the built-in tools. A local server runs as a child process; a remote one uses Streamable HTTP.
+        The active chat's workspace is passed as an MCP root. New MCP tools start on Ask. Environment values, headers,
+        and tokens are stored unencrypted in the app's database for now.
       </Typography>
 
       {error && (
@@ -175,8 +196,31 @@ export function McpServersSection({ onToolsChanged }: Props) {
           >
             <ListItemText
               primary={s.name}
-              secondary={[s.command, ...s.args].join(" ")}
-              slotProps={{ secondary: { noWrap: true, sx: mono } }}
+              secondary={
+                <Box component="span">
+                  <Box component="span" sx={{ display: "block", ...mono, overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {s.url ? s.url : [s.command, ...s.args].join(" ")}
+                    {s.hasAuthToken ? " · token set" : ""}
+                  </Box>
+                  {s.stderr && s.stderr.length > 0 && (
+                    <Box
+                      component="pre"
+                      sx={{
+                        ...mono,
+                        m: 0,
+                        mt: 0.5,
+                        whiteSpace: "pre-wrap",
+                        color: "var(--oh-red, #c62828)",
+                        maxHeight: 120,
+                        overflow: "auto",
+                      }}
+                    >
+                      {s.stderr.join("\n")}
+                    </Box>
+                  )}
+                </Box>
+              }
+              slotProps={{ secondary: { component: "div" } }}
             />
           </ListItem>
         ))}
@@ -186,13 +230,53 @@ export function McpServersSection({ onToolsChanged }: Props) {
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           <TextField size="small" label="Name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <TextField
+            select
             size="small"
-            label="Command"
-            placeholder="npx -y @modelcontextprotocol/server-filesystem ~/Documents"
-            value={commandLine}
-            onChange={(e) => setCommandLine(e.target.value)}
-            slotProps={{ input: { sx: mono } }}
-          />
+            label="Transport"
+            value={transport}
+            onChange={(e) => setTransport(e.target.value === "http" ? "http" : "stdio")}
+          >
+            <MenuItem value="stdio">Local command (stdio)</MenuItem>
+            <MenuItem value="http">Remote Streamable HTTP</MenuItem>
+          </TextField>
+          {transport === "stdio" ? (
+            <TextField
+              size="small"
+              label="Command"
+              placeholder="npx -y @modelcontextprotocol/server-filesystem ~/Documents"
+              value={commandLine}
+              onChange={(e) => setCommandLine(e.target.value)}
+              slotProps={{ input: { sx: mono } }}
+            />
+          ) : (
+            <>
+              <TextField
+                size="small"
+                label="URL"
+                placeholder="https://example.com/mcp"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                slotProps={{ input: { sx: mono } }}
+              />
+              <TextField
+                size="small"
+                label="Headers (optional)"
+                placeholder={"X-Team=platform"}
+                multiline
+                minRows={2}
+                value={headerText}
+                onChange={(e) => setHeaderText(e.target.value)}
+                slotProps={{ input: { sx: mono } }}
+              />
+              <TextField
+                size="small"
+                type="password"
+                label="Bearer token (optional)"
+                value={authToken}
+                onChange={(e) => setAuthToken(e.target.value)}
+              />
+            </>
+          )}
           <TextField
             size="small"
             label="Environment (optional)"
@@ -204,7 +288,11 @@ export function McpServersSection({ onToolsChanged }: Props) {
             slotProps={{ input: { sx: mono } }}
           />
           <Stack direction="row" spacing={1}>
-            <Button variant="contained" onClick={add} disabled={busy || !name.trim() || !commandLine.trim()}>
+            <Button
+              variant="contained"
+              onClick={add}
+              disabled={busy || !name.trim() || (transport === "stdio" ? !commandLine.trim() : !url.trim())}
+            >
               Add and start
             </Button>
             <Button variant="outlined" onClick={() => setMode("none")}>
@@ -218,7 +306,7 @@ export function McpServersSection({ onToolsChanged }: Props) {
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           <TextField
             label="Paste an mcpServers config"
-            helperText="The JSON from Claude Desktop, Cursor or VS Code. Servers with a command are imported; remote URL servers are skipped for now."
+            helperText="The JSON from Claude Desktop, Cursor or VS Code. Servers with a command or a url are imported. A Bearer token in headers is stored as the auth token."
             multiline
             minRows={6}
             value={json}

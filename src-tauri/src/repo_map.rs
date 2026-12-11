@@ -182,7 +182,7 @@ fn read_head(path: &Path) -> Head {
     }
 }
 
-fn skip_dir(name: &str) -> bool {
+pub(crate) fn skip_dir(name: &str) -> bool {
     matches!(
         name,
         ".git"
@@ -206,11 +206,11 @@ fn skip_dir(name: &str) -> bool {
     )
 }
 
-fn is_hidden(name: &str) -> bool {
+pub(crate) fn is_hidden(name: &str) -> bool {
     name.starts_with('.') && name != ".github"
 }
 
-fn skip_file(name: &str) -> bool {
+pub(crate) fn skip_file(name: &str) -> bool {
     name.starts_with('.') || lockfile(name) || binary_ext(name) || sensitive(name)
 }
 

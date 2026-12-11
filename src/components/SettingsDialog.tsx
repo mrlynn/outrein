@@ -6,9 +6,11 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   MenuItem,
   Select,
   Stack,
+  Switch,
   Table,
   TextField,
   TableBody,
@@ -20,13 +22,14 @@ import {
 import DnsIcon from "@mui/icons-material/DnsOutlined";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
-import { api, type BackendConfig, type Permission, type ToolSetting } from "../api";
+import { api, type BackendConfig, type IndexStatus, type Permission, type ToolSetting } from "../api";
 import { BackendsSection } from "./BackendsSection";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
   open: boolean;
   onClose: (changed: boolean) => void;
+  workspace: string | null;
 }
 
 const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
@@ -45,7 +48,7 @@ const tabs = [
   { id: "mcp", label: "MCP Servers", Icon: ExtensionIcon },
 ] as const;
 
-export function SettingsDialog({ open, onClose }: Props) {
+export function SettingsDialog({ open, onClose, workspace }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
@@ -53,6 +56,12 @@ export function SettingsDialog({ open, onClose }: Props) {
   const [vramBudget, setVramBudget] = useState("auto");
   const [keepAlive, setKeepAlive] = useState("15m");
   const [detectedGb, setDetectedGb] = useState<number | null>(null);
+  const [embeddingModel, setEmbeddingModel] = useState("");
+  const [embeddingChoices, setEmbeddingChoices] = useState<string[]>([]);
+  const [shellSandbox, setShellSandbox] = useState(false);
+  const [shellNote, setShellNote] = useState("");
+  const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null);
+  const [indexing, setIndexing] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -65,9 +74,18 @@ export function SettingsDialog({ open, onClose }: Props) {
         setVramBudget(settings.vramBudget);
         setKeepAlive(settings.keepAlive);
         setDetectedGb(settings.detectedVramGb);
+        setEmbeddingModel(settings.embeddingModel);
+        setShellSandbox(settings.shellSandbox);
+        setShellNote(settings.shellSandboxNote);
       })
       .catch(() => {});
-  }, [open]);
+    api.listEmbeddingModels().then(setEmbeddingChoices).catch(() => setEmbeddingChoices([]));
+    if (workspace) {
+      api.indexStatus(workspace).then(setIndexStatus).catch(() => setIndexStatus(null));
+    } else {
+      setIndexStatus(null);
+    }
+  }, [open, workspace]);
 
   const reloadTools = () => {
     api.listToolSettings().then(setTools);
@@ -79,11 +97,32 @@ export function SettingsDialog({ open, onClose }: Props) {
   };
 
   const budgetChoice = (VRAM_PRESETS as readonly string[]).includes(vramBudget) ? vramBudget : "custom";
+  const embeddingOptions = embeddingModel && !embeddingChoices.includes(embeddingModel)
+    ? [embeddingModel, ...embeddingChoices]
+    : embeddingChoices;
+
+  const indexNow = async () => {
+    if (!workspace) {
+      setSaveError("Choose a workspace folder before indexing.");
+      return;
+    }
+    setIndexing(true);
+    setSaveError(null);
+    try {
+      await api.saveBackends(backends);
+      await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox);
+      setIndexStatus(await api.indexWorkspace(workspace));
+    } catch (e) {
+      setSaveError(String(e));
+    } finally {
+      setIndexing(false);
+    }
+  };
 
   const save = async () => {
     try {
       await api.saveBackends(backends);
-      await api.setRuntimeSettings(vramBudget.trim(), keepAlive);
+      await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox);
       onClose(true);
     } catch (e) {
       setSaveError(String(e));
@@ -198,6 +237,48 @@ export function SettingsDialog({ open, onClose }: Props) {
                   : "Auto couldn't see a GPU. Pick a budget to show whether a model fits."
                 : "Fits, tight, and may spill show on Ollama models in the picker. Other servers are unchanged."}
             </Typography>
+            {embeddingOptions.length > 0 ? (
+              <TextField
+                select
+                size="small"
+                label="Embedding model"
+                value={embeddingOptions.includes(embeddingModel) ? embeddingModel : ""}
+                onChange={(e) => setEmbeddingModel(e.target.value)}
+                helperText="Used by search_code. Auto uses the only embedding model Ollama has installed."
+                sx={{ mb: 1.5, maxWidth: 420 }}
+              >
+                <MenuItem value="">Auto</MenuItem>
+                {embeddingOptions.map((name) => (
+                  <MenuItem key={name} value={name}>
+                    {name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              <TextField
+                size="small"
+                label="Embedding model"
+                placeholder="nomic-embed-text"
+                value={embeddingModel}
+                onChange={(e) => setEmbeddingModel(e.target.value)}
+                helperText="Used by search_code. Ollama didn't report an embedding model, so type one such as nomic-embed-text."
+                sx={{ mb: 1.5, maxWidth: 420 }}
+              />
+            )}
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 2 }}>
+              <Button variant="outlined" size="small" onClick={indexNow} disabled={indexing || !workspace}>
+                {indexing ? "Indexing…" : "Index workspace"}
+              </Button>
+              <Typography variant="body2" color="text.secondary">
+                {!workspace
+                  ? "Choose a workspace folder to index it."
+                  : indexStatus && indexStatus.fileCount > 0
+                    ? `${indexStatus.fileCount} files, ${indexStatus.chunkCount} chunks${
+                        indexStatus.indexedModel ? ` · ${indexStatus.indexedModel}` : ""
+                      }${indexStatus.truncated ? " (truncated)" : ""}`
+                    : "Not indexed yet."}
+              </Typography>
+            </Stack>
             <BackendsSection backends={backends} onChange={setBackends} />
             {saveError && (
               <Typography color="error" variant="body2" sx={{ mt: 1 }}>
@@ -212,6 +293,34 @@ export function SettingsDialog({ open, onClose }: Props) {
               Allow runs a tool without asking, Ask pauses for your approval each time, and Deny blocks it. Changes save
               immediately.
             </Typography>
+            <FormControlLabel
+              sx={{ mb: 0.5, alignItems: "flex-start" }}
+              control={
+                <Switch
+                  checked={shellSandbox}
+                  onChange={async (e) => {
+                    const next = e.target.checked;
+                    setShellSandbox(next);
+                    try {
+                      const settings = await api.setShellSandbox(next);
+                      setShellNote(settings.shellSandboxNote);
+                      reloadTools();
+                    } catch (err) {
+                      setSaveError(String(err));
+                    }
+                  }}
+                />
+              }
+              label={
+                <Box>
+                  <Typography variant="body2">Sandbox shell commands</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {shellNote ||
+                      "On macOS, Seatbelt lets a command read the system and write only inside the workspace, /tmp, and /dev/null."}
+                  </Typography>
+                </Box>
+              }
+            />
             <Table size="small">
               <TableHead>
                 <TableRow>

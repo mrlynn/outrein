@@ -167,6 +167,26 @@ export default function App() {
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+  const [indexNote, setIndexNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.setActiveWorkspace(workspace).catch(() => {});
+    if (!workspace) {
+      setIndexNote(null);
+      return;
+    }
+    api
+      .indexStatus(workspace)
+      .then((status) => {
+        const model = status.indexedModel || status.configuredModel;
+        setIndexNote(
+          status.fileCount > 0
+            ? `${status.fileCount} files · ${status.chunkCount} chunks${model ? ` · ${model}` : ""}`
+            : "Not indexed yet",
+        );
+      })
+      .catch(() => setIndexNote(null));
+  }, [workspace]);
   const profileId = selectedId ? (current?.profileId ?? null) : draftProfileId;
   const profile = profiles.find((p) => p.id === profileId);
   const compareGroup = current?.compareGroup
@@ -212,6 +232,19 @@ export default function App() {
       loadConversations();
     } else {
       setDraftWorkspace(picked);
+    }
+  };
+
+  const indexWorkspace = async () => {
+    if (!workspace) return;
+    try {
+      const status = await api.indexWorkspace(workspace);
+      const model = status.indexedModel || status.configuredModel;
+      setIndexNote(
+        `${status.fileCount} files · ${status.chunkCount} chunks${model ? ` · ${model}` : ""}`,
+      );
+    } catch (e) {
+      setError(String(e));
     }
   };
 
@@ -649,6 +682,16 @@ export default function App() {
       >
         {menuAnchor?.kind === "workspace" && [
           <ListSubheader key="h">{workspace}</ListSubheader>,
+          indexNote ? <ListSubheader key="idx">{indexNote}</ListSubheader> : null,
+          <MenuItem
+            key="index"
+            onClick={() => {
+              setMenuAnchor(null);
+              indexWorkspace();
+            }}
+          >
+            Index workspace
+          </MenuItem>,
           <MenuItem
             key="change"
             onClick={() => {
@@ -737,6 +780,7 @@ export default function App() {
 
       <SettingsDialog
         open={settingsOpen}
+        workspace={workspace}
         onClose={(changed) => {
           setSettingsOpen(false);
           if (changed) loadModels();

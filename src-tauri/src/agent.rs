@@ -125,7 +125,7 @@ fn system_prompt(workspace: Option<&str>, num_ctx: u32) -> String {
     let mut prompt = format!(
         "You are OpenHarness, an agent running locally on the user's Mac. \
          You can call tools to inspect and change files, run shell commands and fetch web pages. \
-         {ws} Prefer grep and glob when looking for code, and read_file with offset and limit for long files. \
+         {ws} Prefer search_code when the workspace is indexed, and grep or glob for exact text. Use read_file with offset and limit for long files. \
          Edit existing files with search_replace: old_string must match exactly once. Use write_file only to create a file or replace it entirely. \
          Prefer reading before writing. When a task is done, reply with a short summary of what you did. \
          The user may deny a tool call; if so, don't retry the same call, explain or ask instead."
@@ -170,6 +170,15 @@ fn project_instructions(workspace: &str) -> Option<String> {
         joined.push_str("\n… [instructions truncated]");
     }
     Some(joined)
+}
+
+fn load_shell_policy(state: &AppState) -> tools::ShellPolicy {
+    let raw = state.db.lock().ok().and_then(|conn| {
+        db::get_setting(&conn, db::SETTING_SHELL_SANDBOX)
+            .ok()
+            .flatten()
+    });
+    tools::ShellPolicy::from_setting(raw.as_deref())
 }
 
 fn load_keep_alive(state: &AppState) -> KeepAlive {
@@ -274,6 +283,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             crate::profiles::for_conversation(&conn, &conv)?,
         )
     };
+    state.mcp.set_workspace_root(workspace.clone()).await;
     let turn_id = user_message.id.clone();
     send(on_event, ChatEvent::Started { user_message })?;
 
@@ -283,7 +293,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .lock()
         .unwrap()
         .insert(conv.clone(), cancel.clone());
-    let mut tool_defs = tools::ollama_tool_defs();
+    let shell = load_shell_policy(state);
+    let mut tool_defs = tools::ollama_tool_defs_for(shell);
     tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
@@ -339,6 +350,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                             &c.function.name,
                             &c.function.arguments,
                         ),
+                        note: (c.function.name == "run_shell").then(|| shell.card_note()),
                     })
                     .collect();
                 let message = {
@@ -368,6 +380,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     turn_id: &turn_id,
                     workspace: ws_path.as_deref(),
                     profile: profile.as_ref(),
+                    shell,
                 };
                 for call in stored {
                     let (ok, output) = run_one(state, &ctx, &call, on_event, &cancel).await?;
@@ -442,6 +455,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         conv: &conv,
                         turn_id: &turn_id,
                         workspace: ws_path.as_deref(),
+                        shell,
                         profile: profile.as_ref(),
                     };
                     match run_verify(
@@ -540,6 +554,7 @@ struct ToolCtx<'a> {
     turn_id: &'a str,
     workspace: Option<&'a std::path::Path>,
     profile: Option<&'a crate::profiles::Profile>,
+    shell: tools::ShellPolicy,
 }
 
 enum VerifyOutcome {
@@ -757,6 +772,7 @@ async fn run_verify(
         }),
         parse_error: None,
         diff: None,
+        note: Some(ctx.shell.card_note()),
     };
     let message = {
         let conn = state.db.lock().unwrap();
@@ -906,8 +922,21 @@ async fn run_one(
     if let Some(t) = mcp_tool {
         return Ok(state.mcp.call(&t, &call.arguments).await);
     }
+    if call.name == "search_code" {
+        let prepared = {
+            let conn = state.db.lock().unwrap();
+            crate::index::prepare(&conn, ctx.workspace)
+        };
+        return match prepared {
+            Ok(index) => {
+                let out = crate::index::query(&index, &call.arguments).await;
+                Ok((out.ok, out.content))
+            }
+            Err(msg) => Ok((true, msg)),
+        };
+    }
     if verify {
-        return Ok(run_verify_command(ctx.workspace, call).await);
+        return Ok(run_verify_command(ctx.workspace, call, ctx.shell).await);
     }
     if router::is_edit(&call.name)
         && let Some(ws) = ctx.workspace
@@ -921,13 +950,21 @@ async fn run_one(
             Err(e) => return Ok((false, format!("Error: {e}"))),
         }
     }
-    let out = tools::execute(&call.name, &call.arguments, ctx.workspace, &state.http).await;
+    let out = tools::execute_with(
+        &call.name,
+        &call.arguments,
+        ctx.workspace,
+        &state.http,
+        ctx.shell,
+    )
+    .await;
     Ok((out.ok, out.content))
 }
 
 async fn run_verify_command(
     workspace: Option<&std::path::Path>,
     call: &StoredToolCall,
+    shell: tools::ShellPolicy,
 ) -> (bool, String) {
     let command = call
         .arguments
@@ -969,7 +1006,7 @@ async fn run_verify_command(
             ),
         );
     }
-    let raw = tools::shell_raw(ws, command).await;
+    let raw = tools::shell_raw_with(ws, command, shell).await;
     if let Some(err) = raw.error {
         return (
             false,
@@ -1008,6 +1045,7 @@ mod tests {
                 arguments: serde_json::json!({"path": "."}),
                 parse_error: None,
                 diff: None,
+                note: None,
             }]),
             tool_call_id: None,
             tool_name: None,
@@ -1032,6 +1070,7 @@ mod tests {
         assert!(prompt.contains("/Users/me/proj"));
         assert!(prompt.contains("search_replace"));
         assert!(prompt.contains("grep"));
+        assert!(prompt.contains("search_code"));
         assert!(!prompt.contains("# Repository map"));
         assert!(system_prompt(None, 8192).contains("No workspace"));
     }
@@ -1292,6 +1331,9 @@ mod tests {
             args: vec![script.to_string_lossy().into()],
             env: Default::default(),
             enabled: true,
+            url: None,
+            headers: Default::default(),
+            auth_token: None,
         };
         state.mcp.start(&cfg).await.unwrap();
         let conv = {

@@ -7,7 +7,7 @@
 
 use crate::profiles::Profile;
 
-pub const EXPLORE_TOOLS: &[&str] = &["list_dir", "glob", "grep", "read_file"];
+pub const EXPLORE_TOOLS: &[&str] = &["list_dir", "glob", "grep", "search_code", "read_file"];
 pub const EDIT_TOOLS: &[&str] = &["search_replace", "write_file"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

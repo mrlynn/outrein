@@ -12,6 +12,8 @@ use crate::ollama::{DEFAULT_KEEP_ALIVE, DEFAULT_VRAM_BUDGET};
 
 pub const SETTING_VRAM_BUDGET: &str = "vram_budget_gb";
 pub const SETTING_KEEP_ALIVE: &str = "ollama_keep_alive";
+pub const SETTING_EMBEDDING_MODEL: &str = "embedding_model";
+pub const SETTING_SHELL_SANDBOX: &str = "shell_sandbox";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimePrefs {
@@ -19,6 +21,10 @@ pub struct RuntimePrefs {
     pub vram_budget: String,
     /// A duration such as `15m`, or `-1` to keep the model loaded.
     pub keep_alive: String,
+    /// Ollama embedding model for the code index. Empty until the user picks one.
+    pub embedding_model: String,
+    /// `"on"`, `"off"`, or empty for the platform default (on for macOS).
+    pub shell_sandbox: String,
 }
 
 const MIGRATIONS: &[&str] = &[
@@ -102,6 +108,41 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_checkpoints_turn ON checkpoints(conversation_id, message_id);
     "#,
+    // v7: local code index (chunks, embeddings, file hashes)
+    r#"
+    CREATE TABLE code_files (
+        workspace     TEXT NOT NULL,
+        path          TEXT NOT NULL,
+        content_hash  TEXT NOT NULL,
+        model         TEXT NOT NULL,
+        indexed_at    TEXT NOT NULL,
+        PRIMARY KEY (workspace, path)
+    );
+    CREATE TABLE code_chunks (
+        id            INTEGER PRIMARY KEY,
+        workspace     TEXT NOT NULL,
+        path          TEXT NOT NULL,
+        start_line    INTEGER NOT NULL,
+        end_line      INTEGER NOT NULL,
+        content       TEXT NOT NULL,
+        content_hash  TEXT NOT NULL,
+        embedding     BLOB NOT NULL,
+        model         TEXT NOT NULL
+    );
+    CREATE INDEX idx_code_chunks_ws_path ON code_chunks(workspace, path);
+    CREATE TABLE code_index_meta (
+        workspace   TEXT PRIMARY KEY,
+        model       TEXT NOT NULL,
+        truncated   INTEGER NOT NULL,
+        updated_at  TEXT NOT NULL
+    );
+    "#,
+    // v8: remote Streamable HTTP MCP servers
+    r#"
+    ALTER TABLE mcp_servers ADD COLUMN url TEXT;
+    ALTER TABLE mcp_servers ADD COLUMN headers TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE mcp_servers ADD COLUMN auth_token TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -178,6 +219,9 @@ pub struct StoredToolCall {
     /// Unified diff for `write_file` and `search_replace`, shown instead of the raw arguments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<String>,
+    /// Extra context for the tool card, such as whether a shell command is sandboxed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Extra fields for agent-mode messages.
@@ -370,11 +414,13 @@ pub fn insert_message_with(
 
 pub fn list_mcp_servers(conn: &Connection) -> AppResult<Vec<ServerConfig>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, command, args, env, enabled FROM mcp_servers ORDER BY created_at ASC",
+        "SELECT id, name, command, args, env, enabled, url, headers, auth_token
+         FROM mcp_servers ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map([], |r| {
         let args: String = r.get(3)?;
         let env: String = r.get(4)?;
+        let headers: String = r.get(7)?;
         Ok(ServerConfig {
             id: r.get(0)?,
             name: r.get(1)?,
@@ -382,6 +428,9 @@ pub fn list_mcp_servers(conn: &Connection) -> AppResult<Vec<ServerConfig>> {
             args: serde_json::from_str(&args).unwrap_or_default(),
             env: serde_json::from_str(&env).unwrap_or_default(),
             enabled: r.get(5)?,
+            url: r.get(6)?,
+            headers: serde_json::from_str(&headers).unwrap_or_default(),
+            auth_token: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -389,8 +438,9 @@ pub fn list_mcp_servers(conn: &Connection) -> AppResult<Vec<ServerConfig>> {
 
 pub fn insert_mcp_server(conn: &Connection, s: &ServerConfig) -> AppResult<()> {
     conn.execute(
-        "INSERT INTO mcp_servers (id, name, command, args, env, enabled, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO mcp_servers
+            (id, name, command, args, env, enabled, created_at, url, headers, auth_token)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             s.id,
             s.name,
@@ -398,7 +448,10 @@ pub fn insert_mcp_server(conn: &Connection, s: &ServerConfig) -> AppResult<()> {
             serde_json::to_string(&s.args).unwrap_or_default(),
             serde_json::to_string(&s.env).unwrap_or_default(),
             s.enabled,
-            now()
+            now(),
+            s.url,
+            serde_json::to_string(&s.headers).unwrap_or_else(|_| "{}".into()),
+            s.auth_token,
         ],
     )
     .map_err(|e| match e {
@@ -460,12 +513,22 @@ pub fn runtime_prefs(conn: &Connection) -> AppResult<RuntimePrefs> {
         keep_alive: get_setting(conn, SETTING_KEEP_ALIVE)?
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_KEEP_ALIVE.into()),
+        embedding_model: get_setting(conn, SETTING_EMBEDDING_MODEL)?
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+        shell_sandbox: get_setting(conn, SETTING_SHELL_SANDBOX)?
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
     })
 }
 
 pub fn set_runtime_prefs(conn: &Connection, prefs: &RuntimePrefs) -> AppResult<()> {
     set_setting(conn, SETTING_VRAM_BUDGET, prefs.vram_budget.trim())?;
     set_setting(conn, SETTING_KEEP_ALIVE, prefs.keep_alive.trim())?;
+    set_setting(conn, SETTING_EMBEDDING_MODEL, prefs.embedding_model.trim())?;
+    set_setting(conn, SETTING_SHELL_SANDBOX, prefs.shell_sandbox.trim())?;
     Ok(())
 }
 
@@ -509,6 +572,7 @@ mod tests {
             arguments: serde_json::json!({"path": "a"}),
             parse_error: None,
             diff: None,
+            note: None,
         };
         insert_message_with(
             &conn,
@@ -554,6 +618,9 @@ mod tests {
             args: vec!["-y".into(), "pkg".into()],
             env: [("K".to_string(), "V".to_string())].into(),
             enabled: true,
+            url: None,
+            headers: Default::default(),
+            auth_token: None,
         };
         insert_mcp_server(&conn, &s).unwrap();
         let dup = ServerConfig {
@@ -609,6 +676,8 @@ mod tests {
             RuntimePrefs {
                 vram_budget: "auto".into(),
                 keep_alive: "15m".into(),
+                embedding_model: String::new(),
+                shell_sandbox: String::new(),
             }
         );
         set_runtime_prefs(
@@ -616,6 +685,8 @@ mod tests {
             &RuntimePrefs {
                 vram_budget: "24".into(),
                 keep_alive: "-1".into(),
+                embedding_model: "nomic-embed-text".into(),
+                shell_sandbox: "off".into(),
             },
         )
         .unwrap();
@@ -624,6 +695,8 @@ mod tests {
             RuntimePrefs {
                 vram_budget: "24".into(),
                 keep_alive: "-1".into(),
+                embedding_model: "nomic-embed-text".into(),
+                shell_sandbox: "off".into(),
             }
         );
     }

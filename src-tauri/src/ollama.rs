@@ -154,6 +154,135 @@ pub fn same_model(listed: &str, running: &str) -> bool {
     !listed.is_empty() && (listed == running || norm(listed) == norm(running))
 }
 
+/// True when Ollama reports the model can embed text.
+pub fn is_embedding_capability(capabilities: &[String]) -> bool {
+    capabilities
+        .iter()
+        .any(|c| c.eq_ignore_ascii_case("embedding"))
+}
+
+/// Name heuristic for Ollama builds that omit `capabilities` on `/api/tags`.
+pub fn name_looks_like_embedder(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    let base = n.split(':').next().unwrap_or(&n);
+    base.contains("embed")
+        || base.contains("minilm")
+        || base.starts_with("bge-")
+        || base.starts_with("e5-")
+        || base.contains("arctic-embed")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogModel {
+    pub name: String,
+    pub capabilities: Vec<String>,
+}
+
+/// Picks embedding models. A model that declares capabilities is included only
+/// when those include `embedding`. A model with no capabilities falls back to its name.
+pub fn select_embedders(models: &[CatalogModel]) -> Vec<String> {
+    let mut names: Vec<String> = models
+        .iter()
+        .filter(|m| {
+            if m.capabilities.is_empty() {
+                name_looks_like_embedder(&m.name)
+            } else {
+                is_embedding_capability(&m.capabilities)
+            }
+        })
+        .map(|m| m.name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+pub fn parse_embeddings(body: &str) -> AppResult<Vec<Vec<f32>>> {
+    let v: Value = serde_json::from_str(body)
+        .map_err(|e| AppError::Other(format!("bad response from Ollama /api/embed: {e}")))?;
+    if let Some(err) = v.get("error").and_then(Value::as_str) {
+        return Err(AppError::Other(err.to_string()));
+    }
+    let Some(rows) = v.get("embeddings").and_then(Value::as_array) else {
+        return Err(AppError::Other(
+            "Ollama /api/embed did not return embeddings".into(),
+        ));
+    };
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(nums) = row.as_array() else {
+            return Err(AppError::Other(
+                "Ollama /api/embed returned a non-array embedding".into(),
+            ));
+        };
+        let mut vec = Vec::with_capacity(nums.len());
+        for n in nums {
+            let Some(f) = n.as_f64() else {
+                return Err(AppError::Other(
+                    "Ollama /api/embed returned a non-numeric value".into(),
+                ));
+            };
+            vec.push(f as f32);
+        }
+        out.push(vec);
+    }
+    Ok(out)
+}
+
+pub fn parse_show_capabilities(body: &str) -> AppResult<Vec<String>> {
+    let v: Value = serde_json::from_str(body)
+        .map_err(|e| AppError::Other(format!("bad response from Ollama /api/show: {e}")))?;
+    if let Some(err) = v.get("error").and_then(Value::as_str) {
+        return Err(AppError::Other(err.to_string()));
+    }
+    Ok(v.get("capabilities")
+        .and_then(Value::as_array)
+        .map(|caps| {
+            caps.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+pub fn parse_catalog(body: &str) -> AppResult<Vec<CatalogModel>> {
+    #[derive(Deserialize)]
+    struct Tags {
+        #[serde(default)]
+        models: Vec<Tag>,
+    }
+    #[derive(Deserialize)]
+    struct Tag {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        capabilities: Vec<String>,
+    }
+    let tags: Tags = serde_json::from_str(body)
+        .map_err(|e| AppError::Other(format!("bad response from Ollama /api/tags: {e}")))?;
+    Ok(tags
+        .models
+        .into_iter()
+        .filter(|m| !m.name.is_empty())
+        .map(|m| CatalogModel {
+            name: m.name,
+            capabilities: m.capabilities,
+        })
+        .collect())
+}
+
+pub fn validate_embedding_model(raw: &str) -> Result<(), String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(());
+    }
+    if raw.len() > 128 || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("embedding model name must be a single token, at most 128 characters".into());
+    }
+    Ok(())
+}
+
 pub fn parse_ps(json: &str) -> AppResult<Vec<RunningModel>> {
     let res: PsResponse = serde_json::from_str(json)
         .map_err(|e| AppError::Other(format!("bad response from Ollama /api/ps: {e}")))?;
@@ -451,6 +580,91 @@ impl Ollama {
                 family: m.details.and_then(|d| d.family),
             })
             .collect())
+    }
+
+    /// Models Ollama has installed, including capability tags when the server sends them.
+    pub async fn catalog(&self) -> AppResult<Vec<CatalogModel>> {
+        let text = self
+            .http
+            .get(format!("{}/api/tags", self.base_url))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        parse_catalog(&text)
+    }
+
+    async fn show_capabilities(&self, model: &str) -> AppResult<Vec<String>> {
+        let text = self
+            .http
+            .post(format!("{}/api/show", self.base_url))
+            .json(&json!({ "model": model }))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        parse_show_capabilities(&text)
+    }
+
+    /// Installed embedding models. Uses `/api/tags` capabilities when Ollama
+    /// sends them, and `/api/show` for older servers that only name the model.
+    pub async fn embedding_models(&self) -> AppResult<Vec<String>> {
+        let models = self.catalog().await?;
+        let mut names = select_embedders(&models);
+        if models.iter().all(|m| m.capabilities.is_empty()) {
+            for model in &models {
+                if names.iter().any(|n| n == &model.name) {
+                    continue;
+                }
+                if let Ok(caps) = self.show_capabilities(&model.name).await
+                    && is_embedding_capability(&caps)
+                {
+                    names.push(model.name.clone());
+                }
+            }
+            names.sort();
+            names.dedup();
+        }
+        Ok(names)
+    }
+
+    /// Embeds a batch of strings with `POST /api/embed`.
+    pub async fn embed(
+        &self,
+        model: &str,
+        input: &[String],
+        keep_alive: Option<&KeepAlive>,
+    ) -> AppResult<Vec<Vec<f32>>> {
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut body = json!({
+            "model": model,
+            "input": input,
+        });
+        if let Some(keep) = keep_alive {
+            body["keep_alive"] = serde_json::to_value(keep).unwrap_or(Value::Null);
+        }
+        let text = self
+            .http
+            .post(format!("{}/api/embed", self.base_url))
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        let vectors = parse_embeddings(&text)?;
+        if vectors.len() != input.len() {
+            return Err(AppError::Other(format!(
+                "Ollama /api/embed returned {} vectors for {} inputs",
+                vectors.len(),
+                input.len()
+            )));
+        }
+        Ok(vectors)
     }
 
     /// Models currently loaded in memory. Fails when Ollama is not running.
@@ -896,5 +1110,93 @@ mod tests {
             .unwrap();
         let req = seen.lock().unwrap().clone();
         assert!(req.contains("\"keep_alive\":\"30m\""), "{req}");
+    }
+
+    #[test]
+    fn embedding_selection_prefers_capabilities_then_names() {
+        let models = vec![
+            CatalogModel {
+                name: "llama3".into(),
+                capabilities: vec!["completion".into()],
+            },
+            CatalogModel {
+                name: "custom-vectors".into(),
+                capabilities: vec!["embedding".into()],
+            },
+            CatalogModel {
+                name: "nomic-embed-text:latest".into(),
+                capabilities: vec![],
+            },
+        ];
+        assert_eq!(
+            select_embedders(&models),
+            vec![
+                "custom-vectors".to_string(),
+                "nomic-embed-text:latest".to_string()
+            ]
+        );
+        let unnamed = vec![CatalogModel {
+            name: "mxbai-embed-large".into(),
+            capabilities: vec![],
+        }];
+        assert_eq!(
+            select_embedders(&unnamed),
+            vec!["mxbai-embed-large".to_string()]
+        );
+        assert!(is_embedding_capability(&["embedding".into()]));
+        assert!(!is_embedding_capability(&["completion".into()]));
+        assert!(!name_looks_like_embedder("llama3:latest"));
+        assert!(parse_embeddings(r#"{"embeddings":[[0.1,0.2]]}"#).unwrap()[0].len() == 2);
+        assert!(parse_embeddings(r#"{"embeddings":[]}"#).unwrap().is_empty());
+        assert!(parse_embeddings(r#"{"error":"model not found"}"#).is_err());
+        assert!(parse_embeddings("{}").is_err());
+        assert_eq!(
+            parse_show_capabilities(r#"{"capabilities":["embedding"]}"#).unwrap(),
+            vec!["embedding".to_string()]
+        );
+        assert!(validate_embedding_model("nomic-embed-text").is_ok());
+        assert!(validate_embedding_model("has space").is_err());
+    }
+
+    #[tokio::test]
+    async fn embedding_models_asks_show_when_tags_omit_capabilities() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let body = if req.contains("/api/show") {
+                        r#"{"capabilities":["embedding"]}"#
+                    } else {
+                        r#"{"models":[{"name":"odd-model","capabilities":[]}]}"#
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let names = client.embedding_models().await.unwrap();
+        assert_eq!(names, vec!["odd-model".to_string()]);
+        let vectors = client
+            .embed(
+                "odd-model",
+                &["hello".into()],
+                Some(&KeepAlive::Duration("5m".into())),
+            )
+            .await;
+        // The one-shot server above answers /api/embed with the tags payload, which has no vectors.
+        assert!(vectors.is_err());
     }
 }

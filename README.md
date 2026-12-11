@@ -11,9 +11,9 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - **One model picker across servers**: Ollama, LM Studio and MLX (`mlx_lm.server`) out of the box, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …) with an optional API key. Servers that aren't running are skipped
 - Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
 - **Agent mode** (the Tools switch): the model can call tools in a loop until it has an answer
-  - `list_dir`, `glob`, `grep`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`
+  - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
-  - `run_shell` in the workspace (login shell, 60s timeout)
+  - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`
   - `fetch_url` for web pages and text
 - Context window, temperature, and thinking are stored per model (like the tool-calling mode). The prompt is estimated, older tool output is compacted to fit, and the toolbar shows tokens used / window. Ollama is sent `options.num_ctx`; OpenAI-compatible servers are sent `max_tokens`
 - Reasoning inside `<think>` blocks is folded in the transcript and left out of the next request
@@ -25,7 +25,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - **Compare two models side by side**: send one prompt to both, watch them stream, and see tokens/sec, time and tool-call counts for each. Comparisons are saved and grouped in the sidebar, and they use the chat's workspace and profile so both models can work in the same folder
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
-- **MCP servers** (Settings → MCP servers): add any local stdio server by command line, or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
+- **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
 
@@ -99,12 +99,13 @@ src-tauri/src/
   agent.rs           Agent loop: stream, run tools with approvals, repeat
   context.rs         Token estimates, context-window compaction, sampling prefs
   think.rs           `<think>` blocks: stream them folded, omit them from history
-  ignore.rs          `.gitignore` matching for list, grep, glob, and the repo map
+  ignore.rs          `.gitignore` matching for list, grep, glob, the repo map, and the code index
   repo_map.rs        Capped workspace tree and top-level signatures for the system prompt
-  tools.rs           Built-in tools, workspace sandboxing, permissions
-  mcp.rs             MCP client: start stdio servers, list and call their tools
+  index.rs           Workspace code index: chunk, embed with Ollama, store in SQLite, `search_code`
+  tools.rs           Built-in tools, workspace sandboxing, macOS Seatbelt for the shell, permissions
+  mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture
   backend.rs         Model servers config, `backend::model` keys, listing across servers
-  ollama.rs          Ollama client (model list, loaded models, NDJSON chat, keep_alive)
+  ollama.rs          Ollama client (model list, loaded models, embeddings, NDJSON chat, keep_alive)
   openai.rs          OpenAI-compatible client (SSE streaming, tool-call reassembly)
   prompt_tools.rs    Prompt-based tool calling for models without native support
   profiles.rs        Agent profiles and per-chat tool allow-lists
