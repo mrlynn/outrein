@@ -14,6 +14,7 @@ pub const SETTING_VRAM_BUDGET: &str = "vram_budget_gb";
 pub const SETTING_KEEP_ALIVE: &str = "ollama_keep_alive";
 pub const SETTING_EMBEDDING_MODEL: &str = "embedding_model";
 pub const SETTING_SHELL_SANDBOX: &str = "shell_sandbox";
+pub const SETTING_TOKEN_LENS: &str = "token_lens";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimePrefs {
@@ -25,6 +26,13 @@ pub struct RuntimePrefs {
     pub embedding_model: String,
     /// `"on"`, `"off"`, or empty for the platform default (on for macOS).
     pub shell_sandbox: String,
+    /// `"on"`, `"off"`, or empty. Empty means token probabilities are recorded.
+    pub token_lens: String,
+}
+
+/// Empty and anything other than an explicit off means the token lens is on.
+pub fn token_lens_enabled(value: &str) -> bool {
+    !matches!(value.trim(), "off" | "false" | "0")
 }
 
 const MIGRATIONS: &[&str] = &[
@@ -302,6 +310,10 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_lab_trials_experiment ON lab_trials(experiment_id);
     "#,
+    // v14: compact token probabilities on assistant messages
+    r#"
+    ALTER TABLE messages ADD COLUMN tokens TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -381,6 +393,9 @@ pub struct Message {
     /// `fast`, `heavy`, or absent when the chat model ran the step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,
+    /// Token probabilities for an assistant reply. Absent on older messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<crate::tokens::TokenLens>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -408,6 +423,7 @@ pub struct MessageExtras {
     pub tool_name: Option<String>,
     pub tool_ok: Option<bool>,
     pub route: Option<String>,
+    pub tokens: Option<crate::tokens::TokenLens>,
 }
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
@@ -527,11 +543,12 @@ pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
 pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at,
-                tool_calls, tool_call_id, tool_name, tool_ok, route
+                tool_calls, tool_call_id, tool_name, tool_ok, route, tokens
          FROM messages WHERE conversation_id = ?1 ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id], |r| {
         let calls: Option<String> = r.get(6)?;
+        let tokens: Option<String> = r.get(11)?;
         Ok(Message {
             id: r.get(0)?,
             conversation_id: r.get(1)?,
@@ -544,6 +561,7 @@ pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<
             tool_name: r.get(8)?,
             tool_ok: r.get(9)?,
             route: r.get(10)?,
+            tokens: tokens.and_then(|raw| serde_json::from_str(&raw).ok()),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -586,15 +604,20 @@ pub fn insert_message_with(
         tool_name: extras.tool_name,
         tool_ok: extras.tool_ok,
         route: extras.route,
+        tokens: extras.tokens,
     };
     let calls_json = m
         .tool_calls
         .as_ref()
         .map(|c| serde_json::to_string(c).unwrap_or_default());
+    let tokens_json = m
+        .tokens
+        .as_ref()
+        .and_then(|tokens| serde_json::to_string(tokens).ok());
     conn.execute(
         "INSERT INTO messages (id, conversation_id, role, content, model, created_at,
-                               tool_calls, tool_call_id, tool_name, tool_ok, route)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                               tool_calls, tool_call_id, tool_name, tool_ok, route, tokens)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             m.id,
             m.conversation_id,
@@ -606,7 +629,8 @@ pub fn insert_message_with(
             m.tool_call_id,
             m.tool_name,
             m.tool_ok,
-            m.route
+            m.route,
+            tokens_json
         ],
     )?;
     Ok(m)
@@ -721,6 +745,10 @@ pub fn runtime_prefs(conn: &Connection) -> AppResult<RuntimePrefs> {
             .unwrap_or_default()
             .trim()
             .to_string(),
+        token_lens: get_setting(conn, SETTING_TOKEN_LENS)?
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
     })
 }
 
@@ -729,6 +757,7 @@ pub fn set_runtime_prefs(conn: &Connection, prefs: &RuntimePrefs) -> AppResult<(
     set_setting(conn, SETTING_KEEP_ALIVE, prefs.keep_alive.trim())?;
     set_setting(conn, SETTING_EMBEDDING_MODEL, prefs.embedding_model.trim())?;
     set_setting(conn, SETTING_SHELL_SANDBOX, prefs.shell_sandbox.trim())?;
+    set_setting(conn, SETTING_TOKEN_LENS, prefs.token_lens.trim())?;
     Ok(())
 }
 
@@ -878,6 +907,7 @@ mod tests {
                 keep_alive: "15m".into(),
                 embedding_model: String::new(),
                 shell_sandbox: String::new(),
+                token_lens: String::new(),
             }
         );
         set_runtime_prefs(
@@ -887,6 +917,7 @@ mod tests {
                 keep_alive: "-1".into(),
                 embedding_model: "nomic-embed-text".into(),
                 shell_sandbox: "off".into(),
+                token_lens: "off".into(),
             },
         )
         .unwrap();
@@ -897,7 +928,11 @@ mod tests {
                 keep_alive: "-1".into(),
                 embedding_model: "nomic-embed-text".into(),
                 shell_sandbox: "off".into(),
+                token_lens: "off".into(),
             }
         );
+        assert!(!token_lens_enabled("off"));
+        assert!(token_lens_enabled(""));
+        assert!(token_lens_enabled("on"));
     }
 }

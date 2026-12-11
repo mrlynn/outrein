@@ -779,6 +779,7 @@ pub async fn run_probe(
     model_name: &str,
     model_key: &str,
     probe: &Probe,
+    logprobs: bool,
 ) -> ProbeOutcome {
     let prompt = render_prompt(probe);
     let mut messages = Vec::new();
@@ -813,6 +814,7 @@ pub async fn run_probe(
         max_tokens: 512,
         temperature: Some(0.0),
         think: Some(false),
+        logprobs,
         ..GenParams::default()
     };
     builder.begin_turn(
@@ -826,7 +828,10 @@ pub async fn run_probe(
     let cancel = AtomicBool::new(false);
     let mut text = String::new();
     let mut calls: Vec<ToolCall> = Vec::new();
-    let mut stats = crate::ollama::TurnStats::default();
+    let mut stats = crate::ollama::TurnStats {
+        logprobs_requested: logprobs,
+        ..crate::ollama::TurnStats::default()
+    };
     let started = Instant::now();
     let streamed = client
         .chat_stream(model_name, &messages, tool_ref, &params, &cancel, |chunk| {
@@ -1298,7 +1303,7 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "tools.weather")
             .unwrap();
-        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe).await;
+        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, true).await;
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
         assert!(outcome.score.passed, "{}", outcome.score.detail);
         assert!(outcome.tokens_per_second.unwrap() > 1.0);

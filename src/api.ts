@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { TokenLens } from "./tokens/lens";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
 export type VramFit = "fits" | "tight" | "spill";
@@ -35,6 +36,8 @@ export interface RuntimeSettings {
   /** True when `sandbox-exec` will wrap shell commands. */
   shellSandboxActive: boolean;
   shellSandboxNote: string;
+  /** When on, chat requests ask the model server for token log probabilities. */
+  tokenLens: boolean;
 }
 
 export interface IndexStatus {
@@ -128,6 +131,10 @@ export interface ModelPrefs {
 export interface ContextUsage {
   used: number;
   window: number;
+  /** Tokens the server counted in the prompt, once the reply has started. */
+  promptEvalCount?: number | null;
+  /** True when the server filled `num_ctx` and dropped the front of the prompt. */
+  truncated?: boolean;
 }
 
 export interface Profile {
@@ -230,6 +237,8 @@ export interface Message {
   toolOk: boolean | null;
   /** `fast` or `heavy` when a profile routed this step. */
   route?: "fast" | "heavy" | null;
+  /** Token probabilities for an assistant reply. Absent on older messages. */
+  tokens?: TokenLens | null;
 }
 
 export type ChatEvent =
@@ -472,6 +481,7 @@ export interface StepResponse {
   evalDuration?: number | null;
   doneReason?: string | null;
   content: string;
+  tokens?: TokenLens | null;
 }
 
 export interface ContextFill {
@@ -595,6 +605,29 @@ export interface ProbeSession {
   createdAt: string;
   results: ProbeResult[];
 }
+
+export interface RecallCell {
+  size: number;
+  depth: number;
+  recalled: boolean;
+  output: string;
+  error?: string | null;
+}
+
+export interface RecallRun {
+  id: string;
+  model: string;
+  fact: string;
+  createdAt: string;
+  cancelled: boolean;
+  cells: RecallCell[];
+}
+
+export type RecallEvent =
+  | { event: "started"; data: { total: number; fact: string; model: string } }
+  | { event: "progress"; data: { index: number; total: number; size: number; depth: number } }
+  | { event: "cell"; data: { cell: RecallCell } }
+  | { event: "finished"; data: { run: RecallRun } };
 
 export type ProbeEvent =
   | { event: "started"; data: { sessionId: string; total: number } }
@@ -729,12 +762,14 @@ export const api = {
     keepAlive: string,
     embeddingModel: string,
     shellSandbox: boolean,
+    tokenLens: boolean,
   ) =>
     invoke<RuntimeSettings>("set_runtime_settings", {
       vramBudget,
       keepAlive,
       embeddingModel,
       shellSandbox,
+      tokenLens,
     }),
   setShellSandbox: (enabled: boolean) =>
     invoke<RuntimeSettings>("set_shell_sandbox", { enabled }),
@@ -867,6 +902,13 @@ export const api = {
   listRuns: () => invoke<RunSummary[]>("list_runs"),
   getTrace: (id: string) => invoke<TraceView>("get_trace", { id }),
   listFailures: () => invoke<FailureHit[]>("list_failures"),
+  runRecallMap: (model: string, onEvent: (event: RecallEvent) => void) => {
+    const channel = new Channel<RecallEvent>();
+    channel.onmessage = onEvent;
+    return invoke<RecallRun>("run_recall_map", { model, onEvent: channel });
+  },
+  cancelRecallMap: () => invoke<void>("cancel_recall_map"),
+  latestRecallMap: () => invoke<RecallRun | null>("latest_recall_map"),
   forkTrace: (traceId: string, stepIndex: number, edits: ForkEdits) =>
     invoke<TraceView>("fork_trace", { traceId, stepIndex, edits }),
   stageFork: (traceId: string) => invoke<ChangesetView>("stage_fork", { traceId }),

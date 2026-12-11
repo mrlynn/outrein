@@ -5,7 +5,7 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpwardRounded";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
-import { api, modelName, normalizeModelKey, type Conversation, type ModelEntry, type SpecRow } from "../api";
+import { api, modelName, normalizeModelKey, type Conversation, type Message, type ModelEntry, type SpecRow } from "../api";
 import { SamplingChip } from "./ModelPill";
 import { useAgentRun, type RunStats } from "../useAgentRun";
 import { useStickToBottom } from "../useStickToBottom";
@@ -14,7 +14,8 @@ import { Composer, ComposerChip } from "./Composer";
 import { ModelMenu, ModelPill } from "./ModelPill";
 import { MarkGlyph, ScreenFrame } from "./frame";
 import { marksInOrder, type ModelMark } from "../ui/marks";
-
+import { firstDivergence } from "../tokens/lens";
+import { divergenceFrom } from "./TokenView";
 interface Props {
   /** The two chats of an existing comparison, or null to start a new one. */
   group: Conversation[] | null;
@@ -103,6 +104,33 @@ function Stats({
   );
 }
 
+function lastReady(messages: Message[]): Message | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role === "assistant" && message.tokens?.status === "ready" && message.tokens.tokens.length > 0) {
+      return message;
+    }
+  }
+  return null;
+}
+
+function divergenceFor(
+  runs: { messages: Message[] }[],
+  names: string[],
+  index: number,
+): { messageId: string; index: number; label: string } | null {
+  const mine = lastReady(runs[index]?.messages ?? []);
+  const otherIndex = index === 0 ? 1 : 0;
+  const other = lastReady(runs[otherIndex]?.messages ?? []);
+  if (!mine?.tokens || !other?.tokens) return null;
+  const left = index === 0 ? mine.tokens.tokens : other.tokens.tokens;
+  const right = index === 0 ? other.tokens.tokens : mine.tokens.tokens;
+  const hit = firstDivergence(left, right);
+  const mark = divergenceFrom(hit, modelName(names[index === 0 ? 0 : otherIndex] ?? ""), modelName(names[index === 0 ? otherIndex : index] ?? ""));
+  if (!mark) return null;
+  return { messageId: mine.id, index: mark.index, label: mark.label };
+}
+
 function Pane({
   run,
   model,
@@ -114,6 +142,7 @@ function Pane({
   index,
   prompt,
   onSaveProbe,
+  divergence,
 }: {
   run: ReturnType<typeof useAgentRun>;
   model: string;
@@ -125,6 +154,7 @@ function Pane({
   index: number;
   prompt: string | null;
   onSaveProbe?: (prompt: string) => void;
+  divergence?: { messageId: string; index: number; label: string } | null;
 }) {
   const scroll = useStickToBottom<HTMLDivElement>([run.messages, run.streamingText, run.awaiting]);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -167,6 +197,7 @@ function Pane({
           onDismissError={() => run.setError(null)}
           onDecide={run.decide}
           onRevert={run.revert}
+          divergence={divergence}
         />
       </Box>
       <ModelMenu
@@ -382,6 +413,7 @@ function CompareLive({
               index={index}
               prompt={sentPrompt}
               onSaveProbe={onSaveProbe}
+              divergence={divergenceFor(runs, chosen, index)}
             />
           </Box>
         ))}

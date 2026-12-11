@@ -11,8 +11,11 @@ import SkipNextRoundedIcon from "@mui/icons-material/SkipNextRounded";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import PauseRoundedIcon from "@mui/icons-material/PauseRounded";
 import type { ContextFill, ForkEdits, ForkFile, StepRequest, TraceMessage, TraceStep } from "../api";
+import type { TokenLens } from "../tokens/lens";
 import { LANE_ORDER, formatMs, laneLabel, stepWindow, visibleSteps, type Lane } from "../runLanes";
 import { FailureAtlas } from "./FailureAtlas";
+import { TokenToggle, TokenView } from "./TokenView";
+import { fillPercent, promptWasTruncated } from "../ui/contextFill";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -367,7 +370,9 @@ function StepDetail({
       </Box>
       {step.context && <ContextMeter fill={step.context} />}
       {step.request && <RequestView request={step.request} />}
-      {step.response && <ReplyView content={step.response.content} reason={step.response.doneReason} stats={step.response} />}
+      {step.response && (
+        <ReplyView content={step.response.content} reason={step.response.doneReason} stats={step.response} tokens={step.response.tokens} />
+      )}
       {calls.length > 0 && (
         <Box sx={{ mt: 1.25 }}>
           <QuietHeading>Tool calls and results</QuietHeading>
@@ -432,7 +437,8 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
   const promptParts = parts.filter((part) => part.key !== "reply");
   const promptTokens = fill.promptEvalCount ?? promptParts.reduce((sum, part) => sum + part.tokens, 0);
   const mix = Math.max(promptParts.reduce((sum, part) => sum + part.tokens, 0), 1);
-  const windowPct = Math.min(100, (promptTokens / window) * 100);
+  const windowPct = fillPercent(promptTokens, window);
+  const truncated = fill.truncated || promptWasTruncated(fill.promptEvalCount, fill.numCtx);
   const counted = fill.promptEvalCount != null;
   const magnify = windowPct < 18;
   return (
@@ -443,7 +449,7 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
             position: "absolute",
             inset: 0,
             width: `${Math.max(windowPct, promptTokens > 0 ? 1.5 : 0)}%`,
-            bgcolor: fill.truncated ? "var(--oh-orange)" : "var(--oh-accent)",
+            bgcolor: truncated ? "var(--oh-orange)" : "var(--oh-accent)",
           }}
         />
       </Box>
@@ -459,7 +465,7 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
         {counted ? `, scaled to ${fill.promptEvalCount} prompt tokens.` : ". Estimated — this step has no prompt_eval_count."}
         {magnify ? " The thin bar is the prompt inside the window. The bar under it is the mix." : ""}
       </Typography>
-      {fill.truncated && (
+      {truncated && (
         <Typography sx={{ fontSize: 12, color: "var(--oh-orange)", mt: 0.35, lineHeight: 1.4 }}>
           Ollama dropped part of the prompt. prompt_eval_count filled num_ctx.
         </Typography>
@@ -529,11 +535,14 @@ function ReplyView({
   content,
   reason,
   stats,
+  tokens,
 }: {
   content: string;
   reason?: string | null;
   stats: { promptEvalDuration?: number | null; evalDuration?: number | null; loadDuration?: number | null; evalCount?: number | null };
+  tokens?: TokenLens | null;
 }) {
+  const [showTokens, setShowTokens] = useState(false);
   const times = [
     stats.promptEvalDuration != null ? `prompt eval ${ns(stats.promptEvalDuration)}` : null,
     stats.evalDuration != null ? `eval ${ns(stats.evalDuration)}` : null,
@@ -546,6 +555,8 @@ function ReplyView({
       <Box component="pre" sx={preSx}>
         {content.trim() ? content : "(no text)"}
       </Box>
+      <TokenToggle pressed={showTokens} onToggle={() => setShowTokens((value) => !value)} />
+      {showTokens && <TokenView lens={tokens ?? null} />}
       <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.4 }}>
         {reason === "length"
           ? "The server stopped because the reply hit the length limit (done_reason length)."

@@ -177,7 +177,13 @@ pub async fn run(
     let mut overlay = Overlay::new();
     let mut messages = request.messages.clone();
     let tools = request.tools.clone();
-    let params = request.options.to_params();
+    let mut params = request.options.to_params();
+    params.logprobs = {
+        let conn = state.db.lock().unwrap();
+        db::runtime_prefs(&conn)
+            .map(|prefs| db::token_lens_enabled(&prefs.token_lens))
+            .unwrap_or(true)
+    };
     let mut builder = trace::Builder::new(&request.model_key);
     builder.step(
         "request",
@@ -200,7 +206,10 @@ pub async fn run(
         );
         let mut text = String::new();
         let mut calls: Vec<ToolCall> = Vec::new();
-        let mut stats = TurnStats::default();
+        let mut stats = TurnStats {
+            logprobs_requested: params.logprobs,
+            ..TurnStats::default()
+        };
         let started = std::time::Instant::now();
         let streamed = client
             .chat_stream(

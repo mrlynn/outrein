@@ -105,6 +105,7 @@ impl RequestOptions {
                 .keep_alive
                 .as_deref()
                 .map(|value| crate::ollama::keep_alive_from_setting(Some(value))),
+            logprobs: true,
         }
     }
 }
@@ -134,6 +135,9 @@ pub struct StepResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_reason: Option<String>,
     pub content: String,
+    /// Compact token probabilities, when this step asked for them or the server sent them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<crate::tokens::TokenLens>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1009,6 +1013,11 @@ fn response_from(answer: &str, stats: &TurnStats) -> StepResponse {
         eval_duration: stats.eval_duration,
         done_reason: stats.done_reason.clone(),
         content: answer.to_string(),
+        tokens: Some(crate::tokens::build_lens(
+            &stats.wire_logprobs,
+            stats.logprobs_requested,
+            stats.saw_logprobs,
+        )),
     }
 }
 
@@ -1046,9 +1055,8 @@ fn context_fill(request: &StepRequest, answer: &str, stats: &TurnStats) -> Conte
     let reply = stats
         .eval_count
         .unwrap_or(crate::context::estimate_tokens(answer) as u64);
-    let truncated = stats
-        .prompt_eval_count
-        .is_some_and(|count| count >= request.options.num_ctx as u64);
+    let truncated =
+        crate::tokens::prompt_truncated(stats.prompt_eval_count, request.options.num_ctx);
     let compacted = request.messages.iter().any(|message| {
         message
             .content
@@ -1234,6 +1242,7 @@ mod tests {
             eval_count: Some(4),
             eval_duration: Some(100),
             done_reason: Some("stop".into()),
+            ..TurnStats::default()
         };
         builder.end_turn("391", &[], Some(40.0), 100, &stats);
         let second = vec![

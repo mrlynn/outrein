@@ -705,6 +705,11 @@ struct ChatRequest<'a> {
     /// Omitted when unset, so a caller that does not care keeps Ollama's own default.
     #[serde(skip_serializing_if = "Option::is_none")]
     keep_alive: Option<&'a KeepAlive>,
+    /// Top-level, not inside `options`. Omitted when Token lens is off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    logprobs: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_logprobs: Option<u32>,
     options: ChatOptions,
 }
 
@@ -751,6 +756,9 @@ pub struct ChatChunk {
     /// Why the server stopped. `length` means the reply was cut off.
     #[serde(default)]
     pub done_reason: Option<String>,
+    /// Present when the server honored `logprobs`. A missing or odd shape stays `None`.
+    #[serde(default, deserialize_with = "crate::tokens::deserialize_logprobs")]
+    pub logprobs: Option<Vec<crate::tokens::WireLogprob>>,
 }
 
 /// Usage fields gathered across the streamed chunks of one model turn.
@@ -771,6 +779,14 @@ pub struct TurnStats {
     pub eval_duration: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_reason: Option<String>,
+    /// Token probabilities from this turn. Kept off the serialized stats object.
+    #[serde(skip)]
+    pub wire_logprobs: Vec<crate::tokens::WireLogprob>,
+    #[serde(skip)]
+    pub saw_logprobs: bool,
+    /// False when Token lens was turned off for this request.
+    #[serde(skip)]
+    pub logprobs_requested: bool,
 }
 
 impl TurnStats {
@@ -781,6 +797,10 @@ impl TurnStats {
         copy_some(&mut self.total_duration, chunk.total_duration);
         copy_some(&mut self.eval_count, chunk.eval_count);
         copy_some(&mut self.eval_duration, chunk.eval_duration);
+        if let Some(items) = &chunk.logprobs {
+            self.saw_logprobs = true;
+            self.wire_logprobs.extend(items.iter().cloned());
+        }
         if let Some(reason) = chunk.done_reason.as_ref().filter(|s| !s.is_empty()) {
             self.done_reason = Some(reason.clone());
         }
@@ -1051,37 +1071,52 @@ impl Ollama {
         if cancel.load(Ordering::SeqCst) {
             return Err(cancelled());
         }
-        let request = self
-            .http
-            .post(format!("{}/api/chat", self.base_url))
-            .json(&ChatRequest {
-                model,
-                messages,
-                stream: true,
-                tools,
-                think: params.think,
-                keep_alive: params.keep_alive.as_ref(),
-                options: ChatOptions {
-                    num_ctx: params.num_ctx,
-                    temperature: params.temperature,
-                    top_p: params.top_p,
-                    top_k: params.top_k,
-                    seed: params.seed,
-                    num_predict: params.num_predict,
-                },
-            })
-            .send();
-        tokio::pin!(request);
-        let res = tokio::select! {
-            biased;
-            _ = wait_cancelled(cancel) => return Err(cancelled()),
-            res = &mut request => res?,
-        };
-        if !res.status().is_success() {
+        let mut use_logprobs = params.logprobs;
+        let mut allow_retry = params.logprobs;
+        let res = loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(cancelled());
+            }
+            let request = self
+                .http
+                .post(format!("{}/api/chat", self.base_url))
+                .json(&ChatRequest {
+                    model,
+                    messages,
+                    stream: true,
+                    tools,
+                    think: params.think,
+                    keep_alive: params.keep_alive.as_ref(),
+                    logprobs: use_logprobs,
+                    top_logprobs: use_logprobs.then_some(crate::tokens::TOP_LOGPROBS),
+                    options: ChatOptions {
+                        num_ctx: params.num_ctx,
+                        temperature: params.temperature,
+                        top_p: params.top_p,
+                        top_k: params.top_k,
+                        seed: params.seed,
+                        num_predict: params.num_predict,
+                    },
+                })
+                .send();
+            tokio::pin!(request);
+            let res = tokio::select! {
+                biased;
+                _ = wait_cancelled(cancel) => return Err(cancelled()),
+                res = &mut request => res?,
+            };
+            if res.status().is_success() {
+                break res;
+            }
             let status = res.status();
             let body = res.text().await.unwrap_or_default();
+            if allow_retry && crate::tokens::mentions_logprobs(&body) {
+                use_logprobs = false;
+                allow_retry = false;
+                continue;
+            }
             return Err(AppError::Other(format!("Ollama returned {status}: {body}")));
-        }
+        };
 
         let mut stream = res.bytes_stream();
         let mut buf: Vec<u8> = Vec::new();
@@ -1169,6 +1204,32 @@ mod tests {
         assert_eq!(d.eval_count, Some(10));
         assert!(d.prompt_eval_count.is_none());
         assert!(d.done_reason.is_none());
+    }
+
+    #[test]
+    fn parses_logprobs_and_tolerates_a_missing_or_odd_field() {
+        let line = parse_line(
+            br#"{"message":{"role":"assistant","content":"Hi"},"logprobs":[{"token":"Hi","logprob":-0.2,"bytes":[72,105],"top_logprobs":[{"token":"Hi","logprob":-0.2},{"token":"Hello","logprob":-2.4}]}],"done":false}"#,
+        )
+        .unwrap();
+        let items = line.logprobs.as_ref().unwrap();
+        assert_eq!(items[0].token, "Hi");
+        assert_eq!(items[0].top_logprobs.len(), 2);
+        let mut stats = TurnStats::default();
+        stats.observe(&line);
+        assert!(stats.saw_logprobs);
+        assert_eq!(stats.wire_logprobs.len(), 1);
+
+        let missing =
+            parse_line(br#"{"message":{"role":"assistant","content":"Hi"},"done":false}"#).unwrap();
+        assert!(missing.logprobs.is_none());
+        let odd = parse_line(
+            br#"{"message":{"role":"assistant","content":"Hi"},"logprobs":"nope","done":false}"#,
+        )
+        .unwrap();
+        assert!(odd.logprobs.is_none());
+        let empty = parse_line(br#"{"done":true,"logprobs":[]}"#).unwrap();
+        assert!(empty.logprobs.as_ref().unwrap().is_empty());
     }
 
     #[test]
@@ -1385,6 +1446,8 @@ mod tests {
 
         let omitted = chat_json(None);
         assert!(omitted.get("keep_alive").is_none());
+        assert!(omitted.get("logprobs").is_none());
+        assert!(omitted.get("top_logprobs").is_none());
         assert!(omitted["options"].get("top_p").is_none());
         assert!(omitted["options"].get("top_k").is_none());
         assert!(omitted["options"].get("seed").is_none());
@@ -1400,6 +1463,8 @@ mod tests {
             tools: None,
             think: Some(true),
             keep_alive: None,
+            logprobs: true,
+            top_logprobs: Some(crate::tokens::TOP_LOGPROBS),
             options: ChatOptions {
                 num_ctx: 4096,
                 temperature: Some(0.2),
@@ -1421,6 +1486,8 @@ mod tests {
         assert_eq!(body["options"]["num_predict"], 128);
         close(&body["options"]["temperature"], 0.2);
         assert_eq!(body["think"], true);
+        assert_eq!(body["logprobs"], true);
+        assert_eq!(body["top_logprobs"], 5);
     }
 
     fn chat_json(keep_alive: Option<&KeepAlive>) -> Value {
@@ -1431,6 +1498,8 @@ mod tests {
             tools: None,
             think: None,
             keep_alive,
+            logprobs: false,
+            top_logprobs: None,
             options: ChatOptions {
                 num_ctx: 8192,
                 temperature: None,
@@ -1613,6 +1682,120 @@ mod tests {
             .unwrap();
         let req = seen.lock().unwrap().clone();
         assert!(req.contains("\"keep_alive\":\"30m\""), "{req}");
+    }
+
+    fn http_reply(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    /// The fake Ollama used by the agent tests, extended to emit logprobs.
+    #[tokio::test]
+    async fn fake_server_emits_logprobs() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let n = sock.read(&mut buf).await.unwrap();
+            *seen2.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let body = concat!(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"Hi\"},\"logprobs\":[{\"token\":\"Hi\",\"logprob\":-0.25,\"top_logprobs\":[{\"token\":\"Hi\",\"logprob\":-0.25},{\"token\":\"Hello\",\"logprob\":-2.1}]}],\"done\":false}\n",
+                "{\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":12,\"eval_count\":1,\"eval_duration\":1000}\n",
+            );
+            sock.write_all(http_reply("200 OK", body).as_bytes())
+                .await
+                .unwrap();
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let mut stats = TurnStats::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        client
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &cancel,
+                |chunk| {
+                    stats.observe(&chunk);
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        let req = seen.lock().unwrap().clone();
+        assert!(req.contains("\"logprobs\":true"), "{req}");
+        assert!(req.contains("\"top_logprobs\":5"), "{req}");
+        assert!(stats.saw_logprobs);
+        assert_eq!(stats.wire_logprobs.len(), 1);
+        assert_eq!(stats.wire_logprobs[0].token, "Hi");
+        assert_eq!(stats.wire_logprobs[0].top_logprobs.len(), 2);
+        assert_eq!(stats.prompt_eval_count, Some(12));
+        assert_eq!(stats.done_reason.as_deref(), Some("stop"));
+    }
+
+    #[tokio::test]
+    async fn fake_server_without_logprobs_is_a_clean_miss_and_a_refusal_retries() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let refused = req.contains("\"logprobs\":true");
+                seen2.lock().unwrap().push(req);
+                let (status, body) = if refused {
+                    ("400 Bad Request", "{\"error\":\"unknown field logprobs\"}")
+                } else {
+                    (
+                        "200 OK",
+                        "{\"message\":{\"role\":\"assistant\",\"content\":\"Ok\"},\"done\":true}\n",
+                    )
+                };
+                let _ = sock.write_all(http_reply(status, body).as_bytes()).await;
+                if !refused {
+                    break;
+                }
+            }
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let mut text = String::new();
+        let mut stats = TurnStats::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        client
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &cancel,
+                |chunk| {
+                    stats.observe(&chunk);
+                    if let Some(message) = chunk.message {
+                        text.push_str(&message.content);
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(text, "Ok");
+        assert!(!stats.saw_logprobs);
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("\"logprobs\":true"));
+        assert!(!requests[1].contains("logprobs"), "{}", requests[1]);
     }
 
     #[test]

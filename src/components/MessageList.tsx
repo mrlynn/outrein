@@ -22,6 +22,8 @@ interface Props {
   /** Shown under a finished reply: open the run, or compare the same prompt. */
   onInspect?: () => void;
   onComparePrompt?: (prompt: string) => void;
+  /** Marks the first differing token on one saved assistant reply. */
+  divergence?: { messageId: string; index: number; label: string } | null;
 }
 
 export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"; children: React.ReactNode; onClose?: () => void }) {
@@ -66,6 +68,7 @@ export function MessageList({
   onRevert,
   onInspect,
   onComparePrompt,
+  divergence,
 }: Props) {
   const busy = streamingText !== null;
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
@@ -78,7 +81,7 @@ export function MessageList({
         const edit = m.role === "user" ? edits.get(m.id) : undefined;
         return (
           <Box key={m.id}>
-            {(m.content || !m.toolCalls?.length) && (
+            {(m.content || !m.toolCalls?.length || m.tokens) && (
               <MessageBubble
                 role={m.role}
                 content={m.content}
@@ -87,6 +90,9 @@ export function MessageList({
                 onRevert={edit && onRevert ? () => onRevert(m.id) : undefined}
                 reverted={edit?.reverted}
                 revertFiles={edit?.files}
+                tokens={m.role === "assistant" ? m.tokens : undefined}
+                divergeAt={divergence?.messageId === m.id ? divergence.index : undefined}
+                divergeLabel={divergence?.messageId === m.id ? divergence.label : undefined}
               />
             )}
             {!!m.toolCalls?.length && (

@@ -61,6 +61,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
   const [embeddingChoices, setEmbeddingChoices] = useState<string[]>([]);
   const [shellSandbox, setShellSandbox] = useState(false);
   const [shellNote, setShellNote] = useState("");
+  const [tokenLens, setTokenLens] = useState(true);
   const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null);
   const [indexing, setIndexing] = useState(false);
 
@@ -78,6 +79,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
         setEmbeddingModel(settings.embeddingModel);
         setShellSandbox(settings.shellSandbox);
         setShellNote(settings.shellSandboxNote);
+        setTokenLens(settings.tokenLens);
       })
       .catch(() => {});
     api.listEmbeddingModels().then(setEmbeddingChoices).catch(() => setEmbeddingChoices([]));
@@ -111,7 +113,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
     setSaveError(null);
     try {
       await api.saveBackends(backends);
-      await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox);
+      await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox, tokenLens);
       setIndexStatus(await api.indexWorkspace(workspace));
     } catch (e) {
       setSaveError(String(e));
@@ -123,7 +125,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
   const save = async () => {
     try {
       await api.saveBackends(backends);
-      await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox);
+      await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox, tokenLens);
       onClose(true);
     } catch (e) {
       setSaveError(String(e));
@@ -229,6 +231,20 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
                 ))}
               </TextField>
             </Stack>
+            <FormControlLabel
+              sx={{ mt: 1, alignItems: "flex-start" }}
+              control={<Switch checked={tokenLens} onChange={(event) => setTokenLens(event.target.checked)} />}
+              label={
+                <Box>
+                  <Typography variant="body2">Token lens</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Ask the model server for the probability of each token. Ollama sends these from version 0.12.11.
+                    A server that does not support them still answers, and the reply explains why the lens is empty.
+                    Only the first 512 tokens of a reply are stored.
+                  </Typography>
+                </Box>
+              }
+            />
             {budgetChoice === "custom" && (
               <TextField
                 size="small"

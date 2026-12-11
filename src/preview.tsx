@@ -1,12 +1,17 @@
 import { useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
+import type { ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
 import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
+import { ModelPill } from "./components/ModelPill";
+import { RecallMap } from "./components/RecallMap";
+import { TokenView, divergenceFrom } from "./components/TokenView";
+import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
+import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { TestView } from "./components/TestView";
 import { LAB_EXPERIMENT } from "./lab/fixture";
@@ -419,7 +424,24 @@ const CHAT: Message[] = [
   },
 ];
 
-type Screen = "explore" | "detail" | "compare" | "test" | "test-setup" | "lab-setup" | "lab-score" | "lab-diff" | "runs" | "runs-fork" | "runs-failure" | "chat";
+type Screen =
+  | "explore"
+  | "detail"
+  | "compare"
+  | "test"
+  | "test-setup"
+  | "lab-setup"
+  | "lab-score"
+  | "lab-diff"
+  | "runs"
+  | "runs-fork"
+  | "runs-failure"
+  | "chat"
+  | "tokens"
+  | "tokens-popover"
+  | "diverge"
+  | "context"
+  | "recall";
 
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
@@ -435,6 +457,11 @@ function screenFromHash(): Screen {
     case "runs-fork":
     case "runs-failure":
     case "chat":
+    case "tokens":
+    case "tokens-popover":
+    case "diverge":
+    case "context":
+    case "recall":
     case "explore":
       return hash;
     default:
@@ -460,7 +487,14 @@ function sectionFor(screen: Screen): Section {
     case "runs-failure":
       return "runs";
     case "chat":
+    case "tokens":
+    case "tokens-popover":
+    case "context":
       return "chat";
+    case "diverge":
+      return "compare";
+    case "recall":
+      return "test";
     default: {
       const unexpected: never = screen;
       return unexpected;
@@ -575,6 +609,9 @@ export function PreviewApp() {
             fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : MODEL_AT}
           />
         )}
+        {(screen === "tokens" || screen === "tokens-popover" || screen === "diverge" || screen === "context" || screen === "recall") && (
+          <LensPreview screen={screen} />
+        )}
         {screen === "chat" && (
           <ScreenFrame
             title="What is 17 × 23?"
@@ -606,5 +643,73 @@ export function PreviewApp() {
         )}
       </Box>
     </Box>
+  );
+}
+
+const RECALL_PREVIEW: RecallRun = {
+  id: "preview",
+  model: "ollama::qwen2.5:7b",
+  fact: "The archive code is NQ-4821.",
+  createdAt: "2026-12-11T08:00:00Z",
+  cancelled: false,
+  cells: [1024, 2048, 4096].flatMap((size) =>
+    [0.1, 0.3, 0.5, 0.7, 0.9].map((depth) => ({
+      size,
+      depth,
+      recalled: !(size === 4096 && depth >= 0.7),
+      output: size === 4096 && depth >= 0.7 ? "I don't know" : "NQ-4821",
+    })),
+  ),
+};
+
+function LensPreview({ screen }: { screen: "tokens" | "tokens-popover" | "diverge" | "context" | "recall" }) {
+  const sydney = capitalLens(" Sydney");
+  const canberra = capitalLens(" Canberra");
+  const hit = firstDivergence(sydney.tokens, canberra.tokens);
+  const mark = divergenceFrom(hit, "qwen2.5:7b", "llama3.1:8b");
+  const title =
+    screen === "recall" ? "Recall map" : screen === "diverge" ? "Compare" : screen === "context" ? "Context" : "Tokens";
+  return (
+    <ScreenFrame title={title} active layout="workspace">
+      <Box sx={{ px: 5, py: 3, maxWidth: 980, width: "100%", mx: "auto" }}>
+        {screen === "tokens" && <TokenView lens={sydney} />}
+        {screen === "tokens-popover" && <TokenView lens={sydney} pinnedPopover={SYDNEY_INDEX} />}
+        {screen === "diverge" && (
+          <Box sx={{ display: "flex", gap: 3 }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 1 }}>1. qwen2.5:7b</Typography>
+              <TokenView lens={sydney} divergeAt={mark?.index} divergeLabel={mark?.label} />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 1 }}>2. llama3.1:8b</Typography>
+              <TokenView lens={canberra} divergeAt={mark?.index} divergeLabel={mark?.label} />
+            </Box>
+          </Box>
+        )}
+        {screen === "context" && (
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, alignItems: "flex-start" }}>
+            <ModelPill
+              model="ollama::qwen2.5:7b"
+              models={MODELS}
+              busy={false}
+              rate={18.4}
+              live={false}
+              context={{ used: 900, window: 4096, promptEvalCount: 900, truncated: false }}
+              onClick={() => {}}
+            />
+            <ModelPill
+              model="ollama::llama3.1:8b"
+              models={MODELS}
+              busy={false}
+              rate={12.1}
+              live={false}
+              context={{ used: 4096, window: 4096, promptEvalCount: 4096, truncated: true }}
+              onClick={() => {}}
+            />
+          </Box>
+        )}
+        {screen === "recall" && <RecallMap models={MODELS} fixture={RECALL_PREVIEW} />}
+      </Box>
+    </ScreenFrame>
   );
 }
