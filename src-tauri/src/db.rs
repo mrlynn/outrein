@@ -70,6 +70,26 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE conversations ADD COLUMN compare_group TEXT;
     "#,
+    // v6: fast/heavy routing, verify command, per-step route, edit checkpoints
+    r#"
+    ALTER TABLE profiles ADD COLUMN fast_model TEXT;
+    ALTER TABLE profiles ADD COLUMN heavy_model TEXT;
+    ALTER TABLE profiles ADD COLUMN verify_command TEXT;
+    ALTER TABLE profiles ADD COLUMN verify_max_retries INTEGER;
+    ALTER TABLE messages ADD COLUMN route TEXT;
+    CREATE TABLE checkpoints (
+        id               TEXT PRIMARY KEY,
+        conversation_id  TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        message_id       TEXT NOT NULL,
+        tool_call_id     TEXT,
+        path             TEXT NOT NULL,
+        existed          INTEGER NOT NULL,
+        content          BLOB,
+        reverted         INTEGER NOT NULL DEFAULT 0,
+        created_at       TEXT NOT NULL
+    );
+    CREATE INDEX idx_checkpoints_turn ON checkpoints(conversation_id, message_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -129,6 +149,9 @@ pub struct Message {
     pub tool_call_id: Option<String>,
     pub tool_name: Option<String>,
     pub tool_ok: Option<bool>,
+    /// `fast`, `heavy`, or absent when the chat model ran the step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +163,9 @@ pub struct StoredToolCall {
     /// Present when the model emitted a tool call whose JSON did not parse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parse_error: Option<String>,
+    /// Unified diff for `write_file` and `search_replace`, shown instead of the raw arguments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
 }
 
 /// Extra fields for agent-mode messages.
@@ -149,6 +175,7 @@ pub struct MessageExtras {
     pub tool_call_id: Option<String>,
     pub tool_name: Option<String>,
     pub tool_ok: Option<bool>,
+    pub route: Option<String>,
 }
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
@@ -244,7 +271,7 @@ pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
 pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at,
-                tool_calls, tool_call_id, tool_name, tool_ok
+                tool_calls, tool_call_id, tool_name, tool_ok, route
          FROM messages WHERE conversation_id = ?1 ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id], |r| {
@@ -260,6 +287,7 @@ pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<
             tool_call_id: r.get(7)?,
             tool_name: r.get(8)?,
             tool_ok: r.get(9)?,
+            route: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -301,6 +329,7 @@ pub fn insert_message_with(
         tool_call_id: extras.tool_call_id,
         tool_name: extras.tool_name,
         tool_ok: extras.tool_ok,
+        route: extras.route,
     };
     let calls_json = m
         .tool_calls
@@ -308,8 +337,8 @@ pub fn insert_message_with(
         .map(|c| serde_json::to_string(c).unwrap_or_default());
     conn.execute(
         "INSERT INTO messages (id, conversation_id, role, content, model, created_at,
-                               tool_calls, tool_call_id, tool_name, tool_ok)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                               tool_calls, tool_call_id, tool_name, tool_ok, route)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             m.id,
             m.conversation_id,
@@ -320,7 +349,8 @@ pub fn insert_message_with(
             calls_json,
             m.tool_call_id,
             m.tool_name,
-            m.tool_ok
+            m.tool_ok,
+            m.route
         ],
     )?;
     Ok(m)
@@ -449,6 +479,7 @@ mod tests {
             name: "read_file".into(),
             arguments: serde_json::json!({"path": "a"}),
             parse_error: None,
+            diff: None,
         };
         insert_message_with(
             &conn,

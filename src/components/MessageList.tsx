@@ -1,8 +1,8 @@
 import { Box, Typography } from "@mui/material";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type Decision, type Message } from "../api";
-import { MessageBubble } from "./MessageBubble";
+import { modelName, type Decision, type Message, type TurnEdit } from "../api";
+import { MessageBubble, ModelLabel } from "./MessageBubble";
 import { ToolCallCard } from "./ToolCallCard";
 
 interface Props {
@@ -10,11 +10,15 @@ interface Props {
   streamingText: string | null;
   streamingThink?: string;
   streamingModel: string;
+  streamingRoute?: string | null;
+  showStreamingModel?: boolean;
   awaiting: Set<string>;
   notices: string[];
   error?: string | null;
+  turnEdits?: TurnEdit[];
   onDismissError?: () => void;
   onDecide: (callId: string, decision: Decision) => void;
+  onRevert?: (messageId: string) => void;
 }
 
 export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"; children: React.ReactNode; onClose?: () => void }) {
@@ -48,29 +52,38 @@ export function MessageList({
   streamingText,
   streamingThink = "",
   streamingModel,
+  streamingRoute,
+  showStreamingModel = false,
   awaiting,
   notices,
   error,
+  turnEdits = [],
   onDismissError,
   onDecide,
+  onRevert,
 }: Props) {
   const busy = streamingText !== null;
-  let lastSpeaker: string | null = null;
-  const label = (m: Message) => {
-    // Name the model once per turn rather than above every step.
-    const show = lastSpeaker !== "assistant";
-    lastSpeaker = m.role === "tool" ? lastSpeaker : m.role;
-    return show && m.model ? modelName(m.model) : null;
-  };
+  const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
 
   return (
     <>
       {messages.map((m) => {
         if (m.role === "tool") return null;
-        const name = label(m);
+        const name = m.role === "assistant" && m.model ? modelName(m.model) : null;
+        const edit = m.role === "user" ? edits.get(m.id) : undefined;
         return (
           <Box key={m.id}>
-            {(m.content || !m.toolCalls?.length) && <MessageBubble role={m.role} content={m.content} model={name} />}
+            {(m.content || !m.toolCalls?.length) && (
+              <MessageBubble
+                role={m.role}
+                content={m.content}
+                model={name}
+                route={m.route}
+                onRevert={edit && onRevert ? () => onRevert(m.id) : undefined}
+                reverted={edit?.reverted}
+                revertFiles={edit?.files}
+              />
+            )}
             {!!m.toolCalls?.length && (
               <Box
                 sx={{
@@ -88,11 +101,7 @@ export function MessageList({
                   },
                 }}
               >
-                {!m.content && name && (
-                  <Typography variant="caption" sx={{ display: "block", color: "var(--oh-label-2)", fontWeight: 600, mb: 0.5 }}>
-                    {name}
-                  </Typography>
-                )}
+                {!m.content && name && <ModelLabel model={name} route={m.route} />}
                 {m.toolCalls.map((call) => (
                   <ToolCallCard
                     key={call.id}
@@ -119,7 +128,8 @@ export function MessageList({
           role="assistant"
           content={streamingText ?? ""}
           reasoning={streamingThink}
-          model={lastSpeaker === "assistant" ? null : modelName(streamingModel)}
+          model={showStreamingModel ? modelName(streamingModel) : null}
+          route={showStreamingModel ? streamingRoute : null}
           streaming
         />
       )}

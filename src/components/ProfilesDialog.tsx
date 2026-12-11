@@ -32,6 +32,10 @@ const blank = (): Profile => ({
   name: "New profile",
   systemPrompt: "",
   model: null,
+  fastModel: null,
+  heavyModel: null,
+  verifyCommand: null,
+  verifyMaxRetries: 2,
   useTools: true,
   allowedTools: null,
 });
@@ -99,7 +103,16 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
           <List dense>
             {profiles.map((p) => (
               <ListItemButton key={p.id} selected={p.id === editing?.id} onClick={() => setEditing(p)}>
-                <ListItemText primary={p.name} secondary={p.model ? modelName(p.model) : "Any model"} />
+              <ListItemText
+                primary={p.name}
+                secondary={
+                  p.fastModel || p.heavyModel
+                    ? `${p.fastModel ? modelName(p.fastModel) : "current"} → ${p.heavyModel ? modelName(p.heavyModel) : "current"}`
+                    : p.model
+                      ? modelName(p.model)
+                      : "Any model"
+                }
+              />
               </ListItemButton>
             ))}
           </List>
@@ -132,6 +145,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               value={editing.model ?? ""}
               onChange={(e) => setEditing({ ...editing, model: e.target.value || null })}
+              helperText="Used when this profile is picked, and whenever a fast or heavy model is not set."
             >
               <MenuItem value="">Keep the current model</MenuItem>
               {models.map((m) => (
@@ -143,6 +157,67 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
                 <MenuItem value={editing.model}>{modelName(editing.model)} (not available now)</MenuItem>
               )}
             </TextField>
+            <TextField
+              select
+              size="small"
+              label="Fast model"
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+              value={editing.fastModel ?? ""}
+              onChange={(e) => setEditing({ ...editing, fastModel: e.target.value || null })}
+              helperText="Planning and exploration: list_dir, glob, grep, and read_file."
+            >
+              <MenuItem value="">Same as the default model</MenuItem>
+              {models.map((m) => (
+                <MenuItem key={m.key} value={m.key}>
+                  {m.name} · {m.backendName}
+                </MenuItem>
+              ))}
+              {editing.fastModel && !models.some((m) => m.key === editing.fastModel) && (
+                <MenuItem value={editing.fastModel}>{modelName(editing.fastModel)} (not available now)</MenuItem>
+              )}
+            </TextField>
+            <TextField
+              select
+              size="small"
+              label="Heavy model"
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+              value={editing.heavyModel ?? ""}
+              onChange={(e) => setEditing({ ...editing, heavyModel: e.target.value || null })}
+              helperText="Edits, the step after exploration, and retries after a failure."
+            >
+              <MenuItem value="">Same as the default model</MenuItem>
+              {models.map((m) => (
+                <MenuItem key={m.key} value={m.key}>
+                  {m.name} · {m.backendName}
+                </MenuItem>
+              ))}
+              {editing.heavyModel && !models.some((m) => m.key === editing.heavyModel) && (
+                <MenuItem value={editing.heavyModel}>{modelName(editing.heavyModel)} (not available now)</MenuItem>
+              )}
+            </TextField>
+            <TextField
+              size="small"
+              label="Verify command"
+              placeholder="npm test"
+              value={editing.verifyCommand ?? ""}
+              onChange={(e) => setEditing({ ...editing, verifyCommand: e.target.value || null })}
+              helperText="Run after this profile changes files. A non-zero exit is sent back so the model can fix it."
+            />
+            <TextField
+              size="small"
+              type="number"
+              label="Verify retries"
+              value={editing.verifyMaxRetries ?? 2}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                setEditing({
+                  ...editing,
+                  verifyMaxRetries: Number.isFinite(n) ? Math.max(0, Math.min(10, Math.trunc(n))) : 2,
+                });
+              }}
+              helperText="How many times the model may try again after the command fails."
+              slotProps={{ htmlInput: { min: 0, max: 10 } }}
+            />
             <FormControlLabel
               control={
                 <Switch checked={editing.useTools} onChange={(e) => setEditing({ ...editing, useTools: e.target.checked })} />

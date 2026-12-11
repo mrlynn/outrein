@@ -44,6 +44,14 @@ export interface Profile {
   name: string;
   systemPrompt: string;
   model: string | null;
+  /** Planning and read-only exploration. Null keeps the chat model. */
+  fastModel: string | null;
+  /** Edits, the step after exploration, and retries. Null keeps the chat model. */
+  heavyModel: string | null;
+  /** Shell command run after a turn changes files, for example `npm test`. */
+  verifyCommand: string | null;
+  /** Extra attempts after a failed verify. Null uses the default of 2. */
+  verifyMaxRetries: number | null;
   useTools: boolean;
   /** null allows every tool; `server__*` allows all of an MCP server's tools. */
   allowedTools: string[] | null;
@@ -74,6 +82,8 @@ export interface ToolCall {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  /** Unified diff for write_file and search_replace. */
+  diff?: string | null;
 }
 
 export type Permission = "allow" | "ask" | "deny";
@@ -116,6 +126,8 @@ export interface Message {
   toolCallId: string | null;
   toolName: string | null;
   toolOk: boolean | null;
+  /** `fast` or `heavy` when a profile routed this step. */
+  route?: "fast" | "heavy" | null;
 }
 
 export type ChatEvent =
@@ -123,11 +135,25 @@ export type ChatEvent =
   | { event: "delta"; data: { text: string } }
   | { event: "thinkDelta"; data: { text: string } }
   | { event: "context"; data: ContextUsage }
+  | { event: "step"; data: { model: string; route: string; reason: string } }
   | { event: "assistant"; data: { message: Message } }
   | { event: "approvalNeeded"; data: { callId: string } }
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
+
+export interface TurnEdit {
+  messageId: string;
+  files: string[];
+  reverted: boolean;
+}
+
+export interface RevertReport {
+  restored: string[];
+  removed: string[];
+  skipped: string[];
+  summary: string;
+}
 
 export const api = {
   listModels: () => invoke<ModelList>("list_models"),
@@ -150,6 +176,10 @@ export const api = {
     invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),
   setWorkspace: (id: string, workspace: string | null) =>
     invoke<void>("set_workspace", { id, workspace }),
+  listTurnEdits: (conversationId: string) =>
+    invoke<TurnEdit[]>("list_turn_edits", { conversationId }),
+  revertTurn: (conversationId: string, messageId: string) =>
+    invoke<RevertReport>("revert_turn", { conversationId, messageId }),
   respondToolCall: (callId: string, decision: Decision) =>
     invoke<void>("respond_tool_call", { callId, decision }),
   listToolSettings: () => invoke<ToolSetting[]>("list_tool_settings"),

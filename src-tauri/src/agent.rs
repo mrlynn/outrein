@@ -15,11 +15,14 @@ use crate::AppState;
 use crate::backend;
 use crate::context::{self, GenParams, Prefs};
 use crate::db::{self, Message, MessageExtras, StoredToolCall};
+use crate::diff;
 use crate::error::{AppError, AppResult};
 use crate::ollama::{ChatMessage, ToolCall, ToolCallFunction};
 use crate::prompt_tools;
+use crate::router::{self, PriorTool};
 use crate::think;
 use crate::tools::{self, Permission};
+use crate::verify::{self, VerifyAction, VerifyState};
 
 /// Stops a model that keeps calling tools without ever answering.
 const MAX_STEPS: usize = 12;
@@ -36,6 +39,13 @@ pub enum ChatEvent {
     /// Estimated prompt tokens versus the context window, after compaction.
     #[serde(rename_all = "camelCase")]
     Context { used: u32, window: u32 },
+    /// Which model is about to generate this step. The UI labels the stream with it.
+    #[serde(rename_all = "camelCase")]
+    Step {
+        model: String,
+        route: String,
+        reason: String,
+    },
     /// An assistant turn is complete and saved (it may carry tool calls).
     Assistant { message: Message },
     /// A tool call is waiting for the user to approve or deny it.
@@ -244,6 +254,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             crate::profiles::for_conversation(&conn, &conv)?,
         )
     };
+    let turn_id = user_message.id.clone();
     send(on_event, ChatEvent::Started { user_message })?;
 
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -252,7 +263,6 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .lock()
         .unwrap()
         .insert(conv.clone(), cancel.clone());
-    let (client, model_name) = state.client_for(&model)?;
     let mut tool_defs = tools::ollama_tool_defs();
     tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
     if let Some(p) = &profile {
@@ -262,192 +272,194 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .as_ref()
         .map(|p| p.system_prompt.trim().to_string())
         .filter(|p| !p.is_empty());
+    let verify_note = profile.as_ref().and_then(|p| {
+        let cmd = p.verify_command.as_deref()?.trim();
+        if cmd.is_empty() {
+            None
+        } else {
+            Some(verify::prompt_note(cmd, p.verify_limit()))
+        }
+    });
     let ws_path = workspace.as_ref().map(PathBuf::from);
-    let mode = tool_mode(state, &model)?;
-    let prefs = load_prefs(state, &model)?;
-    let mut prompt_mode = use_tools && mode == ToolMode::Prompt;
     let mut tps = None;
+    let mut prior: Vec<PriorTool> = Vec::new();
+    let mut files_modified = false;
+    let mut verify_failures = 0u32;
 
     let result: AppResult<()> = async {
-        for step in 0..MAX_STEPS {
-            let history = {
-                let conn = state.db.lock().unwrap();
-                db::list_messages(&conn, &conv)?
-            };
-            let mut wire = Vec::with_capacity(history.len() + 1);
-            if use_tools {
-                let mut sys = system_prompt(workspace.as_deref());
-                if let Some(pp) = &profile_prompt {
-                    sys.push_str("\n\n");
-                    sys.push_str(pp);
-                }
-                if prompt_mode {
-                    sys.push_str(&prompt_tools::instructions(&tool_defs));
-                }
-                wire.push(ChatMessage::text("system", sys));
-            } else if let Some(pp) = &profile_prompt {
-                wire.push(ChatMessage::text("system", pp.clone()));
-            }
-            wire.extend(prepare_history(&history, prompt_mode));
-            let native_tools = (use_tools && !prompt_mode).then_some(tool_defs.as_slice());
-            let tool_tokens = native_tools
-                .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
-                .unwrap_or(0);
-            let budget = context::input_budget(prefs.num_ctx).saturating_sub(tool_tokens).max(128);
-            let used_messages = context::fit_messages(&mut wire, budget);
-            let used = used_messages.saturating_add(tool_tokens);
-            send(
-                on_event,
-                ChatEvent::Context {
-                    used,
-                    window: prefs.num_ctx,
-                },
-            )?;
-            let params = GenParams::from_prefs(prefs, used);
-
-            let mut text = String::new();
-            let mut shown_v = 0usize;
-            let mut shown_r = 0usize;
-            let mut calls: Vec<ToolCall> = Vec::new();
-            let stream = client
-                .chat_stream(&model_name, &wire, native_tools, &params, &cancel, |chunk| {
-                    if cancel.load(Ordering::SeqCst) {
-                        return Err(AppError::Other("cancelled".into()));
-                    }
-                    if let Some(m) = chunk.message {
-                        if !m.content.is_empty() {
-                            text.push_str(&m.content);
-                            let view = think::stream_view(&text, prompt_mode);
-                            if view.visible.len() > shown_v && view.visible.is_char_boundary(shown_v) {
-                                send(
-                                    on_event,
-                                    ChatEvent::Delta {
-                                        text: view.visible[shown_v..].to_string(),
-                                    },
-                                )?;
-                                shown_v = view.visible.len();
-                            }
-                            if view.reasoning.len() > shown_r && view.reasoning.is_char_boundary(shown_r) {
-                                send(
-                                    on_event,
-                                    ChatEvent::ThinkDelta {
-                                        text: view.reasoning[shown_r..].to_string(),
-                                    },
-                                )?;
-                                shown_r = view.reasoning.len();
-                            }
-                        }
-                        if let Some(c) = m.tool_calls {
-                            calls.extend(c);
-                        }
-                    }
-                    if let (Some(n), Some(ns)) = (chunk.eval_count, chunk.eval_duration)
-                        && ns > 0
-                    {
-                        tps = Some(n as f64 / (ns as f64 / 1e9));
-                    }
-                    Ok(())
+        loop {
+            let mut answered = false;
+            for _step in 0..MAX_STEPS {
+                let step = complete_step(&mut StepEnv {
+                    state,
+                    conv: &conv,
+                    chat_model: &model,
+                    use_tools,
+                    workspace: workspace.as_deref(),
+                    profile_prompt: profile_prompt.as_deref(),
+                    verify_note: verify_note.as_deref(),
+                    profile: profile.as_ref(),
+                    tool_defs: &tool_defs,
+                    prior: &prior,
+                    on_event,
+                    cancel: &cancel,
+                    tps: &mut tps,
                 })
-                .await;
-
-            if let Err(e) = stream {
-                if mode == ToolMode::Auto
-                    && native_tools.is_some()
-                    && step == 0 && text.is_empty() && backend::is_tools_unsupported(&e) {
-                    prompt_mode = true;
-                    {
-                        let conn = state.db.lock().unwrap();
-                        db::set_setting(&conn, &tool_mode_key(&model), "prompt")?;
-                    }
-                    send(
-                        on_event,
-                        ChatEvent::Notice {
-                            text: format!(
-                                "{model_name} has no native tool calling, so OpenHarness switched it to prompt-based tool calling. You can change this next to the Tools switch."
-                            ),
-                        },
-                    )?;
-                    continue;
-                }
-                // Save whatever streamed before a cancel so it isn't lost.
-                if cancel.load(Ordering::SeqCst) && !text.is_empty() {
-                    let (visible, _) = saved_reply(&text, prompt_mode);
-                    let conn = state.db.lock().unwrap();
-                    let message = db::insert_message(&conn, &conv, "assistant", &visible, Some(&model))?;
-                    drop(conn);
-                    send(on_event, ChatEvent::Assistant { message })?;
-                }
-                return Err(e);
-            }
-
-            let (answer, parsed) = saved_reply(&text, prompt_mode);
-            if prompt_mode {
-                calls.extend(parsed);
-            }
-            for call in &mut calls {
-                call.normalize();
-            }
-            let text = answer;
-
-            let stored: Vec<StoredToolCall> = calls
-                .iter()
-                .map(|c| StoredToolCall {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    name: c.function.name.clone(),
-                    arguments: c.function.arguments.clone(),
-                    parse_error: c.parse_error.clone(),
-                })
-                .collect();
-            let message = {
-                let conn = state.db.lock().unwrap();
-                db::insert_message_with(
-                    &conn,
-                    &conv,
-                    "assistant",
-                    &text,
-                    Some(&model),
-                    MessageExtras {
-                        tool_calls: (!stored.is_empty()).then(|| stored.clone()),
-                        ..Default::default()
-                    },
-                )?
-            };
-            send(on_event, ChatEvent::Assistant { message })?;
-
-            if stored.is_empty() {
-                return Ok(());
-            }
-
-            for call in stored {
-                let (ok, output) = run_one(state, &conv, &call, ws_path.as_deref(), profile.as_ref(), on_event, &cancel).await?;
+                .await?;
+                let stored: Vec<StoredToolCall> = step
+                    .calls
+                    .iter()
+                    .map(|c| StoredToolCall {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        name: c.function.name.clone(),
+                        arguments: c.function.arguments.clone(),
+                        parse_error: c.parse_error.clone(),
+                        diff: diff::preview(
+                            ws_path.as_deref(),
+                            &c.function.name,
+                            &c.function.arguments,
+                        ),
+                    })
+                    .collect();
                 let message = {
                     let conn = state.db.lock().unwrap();
                     db::insert_message_with(
                         &conn,
                         &conv,
-                        "tool",
-                        &output,
-                        None,
+                        "assistant",
+                        &step.answer,
+                        Some(&step.model_key),
                         MessageExtras {
-                            tool_call_id: Some(call.id.clone()),
-                            tool_name: Some(call.name.clone()),
-                            tool_ok: Some(ok),
+                            tool_calls: (!stored.is_empty()).then(|| stored.clone()),
+                            route: step.route.clone(),
                             ..Default::default()
                         },
                     )?
                 };
-                send(on_event, ChatEvent::ToolResult { message })?;
-                if cancel.load(Ordering::SeqCst) {
-                    return Err(AppError::Other("cancelled".into()));
+                send(on_event, ChatEvent::Assistant { message })?;
+
+                if stored.is_empty() {
+                    answered = true;
+                    break;
+                }
+
+                let ctx = ToolCtx {
+                    conv: &conv,
+                    turn_id: &turn_id,
+                    workspace: ws_path.as_deref(),
+                    profile: profile.as_ref(),
+                };
+                for call in stored {
+                    let (ok, output) = run_one(state, &ctx, &call, on_event, &cancel).await?;
+                    let message = {
+                        let conn = state.db.lock().unwrap();
+                        db::insert_message_with(
+                            &conn,
+                            &conv,
+                            "tool",
+                            &output,
+                            None,
+                            MessageExtras {
+                                tool_call_id: Some(call.id.clone()),
+                                tool_name: Some(call.name.clone()),
+                                tool_ok: Some(ok),
+                                ..Default::default()
+                            },
+                        )?
+                    };
+                    send(on_event, ChatEvent::ToolResult { message })?;
+                    if ok && router::is_edit(&call.name) {
+                        files_modified = true;
+                    }
+                    prior.push(PriorTool {
+                        name: call.name.clone(),
+                        ok,
+                    });
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err(AppError::Other("cancelled".into()));
+                    }
+                }
+            }
+            if !answered {
+                send(
+                    on_event,
+                    ChatEvent::Notice {
+                        text: format!(
+                            "Stopped after {MAX_STEPS} tool steps without a final answer."
+                        ),
+                    },
+                )?;
+                break;
+            }
+
+            let verify_state = VerifyState {
+                command: profile.as_ref().and_then(|p| p.verify_command.clone()),
+                max_retries: profile
+                    .as_ref()
+                    .map(|p| p.verify_limit())
+                    .unwrap_or(verify::DEFAULT_MAX_RETRIES),
+                files_modified,
+                failures: verify_failures,
+            };
+            match verify::next_action(&verify_state) {
+                VerifyAction::Skip {
+                    reason: verify::SkipReason::RetryCap,
+                } => {
+                    send(
+                        on_event,
+                        ChatEvent::Notice {
+                            text: verify::cap_notice(verify_failures),
+                        },
+                    )?;
+                    break;
+                }
+                VerifyAction::Skip { .. } => break,
+                VerifyAction::Run { command, attempt } => {
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err(AppError::Other("cancelled".into()));
+                    }
+                    let ctx = ToolCtx {
+                        conv: &conv,
+                        turn_id: &turn_id,
+                        workspace: ws_path.as_deref(),
+                        profile: profile.as_ref(),
+                    };
+                    match run_verify(
+                        state,
+                        &ctx,
+                        &command,
+                        attempt,
+                        verify_state.max_attempts(),
+                        on_event,
+                        &cancel,
+                    )
+                    .await?
+                    {
+                        VerifyOutcome::Passed | VerifyOutcome::Blocked => break,
+                        VerifyOutcome::Cancelled => {
+                            return Err(AppError::Other("cancelled".into()));
+                        }
+                        VerifyOutcome::Failed => {
+                            verify_failures += 1;
+                            prior.push(PriorTool {
+                                name: "verify".into(),
+                                ok: false,
+                            });
+                            if verify_failures > verify_state.max_retries {
+                                send(
+                                    on_event,
+                                    ChatEvent::Notice {
+                                        text: verify::cap_notice(verify_failures),
+                                    },
+                                )?;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
-        send(
-            on_event,
-            ChatEvent::Notice {
-                text: format!("Stopped after {MAX_STEPS} tool steps without a final answer."),
-            },
-        )
+        Ok(())
     }
     .await;
 
@@ -470,13 +482,318 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     }
 }
 
+struct StepEnv<'a> {
+    state: &'a AppState,
+    conv: &'a str,
+    chat_model: &'a str,
+    use_tools: bool,
+    workspace: Option<&'a str>,
+    profile_prompt: Option<&'a str>,
+    verify_note: Option<&'a str>,
+    profile: Option<&'a crate::profiles::Profile>,
+    tool_defs: &'a [Value],
+    prior: &'a [PriorTool],
+    on_event: &'a Channel<ChatEvent>,
+    cancel: &'a std::sync::atomic::AtomicBool,
+    tps: &'a mut Option<f64>,
+}
+
+struct StepOutput {
+    answer: String,
+    calls: Vec<ToolCall>,
+    model_key: String,
+    /// `None` when the profile has a single model.
+    route: Option<String>,
+}
+
+enum Streamed {
+    Reply {
+        answer: String,
+        calls: Vec<ToolCall>,
+    },
+    /// Native tools were rejected. The model's setting is now prompt mode.
+    RetryPrompt,
+}
+
+struct ToolCtx<'a> {
+    conv: &'a str,
+    turn_id: &'a str,
+    workspace: Option<&'a std::path::Path>,
+    profile: Option<&'a crate::profiles::Profile>,
+}
+
+enum VerifyOutcome {
+    Passed,
+    Failed,
+    Blocked,
+    Cancelled,
+}
+
+/// One model step, including a single switch to prompt mode and at most one
+/// fast/heavy re-run when the reply shows the first choice was wrong.
+async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
+    let mut decision = router::route_step(env.profile, env.chat_model, env.prior);
+    let mut upgraded = false;
+    for _ in 0..4 {
+        let route = (decision.role != router::RouteRole::Default)
+            .then(|| decision.role.as_str().to_string());
+        send(
+            env.on_event,
+            ChatEvent::Step {
+                model: decision.model_key.clone(),
+                route: decision.role.as_str().to_string(),
+                reason: decision.reason.as_str().to_string(),
+            },
+        )?;
+        match stream_once(env, &decision.model_key, route.as_deref()).await? {
+            Streamed::RetryPrompt => continue,
+            Streamed::Reply { answer, calls } => {
+                if !upgraded {
+                    let names: Vec<&str> = calls.iter().map(|c| c.function.name.as_str()).collect();
+                    let next = router::reconcile(&decision, env.profile, env.chat_model, &names);
+                    if next.model_key != decision.model_key {
+                        upgraded = true;
+                        decision = next;
+                        continue;
+                    }
+                }
+                let route = (decision.role != router::RouteRole::Default)
+                    .then(|| decision.role.as_str().to_string());
+                return Ok(StepOutput {
+                    answer,
+                    calls,
+                    model_key: decision.model_key,
+                    route,
+                });
+            }
+        }
+    }
+    Err(AppError::Other("could not complete a model step".into()))
+}
+
+async fn stream_once(
+    env: &mut StepEnv<'_>,
+    model_key: &str,
+    route: Option<&str>,
+) -> AppResult<Streamed> {
+    let (client, model_name) = env.state.client_for(model_key)?;
+    let mode = tool_mode(env.state, model_key)?;
+    let prefs = load_prefs(env.state, model_key)?;
+    let prompt_mode = env.use_tools && mode == ToolMode::Prompt;
+    let history = {
+        let conn = env.state.db.lock().unwrap();
+        db::list_messages(&conn, env.conv)?
+    };
+    let mut wire = Vec::with_capacity(history.len() + 1);
+    if env.use_tools {
+        let mut sys = system_prompt(env.workspace);
+        if let Some(pp) = env.profile_prompt {
+            sys.push_str("\n\n");
+            sys.push_str(pp);
+        }
+        if let Some(note) = env.verify_note {
+            sys.push_str(note);
+        }
+        if prompt_mode {
+            sys.push_str(&prompt_tools::instructions(env.tool_defs));
+        }
+        wire.push(ChatMessage::text("system", sys));
+    } else if let Some(pp) = env.profile_prompt {
+        wire.push(ChatMessage::text("system", pp.to_string()));
+    }
+    wire.extend(prepare_history(&history, prompt_mode));
+    let native_tools = (env.use_tools && !prompt_mode).then_some(env.tool_defs);
+    let tool_tokens = native_tools
+        .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
+        .unwrap_or(0);
+    let budget = context::input_budget(prefs.num_ctx)
+        .saturating_sub(tool_tokens)
+        .max(128);
+    let used_messages = context::fit_messages(&mut wire, budget);
+    let used = used_messages.saturating_add(tool_tokens);
+    send(
+        env.on_event,
+        ChatEvent::Context {
+            used,
+            window: prefs.num_ctx,
+        },
+    )?;
+    let params = GenParams::from_prefs(prefs, used);
+
+    let mut text = String::new();
+    let mut shown_v = 0usize;
+    let mut shown_r = 0usize;
+    let mut calls: Vec<ToolCall> = Vec::new();
+    let tps = &mut *env.tps;
+    let cancel = env.cancel;
+    let on_event = env.on_event;
+    let stream = client
+        .chat_stream(&model_name, &wire, native_tools, &params, cancel, |chunk| {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(AppError::Other("cancelled".into()));
+            }
+            if let Some(m) = chunk.message {
+                if !m.content.is_empty() {
+                    text.push_str(&m.content);
+                    let view = think::stream_view(&text, prompt_mode);
+                    if view.visible.len() > shown_v && view.visible.is_char_boundary(shown_v) {
+                        send(
+                            on_event,
+                            ChatEvent::Delta {
+                                text: view.visible[shown_v..].to_string(),
+                            },
+                        )?;
+                        shown_v = view.visible.len();
+                    }
+                    if view.reasoning.len() > shown_r && view.reasoning.is_char_boundary(shown_r) {
+                        send(
+                            on_event,
+                            ChatEvent::ThinkDelta {
+                                text: view.reasoning[shown_r..].to_string(),
+                            },
+                        )?;
+                        shown_r = view.reasoning.len();
+                    }
+                }
+                if let Some(c) = m.tool_calls {
+                    calls.extend(c);
+                }
+            }
+            if let (Some(n), Some(ns)) = (chunk.eval_count, chunk.eval_duration)
+                && ns > 0
+            {
+                *tps = Some(n as f64 / (ns as f64 / 1e9));
+            }
+            Ok(())
+        })
+        .await;
+
+    if let Err(e) = stream {
+        if mode == ToolMode::Auto
+            && native_tools.is_some()
+            && text.is_empty()
+            && backend::is_tools_unsupported(&e)
+        {
+            let conn = env.state.db.lock().unwrap();
+            db::set_setting(&conn, &tool_mode_key(model_key), "prompt")?;
+            drop(conn);
+            send(
+                env.on_event,
+                ChatEvent::Notice {
+                    text: format!(
+                        "{model_name} has no native tool calling, so OpenHarness switched it to prompt-based tool calling. You can change this next to the Tools switch."
+                    ),
+                },
+            )?;
+            return Ok(Streamed::RetryPrompt);
+        }
+        if cancel.load(Ordering::SeqCst) && !text.is_empty() {
+            let (visible, _) = saved_reply(&text, prompt_mode);
+            let conn = env.state.db.lock().unwrap();
+            let message = db::insert_message_with(
+                &conn,
+                env.conv,
+                "assistant",
+                &visible,
+                Some(model_key),
+                MessageExtras {
+                    route: route.map(str::to_string),
+                    ..Default::default()
+                },
+            )?;
+            drop(conn);
+            send(env.on_event, ChatEvent::Assistant { message })?;
+        }
+        return Err(e);
+    }
+
+    let (answer, parsed) = saved_reply(&text, prompt_mode);
+    if prompt_mode {
+        calls.extend(parsed);
+    }
+    for call in &mut calls {
+        call.normalize();
+    }
+    Ok(Streamed::Reply { answer, calls })
+}
+
+async fn run_verify(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    command: &str,
+    attempt: u32,
+    max_attempts: u32,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<VerifyOutcome> {
+    let call = StoredToolCall {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "verify".into(),
+        arguments: serde_json::json!({
+            "command": command,
+            "attempt": attempt,
+            "maxAttempts": max_attempts,
+        }),
+        parse_error: None,
+        diff: None,
+    };
+    let message = {
+        let conn = state.db.lock().unwrap();
+        db::insert_message_with(
+            &conn,
+            ctx.conv,
+            "assistant",
+            "",
+            None,
+            MessageExtras {
+                tool_calls: Some(vec![call.clone()]),
+                ..Default::default()
+            },
+        )?
+    };
+    send(on_event, ChatEvent::Assistant { message })?;
+    let (ok, output) = run_one(state, ctx, &call, on_event, cancel).await?;
+    let message = {
+        let conn = state.db.lock().unwrap();
+        db::insert_message_with(
+            &conn,
+            ctx.conv,
+            "tool",
+            &output,
+            None,
+            MessageExtras {
+                tool_call_id: Some(call.id),
+                tool_name: Some("verify".into()),
+                tool_ok: Some(ok),
+                ..Default::default()
+            },
+        )?
+    };
+    send(on_event, ChatEvent::ToolResult { message })?;
+    if cancel.load(Ordering::SeqCst) || output.contains("stopped the run") {
+        return Ok(VerifyOutcome::Cancelled);
+    }
+    if !ok && (output.contains("has blocked") || output.contains("denied this tool call")) {
+        let text = if output.contains("has blocked") {
+            "Verification was skipped because shell commands are blocked."
+        } else {
+            "Verification was denied."
+        };
+        send(on_event, ChatEvent::Notice { text: text.into() })?;
+        return Ok(VerifyOutcome::Blocked);
+    }
+    if ok {
+        Ok(VerifyOutcome::Passed)
+    } else {
+        Ok(VerifyOutcome::Failed)
+    }
+}
+
 /// Checks permission, waits for approval if needed, and runs one tool call.
 async fn run_one(
     state: &AppState,
-    conv: &str,
+    ctx: &ToolCtx<'_>,
     call: &StoredToolCall,
-    workspace: Option<&std::path::Path>,
-    profile: Option<&crate::profiles::Profile>,
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
@@ -489,7 +806,9 @@ async fn run_one(
             ),
         ));
     }
-    if let Some(p) = profile
+    let verify = call.name == "verify";
+    if !verify
+        && let Some(p) = ctx.profile
         && !p.allows(&call.name)
     {
         return Ok((
@@ -500,7 +819,7 @@ async fn run_one(
             ),
         ));
     }
-    let builtin = tools::specs().iter().any(|s| s.name == call.name);
+    let builtin = verify || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
     } else {
@@ -512,14 +831,21 @@ async fn run_one(
             format!("Error: there is no tool named `{}`.", call.name),
         ));
     }
-    match permission_for(state, &call.name)? {
+    let perm_name = if verify {
+        "run_shell"
+    } else {
+        call.name.as_str()
+    };
+    match permission_for(state, perm_name)? {
         Permission::Deny => {
+            let what = if verify {
+                "shell commands, so the verify command".to_string()
+            } else {
+                format!("the `{}` tool", call.name)
+            };
             return Ok((
                 false,
-                format!(
-                    "The user has blocked the `{}` tool. Do not call it again.",
-                    call.name
-                ),
+                format!("The user has blocked {what}. Do not call it again."),
             ));
         }
         Permission::Allow => {}
@@ -528,7 +854,7 @@ async fn run_one(
             state.pending.lock().unwrap().insert(
                 call.id.clone(),
                 Pending {
-                    conversation_id: conv.into(),
+                    conversation_id: ctx.conv.into(),
                     tx,
                 },
             );
@@ -550,7 +876,7 @@ async fn run_one(
                 }
                 Decision::AlwaysAllow => {
                     let conn = state.db.lock().unwrap();
-                    db::set_setting(&conn, &permission_key(&call.name), "allow")?;
+                    db::set_setting(&conn, &permission_key(perm_name), "allow")?;
                 }
                 Decision::Approve => {}
             }
@@ -559,8 +885,87 @@ async fn run_one(
     if let Some(t) = mcp_tool {
         return Ok(state.mcp.call(&t, &call.arguments).await);
     }
-    let out = tools::execute(&call.name, &call.arguments, workspace, &state.http).await;
+    if verify {
+        return Ok(run_verify_command(ctx.workspace, call).await);
+    }
+    if router::is_edit(&call.name)
+        && let Some(ws) = ctx.workspace
+    {
+        match crate::checkpoint::capture(ws, &call.name, &call.arguments) {
+            Ok(Some(snap)) => {
+                let conn = state.db.lock().unwrap();
+                crate::checkpoint::save(&conn, ctx.conv, ctx.turn_id, &call.id, &snap)?;
+            }
+            Ok(None) => {}
+            Err(e) => return Ok((false, format!("Error: {e}"))),
+        }
+    }
+    let out = tools::execute(&call.name, &call.arguments, ctx.workspace, &state.http).await;
     Ok((out.ok, out.content))
+}
+
+async fn run_verify_command(
+    workspace: Option<&std::path::Path>,
+    call: &StoredToolCall,
+) -> (bool, String) {
+    let command = call
+        .arguments
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let attempt = call
+        .arguments
+        .get("attempt")
+        .and_then(Value::as_u64)
+        .unwrap_or(1) as u32;
+    let max_attempts = call
+        .arguments
+        .get("maxAttempts")
+        .and_then(Value::as_u64)
+        .unwrap_or(1) as u32;
+    let Some(ws) = workspace else {
+        return (
+            false,
+            verify::present(
+                false,
+                command,
+                "Error: no workspace folder is set for this chat",
+                attempt,
+                max_attempts,
+            ),
+        );
+    };
+    if command.is_empty() {
+        return (
+            false,
+            verify::present(
+                false,
+                command,
+                "Error: the verify command is empty",
+                attempt,
+                max_attempts,
+            ),
+        );
+    }
+    let raw = tools::shell_raw(ws, command).await;
+    if let Some(err) = raw.error {
+        return (
+            false,
+            verify::present(
+                false,
+                command,
+                &format!("Error: {err}"),
+                attempt,
+                max_attempts,
+            ),
+        );
+    }
+    let bounded = verify::bound_output(&raw.stdout, &raw.stderr, &raw.code);
+    (
+        raw.ok,
+        verify::present(raw.ok, command, &bounded, attempt, max_attempts),
+    )
 }
 
 #[cfg(test)]
@@ -581,10 +986,12 @@ mod tests {
                 name: "list_dir".into(),
                 arguments: serde_json::json!({"path": "."}),
                 parse_error: None,
+                diff: None,
             }]),
             tool_call_id: None,
             tool_name: None,
             tool_ok: None,
+            route: None,
         };
         let w = to_wire(&[m]);
         let v = serde_json::to_value(&w[0]).unwrap();
@@ -947,6 +1354,10 @@ mod tests {
                     name: "Lister".into(),
                     system_prompt: "Only ever list folders.".into(),
                     model: None,
+                    fast_model: None,
+                    heavy_model: None,
+                    verify_command: None,
+                    verify_max_retries: None,
                     use_tools: true,
                     allowed_tools: Some(vec!["list_dir".into()]),
                 },
@@ -1146,5 +1557,484 @@ mod tests {
             third.contains("B-MARKER"),
             "the newest tool output should remain: {third}"
         );
+    }
+
+    fn allow_tools(state: &AppState, names: &[&str]) {
+        let conn = state.db.lock().unwrap();
+        for name in names {
+            db::set_setting(&conn, &permission_key(name), "allow").unwrap();
+        }
+    }
+
+    fn request_models(seen: &[String]) -> Vec<String> {
+        seen.iter()
+            .map(|body| {
+                let v: Value = serde_json::from_str(body).unwrap();
+                v["model"].as_str().unwrap().to_string()
+            })
+            .collect()
+    }
+
+    fn profile_with(
+        conn: &rusqlite::Connection,
+        conv: &str,
+        fast: Option<&str>,
+        heavy: Option<&str>,
+        verify: Option<&str>,
+        retries: Option<u32>,
+    ) {
+        let p = crate::profiles::save(
+            conn,
+            crate::profiles::Profile {
+                id: String::new(),
+                name: "Worker".into(),
+                system_prompt: String::new(),
+                model: None,
+                fast_model: fast.map(str::to_string),
+                heavy_model: heavy.map(str::to_string),
+                verify_command: verify.map(str::to_string),
+                verify_max_retries: retries,
+                use_tools: true,
+                allowed_tools: None,
+            },
+        )
+        .unwrap();
+        crate::profiles::set_for_conversation(conn, conv, Some(&p.id)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn routes_reads_to_the_fast_model_and_edits_to_the_heavy_one() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"edited\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Updated a.txt.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file", "search_replace", "run_shell"]);
+        let ws = workspace_with("a.txt", "original");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(
+                &conn,
+                &c.id,
+                Some("ollama::fast"),
+                Some("ollama::heavy"),
+                None,
+                None,
+            );
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "ollama::base".into(),
+                content: "update a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            request_models(&seen.lock().unwrap()),
+            ["fast", "heavy", "heavy"]
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let assistants: Vec<_> = msgs.iter().filter(|m| m.role == "assistant").collect();
+        assert_eq!(assistants[0].model.as_deref(), Some("ollama::fast"));
+        assert_eq!(assistants[0].route.as_deref(), Some("fast"));
+        assert_eq!(assistants[1].model.as_deref(), Some("ollama::heavy"));
+        assert_eq!(assistants[1].route.as_deref(), Some("heavy"));
+        assert_eq!(assistants[2].route.as_deref(), Some("heavy"));
+        let diff = assistants[1].tool_calls.as_ref().unwrap()[0]
+            .diff
+            .as_deref()
+            .unwrap();
+        assert!(diff.contains("-original"), "{diff}");
+        assert!(diff.contains("+edited"), "{diff}");
+        assert_eq!(
+            std::fs::read_to_string(format!("{ws}/a.txt")).unwrap(),
+            "edited"
+        );
+
+        let report =
+            crate::checkpoint::revert_turn(&state.db.lock().unwrap(), &conv.id, &msgs[0].id)
+                .unwrap();
+        assert_eq!(report.restored, vec!["a.txt".to_string()]);
+        assert_eq!(
+            std::fs::read_to_string(format!("{ws}/a.txt")).unwrap(),
+            "original"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn reruns_an_edit_from_the_fast_model_on_the_heavy_model() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"from-fast\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"from-heavy\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ws = workspace_with("a.txt", "original");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(
+                &conn,
+                &c.id,
+                Some("ollama::fast"),
+                Some("ollama::heavy"),
+                None,
+                None,
+            );
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "rewrite a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            request_models(&seen.lock().unwrap()),
+            ["fast", "heavy", "heavy"]
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let writes: Vec<_> = msgs
+            .iter()
+            .filter(|m| m.tool_name.as_deref() == Some("write_file"))
+            .collect();
+        assert_eq!(writes.len(), 1);
+        let call = msgs
+            .iter()
+            .find(|m| m.role == "assistant" && m.tool_calls.is_some())
+            .unwrap();
+        assert_eq!(call.model.as_deref(), Some("ollama::heavy"));
+        assert_eq!(
+            call.tool_calls.as_ref().unwrap()[0].arguments["content"],
+            "from-heavy"
+        );
+        assert_eq!(
+            std::fs::read_to_string(format!("{ws}/a.txt")).unwrap(),
+            "from-heavy"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn keeps_further_reads_on_the_fast_model() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"WRONG.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"b.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Both read.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "AAA");
+        std::fs::write(std::path::Path::new(&ws).join("b.txt"), "BBB").unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(
+                &conn,
+                &c.id,
+                Some("ollama::fast"),
+                Some("ollama::heavy"),
+                None,
+                None,
+            );
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "read both".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            request_models(&seen.lock().unwrap()),
+            ["fast", "heavy", "fast", "heavy"]
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools.len(), 2);
+        assert_eq!(tools[0].content, "AAA");
+        assert_eq!(tools[1].content, "BBB");
+        assert!(msgs.iter().all(|m| !m.content.contains("WRONG")));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn a_single_model_profile_does_not_switch_models() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"next\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ws = workspace_with("a.txt", "old");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(&conn, &c.id, None, None, None, None);
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "change it".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(request_models(&seen.lock().unwrap()), ["m", "m", "m"]);
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(msgs.iter().all(|m| m.route.is_none()));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn verify_passes_after_a_successful_edit() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"hello.txt\",\"content\":\"fixed\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Wrote it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file", "run_shell"]);
+        let ws = workspace_with("keep.txt", "x");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(
+                &conn,
+                &c.id,
+                None,
+                None,
+                Some("grep -qx fixed hello.txt"),
+                Some(2),
+            );
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "create hello.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let verify: Vec<_> = msgs
+            .iter()
+            .filter(|m| m.tool_name.as_deref() == Some("verify"))
+            .collect();
+        assert_eq!(verify.len(), 1);
+        assert_eq!(verify[0].tool_ok, Some(true));
+        assert!(verify[0].content.contains("Verify passed"));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn verify_failure_is_fed_back_until_the_fix_passes() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"hello.txt\",\"content\":\"nope\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I think that's it.\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"hello.txt\",\"content\":\"fixed\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Fixed.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file", "run_shell"]);
+        let ws = workspace_with("keep.txt", "x");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(
+                &conn,
+                &c.id,
+                None,
+                None,
+                Some("grep -qx fixed hello.txt"),
+                Some(2),
+            );
+            c
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "make hello.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 4);
+        assert!(
+            seen.lock().unwrap()[2].contains("Verify failed"),
+            "the fix request should see the failure: {}",
+            seen.lock().unwrap()[2]
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let verify: Vec<_> = msgs
+            .iter()
+            .filter(|m| m.tool_name.as_deref() == Some("verify"))
+            .collect();
+        assert_eq!(verify.len(), 2);
+        assert_eq!(verify[0].tool_ok, Some(false));
+        assert_eq!(verify[1].tool_ok, Some(true));
+        assert!(verify[0].content.contains("attempt 1 of 3"));
+        assert_eq!(
+            std::fs::read_to_string(format!("{ws}/hello.txt")).unwrap(),
+            "fixed"
+        );
+        let notices: Vec<_> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "notice")
+            .map(|e| e["data"]["text"].as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            notices.iter().all(|n| !n.contains("retry limit")),
+            "{notices:?}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn verify_stops_when_the_retry_cap_is_reached() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"hello.txt\",\"content\":\"nope\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"done\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"still done\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file", "run_shell"]);
+        let ws = workspace_with("keep.txt", "x");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(&conn, &c.id, None, None, Some("exit 1"), Some(1));
+            c
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "try".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            3,
+            "the model should not be called again after the cap"
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let verify: Vec<_> = msgs
+            .iter()
+            .filter(|m| m.tool_name.as_deref() == Some("verify"))
+            .collect();
+        assert_eq!(verify.len(), 2);
+        assert!(verify.iter().all(|m| m.tool_ok == Some(false)));
+        assert!(verify[1].content.contains("attempt 2 of 2"));
+        let notices: Vec<_> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "notice")
+            .map(|e| e["data"]["text"].as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            notices.iter().any(|n| n.contains("retry limit")),
+            "{notices:?}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn verify_does_not_run_when_nothing_was_edited() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Nothing to change.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["run_shell"]);
+        let ws = workspace_with("keep.txt", "x");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            profile_with(&conn, &c.id, None, None, Some("exit 1"), Some(2));
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "look".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            msgs.iter()
+                .all(|m| m.tool_name.as_deref() != Some("verify"))
+        );
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

@@ -14,6 +14,20 @@ pub struct Profile {
     pub system_prompt: String,
     /// `backend::model` to switch to when the profile is picked.
     pub model: Option<String>,
+    /// Used for planning and for read-only exploration (`list_dir`, `glob`,
+    /// `grep`, `read_file`). Empty means the chat model.
+    #[serde(default)]
+    pub fast_model: Option<String>,
+    /// Used for edits, the step after exploration, and retries of a failure.
+    /// Empty means the chat model.
+    #[serde(default)]
+    pub heavy_model: Option<String>,
+    /// Shell command run after a turn changes files, for example `npm test`.
+    #[serde(default)]
+    pub verify_command: Option<String>,
+    /// Extra attempts after a failed verify command. `None` means the default.
+    #[serde(default)]
+    pub verify_max_retries: Option<u32>,
     pub use_tools: bool,
     /// Tool names the agent may call. `None` allows every tool. An entry
     /// ending in `__*` allows every tool from that MCP server.
@@ -21,6 +35,12 @@ pub struct Profile {
 }
 
 impl Profile {
+    pub fn verify_limit(&self) -> u32 {
+        self.verify_max_retries
+            .unwrap_or(crate::verify::DEFAULT_MAX_RETRIES)
+            .min(10)
+    }
+
     pub fn allows(&self, tool: &str) -> bool {
         match &self.allowed_tools {
             None => true,
@@ -34,7 +54,7 @@ impl Profile {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, system_prompt, model, use_tools, allowed_tools FROM profiles ORDER BY name COLLATE NOCASE",
+        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries FROM profiles ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -43,15 +63,22 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
 pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Profile>> {
     Ok(conn
         .query_row(
-            "SELECT id, name, system_prompt, model, use_tools, allowed_tools FROM profiles WHERE id = ?1",
+            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries FROM profiles WHERE id = ?1",
             params![id],
             row,
         )
         .optional()?)
 }
 
+fn clean_opt(value: Option<String>) -> Option<String> {
+    value
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
     let allowed: Option<String> = r.get(5)?;
+    let retries: Option<i64> = r.get(9)?;
     Ok(Profile {
         id: r.get(0)?,
         name: r.get(1)?,
@@ -59,6 +86,10 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
         model: r.get(3)?,
         use_tools: r.get(4)?,
         allowed_tools: allowed.and_then(|a| serde_json::from_str(&a).ok()),
+        fast_model: r.get(6)?,
+        heavy_model: r.get(7)?,
+        verify_command: r.get(8)?,
+        verify_max_retries: retries.map(|n| n as u32),
     })
 }
 
@@ -71,15 +102,25 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     if p.id.is_empty() {
         p.id = uuid::Uuid::new_v4().to_string();
     }
+    p.model = clean_opt(p.model);
+    p.fast_model = clean_opt(p.fast_model);
+    p.heavy_model = clean_opt(p.heavy_model);
+    p.verify_command = clean_opt(p.verify_command);
+    if let Some(n) = p.verify_max_retries {
+        p.verify_max_retries = Some(n.min(10));
+    }
     let allowed = p
         .allowed_tools
         .as_ref()
         .map(|a| serde_json::to_string(a).unwrap_or_default());
     conn.execute(
-        "INSERT INTO profiles (id, name, system_prompt, model, use_tools, allowed_tools, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO profiles (id, name, system_prompt, model, use_tools, allowed_tools, created_at,
+                               fast_model, heavy_model, verify_command, verify_max_retries)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
-           model = excluded.model, use_tools = excluded.use_tools, allowed_tools = excluded.allowed_tools",
+           model = excluded.model, use_tools = excluded.use_tools, allowed_tools = excluded.allowed_tools,
+           fast_model = excluded.fast_model, heavy_model = excluded.heavy_model,
+           verify_command = excluded.verify_command, verify_max_retries = excluded.verify_max_retries",
         params![
             p.id,
             p.name,
@@ -87,7 +128,11 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
             p.model,
             p.use_tools,
             allowed,
-            chrono::Utc::now().to_rfc3339()
+            chrono::Utc::now().to_rfc3339(),
+            p.fast_model,
+            p.heavy_model,
+            p.verify_command,
+            p.verify_max_retries.map(|n| n as i64),
         ],
     )?;
     Ok(p)
@@ -140,6 +185,10 @@ mod tests {
             name: " Reviewer ".into(),
             system_prompt: "Review code.".into(),
             model: Some("ollama::qwen3".into()),
+            fast_model: None,
+            heavy_model: None,
+            verify_command: None,
+            verify_max_retries: None,
             use_tools: true,
             allowed_tools: Some(vec!["read_file".into(), "github__*".into()]),
         }
@@ -192,5 +241,35 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn router_and_verify_fields_roundtrip_and_old_json_still_parses() {
+        let conn = db::open_in_memory().unwrap();
+        let saved = save(
+            &conn,
+            Profile {
+                fast_model: Some(" ollama::fast ".into()),
+                heavy_model: Some("ollama::heavy".into()),
+                verify_command: Some(" npm test ".into()),
+                verify_max_retries: Some(99),
+                ..sample()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.fast_model.as_deref(), Some("ollama::fast"));
+        assert_eq!(saved.verify_command.as_deref(), Some("npm test"));
+        assert_eq!(saved.verify_max_retries, Some(10));
+        assert_eq!(saved.verify_limit(), 10);
+        assert_eq!(list(&conn).unwrap()[0], saved);
+
+        let legacy: Profile = serde_json::from_str(
+            r#"{"id":"1","name":"A","systemPrompt":"","model":"ollama::m","useTools":true,"allowedTools":null}"#,
+        )
+        .unwrap();
+        assert!(legacy.fast_model.is_none());
+        assert!(legacy.heavy_model.is_none());
+        assert!(legacy.verify_command.is_none());
+        assert_eq!(legacy.verify_limit(), 2);
     }
 }

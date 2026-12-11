@@ -107,12 +107,16 @@ function Pane({
           messages={run.messages}
           streamingText={run.streamingText}
           streamingThink={run.streamingThink}
-          streamingModel={model}
+          streamingModel={run.stepModel ?? model}
+          streamingRoute={run.stepRoute}
+          showStreamingModel={run.stepLive}
           awaiting={run.awaiting}
           notices={run.notices}
           error={run.error}
+          turnEdits={run.turnEdits}
           onDismissError={() => run.setError(null)}
           onDecide={run.decide}
+          onRevert={run.revert}
         />
       </Box>
       <ModelMenu

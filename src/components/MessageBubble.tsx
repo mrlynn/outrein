@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Box, Collapse, IconButton, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Collapse, IconButton, Tooltip, Typography } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import CheckIcon from "@mui/icons-material/Check";
 import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
@@ -10,9 +10,14 @@ interface Props {
   role: "user" | "assistant" | "system";
   content: string;
   model?: string | null;
+  /** `fast` or `heavy` when this step was routed. */
+  route?: string | null;
   streaming?: boolean;
   /** Live reasoning while a reply is streaming. Saved messages keep it inside `content`. */
   reasoning?: string;
+  onRevert?: () => void;
+  reverted?: boolean;
+  revertFiles?: string[];
 }
 
 const THINK_OPEN = "<think>";
@@ -165,10 +170,60 @@ function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) 
   );
 }
 
-export function MessageBubble({ role, content, model, streaming, reasoning }: Props) {
+export function ModelLabel({ model, route }: { model: string; route?: string | null }) {
+  const chip = route === "fast" ? "Fast" : route === "heavy" ? "Heavy" : null;
+  const hint =
+    route === "fast"
+      ? "Fast model — planning and exploration"
+      : route === "heavy"
+        ? "Heavy model — edits and retries"
+        : "";
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.5, height: 22 }}>
+      <Typography variant="caption" sx={{ color: "var(--oh-label-2)", fontWeight: 600 }}>
+        {model}
+      </Typography>
+      {chip && (
+        <Tooltip title={hint}>
+          <Typography
+            component="span"
+            sx={{
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: 0.2,
+              px: 0.6,
+              lineHeight: "16px",
+              borderRadius: "4px",
+              color: route === "fast" ? "var(--oh-accent)" : "var(--oh-orange)",
+              bgcolor:
+                route === "fast"
+                  ? "color-mix(in srgb, var(--oh-accent) 14%, transparent)"
+                  : "color-mix(in srgb, var(--oh-orange) 16%, transparent)",
+            }}
+          >
+            {chip}
+          </Typography>
+        </Tooltip>
+      )}
+    </Box>
+  );
+}
+
+export function MessageBubble({
+  role,
+  content,
+  model,
+  route,
+  streaming,
+  reasoning,
+  onRevert,
+  reverted,
+  revertFiles,
+}: Props) {
   if (role === "user") {
+    const files = revertFiles?.length ? revertFiles.join(", ") : "files changed after this message";
     return (
-      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2.5, animation: "oh-rise 180ms ease-out" }}>
+      <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", mb: 2.5, animation: "oh-rise 180ms ease-out" }}>
         <Box
           className="selectable"
           sx={{
@@ -185,6 +240,17 @@ export function MessageBubble({ role, content, model, streaming, reasoning }: Pr
         >
           {content}
         </Box>
+        {onRevert && (
+          <Tooltip title={`Restores ${files}`}>
+            <Button
+              size="small"
+              onClick={onRevert}
+              sx={{ mt: 0.25, minWidth: 0, px: 1, fontSize: 12, fontWeight: 500, textTransform: "none", color: "var(--oh-label-2)" }}
+            >
+              {reverted ? "Restore again" : "Revert this turn"}
+            </Button>
+          </Tooltip>
+        )}
       </Box>
     );
   }
@@ -196,12 +262,10 @@ export function MessageBubble({ role, content, model, streaming, reasoning }: Pr
   return (
     <Box sx={{ mb: 2.5, position: "relative", "&:hover .oh-actions": { opacity: 1 } }}>
       {model && (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.5, height: 22 }}>
-          <Typography variant="caption" sx={{ color: "var(--oh-label-2)", fontWeight: 600 }}>
-            {model}
-          </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+          <ModelLabel model={model} route={route} />
           {!streaming && visible && (
-            <Box className="oh-actions" sx={{ opacity: 0, transition: "opacity 120ms" }}>
+            <Box className="oh-actions" sx={{ opacity: 0, transition: "opacity 120ms", mb: 0.5 }}>
               <CopyButton text={visible} label="Copy reply" />
             </Box>
           )}
