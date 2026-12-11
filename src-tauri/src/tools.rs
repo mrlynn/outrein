@@ -1517,7 +1517,8 @@ mod tests {
         .await;
         assert!(
             !outside.exists(),
-            "sandbox allowed a write to {outside}: {}",
+            "sandbox allowed a write to {}: {}",
+            outside.display(),
             blocked.content
         );
         let _ = std::fs::remove_file(&outside);
