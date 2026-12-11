@@ -6,7 +6,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 ## Status
 
-**All four planned steps are built** (signing is ready but off until there's a Developer ID).
+**The original four product steps and local-model phases 1–5 are built** (signing is ready but off until there's a Developer ID).
 
 - **One model picker across servers**: Ollama, LM Studio and MLX (`mlx_lm.server`) out of the box, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …) with an optional API key. Servers that aren't running are skipped
 - Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
@@ -23,6 +23,8 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - Stop aborts the in-flight model request. A tool call whose JSON does not parse is reported back to the model instead of being run
 - **Agent profiles**: save instructions, a default model, tools on/off and an allow-list of tools (including "all tools from this MCP server") as a named profile, then pick it per chat. A profile's tools are the only ones the model sees, and calls to anything else are refused
 - **Compare two models side by side**: send one prompt to both, watch them stream, and see tokens/sec, time and tool-call counts for each. Comparisons are saved and grouped in the sidebar, and they use the chat's workspace and profile so both models can work in the same folder
+- **Changeset review** (off by default): a profile, or one chat, can stage `write_file` and `search_replace` instead of writing immediately. Later steps in the turn read the proposed files. At the end of the turn you get one review — a file list with +/- counts and each diff — and can apply or reject the changeset, a file, or a hunk. Applying runs the profile's verify command once when one is set. Rejected edits are sent back to the model. Applied edits are checkpointed, so Revert this turn still restores the originals
+- **Model bake-off**: pin a prompt, a workspace, and optionally a profile, then run it on two or more local models. Each model gets its own temporary copy of the workspace and they run one after another. Scores (verify, steps, tool calls, diff size, tokens/sec, wall time, errors and tool-JSON repairs) and diffs are saved in SQLite. Applying a winner opens that patch in changeset review against the real workspace
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
 - **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
@@ -58,6 +60,14 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 2. ✅ Agent loop with built-in tools, approvals and a visible trace
 3. ✅ MCP servers as tools, LM Studio and MLX backends, and fallback tool calling for models without native support
 4. ✅ Side-by-side model comparison, saved agent profiles, and release builds (unsigned for now)
+
+### Local-model phases
+
+1. ✅ Local search and edits, and context budgeting (window, compaction, per-model sampling)
+2. ✅ Fast/heavy routing, turn checkpoints with Revert this turn, and verify loops
+3. ✅ Repository map in the prompt, and VRAM-aware Ollama loading
+4. ✅ Local code index with `search_code`, macOS Seatbelt around `run_shell`, and MCP over Streamable HTTP with roots and stderr
+5. ✅ Optional changeset review, and model bake-off on isolated workspace copies
 
 ## Run it
 
@@ -109,6 +119,12 @@ src-tauri/src/
   openai.rs          OpenAI-compatible client (SSE streaming, tool-call reassembly)
   prompt_tools.rs    Prompt-based tool calling for models without native support
   profiles.rs        Agent profiles and per-chat tool allow-lists
+  router.rs          Fast/heavy model choice for a step
+  verify.rs          When to run a profile's verify command, and how its output is shown
+  checkpoint.rs      Snapshots taken before an edit, and Revert this turn
+  diff.rs            Unified diffs and hunk apply/reject
+  changeset.rs       Pending review: stage, read-through, apply or reject, verify after apply
+  bakeoff.rs         Sequential model bake-off on temporary workspace copies
   db.rs              SQLite schema, migrations and queries
 ```
 
@@ -119,6 +135,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 ```sh
 npm run build                                       # type-check + bundle the UI
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
+                                                    # Changeset review and bake-off use that same fake model server
 ```
 
 ## License

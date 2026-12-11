@@ -143,6 +143,81 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE mcp_servers ADD COLUMN headers TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE mcp_servers ADD COLUMN auth_token TEXT;
     "#,
+    // v9: optional review mode, and pending changesets (turn review + bake-off apply)
+    r#"
+    ALTER TABLE profiles ADD COLUMN review_edits INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE conversations ADD COLUMN review_edits INTEGER;
+    CREATE TABLE changesets (
+        id               TEXT PRIMARY KEY,
+        conversation_id  TEXT,
+        message_id       TEXT,
+        workspace        TEXT NOT NULL,
+        source           TEXT NOT NULL,
+        bakeoff_run_id   TEXT,
+        status           TEXT NOT NULL,
+        verify_command   TEXT,
+        verify_ok        INTEGER,
+        verify_output    TEXT,
+        feedback         TEXT,
+        created_at       TEXT NOT NULL,
+        resolved_at      TEXT
+    );
+    CREATE INDEX idx_changesets_conv ON changesets(conversation_id, created_at);
+    CREATE TABLE changeset_files (
+        id             TEXT PRIMARY KEY,
+        changeset_id   TEXT NOT NULL,
+        path           TEXT NOT NULL,
+        existed        INTEGER NOT NULL,
+        original       TEXT NOT NULL,
+        proposed       TEXT NOT NULL,
+        binary         INTEGER NOT NULL DEFAULT 0,
+        deleted        INTEGER NOT NULL DEFAULT 0,
+        status         TEXT NOT NULL,
+        applied_hunks  TEXT,
+        result_text    TEXT,
+        UNIQUE (changeset_id, path)
+    );
+    "#,
+    // v10: model bake-off history
+    r#"
+    CREATE TABLE bakeoffs (
+        id           TEXT PRIMARY KEY,
+        prompt       TEXT NOT NULL,
+        workspace    TEXT NOT NULL,
+        profile_id   TEXT,
+        use_tools    INTEGER NOT NULL,
+        created_at   TEXT NOT NULL
+    );
+    CREATE TABLE bakeoff_runs (
+        id                  TEXT PRIMARY KEY,
+        bakeoff_id          TEXT NOT NULL,
+        model               TEXT NOT NULL,
+        ordinal             INTEGER NOT NULL,
+        verify_ok           INTEGER,
+        steps               INTEGER NOT NULL,
+        tool_calls          INTEGER NOT NULL,
+        additions           INTEGER NOT NULL,
+        deletions           INTEGER NOT NULL,
+        tokens_per_second   REAL,
+        wall_ms             INTEGER NOT NULL,
+        errors              INTEGER NOT NULL,
+        json_repairs        INTEGER NOT NULL,
+        diff                TEXT NOT NULL,
+        error               TEXT,
+        created_at          TEXT NOT NULL
+    );
+    CREATE INDEX idx_bakeoff_runs ON bakeoff_runs(bakeoff_id, ordinal);
+    CREATE TABLE bakeoff_files (
+        id         TEXT PRIMARY KEY,
+        run_id     TEXT NOT NULL,
+        path       TEXT NOT NULL,
+        existed    INTEGER NOT NULL,
+        original   TEXT NOT NULL,
+        proposed   TEXT NOT NULL,
+        binary     INTEGER NOT NULL DEFAULT 0,
+        deleted    INTEGER NOT NULL DEFAULT 0
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -183,6 +258,8 @@ pub struct Conversation {
     pub profile_id: Option<String>,
     /// Chats created together by Compare share this id.
     pub compare_group: Option<String>,
+    /// `None` inherits the profile. `Some` is a per-chat override.
+    pub review_edits: Option<bool>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -236,9 +313,10 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
+        let review: Option<i64> = r.get(8)?;
         Ok(Conversation {
             id: r.get(0)?,
             title: r.get(1)?,
@@ -248,6 +326,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             updated_at: r.get(5)?,
             profile_id: r.get(6)?,
             compare_group: r.get(7)?,
+            review_edits: review.map(|n| n != 0),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -266,6 +345,7 @@ pub fn create_conversation(
         workspace,
         profile_id: None,
         compare_group: None,
+        review_edits: None,
         created_at: ts.clone(),
         updated_at: ts,
     };
@@ -293,6 +373,27 @@ pub fn get_workspace(conn: &Connection, id: &str) -> AppResult<Option<String>> {
         )
         .optional()?
         .flatten())
+}
+
+/// `None` inherits the profile's review mode. `Some` forces it on or off for this chat.
+pub fn set_review_edits(conn: &Connection, id: &str, mode: Option<bool>) -> AppResult<()> {
+    let stored = mode.map(|on| if on { 1 } else { 0 });
+    conn.execute(
+        "UPDATE conversations SET review_edits = ?2 WHERE id = ?1",
+        params![id, stored],
+    )?;
+    Ok(())
+}
+
+pub fn review_edits(conn: &Connection, id: &str) -> AppResult<Option<bool>> {
+    let stored: Option<Option<i64>> = conn
+        .query_row(
+            "SELECT review_edits FROM conversations WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(stored.flatten().map(|n| n != 0))
 }
 
 pub fn set_workspace(conn: &Connection, id: &str, workspace: Option<&str>) -> AppResult<()> {

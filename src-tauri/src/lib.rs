@@ -1,5 +1,7 @@
 mod agent;
 mod backend;
+mod bakeoff;
+mod changeset;
 mod checkpoint;
 mod context;
 mod db;
@@ -40,6 +42,8 @@ pub struct AppState {
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Tool calls waiting for approval, keyed by call id.
     pending: Mutex<HashMap<String, Pending>>,
+    /// Changeset reviews the agent loop is waiting on, keyed by changeset id.
+    reviews: Mutex<HashMap<String, agent::ReviewWait>>,
     mcp: mcp::McpManager,
 }
 
@@ -460,6 +464,18 @@ fn cancel_generation(state: State<'_, AppState>, conversation_id: String) {
             let _ = p.tx.send(Decision::Deny);
         }
     }
+    drop(pending);
+    let mut reviews = state.reviews.lock().unwrap();
+    let review_ids: Vec<String> = reviews
+        .iter()
+        .filter(|(_, r)| r.conversation_id == conversation_id)
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in review_ids {
+        if let Some(r) = reviews.remove(&id) {
+            let _ = r.tx.send(changeset::ChangesetDecision::reject_all());
+        }
+    }
 }
 
 #[tauri::command]
@@ -670,6 +686,126 @@ fn set_tool_permission(
     )
 }
 
+#[tauri::command]
+fn set_conversation_review(
+    state: State<'_, AppState>,
+    id: String,
+    mode: Option<bool>,
+) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    db::set_review_edits(&conn, &id, mode)
+}
+
+#[tauri::command]
+fn pending_changeset(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Option<changeset::ChangesetView>> {
+    let conn = state.db.lock().unwrap();
+    changeset::pending_for(&conn, &conversation_id)
+}
+
+/// Applies or rejects a pending changeset. When the agent loop is waiting, the
+/// decision is handed to it and this returns `None` (the loop emits the result).
+/// Otherwise the changeset is resolved here, verify runs once if anything was
+/// written, and rejection notes are saved for the next turn.
+#[tauri::command]
+async fn respond_changeset(
+    state: State<'_, AppState>,
+    changeset_id: String,
+    decision: changeset::ChangesetDecision,
+) -> AppResult<Option<changeset::ChangesetView>> {
+    if let Some(wait) = state.reviews.lock().unwrap().remove(&changeset_id) {
+        let _ = wait.tx.send(decision);
+        return Ok(None);
+    }
+    let outcome = {
+        let conn = state.db.lock().unwrap();
+        changeset::resolve(&conn, &changeset_id, &decision)?
+    };
+    if outcome.applied_any {
+        let command = outcome
+            .view
+            .verify_command
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if let Some(command) = command {
+            let shell = {
+                let conn = state.db.lock().unwrap();
+                let raw = db::get_setting(&conn, db::SETTING_SHELL_SANDBOX)
+                    .ok()
+                    .flatten();
+                tools::ShellPolicy::from_setting(raw.as_deref())
+            };
+            let workspace = std::path::PathBuf::from(&outcome.view.workspace);
+            let (ok, output) = changeset::run_verify_command(&workspace, &command, shell).await;
+            let conn = state.db.lock().unwrap();
+            changeset::save_verify(&conn, &changeset_id, ok, &output)?;
+        }
+    }
+    if outcome.rejected_any
+        && let Some(feedback) = outcome.feedback.clone()
+        && let Some(conv) = outcome.view.conversation_id.clone()
+    {
+        agent::save_rejection_feedback(&state, &conv, &feedback)?;
+    }
+    let conn = state.db.lock().unwrap();
+    Ok(Some(changeset::load(&conn, &changeset_id)?))
+}
+
+#[tauri::command]
+fn revert_changeset(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    let conn = state.db.lock().unwrap();
+    changeset::revert(&conn, &id)
+}
+
+#[tauri::command]
+async fn start_bakeoff(
+    state: State<'_, AppState>,
+    prompt: String,
+    workspace: String,
+    profile_id: Option<String>,
+    models: Vec<String>,
+    use_tools: bool,
+    on_event: Channel<bakeoff::BakeoffEvent>,
+) -> AppResult<bakeoff::BakeoffDetail> {
+    bakeoff::execute(
+        &state,
+        bakeoff::Spec {
+            prompt,
+            workspace: std::path::PathBuf::from(workspace),
+            profile_id,
+            models,
+            use_tools,
+        },
+        &on_event,
+    )
+    .await
+}
+
+#[tauri::command]
+fn list_bakeoffs(state: State<'_, AppState>) -> AppResult<Vec<bakeoff::BakeoffDetail>> {
+    let conn = state.db.lock().unwrap();
+    bakeoff::list_summaries(&conn)
+}
+
+#[tauri::command]
+fn get_bakeoff(state: State<'_, AppState>, id: String) -> AppResult<bakeoff::BakeoffDetail> {
+    let conn = state.db.lock().unwrap();
+    bakeoff::load(&conn, &id)
+}
+
+#[tauri::command]
+fn stage_bakeoff_winner(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> AppResult<changeset::ChangesetView> {
+    let conn = state.db.lock().unwrap();
+    bakeoff::stage_winner(&conn, &run_id)
+}
+
 /// Saves the user's message and runs the agent loop, streaming progress over `on_event`.
 #[tauri::command]
 async fn send_message(
@@ -719,6 +855,7 @@ pub fn run() {
                     .build()?,
                 running: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
+                reviews: Mutex::new(HashMap::new()),
                 mcp: mcp::McpManager::default(),
             });
             // Start enabled MCP servers in the background so the window opens right away.
@@ -763,6 +900,14 @@ pub fn run() {
             send_message,
             cancel_generation,
             respond_tool_call,
+            set_conversation_review,
+            pending_changeset,
+            respond_changeset,
+            revert_changeset,
+            start_bakeoff,
+            list_bakeoffs,
+            get_bakeoff,
+            stage_bakeoff_winner,
             list_tool_settings,
             set_tool_permission,
             list_mcp_servers,

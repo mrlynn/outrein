@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ContextUsage, type Decision, type Message, type TurnEdit } from "./api";
+import {
+  api,
+  type ChangesetDecision,
+  type ChangesetView,
+  type ContextUsage,
+  type Decision,
+  type Message,
+  type TurnEdit,
+} from "./api";
 
 export interface RunStats {
   tokensPerSecond: number | null;
@@ -27,6 +35,8 @@ export function useAgentRun(conversationId: string | null) {
   /** True from a routed step event until that step's message is saved. */
   const [stepLive, setStepLive] = useState(false);
   const [turnEdits, setTurnEdits] = useState<TurnEdit[]>([]);
+  const [review, setReview] = useState<ChangesetView | null>(null);
+  const [reviewLocked, setReviewLocked] = useState(false);
   const convRef = useRef(conversationId);
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
@@ -43,9 +53,14 @@ export function useAgentRun(conversationId: string | null) {
     setStepModel(null);
     setStepRoute(null);
     setStepLive(false);
+    setReview(null);
+    setReviewLocked(false);
     if (conversationId) {
       api.listMessages(conversationId).then(setMessages);
       api.listTurnEdits(conversationId).then(setTurnEdits);
+      api.pendingChangeset(conversationId).then((view) => {
+        if (convRef.current === conversationId) setReview(view);
+      });
     } else {
       setMessages([]);
       setTurnEdits([]);
@@ -70,6 +85,8 @@ export function useAgentRun(conversationId: string | null) {
     setStepModel(null);
     setStepRoute(null);
     setStepLive(false);
+    setReview(null);
+    setReviewLocked(false);
     const started = performance.now();
     let chunks = 0;
     let firstChunk = 0;
@@ -124,6 +141,15 @@ export function useAgentRun(conversationId: string | null) {
           case "notice":
             setNotices((n) => [...n, ev.data.text]);
             break;
+          case "changesetReady":
+            setReview(ev.data.review);
+            setReviewLocked(false);
+            break;
+          case "changesetResolved":
+            setReview(ev.data.review);
+            setReviewLocked(false);
+            api.listTurnEdits(id).then(setTurnEdits);
+            break;
           case "finished":
             setStats({
               tokensPerSecond: ev.data.tokensPerSecond,
@@ -136,6 +162,10 @@ export function useAgentRun(conversationId: string | null) {
             setAwaiting(new Set());
             api.listTurnEdits(id).then(setTurnEdits);
             break;
+          default: {
+            const unexpected: never = ev;
+            void unexpected;
+          }
         }
       });
     } catch (e) {
@@ -159,6 +189,27 @@ export function useAgentRun(conversationId: string | null) {
       return next;
     });
   }, []);
+
+  const decideReview = useCallback(
+    async (decision: ChangesetDecision) => {
+      const id = review?.id;
+      if (!id || reviewLocked) return;
+      setReviewLocked(true);
+      try {
+        const resolved = await api.respondChangeset(id, decision);
+        if (resolved) {
+          setReview(resolved);
+          setReviewLocked(false);
+          const conv = convRef.current;
+          if (conv) api.listTurnEdits(conv).then(setTurnEdits);
+        }
+      } catch (e) {
+        setReviewLocked(false);
+        setError(String(e));
+      }
+    },
+    [review, reviewLocked],
+  );
 
   const revert = useCallback(async (messageId: string) => {
     const id = convRef.current;
@@ -187,9 +238,12 @@ export function useAgentRun(conversationId: string | null) {
     stepRoute,
     stepLive,
     turnEdits,
+    review,
+    reviewLocked,
     send,
     stop,
     decide,
+    decideReview,
     revert,
     setError,
   };

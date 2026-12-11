@@ -36,6 +36,7 @@ const blank = (): Profile => ({
   heavyModel: null,
   verifyCommand: null,
   verifyMaxRetries: 2,
+  reviewEdits: false,
   useTools: true,
   allowedTools: null,
 });
@@ -218,6 +219,18 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               helperText="How many times the model may try again after the command fails."
               slotProps={{ htmlInput: { min: 0, max: 10 } }}
             />
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={editing.reviewEdits}
+                  onChange={(e) => setEditing({ ...editing, reviewEdits: e.target.checked })}
+                />
+              }
+              label="Review edits before writing"
+            />
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: -1 }}>
+              write_file and search_replace stay pending until you apply them. The model still sees the proposed files. Chats can override this.
+            </Typography>
             <FormControlLabel
               control={
                 <Switch checked={editing.useTools} onChange={(e) => setEditing({ ...editing, useTools: e.target.checked })} />

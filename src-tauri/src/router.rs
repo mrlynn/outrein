@@ -247,6 +247,7 @@ mod tests {
             heavy_model: heavy.map(str::to_string),
             verify_command: None,
             verify_max_retries: None,
+            review_edits: false,
         }
     }
 

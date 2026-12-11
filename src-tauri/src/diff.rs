@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::tools;
@@ -158,7 +159,8 @@ fn coarse<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<LineOp<'a>> {
     ops
 }
 
-fn hunks<'a>(ops: &[LineOp<'a>]) -> Vec<Hunk<'a>> {
+/// Inclusive op-index ranges covering each hunk's changed lines.
+fn change_groups(ops: &[LineOp<'_>]) -> Vec<(usize, usize)> {
     let changes: Vec<usize> = ops
         .iter()
         .enumerate()
@@ -185,8 +187,11 @@ fn hunks<'a>(ops: &[LineOp<'a>]) -> Vec<Hunk<'a>> {
         }
     }
     groups.push((start, end));
-
     groups
+}
+
+fn hunks<'a>(ops: &[LineOp<'a>]) -> Vec<Hunk<'a>> {
+    change_groups(ops)
         .into_iter()
         .map(|(start, end)| {
             let from = start.saturating_sub(CONTEXT);
@@ -238,6 +243,171 @@ fn line_numbers_at(ops: &[LineOp<'_>], idx: usize) -> (usize, usize) {
         }
     }
     (old, new)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunk {
+    pub index: u32,
+    pub header: String,
+    pub body: String,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiff {
+    pub path: String,
+    pub existed: bool,
+    pub additions: u32,
+    pub deletions: u32,
+    pub hunks: Vec<DiffHunk>,
+    /// The same text `unified` returns, including the "no changes" messages.
+    pub unified: String,
+}
+
+/// Structured form of `unified`, with stable hunk indexes for apply/reject.
+pub fn file_diff(path: &str, old: &str, new: &str, old_existed: bool) -> FileDiff {
+    let unified = unified(path, old, new, old_existed);
+    if old == new {
+        return FileDiff {
+            path: path.to_string(),
+            existed: old_existed,
+            additions: 0,
+            deletions: 0,
+            hunks: Vec::new(),
+            unified,
+        };
+    }
+    let (old_lines, old_nl) = split_lines(old);
+    let (new_lines, new_nl) = split_lines(new);
+    let ops = lcs_ops(&old_lines, &new_lines);
+    let built = hunks(&ops);
+    if built.is_empty() {
+        return FileDiff {
+            path: path.to_string(),
+            existed: old_existed,
+            additions: 0,
+            deletions: 0,
+            hunks: vec![DiffHunk {
+                index: 0,
+                header: "@@ newline @@".into(),
+                body: unified.clone(),
+                additions: 0,
+                deletions: 0,
+            }],
+            unified,
+        };
+    }
+    let hunks = built
+        .iter()
+        .enumerate()
+        .map(|(index, hunk)| {
+            let additions = hunk.body.iter().filter(|(m, _)| *m == '+').count() as u32;
+            let deletions = hunk.body.iter().filter(|(m, _)| *m == '-').count() as u32;
+            let (old_start, old_count) = range(hunk.old_start, hunk.old_lines.len());
+            let (new_start, new_count) = range(hunk.new_start, hunk.new_lines.len());
+            let header = format!("@@ -{old_start},{old_count} +{new_start},{new_count} @@");
+            let mut body = String::new();
+            for (marker, text) in &hunk.body {
+                body.push(*marker);
+                body.push_str(text);
+                body.push('\n');
+            }
+            if old_nl != new_nl && index + 1 == built.len() {
+                body.push_str("\\ No newline at end of file\n");
+            }
+            DiffHunk {
+                index: index as u32,
+                header,
+                body,
+                additions,
+                deletions,
+            }
+        })
+        .collect::<Vec<_>>();
+    let additions = hunks.iter().map(|h| h.additions).sum();
+    let deletions = hunks.iter().map(|h| h.deletions).sum();
+    FileDiff {
+        path: path.to_string(),
+        existed: old_existed,
+        additions,
+        deletions,
+        hunks,
+        unified,
+    }
+}
+
+/// Rebuilds the file with only `accept` hunks taken from `new`.
+/// Rejected hunks keep the original lines. Accepting every hunk returns `new`;
+/// accepting none returns `old`.
+pub fn apply_hunks(old: &str, new: &str, accept: &[u32]) -> String {
+    if old == new {
+        return old.to_string();
+    }
+    let (old_lines, old_nl) = split_lines(old);
+    let (new_lines, new_nl) = split_lines(new);
+    let ops = lcs_ops(&old_lines, &new_lines);
+    let groups = change_groups(&ops);
+    if groups.is_empty() {
+        return if accept.contains(&0) {
+            new.to_string()
+        } else {
+            old.to_string()
+        };
+    }
+    let mut hunk_of = vec![None; ops.len()];
+    for (idx, (start, end)) in groups.iter().enumerate() {
+        for op in &mut hunk_of[*start..=*end] {
+            *op = Some(idx as u32);
+        }
+    }
+    let chosen: std::collections::HashSet<u32> = accept.iter().copied().collect();
+    let mut lines = Vec::new();
+    let mut accepted_any = false;
+    let mut rejected_any = false;
+    for (i, op) in ops.iter().enumerate() {
+        let take = hunk_of[i].is_some_and(|h| chosen.contains(&h));
+        match op.op {
+            Op::Keep => lines.push(op.text),
+            Op::Del => {
+                if take {
+                    accepted_any = true;
+                } else {
+                    rejected_any = true;
+                    lines.push(op.text);
+                }
+            }
+            Op::Ins => {
+                if take {
+                    accepted_any = true;
+                    lines.push(op.text);
+                } else {
+                    rejected_any = true;
+                }
+            }
+        }
+    }
+    let nl = if !rejected_any {
+        new_nl
+    } else if !accepted_any {
+        old_nl
+    } else {
+        new_nl || old_nl
+    };
+    join_lines(&lines, nl)
+}
+
+fn join_lines(lines: &[&str], nl: bool) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut text = lines.join("\n");
+    if nl {
+        text.push('\n');
+    }
+    text
 }
 
 fn cap(mut diff: String) -> String {
@@ -434,6 +604,51 @@ mod tests {
 
         assert!(preview(Some(&dir), "read_file", &json!({"path": "note.txt"})).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hunk_indexes_round_trip_through_apply() {
+        let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n";
+        let new = "a\nB\nc\nd\ne\nf\ng\nh\ni\nJ\nk\n";
+        let diff = file_diff("t.txt", old, new, true);
+        assert_eq!(diff.hunks.len(), 2, "{}", diff.unified);
+        assert!(diff.additions >= 2 && diff.deletions >= 2, "{diff:?}");
+        let both: Vec<u32> = diff.hunks.iter().map(|h| h.index).collect();
+        assert_eq!(apply_hunks(old, new, &both), new);
+        assert_eq!(apply_hunks(old, new, &[]), old);
+        let only_first = apply_hunks(old, new, &[diff.hunks[0].index]);
+        assert!(only_first.contains("\nB\n"), "{only_first}");
+        assert!(only_first.contains("\nj\n"), "{only_first}");
+        assert!(!only_first.contains("\nJ\n"), "{only_first}");
+        let only_second = apply_hunks(old, new, &[diff.hunks[1].index]);
+        assert!(only_second.contains("\nb\n"), "{only_second}");
+        assert!(only_second.contains("\nJ\n"), "{only_second}");
+    }
+
+    #[test]
+    fn newline_only_is_one_hunk() {
+        let old = "same\n";
+        let new = "same";
+        let diff = file_diff("a.txt", old, new, true);
+        assert_eq!(diff.hunks.len(), 1);
+        assert_eq!(apply_hunks(old, new, &[0]), new);
+        assert_eq!(apply_hunks(old, new, &[]), old);
+    }
+
+    #[test]
+    fn new_file_reject_all_stays_empty() {
+        let new = "hello\nworld\n";
+        let diff = file_diff("hello.txt", "", new, false);
+        assert!(diff.additions >= 2, "{diff:?}");
+        assert_eq!(apply_hunks("", new, &[]), "");
+        assert_eq!(
+            apply_hunks(
+                "",
+                new,
+                &diff.hunks.iter().map(|h| h.index).collect::<Vec<_>>()
+            ),
+            new
+        );
     }
 
     #[test]

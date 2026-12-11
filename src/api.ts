@@ -135,6 +135,8 @@ export interface Profile {
   verifyCommand: string | null;
   /** Extra attempts after a failed verify. Null uses the default of 2. */
   verifyMaxRetries: number | null;
+  /** Stage file edits for review instead of writing them immediately. */
+  reviewEdits: boolean;
   useTools: boolean;
   /** null allows every tool; `server__*` allows all of an MCP server's tools. */
   allowedTools: string[] | null;
@@ -157,6 +159,8 @@ export interface Conversation {
   workspace: string | null;
   profileId: string | null;
   compareGroup: string | null;
+  /** Null inherits the profile. True or false overrides it for this chat. */
+  reviewEdits: boolean | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -230,7 +234,86 @@ export type ChatEvent =
   | { event: "approvalNeeded"; data: { callId: string } }
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }
+  | { event: "changesetReady"; data: { review: ChangesetView } }
+  | { event: "changesetResolved"; data: { review: ChangesetView } }
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
+
+export interface DiffHunk {
+  index: number;
+  header: string;
+  body: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface ChangesetFile {
+  path: string;
+  existed: boolean;
+  status: string;
+  binary: boolean;
+  deleted: boolean;
+  additions: number;
+  deletions: number;
+  hunks: DiffHunk[];
+  unified: string;
+}
+
+export interface ChangesetView {
+  id: string;
+  conversationId: string | null;
+  messageId: string | null;
+  workspace: string;
+  source: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  files: ChangesetFile[];
+  verifyCommand: string | null;
+  verifyOk: boolean | null;
+  verifyOutput: string | null;
+  feedback: string | null;
+}
+
+export interface FileChoice {
+  path: string;
+  applyHunks: number[];
+}
+
+export interface ChangesetDecision {
+  files: FileChoice[];
+}
+
+export interface BakeoffRun {
+  id: string;
+  model: string;
+  ordinal: number;
+  verifyOk: boolean | null;
+  steps: number;
+  toolCalls: number;
+  additions: number;
+  deletions: number;
+  tokensPerSecond: number | null;
+  wallMs: number;
+  errors: number;
+  jsonRepairs: number;
+  diff: string;
+  error: string | null;
+}
+
+export interface BakeoffDetail {
+  id: string;
+  prompt: string;
+  workspace: string;
+  profileId: string | null;
+  createdAt: string;
+  runs: BakeoffRun[];
+}
+
+export type BakeoffEvent =
+  | { event: "started"; data: { bakeoffId: string; total: number } }
+  | { event: "runStarted"; data: { model: string; index: number; total: number } }
+  | { event: "runFinished"; data: { run: BakeoffRun } }
+  | { event: "finished"; data: { bakeoff: BakeoffDetail } };
 
 export interface TurnEdit {
   messageId: string;
@@ -292,6 +375,36 @@ export const api = {
     invoke<RevertReport>("revert_turn", { conversationId, messageId }),
   respondToolCall: (callId: string, decision: Decision) =>
     invoke<void>("respond_tool_call", { callId, decision }),
+  setConversationReview: (id: string, mode: boolean | null) =>
+    invoke<void>("set_conversation_review", { id, mode }),
+  pendingChangeset: (conversationId: string) =>
+    invoke<ChangesetView | null>("pending_changeset", { conversationId }),
+  respondChangeset: (changesetId: string, decision: ChangesetDecision) =>
+    invoke<ChangesetView | null>("respond_changeset", { changesetId, decision }),
+  revertChangeset: (id: string) => invoke<string>("revert_changeset", { id }),
+  listBakeoffs: () => invoke<BakeoffDetail[]>("list_bakeoffs"),
+  getBakeoff: (id: string) => invoke<BakeoffDetail>("get_bakeoff", { id }),
+  stageBakeoffWinner: (runId: string) =>
+    invoke<ChangesetView>("stage_bakeoff_winner", { runId }),
+  startBakeoff: (
+    prompt: string,
+    workspace: string,
+    profileId: string | null,
+    models: string[],
+    useTools: boolean,
+    onEvent: (e: BakeoffEvent) => void,
+  ) => {
+    const channel = new Channel<BakeoffEvent>();
+    channel.onmessage = onEvent;
+    return invoke<BakeoffDetail>("start_bakeoff", {
+      prompt,
+      workspace,
+      profileId,
+      models,
+      useTools,
+      onEvent: channel,
+    });
+  },
   listToolSettings: () => invoke<ToolSetting[]>("list_tool_settings"),
   setToolPermission: (name: string, permission: Permission) =>
     invoke<void>("set_tool_permission", { name, permission }),
