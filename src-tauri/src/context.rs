@@ -23,6 +23,8 @@ pub struct GenParams {
     pub think: Option<bool>,
     /// How long Ollama should keep the model loaded. Other servers ignore it.
     pub keep_alive: Option<crate::ollama::KeepAlive>,
+    /// Ask the server for per-token log probabilities. Off skips the field.
+    pub logprobs: bool,
 }
 
 impl Default for GenParams {
@@ -37,6 +39,7 @@ impl Default for GenParams {
             num_predict: None,
             think: None,
             keep_alive: None,
+            logprobs: true,
         }
     }
 }
@@ -54,6 +57,7 @@ impl GenParams {
             num_predict: prefs.num_predict,
             think: prefs.think,
             keep_alive: None,
+            logprobs: true,
         }
     }
 }

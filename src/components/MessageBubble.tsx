@@ -5,6 +5,8 @@ import CheckIcon from "@mui/icons-material/Check";
 import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { TokenLens } from "../tokens/lens";
+import { TokenToggle, TokenView } from "./TokenView";
 
 interface Props {
   role: "user" | "assistant" | "system";
@@ -18,6 +20,13 @@ interface Props {
   onRevert?: () => void;
   reverted?: boolean;
   revertFiles?: string[];
+  /** Token probabilities for this reply. Null means the message predates the lens. */
+  tokens?: TokenLens | null;
+  divergeAt?: number | null;
+  divergeLabel?: string | null;
+  /** Opens the token strip immediately. Used by the screenshot fixture. */
+  tokensOpen?: boolean;
+  pinnedPopover?: number | null;
 }
 
 const THINK_OPEN = "<think>";
@@ -219,7 +228,13 @@ export function MessageBubble({
   onRevert,
   reverted,
   revertFiles,
+  tokens,
+  divergeAt,
+  divergeLabel,
+  tokensOpen = false,
+  pinnedPopover = null,
 }: Props) {
+  const [tokensOn, setTokensOn] = useState(tokensOpen);
   if (role === "user") {
     const files = revertFiles?.length ? revertFiles.join(", ") : "files changed after this message";
     return (
@@ -272,6 +287,9 @@ export function MessageBubble({
         </Box>
       )}
       <ThinkBlock text={thought} streaming={streaming} />
+      {!streaming && (
+        <TokenToggle pressed={tokensOn} onToggle={() => setTokensOn((value) => !value)} />
+      )}
       {empty && streaming && !thought && (
         <Typography
           sx={{
@@ -290,7 +308,10 @@ export function MessageBubble({
           Thinking
         </Typography>
       )}
-      {!empty && (
+      {tokensOn && (
+        <TokenView lens={tokens ?? null} divergeAt={divergeAt} divergeLabel={divergeLabel} pinnedPopover={pinnedPopover} />
+      )}
+      {!empty && !tokensOn && (
         <Box
           className="selectable"
           sx={{

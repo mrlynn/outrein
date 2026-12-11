@@ -21,10 +21,13 @@ import {
   type ProbeSession,
   type ProbeSummary,
   type Profile,
+  type RecallRun,
   type TraceStep,
 } from "../api";
 import { ErrorNote } from "./learn";
 import { ChoiceRow, MarkGlyph, ScreenFrame, TabBar } from "./frame";
+import { RecallMap } from "./RecallMap";
+import { TokenToggle, TokenView } from "./TokenView";
 import { estimateRunSeconds, formatDuration, formatEstimate, formatWhen, sessionMeans, winnerLine } from "../ui/format";
 import { marksInOrder } from "../ui/marks";
 import { repairRateText } from "../runLanes";
@@ -46,9 +49,10 @@ interface Props {
   profiles?: Profile[];
   onOpenTraces?: (traceA: string, traceB: string) => void;
   labFixture?: LabFixture;
+  recallFixture?: RecallRun | null;
 }
 
-type Tab = "probes" | "bakeoff" | "lab";
+type Tab = "probes" | "bakeoff" | "lab" | "recall";
 
 export function TestView({
   models,
@@ -65,8 +69,9 @@ export function TestView({
   profiles = [],
   onOpenTraces,
   labFixture,
+  recallFixture,
 }: Props) {
-  const [tab, setTab] = useState<Tab>(labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes");
+  const [tab, setTab] = useState<Tab>(recallFixture ? "recall" : labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes");
   const [probes, setProbes] = useState<ProbeSummary[]>(fixtureProbes ?? []);
   const [directory, setDirectory] = useState("");
   const [pickedModels, setPickedModels] = useState<string[]>([]);
@@ -198,6 +203,7 @@ export function TestView({
             { id: "probes", label: "Probes" },
             { id: "bakeoff", label: "Bake-off" },
             { id: "lab", label: "Lab" },
+            { id: "recall", label: "Recall" },
           ]}
         />
       </Box>
@@ -333,6 +339,11 @@ export function TestView({
         </Box>
       </Box>
 
+      <Box sx={{ display: tab === "recall" ? "block" : "none", flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <Box sx={{ maxWidth: 1040, width: "100%", mx: "auto", px: 5, pb: 6 }}>
+          <RecallMap models={models} fixture={recallFixture} />
+        </Box>
+      </Box>
       <Box sx={{ display: tab === "lab" ? "flex" : "none", flex: 1, minHeight: 0, overflow: "hidden" }}>
         <LabView
           models={models}
@@ -603,6 +614,7 @@ export function TraceList({ steps }: { steps: TraceStep[] }) {
 function TraceRow({ step, last, end }: { step: TraceStep; last: boolean; end: number }) {
   const openByDefault = step.kind === "model" || step.kind === "repair";
   const [open, setOpen] = useState(openByDefault);
+  const [showTokens, setShowTokens] = useState(false);
   const style = stepStyle(step.kind);
   const Icon = style.Icon;
   const start = Math.max(0, Math.min(100, (step.atMs / end) * 100));
@@ -666,6 +678,12 @@ function TraceRow({ step, last, end }: { step: TraceStep; last: boolean; end: nu
             }}
           >
             {step.body}
+          </Box>
+        )}
+        {open && step.kind === "model" && (
+          <Box sx={{ mt: 0.6 }}>
+            <TokenToggle pressed={showTokens} onToggle={() => setShowTokens((value) => !value)} />
+            {showTokens && <TokenView lens={step.response?.tokens ?? null} />}
           </Box>
         )}
       </Box>

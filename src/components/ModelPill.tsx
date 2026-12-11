@@ -16,6 +16,7 @@ import {
   type VramFit,
 } from "../api";
 import { ComposerChip } from "./Composer";
+import { fillPercent, promptWasTruncated } from "../ui/contextFill";
 
 function formatTokens(n: number): string {
   if (n >= 1000) {
@@ -63,6 +64,11 @@ interface Props {
 /** The toolbar's model control: which engine is loaded, and how fast it's going. */
 export function ModelPill({ model, models, busy, rate, live, context, onClick }: Props) {
   const entry = models.find((m) => m.key === model);
+  const counted = context?.promptEvalCount ?? context?.used ?? 0;
+  const truncated = context
+    ? Boolean(context.truncated) || promptWasTruncated(context.promptEvalCount, context.window)
+    : false;
+  const ratio = context && context.window > 0 ? fillPercent(counted, context.window) : 0;
   return (
     <Box
       component="button"
@@ -71,6 +77,7 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
       onClick={(e) => onClick(e.currentTarget)}
       sx={{
         all: "unset",
+        position: "relative",
         display: "flex",
         alignItems: "center",
         gap: 1,
@@ -110,10 +117,17 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
       )}
       {context && context.window > 0 && (
         <Typography
-          sx={{ fontSize: 11, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)", flexShrink: 0 }}
-          title="Estimated prompt tokens / context window"
+          sx={{ fontSize: 11, fontVariantNumeric: "tabular-nums", color: truncated ? "var(--oh-orange)" : "var(--oh-label-2)", flexShrink: 0 }}
+          title={
+            truncated
+              ? "Ollama dropped the front of the prompt. prompt_eval_count filled the context window."
+              : context.promptEvalCount != null
+                ? "Prompt tokens the server counted, against the context window"
+                : "Estimated prompt tokens / context window"
+          }
         >
-          {formatTokens(context.used)} / {formatTokens(context.window)}
+          {formatTokens(counted)} / {formatTokens(context.window)}
+          {truncated ? " · Truncated" : ""}
         </Typography>
       )}
       {rate !== null && (
@@ -132,6 +146,31 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
         </Typography>
       )}
       <ExpandIcon sx={{ fontSize: 14, color: "var(--oh-label-2)" }} />
+      {context && context.window > 0 && (
+        <Box
+          aria-hidden
+          className="oh-context-meter"
+          title={`${Math.round(ratio)}% of the context window`}
+          sx={{
+            position: "absolute",
+            left: 8,
+            right: 8,
+            bottom: 2,
+            height: 2,
+            borderRadius: 99,
+            bgcolor: "var(--oh-fill-2)",
+            overflow: "hidden",
+          }}
+        >
+          <Box
+            sx={{
+              width: `${Math.max(ratio, counted > 0 ? 4 : 0)}%`,
+              height: "100%",
+              bgcolor: truncated ? "var(--oh-orange)" : "var(--oh-accent)",
+            }}
+          />
+        </Box>
+      )}
     </Box>
   );
 }

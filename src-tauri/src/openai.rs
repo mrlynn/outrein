@@ -46,6 +46,9 @@ struct StreamChoice {
     delta: Delta,
     #[serde(default)]
     finish_reason: Option<String>,
+    /// OpenAI nests tokens under `content`. A missing or odd shape stays empty.
+    #[serde(default, deserialize_with = "crate::tokens::deserialize_logprobs")]
+    logprobs: Option<Vec<crate::tokens::WireLogprob>>,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -147,51 +150,65 @@ impl OpenAiCompat {
         if cancel.load(Ordering::SeqCst) {
             return Err(ollama::cancelled());
         }
-        let mut body = json!({
-            "model": model,
-            "messages": to_openai_messages(messages),
-            "stream": true,
-            "stream_options": { "include_usage": true },
-            "max_tokens": params.num_predict.unwrap_or(params.max_tokens),
-        });
-        if let Some(t) = params.temperature {
-            body["temperature"] = json!(t);
-        }
-        if let Some(top_p) = params.top_p {
-            body["top_p"] = json!(top_p);
-        }
-        if let Some(top_k) = params.top_k {
-            body["top_k"] = json!(top_k);
-        }
-        if let Some(seed) = params.seed {
-            body["seed"] = json!(seed);
-        }
-        // llama.cpp and MLX read this; servers that ignore unknown fields leave thinking alone.
-        if let Some(think) = params.think {
-            body["chat_template_kwargs"] = json!({ "enable_thinking": think });
-        }
-        if let Some(t) = tools {
-            body["tools"] = Value::from(t.to_vec());
-        }
+        let mut use_logprobs = params.logprobs;
+        let mut allow_retry = params.logprobs;
         let started = Instant::now();
-        let request = self
-            .req(
-                self.http
-                    .post(format!("{}/chat/completions", self.base_url)),
-            )
-            .json(&body)
-            .send();
-        tokio::pin!(request);
-        let res = tokio::select! {
-            biased;
-            _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
-            res = &mut request => res?,
+        let res = loop {
+            let mut body = json!({
+                "model": model,
+                "messages": to_openai_messages(messages),
+                "stream": true,
+                "stream_options": { "include_usage": true },
+                "max_tokens": params.num_predict.unwrap_or(params.max_tokens),
+            });
+            if let Some(t) = params.temperature {
+                body["temperature"] = json!(t);
+            }
+            if let Some(top_p) = params.top_p {
+                body["top_p"] = json!(top_p);
+            }
+            if let Some(top_k) = params.top_k {
+                body["top_k"] = json!(top_k);
+            }
+            if let Some(seed) = params.seed {
+                body["seed"] = json!(seed);
+            }
+            // llama.cpp and MLX read this; servers that ignore unknown fields leave thinking alone.
+            if let Some(think) = params.think {
+                body["chat_template_kwargs"] = json!({ "enable_thinking": think });
+            }
+            if use_logprobs {
+                body["logprobs"] = json!(true);
+                body["top_logprobs"] = json!(crate::tokens::TOP_LOGPROBS);
+            }
+            if let Some(t) = tools {
+                body["tools"] = Value::from(t.to_vec());
+            }
+            let request = self
+                .req(
+                    self.http
+                        .post(format!("{}/chat/completions", self.base_url)),
+                )
+                .json(&body)
+                .send();
+            tokio::pin!(request);
+            let res = tokio::select! {
+                biased;
+                _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
+                res = &mut request => res?,
+            };
+            if !res.status().is_success() {
+                let status = res.status();
+                let text = res.text().await.unwrap_or_default();
+                if allow_retry && crate::tokens::mentions_logprobs(&text) {
+                    use_logprobs = false;
+                    allow_retry = false;
+                    continue;
+                }
+                return Err(AppError::Other(format!("server returned {status}: {text}")));
+            }
+            break res;
         };
-        if !res.status().is_success() {
-            let status = res.status();
-            let text = res.text().await.unwrap_or_default();
-            return Err(AppError::Other(format!("server returned {status}: {text}")));
-        }
 
         let mut calls: BTreeMap<usize, PartialCall> = BTreeMap::new();
         let mut completion_tokens = None;
@@ -231,9 +248,11 @@ impl OpenAiCompat {
                     prompt_tokens = u.prompt_tokens.or(prompt_tokens);
                 }
                 for choice in chunk.choices {
-                    if let Some(text) = choice.delta.content.filter(|t| !t.is_empty()) {
+                    let text = choice.delta.content.filter(|t| !t.is_empty());
+                    if text.is_some() || choice.logprobs.is_some() {
                         on_chunk(ChatChunk {
-                            message: Some(ChatMessage::text("assistant", text)),
+                            message: text.map(|text| ChatMessage::text("assistant", text)),
+                            logprobs: choice.logprobs.clone(),
                             ..Default::default()
                         })?;
                     }

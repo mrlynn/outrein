@@ -676,6 +676,7 @@ pub fn apply_variant(
         num_predict,
         think: variant.think,
         keep_alive: None,
+        logprobs: true,
     };
     Ok(PreparedTurn {
         messages,
@@ -755,6 +756,7 @@ pub struct TrialInput<'a> {
     pub variant: &'a Variant,
     pub repetition: u32,
     pub seed_is_dial: bool,
+    pub logprobs: bool,
 }
 
 pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
@@ -767,6 +769,8 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
         Ok(prepared) => prepared,
         Err(err) => return failed_draft(&input, &err.to_string()),
     };
+    let mut prepared = prepared;
+    prepared.params.logprobs = input.logprobs;
     let known: Vec<String> = input
         .probe
         .tools
@@ -786,7 +790,10 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
     let cancel = AtomicBool::new(false);
     let mut text = String::new();
     let mut calls: Vec<ToolCall> = Vec::new();
-    let mut stats = crate::ollama::TurnStats::default();
+    let mut stats = crate::ollama::TurnStats {
+        logprobs_requested: input.logprobs,
+        ..crate::ollama::TurnStats::default()
+    };
     let started = Instant::now();
     let streamed = input
         .client
@@ -1589,6 +1596,7 @@ mod tests {
                 variant: &variant,
                 repetition: 0,
                 seed_is_dial: pairing.seed_is_dial(),
+                logprobs: true,
             })
             .await;
             assert!(draft.request.is_some(), "{dial:?}");

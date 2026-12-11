@@ -39,8 +39,16 @@ pub enum ChatEvent {
     /// A chunk of reasoning hidden from the answer. The UI folds it.
     ThinkDelta { text: String },
     /// Estimated prompt tokens versus the context window, after compaction.
+    /// `prompt_eval_count` is filled once the server has answered.
     #[serde(rename_all = "camelCase")]
-    Context { used: u32, window: u32 },
+    Context {
+        used: u32,
+        window: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt_eval_count: Option<u64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        truncated: bool,
+    },
     /// Which model is about to generate this step. The UI labels the stream with it.
     #[serde(rename_all = "camelCase")]
     Step {
@@ -409,6 +417,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         MessageExtras {
                             tool_calls: (!stored.is_empty()).then(|| stored.clone()),
                             route: step.route.clone(),
+                            tokens: Some(step.tokens.clone()),
                             ..Default::default()
                         },
                     )?
@@ -625,12 +634,14 @@ struct StepOutput {
     model_key: String,
     /// `None` when the profile has a single model.
     route: Option<String>,
+    tokens: crate::tokens::TokenLens,
 }
 
 enum Streamed {
     Reply {
         answer: String,
         calls: Vec<ToolCall>,
+        tokens: crate::tokens::TokenLens,
     },
     /// Native tools were rejected. The model's setting is now prompt mode.
     RetryPrompt,
@@ -669,7 +680,11 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
         )?;
         match stream_once(env, &decision.model_key, route.as_deref()).await? {
             Streamed::RetryPrompt => continue,
-            Streamed::Reply { answer, calls } => {
+            Streamed::Reply {
+                answer,
+                calls,
+                tokens,
+            } => {
                 if !upgraded {
                     let names: Vec<&str> = calls.iter().map(|c| c.function.name.as_str()).collect();
                     let next = router::reconcile(&decision, env.profile, env.chat_model, &names);
@@ -686,6 +701,7 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
                     calls,
                     model_key: decision.model_key,
                     route,
+                    tokens,
                 });
             }
         }
@@ -741,9 +757,17 @@ async fn stream_once(
         ChatEvent::Context {
             used,
             window: prefs.num_ctx,
+            prompt_eval_count: None,
+            truncated: false,
         },
     )?;
     let mut params = GenParams::from_prefs(prefs, used);
+    params.logprobs = {
+        let conn = env.state.db.lock().unwrap();
+        db::runtime_prefs(&conn)
+            .map(|prefs| db::token_lens_enabled(&prefs.token_lens))
+            .unwrap_or(true)
+    };
     params.keep_alive = Some(load_keep_alive(env.state));
     let known_tools: Vec<String> = if env.use_tools {
         env.tool_defs
@@ -769,7 +793,10 @@ async fn stream_once(
     let mut shown_v = 0usize;
     let mut shown_r = 0usize;
     let mut calls: Vec<ToolCall> = Vec::new();
-    let mut stats = crate::ollama::TurnStats::default();
+    let mut stats = crate::ollama::TurnStats {
+        logprobs_requested: params.logprobs,
+        ..crate::ollama::TurnStats::default()
+    };
     let tps = &mut *env.tps;
     let cancel = env.cancel;
     let on_event = env.on_event;
@@ -853,6 +880,11 @@ async fn stream_once(
                 Some(model_key),
                 MessageExtras {
                     route: route.map(str::to_string),
+                    tokens: Some(crate::tokens::build_lens(
+                        &stats.wire_logprobs,
+                        stats.logprobs_requested,
+                        stats.saw_logprobs,
+                    )),
                     ..Default::default()
                 },
             )?;
@@ -862,6 +894,15 @@ async fn stream_once(
         return Err(e);
     }
 
+    let _ = send(
+        env.on_event,
+        ChatEvent::Context {
+            used,
+            window: prefs.num_ctx,
+            prompt_eval_count: stats.prompt_eval_count,
+            truncated: crate::tokens::prompt_truncated(stats.prompt_eval_count, params.num_ctx),
+        },
+    );
     let (answer, parsed) = saved_reply(&text, prompt_mode);
     if prompt_mode {
         calls.extend(parsed);
@@ -878,7 +919,16 @@ async fn stream_once(
         turn_started.elapsed().as_millis() as u64,
         &stats,
     );
-    Ok(Streamed::Reply { answer, calls })
+    let tokens = crate::tokens::build_lens(
+        &stats.wire_logprobs,
+        stats.logprobs_requested,
+        stats.saw_logprobs,
+    );
+    Ok(Streamed::Reply {
+        answer,
+        calls,
+        tokens,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1379,6 +1429,7 @@ mod tests {
             tool_name: None,
             tool_ok: None,
             route: None,
+            tokens: None,
         };
         let w = to_wire(&[m]);
         let v = serde_json::to_value(&w[0]).unwrap();

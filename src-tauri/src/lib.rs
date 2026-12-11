@@ -24,6 +24,7 @@ mod prompt_tools;
 mod repo_map;
 mod router;
 mod think;
+mod tokens;
 mod tools;
 mod trace;
 mod verify;
@@ -117,6 +118,8 @@ struct RuntimeSettings {
     /// True only when `sandbox-exec` will actually wrap the command.
     shell_sandbox_active: bool,
     shell_sandbox_note: String,
+    /// When on, chat requests ask for token log probabilities.
+    token_lens: bool,
 }
 
 fn shell_policy(prefs: &db::RuntimePrefs) -> tools::ShellPolicy {
@@ -136,6 +139,7 @@ fn runtime_settings_view(prefs: &db::RuntimePrefs) -> RuntimeSettings {
         shell_sandbox: shell.enabled,
         shell_sandbox_active: matches!(shell.resolve(), tools::SandboxStatus::Active),
         shell_sandbox_note: shell.card_note(),
+        token_lens: db::token_lens_enabled(&prefs.token_lens),
     }
 }
 
@@ -152,6 +156,7 @@ fn set_runtime_settings(
     keep_alive: String,
     embedding_model: String,
     shell_sandbox: bool,
+    token_lens: bool,
 ) -> AppResult<RuntimeSettings> {
     let vram_budget = vram_budget.trim().to_string();
     let keep_alive = keep_alive.trim().to_string();
@@ -164,6 +169,7 @@ fn set_runtime_settings(
         keep_alive,
         embedding_model,
         shell_sandbox: if shell_sandbox { "on" } else { "off" }.into(),
+        token_lens: if token_lens { "on" } else { "off" }.into(),
     };
     db::set_runtime_prefs(&state.db.lock().unwrap(), &prefs)?;
     Ok(runtime_settings_view(&prefs))
@@ -1147,7 +1153,13 @@ async fn run_probes(
                 })
                 .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
             index += 1;
-            let outcome = probes::run_probe(&client, &model_name, model_key, probe).await;
+            let logprobs = {
+                let conn = state.db.lock().unwrap();
+                db::runtime_prefs(&conn)
+                    .map(|prefs| db::token_lens_enabled(&prefs.token_lens))
+                    .unwrap_or(true)
+            };
+            let outcome = probes::run_probe(&client, &model_name, model_key, probe, logprobs).await;
             let trace_id = {
                 let conn = state.db.lock().unwrap();
                 trace::persist(
@@ -1335,6 +1347,12 @@ async fn execute_lab(
                     variant,
                     repetition,
                     seed_is_dial: pairing.seed_is_dial(),
+                    logprobs: {
+                        let conn = state.db.lock().unwrap();
+                        db::runtime_prefs(&conn)
+                            .map(|prefs| db::token_lens_enabled(&prefs.token_lens))
+                            .unwrap_or(true)
+                    },
                 })
                 .await;
                 let trace_id = {
@@ -1532,6 +1550,173 @@ fn stage_fork(state: State<'_, AppState>, trace_id: String) -> AppResult<changes
     fork::stage(&state.db.lock().unwrap(), &trace_id)
 }
 
+const RECALL_KEY: &str = "recall-map";
+const RECALL_SETTING: &str = "recall_map_last";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+enum RecallEvent {
+    #[serde(rename_all = "camelCase")]
+    Started {
+        total: u32,
+        fact: String,
+        model: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Progress {
+        index: u32,
+        total: u32,
+        size: u32,
+        depth: f64,
+    },
+    Cell {
+        cell: tokens::RecallCell,
+    },
+    Finished {
+        run: tokens::RecallRun,
+    },
+}
+
+struct RecallGuard<'a>(&'a AppState);
+
+impl Drop for RecallGuard<'_> {
+    fn drop(&mut self) {
+        self.0.running.lock().unwrap().remove(RECALL_KEY);
+    }
+}
+
+fn send_recall(on_event: &Channel<RecallEvent>, event: RecallEvent) -> AppResult<()> {
+    on_event
+        .send(event)
+        .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))
+}
+
+/// Plants one fact at several depths and context sizes, then asks the model for it.
+/// Long prompts are slow on a laptop, so this runs one cell at a time and can be cancelled.
+#[tauri::command]
+async fn run_recall_map(
+    state: State<'_, AppState>,
+    model: String,
+    on_event: Channel<RecallEvent>,
+) -> AppResult<tokens::RecallRun> {
+    {
+        let mut running = state.running.lock().unwrap();
+        if running.contains_key(RECALL_KEY) {
+            return Err(AppError::Other("a recall map is already running".into()));
+        }
+        running.insert(RECALL_KEY.to_string(), Arc::new(AtomicBool::new(false)));
+    }
+    let _guard = RecallGuard(&state);
+    let cancel = state
+        .running
+        .lock()
+        .unwrap()
+        .get(RECALL_KEY)
+        .cloned()
+        .ok_or_else(|| AppError::Other("recall map was cancelled before it started".into()))?;
+    let (client, model_name) = state.client_for(&model)?;
+    let fact = tokens::fresh_fact();
+    let plan = tokens::recall_plan(&fact);
+    let total = plan.len() as u32;
+    send_recall(
+        &on_event,
+        RecallEvent::Started {
+            total,
+            fact: fact.clone(),
+            model: model.clone(),
+        },
+    )?;
+    let mut cells = Vec::new();
+    let mut cancelled = false;
+    for (index, prompt) in plan.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            cancelled = true;
+            break;
+        }
+        send_recall(
+            &on_event,
+            RecallEvent::Progress {
+                index: index as u32,
+                total,
+                size: prompt.size,
+                depth: prompt.depth,
+            },
+        )?;
+        let messages = vec![ollama::ChatMessage::text("user", prompt.prompt.clone())];
+        let params = context::GenParams {
+            num_ctx: prompt.size,
+            max_tokens: 32,
+            temperature: Some(0.0),
+            think: Some(false),
+            logprobs: false,
+            num_predict: Some(32),
+            ..context::GenParams::default()
+        };
+        let mut text = String::new();
+        let streamed = client
+            .chat_stream(&model_name, &messages, None, &params, &cancel, |chunk| {
+                if let Some(message) = chunk.message {
+                    text.push_str(&message.content);
+                }
+                Ok(())
+            })
+            .await;
+        let error = match streamed {
+            Ok(()) => None,
+            Err(err) => {
+                if cancel.load(Ordering::SeqCst) {
+                    cancelled = true;
+                }
+                Some(err.to_string())
+            }
+        };
+        let output: String = text.chars().take(240).collect();
+        let cell = tokens::RecallCell {
+            size: prompt.size,
+            depth: prompt.depth,
+            recalled: tokens::score_recall(&text, &fact),
+            output,
+            error,
+        };
+        cells.push(cell.clone());
+        send_recall(&on_event, RecallEvent::Cell { cell })?;
+        if cancelled {
+            break;
+        }
+    }
+    let run = tokens::RecallRun {
+        id: uuid::Uuid::new_v4().to_string(),
+        model,
+        fact,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        cancelled,
+        cells,
+    };
+    {
+        let conn = state.db.lock().unwrap();
+        let json = serde_json::to_string(&run).unwrap_or_default();
+        db::set_setting(&conn, RECALL_SETTING, &json)?;
+    }
+    send_recall(&on_event, RecallEvent::Finished { run: run.clone() })?;
+    Ok(run)
+}
+
+#[tauri::command]
+fn cancel_recall_map(state: State<'_, AppState>) {
+    if let Some(flag) = state.running.lock().unwrap().get(RECALL_KEY) {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+fn latest_recall_map(state: State<'_, AppState>) -> AppResult<Option<tokens::RecallRun>> {
+    let conn = state.db.lock().unwrap();
+    let Some(raw) = db::get_setting(&conn, RECALL_SETTING)? else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_str(&raw).ok())
+}
+
 pub(crate) fn title_from(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().take(8).collect();
     let mut t = words.join(" ");
@@ -1644,6 +1829,9 @@ pub fn run() {
             list_failures,
             fork_trace,
             stage_fork,
+            run_recall_map,
+            cancel_recall_map,
+            latest_recall_map,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

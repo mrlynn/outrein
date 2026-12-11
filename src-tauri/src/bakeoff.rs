@@ -687,6 +687,7 @@ mod tests {
             tool_name: tool_name.map(str::to_string),
             tool_ok,
             route: None,
+            tokens: None,
         }
     }
 

@@ -294,6 +294,114 @@ a:focus-visible,
   textarea {
     border: 1px solid ButtonText;
   }
+  .oh-tok,
+  .oh-tok-0,
+  .oh-tok-1,
+  .oh-tok-2,
+  .oh-tok-3,
+  .oh-recall-yes,
+  .oh-recall-no {
+    background: transparent !important;
+    color: CanvasText;
+  }
+  .oh-token-bar-fill {
+    background: CanvasText;
+  }
+}
+
+.oh-tok {
+  color: var(--oh-label);
+  background: transparent;
+  border: 0;
+  border-bottom: 0 solid transparent;
+  border-radius: 3px;
+  padding: 0 1px;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  white-space: pre-wrap;
+}
+.oh-tok-0 { background: color-mix(in srgb, var(--oh-label) 5%, transparent); }
+.oh-tok-1 {
+  background: color-mix(in srgb, var(--oh-label) 12%, transparent);
+  border-bottom-width: 1px;
+  border-bottom-style: dotted;
+}
+.oh-tok-2 {
+  background: color-mix(in srgb, var(--oh-label) 20%, transparent);
+  border-bottom-width: 2px;
+  border-bottom-style: solid;
+}
+.oh-tok-3 {
+  background: color-mix(in srgb, var(--oh-label) 34%, transparent);
+  border-bottom-width: 3px;
+  border-bottom-style: solid;
+}
+.oh-token-legend {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+}
+.oh-token-legend .oh-tok { cursor: default; }
+.oh-token-pop {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  top: calc(100% + 4px);
+  width: 240px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--oh-elevated, var(--oh-content));
+  box-shadow: var(--oh-shadow-pop, 0 8px 28px rgba(0, 0, 0, 0.16));
+  border: 0.5px solid var(--oh-separator);
+}
+.oh-token-bar {
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 99px;
+  background: var(--oh-fill-2);
+  overflow: hidden;
+}
+.oh-token-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--oh-label);
+  opacity: 0.72;
+}
+.oh-diverge-mark {
+  display: inline-block;
+  width: 2px;
+  height: 0.95em;
+  margin-right: 1px;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+  background: var(--oh-label);
+}
+.oh-recall-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  border-radius: 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--oh-label);
+}
+.oh-recall-yes {
+  background: color-mix(in srgb, var(--oh-green) 22%, transparent);
+  border-bottom-color: var(--oh-label);
+  border-bottom-style: solid;
+}
+.oh-recall-no {
+  background: var(--oh-fill);
+  border-bottom-style: dotted;
+  border-bottom-color: var(--oh-label-2);
+}
+.oh-recall-empty {
+  background: transparent;
+  border: 0.5px dashed var(--oh-separator);
 }
 
 @media (prefers-reduced-motion: reduce) {
