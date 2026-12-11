@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import { api, type BakeoffDetail, type ProbeSession, type RunSummary, type TraceView } from "../api";
+import {
+  api,
+  type BakeoffDetail,
+  type FailureHit,
+  type ForkEdits,
+  type ProbeSession,
+  type RunSummary,
+  type TraceView,
+} from "../api";
 import { EmptyNote, ErrorNote } from "./learn";
 import { ScreenFrame } from "./frame";
-import { TraceList } from "./TestView";
+import { RunDebugger } from "./RunDebugger";
 import { dayGroup, formatDuration, formatWhen } from "../ui/format";
 import { isActivateKey, rovingIndex } from "../ui/keys";
 import CheckIcon from "@mui/icons-material/CheckRounded";
@@ -12,6 +20,10 @@ interface Props {
   onOpenChat: (id: string) => void;
   fixtureRuns?: RunSummary[];
   fixtureTrace?: TraceView;
+  fixtureTraces?: Record<string, TraceView>;
+  fixtureSelected?: string;
+  fixtureIndex?: number;
+  fixtureFailures?: FailureHit[];
   active?: boolean;
   focusId?: string | null;
 }
@@ -22,21 +34,38 @@ const FILTERS = [
   { id: "compare", label: "Compare" },
   { id: "probe", label: "Probe" },
   { id: "bakeoff", label: "Bake-off" },
+  { id: "fork", label: "Fork" },
 ] as const;
 
 type FilterId = (typeof FILTERS)[number]["id"];
 
-export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = true, focusId }: Props) {
+export function InspectorView({
+  onOpenChat,
+  fixtureRuns,
+  fixtureTrace,
+  fixtureTraces,
+  fixtureSelected,
+  fixtureIndex,
+  fixtureFailures,
+  active = true,
+  focusId,
+}: Props) {
   const [runs, setRuns] = useState<RunSummary[]>(fixtureRuns ?? []);
-  const [selected, setSelected] = useState<string | null>(fixtureRuns?.[0]?.id ?? null);
+  const [selected, setSelected] = useState<string | null>(fixtureSelected ?? fixtureRuns?.[0]?.id ?? null);
   const [second, setSecond] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterId>("all");
-  const [trace, setTrace] = useState<TraceView | null>(fixtureTrace ?? null);
-  const [secondTrace, setSecondTrace] = useState<TraceView | null>(null);
+  const [gallery, setGallery] = useState(false);
+  const [failures, setFailures] = useState<FailureHit[]>(fixtureFailures ?? []);
+  const [trace, setTrace] = useState<TraceView | null>(
+    (fixtureSelected && fixtureTraces?.[fixtureSelected]) || fixtureTrace || null,
+  );
+  const [focusStep, setFocusStep] = useState<number | null>(fixtureIndex ?? null);
   const [probe, setProbe] = useState<ProbeSession | null>(null);
   const [bakeoff, setBakeoff] = useState<BakeoffDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!fixtureRuns);
+  const [forking, setForking] = useState(false);
+  const [stageNote, setStageNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (fixtureRuns) return;
@@ -54,6 +83,7 @@ export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = 
     if (!focusId) return;
     setSelected(focusId);
     setFilter("all");
+    setGallery(false);
   }, [focusId]);
 
   const visible = useMemo(
@@ -72,33 +102,31 @@ export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = 
   }, [visible]);
 
   const current = runs.find((run) => run.id === selected) ?? visible[0] ?? null;
+  const pinnedFixtureId = fixtureSelected ?? fixtureRuns?.[0]?.id;
 
   useEffect(() => {
-    if (!current || (fixtureTrace && current.id === fixtureRuns?.[0]?.id)) return;
+    if (!current) return;
+    const canned = fixtureTraces?.[current.id];
+    if (canned) {
+      setTrace(canned);
+      setProbe(null);
+      setBakeoff(null);
+      return;
+    }
+    if (fixtureTrace && current.id === pinnedFixtureId) return;
     setTrace(null);
     setProbe(null);
     setBakeoff(null);
     setError(null);
+    setStageNote(null);
     const load = () => {
       if (current.kind === "probe") return api.getProbeSession(current.id).then(setProbe);
       if (current.kind === "bakeoff") return api.getBakeoff(current.id).then(setBakeoff);
+      if (current.kind === "fork") return api.getTrace(current.id).then(setTrace);
       return api.inspectConversation(current.id).then(setTrace);
     };
     load().catch((e: unknown) => setError(String(e)));
-  }, [current, fixtureTrace, fixtureRuns]);
-
-  useEffect(() => {
-    if (!second || fixtureTrace) {
-      setSecondTrace(null);
-      return;
-    }
-    const run = runs.find((item) => item.id === second);
-    if (!run || run.kind === "probe" || run.kind === "bakeoff") {
-      setSecondTrace(null);
-      return;
-    }
-    api.inspectConversation(run.id).then(setSecondTrace).catch(() => setSecondTrace(null));
-  }, [second, runs, fixtureTrace]);
+  }, [current, fixtureTrace, fixtureTraces, pinnedFixtureId]);
 
   const flat = groups.flatMap((group) => group.rows);
   const onListKey = (event: React.KeyboardEvent) => {
@@ -106,6 +134,7 @@ export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = 
     const next = rovingIndex(index < 0 ? 0 : index, flat.length, event.key);
     if (next != null) {
       event.preventDefault();
+      setFocusStep(null);
       setSelected(flat[next].id);
       return;
     }
@@ -115,44 +144,116 @@ export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = 
     }
   };
 
+  function showFailures() {
+    setGallery(true);
+    if (fixtureFailures || failures.length > 0) return;
+    api.listFailures().then(setFailures).catch((e: unknown) => setError(String(e)));
+  }
+
+  function openFailure(hit: FailureHit) {
+    setFocusStep(hit.stepIndex);
+    setGallery(false);
+    setFilter("all");
+    if (!runs.some((run) => run.id === hit.traceId)) {
+      setRuns((list) => [
+        { id: hit.traceId, kind: "fork", title: hit.title, subtitle: hit.model ?? "Run", createdAt: hit.createdAt },
+        ...list,
+      ]);
+    }
+    setSelected(hit.traceId);
+    const canned = fixtureTraces?.[hit.traceId];
+    if (canned) setTrace(canned);
+  }
+
+  async function forkFrom(traceId: string, stepIndex: number, edits: ForkEdits) {
+    if (fixtureRuns) {
+      setStageNote("This preview does not call a model. A real fork resends the saved messages on a temporary copy.");
+      return;
+    }
+    setForking(true);
+    setError(null);
+    try {
+      const child = await api.forkTrace(traceId, stepIndex, edits);
+      setRuns((list) => [
+        { id: child.id, kind: "fork", title: child.title, subtitle: child.model ?? "Fork", createdAt: child.createdAt },
+        ...list,
+      ]);
+      setTrace(child);
+      setSelected(child.id);
+      setFocusStep(null);
+    } catch (e: unknown) {
+      setError(String(e));
+    } finally {
+      setForking(false);
+    }
+  }
+
+  async function stage(traceId: string) {
+    if (fixtureRuns) {
+      setStageNote("This preview does not write a changeset.");
+      return;
+    }
+    try {
+      const view = await api.stageFork(traceId);
+      setStageNote(
+        `Staged ${view.files.length} file${view.files.length === 1 ? "" : "s"} for review. The original folder is unchanged until you apply them.`,
+      );
+    } catch (e: unknown) {
+      setError(String(e));
+    }
+  }
+
   return (
-    <ScreenFrame title="Runs" active={active}>
+    <ScreenFrame
+      title="Runs"
+      active={active}
+      actions={
+        <Box
+          component="button"
+          type="button"
+          aria-pressed={gallery}
+          onClick={() => (gallery ? setGallery(false) : showFailures())}
+          sx={{
+            border: 0,
+            borderRadius: 99,
+            px: 1.2,
+            py: 0.45,
+            font: "inherit",
+            fontSize: 12,
+            fontWeight: 600,
+            bgcolor: gallery ? "var(--oh-accent)" : "var(--oh-fill)",
+            color: gallery ? "#fff" : "var(--oh-label)",
+          }}
+        >
+          Failures
+        </Box>
+      }
+    >
       {error && <ErrorNote>{error}</ErrorNote>}
       {loading && <Box className="oh-skeleton" sx={{ height: 240 }} />}
-      {!loading && runs.length === 0 && (
+      {!loading && runs.length === 0 && !gallery && (
         <EmptyNote
           title="No runs yet"
           body="Start a chat, compare two models, or run a probe. The timeline of that run will show up here."
         />
       )}
-      {runs.length > 0 && (
-        <Box sx={{ display: "grid", gridTemplateColumns: "240px 1fr", gap: 3, alignItems: "start" }}>
+      {(runs.length > 0 || gallery) && !loading && (
+        <Box sx={{ display: "grid", gridTemplateColumns: "220px minmax(0, 1fr)", gap: 3, alignItems: "start" }}>
           <Box>
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mb: 1 }} role="toolbar" aria-label="Filter runs">
               {FILTERS.map((item) => {
-                const on = filter === item.id;
+                const on = !gallery && filter === item.id;
                 return (
                   <Box
                     key={item.id}
                     component="button"
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setFilter(item.id)}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 0.4,
-                      border: 0,
-                      cursor: "pointer",
-                      font: "inherit",
-                      fontSize: 12,
-                      fontWeight: 600,
-                      px: 0.9,
-                      py: 0.35,
-                      borderRadius: "999px",
-                      color: "var(--oh-label)",
-                      bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)",
+                    onClick={() => {
+                      setGallery(false);
+                      setFilter(item.id);
                     }}
+                    sx={chip(on)}
                   >
                     {on && <CheckIcon sx={{ fontSize: 13, color: "var(--oh-accent)" }} />}
                     {item.label}
@@ -160,77 +261,125 @@ export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = 
                 );
               })}
             </Box>
-            <Box
-              role="listbox"
-              aria-label="Runs"
-              aria-multiselectable={second != null}
-              tabIndex={0}
-              onKeyDown={onListKey}
-              sx={{ display: "flex", flexDirection: "column", gap: 1.25, outline: "none" }}
-            >
-              {groups.map((group) => (
-                <Box key={group.label}>
-                  <Typography sx={{ px: 1.25, pb: 0.4, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
-                    {group.label}
-                  </Typography>
-                  {group.rows.map((run) => {
-                    const on = run.id === selected || run.id === second;
-                    return (
-                      <Box
-                        key={`${run.kind}-${run.id}`}
-                        component="button"
-                        type="button"
-                        role="option"
-                        aria-selected={on}
-                        onClick={(event) => {
-                          if (event.metaKey || event.shiftKey) setSecond(run.id === second ? null : run.id);
-                          else {
-                            setSelected(run.id);
-                            setSecond(null);
-                          }
-                        }}
-                        sx={{
-                          display: "block",
-                          width: "100%",
-                          textAlign: "left",
-                          border: 0,
-                          cursor: "pointer",
-                          font: "inherit",
-                          color: "inherit",
-                          px: 1.25,
-                          py: 0.85,
-                          borderRadius: "var(--oh-radius-sm)",
-                          bgcolor: on ? "var(--oh-accent-soft)" : "transparent",
-                        }}
-                      >
-                        <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
-                          {run.title}
-                        </Typography>
-                        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
-                          {kindLabel(run.kind)} · {run.subtitle} · {formatWhen(run.createdAt)}
-                        </Typography>
-                      </Box>
-                    );
-                  })}
-                </Box>
-              ))}
-            </Box>
-            <Typography sx={{ px: 1.25, pt: 1, fontSize: 12, color: "var(--oh-label-2)" }}>
-              Shift-click a second run to compare timelines.
-            </Typography>
+            {gallery ? (
+              <Box role="listbox" aria-label="Failures" sx={{ display: "flex", flexDirection: "column", gap: 0.4 }}>
+                {failures.length === 0 && (
+                  <Typography sx={{ px: 1.25, fontSize: 13, color: "var(--oh-label-2)" }}>No named failures yet.</Typography>
+                )}
+                {failures.map((hit) => {
+                  const on = trace?.id === hit.traceId && focusStep === hit.stepIndex;
+                  return (
+                    <Box
+                      key={`${hit.traceId}-${hit.stepIndex}-${hit.kind}`}
+                      component="button"
+                      type="button"
+                      role="option"
+                      aria-selected={on}
+                      onClick={() => openFailure(hit)}
+                      sx={rowButton(on)}
+                    >
+                      <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+                        {hit.label}
+                      </Typography>
+                      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+                        {hit.title}
+                      </Typography>
+                    </Box>
+                  );
+                })}
+              </Box>
+            ) : (
+              <Box
+                role="listbox"
+                aria-label="Runs"
+                aria-multiselectable={second != null}
+                tabIndex={0}
+                onKeyDown={onListKey}
+                sx={{ display: "flex", flexDirection: "column", gap: 1.25, outline: "none" }}
+              >
+                {groups.map((group) => (
+                  <Box key={group.label}>
+                    <Typography sx={{ px: 1.25, pb: 0.4, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
+                      {group.label}
+                    </Typography>
+                    {group.rows.map((run) => {
+                      const on = run.id === selected || run.id === second;
+                      return (
+                        <Box
+                          key={`${run.kind}-${run.id}`}
+                          component="button"
+                          type="button"
+                          role="option"
+                          aria-selected={on}
+                          onClick={(event) => {
+                            setFocusStep(null);
+                            if (event.metaKey || event.shiftKey) setSecond(run.id === second ? null : run.id);
+                            else {
+                              setSelected(run.id);
+                              setSecond(null);
+                            }
+                          }}
+                          sx={rowButton(on)}
+                        >
+                          <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+                            {run.title}
+                          </Typography>
+                          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+                            {kindLabel(run.kind)} · {run.subtitle} · {formatWhen(run.createdAt)}
+                          </Typography>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                ))}
+              </Box>
+            )}
           </Box>
 
-          <Box sx={{ display: "grid", gridTemplateColumns: second && (secondTrace || fixtureTrace) ? "1fr 1fr" : "1fr", gap: 2 }}>
-            <RunBody
-              trace={trace}
-              probe={probe}
-              bakeoff={bakeoff}
-              onOpenChat={onOpenChat}
-            />
-            {second && secondTrace && (
+          <Box sx={{ minWidth: 0 }}>
+            {trace && (
+              <TracePane
+                trace={trace}
+                focusStep={focusStep}
+                forking={forking}
+                stageNote={stageNote}
+                onOpenChat={onOpenChat}
+                onFork={(index, edits) => void forkFrom(trace.id, index, edits)}
+                onStage={trace.forkFiles && trace.forkFiles.length > 0 ? () => void stage(trace.id) : undefined}
+              />
+            )}
+            {probe && (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
+                {probe.results.map((result) => (
+                  <Box key={result.id}>
+                    <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.75 }}>
+                      {result.title} · {result.model}
+                    </Typography>
+                    <RunDebugger steps={result.steps} replayable={result.steps.some((step) => step.request)} />
+                  </Box>
+                ))}
+              </Box>
+            )}
+            {bakeoff && (
               <Box>
+                <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.5 }}>Bake-off</Typography>
+                <Typography sx={{ fontSize: 14, lineHeight: 1.5, mb: 2 }}>{bakeoff.prompt}</Typography>
+                {bakeoff.runs.map((run) => (
+                  <Box key={run.id} sx={{ py: 1, borderTop: "0.5px solid var(--oh-separator)" }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{run.model}</Typography>
+                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                      {run.steps} steps · {run.toolCalls} tool calls · {formatDuration(run.wallMs)}
+                      {run.tokensPerSecond != null ? ` · ${run.tokensPerSecond.toFixed(1)} tok/s` : ""}
+                      {run.verifyOk === true ? " · verify passed" : run.verifyOk === false ? " · verify failed" : ""}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            )}
+            {second && fixtureTraces?.[second] && (
+              <Box sx={{ mt: 2 }}>
                 <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>Compared run</Typography>
-                <TraceList steps={secondTrace.steps} />
+                <RunDebugger steps={fixtureTraces[second].steps} replayable={Boolean(fixtureTraces[second].replayable)} />
               </Box>
             )}
           </Box>
@@ -240,74 +389,89 @@ export function InspectorView({ onOpenChat, fixtureRuns, fixtureTrace, active = 
   );
 }
 
-function RunBody({
+function TracePane({
   trace,
-  probe,
-  bakeoff,
+  focusStep,
+  forking,
+  stageNote,
   onOpenChat,
+  onFork,
+  onStage,
 }: {
-  trace: TraceView | null;
-  probe: ProbeSession | null;
-  bakeoff: BakeoffDetail | null;
+  trace: TraceView;
+  focusStep: number | null;
+  forking: boolean;
+  stageNote: string | null;
   onOpenChat: (id: string) => void;
+  onFork: (index: number, edits: ForkEdits) => void;
+  onStage?: () => void;
 }) {
+  const replayable = Boolean(trace.replayable);
   return (
-    <Box>
-      {trace && (
-        <>
-          <Origin note={trace.origin} model={trace.model} />
-          <TraceList steps={trace.steps} />
-          {trace.conversationId && (
-            <Box
-              component="button"
-              type="button"
-              onClick={() => onOpenChat(trace.conversationId!)}
-              sx={{
-                mt: 2,
-                border: 0,
-                bgcolor: "transparent",
-                color: "var(--oh-accent)",
-                cursor: "pointer",
-                font: "inherit",
-                fontSize: 13,
-                p: 0,
-              }}
-            >
-              Open this chat
-            </Box>
-          )}
-        </>
+    <>
+      <Origin note={trace.origin} model={trace.model} replayable={replayable} />
+      {trace.branches && trace.branches.length > 0 && (
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
+          {trace.branches.length} fork{trace.branches.length === 1 ? "" : "s"} from this run
+        </Typography>
       )}
-      {probe && (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
-          {probe.results.map((result) => (
-            <Box key={result.id}>
-              <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.75 }}>
-                {result.title} · {result.model}
-              </Typography>
-              <TraceList steps={result.steps} />
-            </Box>
-          ))}
+      <RunDebugger
+        key={`${trace.id}:${focusStep ?? "start"}`}
+        steps={trace.steps}
+        replayable={replayable}
+        parentSteps={trace.parentSteps}
+        parentTitle={trace.parentTitle}
+        forkFiles={trace.forkFiles}
+        initialStep={focusStep ?? undefined}
+        forking={forking}
+        stageNote={stageNote}
+        onFork={onFork}
+        onStage={onStage}
+      />
+      {trace.conversationId && (
+        <Box
+          component="button"
+          type="button"
+          onClick={() => onOpenChat(trace.conversationId!)}
+          sx={{ mt: 2, border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 13, p: 0 }}
+        >
+          Open this chat
         </Box>
       )}
-      {bakeoff && (
-        <Box>
-          <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.5 }}>Bake-off</Typography>
-          <Typography sx={{ fontSize: 14, lineHeight: 1.5, mb: 2 }}>{bakeoff.prompt}</Typography>
-          {bakeoff.runs.map((run) => (
-            <Box key={run.id} sx={{ py: 1, borderTop: "0.5px solid var(--oh-separator)" }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{run.model}</Typography>
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
-                {run.steps} steps · {run.toolCalls} tool calls · {formatDuration(run.wallMs)}
-                {run.tokensPerSecond != null ? ` · ${run.tokensPerSecond.toFixed(1)} tok/s` : ""}
-                {run.verifyOk === true ? " · verify passed" : run.verifyOk === false ? " · verify failed" : ""}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
-      )}
-    </Box>
+    </>
   );
+}
+
+function chip(on: boolean) {
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 0.4,
+    border: 0,
+    font: "inherit",
+    fontSize: 12,
+    fontWeight: 600,
+    px: 0.9,
+    py: 0.35,
+    borderRadius: "999px",
+    color: "var(--oh-label)",
+    bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)",
+  };
+}
+
+function rowButton(on: boolean) {
+  return {
+    display: "block" as const,
+    width: "100%",
+    textAlign: "left" as const,
+    border: 0,
+    font: "inherit",
+    color: "inherit",
+    px: 1.25,
+    py: 0.85,
+    borderRadius: "var(--oh-radius-sm)",
+    bgcolor: on ? "var(--oh-accent-soft)" : "transparent",
+  };
 }
 
 function kindLabel(kind: string): string {
@@ -320,20 +484,23 @@ function kindLabel(kind: string): string {
       return "Probe";
     case "bakeoff":
       return "Bake-off";
+    case "fork":
+      return "Fork";
     default:
       return kind;
   }
 }
 
-function Origin({ note, model }: { note: string; model: string | null }) {
-  const text =
-    note === "recorded"
-      ? "Recorded while this run happened."
-      : note === "rebuilt"
-        ? "Rebuilt from the saved transcript. Older chats do not have the original request bytes."
+function Origin({ note, model, replayable }: { note: string; model: string | null; replayable: boolean }) {
+  const text = replayable
+    ? "Recorded while this run happened. Every model step kept the messages, tools, and options that were sent."
+    : note === "rebuilt"
+      ? "This run cannot be replayed exactly. It was saved before each step kept its full request, or it was rebuilt from the transcript."
+      : note === "recorded"
+        ? "Recorded while this run happened."
         : note;
   return (
-    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2 }}>
+    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.5, lineHeight: 1.45 }}>
       {model ? `${model}. ` : ""}
       {text}
     </Typography>

@@ -802,30 +802,7 @@ pub async fn run_probe(
         .collect();
     let tool_ref = (!tools.is_empty()).then_some(tools.as_slice());
     let mut builder = trace::Builder::new(model_key);
-    if let Some(system) = messages.iter().find(|m| m.role == "system") {
-        builder.step("system", "System prompt", system.content.clone(), None);
-    }
-    if tools.is_empty() {
-        builder.step(
-            "tools",
-            "Tool schemas",
-            "This probe does not offer tools.",
-            None,
-        );
-    } else {
-        builder.step(
-            "tools",
-            "Tool schemas",
-            serde_json::to_string_pretty(&tools).unwrap_or_else(|_| "[]".into()),
-            None,
-        );
-    }
-    builder.step(
-        "template",
-        "Messages sent",
-        trace::render_chat(&messages),
-        None,
-    );
+    let known_tools: Vec<String> = probe.tools.iter().map(|tool| tool.name.clone()).collect();
 
     let params = GenParams {
         num_ctx: if matches!(probe.expect, Expect::Needle { .. }) {
@@ -838,17 +815,25 @@ pub async fn run_probe(
         think: Some(false),
         keep_alive: None,
     };
+    builder.begin_turn(
+        &messages,
+        tool_ref,
+        false,
+        &params,
+        model_name,
+        &known_tools,
+    );
     let cancel = AtomicBool::new(false);
     let mut text = String::new();
     let mut calls: Vec<ToolCall> = Vec::new();
-    let mut eval_count = None;
-    let mut eval_duration = None;
+    let mut stats = crate::ollama::TurnStats::default();
     let started = Instant::now();
     let streamed = client
         .chat_stream(model_name, &messages, tool_ref, &params, &cancel, |chunk| {
             if cancel.load(Ordering::SeqCst) {
                 return Err(AppError::Other("cancelled".into()));
             }
+            stats.observe(&chunk);
             if let Some(message) = chunk.message {
                 if !message.content.is_empty() {
                     text.push_str(&message.content);
@@ -857,17 +842,11 @@ pub async fn run_probe(
                     calls.extend(more);
                 }
             }
-            if let Some(n) = chunk.eval_count {
-                eval_count = Some(n);
-            }
-            if let Some(ns) = chunk.eval_duration {
-                eval_duration = Some(ns);
-            }
             Ok(())
         })
         .await;
     let latency_ms = started.elapsed().as_millis() as u64;
-    let tokens_per_second = match (eval_count, eval_duration) {
+    let tokens_per_second = match (stats.eval_count, stats.eval_duration) {
         (Some(n), Some(ns)) if ns > 0 => Some(n as f64 / (ns as f64 / 1e9)),
         _ if latency_ms > 0 && !text.is_empty() => {
             let tokens = (text.chars().count() / 4).max(1) as f64;
@@ -876,7 +855,7 @@ pub async fn run_probe(
         _ => None,
     };
     if let Err(err) = streamed {
-        builder.step("repair", "The model request failed", err.to_string(), None);
+        builder.abandon_turn(&err.to_string());
         return ProbeOutcome {
             score: Score {
                 score: 0.0,
@@ -903,39 +882,16 @@ pub async fn run_probe(
     } else {
         text.clone()
     };
-    builder.step(
-        "model",
-        "Model turn",
-        if shown.is_empty() {
-            "(empty reply)".into()
-        } else {
-            shown.clone()
-        },
-        Some(latency_ms),
-    );
-    for call in &calls {
-        if let Some(err) = &call.parse_error {
-            builder.step("repair", "Repair · invalid tool call", err.clone(), None);
-        }
-        builder.step(
-            "tool_call",
-            format!("Tool call · {}", call.function.name),
-            call.function.arguments.to_string(),
-            None,
-        );
-    }
-    let timing = match tokens_per_second {
-        Some(tps) => format!("{latency_ms} ms · {tps:.1} tokens/sec"),
-        None => format!("{latency_ms} ms"),
-    };
-    builder.step("timing", "Timing", timing, Some(latency_ms));
+    builder.end_turn(&shown, &calls, tokens_per_second, latency_ms, &stats);
+    let mut steps = builder.steps().to_vec();
+    trace::annotate_recovery(&mut steps);
     ProbeOutcome {
         score,
         latency_ms,
         tokens_per_second,
         output: shown,
         error: None,
-        steps: builder.steps().to_vec(),
+        steps,
     }
 }
 

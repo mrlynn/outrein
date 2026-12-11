@@ -279,6 +279,7 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
                             arguments: c.arguments.clone(),
                         },
                         parse_error: c.parse_error.clone(),
+                        raw: None,
                     })
                     .collect()
             }),
@@ -734,7 +735,6 @@ async fn stream_once(
     }
     wire.extend(prepare_history(&history, prompt_mode));
     let native_tools = (env.use_tools && !prompt_mode).then_some(env.tool_defs);
-    crate::trace::record_request(env.state, env.conv, &wire, native_tools, prompt_mode);
     let tool_tokens = native_tools
         .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
         .unwrap_or(0);
@@ -752,12 +752,31 @@ async fn stream_once(
     )?;
     let mut params = GenParams::from_prefs(prefs, used);
     params.keep_alive = Some(load_keep_alive(env.state));
+    let known_tools: Vec<String> = if env.use_tools {
+        env.tool_defs
+            .iter()
+            .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    crate::trace::record_request(
+        env.state,
+        env.conv,
+        &wire,
+        native_tools,
+        prompt_mode,
+        &params,
+        &model_name,
+        &known_tools,
+    );
 
     let mut text = String::new();
     let turn_started = std::time::Instant::now();
     let mut shown_v = 0usize;
     let mut shown_r = 0usize;
     let mut calls: Vec<ToolCall> = Vec::new();
+    let mut stats = crate::ollama::TurnStats::default();
     let tps = &mut *env.tps;
     let cancel = env.cancel;
     let on_event = env.on_event;
@@ -766,6 +785,7 @@ async fn stream_once(
             if cancel.load(Ordering::SeqCst) {
                 return Err(AppError::Other("cancelled".into()));
             }
+            stats.observe(&chunk);
             if let Some(m) = chunk.message {
                 if !m.content.is_empty() {
                     text.push_str(&m.content);
@@ -828,6 +848,7 @@ async fn stream_once(
             );
             return Ok(Streamed::RetryPrompt);
         }
+        crate::trace::record_abandoned(env.state, env.conv, &e.to_string());
         if cancel.load(Ordering::SeqCst) && !text.is_empty() {
             let (visible, _) = saved_reply(&text, prompt_mode);
             let conn = env.state.db.lock().unwrap();
@@ -862,6 +883,7 @@ async fn stream_once(
         &calls,
         *env.tps,
         turn_started.elapsed().as_millis() as u64,
+        &stats,
     );
     Ok(Streamed::Reply { answer, calls })
 }
@@ -923,6 +945,7 @@ async fn run_verify(
         )?
     };
     send(on_event, ChatEvent::ToolResult { message })?;
+    crate::trace::record_tool_result(state, ctx.conv, "verify", ok, &output);
     if cancel.load(Ordering::SeqCst) || output.contains("stopped the run") {
         return Ok(VerifyOutcome::Cancelled);
     }
@@ -1138,13 +1161,7 @@ async fn run_one(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
     if let Some(err) = &call.parse_error {
-        return Ok((
-            false,
-            format!(
-                "Error: could not parse this tool call ({err}). Call it again with one JSON object, \
-                 shaped like {{\"name\": \"tool_name\", \"arguments\": {{...}}}}."
-            ),
-        ));
+        return Ok((false, crate::failures::invalid_json_sent_back(err)));
     }
     let verify = call.name == "verify";
     if !verify
@@ -1577,6 +1594,102 @@ mod tests {
         assert_eq!(kinds.first().map(String::as_str), Some("started"));
         assert_eq!(kinds.last().map(String::as_str), Some("finished"));
         assert!(!kinds.contains(&"approvalNeeded".to_string()));
+    }
+
+    #[tokio::test]
+    async fn classifies_failures_from_the_fake_model() {
+        let repeated = "The capital is Paris. ".repeat(8);
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":\"{nope\"}}]},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":30,\"eval_count\":2,\"eval_duration\":1000000}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"nope\",\"arguments\":{}}}]},\"done\":true,\"done_reason\":\"stop\"}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{}}}]},\"done\":true,\"done_reason\":\"stop\"}\n".into(),
+            format!(
+                "{{\"message\":{{\"role\":\"assistant\",\"content\":{}}},\"done\":true,\"done_reason\":\"length\",\"prompt_eval_count\":20,\"eval_count\":8,\"eval_duration\":1000000}}\n",
+                serde_json::to_string(&repeated).unwrap()
+            ),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "Reply with exactly \"teal\" and do not use tools.".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let trace =
+            crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(trace.replayable, "the run should keep its full request");
+        let model = trace
+            .steps
+            .iter()
+            .find(|step| step.kind == "model")
+            .unwrap();
+        let request = model.request.as_ref().unwrap();
+        assert!(
+            request
+                .messages
+                .iter()
+                .any(|message| message.content.contains("teal"))
+        );
+        assert!(request.options.num_ctx > 0);
+        assert_eq!(model.response.as_ref().unwrap().prompt_eval_count, Some(30));
+        let kinds: Vec<_> = trace
+            .steps
+            .iter()
+            .filter_map(|step| step.failure.as_ref().map(|failure| failure.kind))
+            .collect();
+        assert!(
+            kinds.contains(&crate::failures::FailureKind::InvalidJson),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&crate::failures::FailureKind::UnknownTool),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&crate::failures::FailureKind::BadArguments),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&crate::failures::FailureKind::Truncation),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&crate::failures::FailureKind::Repetition),
+            "{kinds:?}"
+        );
+        let json = trace
+            .steps
+            .iter()
+            .find_map(|step| {
+                step.failure
+                    .as_ref()
+                    .filter(|failure| failure.kind == crate::failures::FailureKind::InvalidJson)
+            })
+            .unwrap();
+        assert!(json.raw.contains("{nope"), "{}", json.raw);
+        assert!(json.bad_at.is_some());
+        let replay = crate::trace::replay_request(
+            &trace.steps,
+            trace
+                .steps
+                .iter()
+                .position(|step| step.kind == "model")
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(replay.messages.iter().any(|message| message.role == "user"));
     }
 
     #[tokio::test]

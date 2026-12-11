@@ -35,7 +35,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - **Explore**: a library of installed Ollama models (`/api/tags`, `/api/show`) and Hugging Face model cards (search, README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page
 - **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
 - **Test**: a curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens/sec). Results are a scorecard with the raw reply and the harness trace. Probes are JSON or TOML; drop your own into the probes folder next to the database. Bake-off history stays beside the probes
-- **Runs**: a timeline of a chat, a comparison, a probe, or a bake-off — system prompt, tool schemas, the rendered chat template, each model turn, tool results, repairs, and timing
+- **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, or a fork. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, or the temperature and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. The Test scorecard shows a repair rate. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
 
@@ -56,6 +56,8 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | ⌘F | Search chats |
 | ⌃⌘S | Show or hide the sidebar |
 | ⌘, | Settings |
+| ← / → | Previous / next step, on the Runs debugger |
+| Space | Play or pause the Runs debugger |
 
 When the agent asks to run a tool, Return allows it once and Esc denies it. Right-click or double-click a chat in the sidebar to rename it.
 
@@ -118,7 +120,9 @@ src-tauri/src/
   catalog.rs         Model cards, plain-language summaries, spec rows, Hub cache
   huggingface.rs     Hugging Face search, model cards, config, and README benchmarks
   probes.rs          Probe definitions (JSON/TOML), scoring, and the probe runner
-  trace.rs           Harness timeline: recorded while a chat runs, or rebuilt from messages
+  trace.rs           Harness timeline: full request per step, recorded while a chat runs, or rebuilt from messages
+  failures.rs        Names a bad model turn: invalid JSON, unknown tool, bad arguments, truncation, repetition, ignored instructions
+  fork.rs            Re-runs a saved model turn on a temporary workspace copy and links the branch
   agent.rs           Agent loop: stream, run tools with approvals, repeat
   context.rs         Token estimates, context-window compaction, sampling prefs
   think.rs           `<think>` blocks: stream them folded, omit them from history
@@ -147,8 +151,9 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 
 ```sh
 npm run build                                       # type-check + bundle the UI
+npm test                                            # Vitest, including the scrubber keys and the failure atlas
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
-                                                    # Changeset review, bake-off, Hub fixtures, the probe runner, and traces use no network
+                                                    # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```
 
 ## License

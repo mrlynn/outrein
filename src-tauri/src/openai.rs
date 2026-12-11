@@ -78,6 +78,8 @@ struct DeltaFunction {
 struct Usage {
     #[serde(default)]
     completion_tokens: Option<u64>,
+    #[serde(default)]
+    prompt_tokens: Option<u64>,
 }
 
 #[derive(Default)]
@@ -184,6 +186,8 @@ impl OpenAiCompat {
 
         let mut calls: BTreeMap<usize, PartialCall> = BTreeMap::new();
         let mut completion_tokens = None;
+        let mut prompt_tokens = None;
+        let mut done_reason = None;
         let mut buf: Vec<u8> = Vec::new();
         let mut stream = res.bytes_stream();
         'outer: loop {
@@ -215,6 +219,7 @@ impl OpenAiCompat {
                 }
                 if let Some(u) = chunk.usage {
                     completion_tokens = u.completion_tokens.or(completion_tokens);
+                    prompt_tokens = u.prompt_tokens.or(prompt_tokens);
                 }
                 for choice in chunk.choices {
                     if let Some(text) = choice.delta.content.filter(|t| !t.is_empty()) {
@@ -237,7 +242,9 @@ impl OpenAiCompat {
                             }
                         }
                     }
-                    let _ = choice.finish_reason;
+                    if let Some(reason) = choice.finish_reason.filter(|s| !s.is_empty()) {
+                        done_reason = Some(reason);
+                    }
                 }
             }
         }
@@ -256,6 +263,7 @@ impl OpenAiCompat {
                     id: p.id,
                     function: ToolCallFunction { name, arguments },
                     parse_error,
+                    raw: (!p.args.trim().is_empty()).then(|| p.args.clone()),
                 }
             })
             .collect();
@@ -269,7 +277,9 @@ impl OpenAiCompat {
             done: true,
             eval_count: completion_tokens,
             eval_duration: completion_tokens.map(|_| elapsed.as_nanos() as u64),
-            error: None,
+            prompt_eval_count: prompt_tokens,
+            done_reason,
+            ..Default::default()
         })
     }
 }
@@ -430,6 +440,7 @@ mod tests {
                         arguments: json!({"path": "."}),
                     },
                     parse_error: None,
+                    raw: None,
                 }]),
                 ..Default::default()
             },

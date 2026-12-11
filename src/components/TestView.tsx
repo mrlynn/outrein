@@ -26,6 +26,7 @@ import { ErrorNote } from "./learn";
 import { ChoiceRow, MarkGlyph, ScreenFrame, TabBar } from "./frame";
 import { estimateRunSeconds, formatDuration, formatEstimate, formatWhen, sessionMeans, winnerLine } from "../ui/format";
 import { marksInOrder } from "../ui/marks";
+import { repairRateText } from "../runLanes";
 
 interface Props {
   models: ModelEntry[];
@@ -490,6 +491,7 @@ function ProbeCells({
               {hit.tokensPerSecond != null ? `${hit.tokensPerSecond.toFixed(1)} tok/s · ` : ""}
               {formatDuration(hit.latencyMs)}
             </Typography>
+            <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>Repair rate {repairRateText(hit.steps)}</Typography>
           </Box>
         );
       })}
