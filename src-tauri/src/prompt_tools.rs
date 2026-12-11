@@ -61,6 +61,7 @@ fn invalid_call(body: &str, error: String) -> ToolCall {
             arguments: Value::Object(Default::default()),
         },
         parse_error: Some(format!("{error}; raw: {shown}")),
+        raw: Some(raw.to_string()),
     }
 }
 
@@ -93,6 +94,7 @@ fn parse_call(body: &str) -> Result<ToolCall, String> {
         id: None,
         function: ToolCallFunction { name, arguments },
         parse_error: None,
+        raw: Some(body.to_string()),
     })
 }
 
@@ -194,6 +196,7 @@ mod tests {
                         arguments: json!({"path": "."}),
                     },
                     parse_error: None,
+                    raw: None,
                 }]),
                 ..Default::default()
             },

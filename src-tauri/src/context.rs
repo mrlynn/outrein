@@ -333,6 +333,7 @@ mod tests {
                     arguments: json!({"path": "src/main.rs"}),
                 },
                 parse_error: None,
+                raw: None,
             }]),
             tool_name: None,
             tool_call_id: None,

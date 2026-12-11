@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { ExplorePage, Message, ModelEntry, ModelProfile, ProbeSession, RunSummary, SpecRow, TraceView } from "./api";
+import type { ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -171,10 +171,29 @@ const PROBES = [
   { id: "latency.pong", title: "Ping", category: "latency", categoryLabel: "Latency", blurb: "Shows how long the model takes to start answering.", source: "built-in" },
 ];
 
-const STEPS = [
-  { kind: "request", title: "Request", body: "system: You are a careful assistant.\nuser: What is 17 × 23?", atMs: 0, durationMs: null },
-  { kind: "model", title: "Model reply", body: "17 × 23 = 391", atMs: 840, durationMs: 840 },
+const STEPS: TraceStep[] = [
+  { kind: "system", title: "System prompt", body: "You are a careful assistant.", atMs: 2, durationMs: null },
+  { kind: "model", title: "Model turn 1", body: "17 × 23 is 391.", atMs: 840, durationMs: 820 },
 ];
+
+const PROBE_REPAIR: TraceStep = {
+  kind: "repair",
+  title: "Repair · Invalid JSON",
+  body: "The harness did not run this call. It sent the error back so the model can try again.",
+  atMs: 900,
+  durationMs: null,
+  raw: "{nope",
+  failure: {
+    kind: "invalid_json",
+    label: "Invalid JSON",
+    raw: "{nope",
+    badAt: 1,
+    expected: "A tool call is one JSON object with a name and an arguments object.",
+    sentBack: "Error: could not parse this tool call. Call it again with one JSON object.",
+    recovered: false,
+    why: "The harness did not run this call. It sent the error back so the model can try again with one JSON object.",
+  },
+};
 
 const SESSION: ProbeSession = {
   id: "preview-session",
@@ -217,31 +236,127 @@ function result(
     detail: passed ? "Matched the expected value." : "The number was not 391.",
     error: null,
     traceId: "trace",
-    steps: STEPS,
+    steps: passed ? STEPS : [...STEPS, PROBE_REPAIR],
   };
 }
 
+const SENT = "The harness sends these messages in order. The model server then applies this model's chat template. OpenHarness does not rewrite that template.";
+const SYSTEM = "You are a careful assistant. Use the add tool for arithmetic.";
+const ASK = "What is 17 × 23?";
+const ADD_SCHEMA = [
+  {
+    type: "function",
+    function: {
+      name: "add",
+      parameters: { type: "object", required: ["a", "b"], properties: { a: { type: "number" }, b: { type: "number" } } },
+    },
+  },
+];
+const REQUEST = {
+  modelKey: "ollama::qwen2.5:7b",
+  model: "qwen2.5:7b",
+  messages: [
+    { role: "system", content: SYSTEM },
+    { role: "user", content: ASK },
+  ],
+  tools: ADD_SCHEMA,
+  options: { numCtx: 4096, temperature: 0.2, keepAlive: "15m", maxTokens: 2048 },
+  knownTools: ["add"],
+};
+const INVALID: FailureRecord = {
+  kind: "invalid_json",
+  label: "Invalid JSON",
+  raw: "{nope",
+  badAt: 1,
+  expected: 'A tool call is one JSON object with a name and an arguments object, for example {"name": "read_file", "arguments": {"path": "notes.txt"}}.',
+  sentBack: 'Error: could not parse this tool call (expected value at line 1 column 2). Call it again with one JSON object, shaped like {"name": "tool_name", "arguments": {...}}.',
+  recovered: true,
+  why: "The harness did not run this call. It sent the error back so the model can try again with one JSON object.",
+  tool: "add",
+};
+
 const TRACE: TraceView = {
-  id: "trace-preview",
+  id: "chat-1",
   conversationId: "chat-1",
   source: "chat",
   title: "What is 17 × 23?",
   model: "qwen2.5:7b",
   createdAt: "2026-12-11T08:00:00Z",
   origin: "recorded",
+  replayable: true,
   steps: [
-    { kind: "system", title: "System prompt", body: "You are a careful assistant. Use tools when they help.", atMs: 0, durationMs: null },
-    { kind: "tools", title: "Tool schemas", body: "get_weather(city: string)\nadd(a: number, b: number)", atMs: 2, durationMs: null },
-    { kind: "template", title: "Messages sent", body: "The harness sends these messages in order. The model server then applies this model's chat template. OpenHarness does not rewrite that template.\n\n<|system|>\nYou are a careful assistant.\n<|user|>\nWhat is 17 × 23?\n", atMs: 4, durationMs: null },
-    { kind: "model", title: "Model turn", body: "<tool_call>{\"name\":\"add\",\"arguments\":{\"a\":17,\"b\":23}}</tool_call>", atMs: 640, durationMs: 630 },
-    { kind: "tool", title: "Tool result", body: "391", atMs: 648, durationMs: 6 },
-    { kind: "model", title: "Model turn", body: "17 × 23 is 391.", atMs: 1210, durationMs: 560 },
-    { kind: "repair", title: "Repair", body: "The first tool call was missing a required argument. The harness asked the model to try again.", atMs: 1280, durationMs: 40 },
+    { kind: "system", title: "System prompt", body: SYSTEM, atMs: 4, durationMs: null },
+    { kind: "tools", title: "Tool schemas", body: JSON.stringify(ADD_SCHEMA, null, 2), atMs: 8, durationMs: null },
+    { kind: "template", title: "Messages sent · turn 1", body: `${SENT}\n\n<|system|>\n${SYSTEM}\n\n<|user|>\n${ASK}\n`, atMs: 12, durationMs: null },
+    {
+      kind: "model",
+      title: "Model turn 1",
+      body: "(no text — the model asked for tools)",
+      atMs: 640,
+      durationMs: 620,
+      request: REQUEST,
+      response: { content: "", promptEvalCount: 86, promptEvalDuration: 12_000_000, evalCount: 18, evalDuration: 40_000_000, loadDuration: 8_000_000, totalDuration: 620_000_000, doneReason: "stop" },
+      context: { system: 22, tools: 48, history: 16, reply: 18, numCtx: 4096, promptEvalCount: 86, truncated: false, compacted: false },
+    },
+    { kind: "repair", title: "Repair · Invalid JSON", body: INVALID.why, atMs: 648, durationMs: null, raw: INVALID.raw, failure: INVALID },
+    { kind: "template", title: "Messages sent · turn 2", body: `${SENT}\n\n<|tool|>\n${INVALID.sentBack}\n`, atMs: 660, durationMs: null },
+    {
+      kind: "model",
+      title: "Model turn 2",
+      body: "(no text — the model asked for tools)",
+      atMs: 1120,
+      durationMs: 450,
+      request: REQUEST,
+      response: { content: "", doneReason: "stop", promptEvalCount: 140, evalCount: 12, evalDuration: 30_000_000 },
+      context: { system: 22, tools: 48, history: 70, reply: 12, numCtx: 4096, promptEvalCount: 140, truncated: false, compacted: false },
+    },
+    { kind: "tool_call", title: "Tool call · add", body: '{\n  "a": 17,\n  "b": 23\n}', atMs: 1128, durationMs: null, raw: '{"a":17,"b":23}' },
+    { kind: "tool_result", title: "Tool result · add · ok", body: "391", atMs: 1140, durationMs: 8 },
+    { kind: "template", title: "Messages sent · turn 3", body: `${SENT}\n\n<|tool|>\n391\n`, atMs: 1148, durationMs: null },
+    {
+      kind: "model",
+      title: "Model turn 3",
+      body: "17 × 23 is 391.",
+      atMs: 1680,
+      durationMs: 520,
+      request: REQUEST,
+      response: { content: "17 × 23 is 391.", doneReason: "stop", promptEvalCount: 160, evalCount: 8, evalDuration: 20_000_000 },
+      context: { system: 22, tools: 48, history: 90, reply: 8, numCtx: 4096, promptEvalCount: 160, truncated: false, compacted: false },
+    },
+    { kind: "timing", title: "Timing", body: "This turn took 520 ms, about 40.0 tokens/sec.", atMs: 1680, durationMs: 520 },
   ],
 };
 
+const FORK: TraceView = {
+  ...TRACE,
+  id: "fork-preview",
+  conversationId: null,
+  source: "fork",
+  title: "Fork · What is 17 × 23?",
+  parentId: TRACE.id,
+  parentTitle: TRACE.title,
+  parentSteps: TRACE.steps,
+  forkStep: TRACE.steps.findIndex((step) => step.kind === "model"),
+  forkWorkspace: "/tmp/notes",
+  forkFiles: [{ path: "note.txt", existed: true, original: "original", proposed: "changed", deleted: false }],
+  steps: TRACE.steps.map((step) =>
+    step.title === "Model turn 3"
+      ? { ...step, body: "Checked with the tool. 17 × 23 is 391.", response: step.response ? { ...step.response, content: "Checked with the tool. 17 × 23 is 391." } : step.response }
+      : step,
+  ),
+};
+
+const MODEL_AT = TRACE.steps.findIndex((step) => step.kind === "model");
+const REPAIR_AT = TRACE.steps.findIndex((step) => step.failure);
+const FORK_AT = FORK.steps.findIndex((step) => step.title === "Model turn 3");
+const TRACES: Record<string, TraceView> = { [TRACE.id]: TRACE, [FORK.id]: FORK };
+const FAILURES = [
+  { traceId: TRACE.id, title: TRACE.title, model: TRACE.model, stepIndex: REPAIR_AT, kind: "invalid_json", label: "Invalid JSON", excerpt: "{nope", createdAt: TRACE.createdAt },
+];
+
 const RUNS: RunSummary[] = [
-  { id: "chat-1", kind: "chat", title: "What is 17 × 23?", subtitle: "qwen2.5:7b", createdAt: "2026-12-11T08:00:00Z" },
+  { id: TRACE.id, kind: "chat", title: "What is 17 × 23?", subtitle: "qwen2.5:7b", createdAt: "2026-12-11T08:00:00Z" },
+  { id: FORK.id, kind: "fork", title: "Fork · What is 17 × 23?", subtitle: "qwen2.5:7b", createdAt: "2026-12-11T08:05:00Z" },
   { id: "preview-session", kind: "probe", title: "6 probes · 2 models", subtitle: "8 results", createdAt: "2026-12-11T07:40:00Z" },
 ];
 
@@ -303,7 +418,7 @@ const CHAT: Message[] = [
   },
 ];
 
-type Screen = "explore" | "detail" | "compare" | "test" | "test-setup" | "runs" | "chat";
+type Screen = "explore" | "detail" | "compare" | "test" | "test-setup" | "runs" | "runs-fork" | "runs-failure" | "chat";
 
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
@@ -313,6 +428,8 @@ function screenFromHash(): Screen {
     case "test":
     case "test-setup":
     case "runs":
+    case "runs-fork":
+    case "runs-failure":
     case "chat":
     case "explore":
       return hash;
@@ -332,6 +449,8 @@ function sectionFor(screen: Screen): Section {
     case "test-setup":
       return "test";
     case "runs":
+    case "runs-fork":
+    case "runs-failure":
       return "runs";
     case "chat":
       return "chat";
@@ -422,7 +541,17 @@ export function PreviewApp() {
         {screen === "test-setup" && (
           <TestView active models={MODELS} workspace={null} profile={null} useTools fixtureProbes={PROBES} onChooseWorkspace={() => {}} />
         )}
-        {screen === "runs" && <InspectorView active onOpenChat={() => setScreen("chat")} fixtureRuns={RUNS} fixtureTrace={TRACE} />}
+        {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure") && (
+          <InspectorView
+            active
+            onOpenChat={() => setScreen("chat")}
+            fixtureRuns={RUNS}
+            fixtureTraces={TRACES}
+            fixtureFailures={FAILURES}
+            fixtureSelected={screen === "runs-fork" ? FORK.id : TRACE.id}
+            fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : MODEL_AT}
+          />
+        )}
         {screen === "chat" && (
           <ScreenFrame
             title="What is 17 × 23?"

@@ -630,6 +630,10 @@ pub struct ToolCall {
     /// reports it back instead of running the tool.
     #[serde(skip)]
     pub parse_error: Option<String>,
+    /// The argument text, or the whole tool-call body, before it was parsed.
+    /// Kept so a repair can show what the model actually wrote.
+    #[serde(default, skip)]
+    pub raw: Option<String>,
 }
 
 impl ToolCall {
@@ -642,6 +646,7 @@ impl ToolCall {
                 arguments,
             },
             parse_error: None,
+            raw: None,
         }
     }
 
@@ -659,6 +664,7 @@ impl ToolCall {
             self.function.arguments = json!({});
             return;
         }
+        self.raw = Some(raw.clone());
         match serde_json::from_str::<Value>(&raw) {
             Ok(v) => self.function.arguments = v,
             Err(e) => {
@@ -722,6 +728,61 @@ pub struct ChatChunk {
     pub eval_count: Option<u64>,
     #[serde(default)]
     pub eval_duration: Option<u64>,
+    /// Tokens in the prompt after the server's own truncation.
+    #[serde(default)]
+    pub prompt_eval_count: Option<u64>,
+    /// Nanoseconds spent evaluating the prompt.
+    #[serde(default)]
+    pub prompt_eval_duration: Option<u64>,
+    /// Nanoseconds spent loading the model.
+    #[serde(default)]
+    pub load_duration: Option<u64>,
+    /// Nanoseconds for the whole request.
+    #[serde(default)]
+    pub total_duration: Option<u64>,
+    /// Why the server stopped. `length` means the reply was cut off.
+    #[serde(default)]
+    pub done_reason: Option<String>,
+}
+
+/// Usage fields gathered across the streamed chunks of one model turn.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnStats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
+}
+
+impl TurnStats {
+    pub fn observe(&mut self, chunk: &ChatChunk) {
+        copy_some(&mut self.prompt_eval_count, chunk.prompt_eval_count);
+        copy_some(&mut self.prompt_eval_duration, chunk.prompt_eval_duration);
+        copy_some(&mut self.load_duration, chunk.load_duration);
+        copy_some(&mut self.total_duration, chunk.total_duration);
+        copy_some(&mut self.eval_count, chunk.eval_count);
+        copy_some(&mut self.eval_duration, chunk.eval_duration);
+        if let Some(reason) = chunk.done_reason.as_ref().filter(|s| !s.is_empty()) {
+            self.done_reason = Some(reason.clone());
+        }
+    }
+}
+
+fn copy_some(slot: &mut Option<u64>, value: Option<u64>) {
+    if value.is_some() {
+        *slot = value;
+    }
 }
 
 pub struct Ollama {
@@ -1082,6 +1143,26 @@ mod tests {
             .unwrap();
         assert!(d.done);
         assert_eq!(d.eval_count, Some(10));
+        assert!(d.prompt_eval_count.is_none());
+        assert!(d.done_reason.is_none());
+    }
+
+    #[test]
+    fn parses_prompt_usage_and_done_reason() {
+        let d = parse_line(
+            br#"{"done":true,"done_reason":"length","prompt_eval_count":128,"prompt_eval_duration":200,"load_duration":300,"total_duration":9000,"eval_count":10,"eval_duration":1000}"#,
+        )
+        .unwrap();
+        assert_eq!(d.done_reason.as_deref(), Some("length"));
+        assert_eq!(d.prompt_eval_count, Some(128));
+        assert_eq!(d.prompt_eval_duration, Some(200));
+        assert_eq!(d.load_duration, Some(300));
+        assert_eq!(d.total_duration, Some(9000));
+        assert_eq!(d.eval_count, Some(10));
+        let mut stats = TurnStats::default();
+        stats.observe(&d);
+        assert_eq!(stats.done_reason.as_deref(), Some("length"));
+        assert_eq!(stats.prompt_eval_count, Some(128));
     }
 
     #[test]
@@ -1157,6 +1238,53 @@ mod tests {
         assert!(done);
     }
 
+    /// The fake server returns the usage fields Ollama adds on the final chunk.
+    #[tokio::test]
+    async fn streams_usage_fields_from_fake_server() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 4096];
+            let _ = sock.read(&mut req).await.unwrap();
+            let body = concat!(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"Hi\"},\"done\":false}\n",
+                "{\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":40,\"prompt_eval_duration\":11,\"load_duration\":22,\"total_duration\":33,\"eval_count\":2,\"eval_duration\":44}\n",
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut stats = TurnStats::default();
+        client
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &cancel,
+                |c| {
+                    stats.observe(&c);
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(stats.done_reason.as_deref(), Some("stop"));
+        assert_eq!(stats.prompt_eval_count, Some(40));
+        assert_eq!(stats.prompt_eval_duration, Some(11));
+        assert_eq!(stats.load_duration, Some(22));
+        assert_eq!(stats.total_duration, Some(33));
+        assert_eq!(stats.eval_count, Some(2));
+        assert_eq!(stats.eval_duration, Some(44));
+    }
+
     #[test]
     fn normalize_flags_broken_argument_json() {
         use serde_json::json;
@@ -1173,6 +1301,7 @@ mod tests {
         let mut bad = ToolCall::ok("read_file", json!("{nope"));
         bad.normalize();
         assert!(bad.parse_error.as_ref().unwrap().contains("invalid JSON"));
+        assert_eq!(bad.raw.as_deref(), Some("{nope"));
     }
 
     /// A server that accepts the request and then never replies. Stop must

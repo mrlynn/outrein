@@ -432,12 +432,107 @@ export interface ProbeSummary {
   source: string;
 }
 
+export interface TraceMessage {
+  role: string;
+  content: string;
+  tool_calls?: { function: { name: string; arguments: unknown } }[] | null;
+  tool_name?: string | null;
+}
+
+export interface StepRequest {
+  modelKey: string;
+  model: string;
+  messages: TraceMessage[];
+  tools?: unknown[] | null;
+  options: {
+    numCtx: number;
+    temperature?: number | null;
+    think?: boolean | null;
+    keepAlive?: string | null;
+    maxTokens?: number | null;
+  };
+  knownTools?: string[];
+}
+
+export interface StepResponse {
+  promptEvalCount?: number | null;
+  promptEvalDuration?: number | null;
+  loadDuration?: number | null;
+  totalDuration?: number | null;
+  evalCount?: number | null;
+  evalDuration?: number | null;
+  doneReason?: string | null;
+  content: string;
+}
+
+export interface ContextFill {
+  system: number;
+  tools: number;
+  history: number;
+  reply: number;
+  numCtx: number;
+  promptEvalCount?: number | null;
+  truncated: boolean;
+  compacted: boolean;
+}
+
+export interface FailureRecord {
+  kind: string;
+  label: string;
+  raw: string;
+  badAt?: number | null;
+  expected: string;
+  sentBack: string;
+  recovered?: boolean | null;
+  why: string;
+  tool?: string | null;
+}
+
 export interface TraceStep {
   kind: string;
   title: string;
   body: string;
   atMs: number;
   durationMs: number | null;
+  request?: StepRequest | null;
+  response?: StepResponse | null;
+  context?: ContextFill | null;
+  failure?: FailureRecord | null;
+  raw?: string | null;
+}
+
+export interface BranchLink {
+  id: string;
+  title: string;
+  forkStep?: number | null;
+}
+
+export interface ForkFile {
+  path: string;
+  existed: boolean;
+  original: string;
+  proposed: string;
+  deleted: boolean;
+}
+
+export interface FailureHit {
+  traceId: string;
+  title: string;
+  model: string | null;
+  stepIndex: number;
+  kind: string;
+  label: string;
+  excerpt: string;
+  createdAt: string;
+}
+
+export interface ForkEdits {
+  systemPrompt?: string | null;
+  messageIndex?: number | null;
+  messageContent?: string | null;
+  toolMessageIndex?: number | null;
+  toolResult?: string | null;
+  temperature?: number | null;
 }
 
 export interface TraceView {
@@ -449,6 +544,14 @@ export interface TraceView {
   createdAt: string;
   steps: TraceStep[];
   origin: string;
+  replayable?: boolean;
+  parentId?: string | null;
+  parentTitle?: string | null;
+  parentSteps?: TraceStep[];
+  forkStep?: number | null;
+  branches?: BranchLink[];
+  forkFiles?: ForkFile[];
+  forkWorkspace?: string | null;
 }
 
 export interface ProbeResult {
@@ -630,6 +733,11 @@ export const api = {
   inspectConversation: (conversationId: string) =>
     invoke<TraceView>("inspect_conversation", { conversationId }),
   listRuns: () => invoke<RunSummary[]>("list_runs"),
+  getTrace: (id: string) => invoke<TraceView>("get_trace", { id }),
+  listFailures: () => invoke<FailureHit[]>("list_failures"),
+  forkTrace: (traceId: string, stepIndex: number, edits: ForkEdits) =>
+    invoke<TraceView>("fork_trace", { traceId, stepIndex, edits }),
+  stageFork: (traceId: string) => invoke<ChangesetView>("stage_fork", { traceId }),
   sendMessage: (
     conversationId: string,
     model: string,

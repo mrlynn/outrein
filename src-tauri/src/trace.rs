@@ -8,9 +8,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::context::GenParams;
 use crate::db::{self, Message};
 use crate::error::{AppError, AppResult};
-use crate::ollama::{ChatMessage, ToolCall};
+use crate::failures::{self, FailureKind, FailureRecord};
+use crate::ollama::{ChatMessage, KeepAlive, ToolCall, TurnStats};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +22,148 @@ pub struct TraceStep {
     pub body: String,
     pub at_ms: u64,
     pub duration_ms: Option<u64>,
+    /// The exact chat request for a model turn: messages, tools, and options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<StepRequest>,
+    /// Usage and the reply text from the model server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<StepResponse>,
+    /// System, tools, history, and reply against `num_ctx`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextFill>,
+    /// Set on a repair step that names one failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureRecord>,
+    /// Raw tool-call text, kept even when parsing failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+}
+
+/// Messages, tool schemas, and options sent for one model turn.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepRequest {
+    pub model_key: String,
+    pub model: String,
+    pub messages: Vec<ChatMessage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<Value>>,
+    pub options: RequestOptions,
+    #[serde(default)]
+    pub known_tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestOptions {
+    pub num_ctx: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub think: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+}
+
+impl RequestOptions {
+    pub fn from_params(params: &GenParams) -> Self {
+        Self {
+            num_ctx: params.num_ctx,
+            temperature: params.temperature,
+            think: params.think,
+            keep_alive: params.keep_alive.as_ref().map(keep_alive_label),
+            max_tokens: Some(params.max_tokens),
+        }
+    }
+
+    pub fn to_params(&self) -> GenParams {
+        GenParams {
+            num_ctx: self.num_ctx,
+            max_tokens: self.max_tokens.unwrap_or(2048),
+            temperature: self.temperature,
+            think: self.think,
+            keep_alive: self
+                .keep_alive
+                .as_deref()
+                .map(|value| crate::ollama::keep_alive_from_setting(Some(value))),
+        }
+    }
+}
+
+fn keep_alive_label(value: &KeepAlive) -> String {
+    match value {
+        KeepAlive::Seconds(n) => n.to_string(),
+        KeepAlive::Duration(text) => text.clone(),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextFill {
+    pub system: u64,
+    pub tools: u64,
+    pub history: u64,
+    pub reply: u64,
+    pub num_ctx: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_count: Option<u64>,
+    /// Ollama filled the window, so part of the prompt was dropped.
+    pub truncated: bool,
+    /// The harness shortened older tool output before sending.
+    pub compacted: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchLink {
+    pub id: String,
+    pub title: String,
+    pub fork_step: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkFile {
+    pub path: String,
+    pub existed: bool,
+    pub original: String,
+    pub proposed: String,
+    pub deleted: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailureHit {
+    pub trace_id: String,
+    pub title: String,
+    pub model: Option<String>,
+    pub step_index: usize,
+    pub kind: String,
+    pub label: String,
+    pub excerpt: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -32,14 +176,31 @@ pub struct TraceView {
     pub model: Option<String>,
     pub created_at: String,
     pub steps: Vec<TraceStep>,
-    /// `recorded` when the harness saved the exchange, `rebuilt` from messages.
+    /// `recorded` when a model step kept its full request, otherwise `rebuilt`.
     pub origin: String,
+    /// False for a transcript rebuild and for runs saved before requests were stored.
+    pub replayable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parent_steps: Vec<TraceStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_step: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<BranchLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fork_files: Vec<ForkFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_workspace: Option<String>,
 }
 
 pub struct Builder {
     pub model: String,
     started: Instant,
     steps: Vec<TraceStep>,
+    pending: Option<StepRequest>,
 }
 
 impl Builder {
@@ -48,6 +209,7 @@ impl Builder {
             model: model.to_string(),
             started: Instant::now(),
             steps: Vec::new(),
+            pending: None,
         }
     }
 
@@ -70,13 +232,169 @@ impl Builder {
         body: impl Into<String>,
         duration_ms: Option<u64>,
     ) {
-        self.steps.push(TraceStep {
-            kind: kind.to_string(),
-            title: title.into(),
-            body: body.into(),
-            at_ms: self.started.elapsed().as_millis() as u64,
+        self.steps.push(blank_step(
+            kind,
+            title,
+            body,
+            self.started.elapsed().as_millis() as u64,
             duration_ms,
+        ));
+    }
+
+    /// Remembers the exact request, and writes the setup steps the first time.
+    pub fn begin_turn(
+        &mut self,
+        messages: &[ChatMessage],
+        tools: Option<&[Value]>,
+        prompt_mode: bool,
+        params: &GenParams,
+        model_name: &str,
+        known_tools: &[String],
+    ) {
+        if !self.has_kind("system") {
+            let system = messages
+                .iter()
+                .find(|m| m.role == "system")
+                .map(|m| m.content.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "No system prompt on this turn.".into());
+            self.step("system", "System prompt", system, None);
+            let tools_body = if let Some(tools) = tools {
+                serde_json::to_string_pretty(tools).unwrap_or_else(|_| "[]".into())
+            } else if prompt_mode {
+                "Prompt mode: the tool schemas are written into the system prompt, not sent as an API tools array.".into()
+            } else {
+                "Tools are off, so this turn is a plain chat.".into()
+            };
+            self.step("tools", "Tool schemas", tools_body, None);
+        }
+        let n = self.count_kind("template") + 1;
+        self.step(
+            "template",
+            format!("Messages sent · turn {n}"),
+            render_chat(messages),
+            None,
+        );
+        self.pending = Some(StepRequest {
+            model_key: self.model.clone(),
+            model: model_name.to_string(),
+            messages: messages.to_vec(),
+            tools: tools.map(|tools| tools.to_vec()),
+            options: RequestOptions::from_params(params),
+            known_tools: known_tools.to_vec(),
         });
+    }
+
+    /// Attaches the pending request and names any failure in this model turn.
+    pub fn end_turn(
+        &mut self,
+        answer: &str,
+        calls: &[ToolCall],
+        tps: Option<f64>,
+        duration_ms: u64,
+        stats: &TurnStats,
+    ) {
+        let request = self.pending.clone();
+        let n = self.count_kind("model") + 1;
+        let body = if answer.trim().is_empty() {
+            "(no text — the model asked for tools)".to_string()
+        } else {
+            answer.to_string()
+        };
+        let mut model = blank_step(
+            "model",
+            format!("Model turn {n}"),
+            body,
+            self.started.elapsed().as_millis() as u64,
+            Some(duration_ms),
+        );
+        model.request = request.clone();
+        model.response = Some(response_from(answer, stats));
+        model.context = request.as_ref().map(|req| context_fill(req, answer, stats));
+        self.steps.push(model);
+        let system = request
+            .as_ref()
+            .and_then(|req| {
+                req.messages
+                    .iter()
+                    .find(|m| m.role == "system")
+                    .map(|m| m.content.clone())
+            })
+            .unwrap_or_default();
+        let user = request
+            .as_ref()
+            .and_then(|req| {
+                req.messages
+                    .iter()
+                    .rev()
+                    .find(|message| {
+                        message.role == "user" && !message.content.contains("<tool_result")
+                    })
+                    .map(|message| message.content.clone())
+            })
+            .unwrap_or_default();
+        let instructions = format!("{system}\n{user}");
+        let known = request
+            .as_ref()
+            .map(|req| req.known_tools.clone())
+            .unwrap_or_default();
+        let tools = request.as_ref().and_then(|req| req.tools.clone());
+        let failures = failures::classify(&failures::ClassifyInput {
+            answer,
+            calls,
+            known_tools: &known,
+            tools: tools.as_deref(),
+            stats,
+            system: &instructions,
+        });
+        for failure in failures {
+            let mut repair = blank_step(
+                "repair",
+                format!("Repair · {}", failure.label),
+                failure.why.clone(),
+                self.started.elapsed().as_millis() as u64,
+                None,
+            );
+            repair.raw = Some(failure.raw.clone());
+            repair.failure = Some(failure);
+            self.steps.push(repair);
+        }
+        for call in calls {
+            let args = serde_json::to_string_pretty(&call.function.arguments)
+                .unwrap_or_else(|_| call.function.arguments.to_string());
+            let kind = if call.function.name == "verify" {
+                "verify"
+            } else {
+                "tool_call"
+            };
+            let mut step = blank_step(
+                kind,
+                format!("Tool call · {}", call.function.name),
+                args,
+                self.started.elapsed().as_millis() as u64,
+                None,
+            );
+            step.raw = call.raw.clone();
+            self.steps.push(step);
+        }
+        let timing = match tps {
+            Some(tps) => format!("This turn took {duration_ms} ms, about {tps:.1} tokens/sec."),
+            None => format!("This turn took {duration_ms} ms."),
+        };
+        self.step("timing", "Timing", timing, Some(duration_ms));
+    }
+
+    /// Keeps the request when the model server fails before a reply.
+    pub fn abandon_turn(&mut self, error: &str) {
+        let mut step = blank_step(
+            "repair",
+            "The model request failed",
+            error,
+            self.started.elapsed().as_millis() as u64,
+            None,
+        );
+        step.request = self.pending.clone();
+        self.steps.push(step);
     }
 
     pub fn steps(&self) -> &[TraceStep] {
@@ -92,40 +410,28 @@ pub fn begin(state: &crate::AppState, conv: &str, model: &str) {
         .insert(conv.to_string(), Builder::new(model));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn record_request(
     state: &crate::AppState,
     conv: &str,
     messages: &[ChatMessage],
     tools: Option<&[Value]>,
     prompt_mode: bool,
+    params: &GenParams,
+    model_name: &str,
+    known_tools: &[String],
 ) {
     let mut logs = state.trace_logs.lock().unwrap();
     let Some(builder) = logs.get_mut(conv) else {
         return;
     };
-    if !builder.has_kind("system") {
-        let system = messages
-            .iter()
-            .find(|m| m.role == "system")
-            .map(|m| m.content.clone())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "No system prompt on this turn.".into());
-        builder.step("system", "System prompt", system, None);
-        let tools_body = if let Some(tools) = tools {
-            serde_json::to_string_pretty(tools).unwrap_or_else(|_| "[]".into())
-        } else if prompt_mode {
-            "Prompt mode: the tool schemas are written into the system prompt, not sent as an API tools array.".into()
-        } else {
-            "Tools are off, so this turn is a plain chat.".into()
-        };
-        builder.step("tools", "Tool schemas", tools_body, None);
-    }
-    let n = builder.count_kind("template") + 1;
-    builder.step(
-        "template",
-        format!("Messages sent · turn {n}"),
-        render_chat(messages),
-        None,
+    builder.begin_turn(
+        messages,
+        tools,
+        prompt_mode,
+        params,
+        model_name,
+        known_tools,
     );
 }
 
@@ -136,43 +442,21 @@ pub fn record_model(
     calls: &[ToolCall],
     tps: Option<f64>,
     duration_ms: u64,
+    stats: &TurnStats,
 ) {
     let mut logs = state.trace_logs.lock().unwrap();
     let Some(builder) = logs.get_mut(conv) else {
         return;
     };
-    let n = builder.count_kind("model") + 1;
-    let body = if answer.trim().is_empty() {
-        "(no text — the model asked for tools)".into()
-    } else {
-        answer.to_string()
+    builder.end_turn(answer, calls, tps, duration_ms, stats);
+}
+
+pub fn record_abandoned(state: &crate::AppState, conv: &str, error: &str) {
+    let mut logs = state.trace_logs.lock().unwrap();
+    let Some(builder) = logs.get_mut(conv) else {
+        return;
     };
-    builder.step("model", format!("Model turn {n}"), body, Some(duration_ms));
-    for call in calls {
-        if let Some(err) = &call.parse_error {
-            builder.step(
-                "repair",
-                "Repair · the tool call was not valid JSON",
-                format!(
-                    "{err}\n\nThe harness does not run this call. It sends the error back so the model can try again."
-                ),
-                None,
-            );
-        }
-        let args = serde_json::to_string_pretty(&call.function.arguments)
-            .unwrap_or_else(|_| call.function.arguments.to_string());
-        builder.step(
-            "tool_call",
-            format!("Tool call · {}", call.function.name),
-            args,
-            None,
-        );
-    }
-    let timing = match tps {
-        Some(tps) => format!("This turn took {duration_ms} ms, about {tps:.1} tokens/sec."),
-        None => format!("This turn took {duration_ms} ms."),
-    };
-    builder.step("timing", "Timing", timing, Some(duration_ms));
+    builder.abandon_turn(error);
 }
 
 pub fn record_tool_result(state: &crate::AppState, conv: &str, name: &str, ok: bool, output: &str) {
@@ -180,13 +464,27 @@ pub fn record_tool_result(state: &crate::AppState, conv: &str, name: &str, ok: b
     let Some(builder) = logs.get_mut(conv) else {
         return;
     };
-    let status = if ok { "ok" } else { "failed" };
-    builder.step(
-        "tool_result",
-        format!("Tool result · {name} · {status}"),
-        clip(output, 8000),
-        None,
-    );
+    builder.tool_result(name, ok, output);
+}
+
+impl Builder {
+    pub fn tool_result(&mut self, name: &str, ok: bool, output: &str) {
+        let status = if ok { "ok" } else { "failed" };
+        let kind = if name == "verify" {
+            "verify"
+        } else {
+            "tool_result"
+        };
+        let title = if name == "verify" {
+            format!("Verify · {status}")
+        } else {
+            format!("Tool result · {name} · {status}")
+        };
+        self.step(kind, title, clip(output, 8000), None);
+        if !ok {
+            confirm_sent_back(&mut self.steps, name, output);
+        }
+    }
 }
 
 pub fn record_note(state: &crate::AppState, conv: &str, kind: &str, title: &str, body: &str) {
@@ -205,6 +503,8 @@ pub fn finish(state: &crate::AppState, conv: &str, title: &str) {
     if builder.is_empty() {
         return;
     }
+    let mut steps = builder.steps.clone();
+    annotate_recovery(&mut steps);
     let conn = state.db.lock().unwrap();
     let _ = persist(
         &conn,
@@ -212,8 +512,16 @@ pub fn finish(state: &crate::AppState, conv: &str, title: &str) {
         "chat",
         title,
         Some(&builder.model),
-        builder.steps(),
+        &steps,
     );
+}
+
+pub struct ForkSave {
+    pub parent_id: String,
+    pub fork_step: u64,
+    pub edits: String,
+    pub files: Vec<ForkFile>,
+    pub workspace: Option<String>,
 }
 
 pub fn persist(
@@ -224,11 +532,45 @@ pub fn persist(
     model: Option<&str>,
     steps: &[TraceStep],
 ) -> AppResult<String> {
+    persist_row(conn, conversation_id, source, title, model, steps, None)
+}
+
+pub fn persist_fork(
+    conn: &Connection,
+    title: &str,
+    model: Option<&str>,
+    steps: &[TraceStep],
+    fork: ForkSave,
+) -> AppResult<String> {
+    persist_row(conn, None, "fork", title, model, steps, Some(fork))
+}
+
+fn persist_row(
+    conn: &Connection,
+    conversation_id: Option<&str>,
+    source: &str,
+    title: &str,
+    model: Option<&str>,
+    steps: &[TraceStep],
+    fork: Option<ForkSave>,
+) -> AppResult<String> {
     let id = uuid::Uuid::new_v4().to_string();
     let steps_json = serde_json::to_string(steps).unwrap_or_else(|_| "[]".into());
+    let (parent_id, fork_step, edits, files, workspace) = match fork {
+        Some(fork) => (
+            Some(fork.parent_id),
+            Some(fork.fork_step as i64),
+            Some(fork.edits),
+            Some(serde_json::to_string(&fork.files).unwrap_or_else(|_| "[]".into())),
+            fork.workspace,
+        ),
+        None => (None, None, None, None, None),
+    };
     conn.execute(
-        "INSERT INTO harness_traces (id, conversation_id, source, title, model, created_at, steps)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO harness_traces (
+            id, conversation_id, source, title, model, created_at, steps,
+            parent_id, fork_step, fork_edits, fork_files, fork_workspace
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             id,
             conversation_id,
@@ -236,7 +578,12 @@ pub fn persist(
             title,
             model,
             chrono::Utc::now().to_rfc3339(),
-            steps_json
+            steps_json,
+            parent_id,
+            fork_step,
+            edits,
+            files,
+            workspace,
         ],
     )?;
     Ok(id)
@@ -248,40 +595,194 @@ pub fn latest_for_conversation(
 ) -> AppResult<Option<TraceView>> {
     let row = conn
         .query_row(
-            "SELECT id, conversation_id, source, title, model, created_at, steps
-             FROM harness_traces WHERE conversation_id = ?1
-             ORDER BY created_at DESC LIMIT 1",
+            &format!("{TRACE_SQL} WHERE conversation_id = ?1 ORDER BY created_at DESC LIMIT 1"),
             params![conversation_id],
-            read_trace,
+            read_row,
         )
         .optional()?;
-    Ok(row)
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    Ok(Some(finish_view(conn, row, true)?))
 }
 
 pub fn get(conn: &Connection, id: &str) -> AppResult<TraceView> {
-    conn.query_row(
-        "SELECT id, conversation_id, source, title, model, created_at, steps
-         FROM harness_traces WHERE id = ?1",
-        params![id],
-        read_trace,
-    )
-    .optional()?
-    .ok_or_else(|| AppError::Other("that harness trace is gone".into()))
+    get_inner(conn, id, true)
 }
 
-fn read_trace(row: &rusqlite::Row<'_>) -> rusqlite::Result<TraceView> {
+fn get_inner(conn: &Connection, id: &str, family: bool) -> AppResult<TraceView> {
+    let row = conn
+        .query_row(&format!("{TRACE_SQL} WHERE id = ?1"), params![id], read_row)
+        .optional()?
+        .ok_or_else(|| AppError::Other("that harness trace is gone".into()))?;
+    finish_view(conn, row, family)
+}
+
+const TRACE_SQL: &str = "SELECT id, conversation_id, source, title, model, created_at, steps, \
+     parent_id, fork_step, fork_files, fork_workspace FROM harness_traces";
+
+struct TraceRow {
+    id: String,
+    conversation_id: Option<String>,
+    source: String,
+    title: String,
+    model: Option<String>,
+    created_at: String,
+    steps: Vec<TraceStep>,
+    parent_id: Option<String>,
+    fork_step: Option<i64>,
+    fork_files: Vec<ForkFile>,
+    fork_workspace: Option<String>,
+}
+
+fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TraceRow> {
     let steps_json: String = row.get(6)?;
-    let steps = serde_json::from_str(&steps_json).unwrap_or_default();
-    Ok(TraceView {
+    let files_json: Option<String> = row.get(9)?;
+    Ok(TraceRow {
         id: row.get(0)?,
         conversation_id: row.get(1)?,
         source: row.get(2)?,
         title: row.get(3)?,
         model: row.get(4)?,
         created_at: row.get(5)?,
-        steps,
-        origin: "recorded".into(),
+        steps: serde_json::from_str(&steps_json).unwrap_or_default(),
+        parent_id: row.get(7)?,
+        fork_step: row.get(8)?,
+        fork_files: files_json
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default(),
+        fork_workspace: row.get(10)?,
     })
+}
+
+fn finish_view(conn: &Connection, row: TraceRow, family: bool) -> AppResult<TraceView> {
+    let replayable = row.steps.iter().any(|step| step.request.is_some());
+    let mut view = TraceView {
+        id: row.id.clone(),
+        conversation_id: row.conversation_id,
+        source: row.source,
+        title: row.title,
+        model: row.model,
+        created_at: row.created_at,
+        steps: row.steps,
+        origin: if replayable { "recorded" } else { "rebuilt" }.into(),
+        replayable,
+        parent_id: row.parent_id.clone(),
+        parent_title: None,
+        parent_steps: Vec::new(),
+        fork_step: row.fork_step.map(|n| n as u64),
+        branches: Vec::new(),
+        fork_files: row.fork_files,
+        fork_workspace: row.fork_workspace,
+    };
+    if family {
+        if let Some(parent) = row.parent_id.as_deref()
+            && let Ok(parent_view) = get_inner(conn, parent, false)
+        {
+            view.parent_title = Some(parent_view.title);
+            view.parent_steps = parent_view.steps;
+        }
+        view.branches = list_branches(conn, &row.id)?;
+    }
+    Ok(view)
+}
+
+pub fn list_branches(conn: &Connection, parent_id: &str) -> AppResult<Vec<BranchLink>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, fork_step FROM harness_traces WHERE parent_id = ?1 ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map(params![parent_id], |row| {
+        let step: Option<i64> = row.get(2)?;
+        Ok(BranchLink {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            fork_step: step.map(|n| n as u64),
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+pub fn list_forks(conn: &Connection) -> AppResult<Vec<TraceView>> {
+    let mut stmt = conn.prepare(&format!(
+        "{TRACE_SQL} WHERE source = 'fork' ORDER BY created_at DESC"
+    ))?;
+    let rows = stmt.query_map([], read_row)?;
+    rows.map(|row| finish_view(conn, row?, false)).collect()
+}
+
+/// The saved request for step `index`, which is what a replay resends.
+pub fn replay_request(steps: &[TraceStep], index: usize) -> AppResult<StepRequest> {
+    let step = steps
+        .get(index)
+        .ok_or_else(|| AppError::Other("that step is not in this run".into()))?;
+    if step.kind != "model" {
+        return Err(AppError::Other(
+            "fork from a model turn. Other steps do not have a request to resend.".into(),
+        ));
+    }
+    step.request.clone().ok_or_else(|| {
+        AppError::Other(
+            "this run was saved before each step kept its full request, so it cannot be replayed exactly".into(),
+        )
+    })
+}
+
+pub fn list_failures(conn: &Connection) -> AppResult<Vec<FailureHit>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, model, created_at, steps FROM harness_traces ORDER BY created_at DESC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+        ))
+    })?;
+    let mut hits = Vec::new();
+    for row in rows {
+        let (id, title, model, created_at, steps_json) = row?;
+        let steps: Vec<TraceStep> = serde_json::from_str(&steps_json).unwrap_or_default();
+        for (index, step) in steps.iter().enumerate() {
+            if let Some(failure) = &step.failure {
+                hits.push(FailureHit {
+                    trace_id: id.clone(),
+                    title: title.clone(),
+                    model: model.clone(),
+                    step_index: index,
+                    kind: failure_kind_name(failure.kind).into(),
+                    label: failure.label.clone(),
+                    excerpt: clip(&failure.raw, 180),
+                    created_at: created_at.clone(),
+                });
+            } else if step.kind == "repair" {
+                hits.push(FailureHit {
+                    trace_id: id.clone(),
+                    title: title.clone(),
+                    model: model.clone(),
+                    step_index: index,
+                    kind: "repair".into(),
+                    label: step.title.clone(),
+                    excerpt: clip(&step.body, 180),
+                    created_at: created_at.clone(),
+                });
+            }
+        }
+    }
+    Ok(hits)
+}
+
+fn failure_kind_name(kind: FailureKind) -> &'static str {
+    match kind {
+        FailureKind::InvalidJson => "invalid_json",
+        FailureKind::UnknownTool => "unknown_tool",
+        FailureKind::BadArguments => "bad_arguments",
+        FailureKind::Truncation => "truncation",
+        FailureKind::Repetition => "repetition",
+        FailureKind::IgnoredInstructions => "ignored_instructions",
+    }
 }
 
 /// Shows the message list the way a chat template would, and says that the
@@ -307,84 +808,87 @@ pub fn render_chat(messages: &[ChatMessage]) -> String {
 
 pub fn reconstruct(messages: &[Message], title: &str, model: Option<&str>) -> TraceView {
     let mut steps = Vec::new();
-    steps.push(TraceStep {
-        kind: "system".into(),
-        title: "Rebuilt from the transcript".into(),
-        body: "This run was saved before the harness recorded each exchange. The timeline below is the messages that were kept: user turns, model turns, tool calls, repairs, and tool results.".into(),
-        at_ms: 0,
-        duration_ms: None,
-    });
+    steps.push(blank_step(
+        "system",
+        "Rebuilt from the transcript",
+        "This run was saved before the harness recorded each exchange. The timeline below is the messages that were kept: user turns, model turns, tool calls, repairs, and tool results. It cannot be replayed exactly.",
+        0,
+        None,
+    ));
     for (index, message) in messages.iter().enumerate() {
         let at = (index as u64) + 1;
         match message.role.as_str() {
-            "user" => steps.push(TraceStep {
-                kind: "request".into(),
-                title: "User".into(),
-                body: message.content.clone(),
-                at_ms: at,
-                duration_ms: None,
-            }),
+            "user" => steps.push(blank_step(
+                "request",
+                "User",
+                message.content.clone(),
+                at,
+                None,
+            )),
             "assistant" => {
-                steps.push(TraceStep {
-                    kind: "model".into(),
-                    title: "Model turn".into(),
-                    body: if message.content.is_empty() {
+                steps.push(blank_step(
+                    "model",
+                    "Model turn",
+                    if message.content.is_empty() {
                         "(no text)".into()
                     } else {
                         message.content.clone()
                     },
-                    at_ms: at,
-                    duration_ms: None,
-                });
+                    at,
+                    None,
+                ));
                 if let Some(calls) = &message.tool_calls {
                     for call in calls {
                         if let Some(err) = &call.parse_error {
-                            steps.push(TraceStep {
-                                kind: "repair".into(),
-                                title: format!("Repair · {}", call.name),
-                                body: err.clone(),
-                                at_ms: at,
-                                duration_ms: None,
-                            });
+                            steps.push(blank_step(
+                                "repair",
+                                format!("Repair · {}", call.name),
+                                err.clone(),
+                                at,
+                                None,
+                            ));
                         }
-                        steps.push(TraceStep {
-                            kind: "tool_call".into(),
-                            title: format!("Tool call · {}", call.name),
-                            body: serde_json::to_string_pretty(&call.arguments)
+                        steps.push(blank_step(
+                            "tool_call",
+                            format!("Tool call · {}", call.name),
+                            serde_json::to_string_pretty(&call.arguments)
                                 .unwrap_or_else(|_| call.arguments.to_string()),
-                            at_ms: at,
-                            duration_ms: None,
-                        });
+                            at,
+                            None,
+                        ));
                     }
                 }
             }
-            "tool" => steps.push(TraceStep {
-                kind: "tool_result".into(),
-                title: format!(
-                    "Tool result · {} · {}",
-                    message.tool_name.as_deref().unwrap_or("tool"),
-                    if message.tool_ok == Some(false) {
-                        "failed"
-                    } else {
-                        "ok"
-                    }
-                ),
-                body: message.content.clone(),
-                at_ms: at,
-                duration_ms: None,
-            }),
+            "tool" => {
+                let failed = message.tool_ok == Some(false);
+                let kind = if message.tool_name.as_deref() == Some("verify") {
+                    "verify"
+                } else {
+                    "tool_result"
+                };
+                steps.push(blank_step(
+                    kind,
+                    format!(
+                        "Tool result · {} · {}",
+                        message.tool_name.as_deref().unwrap_or("tool"),
+                        if failed { "failed" } else { "ok" }
+                    ),
+                    message.content.clone(),
+                    at,
+                    None,
+                ));
+            }
             _ => {}
         }
     }
     if steps.len() == 1 {
-        steps.push(TraceStep {
-            kind: "timing".into(),
-            title: "Nothing recorded yet".into(),
-            body: "Send a message, or run a probe. The timeline fills in as the harness works."
-                .into(),
-            at_ms: 0,
-            duration_ms: None,
-        });
+        steps.push(blank_step(
+            "timing",
+            "Nothing recorded yet",
+            "Send a message, or run a probe. The timeline fills in as the harness works.",
+            0,
+            None,
+        ));
     }
     TraceView {
         id: "rebuilt".into(),
@@ -398,6 +902,14 @@ pub fn reconstruct(messages: &[Message], title: &str, model: Option<&str>) -> Tr
             .unwrap_or_default(),
         steps,
         origin: "rebuilt".into(),
+        replayable: false,
+        parent_id: None,
+        parent_title: None,
+        parent_steps: Vec::new(),
+        fork_step: None,
+        branches: Vec::new(),
+        fork_files: Vec::new(),
+        fork_workspace: None,
     }
 }
 
@@ -422,6 +934,153 @@ fn clip(s: &str, max: usize) -> String {
         return s.to_string();
     }
     s.chars().take(max).collect::<String>() + "…"
+}
+
+fn blank_step(
+    kind: &str,
+    title: impl Into<String>,
+    body: impl Into<String>,
+    at_ms: u64,
+    duration_ms: Option<u64>,
+) -> TraceStep {
+    TraceStep {
+        kind: kind.to_string(),
+        title: title.into(),
+        body: body.into(),
+        at_ms,
+        duration_ms,
+        request: None,
+        response: None,
+        context: None,
+        failure: None,
+        raw: None,
+    }
+}
+
+fn response_from(answer: &str, stats: &TurnStats) -> StepResponse {
+    StepResponse {
+        prompt_eval_count: stats.prompt_eval_count,
+        prompt_eval_duration: stats.prompt_eval_duration,
+        load_duration: stats.load_duration,
+        total_duration: stats.total_duration,
+        eval_count: stats.eval_count,
+        eval_duration: stats.eval_duration,
+        done_reason: stats.done_reason.clone(),
+        content: answer.to_string(),
+    }
+}
+
+fn context_fill(request: &StepRequest, answer: &str, stats: &TurnStats) -> ContextFill {
+    let mut system = 0u64;
+    let mut history = 0u64;
+    for message in &request.messages {
+        let tokens = crate::context::estimate_tokens(&message.content) as u64;
+        if message.role == "system" {
+            system += tokens;
+        } else {
+            history += tokens;
+        }
+    }
+    let tools = request
+        .tools
+        .as_ref()
+        .map(|tools| {
+            crate::context::estimate_tokens(&serde_json::to_string(tools).unwrap_or_default())
+                as u64
+        })
+        .unwrap_or(0);
+    let estimated = system + tools + history;
+    let prompt = stats.prompt_eval_count.unwrap_or(estimated);
+    let (system, tools, history) = if estimated > 0 && stats.prompt_eval_count.is_some() {
+        let scale = prompt as f64 / estimated as f64;
+        (
+            (system as f64 * scale).round() as u64,
+            (tools as f64 * scale).round() as u64,
+            (history as f64 * scale).round() as u64,
+        )
+    } else {
+        (system, tools, history)
+    };
+    let reply = stats
+        .eval_count
+        .unwrap_or(crate::context::estimate_tokens(answer) as u64);
+    let truncated = stats
+        .prompt_eval_count
+        .is_some_and(|count| count >= request.options.num_ctx as u64);
+    let compacted = request.messages.iter().any(|message| {
+        message
+            .content
+            .contains("omitted to fit the context window")
+            || message
+                .content
+                .contains("truncated to fit the context window")
+    });
+    ContextFill {
+        system,
+        tools,
+        history,
+        reply,
+        num_ctx: request.options.num_ctx,
+        prompt_eval_count: stats.prompt_eval_count,
+        truncated,
+        compacted,
+    }
+}
+
+fn confirm_sent_back(steps: &mut [TraceStep], tool: &str, output: &str) {
+    let Some(step) = steps.iter_mut().rev().find(|step| {
+        step.failure.as_ref().is_some_and(|failure| {
+            !failure.confirmed
+                && matches!(
+                    failure.kind,
+                    FailureKind::InvalidJson | FailureKind::UnknownTool | FailureKind::BadArguments
+                )
+                && failure.tool.as_deref().is_none_or(|name| name == tool)
+        })
+    }) else {
+        return;
+    };
+    if let Some(failure) = &mut step.failure {
+        failure.sent_back = clip(output, 4000);
+        failure.confirmed = true;
+    }
+}
+
+/// A failure recovered when a later model turn did not repeat that kind.
+pub fn annotate_recovery(steps: &mut [TraceStep]) {
+    let starts: Vec<usize> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| step.kind == "model")
+        .map(|(index, _)| index)
+        .collect();
+    if starts.is_empty() {
+        return;
+    }
+    let mut ranges = Vec::new();
+    for (index, start) in starts.iter().enumerate() {
+        let end = starts.get(index + 1).copied().unwrap_or(steps.len());
+        ranges.push((*start, end));
+    }
+    let kinds: Vec<Vec<FailureKind>> = ranges
+        .iter()
+        .map(|(start, end)| {
+            steps[*start..*end]
+                .iter()
+                .filter_map(|step| step.failure.as_ref().map(|failure| failure.kind))
+                .collect()
+        })
+        .collect();
+    for (turn, (start, end)) in ranges.iter().enumerate() {
+        for step in &mut steps[*start..*end] {
+            let Some(failure) = &mut step.failure else {
+                continue;
+            };
+            let kind = failure.kind;
+            let recovered = kinds[turn + 1..].iter().any(|later| !later.contains(&kind));
+            failure.recovered = Some(recovered);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -453,7 +1112,8 @@ mod tests {
         )
         .unwrap();
         let loaded = get(&conn, &id).unwrap();
-        assert_eq!(loaded.origin, "recorded");
+        assert_eq!(loaded.origin, "rebuilt");
+        assert!(!loaded.replayable);
         assert_eq!(loaded.steps.len(), 5);
         assert_eq!(loaded.steps[0].kind, "system");
         assert!(loaded.steps[2].body.contains("<|user|>"));
@@ -496,8 +1156,155 @@ mod tests {
         .unwrap();
         let rebuilt = inspect_conversation(&conn, &conv.id).unwrap();
         assert_eq!(rebuilt.origin, "rebuilt");
+        assert!(!rebuilt.replayable);
         assert!(rebuilt.steps.iter().any(|s| s.kind == "repair"));
         assert!(rebuilt.steps.iter().any(|s| s.kind == "tool_result"));
         assert!(rebuilt.steps.iter().any(|s| s.kind == "model"));
+    }
+
+    #[test]
+    fn full_request_persists_and_replays_up_to_that_step() {
+        let conn = db::open_in_memory().unwrap();
+        let mut builder = Builder::new("ollama::qwen");
+        let first = vec![
+            ChatMessage::text("system", "Be brief."),
+            ChatMessage::text("user", "What is 17 × 23?"),
+        ];
+        let params = GenParams {
+            num_ctx: 4096,
+            temperature: Some(0.2),
+            ..GenParams::default()
+        };
+        let tools = vec![serde_json::json!({"type":"function","function":{"name":"add"}})];
+        builder.begin_turn(
+            &first,
+            Some(&tools),
+            false,
+            &params,
+            "qwen",
+            &["add".into()],
+        );
+        let stats = TurnStats {
+            prompt_eval_count: Some(40),
+            prompt_eval_duration: Some(11),
+            load_duration: Some(22),
+            total_duration: Some(33),
+            eval_count: Some(4),
+            eval_duration: Some(100),
+            done_reason: Some("stop".into()),
+        };
+        builder.end_turn("391", &[], Some(40.0), 100, &stats);
+        let second = vec![
+            ChatMessage::text("system", "Be brief."),
+            ChatMessage::text("user", "What is 17 × 23?"),
+            ChatMessage::text("assistant", "391"),
+            ChatMessage::text("user", "And plus 1?"),
+        ];
+        builder.begin_turn(
+            &second,
+            Some(&tools),
+            false,
+            &params,
+            "qwen",
+            &["add".into()],
+        );
+        builder.end_turn("392", &[], None, 80, &stats);
+        let id = persist(
+            &conn,
+            Some("conv-req"),
+            "chat",
+            "math",
+            Some("ollama::qwen"),
+            builder.steps(),
+        )
+        .unwrap();
+        let loaded = get(&conn, &id).unwrap();
+        assert!(loaded.replayable);
+        assert_eq!(loaded.origin, "recorded");
+        let model_steps: Vec<_> = loaded
+            .steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| step.kind == "model")
+            .collect();
+        assert_eq!(model_steps.len(), 2);
+        let replay = replay_request(&loaded.steps, model_steps[1].0).unwrap();
+        assert_eq!(replay.messages.len(), 4);
+        assert_eq!(replay.messages[3].content, "And plus 1?");
+        assert_eq!(replay.options.num_ctx, 4096);
+        assert_eq!(replay.options.temperature, Some(0.2));
+        assert_eq!(replay.tools.as_ref().unwrap()[0]["function"]["name"], "add");
+        let response = model_steps[0].1.response.as_ref().unwrap();
+        assert_eq!(response.prompt_eval_count, Some(40));
+        assert_eq!(response.load_duration, Some(22));
+        assert_eq!(response.done_reason.as_deref(), Some("stop"));
+        assert!(
+            model_steps[0]
+                .1
+                .context
+                .as_ref()
+                .unwrap()
+                .prompt_eval_count
+                .is_some()
+        );
+        assert!(replay_request(&loaded.steps, 0).is_err());
+    }
+
+    #[test]
+    fn migration_keeps_an_old_trace_and_marks_it_rebuilt() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        db::migrate_to(&conn, 11).unwrap();
+        conn.execute(
+            "INSERT INTO harness_traces (id, conversation_id, source, title, model, created_at, steps)
+             VALUES ('old', NULL, 'chat', 'Old run', 'm', '2026-01-01T00:00:00Z', ?1)",
+            params![r#"[{"kind":"model","title":"Model turn","body":"hi","atMs":10,"durationMs":8}]"#],
+        )
+        .unwrap();
+        db::migrate(&conn).unwrap();
+        let loaded = get(&conn, "old").unwrap();
+        assert_eq!(loaded.origin, "rebuilt");
+        assert!(!loaded.replayable);
+        assert!(loaded.parent_id.is_none());
+        assert_eq!(loaded.steps[0].body, "hi");
+        assert!(loaded.steps[0].request.is_none());
+        let child = persist_fork(
+            &conn,
+            "Fork · Old run",
+            Some("m"),
+            &loaded.steps,
+            ForkSave {
+                parent_id: "old".into(),
+                fork_step: 0,
+                edits: "{}".into(),
+                files: Vec::new(),
+                workspace: None,
+            },
+        )
+        .unwrap();
+        let fork = get(&conn, &child).unwrap();
+        assert_eq!(fork.parent_id.as_deref(), Some("old"));
+        assert_eq!(fork.fork_step, Some(0));
+        assert_eq!(fork.parent_title.as_deref(), Some("Old run"));
+        let parent = get(&conn, "old").unwrap();
+        assert_eq!(parent.branches.len(), 1);
+        assert_eq!(parent.branches[0].id, child);
+    }
+
+    #[test]
+    fn recovery_follows_a_later_clean_turn() {
+        let mut builder = Builder::new("m");
+        let messages = vec![ChatMessage::text("user", "go")];
+        let params = GenParams::default();
+        builder.begin_turn(&messages, None, false, &params, "m", &[]);
+        let mut bad = ToolCall::ok("read_file", serde_json::json!("{"));
+        bad.normalize();
+        builder.end_turn("", &[bad], None, 10, &TurnStats::default());
+        builder.begin_turn(&messages, None, false, &params, "m", &[]);
+        builder.end_turn("fixed", &[], None, 10, &TurnStats::default());
+        let mut steps = builder.steps().to_vec();
+        annotate_recovery(&mut steps);
+        let repair = steps.iter().find(|step| step.failure.is_some()).unwrap();
+        assert_eq!(repair.failure.as_ref().unwrap().recovered, Some(true));
     }
 }

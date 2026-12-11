@@ -1,0 +1,584 @@
+//! Re-run a saved model turn as a new branch.
+//!
+//! Ollama's chat endpoint is stateless, so a fork resends the messages that
+//! were stored with that step. Tool calls run against a temporary copy of the
+//! workspace, the same way a bake-off does. The original folder changes only
+//! when the user applies the resulting changeset.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use serde::{Deserialize, Serialize};
+
+use crate::AppState;
+use crate::changeset::{self, Overlay};
+use crate::db;
+use crate::error::{AppError, AppResult};
+use crate::failures;
+use crate::ollama::{ChatMessage, ToolCall, TurnStats};
+use crate::profiles;
+use crate::router;
+use crate::tools::{self, Permission, ReadThrough};
+use crate::trace::{self, ForkFile, ForkSave, StepRequest, TraceView};
+
+const FORK_STEPS: usize = 8;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkEdits {
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub message_index: Option<usize>,
+    #[serde(default)]
+    pub message_content: Option<String>,
+    #[serde(default)]
+    pub tool_message_index: Option<usize>,
+    #[serde(default)]
+    pub tool_result: Option<String>,
+    #[serde(default)]
+    pub temperature: Option<f32>,
+}
+
+pub fn apply_edits(mut request: StepRequest, edits: &ForkEdits) -> AppResult<StepRequest> {
+    if let Some(prompt) = &edits.system_prompt {
+        match request
+            .messages
+            .iter_mut()
+            .find(|message| message.role == "system")
+        {
+            Some(message) => message.content = prompt.clone(),
+            None => request
+                .messages
+                .insert(0, ChatMessage::text("system", prompt.clone())),
+        }
+    }
+    if let Some(content) = &edits.message_content {
+        let index = edits
+            .message_index
+            .ok_or_else(|| AppError::Other("choose which message to replace".into()))?;
+        let message = request
+            .messages
+            .get_mut(index)
+            .ok_or_else(|| AppError::Other("that message is not in the saved request".into()))?;
+        message.content = content.clone();
+    }
+    if let Some(content) = &edits.tool_result {
+        let index = edits
+            .tool_message_index
+            .ok_or_else(|| AppError::Other("choose which tool result to replace".into()))?;
+        let message = request.messages.get_mut(index).ok_or_else(|| {
+            AppError::Other("that tool result is not in the saved request".into())
+        })?;
+        let is_tool = message.role == "tool" || message.content.contains("<tool_result");
+        if !is_tool {
+            return Err(AppError::Other("that message is not a tool result".into()));
+        }
+        message.content = content.clone();
+    }
+    if let Some(temperature) = edits.temperature {
+        if !temperature.is_finite() || !(0.0..=2.0).contains(&temperature) {
+            return Err(AppError::Other(
+                "temperature must be between 0 and 2".into(),
+            ));
+        }
+        request.options.temperature = Some(temperature);
+    }
+    Ok(request)
+}
+
+pub async fn run(
+    state: &AppState,
+    trace_id: &str,
+    step_index: usize,
+    edits: ForkEdits,
+) -> AppResult<TraceView> {
+    let (parent_title, request, workspace, review) = {
+        let conn = state.db.lock().unwrap();
+        let parent = trace::get(&conn, trace_id)?;
+        if !parent.replayable {
+            return Err(AppError::Other(
+                "this run cannot be replayed exactly. It was saved before each step kept its full request.".into(),
+            ));
+        }
+        let request = apply_edits(trace::replay_request(&parent.steps, step_index)?, &edits)?;
+        let workspace = parent
+            .conversation_id
+            .as_deref()
+            .and_then(|id| db::get_workspace(&conn, id).ok().flatten())
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir());
+        let review = parent
+            .conversation_id
+            .as_deref()
+            .is_some_and(|id| review_enabled(&conn, id));
+        (parent.title, request, workspace, review)
+    };
+    let (client, model_name) = state.client_for(&request.model_key)?;
+    let copy = match workspace.as_ref() {
+        Some(path) => Some(crate::bakeoff::TempCopy::create(path).map_err(AppError::Other)?),
+        None => None,
+    };
+    let work = copy.as_ref().map(|copy| copy.path.clone());
+    let shell = shell_policy(state);
+    let mut overlay = Overlay::new();
+    let mut messages = request.messages.clone();
+    let tools = request.tools.clone();
+    let params = request.options.to_params();
+    let mut builder = trace::Builder::new(&request.model_key);
+    builder.step(
+        "request",
+        "Fork",
+        "This branch resends the saved messages up to the chosen step, including your edits. \
+         Tools run on a temporary copy of the workspace, so the original folder is not modified. \
+         Tools set to Ask are allowed, as they are in a bake-off. Deny still blocks. \
+         File edits reach the real folder only when you apply them through changeset review.",
+        None,
+    );
+    let cancel = AtomicBool::new(false);
+    for _ in 0..FORK_STEPS {
+        builder.begin_turn(
+            &messages,
+            tools.as_deref(),
+            false,
+            &params,
+            &model_name,
+            &request.known_tools,
+        );
+        let mut text = String::new();
+        let mut calls: Vec<ToolCall> = Vec::new();
+        let mut stats = TurnStats::default();
+        let started = std::time::Instant::now();
+        let streamed = client
+            .chat_stream(
+                &model_name,
+                &messages,
+                tools.as_deref(),
+                &params,
+                &cancel,
+                |chunk| {
+                    stats.observe(&chunk);
+                    if let Some(message) = chunk.message {
+                        if !message.content.is_empty() {
+                            text.push_str(&message.content);
+                        }
+                        if let Some(more) = message.tool_calls {
+                            calls.extend(more);
+                        }
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+        if let Err(err) = streamed {
+            builder.abandon_turn(&err.to_string());
+            break;
+        }
+        for call in &mut calls {
+            call.normalize();
+        }
+        let duration = started.elapsed().as_millis() as u64;
+        let tps = match (stats.eval_count, stats.eval_duration) {
+            (Some(n), Some(ns)) if ns > 0 => Some(n as f64 / (ns as f64 / 1e9)),
+            _ => None,
+        };
+        builder.end_turn(&text, &calls, tps, duration, &stats);
+        if calls.is_empty() {
+            break;
+        }
+        let mut assistant = ChatMessage::text("assistant", text);
+        assistant.tool_calls = Some(calls.clone());
+        messages.push(assistant);
+        for call in &calls {
+            let (ok, output) =
+                run_tool(state, call, work.as_deref(), shell, review, &mut overlay).await;
+            builder.tool_result(&call.function.name, ok, &output);
+            let mut tool_message = ChatMessage::text("tool", output);
+            tool_message.tool_name = Some(call.function.name.clone());
+            messages.push(tool_message);
+        }
+    }
+    let files = fork_files(workspace.as_deref(), copy.as_ref(), review, &overlay);
+    drop(copy);
+    let mut steps = builder.steps().to_vec();
+    trace::annotate_recovery(&mut steps);
+    let edits_json = serde_json::to_string(&edits).unwrap_or_else(|_| "{}".into());
+    let id = {
+        let conn = state.db.lock().unwrap();
+        trace::persist_fork(
+            &conn,
+            &format!("Fork · {parent_title}"),
+            Some(&request.model_key),
+            &steps,
+            ForkSave {
+                parent_id: trace_id.to_string(),
+                fork_step: step_index as u64,
+                edits: edits_json,
+                files,
+                workspace: workspace.map(|path| path.to_string_lossy().into_owned()),
+            },
+        )?
+    };
+    let conn = state.db.lock().unwrap();
+    trace::get(&conn, &id)
+}
+
+/// Opens the fork's file changes as a changeset against the real workspace.
+pub fn stage(conn: &rusqlite::Connection, trace_id: &str) -> AppResult<changeset::ChangesetView> {
+    let trace = trace::get(conn, trace_id)?;
+    let workspace = trace
+        .fork_workspace
+        .clone()
+        .ok_or_else(|| AppError::Other("this fork has no workspace to apply onto".into()))?;
+    if trace.fork_files.is_empty() {
+        return Err(AppError::Other("this fork did not change any files".into()));
+    }
+    let files = trace
+        .fork_files
+        .iter()
+        .map(|file| changeset::StagedFile {
+            relative: file.path.clone(),
+            existed: file.existed,
+            original: file.original.clone(),
+            proposed: file.proposed.clone(),
+            binary: false,
+            deleted: file.deleted,
+        })
+        .collect();
+    changeset::insert(
+        conn,
+        changeset::NewChangeset {
+            conversation_id: None,
+            message_id: None,
+            workspace,
+            source: "fork".into(),
+            bakeoff_run_id: None,
+            verify_command: None,
+            files,
+        },
+    )
+}
+
+fn review_enabled(conn: &rusqlite::Connection, conversation_id: &str) -> bool {
+    let chat = db::review_edits(conn, conversation_id).ok().flatten();
+    let profile = profiles::for_conversation(conn, conversation_id)
+        .ok()
+        .flatten();
+    changeset::enabled(profile.as_ref(), chat)
+}
+
+fn shell_policy(state: &AppState) -> tools::ShellPolicy {
+    let raw = state.db.lock().ok().and_then(|conn| {
+        db::get_setting(&conn, db::SETTING_SHELL_SANDBOX)
+            .ok()
+            .flatten()
+    });
+    tools::ShellPolicy::from_setting(raw.as_deref())
+}
+
+async fn run_tool(
+    state: &AppState,
+    call: &ToolCall,
+    workspace: Option<&Path>,
+    shell: tools::ShellPolicy,
+    review: bool,
+    overlay: &mut Overlay,
+) -> (bool, String) {
+    if let Some(err) = &call.parse_error {
+        return (false, failures::invalid_json_sent_back(err));
+    }
+    let name = call.function.name.as_str();
+    let builtin = name == "verify" || tools::specs().iter().any(|spec| spec.name == name);
+    if !builtin {
+        return (false, failures::unknown_tool_sent_back(name));
+    }
+    let perm_name = if name == "verify" { "run_shell" } else { name };
+    match crate::agent::permission_for(state, perm_name) {
+        Ok(Permission::Deny) => {
+            return (
+                false,
+                format!("The user has blocked the `{name}` tool. Do not call it again."),
+            );
+        }
+        Ok(Permission::Allow | Permission::Ask) => {}
+        Err(err) => return (false, err.to_string()),
+    }
+    if review && router::is_edit(name) {
+        let Some(workspace) = workspace else {
+            return (
+                false,
+                "Error: no workspace folder is set for this chat".into(),
+            );
+        };
+        return match overlay.stage(workspace, name, &call.function.arguments) {
+            Ok(message) => (true, message),
+            Err(err) => (false, format!("Error: {err}")),
+        };
+    }
+    let staged: Option<&dyn ReadThrough> = review.then_some(overlay);
+    let out = tools::execute_staged(
+        name,
+        &call.function.arguments,
+        workspace,
+        &state.http,
+        shell,
+        staged,
+    )
+    .await;
+    (out.ok, out.content)
+}
+
+fn fork_files(
+    original: Option<&Path>,
+    copy: Option<&crate::bakeoff::TempCopy>,
+    review: bool,
+    overlay: &Overlay,
+) -> Vec<ForkFile> {
+    if review {
+        return overlay
+            .files()
+            .map(|file| ForkFile {
+                path: file.relative.clone(),
+                existed: file.existed,
+                original: file.original.clone(),
+                proposed: file.proposed.clone(),
+                deleted: file.deleted,
+            })
+            .collect();
+    }
+    let (Some(original), Some(copy)) = (original, copy) else {
+        return Vec::new();
+    };
+    crate::bakeoff::diff_trees(original, &copy.path)
+        .map(|diff| {
+            diff.files
+                .into_iter()
+                .map(|file| ForkFile {
+                    path: file.relative,
+                    existed: file.existed,
+                    original: file.original,
+                    proposed: file.proposed,
+                    deleted: file.deleted,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::GenParams;
+    use crate::trace::Builder;
+    use std::sync::{Arc, Mutex};
+
+    fn edits(system: &str, temperature: f32) -> ForkEdits {
+        ForkEdits {
+            system_prompt: Some(system.into()),
+            message_index: None,
+            message_content: None,
+            tool_message_index: None,
+            tool_result: None,
+            temperature: Some(temperature),
+        }
+    }
+
+    #[test]
+    fn edits_replace_the_saved_system_prompt_and_a_tool_result() {
+        let request = StepRequest {
+            model_key: "ollama::m".into(),
+            model: "m".into(),
+            messages: vec![
+                ChatMessage::text("system", "old"),
+                ChatMessage::text("user", "go"),
+                ChatMessage::text("tool", "before"),
+            ],
+            tools: None,
+            options: crate::trace::RequestOptions::from_params(&GenParams::default()),
+            known_tools: Vec::new(),
+        };
+        let request_edits = ForkEdits {
+            tool_message_index: Some(2),
+            tool_result: Some("after".into()),
+            ..edits("new", 0.4)
+        };
+        let edited = apply_edits(request, &request_edits).unwrap();
+        assert_eq!(edited.messages[0].content, "new");
+        assert_eq!(edited.messages[2].content, "after");
+        assert_eq!(edited.options.temperature, Some(0.4));
+    }
+
+    async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            for body in bodies {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                loop {
+                    let n = sock.read(&mut chunk).await.unwrap();
+                    buf.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(h) = text.find("\r\n\r\n") {
+                        let len = text[..h]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|value| value.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= h + 4 + len {
+                            seen2.lock().unwrap().push(
+                                String::from_utf8_lossy(&buf[h + 4..h + 4 + len]).into_owned(),
+                            );
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn state_for(url: &str) -> AppState {
+        let conn = db::open_in_memory().unwrap();
+        db::set_setting(&conn, "ollama_base_url", url).unwrap();
+        AppState {
+            db: std::sync::Mutex::new(conn),
+            http: reqwest::Client::new(),
+            running: std::sync::Mutex::new(std::collections::HashMap::new()),
+            pending: std::sync::Mutex::new(std::collections::HashMap::new()),
+            reviews: std::sync::Mutex::new(std::collections::HashMap::new()),
+            mcp: crate::mcp::McpManager::default(),
+            data_dir: std::env::temp_dir(),
+            trace_logs: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    fn parent_trace(state: &AppState, workspace: &str, review: bool) -> (String, usize) {
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let conv =
+                db::create_conversation(&conn, Some("ollama::m".into()), Some(workspace.into()))
+                    .unwrap();
+            if review {
+                db::set_review_edits(&conn, &conv.id, Some(true)).unwrap();
+            }
+            conv
+        };
+        let mut builder = Builder::new("ollama::m");
+        let messages = vec![
+            ChatMessage::text("system", "ORIGINAL"),
+            ChatMessage::text("user", "update the note"),
+        ];
+        let params = GenParams {
+            num_ctx: 2048,
+            temperature: Some(0.0),
+            ..GenParams::default()
+        };
+        builder.begin_turn(&messages, None, false, &params, "m", &[]);
+        builder.end_turn("I will.", &[], None, 20, &TurnStats::default());
+        let steps = builder.steps().to_vec();
+        let model_index = steps.iter().position(|step| step.kind == "model").unwrap();
+        let id = {
+            let conn = state.db.lock().unwrap();
+            trace::persist(
+                &conn,
+                Some(&conv.id),
+                "chat",
+                "update the note",
+                Some("ollama::m"),
+                &steps,
+            )
+            .unwrap()
+        };
+        (id, model_index)
+    }
+
+    #[tokio::test]
+    async fn fork_links_to_its_parent_and_leaves_the_workspace_alone() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"note.txt\",\"content\":\"changed\"}}}]},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":12,\"eval_count\":4,\"eval_duration\":1000000000}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Updated the note.\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":3,\"eval_duration\":500000000}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let dir = std::env::temp_dir().join(format!("oh-fork-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("note.txt"), "original").unwrap();
+        let (id, step) = parent_trace(&state, dir.to_str().unwrap(), false);
+        let fork = run(&state, &id, step, edits("EDITED system", 0.7))
+            .await
+            .unwrap();
+        assert_eq!(fork.parent_id.as_deref(), Some(id.as_str()));
+        assert_eq!(fork.fork_step, Some(step as u64));
+        assert_eq!(fork.source, "fork");
+        assert!(fork.parent_steps.iter().any(|s| s.kind == "model"));
+        let parent = trace::get(&state.db.lock().unwrap(), &id).unwrap();
+        assert_eq!(parent.branches[0].id, fork.id);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("note.txt")).unwrap(),
+            "original"
+        );
+        assert!(
+            fork.fork_files
+                .iter()
+                .any(|file| file.path == "note.txt" && file.proposed.contains("changed")),
+            "{:?}",
+            fork.fork_files
+        );
+        let sent = seen.lock().unwrap();
+        assert!(sent[0].contains("EDITED system"), "{}", sent[0]);
+        assert!(sent[0].contains("update the note"));
+        assert!(sent[0].contains("0.7"), "{}", sent[0]);
+        assert!(!sent[0].contains("ORIGINAL"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn fork_review_stages_on_the_copy_and_not_the_original() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"note.txt\",\"content\":\"staged\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Staged.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let dir = std::env::temp_dir().join(format!("oh-fork-review-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("note.txt"), "original").unwrap();
+        let (id, step) = parent_trace(&state, dir.to_str().unwrap(), true);
+        let fork = run(&state, &id, step, edits("EDITED", 0.0)).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("note.txt")).unwrap(),
+            "original"
+        );
+        assert!(
+            fork.fork_files
+                .iter()
+                .any(|file| file.proposed.contains("staged") && file.original.contains("original")),
+            "{:?}",
+            fork.fork_files
+        );
+        let view = stage(&state.db.lock().unwrap(), &fork.id).unwrap();
+        assert_eq!(view.workspace, dir.to_string_lossy());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("note.txt")).unwrap(),
+            "original"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

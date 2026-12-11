@@ -30,7 +30,7 @@ describe("Runs list", () => {
       </ChromeProvider>,
     );
     const list = screen.getByRole("listbox", { name: "Runs" });
-    expect(screen.getByText("Messages sent")).toBeTruthy();
+    expect(screen.getAllByText("Messages sent").length).toBeGreaterThan(0);
     list.focus();
     await user.keyboard("{ArrowDown}");
     const options = screen.getAllByRole("option");

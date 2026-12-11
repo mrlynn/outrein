@@ -258,6 +258,14 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_probe_results_session ON probe_results(session_id);
     "#,
+    // v12: fork branches. Older step JSON has no request, and stays readable.
+    r#"
+    ALTER TABLE harness_traces ADD COLUMN parent_id TEXT;
+    ALTER TABLE harness_traces ADD COLUMN fork_step INTEGER;
+    ALTER TABLE harness_traces ADD COLUMN fork_edits TEXT;
+    ALTER TABLE harness_traces ADD COLUMN fork_files TEXT;
+    ALTER TABLE harness_traces ADD COLUMN fork_workspace TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -275,13 +283,28 @@ pub fn open_in_memory() -> AppResult<Connection> {
     Ok(conn)
 }
 
-fn migrate(conn: &Connection) -> AppResult<()> {
+pub(crate) fn migrate(conn: &Connection) -> AppResult<()> {
+    apply_migrations(conn, MIGRATIONS.len())
+}
+
+fn apply_migrations(conn: &Connection, target: usize) -> AppResult<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+    for (i, sql) in MIGRATIONS
+        .iter()
+        .enumerate()
+        .take(target)
+        .skip(version as usize)
+    {
         conn.execute_batch(sql)?;
         conn.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
     }
     Ok(())
+}
+
+/// Applies only the first `version` migrations. Tests use this to build an old file.
+#[cfg(test)]
+pub fn migrate_to(conn: &Connection, version: usize) -> AppResult<()> {
+    apply_migrations(conn, version)
 }
 
 fn now() -> String {

@@ -8,6 +8,8 @@ mod context;
 mod db;
 mod diff;
 mod error;
+mod failures;
+mod fork;
 mod huggingface;
 mod ignore;
 mod index;
@@ -1202,8 +1204,42 @@ fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<RunSummary>> {
             created_at: bake.created_at,
         });
     }
+    for fork in trace::list_forks(&conn)? {
+        runs.push(RunSummary {
+            id: fork.id,
+            kind: "fork".into(),
+            title: fork.title,
+            subtitle: fork.model.unwrap_or_else(|| "Fork".into()),
+            created_at: fork.created_at,
+        });
+    }
     runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(runs)
+}
+
+#[tauri::command]
+fn get_trace(state: State<'_, AppState>, id: String) -> AppResult<trace::TraceView> {
+    trace::get(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn list_failures(state: State<'_, AppState>) -> AppResult<Vec<trace::FailureHit>> {
+    trace::list_failures(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+async fn fork_trace(
+    state: State<'_, AppState>,
+    trace_id: String,
+    step_index: usize,
+    edits: fork::ForkEdits,
+) -> AppResult<trace::TraceView> {
+    fork::run(&state, &trace_id, step_index, edits).await
+}
+
+#[tauri::command]
+fn stage_fork(state: State<'_, AppState>, trace_id: String) -> AppResult<changeset::ChangesetView> {
+    fork::stage(&state.db.lock().unwrap(), &trace_id)
 }
 
 pub(crate) fn title_from(text: &str) -> String {
@@ -1309,6 +1345,10 @@ pub fn run() {
             get_probe_session,
             inspect_conversation,
             list_runs,
+            get_trace,
+            list_failures,
+            fork_trace,
+            stage_fork,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
