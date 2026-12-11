@@ -81,6 +81,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
   const [liveTrials, setLiveTrials] = useState<LabTrial[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cardNote, setCardNote] = useState<string | null>(null);
   const [history, setHistory] = useState<LabExperimentSummary[]>([]);
   const totalRef = useRef(0);
   const countRef = useRef(0);
@@ -326,7 +327,22 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
             <QuietButton onClick={() => rerun(shown.id)}>Rerun</QuietButton>
             <QuietButton onClick={() => void cloneSaved(shown.id, false)}>Clone</QuietButton>
             <QuietButton onClick={() => void cloneSaved(shown.id, true)}>Clone and swap A and B</QuietButton>
+            <QuietButton
+              onClick={() => {
+                api
+                  .saveLabCard(shown.id)
+                  .then(() => setCardNote("Saved as a card. Open it from Cards."))
+                  .catch((err: unknown) => setCardNote(String(err)));
+              }}
+            >
+              Save as card
+            </QuietButton>
           </Box>
+        )}
+        {cardNote && (
+          <Typography role="status" sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1 }}>
+            {cardNote}
+          </Typography>
         )}
 
         {!quiet && history.length > 0 && (

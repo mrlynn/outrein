@@ -41,6 +41,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
   const [progress, setProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cardNote, setCardNote] = useState<string | null>(null);
   const [openDiff, setOpenDiff] = useState<string | null>(null);
   const [review, setReview] = useState<ChangesetView | null>(null);
 
@@ -199,6 +200,26 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
               if (resolved) setReview(resolved);
             }}
           />
+        )}
+        {detail && detail.runs.length > 0 && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Button
+              size="small"
+              onClick={() => {
+                api
+                  .saveBakeoffCard(detail.id)
+                  .then(() => setCardNote("Saved as a card. Open it from Cards."))
+                  .catch((err: unknown) => setCardNote(String(err)));
+              }}
+            >
+              Save as card
+            </Button>
+            {cardNote && (
+              <Typography role="status" sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                {cardNote}
+              </Typography>
+            )}
+          </Box>
         )}
         {detail && detail.runs.length > 0 && (
           <Box sx={{ border: "0.5px solid var(--oh-separator)", borderRadius: "10px", overflow: "hidden" }}>

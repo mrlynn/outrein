@@ -24,6 +24,7 @@ const MAX_DIFF: usize = 80_000;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase", tag = "event", content = "data")]
+#[allow(clippy::large_enum_variant)]
 pub enum BakeoffEvent {
     #[serde(rename_all = "camelCase")]
     Started {
@@ -61,6 +62,8 @@ pub struct BakeoffRunView {
     pub json_repairs: u32,
     pub diff: String,
     pub error: Option<String>,
+    #[serde(default = "crate::repro::Repro::unknown")]
+    pub repro: crate::repro::Repro,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -369,7 +372,8 @@ pub async fn execute(
                 total,
             },
         )?;
-        let run = run_one(state, &spec, &id, model, index as u32).await;
+        let mut run = run_one(state, &spec, &id, model, index as u32).await;
+        run.repro = repro_for(state, model, &spec).await;
         {
             let conn = state.db.lock().unwrap();
             save_run(&conn, &id, &run)?;
@@ -466,6 +470,7 @@ async fn run_one(
         json_repairs: score.json_repairs,
         diff: tree.unified,
         error: agent_error,
+        repro: crate::repro::Repro::unknown(),
     }
 }
 
@@ -485,6 +490,7 @@ fn failed(id: String, model: &str, ordinal: u32, error: String) -> BakeoffRunVie
         json_repairs: 0,
         diff: String::new(),
         error: Some(error),
+        repro: crate::repro::Repro::unknown(),
     }
 }
 
@@ -505,10 +511,11 @@ fn tps_channel() -> (Channel<crate::agent::ChatEvent>, Arc<Mutex<Option<f64>>>) 
 }
 
 fn save_run(conn: &Connection, bakeoff_id: &str, run: &BakeoffRunView) -> AppResult<()> {
+    let repro = serde_json::to_string(&run.repro).unwrap_or_else(|_| "{}".into());
     conn.execute(
         "INSERT INTO bakeoff_runs (id, bakeoff_id, model, ordinal, verify_ok, steps, tool_calls,
-            additions, deletions, tokens_per_second, wall_ms, errors, json_repairs, diff, error, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            additions, deletions, tokens_per_second, wall_ms, errors, json_repairs, diff, error, created_at, repro)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             run.id,
             bakeoff_id,
@@ -526,9 +533,39 @@ fn save_run(conn: &Connection, bakeoff_id: &str, run: &BakeoffRunView) -> AppRes
             run.diff,
             run.error,
             chrono::Utc::now().to_rfc3339(),
+            repro,
         ],
     )?;
     Ok(())
+}
+
+async fn repro_for(state: &AppState, model_key: &str, spec: &Spec) -> crate::repro::Repro {
+    let url = {
+        let conn = state.db.lock().unwrap();
+        crate::repro::ollama_base(&conn, model_key)
+    };
+    let facts = match url {
+        Some(url) => {
+            let (_, name) = crate::backend::split_key(model_key);
+            crate::repro::gather_ollama(&url, name).await
+        }
+        None => crate::repro::OllamaFacts::default(),
+    };
+    let prompt: String = spec.prompt.chars().take(80).collect();
+    crate::repro::assemble(
+        &facts,
+        &crate::repro::current_machine(),
+        crate::repro::Stamp {
+            harness_variant: "bakeoff".into(),
+            harness_options: serde_json::json!({
+                "useTools": spec.use_tools,
+                "profileId": spec.profile_id,
+            }),
+            pack_name: crate::repro::UNKNOWN.into(),
+            pack_version: crate::repro::UNKNOWN.into(),
+            probe_name: prompt,
+        },
+    )
 }
 
 /// Stores the winning tree as bakeoff_files. Called from `run_one` before the
@@ -573,7 +610,7 @@ pub fn load(conn: &Connection, id: &str) -> AppResult<BakeoffDetail> {
         .ok_or_else(|| AppError::Other("no such bake-off".into()))?;
     let mut stmt = conn.prepare(
         "SELECT id, model, ordinal, verify_ok, steps, tool_calls, additions, deletions,
-                tokens_per_second, wall_ms, errors, json_repairs, diff, error
+                tokens_per_second, wall_ms, errors, json_repairs, diff, error, repro
          FROM bakeoff_runs WHERE bakeoff_id = ?1 ORDER BY ordinal ASC",
     )?;
     let runs = stmt.query_map(params![id], |r| {
@@ -593,6 +630,7 @@ pub fn load(conn: &Connection, id: &str) -> AppResult<BakeoffDetail> {
             json_repairs: r.get::<_, i64>(11)? as u32,
             diff: r.get(12)?,
             error: r.get(13)?,
+            repro: crate::repro::repro_or_unknown(r.get(14)?),
         })
     })?;
     Ok(BakeoffDetail {
@@ -772,12 +810,19 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let seen2 = seen.clone();
         tokio::spawn(async move {
-            for body in bodies {
-                let (mut sock, _) = listener.accept().await.unwrap();
+            let mut bodies = bodies.into_iter();
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 8192];
+                let mut header_end = None;
                 loop {
-                    let n = sock.read(&mut chunk).await.unwrap();
+                    let n = sock.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
                     buf.extend_from_slice(&chunk[..n]);
                     let text = String::from_utf8_lossy(&buf).to_string();
                     if let Some(h) = text.find("\r\n\r\n") {
@@ -786,26 +831,46 @@ mod tests {
                             .find_map(|l| {
                                 l.to_ascii_lowercase()
                                     .strip_prefix("content-length:")
-                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
                             })
                             .unwrap_or(0);
                         if buf.len() >= h + 4 + len {
-                            seen2.lock().unwrap().push(
-                                String::from_utf8_lossy(&buf[h + 4..h + 4 + len]).to_string(),
-                            );
+                            header_end = Some(h);
                             break;
                         }
                     }
-                    if n == 0 {
-                        break;
-                    }
                 }
+                let Some(h) = header_end else { break };
+                let head = String::from_utf8_lossy(&buf[..h]).to_string();
+                let path = head.lines().next().unwrap_or("");
+                let meta = if path.contains("/api/version") {
+                    Some(r#"{"version":"0.5.4"}"#.to_string())
+                } else if path.contains("/api/show") {
+                    Some(
+                        r#"{"digest":"sha256:bake","details":{"quantization_level":"Q4_K_M"},"model_info":{}}"#
+                            .to_string(),
+                    )
+                } else if path.contains("/api/ps") {
+                    Some(r#"{"models":[]}"#.to_string())
+                } else {
+                    None
+                };
+                let body = if let Some(meta) = meta {
+                    meta
+                } else {
+                    let Some(body) = bodies.next() else { break };
+                    seen2
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&buf[h + 4..]).to_string());
+                    body
+                };
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
                     body
                 );
-                sock.write_all(resp.as_bytes()).await.unwrap();
+                let _ = sock.write_all(resp.as_bytes()).await;
             }
         });
         (format!("http://{addr}"), seen)

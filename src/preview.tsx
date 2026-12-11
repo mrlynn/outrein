@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import type { ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
@@ -14,6 +14,9 @@ import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { TestView } from "./components/TestView";
+import { PredictionFlow } from "./components/PredictionFlow";
+import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/fixture";
+import { renderCardPng } from "./cards/png";
 import { LAB_EXPERIMENT } from "./lab/fixture";
 
 const EXPLAINERS = [
@@ -441,7 +444,13 @@ type Screen =
   | "tokens-popover"
   | "diverge"
   | "context"
-  | "recall";
+  | "recall"
+  | "card"
+  | "card-png"
+  | "cards"
+  | "packs"
+  | "board"
+  | "predict";
 
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
@@ -462,6 +471,12 @@ function screenFromHash(): Screen {
     case "diverge":
     case "context":
     case "recall":
+    case "card":
+    case "card-png":
+    case "cards":
+    case "packs":
+    case "board":
+    case "predict":
     case "explore":
       return hash;
     default:
@@ -494,6 +509,12 @@ function sectionFor(screen: Screen): Section {
     case "diverge":
       return "compare";
     case "recall":
+    case "card":
+    case "card-png":
+    case "cards":
+    case "packs":
+    case "board":
+    case "predict":
       return "test";
     default: {
       const unexpected: never = screen;
@@ -576,6 +597,74 @@ export function PreviewApp() {
             }}
           />
         )}
+        {screen === "card" && (
+          <TestView
+            active
+            models={MODELS}
+            workspace={null}
+            profile={null}
+            useTools
+            fixtureProbes={PROBES}
+            cardsFixture={LIBRARY_CARDS}
+            cardFixture={SAMPLE_CARD}
+            initialTab="cards"
+            onChooseWorkspace={() => {}}
+          />
+        )}
+        {screen === "cards" && (
+          <TestView
+            active
+            models={MODELS}
+            workspace={null}
+            profile={null}
+            useTools
+            fixtureProbes={PROBES}
+            cardsFixture={LIBRARY_CARDS}
+            initialTab="cards"
+            onChooseWorkspace={() => {}}
+          />
+        )}
+        {screen === "packs" && (
+          <TestView
+            active
+            models={MODELS}
+            workspace={null}
+            profile={null}
+            useTools
+            fixtureProbes={PROBES}
+            packsFixture={SAMPLE_PACKS}
+            initialTab="packs"
+            onChooseWorkspace={() => {}}
+          />
+        )}
+        {screen === "board" && (
+          <TestView
+            active
+            models={MODELS}
+            workspace={null}
+            profile={null}
+            useTools
+            fixtureProbes={PROBES}
+            boardFixture={SAMPLE_BOARD}
+            initialTab="board"
+            onChooseWorkspace={() => {}}
+          />
+        )}
+        {screen === "predict" && (
+          <ScreenFrame title="Test" active layout="workspace">
+            <Box sx={{ px: 5, py: 3, maxWidth: 1040, width: "100%", mx: "auto" }}>
+              <Typography component="h2" sx={{ fontSize: 22, fontWeight: 650, mb: 0.5 }}>
+                Guess which model will pass
+              </Typography>
+              <PredictionFlow
+                probes={PROBES.slice(0, 4).map((probe) => ({ id: probe.id, title: probe.title }))}
+                models={MODELS.map((model) => model.key)}
+                results={null}
+              />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "card-png" && <CardPngPreview />}
         {screen === "test" && (
           <TestView active models={MODELS} workspace={null} profile={null} useTools fixtureProbes={PROBES} fixtureSession={SESSION} onChooseWorkspace={() => {}} />
         )}
@@ -661,6 +750,27 @@ const RECALL_PREVIEW: RecallRun = {
     })),
   ),
 };
+
+function CardPngPreview() {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(renderCardPng(SAMPLE_CARD));
+  }, []);
+  return (
+    <ScreenFrame title="Exported card" active layout="workspace">
+      <Box sx={{ px: 5, py: 3, maxWidth: 1040, width: "100%", mx: "auto" }}>
+        {url && (
+          <Box
+            component="img"
+            alt="Exported experiment card"
+            src={url}
+            sx={{ width: "100%", maxWidth: 860, borderRadius: "var(--oh-radius-md)", boxShadow: "var(--oh-shadow-card)" }}
+          />
+        )}
+      </Box>
+    </ScreenFrame>
+  );
+}
 
 function LensPreview({ screen }: { screen: "tokens" | "tokens-popover" | "diverge" | "context" | "recall" }) {
   const sydney = capitalLens(" Sydney");

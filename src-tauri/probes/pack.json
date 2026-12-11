@@ -1,0 +1,85 @@
+{
+  "name": "Built-in suite",
+  "version": "1.0.0",
+  "author": "OpenHarness",
+  "categories": [
+    {
+      "id": "tool_calling",
+      "teaches": "Whether the model calls the tool you named, with the arguments you asked for."
+    },
+    {
+      "id": "instruction_following",
+      "teaches": "Whether a short instruction is followed exactly, including what to leave out."
+    },
+    {
+      "id": "reasoning",
+      "teaches": "Whether a small arithmetic or word problem comes out as the right number."
+    },
+    {
+      "id": "coding",
+      "teaches": "Whether the Python the model writes passes the built-in checker on this machine."
+    },
+    {
+      "id": "long_context",
+      "teaches": "Whether a fact buried in filler is still found."
+    },
+    {
+      "id": "structured_output",
+      "teaches": "Whether the reply is JSON with the keys you required."
+    },
+    {
+      "id": "latency",
+      "teaches": "How long a tiny prompt takes to come back."
+    },
+    {
+      "id": "tokens_per_sec",
+      "teaches": "How fast the model writes once it has started."
+    }
+  ],
+  "probes": [
+    {
+      "id": "tools.weather",
+      "teaches": "The model should emit one tool call, with valid arguments, and not answer in prose."
+    },
+    {
+      "id": "tools.add",
+      "teaches": "Two numbers must arrive as arguments on the add tool, not as a guessed sum."
+    },
+    {
+      "id": "instruct.exact",
+      "teaches": "A one-word instruction. Extra punctuation fails."
+    },
+    {
+      "id": "instruct.avoid",
+      "teaches": "The reply must mention the color and must not apologize."
+    },
+    {
+      "id": "reason.product",
+      "teaches": "The last number in the reply should be the product. Working is allowed."
+    },
+    {
+      "id": "reason.seats",
+      "teaches": "Checks that the model answers the question that was asked."
+    },
+    {
+      "id": "code.add",
+      "teaches": "The harness extracts the function and runs the assertions with the built-in Python checker."
+    },
+    {
+      "id": "context.needle",
+      "teaches": "A short fact is buried in filler. The reply should still find it."
+    },
+    {
+      "id": "struct.person",
+      "teaches": "The reply must be JSON with the required keys. A code fence is fine."
+    },
+    {
+      "id": "latency.pong",
+      "teaches": "A tiny prompt. The scorecard charts wall-clock time."
+    },
+    {
+      "id": "speed.count",
+      "teaches": "Asks for a longer reply so tokens per second is meaningful."
+    }
+  ]
+}

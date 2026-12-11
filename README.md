@@ -1,10 +1,28 @@
 # OpenHarness
 
-A native Mac app for learning how agent harnesses and local models actually behave. Browse models you have in Ollama and models on Hugging Face, compare them spec for spec, run a small suite of probes, and open any run to see exactly what the harness sent and what came back.
+A native Mac app for learning how an agent harness and a local model behave together. Point it at Ollama, or at LM Studio, MLX, or any OpenAI-compatible server such as llama.cpp or vLLM. The probes, the cards, and the leaderboard stay on this machine. Nothing from those tools is uploaded.
 
-It still runs as a local agent workbench: Ollama, LM Studio, MLX, and any OpenAI-compatible server such as llama.cpp or vLLM, with tools, MCP servers, and side-by-side replies. No cloud model is required.
+Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite.
 
-Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite for local storage.
+## What you can learn
+
+**Explore.** Installed Ollama models and Hugging Face model cards, in plain language: architecture, parameter count, context length, quantization, an estimated VRAM fit, the chat template, tool calling, and benchmarks copied from the model card with the source named.
+
+**Compare.** Two to four models, a spec table of what differs, and the same prompt streaming in each column. Token lens can mark the first token where two replies diverge.
+
+**Test.** A curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens per second). The scorecard shows the raw reply and the harness trace. Bake-off runs one task on isolated copies of a workspace. The Lab tab is a harness A/B test: one model, two variants that differ in one dial, repeated N times, with the mean, the spread, and whether the gap is within that noise. Recall plants one fact at several depths and lengths and draws whether the model still has it.
+
+**This machine.** A leaderboard of your own probe and lab runs: model, quantization, tokens per second, time to first token (load time plus prompt evaluation), VRAM from Ollama, probe score, and when you last ran it. Filter to models that fit and score above a line you choose.
+
+**Guess.** Before a probe run, optionally pick the model you think will pass each probe. The scorecard marks the guesses and keeps a running intuition score. On a token-lens reply you can guess the next word, then reveal the model’s top choices.
+
+**Cards.** Save a probe scorecard, a bake-off, or a lab result as a card: the question, the dials, the verdict, a small chart, and the facts needed to run it again (model digest and quantization, harness variant, probe pack and version, Ollama version, chip, memory, and OS). Export JSON or a PNG. Open a card someone else exported and re-run it here. The comparison says **similar** or **different**. The same settings can still diverge across hardware, even at temperature 0 with a fixed seed, so a match is not called identical. Older results that were saved before these facts existed show unknown.
+
+**Packs.** The built-in suite ships as a pack. You can add another pack from a folder or a Git URL: a manifest with a name, version, author, categories, and a line about what each probe teaches. Packs are JSON and TOML only. The app never runs code from an imported pack, and it asks before it copies one. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses. Packs can be enabled, disabled, updated, or removed.
+
+**Runs.** A debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. Each model step keeps the exact request. A context meter shows what filled the window. Fork re-runs from a step you edit. Failures collect the repairs across runs.
+
+**Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
 ## Status
 
@@ -35,7 +53,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - Follows macOS light and dark mode
 - **Explore**: a library of installed Ollama models (`/api/tags`, `/api/show`) and Hugging Face model cards (search, README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page
 - **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
-- **Test**: a curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens/sec). Results are a scorecard with the raw reply and the harness trace. A model step in that trace has the same Tokens toggle as chat. Probes are JSON or TOML; drop your own into the probes folder next to the database. Bake-off history stays beside the probes. The Lab tab is a harness A/B test: one model, two variants that differ in exactly one dial (system prompt, tool mode, tool-schema verbosity, temperature, top_p, top_k, seed, num_predict, context size, or thinking), the same probes repeated N times. The scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent, and any cell opens both traces in Runs. Experiments are saved and can be rerun or cloned. An override can change more than one dial; the scorecard then says the result is confounded. The Recall tab plants one archive code at 10/30/50/70/90 percent of the way through prompts of 1k, 2k, and 4k tokens and draws a grid of whether the model repeated the code. It runs in the background, one cell at a time, because those prompts are slow on a laptop, and it can be cancelled. The last grid is kept in settings
+- **Test**: probes, bake-off, the harness A/B lab, recall, the hardware leaderboard, experiment cards, and probe packs. See [What you can learn](#what-you-can-learn). A model step in a probe trace has the same Tokens toggle as chat. The lab scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent. An override can change more than one dial; the scorecard then says the result is confounded. Recall runs in the background, one cell at a time, and can be cancelled. Every new probe result, bake-off, and lab experiment stores reproducibility metadata. Rows from before that show unknown
 - **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, the temperature, top_p, top_k, seed, or num_predict, and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. The Test scorecard shows a repair rate. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
@@ -47,7 +65,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | Shortcut | Does |
 | --- | --- |
 | ⌘K | Command palette: actions, models, profiles and chats |
-| ⌘1 … ⌘5 | Explore, Compare, Test (Probes, Bake-off, and the Lab tab), Runs, Chat |
+| ⌘1 … ⌘5 | Explore, Compare, Test (Probes, Bake-off, Lab, Recall, Board, Cards, Packs), Runs, Chat |
 | ⌘N / ⇧⌘N | New chat / new comparison |
 | ⇧⌘M | Choose model |
 | ⇧⌘T | Turn tools on or off |
@@ -121,6 +139,11 @@ src-tauri/src/
   catalog.rs         Model cards, plain-language summaries, spec rows, Hub cache
   huggingface.rs     Hugging Face search, model cards, config, and README benchmarks
   probes.rs          Probe definitions (JSON/TOML), scoring, and the probe runner
+  packs.rs           Probe packs: manifest checks, no executable content, folder and git import
+  cards.rs           Experiment cards, export, and similar-versus-different re-runs
+  board.rs           This machine’s leaderboard: speed, time to first token, memory, score
+  predict.rs         Guesses before a probe run, and the running intuition score
+  repro.rs           Model digest, Ollama version, and machine facts stored with a result
   trace.rs           Harness timeline: full request per step, recorded while a chat runs, or rebuilt from messages
   failures.rs        Names a bad model turn: invalid JSON, unknown tool, bad arguments, truncation, repetition, ignored instructions
   fork.rs            Re-runs a saved model turn on a temporary workspace copy and links the branch
@@ -154,7 +177,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 
 ```sh
 npm run build                                       # type-check + bundle the UI
-npm test                                            # Vitest, including the token lens, the scrubber keys, the failure atlas, and the lab scorecard
+npm test                                            # Vitest, including cards, the leaderboard, prediction, the token lens, and the lab scorecard
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
                                                     # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```

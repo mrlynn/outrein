@@ -247,6 +247,8 @@ pub struct ExperimentView {
     pub created_at: String,
     pub updated_at: String,
     pub trials: Vec<TrialView>,
+    #[serde(default = "crate::repro::Repro::unknown")]
+    pub repro: crate::repro::Repro,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -266,6 +268,7 @@ pub struct ExperimentSummary {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase", tag = "event", content = "data")]
+#[allow(clippy::large_enum_variant)]
 pub enum LabEvent {
     #[serde(rename_all = "camelCase")]
     Started {
@@ -959,6 +962,7 @@ struct StoredExperiment {
     probe_ids: Vec<String>,
     created_at: String,
     updated_at: String,
+    repro: crate::repro::Repro,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1186,13 +1190,14 @@ pub fn clone_experiment(
         &variant_b,
         &probe_ids,
     )?;
+    set_repro(conn, &new_id, &stored.repro)?;
     get_experiment(conn, &new_id)
 }
 
 fn load_row(conn: &Connection, id: &str) -> AppResult<StoredExperiment> {
     conn.query_row(
         "SELECT id, title, model, model_digest, dial, differing, confounded, repetitions,
-                variant_a, variant_b, probe_ids, created_at, updated_at
+                variant_a, variant_b, probe_ids, created_at, updated_at, repro
          FROM lab_experiments WHERE id = ?1",
         params![id],
         |row| {
@@ -1220,6 +1225,7 @@ fn load_row(conn: &Connection, id: &str) -> AppResult<StoredExperiment> {
                 probe_ids: serde_json::from_str(&probe_ids).unwrap_or_default(),
                 created_at: row.get(11)?,
                 updated_at: row.get(12)?,
+                repro: crate::repro::repro_or_unknown(row.get(13)?),
             })
         },
     )
@@ -1287,7 +1293,17 @@ fn view_from(stored: StoredExperiment, trials: Vec<TrialView>) -> ExperimentView
         created_at: stored.created_at,
         updated_at: stored.updated_at,
         trials,
+        repro: stored.repro,
     }
+}
+
+pub fn set_repro(conn: &Connection, id: &str, repro: &crate::repro::Repro) -> AppResult<()> {
+    let body = serde_json::to_string(repro).unwrap_or_else(|_| "{}".into());
+    conn.execute(
+        "UPDATE lab_experiments SET repro = ?2 WHERE id = ?1",
+        params![id, body],
+    )?;
+    Ok(())
 }
 
 pub fn draft_view(_experiment_id: &str, draft: &TrialDraft, trace_id: Option<String>) -> TrialView {

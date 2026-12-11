@@ -314,6 +314,39 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE messages ADD COLUMN tokens TEXT;
     "#,
+    // v15: reproducibility, experiment cards, probe packs, and prediction guesses.
+    // New columns are nullable, so rows from earlier versions read back as unknown.
+    r#"
+    ALTER TABLE probe_results ADD COLUMN repro TEXT;
+    ALTER TABLE probe_results ADD COLUMN ttft_ns INTEGER;
+    ALTER TABLE probe_results ADD COLUMN vram_bytes INTEGER;
+    ALTER TABLE bakeoff_runs ADD COLUMN repro TEXT;
+    ALTER TABLE lab_experiments ADD COLUMN repro TEXT;
+    CREATE TABLE experiment_cards (
+        id          TEXT PRIMARY KEY,
+        kind        TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        body        TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    CREATE TABLE probe_pack_state (
+        id          TEXT PRIMARY KEY,
+        enabled     INTEGER NOT NULL,
+        git_url     TEXT,
+        updated_at  TEXT NOT NULL
+    );
+    CREATE TABLE predictions (
+        id          TEXT PRIMARY KEY,
+        session_id  TEXT,
+        kind        TEXT NOT NULL,
+        probe_id    TEXT NOT NULL,
+        guess       TEXT NOT NULL,
+        correct     INTEGER,
+        detail      TEXT,
+        created_at  TEXT NOT NULL
+    );
+    CREATE INDEX idx_predictions_kind ON predictions(kind, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

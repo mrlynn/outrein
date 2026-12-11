@@ -16,7 +16,12 @@ import {
   formatBytes,
   modelFitLabel,
   modelName,
+  type BoardRow,
+  type CardSummary,
+  type ExperimentCard,
+  type Intuition,
   type ModelEntry,
+  type PackInfo,
   type ProbeResult,
   type ProbeSession,
   type ProbeSummary,
@@ -26,7 +31,9 @@ import {
 } from "../api";
 import { ErrorNote } from "./learn";
 import { ChoiceRow, MarkGlyph, ScreenFrame, TabBar } from "./frame";
+import { GuessBoard, GuessReport } from "./PredictionFlow";
 import { RecallMap } from "./RecallMap";
+import { StudyPanels } from "./StudyPanels";
 import { TokenToggle, TokenView } from "./TokenView";
 import { estimateRunSeconds, formatDuration, formatEstimate, formatWhen, sessionMeans, winnerLine } from "../ui/format";
 import { marksInOrder } from "../ui/marks";
@@ -50,9 +57,16 @@ interface Props {
   onOpenTraces?: (traceA: string, traceB: string) => void;
   labFixture?: LabFixture;
   recallFixture?: RecallRun | null;
+  initialTab?: Tab;
+  boardFixture?: BoardRow[];
+  cardsFixture?: CardSummary[];
+  cardFixture?: ExperimentCard | null;
+  packsFixture?: PackInfo[];
+  packsStartAdding?: boolean;
+  predictOpen?: boolean;
 }
 
-type Tab = "probes" | "bakeoff" | "lab" | "recall";
+type Tab = "probes" | "bakeoff" | "lab" | "recall" | "board" | "cards" | "packs";
 
 export function TestView({
   models,
@@ -70,8 +84,17 @@ export function TestView({
   onOpenTraces,
   labFixture,
   recallFixture,
+  initialTab,
+  boardFixture,
+  cardsFixture,
+  cardFixture,
+  packsFixture,
+  packsStartAdding,
+  predictOpen = false,
 }: Props) {
-  const [tab, setTab] = useState<Tab>(recallFixture ? "recall" : labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes");
+  const [tab, setTab] = useState<Tab>(
+    initialTab ?? (recallFixture ? "recall" : labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes"),
+  );
   const [probes, setProbes] = useState<ProbeSummary[]>(fixtureProbes ?? []);
   const [directory, setDirectory] = useState("");
   const [pickedModels, setPickedModels] = useState<string[]>([]);
@@ -83,6 +106,11 @@ export function TestView({
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openResult, setOpenResult] = useState<string | null>(fixtureSession?.results[0]?.id ?? null);
+  const [predictOn, setPredictOn] = useState(predictOpen);
+  const [guesses, setGuesses] = useState<Record<string, string>>({});
+  const [intuition, setIntuition] = useState<Intuition | null>(null);
+  const [savedCard, setSavedCard] = useState<ExperimentCard | null>(cardFixture ?? null);
+  const [cardNote, setCardNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (openBakeoff || bakeoffToken > 0) setTab("bakeoff");
@@ -151,6 +179,10 @@ export function TestView({
           setOpenResult(event.data.session.results[0]?.id ?? null);
           setPartial([]);
           setRunning(null);
+          if (predictOn) {
+            const payload = Object.entries(guesses).map(([probeId, model]) => ({ probeId, model }));
+            api.recordPredictions(event.data.session.id, payload).then(setIntuition).catch(() => setIntuition(null));
+          }
         }
       })
       .catch((e: unknown) => {
@@ -163,6 +195,9 @@ export function TestView({
   const modelMarks = marksInOrder(models.map((model) => model.key));
   const live = session ?? (running || partial.length ? liveSession(pickedModels, partial) : null);
   const estimate = formatEstimate(estimateRunSeconds(pickedProbes.length, pickedModels.length));
+  const guessProbes = probes.filter((probe) => pickedProbes.includes(probe.id));
+  const guessesReady = !predictOn || guessProbes.every((probe) => guesses[probe.id]);
+  const studyTab = tab === "board" || tab === "cards" || tab === "packs" ? tab : "board";
 
   return (
     <ScreenFrame
@@ -186,7 +221,7 @@ export function TestView({
             <Typography sx={{ flex: 1, fontSize: 13, color: "var(--oh-label-2)" }}>
               {pickedProbes.length} probes · {pickedModels.length} models · {estimate}
             </Typography>
-            <Button variant="contained" disabled={!!running || !!fixtureSession || pickedModels.length < 1 || pickedProbes.length < 1} onClick={run}>
+            <Button variant="contained" disabled={!!running || !!fixtureSession || pickedModels.length < 1 || pickedProbes.length < 1 || !guessesReady} onClick={run}>
               {running ? "Running…" : "Run"}
             </Button>
           </Box>
@@ -204,6 +239,9 @@ export function TestView({
             { id: "bakeoff", label: "Bake-off" },
             { id: "lab", label: "Lab" },
             { id: "recall", label: "Recall" },
+            { id: "board", label: "Board" },
+            { id: "cards", label: "Cards" },
+            { id: "packs", label: "Packs" },
           ]}
         />
       </Box>
@@ -273,6 +311,25 @@ export function TestView({
               {directory && (
                 <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1 }}>Your probes: {directory}</Typography>
               )}
+              <Box component="label" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, mt: 2, fontSize: 13 }}>
+                <input type="checkbox" checked={predictOn} onChange={(event) => setPredictOn(event.target.checked)} />
+                Guess which model will pass
+              </Box>
+              {predictOn && (
+                <Box sx={{ mt: 1.5 }}>
+                  <GuessBoard
+                    probes={guessProbes.map((probe) => ({ id: probe.id, title: probe.title }))}
+                    models={pickedModels}
+                    value={guesses}
+                    onChange={(probeId, model) => setGuesses((current) => ({ ...current, [probeId]: model }))}
+                  />
+                  {!guessesReady && (
+                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1 }}>
+                      Pick a model for each probe, then run.
+                    </Typography>
+                  )}
+                </Box>
+              )}
             </>
           )}
 
@@ -287,7 +344,30 @@ export function TestView({
                     Choose again
                   </Button>
                 )}
+                {session && session.id !== "live" && (
+                  <Button
+                    variant="text"
+                    disabled={!!fixtureSession}
+                    onClick={() => {
+                      api
+                        .saveProbeCard(session.id)
+                        .then((card) => {
+                          setSavedCard(card);
+                          setCardNote(null);
+                          setTab("cards");
+                        })
+                        .catch((err: unknown) => setCardNote(String(err)));
+                    }}
+                  >
+                    Save as card
+                  </Button>
+                )}
               </Box>
+              {cardNote && (
+                <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mb: 1 }}>
+                  {cardNote}
+                </Typography>
+              )}
               <Scorecard
                 models={live.models}
                 probes={probeRows(live, probes, pickedProbes)}
@@ -295,7 +375,20 @@ export function TestView({
                 activeCell={activeCell}
                 onOpen={(id) => setOpenResult(id)}
                 selected={openResult}
+                guesses={predictOn ? guesses : {}}
               />
+              {session && predictOn && (
+                <GuessReport
+                  probes={probeRows(session, probes, pickedProbes)}
+                  guesses={Object.entries(guesses).map(([probeId, model]) => ({ probeId, model }))}
+                  results={session.results.map((result) => ({
+                    probeId: result.probeId,
+                    model: result.model,
+                    passed: result.passed,
+                  }))}
+                  running={intuition}
+                />
+              )}
               {session && <DrillDown result={session.results.find((result) => result.id === openResult) ?? null} />}
             </>
           )}
@@ -355,6 +448,19 @@ export function TestView({
         />
       </Box>
 
+      {(tab === "board" || tab === "cards" || tab === "packs") && (
+        <StudyPanels
+          tab={studyTab}
+          offline={!!fixtureProbes || !!boardFixture || !!cardsFixture || !!packsFixture}
+          boardFixture={boardFixture}
+          cardsFixture={cardsFixture}
+          cardFixture={cardFixture}
+          packsFixture={packsFixture}
+          opened={savedCard}
+          packsStartAdding={packsStartAdding}
+        />
+      )}
+
       <Box sx={{ display: tab === "bakeoff" ? "flex" : "none", flex: 1, minHeight: 0 }}>
         {!fixtureSession && (
           <BakeoffView
@@ -410,6 +516,7 @@ function Scorecard({
   activeCell,
   onOpen,
   selected,
+  guesses = {},
 }: {
   models: string[];
   probes: { id: string; title: string; category: string }[];
@@ -417,6 +524,7 @@ function Scorecard({
   activeCell: string | null;
   onOpen: (id: string) => void;
   selected: string | null;
+  guesses?: Record<string, string>;
 }) {
   const marks = marksInOrder(models);
   const means = sessionMeans({ models, results });
@@ -450,6 +558,7 @@ function Scorecard({
             activeCell={activeCell}
             onOpen={onOpen}
             selected={selected}
+            guessed={guesses[probe.id] ?? null}
           />
         ))}
         <Cell>
@@ -474,6 +583,7 @@ function ProbeCells({
   activeCell,
   onOpen,
   selected,
+  guessed = null,
 }: {
   probe: { id: string; title: string; category: string };
   models: string[];
@@ -481,6 +591,7 @@ function ProbeCells({
   activeCell: string | null;
   onOpen: (id: string) => void;
   selected: string | null;
+  guessed?: string | null;
 }) {
   return (
     <>
@@ -525,6 +636,7 @@ function ProbeCells({
               )}
             </Box>
             <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>
+              {guessed === model ? "Your guess · " : ""}
               {hit.tokensPerSecond != null ? `${hit.tokensPerSecond.toFixed(1)} tok/s · ` : ""}
               {formatDuration(hit.latencyMs)}
             </Typography>

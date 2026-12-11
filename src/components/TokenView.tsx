@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
+import { api } from "../api";
+import { NextWordGuess } from "./NextWordGuess";
 import {
   LOGPROB_EXPLAINER,
   SAVED_BEFORE,
@@ -158,6 +160,14 @@ export function TokenView({ lens, divergeAt, divergeLabel, pinnedPopover = null 
                 .join(", ")}.`
             : ""}
         </Typography>
+      )}
+      {tokens[0] && tokens[0].top.length > 0 && (
+        <NextWordGuess
+          choices={tokens[0].top.map((choice) => choice.token)}
+          onRecord={(guess) => {
+            api.recordTokenGuess(guess, tokens[0].top.map((choice) => choice.token)).catch(() => {});
+          }}
+        />
       )}
       {lens?.note && (
         <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>{lens.note}</Typography>

@@ -249,6 +249,8 @@ pub struct OllamaShow {
     pub block_count: Option<u64>,
     pub capabilities: Vec<String>,
     pub license: Option<String>,
+    /// Content digest Ollama reports for this model, when the server sends one.
+    pub digest: Option<String>,
 }
 
 fn json_u64(v: &Value) -> Option<u64> {
@@ -361,7 +363,28 @@ pub fn parse_show(body: &str) -> AppResult<OllamaShow> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string),
+        digest: v
+            .get("digest")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
     })
+}
+
+/// Parses `GET /api/version`, which is `{"version":"0.5.1"}`.
+pub fn parse_version(body: &str) -> AppResult<String> {
+    let v: Value = serde_json::from_str(body)
+        .map_err(|e| AppError::Other(format!("bad response from Ollama /api/version: {e}")))?;
+    if let Some(err) = v.get("error").and_then(Value::as_str) {
+        return Err(AppError::Other(err.to_string()));
+    }
+    v.get("version")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| AppError::Other("Ollama /api/version did not include a version".into()))
 }
 
 /// One NDJSON line from `POST /api/pull`.
@@ -909,14 +932,20 @@ impl Ollama {
 
     /// The content digest Ollama reports for an installed model, when it sends one.
     pub async fn model_digest(&self, model: &str) -> AppResult<Option<String>> {
-        let raw = self.show_raw(model).await?;
-        let value: Value = serde_json::from_str(&raw)
-            .map_err(|e| AppError::Other(format!("bad response from Ollama /api/show: {e}")))?;
-        Ok(value
-            .get("digest")
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(str::to_string))
+        Ok(self.show(model).await?.digest)
+    }
+
+    /// `GET /api/version`.
+    pub async fn server_version(&self) -> AppResult<String> {
+        let text = self
+            .http
+            .get(format!("{}/api/version", self.base_url))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        parse_version(&text)
     }
 
     /// Streams `POST /api/pull`. Calls `on_progress` for each status line.

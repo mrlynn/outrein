@@ -87,6 +87,17 @@ fn default_filler() -> u32 {
     6
 }
 
+pub const BUILTIN_PACK: &str = "Built-in suite";
+pub const BUILTIN_VERSION: &str = "1.0.0";
+
+/// A probe plus the pack it came from. Loose files use the file name and an unknown version.
+#[derive(Debug, Clone)]
+pub struct ProbeOrigin {
+    pub probe: Probe,
+    pub pack_name: String,
+    pub pack_version: String,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Probe {
     pub id: String,
@@ -138,6 +149,13 @@ pub struct ProbeResultView {
     pub error: Option<String>,
     pub trace_id: Option<String>,
     pub steps: Vec<TraceStep>,
+    /// Present for rows saved with reproducibility metadata. Older rows are unknown.
+    #[serde(default = "crate::repro::Repro::unknown")]
+    pub repro: crate::repro::Repro,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttft_ns: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,6 +170,7 @@ pub struct ProbeSession {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase", tag = "event", content = "data")]
+#[allow(clippy::large_enum_variant)]
 pub enum ProbeEvent {
     #[serde(rename_all = "camelCase")]
     Started {
@@ -236,60 +255,87 @@ pub fn bundled() -> Result<Vec<Probe>, String> {
     parse_probe_document(include_str!("../probes/suite.json"), false)
 }
 
-pub fn load_all(extra_dir: Option<&Path>) -> Result<Vec<(Probe, String)>, String> {
-    let mut out: Vec<(Probe, String)> = bundled()?
+#[allow(dead_code)]
+pub fn load_all(extra_dir: Option<&Path>) -> Result<Vec<ProbeOrigin>, String> {
+    let mut out: Vec<ProbeOrigin> = bundled()?
         .into_iter()
-        .map(|p| (p, "built-in".into()))
+        .map(|probe| ProbeOrigin {
+            probe,
+            pack_name: BUILTIN_PACK.into(),
+            pack_version: BUILTIN_VERSION.into(),
+        })
         .collect();
     if let Some(dir) = extra_dir.filter(|d| d.is_dir()) {
-        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
-            .map_err(|e| format!("could not read {}: {e}", dir.display()))?
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| {
-                matches!(
-                    p.extension().and_then(|s| s.to_str()),
-                    Some("json" | "toml")
-                )
-            })
-            .collect();
-        paths.sort();
-        for path in paths {
-            let text =
-                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let toml_file = path.extension().and_then(|s| s.to_str()) == Some("toml");
-            let probes = parse_probe_document(&text, toml_file)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            let source = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("custom")
-                .to_string();
-            for probe in probes {
-                if out.iter().any(|(p, _)| p.id == probe.id) {
-                    return Err(format!(
-                        "probe id `{}` is already defined; rename it in {}",
-                        probe.id,
-                        path.display()
-                    ));
-                }
-                out.push((probe, source.clone()));
+        for item in load_loose(dir)? {
+            if out.iter().any(|have| have.probe.id == item.probe.id) {
+                return Err(format!(
+                    "probe id `{}` is already defined; rename it",
+                    item.probe.id
+                ));
             }
+            out.push(item);
         }
     }
     Ok(out)
 }
 
-pub fn summaries(loaded: &[(Probe, String)]) -> Vec<ProbeSummary> {
+/// JSON and TOML dropped in the user's probes folder, outside a pack.
+pub fn load_loose(dir: &Path) -> Result<Vec<ProbeOrigin>, String> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("could not read {}: {e}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            matches!(
+                p.extension().and_then(|s| s.to_str()),
+                Some("json" | "toml")
+            )
+        })
+        .collect();
+    paths.sort();
+    let mut out: Vec<ProbeOrigin> = Vec::new();
+    for path in paths {
+        if path.file_name().and_then(|name| name.to_str()) == Some("pack.json") {
+            continue;
+        }
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let toml_file = path.extension().and_then(|s| s.to_str()) == Some("toml");
+        let probes = parse_probe_document(&text, toml_file)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let source = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("custom")
+            .to_string();
+        for probe in probes {
+            if out.iter().any(|item| item.probe.id == probe.id) {
+                return Err(format!(
+                    "probe id `{}` is already defined; rename it in {}",
+                    probe.id,
+                    path.display()
+                ));
+            }
+            out.push(ProbeOrigin {
+                probe,
+                pack_name: source.clone(),
+                pack_version: crate::repro::UNKNOWN.into(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub fn summaries(loaded: &[ProbeOrigin]) -> Vec<ProbeSummary> {
     loaded
         .iter()
-        .map(|(probe, source)| ProbeSummary {
-            id: probe.id.clone(),
-            title: probe.title.clone(),
-            category: probe.category.clone(),
-            category_label: category_label(&probe.category),
-            blurb: probe.blurb.clone(),
-            source: source.clone(),
+        .map(|item| ProbeSummary {
+            id: item.probe.id.clone(),
+            title: item.probe.title.clone(),
+            category: item.probe.category.clone(),
+            category_label: category_label(&item.probe.category),
+            blurb: item.probe.blurb.clone(),
+            source: item.pack_name.clone(),
         })
         .collect()
 }
@@ -772,6 +818,8 @@ pub struct ProbeOutcome {
     pub output: String,
     pub error: Option<String>,
     pub steps: Vec<TraceStep>,
+    /// Load time plus prompt evaluation, when the server reported either.
+    pub ttft_ns: Option<u64>,
 }
 
 pub async fn run_probe(
@@ -851,6 +899,8 @@ pub async fn run_probe(
         })
         .await;
     let latency_ms = started.elapsed().as_millis() as u64;
+    let ttft_ns =
+        crate::repro::time_to_first_token_ns(stats.load_duration, stats.prompt_eval_duration);
     let tokens_per_second = match (stats.eval_count, stats.eval_duration) {
         (Some(n), Some(ns)) if ns > 0 => Some(n as f64 / (ns as f64 / 1e9)),
         _ if latency_ms > 0 && !text.is_empty() => {
@@ -872,6 +922,7 @@ pub async fn run_probe(
             output: text,
             error: Some(err.to_string()),
             steps: builder.steps().to_vec(),
+            ttft_ns,
         };
     }
     for call in &mut calls {
@@ -897,6 +948,7 @@ pub async fn run_probe(
         output: shown,
         error: None,
         steps,
+        ttft_ns,
     }
 }
 
@@ -922,8 +974,8 @@ pub fn save_session(
         conn.execute(
             "INSERT INTO probe_results (
                 id, session_id, probe_id, category, model, score, passed, latency_ms,
-                tokens_per_second, output, trace_id, detail, error
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                tokens_per_second, output, trace_id, detail, error, repro, ttft_ns, vram_bytes
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 result.id,
                 id,
@@ -938,6 +990,9 @@ pub fn save_session(
                 result.trace_id,
                 result.detail,
                 result.error,
+                serde_json::to_string(&result.repro).unwrap_or_else(|_| "{}".into()),
+                result.ttft_ns.map(|n| n as i64),
+                result.vram_bytes.map(|n| n as i64),
             ],
         )?;
     }
@@ -989,6 +1044,9 @@ struct StoredResult {
     trace_id: Option<String>,
     detail: String,
     error: Option<String>,
+    repro: Option<String>,
+    ttft_ns: Option<i64>,
+    vram_bytes: Option<i64>,
 }
 
 fn session_from_parts(
@@ -1002,7 +1060,7 @@ fn session_from_parts(
     let rows = {
         let mut stmt = conn.prepare(
             "SELECT id, probe_id, category, model, score, passed, latency_ms, tokens_per_second,
-                    output, trace_id, detail, error
+                    output, trace_id, detail, error, repro, ttft_ns, vram_bytes
              FROM probe_results WHERE session_id = ?1 ORDER BY probe_id, model",
         )?;
         stmt.query_map(params![id], |r| {
@@ -1019,6 +1077,9 @@ fn session_from_parts(
                 trace_id: r.get(9)?,
                 detail: r.get(10)?,
                 error: r.get(11)?,
+                repro: r.get(12)?,
+                ttft_ns: r.get(13)?,
+                vram_bytes: r.get(14)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?
@@ -1047,6 +1108,9 @@ fn session_from_parts(
                 error: row.error,
                 trace_id: row.trace_id,
                 steps,
+                repro: crate::repro::repro_or_unknown(row.repro),
+                ttft_ns: row.ttft_ns.map(|n| n as u64),
+                vram_bytes: row.vram_bytes.map(|n| n as u64),
             }
         })
         .collect();
@@ -1155,7 +1219,7 @@ mod tests {
         let all = load_all(Some(&dir)).unwrap();
         assert!(
             all.iter()
-                .any(|(p, source)| p.id == "custom.hello" && source == "extra.toml")
+                .any(|item| item.probe.id == "custom.hello" && item.pack_name == "extra.toml")
         );
         std::fs::write(
             dir.join("bad.json"),
@@ -1266,11 +1330,9 @@ mod tests {
         assert_eq!(summary.title, "What is 17 × 23?");
         assert_eq!(summary.category_label, "Latency");
         let loaded = load_all(Some(&dir)).unwrap();
-        assert!(
-            loaded.iter().any(|(probe, _)| {
-                probe.id == summary.id && probe.prompt == "What is 17 × 23?"
-            })
-        );
+        assert!(loaded.iter().any(|item| {
+            item.probe.id == summary.id && item.probe.prompt == "What is 17 × 23?"
+        }));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(save_prompt_probe(&dir, "  ").is_err());
     }
@@ -1338,6 +1400,9 @@ mod tests {
             error: None,
             trace_id: Some(trace_id),
             steps: outcome.steps,
+            repro: crate::repro::Repro::unknown(),
+            ttft_ns: outcome.ttft_ns,
+            vram_bytes: None,
         };
         let session = save_session(
             &conn,
