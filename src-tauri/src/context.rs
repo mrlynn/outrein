@@ -10,12 +10,14 @@ pub const DEFAULT_NUM_CTX: u32 = 8192;
 const CHARS_PER_TOKEN: usize = 4;
 
 /// What one completion asks of the model server.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct GenParams {
     pub num_ctx: u32,
     pub max_tokens: u32,
     pub temperature: Option<f32>,
     pub think: Option<bool>,
+    /// How long Ollama should keep the model loaded. Other servers ignore it.
+    pub keep_alive: Option<crate::ollama::KeepAlive>,
 }
 
 impl Default for GenParams {
@@ -25,6 +27,7 @@ impl Default for GenParams {
             max_tokens: 2048,
             temperature: None,
             think: None,
+            keep_alive: None,
         }
     }
 }
@@ -36,6 +39,7 @@ impl GenParams {
             max_tokens: completion_budget(prefs.num_ctx, input_tokens),
             temperature: prefs.temperature,
             think: prefs.think,
+            keep_alive: None,
         }
     }
 }

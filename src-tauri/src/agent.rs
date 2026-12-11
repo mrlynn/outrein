@@ -17,8 +17,9 @@ use crate::context::{self, GenParams, Prefs};
 use crate::db::{self, Message, MessageExtras, StoredToolCall};
 use crate::diff;
 use crate::error::{AppError, AppResult};
-use crate::ollama::{ChatMessage, ToolCall, ToolCallFunction};
+use crate::ollama::{ChatMessage, KeepAlive, ToolCall, ToolCallFunction};
 use crate::prompt_tools;
+use crate::repo_map;
 use crate::router::{self, PriorTool};
 use crate::think;
 use crate::tools::{self, Permission};
@@ -116,7 +117,7 @@ fn send(ch: &Channel<ChatEvent>, ev: ChatEvent) -> AppResult<()> {
 
 const MAX_INSTRUCTIONS: usize = 6_000;
 
-fn system_prompt(workspace: Option<&str>) -> String {
+fn system_prompt(workspace: Option<&str>, num_ctx: u32) -> String {
     let ws = match workspace {
         Some(w) => format!("The user's workspace folder is `{w}`. File paths in tool calls are relative to it."),
         None => "No workspace folder is set, so file and shell tools will fail. If the user wants file work, ask them to choose a workspace folder.".into(),
@@ -129,6 +130,16 @@ fn system_prompt(workspace: Option<&str>) -> String {
          Prefer reading before writing. When a task is done, reply with a short summary of what you did. \
          The user may deny a tool call; if so, don't retry the same call, explain or ask instead."
     );
+    if let Some(root) = workspace
+        && let Some(map) =
+            repo_map::render(std::path::Path::new(root), repo_map::char_budget(num_ctx))
+    {
+        prompt.push_str("\n\n# Repository map\n\n");
+        prompt.push_str(&map);
+        prompt.push_str(
+            "\n\nThe map lists files and top-level signatures only. Read a file before you edit it.",
+        );
+    }
     if let Some(extra) = workspace.and_then(project_instructions) {
         prompt.push_str("\n\n# Project instructions\n\n");
         prompt.push_str(&extra);
@@ -159,6 +170,15 @@ fn project_instructions(workspace: &str) -> Option<String> {
         joined.push_str("\n… [instructions truncated]");
     }
     Some(joined)
+}
+
+fn load_keep_alive(state: &AppState) -> KeepAlive {
+    let raw = state.db.lock().ok().and_then(|conn| {
+        db::get_setting(&conn, db::SETTING_KEEP_ALIVE)
+            .ok()
+            .flatten()
+    });
+    crate::ollama::keep_alive_from_setting(raw.as_deref())
 }
 
 fn load_prefs(state: &AppState, model: &str) -> AppResult<Prefs> {
@@ -586,7 +606,7 @@ async fn stream_once(
     };
     let mut wire = Vec::with_capacity(history.len() + 1);
     if env.use_tools {
-        let mut sys = system_prompt(env.workspace);
+        let mut sys = system_prompt(env.workspace, prefs.num_ctx);
         if let Some(pp) = env.profile_prompt {
             sys.push_str("\n\n");
             sys.push_str(pp);
@@ -618,7 +638,8 @@ async fn stream_once(
             window: prefs.num_ctx,
         },
     )?;
-    let params = GenParams::from_prefs(prefs, used);
+    let mut params = GenParams::from_prefs(prefs, used);
+    params.keep_alive = Some(load_keep_alive(env.state));
 
     let mut text = String::new();
     let mut shown_v = 0usize;
@@ -1007,11 +1028,31 @@ mod tests {
 
     #[test]
     fn prompt_mentions_workspace_and_edit_tools() {
-        let prompt = system_prompt(Some("/Users/me/proj"));
+        let prompt = system_prompt(Some("/Users/me/proj"), 8192);
         assert!(prompt.contains("/Users/me/proj"));
         assert!(prompt.contains("search_replace"));
         assert!(prompt.contains("grep"));
-        assert!(system_prompt(None).contains("No workspace"));
+        assert!(!prompt.contains("# Repository map"));
+        assert!(system_prompt(None, 8192).contains("No workspace"));
+    }
+
+    #[test]
+    fn prompt_includes_a_capped_repo_map() {
+        let dir = std::env::temp_dir().join(format!("oh-prompt-map-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join(".gitignore"), "secret.rs\n").unwrap();
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "pub struct Widget {\n    n: u32,\n}\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("secret.rs"), "pub fn hidden() {}\n").unwrap();
+        let prompt = system_prompt(Some(dir.to_str().unwrap()), 8192);
+        assert!(prompt.contains("# Repository map"), "{prompt}");
+        assert!(prompt.contains("pub struct Widget"), "{prompt}");
+        assert!(prompt.contains("src/"), "{prompt}");
+        assert!(!prompt.contains("hidden"), "{prompt}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1020,13 +1061,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "Always run the tests.").unwrap();
         std::fs::write(dir.join("OPENHARNESS.md"), "Prefer small patches.").unwrap();
-        let prompt = system_prompt(Some(dir.to_str().unwrap()));
+        let prompt = system_prompt(Some(dir.to_str().unwrap()), 8192);
         assert!(prompt.contains("Always run the tests."));
         assert!(prompt.contains("Prefer small patches."));
         assert!(prompt.contains("# Project instructions"));
         let huge = "word ".repeat(5_000);
         std::fs::write(dir.join("AGENTS.md"), &huge).unwrap();
-        let capped = system_prompt(Some(dir.to_str().unwrap()));
+        let capped = system_prompt(Some(dir.to_str().unwrap()), 8192);
         assert!(capped.contains("[instructions truncated]"));
         assert!(capped.chars().count() < huge.chars().count());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1479,6 +1520,11 @@ mod tests {
         assert!(kinds.contains(&"thinkDelta".to_string()));
         assert!(kinds.contains(&"context".to_string()));
         assert!(seen.lock().unwrap()[0].contains("\"num_ctx\""));
+        assert!(
+            seen.lock().unwrap()[0].contains("\"keep_alive\":\"15m\""),
+            "default keep_alive should ride on the chat request: {}",
+            seen.lock().unwrap()[0]
+        );
     }
 
     #[tokio::test]

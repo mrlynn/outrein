@@ -1,5 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+/** How an Ollama model's size compares with the configured VRAM budget. */
+export type VramFit = "fits" | "tight" | "spill";
+
 export interface ModelEntry {
   /** `backend::model`: what conversations store and the backend resolves. */
   key: string;
@@ -8,6 +11,69 @@ export interface ModelEntry {
   backendName: string;
   size: number;
   parameterSize: string | null;
+  /** True when Ollama reports this model loaded in memory. */
+  loaded: boolean;
+  sizeVram: number | null;
+  expiresAt: string | null;
+  /** Null for non-Ollama models and when no VRAM budget is known. */
+  fit: VramFit | null;
+}
+
+export interface RuntimeSettings {
+  /** `"auto"` or a number of gigabytes. */
+  vramBudget: string;
+  /** A duration such as `15m`, or `-1` to keep the model loaded. */
+  keepAlive: string;
+  detectedVramGb: number | null;
+}
+
+export function modelFitLabel(fit: VramFit | null | undefined): string | null {
+  switch (fit) {
+    case "fits":
+      return "Fits";
+    case "tight":
+      return "Tight";
+    case "spill":
+      return "May spill";
+    case null:
+    case undefined:
+      return null;
+    default: {
+      const unexpected: never = fit;
+      return unexpected;
+    }
+  }
+}
+
+export function modelFitTitle(fit: VramFit | null | undefined): string | null {
+  switch (fit) {
+    case "fits":
+      return "Fits in the configured VRAM budget";
+    case "tight":
+      return "Close to the VRAM budget";
+    case "spill":
+      return "Larger than the VRAM budget; layers may spill to CPU";
+    case null:
+    case undefined:
+      return null;
+    default: {
+      const unexpected: never = fit;
+      return unexpected;
+    }
+  }
+}
+
+/** Short status for pickers: loaded, and whether the model fits in VRAM. */
+export function modelStatus(model: Pick<ModelEntry, "loaded" | "fit">): string | null {
+  const parts = [model.loaded ? "Loaded" : null, modelFitLabel(model.fit)].filter(
+    (part): part is string => part !== null,
+  );
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export function modelOptionLabel(model: ModelEntry): string {
+  const status = modelStatus(model);
+  return status ? `${model.name} · ${model.backendName} · ${status}` : `${model.name} · ${model.backendName}`;
 }
 
 export interface ModelList {
@@ -157,6 +223,9 @@ export interface RevertReport {
 
 export const api = {
   listModels: () => invoke<ModelList>("list_models"),
+  getRuntimeSettings: () => invoke<RuntimeSettings>("get_runtime_settings"),
+  setRuntimeSettings: (vramBudget: string, keepAlive: string) =>
+    invoke<RuntimeSettings>("set_runtime_settings", { vramBudget, keepAlive }),
   listBackends: () => invoke<BackendConfig[]>("list_backends"),
   saveBackends: (backends: BackendConfig[]) => invoke<void>("save_backends", { backends }),
   listProfiles: () => invoke<Profile[]>("list_profiles"),

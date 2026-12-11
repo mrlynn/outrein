@@ -19,7 +19,7 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import { api, modelName, type ModelEntry, type Profile, type ToolSetting } from "../api";
+import { api, modelName, modelOptionLabel, type ModelEntry, type Profile, type ToolSetting } from "../api";
 
 interface Props {
   open: boolean;
@@ -150,7 +150,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               <MenuItem value="">Keep the current model</MenuItem>
               {models.map((m) => (
                 <MenuItem key={m.key} value={m.key}>
-                  {m.name} · {m.backendName}
+                  {modelOptionLabel(m)}
                 </MenuItem>
               ))}
               {editing.model && !models.some((m) => m.key === editing.model) && (
@@ -169,7 +169,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               <MenuItem value="">Same as the default model</MenuItem>
               {models.map((m) => (
                 <MenuItem key={m.key} value={m.key}>
-                  {m.name} · {m.backendName}
+                  {modelOptionLabel(m)}
                 </MenuItem>
               ))}
               {editing.fastModel && !models.some((m) => m.key === editing.fastModel) && (
@@ -188,7 +188,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               <MenuItem value="">Same as the default model</MenuItem>
               {models.map((m) => (
                 <MenuItem key={m.key} value={m.key}>
-                  {m.name} · {m.backendName}
+                  {modelOptionLabel(m)}
                 </MenuItem>
               ))}
               {editing.heavyModel && !models.some((m) => m.key === editing.heavyModel) && (

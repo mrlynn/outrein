@@ -12,6 +12,7 @@ mod ollama;
 mod openai;
 mod profiles;
 mod prompt_tools;
+mod repo_map;
 mod router;
 mod think;
 mod tools;
@@ -57,7 +58,74 @@ impl AppState {
 #[tauri::command]
 async fn list_models(state: State<'_, AppState>) -> AppResult<backend::ModelList> {
     let configs = backend::load(&state.db.lock().unwrap())?;
-    Ok(backend::list_all(configs).await)
+    let budget = {
+        let conn = state.db.lock().unwrap();
+        let prefs = db::runtime_prefs(&conn)?;
+        ollama::effective_budget_bytes(&prefs.vram_budget)
+    };
+    let ollama: Vec<backend::BackendConfig> = configs
+        .iter()
+        .filter(|c| c.enabled && c.kind == backend::Kind::Ollama)
+        .cloned()
+        .collect();
+    let ollama_ids: std::collections::HashSet<String> =
+        ollama.iter().map(|c| c.id.clone()).collect();
+    let (mut list, groups) = tokio::join!(
+        backend::list_all(configs),
+        futures_util::future::join_all(ollama.into_iter().map(|cfg| async move {
+            match ollama::Ollama::new(&cfg.base_url).ps().await {
+                Ok(models) => models
+                    .into_iter()
+                    .map(|model| (cfg.id.clone(), model))
+                    .collect::<Vec<_>>(),
+                Err(_) => Vec::new(),
+            }
+        }))
+    );
+    let running: Vec<_> = groups.into_iter().flatten().collect();
+    backend::annotate_runtime(&mut list, &ollama_ids, &running, budget);
+    Ok(list)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeSettings {
+    vram_budget: String,
+    keep_alive: String,
+    /// Gigabytes seen on this machine, when auto-detect could see a GPU or unified memory.
+    detected_vram_gb: Option<f64>,
+}
+
+fn runtime_settings_view(prefs: &db::RuntimePrefs) -> RuntimeSettings {
+    RuntimeSettings {
+        vram_budget: prefs.vram_budget.clone(),
+        keep_alive: prefs.keep_alive.clone(),
+        detected_vram_gb: ollama::detect_vram_bytes().map(ollama::bytes_to_gb),
+    }
+}
+
+#[tauri::command]
+fn get_runtime_settings(state: State<'_, AppState>) -> AppResult<RuntimeSettings> {
+    let prefs = db::runtime_prefs(&state.db.lock().unwrap())?;
+    Ok(runtime_settings_view(&prefs))
+}
+
+#[tauri::command]
+fn set_runtime_settings(
+    state: State<'_, AppState>,
+    vram_budget: String,
+    keep_alive: String,
+) -> AppResult<RuntimeSettings> {
+    let vram_budget = vram_budget.trim().to_string();
+    let keep_alive = keep_alive.trim().to_string();
+    ollama::validate_vram_budget(&vram_budget).map_err(AppError::Other)?;
+    ollama::validate_keep_alive(&keep_alive).map_err(AppError::Other)?;
+    let prefs = db::RuntimePrefs {
+        vram_budget,
+        keep_alive,
+    };
+    db::set_runtime_prefs(&state.db.lock().unwrap(), &prefs)?;
+    Ok(runtime_settings_view(&prefs))
 }
 
 #[tauri::command]
@@ -531,6 +599,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_models,
+            get_runtime_settings,
+            set_runtime_settings,
             list_backends,
             save_backends,
             get_tool_mode,

@@ -18,6 +18,7 @@ import CheckIcon from "@mui/icons-material/CheckRounded";
 import {
   api,
   modelName,
+  modelStatus,
   normalizeModelKey,
   type Conversation,
   type ModelEntry,
@@ -387,7 +388,7 @@ export default function App() {
         id: `m-${m.key}`,
         section: "Models",
         title: `Use ${m.name}`,
-        hint: m.key === model ? "Current" : m.backendName,
+        hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName].filter(Boolean).join(" · "),
         icon: m.key === model ? <CheckIcon /> : <MemoryIcon />,
         keywords: m.backendName,
         run: () => setModel(m.key),

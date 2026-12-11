@@ -1,5 +1,5 @@
 import { Box, Typography } from "@mui/material";
-import { formatBytes, type ModelEntry } from "../api";
+import { formatBytes, modelFitLabel, type ModelEntry } from "../api";
 
 interface Props {
   model: ModelEntry | undefined;
@@ -28,9 +28,13 @@ const chatPrompts = [
 export function EmptyState({ model, workspace, useTools, onSuggest }: Props) {
   const prompts = workspace && useTools ? folderPrompts : useTools ? toolPrompts : chatPrompts;
   const details = model
-    ? [model.backendName, model.parameterSize ? `${model.parameterSize} parameters` : null, model.size ? formatBytes(model.size) : null].filter(
-        Boolean,
-      )
+    ? [
+        model.backendName,
+        model.parameterSize ? `${model.parameterSize} parameters` : null,
+        model.size ? formatBytes(model.size) : null,
+        model.loaded ? "Loaded" : null,
+        modelFitLabel(model.fit),
+      ].filter(Boolean)
     : [];
   return (
     <Box sx={{ maxWidth: 560, mx: "auto", pt: "12vh", px: 1 }}>

@@ -18,6 +18,8 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - Context window, temperature, and thinking are stored per model (like the tool-calling mode). The prompt is estimated, older tool output is compacted to fit, and the toolbar shows tokens used / window. Ollama is sent `options.num_ctx`; OpenAI-compatible servers are sent `max_tokens`
 - Reasoning inside `<think>` blocks is folded in the transcript and left out of the next request
 - `AGENTS.md` or `OPENHARNESS.md` in the workspace is added to the system prompt
+- A capped repository map (directory tree and top-level signatures, skipping `.gitignore`, binaries, and lockfiles) is added to the system prompt when a chat has a workspace, so the model can orient before it reads files
+- Settings can set a VRAM budget (auto-detected, or a number of GB) and how long Ollama keeps a model loaded (`15m` by default, or until you quit). The model picker shows when an Ollama model is loaded and whether it fits, is tight, or may spill to CPU. Other servers are unchanged when Ollama is not running
 - Stop aborts the in-flight model request. A tool call whose JSON does not parse is reported back to the model instead of being run
 - **Agent profiles**: save instructions, a default model, tools on/off and an allow-list of tools (including "all tools from this MCP server") as a named profile, then pick it per chat. A profile's tools are the only ones the model sees, and calls to anything else are refused
 - **Compare two models side by side**: send one prompt to both, watch them stream, and see tokens/sec, time and tool-call counts for each. Comparisons are saved and grouped in the sidebar, and they use the chat's workspace and profile so both models can work in the same folder
@@ -97,11 +99,12 @@ src-tauri/src/
   agent.rs           Agent loop: stream, run tools with approvals, repeat
   context.rs         Token estimates, context-window compaction, sampling prefs
   think.rs           `<think>` blocks: stream them folded, omit them from history
-  ignore.rs          `.gitignore` matching for list, grep, and glob
+  ignore.rs          `.gitignore` matching for list, grep, glob, and the repo map
+  repo_map.rs        Capped workspace tree and top-level signatures for the system prompt
   tools.rs           Built-in tools, workspace sandboxing, permissions
   mcp.rs             MCP client: start stdio servers, list and call their tools
   backend.rs         Model servers config, `backend::model` keys, listing across servers
-  ollama.rs          Ollama client (model list, NDJSON chat + tool-call streaming)
+  ollama.rs          Ollama client (model list, loaded models, NDJSON chat, keep_alive)
   openai.rs          OpenAI-compatible client (SSE streaming, tool-call reassembly)
   prompt_tools.rs    Prompt-based tool calling for models without native support
   profiles.rs        Agent profiles and per-chat tool allow-lists
