@@ -266,6 +266,42 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE harness_traces ADD COLUMN fork_files TEXT;
     ALTER TABLE harness_traces ADD COLUMN fork_workspace TEXT;
     "#,
+    // v13: harness A/B experiments
+    r#"
+    CREATE TABLE lab_experiments (
+        id            TEXT PRIMARY KEY,
+        title         TEXT NOT NULL,
+        model         TEXT NOT NULL,
+        model_digest  TEXT,
+        dial          TEXT,
+        differing     TEXT NOT NULL,
+        confounded    INTEGER NOT NULL,
+        repetitions   INTEGER NOT NULL,
+        variant_a     TEXT NOT NULL,
+        variant_b     TEXT NOT NULL,
+        probe_ids     TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+    );
+    CREATE TABLE lab_trials (
+        id                  TEXT PRIMARY KEY,
+        experiment_id       TEXT NOT NULL,
+        variant             TEXT NOT NULL,
+        probe_id            TEXT NOT NULL,
+        title               TEXT NOT NULL,
+        category            TEXT NOT NULL,
+        repetition          INTEGER NOT NULL,
+        passed              INTEGER NOT NULL,
+        score               REAL NOT NULL,
+        repair_rate         REAL,
+        tokens_per_second   REAL,
+        latency_ms          INTEGER NOT NULL,
+        prompt_tokens       INTEGER,
+        steps               INTEGER NOT NULL,
+        trace_id            TEXT
+    );
+    CREATE INDEX idx_lab_trials_experiment ON lab_trials(experiment_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

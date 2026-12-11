@@ -813,7 +813,7 @@ pub async fn run_probe(
         max_tokens: 512,
         temperature: Some(0.0),
         think: Some(false),
-        keep_alive: None,
+        ..GenParams::default()
     };
     builder.begin_turn(
         &messages,

@@ -713,6 +713,14 @@ struct ChatOptions {
     num_ctx: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_k: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seed: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_predict: Option<u32>,
 }
 
 /// One line of Ollama's NDJSON chat stream.
@@ -877,6 +885,18 @@ impl Ollama {
     /// Modelfile, template, parameters, and architecture facts for one model.
     pub async fn show(&self, model: &str) -> AppResult<OllamaShow> {
         parse_show(&self.show_raw(model).await?)
+    }
+
+    /// The content digest Ollama reports for an installed model, when it sends one.
+    pub async fn model_digest(&self, model: &str) -> AppResult<Option<String>> {
+        let raw = self.show_raw(model).await?;
+        let value: Value = serde_json::from_str(&raw)
+            .map_err(|e| AppError::Other(format!("bad response from Ollama /api/show: {e}")))?;
+        Ok(value
+            .get("digest")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string))
     }
 
     /// Streams `POST /api/pull`. Calls `on_progress` for each status line.
@@ -1044,6 +1064,10 @@ impl Ollama {
                 options: ChatOptions {
                     num_ctx: params.num_ctx,
                     temperature: params.temperature,
+                    top_p: params.top_p,
+                    top_k: params.top_k,
+                    seed: params.seed,
+                    num_predict: params.num_predict,
                 },
             })
             .send();
@@ -1361,6 +1385,42 @@ mod tests {
 
         let omitted = chat_json(None);
         assert!(omitted.get("keep_alive").is_none());
+        assert!(omitted["options"].get("top_p").is_none());
+        assert!(omitted["options"].get("top_k").is_none());
+        assert!(omitted["options"].get("seed").is_none());
+        assert!(omitted["options"].get("num_predict").is_none());
+    }
+
+    #[test]
+    fn sampling_options_are_serialized_when_set() {
+        let body = serde_json::to_value(&ChatRequest {
+            model: "m",
+            messages: &[],
+            stream: true,
+            tools: None,
+            think: Some(true),
+            keep_alive: None,
+            options: ChatOptions {
+                num_ctx: 4096,
+                temperature: Some(0.2),
+                top_p: Some(0.9),
+                top_k: Some(40),
+                seed: Some(7),
+                num_predict: Some(128),
+            },
+        })
+        .unwrap();
+        // f32 does not round-trip through JSON as the same bits as an f64 literal.
+        let close = |value: &serde_json::Value, expected: f64| {
+            let got = value.as_f64().expect("number");
+            assert!((got - expected).abs() < 1e-5, "{got} vs {expected}");
+        };
+        close(&body["options"]["top_p"], 0.9);
+        assert_eq!(body["options"]["top_k"], 40);
+        assert_eq!(body["options"]["seed"], 7);
+        assert_eq!(body["options"]["num_predict"], 128);
+        close(&body["options"]["temperature"], 0.2);
+        assert_eq!(body["think"], true);
     }
 
     fn chat_json(keep_alive: Option<&KeepAlive>) -> Value {
@@ -1374,6 +1434,10 @@ mod tests {
             options: ChatOptions {
                 num_ctx: 8192,
                 temperature: None,
+                top_p: None,
+                top_k: None,
+                seed: None,
+                num_predict: None,
             },
         })
         .unwrap()

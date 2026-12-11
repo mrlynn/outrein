@@ -118,6 +118,11 @@ export interface ModelPrefs {
   temperature: number | null;
   /** null leaves thinking up to the model. */
   think: boolean | null;
+  /** null omits the option and leaves the model server's default. */
+  topP: number | null;
+  topK: number | null;
+  seed: number | null;
+  numPredict: number | null;
 }
 
 export interface ContextUsage {
@@ -447,6 +452,10 @@ export interface StepRequest {
   options: {
     numCtx: number;
     temperature?: number | null;
+    topP?: number | null;
+    topK?: number | null;
+    seed?: number | null;
+    numPredict?: number | null;
     think?: boolean | null;
     keepAlive?: string | null;
     maxTokens?: number | null;
@@ -533,6 +542,14 @@ export interface ForkEdits {
   toolMessageIndex?: number | null;
   toolResult?: string | null;
   temperature?: number | null;
+  topP?: number | null;
+  clearTopP?: boolean;
+  topK?: number | null;
+  clearTopK?: boolean;
+  seed?: number | null;
+  clearSeed?: boolean;
+  numPredict?: number | null;
+  clearNumPredict?: boolean;
 }
 
 export interface TraceView {
@@ -584,6 +601,104 @@ export type ProbeEvent =
   | { event: "probeStarted"; data: { probeId: string; model: string; index: number; total: number } }
   | { event: "probeFinished"; data: { result: ProbeResult } }
   | { event: "finished"; data: { session: ProbeSession } };
+
+export type LabDial =
+  | "systemPrompt"
+  | "toolMode"
+  | "schemaVerbosity"
+  | "temperature"
+  | "topP"
+  | "topK"
+  | "seed"
+  | "numPredict"
+  | "numCtx"
+  | "think";
+
+export interface LabVariant {
+  systemPrompt: string;
+  toolMode: "native" | "prompt";
+  schemaVerbosity: "full" | "minimal";
+  temperature: number;
+  topP: number | null;
+  topK: number | null;
+  seed: number | null;
+  numPredict: number | null;
+  numCtx: number;
+  think: boolean | null;
+}
+
+export interface LabSpec {
+  id?: string | null;
+  model: string;
+  variantA: LabVariant;
+  variantB: LabVariant;
+  allowConfounded?: boolean;
+  repetitions?: number;
+  probeIds: string[];
+  title?: string | null;
+}
+
+export interface LabCloneEdits {
+  variantA?: LabVariant | null;
+  variantB?: LabVariant | null;
+  allowConfounded?: boolean | null;
+  repetitions?: number | null;
+  probeIds?: string[] | null;
+  title?: string | null;
+}
+
+export interface LabTrial {
+  id: string;
+  variant: string;
+  probeId: string;
+  title: string;
+  category: string;
+  repetition: number;
+  passed: boolean;
+  score: number;
+  repairRate: number | null;
+  tokensPerSecond: number | null;
+  latencyMs: number;
+  promptTokens: number | null;
+  steps: number;
+  traceId: string | null;
+  request?: StepRequest | null;
+}
+
+export interface LabExperiment {
+  id: string;
+  title: string;
+  model: string;
+  modelDigest: string | null;
+  dial: LabDial | null;
+  differing: LabDial[];
+  confounded: boolean;
+  repetitions: number;
+  variantA: LabVariant;
+  variantB: LabVariant;
+  probeIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  trials: LabTrial[];
+}
+
+export interface LabExperimentSummary {
+  id: string;
+  title: string;
+  model: string;
+  modelDigest: string | null;
+  dial: LabDial | null;
+  confounded: boolean;
+  repetitions: number;
+  createdAt: string;
+  updatedAt: string;
+  trialCount: number;
+}
+
+export type LabEvent =
+  | { event: "started"; data: { experimentId: string; total: number } }
+  | { event: "trialFinished"; data: { trial: LabTrial } }
+  | { event: "finished"; data: { experiment: LabExperiment } };
 
 export interface RunSummary {
   id: string;
@@ -638,8 +753,11 @@ export const api = {
   getToolMode: (model: string) => invoke<ToolMode>("get_tool_mode", { model }),
   setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
   getModelPrefs: (model: string) => invoke<ModelPrefs>("get_model_prefs", { model }),
-  setModelPref: (model: string, pref: "numCtx" | "temperature" | "think", value: string | null) =>
-    invoke<ModelPrefs>("set_model_pref", { model, pref, value }),
+  setModelPref: (
+    model: string,
+    pref: "numCtx" | "temperature" | "think" | "topP" | "topK" | "seed" | "numPredict",
+    value: string | null,
+  ) => invoke<ModelPrefs>("set_model_pref", { model, pref, value }),
   listConversations: () => invoke<Conversation[]>("list_conversations"),
   createConversation: (model: string | null, workspace: string | null) =>
     invoke<Conversation>("create_conversation", { model, workspace }),
@@ -730,6 +848,20 @@ export const api = {
   },
   listProbeSessions: () => invoke<ProbeSession[]>("list_probe_sessions"),
   getProbeSession: (id: string) => invoke<ProbeSession>("get_probe_session", { id }),
+  runLab: (spec: LabSpec, onEvent: (event: LabEvent) => void) => {
+    const channel = new Channel<LabEvent>();
+    channel.onmessage = onEvent;
+    return invoke<LabExperiment>("run_lab", { spec, onEvent: channel });
+  },
+  rerunLab: (id: string, onEvent: (event: LabEvent) => void) => {
+    const channel = new Channel<LabEvent>();
+    channel.onmessage = onEvent;
+    return invoke<LabExperiment>("rerun_lab", { id, onEvent: channel });
+  },
+  listLabExperiments: () => invoke<LabExperimentSummary[]>("list_lab_experiments"),
+  getLabExperiment: (id: string) => invoke<LabExperiment>("get_lab_experiment", { id }),
+  cloneLabExperiment: (id: string, edits: LabCloneEdits) =>
+    invoke<LabExperiment>("clone_lab_experiment", { id, edits }),
   inspectConversation: (conversationId: string) =>
     invoke<TraceView>("inspect_conversation", { conversationId }),
   listRuns: () => invoke<RunSummary[]>("list_runs"),

@@ -226,14 +226,7 @@ fn load_keep_alive(state: &AppState) -> KeepAlive {
 
 fn load_prefs(state: &AppState, model: &str) -> AppResult<Prefs> {
     let conn = state.db.lock().unwrap();
-    let num_ctx = db::get_setting(&conn, &context::num_ctx_key(model))?;
-    let temperature = db::get_setting(&conn, &context::temperature_key(model))?;
-    let think = db::get_setting(&conn, &context::think_key(model))?;
-    Ok(context::parse_prefs(
-        num_ctx.as_deref(),
-        temperature.as_deref(),
-        think.as_deref(),
-    ))
+    crate::read_model_prefs(&conn, model)
 }
 
 /// History for the model: reasoning is removed, and prompt-mode chats are rewritten

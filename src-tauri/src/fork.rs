@@ -23,7 +23,7 @@ use crate::trace::{self, ForkFile, ForkSave, StepRequest, TraceView};
 
 const FORK_STEPS: usize = 8;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ForkEdits {
     #[serde(default)]
@@ -38,6 +38,22 @@ pub struct ForkEdits {
     pub tool_result: Option<String>,
     #[serde(default)]
     pub temperature: Option<f32>,
+    #[serde(default)]
+    pub top_p: Option<f32>,
+    #[serde(default)]
+    pub clear_top_p: bool,
+    #[serde(default)]
+    pub top_k: Option<u32>,
+    #[serde(default)]
+    pub clear_top_k: bool,
+    #[serde(default)]
+    pub seed: Option<i64>,
+    #[serde(default)]
+    pub clear_seed: bool,
+    #[serde(default)]
+    pub num_predict: Option<u32>,
+    #[serde(default)]
+    pub clear_num_predict: bool,
 }
 
 pub fn apply_edits(mut request: StepRequest, edits: &ForkEdits) -> AppResult<StepRequest> {
@@ -84,7 +100,44 @@ pub fn apply_edits(mut request: StepRequest, edits: &ForkEdits) -> AppResult<Ste
         }
         request.options.temperature = Some(temperature);
     }
+    apply_sampling(&mut request, edits)?;
     Ok(request)
+}
+
+fn apply_sampling(request: &mut StepRequest, edits: &ForkEdits) -> AppResult<()> {
+    if edits.clear_top_p {
+        request.options.top_p = None;
+    } else if let Some(value) = edits.top_p {
+        if !crate::context::valid_top_p(value) {
+            return Err(AppError::Other("top_p must be between 0 and 1".into()));
+        }
+        request.options.top_p = Some(value);
+    }
+    if edits.clear_top_k {
+        request.options.top_k = None;
+    } else if let Some(value) = edits.top_k {
+        if !crate::context::valid_top_k(value) {
+            return Err(AppError::Other("top_k must be between 1 and 10000".into()));
+        }
+        request.options.top_k = Some(value);
+    }
+    if edits.clear_seed {
+        request.options.seed = None;
+    } else if let Some(value) = edits.seed {
+        request.options.seed = Some(value);
+    }
+    if edits.clear_num_predict {
+        request.options.num_predict = None;
+    } else if let Some(value) = edits.num_predict {
+        if !crate::context::valid_num_predict(value) {
+            return Err(AppError::Other(
+                "num_predict must be between 1 and 131072".into(),
+            ));
+        }
+        request.options.num_predict = Some(value);
+        request.options.max_tokens = Some(value);
+    }
+    Ok(())
 }
 
 pub async fn run(
@@ -375,11 +428,8 @@ mod tests {
     fn edits(system: &str, temperature: f32) -> ForkEdits {
         ForkEdits {
             system_prompt: Some(system.into()),
-            message_index: None,
-            message_content: None,
-            tool_message_index: None,
-            tool_result: None,
             temperature: Some(temperature),
+            ..ForkEdits::default()
         }
     }
 
@@ -406,6 +456,49 @@ mod tests {
         assert_eq!(edited.messages[0].content, "new");
         assert_eq!(edited.messages[2].content, "after");
         assert_eq!(edited.options.temperature, Some(0.4));
+    }
+
+    #[test]
+    fn fork_applies_sampling_options_and_can_clear_them() {
+        let mut request = StepRequest {
+            model_key: "ollama::m".into(),
+            model: "m".into(),
+            messages: vec![ChatMessage::text("user", "go")],
+            tools: None,
+            options: crate::trace::RequestOptions::from_params(&GenParams {
+                top_p: Some(0.9),
+                seed: Some(3),
+                ..GenParams::default()
+            }),
+            known_tools: Vec::new(),
+        };
+        request.options.num_predict = None;
+        let edited = apply_edits(
+            request.clone(),
+            &ForkEdits {
+                top_k: Some(20),
+                seed: Some(11),
+                num_predict: Some(64),
+                clear_top_p: true,
+                ..ForkEdits::default()
+            },
+        )
+        .unwrap();
+        assert!(edited.options.top_p.is_none());
+        assert_eq!(edited.options.top_k, Some(20));
+        assert_eq!(edited.options.seed, Some(11));
+        assert_eq!(edited.options.num_predict, Some(64));
+        assert_eq!(edited.options.max_tokens, Some(64));
+        assert!(
+            apply_edits(
+                request,
+                &ForkEdits {
+                    top_p: Some(2.0),
+                    ..ForkEdits::default()
+                },
+            )
+            .is_err()
+        );
     }
 
     async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {

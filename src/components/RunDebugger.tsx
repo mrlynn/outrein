@@ -473,10 +473,14 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
   );
 }
 
-function RequestView({ request }: { request: StepRequest }) {
+export function RequestView({ request }: { request: StepRequest }) {
   const options = request.options;
   const bits = [`num_ctx ${options.numCtx}`];
   if (options.temperature != null) bits.push(`temperature ${options.temperature}`);
+  if (options.topP != null) bits.push(`top_p ${options.topP}`);
+  if (options.topK != null) bits.push(`top_k ${options.topK}`);
+  if (options.seed != null) bits.push(`seed ${options.seed}`);
+  if (options.numPredict != null) bits.push(`num_predict ${options.numPredict}`);
   if (options.think != null) bits.push(options.think ? "think on" : "think off");
   if (options.keepAlive) bits.push(`keep_alive ${options.keepAlive}`);
   if (options.maxTokens != null) bits.push(`max_tokens ${options.maxTokens}`);
@@ -567,6 +571,10 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
   const [toolResult, setToolResult] = useState(toolIndexes[0]?.message.content ?? "");
   const originalTemp = request.options.temperature ?? 0.8;
   const [temperature, setTemperature] = useState(String(originalTemp));
+  const [topP, setTopP] = useState(optionText(request.options.topP));
+  const [topK, setTopK] = useState(optionText(request.options.topK));
+  const [seed, setSeed] = useState(optionText(request.options.seed));
+  const [numPredict, setNumPredict] = useState(optionText(request.options.numPredict));
 
   function chooseMessage(index: number) {
     setMessageIndex(index);
@@ -587,6 +595,26 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
     }
     const nextTemp = Number(temperature);
     if (Number.isFinite(nextTemp) && nextTemp !== originalTemp) edits.temperature = nextTemp;
+    applyOptional(topP, request.options.topP, (value) => {
+      edits.topP = value;
+    }, () => {
+      edits.clearTopP = true;
+    });
+    applyOptional(topK, request.options.topK, (value) => {
+      edits.topK = value;
+    }, () => {
+      edits.clearTopK = true;
+    }, true);
+    applyOptional(seed, request.options.seed, (value) => {
+      edits.seed = value;
+    }, () => {
+      edits.clearSeed = true;
+    }, true);
+    applyOptional(numPredict, request.options.numPredict, (value) => {
+      edits.numPredict = value;
+    }, () => {
+      edits.clearNumPredict = true;
+    }, true);
     onFork(edits);
   }
 
@@ -632,6 +660,23 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
           <Field label="Temperature">
             <Box component="input" type="number" min={0} max={2} step={0.1} value={temperature} onChange={(event) => setTemperature(event.target.value)} sx={fieldSx} />
           </Field>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
+            Leave a sampling field empty to omit it. top_p is 0 to 1. top_k, seed, and num_predict are whole numbers.
+          </Typography>
+          <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0.8 }}>
+            <Field label="top_p">
+              <Box component="input" aria-label="Fork top_p" type="number" min={0} max={1} step={0.05} value={topP} onChange={(event) => setTopP(event.target.value)} sx={fieldSx} />
+            </Field>
+            <Field label="top_k">
+              <Box component="input" aria-label="Fork top_k" type="number" min={1} step={1} value={topK} onChange={(event) => setTopK(event.target.value)} sx={fieldSx} />
+            </Field>
+            <Field label="seed">
+              <Box component="input" aria-label="Fork seed" type="number" step={1} value={seed} onChange={(event) => setSeed(event.target.value)} sx={fieldSx} />
+            </Field>
+            <Field label="num_predict">
+              <Box component="input" aria-label="Fork num_predict" type="number" min={1} step={1} value={numPredict} onChange={(event) => setNumPredict(event.target.value)} sx={fieldSx} />
+            </Field>
+          </Box>
           <Box component="button" type="button" disabled={busy} onClick={submit} sx={{ ...quietButton, color: "#fff", bgcolor: "var(--oh-accent)" }}>
             {busy ? "Forking…" : "Re-run from this step"}
           </Box>
@@ -826,6 +871,27 @@ const preSx = {
   maxHeight: 180,
   overflow: "auto",
 };
+
+function optionText(value: number | null | undefined): string {
+  return value == null ? "" : String(value);
+}
+
+function applyOptional(
+  raw: string,
+  original: number | null | undefined,
+  assign: (value: number) => void,
+  clear: () => void,
+  integer = false,
+) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    if (original != null) clear();
+    return;
+  }
+  const next = integer ? Number.parseInt(trimmed, 10) : Number(trimmed);
+  if (!Number.isFinite(next)) return;
+  if (original == null || next !== original) assign(next);
+}
 
 const fieldSx = {
   width: "100%",

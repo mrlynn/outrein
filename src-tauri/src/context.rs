@@ -15,6 +15,11 @@ pub struct GenParams {
     pub num_ctx: u32,
     pub max_tokens: u32,
     pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<u32>,
+    pub seed: Option<i64>,
+    /// Ollama `options.num_predict`. Unset leaves the server's own default.
+    pub num_predict: Option<u32>,
     pub think: Option<bool>,
     /// How long Ollama should keep the model loaded. Other servers ignore it.
     pub keep_alive: Option<crate::ollama::KeepAlive>,
@@ -26,6 +31,10 @@ impl Default for GenParams {
             num_ctx: DEFAULT_NUM_CTX,
             max_tokens: 2048,
             temperature: None,
+            top_p: None,
+            top_k: None,
+            seed: None,
+            num_predict: None,
             think: None,
             keep_alive: None,
         }
@@ -34,10 +43,15 @@ impl Default for GenParams {
 
 impl GenParams {
     pub fn from_prefs(prefs: Prefs, input_tokens: u32) -> Self {
+        let budget = completion_budget(prefs.num_ctx, input_tokens);
         Self {
             num_ctx: prefs.num_ctx,
-            max_tokens: completion_budget(prefs.num_ctx, input_tokens),
+            max_tokens: prefs.num_predict.unwrap_or(budget),
             temperature: prefs.temperature,
+            top_p: prefs.top_p,
+            top_k: prefs.top_k,
+            seed: prefs.seed,
+            num_predict: prefs.num_predict,
             think: prefs.think,
             keep_alive: None,
         }
@@ -48,6 +62,10 @@ impl GenParams {
 pub struct Prefs {
     pub num_ctx: u32,
     pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<u32>,
+    pub seed: Option<i64>,
+    pub num_predict: Option<u32>,
     pub think: Option<bool>,
 }
 
@@ -56,6 +74,10 @@ impl Default for Prefs {
         Self {
             num_ctx: DEFAULT_NUM_CTX,
             temperature: None,
+            top_p: None,
+            top_k: None,
+            seed: None,
+            num_predict: None,
             think: None,
         }
     }
@@ -70,23 +92,78 @@ pub fn temperature_key(model: &str) -> String {
 pub fn think_key(model: &str) -> String {
     format!("think.{model}")
 }
+pub fn top_p_key(model: &str) -> String {
+    format!("top_p.{model}")
+}
+pub fn top_k_key(model: &str) -> String {
+    format!("top_k.{model}")
+}
+pub fn seed_key(model: &str) -> String {
+    format!("seed.{model}")
+}
+pub fn num_predict_key(model: &str) -> String {
+    format!("num_predict.{model}")
+}
 
-pub fn parse_prefs(num_ctx: Option<&str>, temperature: Option<&str>, think: Option<&str>) -> Prefs {
-    let num_ctx = num_ctx
+/// Strings stored in settings. Missing fields stay at the model default.
+#[derive(Clone, Copy, Default)]
+pub struct StoredPrefs<'a> {
+    pub num_ctx: Option<&'a str>,
+    pub temperature: Option<&'a str>,
+    pub think: Option<&'a str>,
+    pub top_p: Option<&'a str>,
+    pub top_k: Option<&'a str>,
+    pub seed: Option<&'a str>,
+    pub num_predict: Option<&'a str>,
+}
+
+pub fn valid_top_p(value: f32) -> bool {
+    value.is_finite() && (0.0..=1.0).contains(&value)
+}
+
+pub fn valid_top_k(value: u32) -> bool {
+    (1..=10_000).contains(&value)
+}
+
+pub fn valid_num_predict(value: u32) -> bool {
+    (1..=131_072).contains(&value)
+}
+
+pub fn parse_prefs(stored: StoredPrefs<'_>) -> Prefs {
+    let num_ctx = stored
+        .num_ctx
         .and_then(|s| s.parse::<u32>().ok())
         .map(|n| n.clamp(512, 131_072))
         .unwrap_or(DEFAULT_NUM_CTX);
-    let temperature = temperature
+    let temperature = stored
+        .temperature
         .and_then(|s| s.parse::<f32>().ok())
-        .filter(|t| (0.0..=2.0).contains(t));
-    let think = match think.map(str::trim) {
+        .filter(|t| t.is_finite() && (0.0..=2.0).contains(t));
+    let think = match stored.think.map(str::trim) {
         Some("on" | "true") => Some(true),
         Some("off" | "false") => Some(false),
         _ => None,
     };
+    let top_p = stored
+        .top_p
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|value| valid_top_p(*value));
+    let top_k = stored
+        .top_k
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|value| valid_top_k(*value));
+    let seed = stored.seed.and_then(|s| s.parse::<i64>().ok());
+    let num_predict = stored
+        .num_predict
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|value| valid_num_predict(*value));
     Prefs {
         num_ctx,
         temperature,
+        top_p,
+        top_k,
+        seed,
+        num_predict,
         think,
     }
 }
@@ -229,25 +306,66 @@ mod tests {
         assert_eq!(estimate_tokens("abcde"), 2);
     }
 
+    fn stored<'a>(
+        num_ctx: Option<&'a str>,
+        temperature: Option<&'a str>,
+        think: Option<&'a str>,
+    ) -> StoredPrefs<'a> {
+        StoredPrefs {
+            num_ctx,
+            temperature,
+            think,
+            ..StoredPrefs::default()
+        }
+    }
+
     #[test]
     fn prefs_parse_and_clamp() {
-        let p = parse_prefs(Some("16384"), Some("0.2"), Some("off"));
+        let p = parse_prefs(StoredPrefs {
+            num_ctx: Some("16384"),
+            temperature: Some("0.2"),
+            think: Some("off"),
+            top_p: Some("0.9"),
+            top_k: Some("40"),
+            seed: Some("7"),
+            num_predict: Some("128"),
+        });
         assert_eq!(p.num_ctx, 16384);
         assert!((p.temperature.unwrap() - 0.2).abs() < 0.001);
         assert_eq!(p.think, Some(false));
-        let d = parse_prefs(None, None, None);
+        assert!((p.top_p.unwrap() - 0.9).abs() < 0.001);
+        assert_eq!(p.top_k, Some(40));
+        assert_eq!(p.seed, Some(7));
+        assert_eq!(p.num_predict, Some(128));
+        let d = parse_prefs(StoredPrefs::default());
         assert_eq!(d.num_ctx, DEFAULT_NUM_CTX);
         assert!(d.temperature.is_none() && d.think.is_none());
+        assert!(d.top_p.is_none() && d.top_k.is_none() && d.seed.is_none());
+        assert!(d.num_predict.is_none());
         assert_eq!(
-            parse_prefs(Some("10"), Some("9"), Some("maybe")).num_ctx,
+            parse_prefs(stored(Some("10"), Some("9"), Some("maybe"))).num_ctx,
             512
         );
         assert!(
-            parse_prefs(Some("8192"), Some("9"), Some("maybe"))
+            parse_prefs(stored(Some("8192"), Some("9"), Some("maybe")))
                 .temperature
                 .is_none()
         );
-        assert_eq!(parse_prefs(None, None, Some("on")).think, Some(true));
+        assert_eq!(
+            parse_prefs(stored(None, None, Some("on"))).think,
+            Some(true)
+        );
+        assert!(
+            parse_prefs(StoredPrefs {
+                top_p: Some("1.5"),
+                top_k: Some("0"),
+                num_predict: Some("0"),
+                seed: Some("nope"),
+                ..StoredPrefs::default()
+            })
+            .top_p
+            .is_none()
+        );
     }
 
     #[test]

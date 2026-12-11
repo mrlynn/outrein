@@ -26,6 +26,8 @@ interface Props {
   fixtureFailures?: FailureHit[];
   active?: boolean;
   focusId?: string | null;
+  /** A second lab trace opened beside `focusId`. */
+  focusPair?: string | null;
 }
 
 const FILTERS = [
@@ -35,6 +37,7 @@ const FILTERS = [
   { id: "probe", label: "Probe" },
   { id: "bakeoff", label: "Bake-off" },
   { id: "fork", label: "Fork" },
+  { id: "lab", label: "Lab" },
 ] as const;
 
 type FilterId = (typeof FILTERS)[number]["id"];
@@ -49,6 +52,7 @@ export function InspectorView({
   fixtureFailures,
   active = true,
   focusId,
+  focusPair,
 }: Props) {
   const [runs, setRuns] = useState<RunSummary[]>(fixtureRuns ?? []);
   const [selected, setSelected] = useState<string | null>(fixtureSelected ?? fixtureRuns?.[0]?.id ?? null);
@@ -66,13 +70,17 @@ export function InspectorView({
   const [loading, setLoading] = useState(!fixtureRuns);
   const [forking, setForking] = useState(false);
   const [stageNote, setStageNote] = useState<string | null>(null);
+  const [compared, setCompared] = useState<TraceView | null>(null);
 
   useEffect(() => {
     if (fixtureRuns) return;
     api
       .listRuns()
       .then((list) => {
-        setRuns(list);
+        setRuns((cur) => {
+          const injected = cur.filter((run) => run.kind === "lab" && !list.some((item) => item.id === run.id));
+          return [...injected, ...list];
+        });
         setSelected((cur) => cur ?? list[0]?.id ?? null);
       })
       .catch((e: unknown) => setError(String(e)))
@@ -84,7 +92,19 @@ export function InspectorView({
     setSelected(focusId);
     setFilter("all");
     setGallery(false);
+    setRuns((list) => ensureLabRun(list, focusId));
   }, [focusId]);
+
+  useEffect(() => {
+    if (!focusPair) {
+      setSecond(null);
+      return;
+    }
+    setSecond(focusPair);
+    setFilter("all");
+    setGallery(false);
+    setRuns((list) => ensureLabRun(list, focusPair));
+  }, [focusPair]);
 
   const visible = useMemo(
     () => runs.filter((run) => filter === "all" || run.kind === filter),
@@ -103,30 +123,73 @@ export function InspectorView({
 
   const current = runs.find((run) => run.id === selected) ?? visible[0] ?? null;
   const pinnedFixtureId = fixtureSelected ?? fixtureRuns?.[0]?.id;
+  const currentId = current?.id ?? null;
+  const currentKind = current?.kind ?? null;
 
   useEffect(() => {
-    if (!current) return;
-    const canned = fixtureTraces?.[current.id];
+    if (!currentId || !currentKind) return;
+    const canned = fixtureTraces?.[currentId];
     if (canned) {
       setTrace(canned);
       setProbe(null);
       setBakeoff(null);
       return;
     }
-    if (fixtureTrace && current.id === pinnedFixtureId) return;
+    if (fixtureTrace && currentId === pinnedFixtureId) return;
     setTrace(null);
     setProbe(null);
     setBakeoff(null);
     setError(null);
     setStageNote(null);
     const load = () => {
-      if (current.kind === "probe") return api.getProbeSession(current.id).then(setProbe);
-      if (current.kind === "bakeoff") return api.getBakeoff(current.id).then(setBakeoff);
-      if (current.kind === "fork") return api.getTrace(current.id).then(setTrace);
-      return api.inspectConversation(current.id).then(setTrace);
+      if (currentKind === "probe") return api.getProbeSession(currentId).then(setProbe);
+      if (currentKind === "bakeoff") return api.getBakeoff(currentId).then(setBakeoff);
+      if (currentKind === "fork" || currentKind === "lab") {
+        return api.getTrace(currentId).then((view) => {
+          setTrace(view);
+          if (currentKind === "lab") {
+            setRuns((list) => {
+              const run = list.find((item) => item.id === view.id);
+              if (!run || run.kind !== "lab" || run.title === view.title) return list;
+              return list.map((item) =>
+                item.id === view.id ? { ...item, title: view.title, subtitle: view.model ?? item.subtitle } : item,
+              );
+            });
+          }
+        });
+      }
+      return api.inspectConversation(currentId).then(setTrace);
     };
     load().catch((e: unknown) => setError(String(e)));
-  }, [current, fixtureTrace, fixtureTraces, pinnedFixtureId]);
+  }, [currentId, currentKind, fixtureTrace, fixtureTraces, pinnedFixtureId]);
+
+  useEffect(() => {
+    if (!second) {
+      setCompared(null);
+      return;
+    }
+    const canned = fixtureTraces?.[second];
+    if (canned) {
+      setCompared(canned);
+      return;
+    }
+    if (fixtureRuns) {
+      setCompared(null);
+      return;
+    }
+    let alive = true;
+    api
+      .getTrace(second)
+      .then((view) => {
+        if (alive) setCompared(view);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [second, fixtureTraces, fixtureRuns]);
 
   const flat = groups.flatMap((group) => group.rows);
   const onListKey = (event: React.KeyboardEvent) => {
@@ -376,10 +439,10 @@ export function InspectorView({
                 ))}
               </Box>
             )}
-            {second && fixtureTraces?.[second] && (
+            {compared && (
               <Box sx={{ mt: 2 }}>
                 <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>Compared run</Typography>
-                <RunDebugger steps={fixtureTraces[second].steps} replayable={Boolean(fixtureTraces[second].replayable)} />
+                <RunDebugger steps={compared.steps} replayable={Boolean(compared.replayable)} />
               </Box>
             )}
           </Box>
@@ -474,6 +537,14 @@ function rowButton(on: boolean) {
   };
 }
 
+function ensureLabRun(list: RunSummary[], id: string): RunSummary[] {
+  if (list.some((run) => run.id === id)) return list;
+  return [
+    { id, kind: "lab", title: "Lab trial", subtitle: "Harness lab", createdAt: new Date().toISOString() },
+    ...list,
+  ];
+}
+
 function kindLabel(kind: string): string {
   switch (kind) {
     case "chat":
@@ -486,6 +557,8 @@ function kindLabel(kind: string): string {
       return "Bake-off";
     case "fork":
       return "Fork";
+    case "lab":
+      return "Lab";
     default:
       return kind;
   }

@@ -17,7 +17,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`
   - `fetch_url` for web pages and text
-- Context window, temperature, and thinking are stored per model (like the tool-calling mode). The prompt is estimated, older tool output is compacted to fit, and the toolbar shows tokens used / window. Ollama is sent `options.num_ctx`; OpenAI-compatible servers are sent `max_tokens`
+- Context window, temperature, thinking, top_p, top_k, seed, and num_predict are stored per model (like the tool-calling mode). The sampling chip’s advanced fields edit the last four; empty means the model server’s default. The prompt is estimated, older tool output is compacted to fit, and the toolbar shows tokens used / window. Ollama is sent those `options` when they are set. OpenAI-compatible servers are sent `max_tokens` (`num_predict` when it is set) and top_p, top_k, and seed when they are set
 - Reasoning inside `<think>` blocks is folded in the transcript and left out of the next request
 - `AGENTS.md` or `OPENHARNESS.md` in the workspace is added to the system prompt
 - A capped repository map (directory tree and top-level signatures, skipping `.gitignore`, binaries, and lockfiles) is added to the system prompt when a chat has a workspace, so the model can orient before it reads files
@@ -34,8 +34,8 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - Follows macOS light and dark mode
 - **Explore**: a library of installed Ollama models (`/api/tags`, `/api/show`) and Hugging Face model cards (search, README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page
 - **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
-- **Test**: a curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens/sec). Results are a scorecard with the raw reply and the harness trace. Probes are JSON or TOML; drop your own into the probes folder next to the database. Bake-off history stays beside the probes
-- **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, or a fork. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, or the temperature and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. The Test scorecard shows a repair rate. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
+- **Test**: a curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens/sec). Results are a scorecard with the raw reply and the harness trace. Probes are JSON or TOML; drop your own into the probes folder next to the database. Bake-off history stays beside the probes. The Lab tab is a harness A/B test: one model, two variants that differ in exactly one dial (system prompt, tool mode, tool-schema verbosity, temperature, top_p, top_k, seed, num_predict, context size, or thinking), the same probes repeated N times. The scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent, and any cell opens both traces in Runs. Experiments are saved and can be rerun or cloned. An override can change more than one dial; the scorecard then says the result is confounded
+- **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, the temperature, top_p, top_k, seed, or num_predict, and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. The Test scorecard shows a repair rate. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
 
@@ -46,7 +46,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | Shortcut | Does |
 | --- | --- |
 | ⌘K | Command palette: actions, models, profiles and chats |
-| ⌘1 … ⌘5 | Explore, Compare, Test, Runs, Chat |
+| ⌘1 … ⌘5 | Explore, Compare, Test (Probes, Bake-off, and the Lab tab), Runs, Chat |
 | ⌘N / ⇧⌘N | New chat / new comparison |
 | ⇧⌘M | Choose model |
 | ⇧⌘T | Turn tools on or off |
@@ -142,6 +142,7 @@ src-tauri/src/
   diff.rs            Unified diffs and hunk apply/reject
   changeset.rs       Pending review: stage, read-through, apply or reject, verify after apply
   bakeoff.rs         Sequential model bake-off on temporary workspace copies
+  lab.rs             Harness A/B lab: one dial, repetitions, scorecard, saved experiments
   db.rs              SQLite schema, migrations and queries
 ```
 
@@ -151,7 +152,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 
 ```sh
 npm run build                                       # type-check + bundle the UI
-npm test                                            # Vitest, including the scrubber keys and the failure atlas
+npm test                                            # Vitest, including the scrubber keys, the failure atlas, and the lab scorecard
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
                                                     # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```

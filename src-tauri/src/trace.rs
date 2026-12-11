@@ -60,6 +60,14 @@ pub struct RequestOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_p: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_k: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_predict: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub think: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_alive: Option<String>,
@@ -72,6 +80,10 @@ impl RequestOptions {
         Self {
             num_ctx: params.num_ctx,
             temperature: params.temperature,
+            top_p: params.top_p,
+            top_k: params.top_k,
+            seed: params.seed,
+            num_predict: params.num_predict,
             think: params.think,
             keep_alive: params.keep_alive.as_ref().map(keep_alive_label),
             max_tokens: Some(params.max_tokens),
@@ -79,10 +91,15 @@ impl RequestOptions {
     }
 
     pub fn to_params(&self) -> GenParams {
+        let max_tokens = self.num_predict.or(self.max_tokens).unwrap_or(2048);
         GenParams {
             num_ctx: self.num_ctx,
-            max_tokens: self.max_tokens.unwrap_or(2048),
+            max_tokens,
             temperature: self.temperature,
+            top_p: self.top_p,
+            top_k: self.top_k,
+            seed: self.seed,
+            num_predict: self.num_predict,
             think: self.think,
             keep_alive: self
                 .keep_alive
@@ -698,6 +715,31 @@ pub fn list_branches(conn: &Connection, parent_id: &str) -> AppResult<Vec<Branch
             id: row.get(0)?,
             title: row.get(1)?,
             fork_step: step.map(|n| n as u64),
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// A trace row without its steps, for lists that only need the headline.
+#[derive(Debug, Clone)]
+pub struct SourceHead {
+    pub id: String,
+    pub title: String,
+    pub model: Option<String>,
+    pub created_at: String,
+}
+
+/// Headlines for traces of one source. Does not load step bodies.
+pub fn list_source_heads(conn: &Connection, source: &str) -> AppResult<Vec<SourceHead>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, model, created_at FROM harness_traces WHERE source = ?1 ORDER BY created_at DESC",
+    )?;
+    let rows = stmt.query_map(params![source], |row| {
+        Ok(SourceHead {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            model: row.get(2)?,
+            created_at: row.get(3)?,
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)

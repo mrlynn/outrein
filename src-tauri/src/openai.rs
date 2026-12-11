@@ -152,10 +152,19 @@ impl OpenAiCompat {
             "messages": to_openai_messages(messages),
             "stream": true,
             "stream_options": { "include_usage": true },
-            "max_tokens": params.max_tokens,
+            "max_tokens": params.num_predict.unwrap_or(params.max_tokens),
         });
         if let Some(t) = params.temperature {
             body["temperature"] = json!(t);
+        }
+        if let Some(top_p) = params.top_p {
+            body["top_p"] = json!(top_p);
+        }
+        if let Some(top_k) = params.top_k {
+            body["top_k"] = json!(top_k);
+        }
+        if let Some(seed) = params.seed {
+            body["seed"] = json!(seed);
         }
         // llama.cpp and MLX read this; servers that ignore unknown fields leave thinking alone.
         if let Some(think) = params.think {

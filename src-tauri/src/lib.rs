@@ -13,6 +13,7 @@ mod fork;
 mod huggingface;
 mod ignore;
 mod index;
+mod lab;
 mod mcp;
 mod menu;
 mod ollama;
@@ -310,19 +311,42 @@ struct ModelPrefs {
     num_ctx: u32,
     temperature: Option<f32>,
     think: Option<bool>,
+    top_p: Option<f32>,
+    top_k: Option<u32>,
+    seed: Option<i64>,
+    num_predict: Option<u32>,
+}
+
+pub(crate) fn read_model_prefs(conn: &Connection, model: &str) -> AppResult<context::Prefs> {
+    let num_ctx = db::get_setting(conn, &context::num_ctx_key(model))?;
+    let temperature = db::get_setting(conn, &context::temperature_key(model))?;
+    let think = db::get_setting(conn, &context::think_key(model))?;
+    let top_p = db::get_setting(conn, &context::top_p_key(model))?;
+    let top_k = db::get_setting(conn, &context::top_k_key(model))?;
+    let seed = db::get_setting(conn, &context::seed_key(model))?;
+    let num_predict = db::get_setting(conn, &context::num_predict_key(model))?;
+    Ok(context::parse_prefs(context::StoredPrefs {
+        num_ctx: num_ctx.as_deref(),
+        temperature: temperature.as_deref(),
+        think: think.as_deref(),
+        top_p: top_p.as_deref(),
+        top_k: top_k.as_deref(),
+        seed: seed.as_deref(),
+        num_predict: num_predict.as_deref(),
+    }))
 }
 
 fn prefs_of(state: &AppState, model: &str) -> AppResult<ModelPrefs> {
     let conn = state.db.lock().unwrap();
-    let parsed = context::parse_prefs(
-        db::get_setting(&conn, &context::num_ctx_key(model))?.as_deref(),
-        db::get_setting(&conn, &context::temperature_key(model))?.as_deref(),
-        db::get_setting(&conn, &context::think_key(model))?.as_deref(),
-    );
+    let parsed = read_model_prefs(&conn, model)?;
     Ok(ModelPrefs {
         num_ctx: parsed.num_ctx,
         temperature: parsed.temperature,
         think: parsed.think,
+        top_p: parsed.top_p,
+        top_k: parsed.top_k,
+        seed: parsed.seed,
+        num_predict: parsed.num_predict,
     })
 }
 
@@ -331,7 +355,8 @@ fn get_model_prefs(state: State<'_, AppState>, model: String) -> AppResult<Model
     prefs_of(&state, &model)
 }
 
-/// `pref` is `numCtx`, `temperature`, or `think`. `value` null clears it back to the model default.
+/// `pref` is `numCtx`, `temperature`, `think`, `topP`, `topK`, `seed`, or `numPredict`.
+/// `value` null clears it back to the model default.
 #[tauri::command]
 fn set_model_pref(
     state: State<'_, AppState>,
@@ -343,10 +368,24 @@ fn set_model_pref(
         "numCtx" => context::num_ctx_key(&model),
         "temperature" => context::temperature_key(&model),
         "think" => context::think_key(&model),
+        "topP" => context::top_p_key(&model),
+        "topK" => context::top_k_key(&model),
+        "seed" => context::seed_key(&model),
+        "numPredict" => context::num_predict_key(&model),
         other => return Err(AppError::Other(format!("unknown model setting `{other}`"))),
     };
     if let Some(value) = value.as_deref() {
-        if pref == "numCtx" {
+        validate_model_pref(&pref, value)?;
+        db::set_setting(&state.db.lock().unwrap(), &key, value)?;
+    } else {
+        db::delete_setting(&state.db.lock().unwrap(), &key)?;
+    }
+    prefs_of(&state, &model)
+}
+
+fn validate_model_pref(pref: &str, value: &str) -> AppResult<()> {
+    match pref {
+        "numCtx" => {
             let n: u32 = value
                 .parse()
                 .map_err(|_| AppError::Other("context window must be a number".into()))?;
@@ -355,23 +394,56 @@ fn set_model_pref(
                     "context window must be between 512 and 131072".into(),
                 ));
             }
-        } else if pref == "temperature" {
+        }
+        "temperature" => {
             let t: f32 = value
                 .parse()
                 .map_err(|_| AppError::Other("temperature must be a number".into()))?;
-            if !(0.0..=2.0).contains(&t) {
+            if !t.is_finite() || !(0.0..=2.0).contains(&t) {
                 return Err(AppError::Other(
                     "temperature must be between 0 and 2".into(),
                 ));
             }
-        } else if value != "on" && value != "off" {
-            return Err(AppError::Other("thinking must be on or off".into()));
         }
-        db::set_setting(&state.db.lock().unwrap(), &key, value)?;
-    } else {
-        db::delete_setting(&state.db.lock().unwrap(), &key)?;
+        "think" => {
+            if value != "on" && value != "off" {
+                return Err(AppError::Other("thinking must be on or off".into()));
+            }
+        }
+        "topP" => {
+            let t: f32 = value
+                .parse()
+                .map_err(|_| AppError::Other("top_p must be a number".into()))?;
+            if !context::valid_top_p(t) {
+                return Err(AppError::Other("top_p must be between 0 and 1".into()));
+            }
+        }
+        "topK" => {
+            let n: u32 = value
+                .parse()
+                .map_err(|_| AppError::Other("top_k must be a whole number".into()))?;
+            if !context::valid_top_k(n) {
+                return Err(AppError::Other("top_k must be between 1 and 10000".into()));
+            }
+        }
+        "seed" => {
+            value
+                .parse::<i64>()
+                .map_err(|_| AppError::Other("seed must be a whole number".into()))?;
+        }
+        "numPredict" => {
+            let n: u32 = value
+                .parse()
+                .map_err(|_| AppError::Other("num_predict must be a whole number".into()))?;
+            if !context::valid_num_predict(n) {
+                return Err(AppError::Other(
+                    "num_predict must be between 1 and 131072".into(),
+                ));
+            }
+        }
+        other => return Err(AppError::Other(format!("unknown model setting `{other}`"))),
     }
-    prefs_of(&state, &model)
+    Ok(())
 }
 
 #[tauri::command]
@@ -1142,6 +1214,215 @@ fn inspect_conversation(
     trace::inspect_conversation(&state.db.lock().unwrap(), &conversation_id)
 }
 
+fn selected_probes(state: &AppState, probe_ids: &[String]) -> AppResult<Vec<probes::Probe>> {
+    if probe_ids.is_empty() {
+        return Err(AppError::Other("pick at least one probe".into()));
+    }
+    let dir = state.data_dir.join("probes");
+    let loaded = probes::load_all(Some(&dir)).map_err(AppError::Other)?;
+    let selected: Vec<_> = probe_ids
+        .iter()
+        .filter_map(|id| {
+            loaded
+                .iter()
+                .find(|(probe, _)| &probe.id == id)
+                .map(|(probe, _)| probe.clone())
+        })
+        .collect();
+    if selected.is_empty() {
+        return Err(AppError::Other("none of those probes are installed".into()));
+    }
+    Ok(selected)
+}
+
+async fn lookup_digest(state: &AppState, model_key: &str) -> Option<String> {
+    let (backend_id, name) = backend::split_key(model_key);
+    let base_url = {
+        let configs = backend::load(&state.db.lock().unwrap()).ok()?;
+        let cfg = configs.into_iter().find(|item| item.id == backend_id)?;
+        if cfg.kind != backend::Kind::Ollama {
+            return None;
+        }
+        cfg.base_url
+    };
+    ollama::Ollama::new(base_url)
+        .model_digest(name)
+        .await
+        .ok()
+        .flatten()
+}
+
+async fn execute_lab(
+    state: &AppState,
+    spec: lab::LabSpec,
+    on_event: &Channel<lab::LabEvent>,
+) -> AppResult<lab::ExperimentView> {
+    let repetitions = lab::check_repetitions(spec.repetitions)?;
+    let pairing = lab::validate_pair(&spec.variant_a, &spec.variant_b, spec.allow_confounded)?;
+    let probes = selected_probes(state, &spec.probe_ids)?;
+    let (client, model_name) = state.client_for(&spec.model)?;
+    let digest = lookup_digest(state, &spec.model).await;
+    let title = spec
+        .title
+        .clone()
+        .unwrap_or_else(|| lab::experiment_title(&spec.model, &pairing));
+    let id = {
+        let conn = state.db.lock().unwrap();
+        if let Some(existing) = spec.id.clone() {
+            if lab::get_experiment(&conn, &existing).is_ok() {
+                lab::update_spec(
+                    &conn,
+                    &existing,
+                    &title,
+                    digest.as_deref(),
+                    &pairing,
+                    repetitions,
+                    &spec.variant_a,
+                    &spec.variant_b,
+                    &spec.probe_ids,
+                )?;
+                existing
+            } else {
+                lab::insert_experiment(
+                    &conn,
+                    &existing,
+                    &title,
+                    &spec.model,
+                    digest.as_deref(),
+                    &pairing,
+                    repetitions,
+                    &spec.variant_a,
+                    &spec.variant_b,
+                    &spec.probe_ids,
+                )?;
+                existing
+            }
+        } else {
+            let fresh = uuid::Uuid::new_v4().to_string();
+            lab::insert_experiment(
+                &conn,
+                &fresh,
+                &title,
+                &spec.model,
+                digest.as_deref(),
+                &pairing,
+                repetitions,
+                &spec.variant_a,
+                &spec.variant_b,
+                &spec.probe_ids,
+            )?;
+            fresh
+        }
+    };
+    let total = (probes.len() as u32)
+        .saturating_mul(repetitions)
+        .saturating_mul(2);
+    on_event
+        .send(lab::LabEvent::Started {
+            experiment_id: id.clone(),
+            total,
+        })
+        .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))?;
+    for probe in &probes {
+        for repetition in 0..repetitions {
+            for (label, variant) in [("a", &spec.variant_a), ("b", &spec.variant_b)] {
+                let draft = lab::run_trial(lab::TrialInput {
+                    client: &client,
+                    model_name: &model_name,
+                    model_key: &spec.model,
+                    probe,
+                    variant_label: label,
+                    variant,
+                    repetition,
+                    seed_is_dial: pairing.seed_is_dial(),
+                })
+                .await;
+                let trace_id = {
+                    let conn = state.db.lock().unwrap();
+                    trace::persist(
+                        &conn,
+                        None,
+                        "lab",
+                        &lab::trace_title(label, &probe.title, repetition),
+                        Some(&spec.model),
+                        &draft.trace_steps,
+                    )?
+                };
+                let trial = lab::draft_view(&id, &draft, Some(trace_id));
+                {
+                    let conn = state.db.lock().unwrap();
+                    lab::insert_trial(&conn, &id, &trial)?;
+                }
+                on_event
+                    .send(lab::LabEvent::TrialFinished { trial })
+                    .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))?;
+            }
+        }
+    }
+    let experiment = {
+        let conn = state.db.lock().unwrap();
+        lab::get_experiment(&conn, &id)?
+    };
+    on_event
+        .send(lab::LabEvent::Finished {
+            experiment: experiment.clone(),
+        })
+        .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))?;
+    Ok(experiment)
+}
+
+#[tauri::command]
+async fn run_lab(
+    state: State<'_, AppState>,
+    spec: lab::LabSpec,
+    on_event: Channel<lab::LabEvent>,
+) -> AppResult<lab::ExperimentView> {
+    execute_lab(&state, spec, &on_event).await
+}
+
+#[tauri::command]
+async fn rerun_lab(
+    state: State<'_, AppState>,
+    id: String,
+    on_event: Channel<lab::LabEvent>,
+) -> AppResult<lab::ExperimentView> {
+    let spec = {
+        let conn = state.db.lock().unwrap();
+        let existing = lab::get_experiment(&conn, &id)?;
+        lab::clear_trials(&conn, &id)?;
+        lab::LabSpec {
+            id: Some(id),
+            model: existing.model,
+            variant_a: existing.variant_a,
+            variant_b: existing.variant_b,
+            allow_confounded: existing.confounded,
+            repetitions: existing.repetitions,
+            probe_ids: existing.probe_ids,
+            title: Some(existing.title),
+        }
+    };
+    execute_lab(&state, spec, &on_event).await
+}
+
+#[tauri::command]
+fn list_lab_experiments(state: State<'_, AppState>) -> AppResult<Vec<lab::ExperimentSummary>> {
+    lab::list_experiments(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn get_lab_experiment(state: State<'_, AppState>, id: String) -> AppResult<lab::ExperimentView> {
+    lab::get_experiment(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn clone_lab_experiment(
+    state: State<'_, AppState>,
+    id: String,
+    edits: lab::CloneEdits,
+) -> AppResult<lab::ExperimentView> {
+    lab::clone_experiment(&state.db.lock().unwrap(), &id, &edits)
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RunSummary {
@@ -1211,6 +1492,15 @@ fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<RunSummary>> {
             title: fork.title,
             subtitle: fork.model.unwrap_or_else(|| "Fork".into()),
             created_at: fork.created_at,
+        });
+    }
+    for head in trace::list_source_heads(&conn, "lab")? {
+        runs.push(RunSummary {
+            id: head.id,
+            kind: "lab".into(),
+            title: head.title,
+            subtitle: head.model.unwrap_or_else(|| "Harness lab".into()),
+            created_at: head.created_at,
         });
     }
     runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -1341,6 +1631,11 @@ pub fn run() {
             probe_directory,
             save_comparison_probe,
             run_probes,
+            run_lab,
+            rerun_lab,
+            list_lab_experiments,
+            get_lab_experiment,
+            clone_lab_experiment,
             list_probe_sessions,
             get_probe_session,
             inspect_conversation,

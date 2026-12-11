@@ -77,6 +77,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item("go-explore", "Explore", Some("CmdOrCtrl+1"))?,
             &item("go-compare", "Compare", Some("CmdOrCtrl+2"))?,
             &item("go-test", "Test", Some("CmdOrCtrl+3"))?,
+            &item("go-lab", "Harness Lab", None)?,
             &item("go-runs", "Runs", Some("CmdOrCtrl+4"))?,
             &item("go-chat", "Chat", Some("CmdOrCtrl+5"))?,
             &sep()?,

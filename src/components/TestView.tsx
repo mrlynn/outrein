@@ -10,6 +10,7 @@ import SendIcon from "@mui/icons-material/SendRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import CallMadeIcon from "@mui/icons-material/CallMadeRounded";
 import { BakeoffView } from "./BakeoffView";
+import { LabView, type LabFixture } from "./LabView";
 import {
   api,
   formatBytes,
@@ -40,9 +41,14 @@ interface Props {
   active?: boolean;
   /** Switches to the bake-off tab without unmounting an in-progress probe run. */
   bakeoffToken?: number;
+  /** Switches to the Lab tab. The harness A/B lab lives here, beside the probes. */
+  labToken?: number;
+  profiles?: Profile[];
+  onOpenTraces?: (traceA: string, traceB: string) => void;
+  labFixture?: LabFixture;
 }
 
-type Tab = "probes" | "bakeoff";
+type Tab = "probes" | "bakeoff" | "lab";
 
 export function TestView({
   models,
@@ -55,8 +61,12 @@ export function TestView({
   openBakeoff,
   active = true,
   bakeoffToken = 0,
+  labToken = 0,
+  profiles = [],
+  onOpenTraces,
+  labFixture,
 }: Props) {
-  const [tab, setTab] = useState<Tab>(openBakeoff ? "bakeoff" : "probes");
+  const [tab, setTab] = useState<Tab>(labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes");
   const [probes, setProbes] = useState<ProbeSummary[]>(fixtureProbes ?? []);
   const [directory, setDirectory] = useState("");
   const [pickedModels, setPickedModels] = useState<string[]>([]);
@@ -72,6 +82,10 @@ export function TestView({
   useEffect(() => {
     if (openBakeoff || bakeoffToken > 0) setTab("bakeoff");
   }, [openBakeoff, bakeoffToken]);
+
+  useEffect(() => {
+    if (labToken > 0) setTab("lab");
+  }, [labToken]);
 
   useEffect(() => {
     if (fixtureProbes) {
@@ -183,6 +197,7 @@ export function TestView({
           options={[
             { id: "probes", label: "Probes" },
             { id: "bakeoff", label: "Bake-off" },
+            { id: "lab", label: "Lab" },
           ]}
         />
       </Box>
@@ -316,6 +331,17 @@ export function TestView({
             </Box>
           )}
         </Box>
+      </Box>
+
+      <Box sx={{ display: tab === "lab" ? "flex" : "none", flex: 1, minHeight: 0, overflow: "hidden" }}>
+        <LabView
+          models={models}
+          profiles={profiles}
+          probes={probes}
+          onOpenTraces={onOpenTraces ?? (() => {})}
+          fixture={labFixture}
+          offline={!!fixtureProbes && !labFixture}
+        />
       </Box>
 
       <Box sx={{ display: tab === "bakeoff" ? "flex" : "none", flex: 1, minHeight: 0 }}>

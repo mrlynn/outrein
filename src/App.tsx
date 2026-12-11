@@ -83,6 +83,7 @@ type CommandId =
   | "go-explore"
   | "go-compare"
   | "go-test"
+  | "go-lab"
   | "go-runs"
   | "go-chat";
 
@@ -124,8 +125,10 @@ export default function App() {
   const [seen, setSeen] = useState<Section[]>(["explore"]);
   const [recentRuns, setRecentRuns] = useState<RunSummary[]>([]);
   const [runFocus, setRunFocus] = useState<string | null>(null);
+  const [runPair, setRunPair] = useState<string | null>(null);
   const [compareSeed, setCompareSeed] = useState<string | null>(null);
   const [bakeoffToken, setBakeoffToken] = useState(0);
+  const [labToken, setLabToken] = useState(0);
   const [contextLabel, setContextLabel] = useState("8k context");
   const go = useCallback((next: Section) => {
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -323,9 +326,15 @@ export default function App() {
 
   const focusComposer = () => setTimeout(() => composerRef.current?.focus(), 0);
 
+  const openLab = () => {
+    setLabToken((token) => token + 1);
+    go("test");
+  };
+
   const newChat = () => {
     go("chat");
     setView("chat");
+    setRunPair(null);
     setSelectedId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
@@ -358,6 +367,7 @@ export default function App() {
   };
 
   const selectChat = (id: string) => {
+    setRunPair(null);
     setSelectedId(id);
     const c = conversations.find((x) => x.id === id);
     const comparing = !!c?.compareGroup;
@@ -446,6 +456,7 @@ export default function App() {
     "go-explore": () => go("explore"),
     "go-compare": () => go("compare"),
     "go-test": () => go("test"),
+    "go-lab": openLab,
     "go-runs": () => go("runs"),
     "go-chat": () => {
       go("chat");
@@ -491,6 +502,7 @@ export default function App() {
       { id: "go-explore", section: "Go", title: "Explore", hint: "⌘1", icon: <ExploreIcon />, keywords: "models library", run: () => go("explore") },
       { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => go("compare") },
       { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => go("test") },
+      { id: "go-lab", section: "Go", title: "Harness lab", hint: "⌘3", icon: <ScienceIcon />, keywords: "a/b dial experiment probes", run: openLab },
       { id: "go-runs", section: "Go", title: "Runs", hint: "⌘4", icon: <TimelineIcon />, keywords: "inspector timeline", run: () => go("runs") },
       { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { go("chat"); setView("chat"); } },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
@@ -642,6 +654,7 @@ export default function App() {
             recentRuns={recentRuns}
             onOpenRun={(id) => {
               setRunFocus(id);
+              setRunPair(null);
               go("runs");
             }}
             section={section}
@@ -793,12 +806,19 @@ export default function App() {
               useTools={useTools}
               onChooseWorkspace={chooseWorkspace}
               bakeoffToken={bakeoffToken}
+              labToken={labToken}
+              profiles={profiles}
+              onOpenTraces={(traceA, traceB) => {
+                setRunFocus(traceA);
+                setRunPair(traceB);
+                go("runs");
+              }}
             />
           </SectionHost>
         )}
         {seen.includes("runs") && (
           <SectionHost active={section === "runs"}>
-            <InspectorView active={section === "runs"} focusId={runFocus} onOpenChat={selectChat} />
+            <InspectorView active={section === "runs"} focusId={runFocus} focusPair={runPair} onOpenChat={selectChat} />
           </SectionHost>
         )}
         {seen.includes("chat") && (
@@ -872,6 +892,7 @@ export default function App() {
                       selectedId
                         ? () => {
                             setRunFocus(selectedId);
+                            setRunPair(null);
                             go("runs");
                           }
                         : undefined

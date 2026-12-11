@@ -9,6 +9,7 @@ import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { TestView } from "./components/TestView";
+import { LAB_EXPERIMENT } from "./lab/fixture";
 
 const EXPLAINERS = [
   {
@@ -418,7 +419,7 @@ const CHAT: Message[] = [
   },
 ];
 
-type Screen = "explore" | "detail" | "compare" | "test" | "test-setup" | "runs" | "runs-fork" | "runs-failure" | "chat";
+type Screen = "explore" | "detail" | "compare" | "test" | "test-setup" | "lab-setup" | "lab-score" | "lab-diff" | "runs" | "runs-fork" | "runs-failure" | "chat";
 
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
@@ -427,6 +428,9 @@ function screenFromHash(): Screen {
     case "compare":
     case "test":
     case "test-setup":
+    case "lab-setup":
+    case "lab-score":
+    case "lab-diff":
     case "runs":
     case "runs-fork":
     case "runs-failure":
@@ -447,6 +451,9 @@ function sectionFor(screen: Screen): Section {
       return "compare";
     case "test":
     case "test-setup":
+    case "lab-setup":
+    case "lab-score":
+    case "lab-diff":
       return "test";
     case "runs":
     case "runs-fork":
@@ -540,6 +547,22 @@ export function PreviewApp() {
         )}
         {screen === "test-setup" && (
           <TestView active models={MODELS} workspace={null} profile={null} useTools fixtureProbes={PROBES} onChooseWorkspace={() => {}} />
+        )}
+        {(screen === "lab-setup" || screen === "lab-score" || screen === "lab-diff") && (
+          <TestView
+            active
+            models={MODELS}
+            workspace={null}
+            profile={null}
+            useTools
+            fixtureProbes={PROBES}
+            labFixture={{
+              step: screen === "lab-score" ? "scorecard" : screen === "lab-diff" ? "diff" : "setup",
+              experiment: LAB_EXPERIMENT,
+            }}
+            onOpenTraces={() => setScreen("runs")}
+            onChooseWorkspace={() => {}}
+          />
         )}
         {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure") && (
           <InspectorView

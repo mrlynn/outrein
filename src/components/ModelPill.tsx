@@ -232,7 +232,8 @@ function prefsLabel(prefs: ModelPrefs | null): string {
   if (!prefs) return "8k";
   const temp = prefs.temperature === null ? null : String(prefs.temperature);
   const think = prefs.think === true ? "think" : prefs.think === false ? "no think" : null;
-  return [formatTokens(prefs.numCtx), temp, think].filter(Boolean).join(" · ");
+  const more = prefs.topP != null || prefs.topK != null || prefs.seed != null || prefs.numPredict != null;
+  return [formatTokens(prefs.numCtx), temp, think, more ? "more" : null].filter(Boolean).join(" · ");
 }
 
 /** Per-model context window, temperature, and thinking. Stored like the tool-calling mode. */
@@ -253,6 +254,15 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
     setPrefs(next);
   };
 
+  const saveAdvanced = async (pref: "topP" | "topK" | "seed" | "numPredict", raw: string) => {
+    try {
+      const next = await api.setModelPref(model, pref, raw.trim() === "" ? null : raw.trim());
+      setPrefs(next);
+    } catch {
+      // Keep the menu open so the value can be corrected.
+    }
+  };
+
   const mark = (on: boolean) => (
     <Box sx={{ width: 14, display: "grid" }}>{on && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
   );
@@ -265,7 +275,7 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
         active={prefs?.think === true}
         disabled={disabled || !prefs}
         ariaLabel="Sampling"
-        tooltip="Context window, temperature, and thinking for this model"
+        tooltip="Context window, temperature, thinking, and advanced sampling for this model"
         onClick={(e) => setAnchor(e.currentTarget)}
       />
       <Menu
@@ -307,7 +317,70 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
           {mark(prefs?.think === false)}
           Off
         </MenuItem>
+        {prefs && <AdvancedSampling prefs={prefs} onSave={(pref, value) => void saveAdvanced(pref, value)} />}
       </Menu>
     </>
+  );
+}
+
+function AdvancedSampling({
+  prefs,
+  onSave,
+}: {
+  prefs: ModelPrefs;
+  onSave: (pref: "topP" | "topK" | "seed" | "numPredict", value: string) => void;
+}) {
+  return (
+    <Box
+      sx={{ px: 2, pt: 0.5, pb: 1.25, display: "flex", flexDirection: "column", gap: 0.75 }}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") event.stopPropagation();
+      }}
+    >
+      <Typography sx={{ fontSize: 12, fontWeight: 650, color: "var(--oh-label-2)" }}>Advanced</Typography>
+      <AdvField label="top_p" value={prefs.topP} onSave={(value) => onSave("topP", value)} />
+      <AdvField label="top_k" value={prefs.topK} onSave={(value) => onSave("topK", value)} />
+      <AdvField label="seed" value={prefs.seed} onSave={(value) => onSave("seed", value)} />
+      <AdvField label="num_predict" value={prefs.numPredict} onSave={(value) => onSave("numPredict", value)} />
+      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
+        Empty uses the model default. A field is saved when it loses focus.
+      </Typography>
+    </Box>
+  );
+}
+
+function AdvField({ label, value, onSave }: { label: string; value: number | null; onSave: (value: string) => void }) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  useEffect(() => {
+    setText(value == null ? "" : String(value));
+  }, [value]);
+  const shown = value == null ? "" : String(value);
+  return (
+    <Box>
+      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mb: 0.2 }}>{label}</Typography>
+      <Box
+        component="input"
+        aria-label={label}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => {
+          if (text.trim() !== shown) onSave(text);
+        }}
+        sx={{
+          display: "block",
+          width: "100%",
+          boxSizing: "border-box",
+          border: "0.5px solid var(--oh-separator)",
+          borderRadius: "6px",
+          bgcolor: "var(--oh-content)",
+          color: "inherit",
+          font: "inherit",
+          fontSize: 12,
+          px: 0.7,
+          py: 0.4,
+        }}
+      />
+    </Box>
   );
 }
