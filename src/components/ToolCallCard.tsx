@@ -40,6 +40,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Edit", object: a.path ?? "", Icon: EditNoteIcon };
     case "verify":
       return { verb: "Verify", object: a.command ?? "", Icon: TerminalIcon };
+    case "changeset":
+      return { verb: "Review", object: "pending edits", Icon: EditNoteIcon };
     case "grep":
       return { verb: "Search", object: a.pattern ?? "", Icon: SearchIcon };
     case "search_code":

@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 
 use crate::AppState;
 use crate::backend;
+use crate::changeset::{self, Overlay};
 use crate::context::{self, GenParams, Prefs};
 use crate::db::{self, Message, MessageExtras, StoredToolCall};
 use crate::diff;
@@ -56,6 +57,12 @@ pub enum ChatEvent {
     ToolResult { message: Message },
     /// Something the user should know that isn't an error.
     Notice { text: String },
+    /// File edits are staged. The run waits until the user applies or rejects them.
+    #[serde(rename_all = "camelCase")]
+    ChangesetReady { review: changeset::ChangesetView },
+    /// The user decided. `review.status` is applied, rejected, or partial.
+    #[serde(rename_all = "camelCase")]
+    ChangesetResolved { review: changeset::ChangesetView },
     #[serde(rename_all = "camelCase")]
     Finished {
         tokens_per_second: Option<f64>,
@@ -75,6 +82,31 @@ pub enum Decision {
 pub struct Pending {
     pub conversation_id: String,
     pub tx: oneshot::Sender<Decision>,
+}
+
+/// A changeset review the agent loop is blocked on.
+pub struct ReviewWait {
+    pub conversation_id: String,
+    pub tx: oneshot::Sender<changeset::ChangesetDecision>,
+}
+
+tokio::task_local! {
+    /// Bake-off runs set this so an Ask permission cannot stall an unattended copy.
+    static UNATTENDED: bool;
+}
+
+/// Same as [`run`], but tool calls set to Ask are allowed. Deny still refuses.
+/// Used by the model bake-off, which writes only to a temporary copy.
+pub async fn run_unattended(
+    state: &AppState,
+    args: RunArgs,
+    on_event: &Channel<ChatEvent>,
+) -> AppResult<()> {
+    UNATTENDED.scope(true, run(state, args, on_event)).await
+}
+
+fn unattended() -> bool {
+    UNATTENDED.try_with(|v| *v).unwrap_or(false)
 }
 
 /// How a model is asked to call tools.
@@ -116,6 +148,8 @@ fn send(ch: &Channel<ChatEvent>, ev: ChatEvent) -> AppResult<()> {
 }
 
 const MAX_INSTRUCTIONS: usize = 6_000;
+
+const REVIEW_NOTE: &str = "\n\nEdits from write_file and search_replace are staged for the user to review and are not written until the user accepts them. read_file, grep, glob, and list_dir in this turn see the staged files. The user may apply or reject the whole changeset, individual files, or individual hunks. If they reject something, you will be told and should revise it.";
 
 fn system_prompt(workspace: Option<&str>, num_ctx: u32) -> String {
     let ws = match workspace {
@@ -312,6 +346,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         }
     });
     let ws_path = workspace.as_ref().map(PathBuf::from);
+    let review_on = {
+        let conn = state.db.lock().unwrap();
+        let chat = db::review_edits(&conn, &conv)?;
+        changeset::enabled(profile.as_ref(), chat)
+    };
+    let review_note = review_on.then_some(REVIEW_NOTE);
+    let mut overlay = Overlay::new();
     let mut tps = None;
     let mut prior: Vec<PriorTool> = Vec::new();
     let mut files_modified = false;
@@ -329,6 +370,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     workspace: workspace.as_deref(),
                     profile_prompt: profile_prompt.as_deref(),
                     verify_note: verify_note.as_deref(),
+                    review_note,
                     profile: profile.as_ref(),
                     tool_defs: &tool_defs,
                     prior: &prior,
@@ -345,11 +387,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         name: c.function.name.clone(),
                         arguments: c.function.arguments.clone(),
                         parse_error: c.parse_error.clone(),
-                        diff: diff::preview(
-                            ws_path.as_deref(),
-                            &c.function.name,
-                            &c.function.arguments,
-                        ),
+                        diff: if review_on {
+                            overlay.preview(
+                                ws_path.as_deref().unwrap_or(std::path::Path::new("")),
+                                &c.function.name,
+                                &c.function.arguments,
+                            )
+                        } else {
+                            diff::preview(
+                                ws_path.as_deref(),
+                                &c.function.name,
+                                &c.function.arguments,
+                            )
+                        },
                         note: (c.function.name == "run_shell").then(|| shell.card_note()),
                     })
                     .collect();
@@ -383,7 +433,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     shell,
                 };
                 for call in stored {
-                    let (ok, output) = run_one(state, &ctx, &call, on_event, &cancel).await?;
+                    let (ok, output) = run_one(
+                        state,
+                        &ctx,
+                        &call,
+                        &mut overlay,
+                        review_on,
+                        on_event,
+                        &cancel,
+                    )
+                    .await?;
                     let message = {
                         let conn = state.db.lock().unwrap();
                         db::insert_message_with(
@@ -422,7 +481,30 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         ),
                     },
                 )?;
-                break;
+                if !(review_on && !overlay.is_empty()) {
+                    break;
+                }
+            }
+
+            if review_on {
+                match review_round(
+                    state,
+                    &conv,
+                    &turn_id,
+                    ws_path.as_deref(),
+                    profile.as_ref(),
+                    &mut overlay,
+                    shell,
+                    &mut prior,
+                    on_event,
+                    &cancel,
+                )
+                .await?
+                {
+                    ReviewRound::Done => break,
+                    ReviewRound::Revise => continue,
+                    ReviewRound::Cancelled => return Err(AppError::Other("cancelled".into())),
+                }
             }
 
             let verify_state = VerifyState {
@@ -464,6 +546,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         &command,
                         attempt,
                         verify_state.max_attempts(),
+                        &mut overlay,
+                        false,
                         on_event,
                         &cancel,
                     )
@@ -503,6 +587,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .lock()
         .unwrap()
         .retain(|_, p| p.conversation_id != conv);
+    state
+        .reviews
+        .lock()
+        .unwrap()
+        .retain(|_, p| p.conversation_id != conv);
     let cancelled = cancel.load(Ordering::SeqCst);
     match result {
         Err(e) if !cancelled => Err(e),
@@ -524,6 +613,7 @@ struct StepEnv<'a> {
     workspace: Option<&'a str>,
     profile_prompt: Option<&'a str>,
     verify_note: Option<&'a str>,
+    review_note: Option<&'a str>,
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     prior: &'a [PriorTool],
@@ -627,6 +717,9 @@ async fn stream_once(
             sys.push_str(pp);
         }
         if let Some(note) = env.verify_note {
+            sys.push_str(note);
+        }
+        if let Some(note) = env.review_note {
             sys.push_str(note);
         }
         if prompt_mode {
@@ -753,12 +846,15 @@ async fn stream_once(
     Ok(Streamed::Reply { answer, calls })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_verify(
     state: &AppState,
     ctx: &ToolCtx<'_>,
     command: &str,
     attempt: u32,
     max_attempts: u32,
+    overlay: &mut Overlay,
+    review: bool,
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<VerifyOutcome> {
@@ -789,7 +885,7 @@ async fn run_verify(
         )?
     };
     send(on_event, ChatEvent::Assistant { message })?;
-    let (ok, output) = run_one(state, ctx, &call, on_event, cancel).await?;
+    let (ok, output) = run_one(state, ctx, &call, overlay, review, on_event, cancel).await?;
     let message = {
         let conn = state.db.lock().unwrap();
         db::insert_message_with(
@@ -826,11 +922,198 @@ async fn run_verify(
     }
 }
 
+enum ReviewRound {
+    Done,
+    Revise,
+    Cancelled,
+}
+
+/// Shows the staged edits and waits for the user. Applied files are written and,
+/// when the profile has a verify command, checked once. Rejected edits are handed
+/// back so the model can revise them. Verify failures are shown and not retried
+/// automatically: the user already accepted the patch.
+#[allow(clippy::too_many_arguments)]
+async fn review_round(
+    state: &AppState,
+    conv: &str,
+    turn_id: &str,
+    workspace: Option<&std::path::Path>,
+    profile: Option<&crate::profiles::Profile>,
+    overlay: &mut Overlay,
+    shell: tools::ShellPolicy,
+    prior: &mut Vec<PriorTool>,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<ReviewRound> {
+    if overlay.is_empty() {
+        return Ok(ReviewRound::Done);
+    }
+    let Some(ws) = workspace else {
+        overlay.clear();
+        return Ok(ReviewRound::Done);
+    };
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(ReviewRound::Cancelled);
+    }
+    let verify_command = profile.and_then(|p| p.verify_command.clone());
+    let view = {
+        let conn = state.db.lock().unwrap();
+        changeset::insert(
+            &conn,
+            changeset::NewChangeset {
+                conversation_id: Some(conv.to_string()),
+                message_id: Some(turn_id.to_string()),
+                workspace: ws.to_string_lossy().into_owned(),
+                source: "turn".into(),
+                bakeoff_run_id: None,
+                verify_command,
+                files: overlay.files().cloned().collect(),
+            },
+        )?
+    };
+    let (tx, rx) = oneshot::channel();
+    state.reviews.lock().unwrap().insert(
+        view.id.clone(),
+        ReviewWait {
+            conversation_id: conv.to_string(),
+            tx,
+        },
+    );
+    send(
+        on_event,
+        ChatEvent::ChangesetReady {
+            review: view.clone(),
+        },
+    )?;
+    let decision = rx
+        .await
+        .unwrap_or_else(|_| changeset::ChangesetDecision::reject_all());
+    let cancelled = cancel.load(Ordering::SeqCst);
+    let decision = if cancelled {
+        changeset::ChangesetDecision::reject_all()
+    } else {
+        decision
+    };
+    let outcome = {
+        let conn = state.db.lock().unwrap();
+        changeset::resolve(&conn, &view.id, &decision)?
+    };
+    overlay.clear();
+    if cancelled {
+        let review = changeset::load(&state.db.lock().unwrap(), &view.id)?;
+        send(on_event, ChatEvent::ChangesetResolved { review })?;
+        return Ok(ReviewRound::Cancelled);
+    }
+    if outcome.applied_any
+        && let Some(command) = profile
+            .and_then(|p| p.verify_command.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        let ctx = ToolCtx {
+            conv,
+            turn_id,
+            workspace: Some(ws),
+            profile,
+            shell,
+        };
+        let verdict =
+            run_verify(state, &ctx, command, 1, 1, overlay, false, on_event, cancel).await?;
+        if matches!(verdict, VerifyOutcome::Cancelled) {
+            return Ok(ReviewRound::Cancelled);
+        }
+        let conn = state.db.lock().unwrap();
+        if let Some((ok, text)) = last_tool(&conn, conv, "verify") {
+            changeset::save_verify(&conn, &view.id, ok, &text)?;
+        }
+    }
+    let review = changeset::load(&state.db.lock().unwrap(), &view.id)?;
+    send(on_event, ChatEvent::ChangesetResolved { review })?;
+    if outcome.rejected_any {
+        if let Some(feedback) = outcome.feedback {
+            insert_feedback(state, conv, &feedback, on_event)?;
+            prior.push(PriorTool {
+                name: "changeset".into(),
+                ok: false,
+            });
+        }
+        return Ok(ReviewRound::Revise);
+    }
+    Ok(ReviewRound::Done)
+}
+
+fn last_tool(conn: &rusqlite::Connection, conv: &str, name: &str) -> Option<(bool, String)> {
+    db::list_messages(conn, conv).ok().and_then(|msgs| {
+        msgs.into_iter().rev().find_map(|m| {
+            (m.role == "tool" && m.tool_name.as_deref() == Some(name))
+                .then_some((m.tool_ok.unwrap_or(false), m.content))
+        })
+    })
+}
+
+fn insert_feedback(
+    state: &AppState,
+    conv: &str,
+    feedback: &str,
+    on_event: &Channel<ChatEvent>,
+) -> AppResult<()> {
+    let call = StoredToolCall {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "changeset".into(),
+        arguments: serde_json::json!({ "action": "review" }),
+        parse_error: None,
+        diff: None,
+        note: Some("Changeset review".into()),
+    };
+    let message = {
+        let conn = state.db.lock().unwrap();
+        db::insert_message_with(
+            &conn,
+            conv,
+            "assistant",
+            "",
+            None,
+            MessageExtras {
+                tool_calls: Some(vec![call.clone()]),
+                ..Default::default()
+            },
+        )?
+    };
+    send(on_event, ChatEvent::Assistant { message })?;
+    let message = {
+        let conn = state.db.lock().unwrap();
+        db::insert_message_with(
+            &conn,
+            conv,
+            "tool",
+            feedback,
+            None,
+            MessageExtras {
+                tool_call_id: Some(call.id),
+                tool_name: Some("changeset".into()),
+                tool_ok: Some(false),
+                ..Default::default()
+            },
+        )?
+    };
+    send(on_event, ChatEvent::ToolResult { message })?;
+    Ok(())
+}
+
+/// Records a rejected changeset for the model's next turn when no agent loop is
+/// waiting (the review was resolved after the run, or from a bake-off).
+pub fn save_rejection_feedback(state: &AppState, conv: &str, feedback: &str) -> AppResult<()> {
+    let sink = Channel::new(|_| Ok(()));
+    insert_feedback(state, conv, feedback, &sink)
+}
+
 /// Checks permission, waits for approval if needed, and runs one tool call.
 async fn run_one(
     state: &AppState,
     ctx: &ToolCtx<'_>,
     call: &StoredToolCall,
+    overlay: &mut Overlay,
+    review: bool,
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
@@ -886,6 +1169,7 @@ async fn run_one(
             ));
         }
         Permission::Allow => {}
+        Permission::Ask if unattended() => {}
         Permission::Ask => {
             let (tx, rx) = oneshot::channel();
             state.pending.lock().unwrap().insert(
@@ -938,6 +1222,18 @@ async fn run_one(
     if verify {
         return Ok(run_verify_command(ctx.workspace, call, ctx.shell).await);
     }
+    if review && router::is_edit(&call.name) {
+        let Some(ws) = ctx.workspace else {
+            return Ok((
+                false,
+                "Error: no workspace folder is set for this chat".into(),
+            ));
+        };
+        return match overlay.stage(ws, &call.name, &call.arguments) {
+            Ok(message) => Ok((true, message)),
+            Err(e) => Ok((false, format!("Error: {e}"))),
+        };
+    }
     if router::is_edit(&call.name)
         && let Some(ws) = ctx.workspace
     {
@@ -950,12 +1246,14 @@ async fn run_one(
             Err(e) => return Ok((false, format!("Error: {e}"))),
         }
     }
-    let out = tools::execute_with(
+    let staged = review.then_some(overlay as &dyn tools::ReadThrough);
+    let out = tools::execute_staged(
         &call.name,
         &call.arguments,
         ctx.workspace,
         &state.http,
         ctx.shell,
+        staged,
     )
     .await;
     Ok((out.ok, out.content))
@@ -1181,6 +1479,7 @@ mod tests {
             http: reqwest::Client::new(),
             running: std::sync::Mutex::new(HashMap::new()),
             pending: std::sync::Mutex::new(HashMap::new()),
+            reviews: std::sync::Mutex::new(HashMap::new()),
             mcp: crate::mcp::McpManager::default(),
         }
     }
@@ -1441,6 +1740,7 @@ mod tests {
                     heavy_model: None,
                     verify_command: None,
                     verify_max_retries: None,
+                    review_edits: false,
                     use_tools: true,
                     allowed_tools: Some(vec!["list_dir".into()]),
                 },
@@ -1682,6 +1982,7 @@ mod tests {
                 heavy_model: heavy.map(str::to_string),
                 verify_command: verify.map(str::to_string),
                 verify_max_retries: retries,
+                review_edits: false,
                 use_tools: true,
                 allowed_tools: None,
             },
@@ -2123,6 +2424,194 @@ mod tests {
             msgs.iter()
                 .all(|m| m.tool_name.as_deref() != Some("verify"))
         );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    async fn settle_review(state: &AppState, events: &Arc<Mutex<Vec<Value>>>, apply: bool) {
+        loop {
+            let review = events.lock().unwrap().iter().rev().find_map(|e| {
+                (e["event"] == "changesetReady").then(|| e["data"]["review"].clone())
+            });
+            if let Some(review) = review {
+                let id = review["id"].as_str().unwrap().to_string();
+                let decision = if apply {
+                    let files = review["files"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|f| changeset::FileChoice {
+                            path: f["path"].as_str().unwrap().to_string(),
+                            apply_hunks: f["hunks"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|h| h["index"].as_u64().unwrap() as u32)
+                                .collect(),
+                        })
+                        .collect();
+                    changeset::ChangesetDecision { files }
+                } else {
+                    changeset::ChangesetDecision::reject_all()
+                };
+                if let Some(wait) = state.reviews.lock().unwrap().remove(&id) {
+                    wait.tx.send(decision).unwrap();
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn review_mode_stages_reads_then_verifies_when_applied() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"hello.txt\",\"content\":\"fixed\\n\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"hello.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"It says fixed.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file", "read_file", "run_shell"]);
+        let ws = workspace_with("keep.txt", "x");
+        let hello = std::path::Path::new(&ws).join("hello.txt");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            let p = crate::profiles::save(
+                &conn,
+                crate::profiles::Profile {
+                    id: String::new(),
+                    name: "Reviewer".into(),
+                    system_prompt: String::new(),
+                    model: None,
+                    fast_model: None,
+                    heavy_model: None,
+                    verify_command: Some("grep -qx fixed hello.txt".into()),
+                    verify_max_retries: Some(2),
+                    review_edits: true,
+                    use_tools: true,
+                    allowed_tools: None,
+                },
+            )
+            .unwrap();
+            crate::profiles::set_for_conversation(&conn, &c.id, Some(&p.id)).unwrap();
+            c
+        };
+        let (ch, events) = recording_channel();
+        let events2 = events.clone();
+        let hello2 = hello.clone();
+        let responder = async {
+            loop {
+                let ready = events2
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| e["event"] == "changesetReady");
+                if ready {
+                    assert!(
+                        !hello2.exists(),
+                        "the file must stay off disk until the user applies"
+                    );
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            settle_review(&state, &events2, true).await;
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "create hello.txt".into(),
+                    use_tools: true,
+                },
+                &ch,
+            ),
+            responder
+        );
+        res.unwrap();
+        assert_eq!(std::fs::read_to_string(&hello).unwrap(), "fixed\n");
+        let reqs = seen.lock().unwrap();
+        assert!(
+            reqs[2].contains("fixed"),
+            "the model should read the staged file: {}",
+            reqs[2]
+        );
+        assert!(
+            reqs[0].contains("staged for the user to review"),
+            "{}",
+            reqs[0]
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let read = msgs
+            .iter()
+            .find(|m| m.tool_name.as_deref() == Some("read_file"))
+            .unwrap();
+        assert!(read.content.contains("fixed"), "{}", read.content);
+        let verify = msgs
+            .iter()
+            .find(|m| m.tool_name.as_deref() == Some("verify"))
+            .unwrap();
+        assert_eq!(verify.tool_ok, Some(true));
+        assert!(
+            verify.content.contains("Verify passed"),
+            "{}",
+            verify.content
+        );
+        assert_eq!(reqs.len(), 3, "verify must not start another model step");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn rejected_changeset_is_fed_back_and_leaves_disk_alone() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"nope\\n\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Staged it.\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Leaving it out.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ws = workspace_with("keep.txt", "x");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            db::set_review_edits(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, events) = recording_channel();
+        let events2 = events.clone();
+        let responder = async {
+            settle_review(&state, &events2, false).await;
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "write b.txt".into(),
+                    use_tools: true,
+                },
+                &ch,
+            ),
+            responder
+        );
+        res.unwrap();
+        assert!(!std::path::Path::new(&ws).join("b.txt").exists());
+        let reqs = seen.lock().unwrap();
+        assert!(
+            reqs[2].contains("Nothing was written") || reqs[2].contains("rejected"),
+            "rejection feedback should be in the next step: {}",
+            reqs[2]
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(msgs.iter().any(|m| m.content.contains("Leaving it out.")));
+        assert!(msgs.iter().any(|m| {
+            m.tool_name.as_deref() == Some("changeset") && m.content.contains("rejected")
+        }));
         let _ = std::fs::remove_dir_all(&ws);
     }
 }

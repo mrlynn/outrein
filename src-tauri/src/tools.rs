@@ -366,6 +366,12 @@ pub fn default_permission(name: &str) -> Permission {
         .unwrap_or(Permission::Ask)
 }
 
+/// Read-through of edits that are staged for review and not on disk yet.
+pub trait ReadThrough: Sync {
+    fn staged(&self, rel: &str) -> Option<String>;
+    fn staged_paths(&self) -> Vec<String>;
+}
+
 pub struct ToolOutput {
     pub ok: bool,
     pub content: String,
@@ -417,12 +423,24 @@ pub async fn execute(
     execute_with(name, args, workspace, http, ShellPolicy::platform_default()).await
 }
 
+#[cfg(test)]
 pub async fn execute_with(
     name: &str,
     args: &Value,
     workspace: Option<&Path>,
     http: &reqwest::Client,
     shell: ShellPolicy,
+) -> ToolOutput {
+    execute_staged(name, args, workspace, http, shell, None).await
+}
+
+pub async fn execute_staged(
+    name: &str,
+    args: &Value,
+    workspace: Option<&Path>,
+    http: &reqwest::Client,
+    shell: ShellPolicy,
+    staged: Option<&dyn ReadThrough>,
 ) -> ToolOutput {
     let str_arg = |k: &str| arg_str(args, k);
     let needs_ws = || workspace.ok_or("no workspace folder is set for this chat");
@@ -432,7 +450,7 @@ pub async fn execute_with(
             let (Ok(ws), Some(p)) = (needs_ws(), str_arg("path")) else {
                 return ToolOutput::err("needs a workspace and a `path`");
             };
-            match resolve(ws, p).and_then(|dir| list_dir(ws, &dir)) {
+            match resolve(ws, p).and_then(|dir| list_dir(ws, &dir, staged)) {
                 Ok(s) => ToolOutput::ok(s),
                 Err(e) => ToolOutput::err(e),
             }
@@ -441,15 +459,21 @@ pub async fn execute_with(
             let (Ok(ws), Some(pattern)) = (needs_ws(), str_arg("pattern")) else {
                 return ToolOutput::err("needs a workspace and a `pattern`");
             };
-            glob_search(ws, str_arg("path").unwrap_or("."), pattern)
+            glob_search(ws, str_arg("path").unwrap_or("."), pattern, staged)
                 .map_or_else(ToolOutput::err, ToolOutput::ok)
         }
         "grep" => {
             let (Ok(ws), Some(pattern)) = (needs_ws(), str_arg("pattern")) else {
                 return ToolOutput::err("needs a workspace and a `pattern`");
             };
-            grep_search(ws, str_arg("path").unwrap_or("."), pattern, str_arg("glob"))
-                .map_or_else(ToolOutput::err, ToolOutput::ok)
+            grep_search(
+                ws,
+                str_arg("path").unwrap_or("."),
+                pattern,
+                str_arg("glob"),
+                staged,
+            )
+            .map_or_else(ToolOutput::err, ToolOutput::ok)
         }
         "read_file" => {
             let (Ok(ws), Some(p)) = (needs_ws(), str_arg("path")) else {
@@ -463,15 +487,14 @@ pub async fn execute_with(
                 Ok(v) => v,
                 Err(e) => return ToolOutput::err(e),
             };
-            match resolve(ws, p).and_then(|f| read_ranged(&f, offset, limit)) {
+            match resolve(ws, p).and_then(|f| read_ranged(ws, &f, offset, limit, staged)) {
                 Ok(s) => ToolOutput::ok(s),
                 Err(e) => ToolOutput::err(e),
             }
         }
         "write_file" => {
-            let (Ok(ws), Some(p), Some(content)) =
-                (needs_ws(), str_arg("path"), str_arg("content"))
-            else {
+            let content = args.get("content").and_then(Value::as_str);
+            let (Ok(ws), Some(p), Some(content)) = (needs_ws(), str_arg("path"), content) else {
                 return ToolOutput::err("needs a workspace, a `path` and `content`");
             };
             let res = resolve(ws, p).and_then(|f| {
@@ -567,32 +590,67 @@ pub fn resolve(workspace: &Path, rel: &str) -> Result<PathBuf, String> {
     }
 }
 
-fn list_dir(workspace: &Path, dir: &Path) -> Result<String, String> {
+fn list_dir(
+    workspace: &Path,
+    dir: &Path,
+    staged: Option<&dyn ReadThrough>,
+) -> Result<String, String> {
     let root = workspace
         .canonicalize()
         .map_err(|e| format!("workspace folder is not accessible: {e}"))?;
-    let dir = dir
-        .canonicalize()
-        .map_err(|e| format!("folder is not accessible: {e}"))?;
-    let rules = Rules::covering(&root, &dir);
+    let dir_existed = dir.is_dir();
+    let dir = if dir_existed {
+        dir.canonicalize()
+            .map_err(|e| format!("folder is not accessible: {e}"))?
+    } else {
+        dir.to_path_buf()
+    };
+    let rules = Rules::covering(&root, if dir_existed { &dir } else { &root });
     let mut hidden = 0usize;
     let mut entries: Vec<String> = Vec::new();
-    for e in std::fs::read_dir(&dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(Result::ok)
-    {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        let rel = ignore::rel_path(&root, &dir.join(&name));
-        if rules.ignored(&rel, is_dir) {
-            hidden += 1;
-            continue;
+    if dir_existed {
+        for e in std::fs::read_dir(&dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+        {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            let rel = ignore::rel_path(&root, &dir.join(&name));
+            if rules.ignored(&rel, is_dir) {
+                hidden += 1;
+                continue;
+            }
+            if is_dir {
+                entries.push(format!("{name}/"));
+            } else {
+                entries.push(name);
+            }
         }
-        if is_dir {
-            entries.push(format!("{name}/"));
+    }
+    if let Some(staged) = staged {
+        let dir_rel = ignore::rel_path(&root, &dir);
+        let dir_key = if dir_rel == "." {
+            String::new()
         } else {
-            entries.push(name);
+            dir_rel
+        };
+        for path in staged.staged_paths() {
+            let parent = match path.rfind('/') {
+                Some(i) => path[..i].to_string(),
+                None => String::new(),
+            };
+            if parent != dir_key {
+                continue;
+            }
+            let name = path.rsplit('/').next().unwrap_or(path.as_str());
+            if entries.iter().any(|e| e.trim_end_matches('/') == name) {
+                continue;
+            }
+            entries.push(name.to_string());
         }
+    }
+    if !dir_existed && entries.is_empty() {
+        return Err(format!("folder is not accessible: {}", dir.display()));
     }
     entries.sort();
     if entries.is_empty() && hidden == 0 {
@@ -609,12 +667,29 @@ fn list_dir(workspace: &Path, dir: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-fn read_ranged(path: &Path, offset: Option<usize>, limit: Option<usize>) -> Result<String, String> {
+fn read_ranged(
+    workspace: &Path,
+    path: &Path,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    staged: Option<&dyn ReadThrough>,
+) -> Result<String, String> {
+    let root = workspace
+        .canonicalize()
+        .map_err(|e| format!("workspace folder is not accessible: {e}"))?;
+    let rel = ignore::rel_path(&root, path);
+    if let Some(text) = staged.and_then(|s| s.staged(&rel)) {
+        return range_text(&text, offset, limit);
+    }
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    range_text(&text, offset, limit)
+}
+
+fn range_text(text: &str, offset: Option<usize>, limit: Option<usize>) -> Result<String, String> {
     let ranged = offset.is_some() || limit.is_some();
     if !ranged {
         if text.len() <= MAX_OUTPUT {
-            return Ok(text);
+            return Ok(text.to_string());
         }
         let total = text.lines().count();
         let mut cut = MAX_OUTPUT;
@@ -747,7 +822,12 @@ fn walk_dir(
     Ok(())
 }
 
-fn glob_search(workspace: &Path, path: &str, pattern: &str) -> Result<String, String> {
+fn glob_search(
+    workspace: &Path,
+    path: &str,
+    pattern: &str,
+    staged: Option<&dyn ReadThrough>,
+) -> Result<String, String> {
     let re = ignore::glob_pattern(pattern)?;
     let start = resolve(workspace, path)?;
     let mut hits = Vec::new();
@@ -763,6 +843,23 @@ fn glob_search(workspace: &Path, path: &str, pattern: &str) -> Result<String, St
         }
         Ok(())
     })?;
+    if let Some(view) = staged {
+        for rel in view.staged_paths() {
+            if hits.iter().any(|h| h == &rel) {
+                continue;
+            }
+            if !path_under(&root, &start, &rel) {
+                continue;
+            }
+            let local = match rel.strip_prefix(&format!("{}/", ignore::rel_path(&root, &start))) {
+                Some(rest) => rest,
+                None => rel.as_str(),
+            };
+            if re.is_match(&rel) || re.is_match(local) {
+                hits.push(rel);
+            }
+        }
+    }
     hits.sort();
     hits.dedup();
     let extra = hits.len().saturating_sub(MAX_GLOB_RESULTS);
@@ -777,11 +874,44 @@ fn glob_search(workspace: &Path, path: &str, pattern: &str) -> Result<String, St
     Ok(out)
 }
 
+fn path_under(root: &Path, start: &Path, rel: &str) -> bool {
+    let start_rel = ignore::rel_path(root, start);
+    let start_key = if start_rel == "." {
+        String::new()
+    } else {
+        start_rel
+    };
+    start_key.is_empty() || rel == start_key || rel.starts_with(&format!("{start_key}/"))
+}
+
+fn collect_grep(
+    rel: &str,
+    text: &str,
+    re: &regex::Regex,
+    hits: &mut Vec<String>,
+    stopped: &mut bool,
+) {
+    if *stopped || text.as_bytes().contains(&0) {
+        return;
+    }
+    for (n, line) in text.lines().enumerate() {
+        if re.is_match(line) {
+            let shown: String = line.chars().take(300).collect();
+            hits.push(format!("{rel}:{}:{shown}", n + 1));
+            if hits.len() >= MAX_GREP_MATCHES {
+                *stopped = true;
+                break;
+            }
+        }
+    }
+}
+
 fn grep_search(
     workspace: &Path,
     path: &str,
     pattern: &str,
     glob: Option<&str>,
+    staged: Option<&dyn ReadThrough>,
 ) -> Result<String, String> {
     if pattern.chars().count() > 200 {
         return Err("pattern is too long".into());
@@ -801,24 +931,37 @@ fn grep_search(
         if file_re.as_ref().is_some_and(|g| !g.is_match(rel)) {
             return Ok(());
         }
-        let Ok(text) = std::fs::read_to_string(file) else {
-            return Ok(());
-        };
-        if text.as_bytes().contains(&0) {
-            return Ok(());
-        }
-        for (n, line) in text.lines().enumerate() {
-            if re.is_match(line) {
-                let shown: String = line.chars().take(300).collect();
-                hits.push(format!("{rel}:{}:{shown}", n + 1));
-                if hits.len() >= MAX_GREP_MATCHES {
-                    stopped = true;
-                    break;
-                }
+        let text = if let Some(text) = staged.and_then(|s| s.staged(rel)) {
+            text
+        } else {
+            match std::fs::read_to_string(file) {
+                Ok(text) => text,
+                Err(_) => return Ok(()),
             }
-        }
+        };
+        collect_grep(rel, &text, &re, &mut hits, &mut stopped);
         Ok(())
     })?;
+    if let Some(view) = staged {
+        let root = workspace.canonicalize().map_err(|e| e.to_string())?;
+        for rel in view.staged_paths() {
+            if stopped {
+                break;
+            }
+            if workspace.join(&rel).is_file() {
+                continue;
+            }
+            if !path_under(&root, &start, &rel) {
+                continue;
+            }
+            if file_re.as_ref().is_some_and(|g| !g.is_match(&rel)) {
+                continue;
+            }
+            if let Some(text) = view.staged(&rel) {
+                collect_grep(&rel, &text, &re, &mut hits, &mut stopped);
+            }
+        }
+    }
     if hits.is_empty() {
         return Ok(format!("No matches for `{pattern}`."));
     }

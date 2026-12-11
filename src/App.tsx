@@ -15,6 +15,7 @@ import MemoryIcon from "@mui/icons-material/MemoryRounded";
 import StopIcon from "@mui/icons-material/StopCircleOutlined";
 import RefreshIcon from "@mui/icons-material/RefreshRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
+import ScienceIcon from "@mui/icons-material/ScienceOutlined";
 import {
   api,
   modelName,
@@ -27,6 +28,8 @@ import {
 } from "./api";
 import { ProfilesDialog } from "./components/ProfilesDialog";
 import { CompareView } from "./components/CompareView";
+import { BakeoffView } from "./components/BakeoffView";
+import { ChangesetReview } from "./components/ChangesetReview";
 import { Sidebar, type BackendStatus } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Composer, ComposerChip } from "./components/Composer";
@@ -100,7 +103,8 @@ export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
-  const [view, setView] = useState<"chat" | "compare">("chat");
+  const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
+  const [draftReview, setDraftReview] = useState<boolean | null>(null);
   const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -113,7 +117,7 @@ export default function App() {
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "profile" | "mode" } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "profile" | "mode" | "review" } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -193,7 +197,8 @@ export default function App() {
     ? conversations.filter((c) => c.compareGroup === current.compareGroup).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     : null;
 
-  const windowTitle = view === "compare" ? (current?.title ?? "New Comparison") : (current?.title ?? "New Chat");
+  const windowTitle =
+    view === "compare" ? (current?.title ?? "New Comparison") : view === "bakeoff" ? "Model bake-off" : (current?.title ?? "New Chat");
   useEffect(() => {
     document.title = windowTitle;
     getCurrentWindow()
@@ -269,8 +274,19 @@ export default function App() {
     setSelectedId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
+    setDraftReview(null);
     setError(null);
     focusComposer();
+  };
+
+  const newBakeoff = () => {
+    if (current) {
+      setDraftWorkspace(current.workspace);
+      setDraftProfileId(current.profileId);
+    }
+    setSelectedId(null);
+    setView("bakeoff");
+    setError(null);
   };
 
   const newComparison = () => {
@@ -320,6 +336,10 @@ export default function App() {
         if (draftProfileId) {
           await api.setConversationProfile(conv.id, draftProfileId);
           conv.profileId = draftProfileId;
+        }
+        if (draftReview !== null) {
+          await api.setConversationReview(conv.id, draftReview);
+          conv.reviewEdits = draftReview;
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
@@ -402,6 +422,7 @@ export default function App() {
     () => [
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
+      { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <ScienceIcon />, keywords: "compare models benchmark", run: newBakeoff },
       {
         id: "a-tools",
         section: "Actions",
@@ -447,10 +468,23 @@ export default function App() {
   );
 
   const currentModel = models.find((m) => m.key === model);
+  const reviewMode = selectedId ? (current?.reviewEdits ?? null) : draftReview;
+  const reviewOn = reviewMode === null ? !!profile?.reviewEdits : reviewMode;
+  const setReviewMode = async (mode: boolean | null) => {
+    setMenuAnchor(null);
+    if (selectedId) {
+      await api.setConversationReview(selectedId, mode);
+      setConversations((cs) => cs.map((c) => (c.id === selectedId ? { ...c, reviewEdits: mode } : c)));
+    } else {
+      setDraftReview(mode);
+    }
+  };
   const subtitle =
     view === "compare"
       ? "Same prompt, two models"
-      : [workspace ? basename(workspace) : null, profile?.name].filter(Boolean).join(", ") || "No workspace";
+      : view === "bakeoff"
+        ? "Same task, isolated copies"
+        : [workspace ? basename(workspace) : null, profile?.name].filter(Boolean).join(", ") || "No workspace";
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
 
@@ -484,6 +518,23 @@ export default function App() {
         ariaLabel="Workspace folder"
         tooltip={workspace ?? "Choose the folder the agent may work in"}
         onClick={(e) => (workspace ? setMenuAnchor({ el: e.currentTarget, kind: "workspace" }) : chooseWorkspace())}
+      />
+      <ComposerChip
+        icon={null}
+        label="Review"
+        active={reviewOn}
+        disabled={busy}
+        ariaLabel="Review edits before writing"
+        tooltip={
+          reviewMode === null
+            ? reviewOn
+              ? "Review is on because the profile stages edits"
+              : "Writes go to disk immediately. The profile is not set to review."
+            : reviewOn
+              ? "This chat stages edits for review before they are written"
+              : "This chat writes edits immediately"
+        }
+        onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "review" })}
       />
       <ComposerChip
         icon={<PersonIcon />}
@@ -576,6 +627,16 @@ export default function App() {
             )}
           </Box>
           <Box data-tauri-drag-region sx={{ display: "flex", justifyContent: "flex-end", gap: 0.25 }}>
+            <Tooltip title="Model bake-off">
+              <IconButton
+                size="small"
+                onClick={newBakeoff}
+                aria-label="Model bake-off"
+                sx={view === "bakeoff" ? { color: "var(--oh-accent)" } : undefined}
+              >
+                <ScienceIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <Tooltip title="Compare two models (⇧⌘N)">
               <IconButton
                 size="small"
@@ -594,7 +655,15 @@ export default function App() {
           </Box>
         </Box>
 
-        {view === "compare" ? (
+        {view === "bakeoff" ? (
+          <BakeoffView
+            models={models}
+            workspace={workspace}
+            profile={profile ?? null}
+            useTools={useTools}
+            onChooseWorkspace={chooseWorkspace}
+          />
+        ) : view === "compare" ? (
           <CompareView
             key={compareKey}
             group={compareGroup}
@@ -648,6 +717,9 @@ export default function App() {
                 )}
               </Box>
             </Box>
+            {run.review && (
+              <ChangesetReview review={run.review} disabled={run.reviewLocked} onDecide={run.decideReview} />
+            )}
             <Composer
               inputRef={composerRef}
               value={draft}
@@ -709,6 +781,20 @@ export default function App() {
             }}
           >
             Remove Workspace
+          </MenuItem>,
+        ]}
+        {menuAnchor?.kind === "review" && [
+          <MenuItem key="inherit" onClick={() => setReviewMode(null)}>
+            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === null && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            Inherit from profile
+          </MenuItem>,
+          <MenuItem key="on" onClick={() => setReviewMode(true)}>
+            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === true && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            Review edits
+          </MenuItem>,
+          <MenuItem key="off" onClick={() => setReviewMode(false)}>
+            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === false && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            Write immediately
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "profile" && [
