@@ -23,6 +23,7 @@ import DnsIcon from "@mui/icons-material/DnsOutlined";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type ToolSetting } from "../api";
+import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
 import { McpServersSection } from "./McpServersSection";
 
@@ -134,6 +135,14 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
       <DialogTitle sx={{ textAlign: "center", pb: 0.5 }}>Settings</DialogTitle>
       <Box
         role="tablist"
+        aria-label="Settings"
+        onKeyDown={(event) => {
+          const index = tabs.findIndex((item) => item.id === tab);
+          const next = rovingIndex(index, tabs.length, event.key);
+          if (next == null) return;
+          event.preventDefault();
+          setTab(tabs[next].id);
+        }}
         sx={{
           display: "flex",
           justifyContent: "center",
@@ -149,6 +158,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
             type="button"
             role="tab"
             aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
             onClick={() => setTab(id)}
             sx={{
               all: "unset",

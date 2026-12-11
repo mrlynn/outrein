@@ -123,6 +123,7 @@ impl OpenAiCompat {
                 parameter_size: None,
                 family: None,
                 quantization: None,
+                modified_at: None,
             })
             .collect())
     }

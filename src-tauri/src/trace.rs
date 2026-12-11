@@ -123,7 +123,7 @@ pub fn record_request(
     let n = builder.count_kind("template") + 1;
     builder.step(
         "template",
-        format!("Rendered chat · turn {n}"),
+        format!("Messages sent · turn {n}"),
         render_chat(messages),
         None,
     );
@@ -437,7 +437,7 @@ mod tests {
         builder.step("tools", "Tool schemas", "[{\"name\":\"read_file\"}]", None);
         builder.step(
             "template",
-            "Rendered chat · turn 1",
+            "Messages sent · turn 1",
             render_chat(&[ChatMessage::text("user", "hi")]),
             None,
         );

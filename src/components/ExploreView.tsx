@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import ArrowBackIcon from "@mui/icons-material/ArrowBackRounded";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
+import CheckIcon from "@mui/icons-material/CheckRounded";
 import {
   api,
   type BenchmarkClaim,
@@ -11,24 +11,32 @@ import {
   type ModelProfile,
   type PullEvent,
 } from "../api";
-import { EmptyNote, ErrorNote, Explainers, FitPill, Page, formatBytes, formatCount, openLink } from "./learn";
+import { EmptyNote, ErrorNote, formatBytes, openLink } from "./learn";
+import { ScreenFrame, TabBar, Term, findExplainer } from "./frame";
+import { estimateKvBytes, tileFacts, toolLabel } from "../ui/format";
 
 type Source = "installed" | "hub";
+type SortKey = "name" | "size" | "recent";
 
 interface Props {
   onCompare: (id: string) => void;
+  active?: boolean;
   fixturePage?: ExplorePage;
   fixtureDetail?: ModelProfile;
   startOnDetail?: boolean;
 }
 
-export function ExploreView({ onCompare, fixturePage, fixtureDetail, startOnDetail }: Props) {
+export function ExploreView({ onCompare, active = true, fixturePage, fixtureDetail, startOnDetail }: Props) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<Source>("installed");
   const [page, setPage] = useState<ExplorePage | null>(fixturePage ?? null);
   const [loading, setLoading] = useState(!fixturePage);
   const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(startOnDetail && fixtureDetail ? fixtureDetail.id : null);
+  const [sort, setSort] = useState<SortKey>("name");
+  const [fitsOnly, setFitsOnly] = useState(false);
+  const [toolsOnly, setToolsOnly] = useState(false);
+  const [family, setFamily] = useState("all");
 
   useEffect(() => {
     if (fixturePage) return;
@@ -57,54 +65,59 @@ export function ExploreView({ onCompare, fixturePage, fixtureDetail, startOnDeta
   }, [query, fixturePage]);
 
   const cards = source === "installed" ? (page?.installed ?? []) : (page?.hub ?? []);
+  const families = useMemo(() => {
+    const names = new Set<string>();
+    for (const card of cards) {
+      if (card.family) names.add(card.family);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [cards]);
+
   const shown = useMemo(() => {
-    if (!fixturePage || !query.trim()) return cards;
     const q = query.trim().toLowerCase();
-    return cards.filter((c) => `${c.name} ${c.publisher ?? ""} ${c.family ?? ""}`.toLowerCase().includes(q));
-  }, [cards, fixturePage, query]);
+    const filtered = cards.filter((card) => {
+      if (fixturePage && q && !`${card.name} ${card.publisher ?? ""} ${card.family ?? ""}`.toLowerCase().includes(q)) return false;
+      if (fitsOnly && card.fit !== "fits" && card.fit !== "tight") return false;
+      if (toolsOnly && card.toolCalling !== "native" && card.toolCalling !== "prompt") return false;
+      if (family !== "all" && card.family !== family) return false;
+      return true;
+    });
+    const copy = [...filtered];
+    copy.sort((a, b) => compareCards(a, b, sort));
+    return copy;
+  }, [cards, family, fitsOnly, fixturePage, query, sort, toolsOnly]);
 
   if (detailId) {
     return (
       <ModelDetail
         id={detailId}
+        active={active}
         fixture={fixtureDetail && fixtureDetail.id === detailId ? fixtureDetail : undefined}
         explainers={page?.explainers ?? []}
+        detectedGb={page?.detectedVramGb ?? null}
         onBack={() => setDetailId(null)}
         onCompare={onCompare}
       />
     );
   }
 
+  const explainers = page?.explainers ?? [];
+
   return (
-    <Page
-      title="Explore"
-      subtitle="Models on this machine, and models you can read about before you install them."
-    >
+    <ScreenFrame title="Explore" active={active}>
       <Box
         component="input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search by name, family, or publisher"
         aria-label="Search models"
-        sx={{
-          width: "100%",
-          maxWidth: 560,
-          mb: 2.5,
-          border: 0,
-          outline: 0,
-          font: "inherit",
-          fontSize: 15,
-          px: 1.75,
-          py: 1.15,
-          borderRadius: "var(--oh-radius-md)",
-          color: "var(--oh-label)",
-          bgcolor: "var(--oh-fill)",
-          "&:focus": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
-        }}
+        sx={fieldSx}
       />
 
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2.5 }}>
-        <Segment
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <TabBar
+          label="Model source"
+          panelId="explore-source"
           value={source}
           onChange={setSource}
           options={[
@@ -113,94 +126,174 @@ export function ExploreView({ onCompare, fixturePage, fixtureDetail, startOnDeta
           ]}
         />
         {page?.detectedVramGb != null && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", ml: 1 }}>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
             About {page.detectedVramGb.toFixed(0)} GB detected
           </Typography>
         )}
         {page?.hubFromCache && source === "hub" && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Saved copy</Typography>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Saved copy</Typography>
         )}
       </Box>
 
-      {page && <Explainers items={page.explainers.slice(0, 5)} />}
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {page?.hubError && source === "hub" && <ErrorNote>{page.hubError}</ErrorNote>}
+      <Box role="tabpanel" id="explore-source" aria-labelledby={`explore-source-tab-${source}`}>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 2.5, alignItems: "center" }}>
+          <FilterSelect label="Sort models" value={sort} onChange={(value) => setSort(value as SortKey)}>
+            <option value="name">Name</option>
+            <option value="size">Size</option>
+            <option value="recent">Recent</option>
+          </FilterSelect>
+          <FilterToggle label="Fits my memory" on={fitsOnly} onClick={() => setFitsOnly((v) => !v)} />
+          <FilterToggle label="Supports tools" on={toolsOnly} onClick={() => setToolsOnly((v) => !v)} />
+          <FilterSelect label="Model family" value={family} onChange={setFamily}>
+            <option value="all">All families</option>
+            {families.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </FilterSelect>
+        </Box>
 
-      {loading && !page && (
-        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 1.5 }}>
-          {[0, 1, 2, 3].map((i) => (
-            <Box key={i} className="oh-skeleton" sx={{ height: 148 }} />
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {page?.hubError && source === "hub" && <ErrorNote>{page.hubError}</ErrorNote>}
+
+        {loading && !page && (
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 1.5 }}>
+            {[0, 1, 2, 3].map((i) => (
+              <Box key={i} className="oh-skeleton" sx={{ height: 148 }} />
+            ))}
+          </Box>
+        )}
+
+        {!loading && shown.length === 0 && (
+          <EmptyNote
+            title={source === "installed" ? "No models installed" : "Nothing matched"}
+            body={
+              source === "installed"
+                ? "Ollama models you have pulled show up here. Search Hugging Face to read a card before you install one."
+                : "Try a family name, such as Qwen or Llama, or clear a filter."
+            }
+          />
+        )}
+
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 1.5 }}>
+          {shown.map((card) => (
+            <ModelTile key={card.id} card={card} explainers={explainers} onOpen={() => setDetailId(card.id)} />
           ))}
         </Box>
-      )}
-
-      {!loading && shown.length === 0 && (
-        <EmptyNote
-          title={source === "installed" ? "No models installed" : "Nothing matched"}
-          body={
-            source === "installed"
-              ? "Ollama models you have pulled show up here. Search Hugging Face to read a card before you install one."
-              : "Try a family name, such as Qwen or Llama, or check that you can reach Hugging Face."
-          }
-        />
-      )}
-
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 1.5 }}>
-        {shown.map((card) => (
-          <ModelTile key={card.id} card={card} onOpen={() => setDetailId(card.id)} />
-        ))}
       </Box>
-    </Page>
+
+      {explainers.length > 0 && (
+        <Box component="details" sx={{ mt: 4 }}>
+          <Box component="summary" sx={{ fontSize: 13, fontWeight: 600, cursor: "pointer", color: "var(--oh-label)" }}>
+            Learn
+          </Box>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.75, mt: 1.5, maxWidth: 680 }}>
+            {explainers.map((item) => (
+              <Box key={item.id}>
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{item.title}</Typography>
+                <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label-2)", mt: 0.25 }}>{item.body}</Typography>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
+    </ScreenFrame>
   );
 }
 
-function Segment<T extends string>({
+function compareCards(a: ModelCard, b: ModelCard, sort: SortKey): number {
+  if (sort === "size") return (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0) || a.name.localeCompare(b.name);
+  if (sort === "recent") {
+    const left = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+    const right = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+    return right - left || a.name.localeCompare(b.name);
+  }
+  return a.name.localeCompare(b.name);
+}
+
+const fieldSx = {
+  width: "100%",
+  maxWidth: 560,
+  mb: 2,
+  border: 0,
+  outline: 0,
+  font: "inherit",
+  fontSize: 15,
+  px: 1.75,
+  py: 1.15,
+  borderRadius: "var(--oh-radius-md)",
+  color: "var(--oh-label)",
+  bgcolor: "var(--oh-fill)",
+  "&:focus": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
+} as const;
+
+function FilterSelect({
+  label,
   value,
-  options,
   onChange,
+  children,
 }: {
-  value: T;
-  options: { id: T; label: string }[];
-  onChange: (id: T) => void;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
 }) {
   return (
     <Box
-      role="tablist"
-      sx={{ display: "inline-flex", p: 0.35, borderRadius: "999px", bgcolor: "var(--oh-fill)", gap: 0.25 }}
+      component="select"
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      sx={{
+        border: 0,
+        font: "inherit",
+        fontSize: 13,
+        fontWeight: 500,
+        color: "var(--oh-label)",
+        bgcolor: "var(--oh-fill)",
+        borderRadius: "999px",
+        px: 1.3,
+        py: 0.55,
+        cursor: "pointer",
+      }}
     >
-      {options.map((opt) => {
-        const selected = opt.id === value;
-        return (
-          <Box
-            key={opt.id}
-            component="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => onChange(opt.id)}
-            sx={{
-              border: 0,
-              cursor: "pointer",
-              font: "inherit",
-              fontSize: 13,
-              fontWeight: 600,
-              px: 1.4,
-              py: 0.55,
-              borderRadius: "999px",
-              color: selected ? "var(--oh-label)" : "var(--oh-label-2)",
-              bgcolor: selected ? "var(--oh-elevated)" : "transparent",
-              boxShadow: selected ? "var(--oh-shadow-card)" : "none",
-            }}
-          >
-            {opt.label}
-          </Box>
-        );
-      })}
+      {children}
     </Box>
   );
 }
 
-function ModelTile({ card, onOpen }: { card: ModelCard; onOpen: () => void }) {
-  const meta = [card.parameterLabel, card.quantization, card.family].filter(Boolean).join(" · ");
+function FilterToggle({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.5,
+        border: 0,
+        cursor: "pointer",
+        font: "inherit",
+        fontSize: 13,
+        fontWeight: 500,
+        px: 1.2,
+        py: 0.5,
+        borderRadius: "999px",
+        color: "var(--oh-label)",
+        bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)",
+      }}
+    >
+      {on && <CheckIcon sx={{ fontSize: 14, color: "var(--oh-accent)" }} />}
+      {label}
+    </Box>
+  );
+}
+
+function ModelTile({ card, explainers, onOpen }: { card: ModelCard; explainers: Explainer[]; onOpen: () => void }) {
+  const meta = [card.parameterLabel, card.family].filter(Boolean).join(" · ");
   return (
     <Box
       className="oh-card"
@@ -233,31 +326,52 @@ function ModelTile({ card, onOpen }: { card: ModelCard; onOpen: () => void }) {
         {meta ? ` · ${meta}` : ""}
       </Typography>
       <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: "var(--oh-label)", flex: 1 }}>
-        {card.blurb}
+        {tileFacts(card)}
+        {card.quantization ? (
+          <>
+            {" · "}
+            <Term explainer={findExplainer(explainers, "quantization")}>{card.quantization}</Term>
+          </>
+        ) : null}
       </Typography>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <FitPill fit={card.fit} />
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+        {card.sizeBytes != null && card.sizeBytes > 0 && (
+          <Typography sx={{ fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+            {formatBytes(card.sizeBytes)}
+          </Typography>
+        )}
         {card.downloads != null && (
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{formatCount(card.downloads)} downloads</Typography>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatCount(card.downloads)} downloads</Typography>
         )}
         {card.likes != null && (
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{formatCount(card.likes)} likes</Typography>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatCount(card.likes)} likes</Typography>
         )}
       </Box>
     </Box>
   );
 }
 
+function formatCount(n: number | null): string {
+  if (n === null) return "—";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}k`;
+  return String(n);
+}
+
 function ModelDetail({
   id,
+  active,
   fixture,
   explainers,
+  detectedGb,
   onBack,
   onCompare,
 }: {
   id: string;
+  active: boolean;
   fixture?: ModelProfile;
   explainers: Explainer[];
+  detectedGb: number | null;
   onBack: () => void;
   onCompare: (id: string) => void;
 }) {
@@ -304,84 +418,104 @@ function ModelDetail({
       });
   };
 
+  const glossary = profile?.explainers.length ? profile.explainers : explainers;
+  const installed = !!profile && (profile.installed || pulled);
+
   if (!profile && !error) {
     return (
-      <Page title="Model">
-        <Box className="oh-skeleton" sx={{ height: 28, width: 180, mb: 2 }} />
+      <ScreenFrame title="Model" active={active} onBack={onBack}>
         <Box className="oh-skeleton" sx={{ height: 88, mb: 2 }} />
-        <Box className="oh-skeleton" sx={{ height: 220 }} />
-      </Page>
+        <Box className="oh-skeleton" sx={{ height: 120 }} />
+      </ScreenFrame>
     );
   }
 
   return (
-    <Page
-      title={profile?.name ?? "Model"}
-      subtitle={profile?.summary}
-      actions={
-        <Button variant="text" startIcon={<ArrowBackIcon />} onClick={onBack} aria-label="Back to the library">
-          Library
-        </Button>
-      }
-    >
+    <ScreenFrame title={profile?.name ?? "Model"} active={active} onBack={onBack}>
       {error && <ErrorNote>{error}</ErrorNote>}
       {profile && (
         <>
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 3, alignItems: "center" }}>
-            <FitPill fit={profile.fit} />
-            {profile.cached && (
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Opened from the saved copy</Typography>
-            )}
-            <Box sx={{ flex: 1 }} />
+          <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 680, mt: -1, mb: 3 }}>
+            {profile.summary}
+          </Typography>
+
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 2, mb: 2.5, maxWidth: 640 }}>
+            <HeroStat label="Size" value={formatBytes(profile.vramBytes)} />
+            <HeroStat
+              label="Context"
+              value={profile.contextLength ? profile.contextLength.toLocaleString() : "—"}
+              term={findExplainer(glossary, "context_window")}
+            />
+            <HeroStat
+              label="Tools"
+              value={toolLabel(profile.toolCalling) ?? profile.toolCalling}
+              term={findExplainer(glossary, "tool_calling")}
+            />
+          </Box>
+
+          <MemoryBar
+            weights={profile.vramBytes}
+            parameterCount={profile.parameterCount}
+            contextMax={profile.contextLength ?? 32768}
+            detectedGb={detectedGb}
+          />
+
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", mb: 3.5 }}>
             <Button variant="outlined" onClick={() => onCompare(profile.id)}>
               Compare
             </Button>
             {profile.pullName && (
-              <Button
-                variant="contained"
-                startIcon={<DownloadIcon />}
-                disabled={!!pulling || pulled || profile.installed}
-                onClick={() => pull(profile.pullName!)}
-              >
-                {profile.installed || pulled ? "Installed" : pulling ? pulling : `Install ${profile.pullName}`}
-              </Button>
+              <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.35 }}>
+                <Button
+                  variant="contained"
+                  startIcon={<DownloadIcon />}
+                  disabled={!!pulling || installed}
+                  onClick={() => pull(profile.pullName!)}
+                >
+                  {installed ? "Installed" : "Install"}
+                </Button>
+                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                  {pulling ?? [profile.quantization, formatBytes(profile.vramBytes)].filter((part) => part && part !== "—").join(" · ")}
+                </Typography>
+              </Box>
+            )}
+            {profile.cached && (
+              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Opened from the saved copy</Typography>
             )}
           </Box>
 
-          <Explainers items={(profile.explainers.length ? profile.explainers : explainers).slice(0, 6)} />
-
           <Box
+            component="dl"
             sx={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
-              gap: 1.25,
+              gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+              columnGap: 4,
+              rowGap: 1.25,
+              m: 0,
               mb: 3.5,
+              maxWidth: 720,
             }}
           >
-            <Fact label="Architecture" value={profile.architecture ?? profile.family ?? "—"} />
-            <Fact label="Parameters" value={profile.parameterLabel ?? "—"} />
-            <Fact
-              label="Context window"
-              value={profile.contextLength ? profile.contextLength.toLocaleString() : "—"}
+            <QuietFact label="Architecture" value={profile.architecture ?? profile.family ?? "—"} />
+            <QuietFact label="Parameters" value={profile.parameterLabel ?? "—"} />
+            <QuietFact
+              label="Quantization"
+              value={profile.quantization ?? "—"}
+              note={profile.quantizationNote}
+              term={findExplainer(glossary, "quantization")}
             />
-            <Fact label="Quantization" value={profile.quantization ?? "—"} note={profile.quantizationNote} />
-            <Fact label="License" value={profile.license ?? "—"} />
-            <Fact label="Tool calling" value={profile.toolCalling} note={profile.toolCallingNote} />
-            <Fact label="Weights" value={formatBytes(profile.vramBytes)} note={profile.fitNote} />
-            <Fact label="Base model" value={profile.baseModel ?? "—"} />
+            <QuietFact label="License" value={profile.license ?? "—"} />
+            <QuietFact label="Weights" value={formatBytes(profile.vramBytes)} note={profile.fitNote} />
+            <QuietFact label="Base model" value={profile.baseModel ?? "—"} />
           </Box>
 
           <Section title="Benchmarks claimed on the model card">
             {profile.benchmarks.length === 0 ? (
               <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>
-                This card does not state a score this app knows how to read. Scores below are only what the publisher wrote.
+                This card does not state a score this app knows how to read.
               </Typography>
             ) : (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
-                {profile.benchmarks.map((b) => (
-                  <Benchmark key={`${b.name}-${b.score}`} claim={b} />
-                ))}
-              </Box>
+              <BenchmarkPlot claims={profile.benchmarks} />
             )}
           </Section>
 
@@ -394,7 +528,7 @@ function ModelDetail({
                     <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", flex: 1 }} noWrap>
                       {file.filename}
                     </Typography>
-                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>{formatBytes(file.size)}</Typography>
+                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatBytes(file.size)}</Typography>
                   </Box>
                 ))}
               </Box>
@@ -419,41 +553,140 @@ function ModelDetail({
                 {advanced ? "Hide" : "Show"} chat template and parameters
               </Button>
               {advanced && (
-                <Box
-                  component="pre"
-                  sx={{
-                    mt: 1,
-                    p: 2,
-                    maxHeight: 280,
-                    overflow: "auto",
-                    borderRadius: "var(--oh-radius-md)",
-                    bgcolor: "var(--oh-code)",
-                    fontSize: 12,
-                    lineHeight: 1.45,
-                    whiteSpace: "pre-wrap",
-                  }}
-                >
-                  {[profile.parameters, profile.chatTemplate, profile.modelfile].filter(Boolean).join("\n\n")}
-                </Box>
+                <>
+                  <Typography sx={{ mt: 1, mb: 1, fontSize: 13, color: "var(--oh-label-2)", maxWidth: 640 }}>
+                    Highlighted pieces are special tokens, role markers, and the slot where the tool list goes. The model server applies this template; the harness sends messages.
+                  </Typography>
+                  <HighlightedBlock text={[profile.parameters, profile.chatTemplate, profile.modelfile].filter(Boolean).join("\n\n")} />
+                </>
               )}
             </Box>
           )}
         </>
       )}
-    </Page>
+    </ScreenFrame>
   );
 }
 
-function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
+function HeroStat({ label, value, term }: { label: string; value: string; term?: Explainer }) {
   return (
-    <Box className="oh-card" sx={{ p: 1.75, "&:hover": { transform: "none" } }}>
-      <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-3)", mb: 0.4 }}>{label}</Typography>
-      <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", textTransform: "capitalize" }}>
-        {value}
+    <Box>
+      <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.35 }}>{label}</Typography>
+      <Typography sx={{ fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
+        {term ? <Term explainer={term}>{value}</Term> : value}
       </Typography>
-      {note && (
-        <Typography sx={{ mt: 0.6, fontSize: 12, lineHeight: 1.4, color: "var(--oh-label-2)" }}>{note}</Typography>
-      )}
+    </Box>
+  );
+}
+
+function MemoryBar({
+  weights,
+  parameterCount,
+  contextMax,
+  detectedGb,
+}: {
+  weights: number | null;
+  parameterCount: number | null;
+  contextMax: number;
+  detectedGb: number | null;
+}) {
+  const max = Math.max(1024, contextMax);
+  const [context, setContext] = useState(() => Math.min(8192, max));
+  const weightBytes = weights ?? 0;
+  const kv = estimateKvBytes(parameterCount, context);
+  const budget = (detectedGb ?? 8) * 1024 * 1024 * 1024;
+  const scale = Math.max(budget, weightBytes + kv, 1);
+  const weightPct = (weightBytes / scale) * 100;
+  const kvPct = (kv / scale) * 100;
+  const over = weightBytes + kv > budget;
+  return (
+    <Box sx={{ mb: 3, maxWidth: 640 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.75, gap: 2 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Memory</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+          {formatBytes(weightBytes)} weights + {formatBytes(kv)} cache
+          {detectedGb != null ? ` · ${detectedGb.toFixed(0)} GB detected` : ""}
+          {over ? " · over the detected memory" : ""}
+        </Typography>
+      </Box>
+      <Box
+        role="img"
+        aria-label={`Weights ${formatBytes(weightBytes)}, cache ${formatBytes(kv)} at ${context.toLocaleString()} tokens, against ${detectedGb ?? 8} GB`}
+        sx={{
+          position: "relative",
+          height: 14,
+          borderRadius: 99,
+          bgcolor: "var(--oh-fill)",
+          overflow: "hidden",
+        }}
+      >
+        <Box sx={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${weightPct}%`, bgcolor: "var(--oh-accent)" }} />
+        <Box
+          sx={{
+            position: "absolute",
+            left: `${weightPct}%`,
+            top: 0,
+            bottom: 0,
+            width: `${kvPct}%`,
+            bgcolor: "var(--oh-orange)",
+          }}
+        />
+        {detectedGb != null && (
+          <Box
+            sx={{
+              position: "absolute",
+              left: `${Math.min(100, (budget / scale) * 100)}%`,
+              top: 0,
+              bottom: 0,
+              width: "2px",
+              bgcolor: "var(--oh-label)",
+            }}
+          />
+        )}
+      </Box>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1.25 }}>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", width: 108, fontVariantNumeric: "tabular-nums" }}>
+          {context.toLocaleString()} tokens
+        </Typography>
+        <Box
+          component="input"
+          type="range"
+          min={1024}
+          max={max}
+          step={1024}
+          value={context}
+          aria-label="Context length for the memory estimate"
+          onChange={(event) => setContext(Number(event.target.value))}
+          sx={{ flex: 1, accentColor: "var(--oh-accent)" }}
+        />
+      </Box>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.75 }}>
+        The orange segment is an estimate of the cache at this context length. It grows as the window grows. The mark is detected memory.
+      </Typography>
+    </Box>
+  );
+}
+
+function QuietFact({
+  label,
+  value,
+  note,
+  term,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  term?: Explainer;
+}) {
+  return (
+    <Box>
+      <Typography component="dt" sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+        {label}
+      </Typography>
+      <Typography component="dd" sx={{ m: 0, fontSize: 14, fontWeight: 600 }}>
+        {term ? <Term explainer={term}>{value}</Term> : value}
+      </Typography>
+      {note && <Typography sx={{ fontSize: 12, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.25 }}>{note}</Typography>}
     </Box>
   );
 }
@@ -469,17 +702,95 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Benchmark({ claim }: { claim: BenchmarkClaim }) {
+function scoreNumber(score: string): number | null {
+  const match = score.replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+  if (!match) return null;
+  const value = Number(match[0]);
+  return Number.isFinite(value) ? value : null;
+}
+
+function BenchmarkPlot({ claims }: { claims: BenchmarkClaim[] }) {
   return (
     <Box>
-      <Box sx={{ display: "flex", gap: 1.5, alignItems: "baseline" }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 600, width: 120 }}>{claim.name}</Typography>
-        <Typography sx={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{claim.score}</Typography>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.85, maxWidth: 520 }}>
+        {claims.map((claim) => {
+          const score = scoreNumber(claim.score);
+          const pct = score == null ? 0 : Math.max(0, Math.min(100, score));
+          return (
+            <Box key={`${claim.name}-${claim.score}`} sx={{ display: "grid", gridTemplateColumns: "120px 1fr 48px", gap: 1.25, alignItems: "center" }}>
+              <Typography sx={{ fontSize: 13 }} noWrap>
+                {claim.name}
+              </Typography>
+              <Box sx={{ position: "relative", height: 8, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
+                <Box
+                  sx={{
+                    position: "absolute",
+                    left: `calc(${pct}% - 5px)`,
+                    top: -2,
+                    width: 12,
+                    height: 12,
+                    borderRadius: "50%",
+                    bgcolor: "var(--oh-accent)",
+                  }}
+                />
+              </Box>
+              <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{claim.score}</Typography>
+            </Box>
+          );
+        })}
       </Box>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25 }}>
-        Source: {claim.source}
-        {claim.excerpt ? ` — “${claim.excerpt}”` : ""}
-      </Typography>
+      <Box component="details" sx={{ mt: 1.25 }}>
+        <Box component="summary" sx={{ fontSize: 12, color: "var(--oh-label-2)", cursor: "pointer" }}>
+          Claimed on the model card
+        </Box>
+        <Box sx={{ mt: 1, display: "flex", flexDirection: "column", gap: 0.6 }}>
+          {claims.map((claim) => (
+            <Typography key={`${claim.name}-src`} sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+              {claim.name}: {claim.source}
+              {claim.excerpt ? ` — “${claim.excerpt}”` : ""}
+            </Typography>
+          ))}
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+function HighlightedBlock({ text }: { text: string }) {
+  const parts = text.split(/(<\|[^|]*\|>|\{\{[\s\S]*?\}\})/g);
+  return (
+    <Box
+      component="pre"
+      sx={{
+        mt: 1,
+        p: 2,
+        maxHeight: 280,
+        overflow: "auto",
+        borderRadius: "var(--oh-radius-md)",
+        bgcolor: "var(--oh-code)",
+        fontSize: 12,
+        lineHeight: 1.55,
+        whiteSpace: "pre-wrap",
+      }}
+    >
+      {parts.map((part, index) =>
+        part.startsWith("<|") || part.startsWith("{{") ? (
+          <Box
+            key={index}
+            component="mark"
+            sx={{
+              bgcolor: "var(--oh-accent-soft)",
+              color: "var(--oh-accent)",
+              borderRadius: "4px",
+              px: 0.3,
+            }}
+          >
+            {part}
+          </Box>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
     </Box>
   );
 }

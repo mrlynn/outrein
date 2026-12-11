@@ -8,7 +8,8 @@ import CloseIcon from "@mui/icons-material/CancelRounded";
 import ExploreIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import ScienceIcon from "@mui/icons-material/ScienceOutlined";
 import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
-import { modelName, type Conversation } from "../api";
+import { modelName, type Conversation, type RunSummary } from "../api";
+import { isActivateKey } from "../ui/keys";
 
 export type Section = "explore" | "compare" | "test" | "runs" | "chat";
 
@@ -40,6 +41,8 @@ interface Props {
   status: BackendStatus;
   section: Section;
   onSection: (section: Section) => void;
+  recentRuns?: RunSummary[];
+  onOpenRun?: (id: string) => void;
 }
 
 interface Row {
@@ -111,7 +114,10 @@ function SidebarRow({
         onContext(e);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter") onSelect();
+        if (isActivateKey(e.key)) {
+          e.preventDefault();
+          onSelect();
+        }
       }}
       sx={{
         display: "flex",
@@ -181,6 +187,8 @@ export function Sidebar({
   status,
   section,
   onSection,
+  recentRuns = [],
+  onOpenRun,
 }: Props) {
   const selected = conversations.find((c) => c.id === selectedId);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -207,8 +215,6 @@ export function Sidebar({
 
   return (
     <Box
-      component="nav"
-      aria-label="Chats"
       sx={{
         width: "100%",
         height: "100%",
@@ -241,7 +247,10 @@ export function Sidebar({
               aria-label={item.label}
               onClick={() => onSection(item.id)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") onSection(item.id);
+                if (isActivateKey(e.key)) {
+                  e.preventDefault();
+                  onSection(item.id);
+                }
               }}
               sx={{
                 display: "flex",
@@ -301,12 +310,50 @@ export function Sidebar({
 
       <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
         {section !== "chat" && (
-          <Typography sx={{ px: 2.25, py: 1.5, fontSize: 12, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
-            {section === "explore" && "A library of models on this Mac and on Hugging Face."}
-            {section === "compare" && "Specs and live replies, two to four models."}
-            {section === "test" && "Short probes that show where models differ."}
-            {section === "runs" && "The harness timeline for a chat, a probe, or a bake-off."}
-          </Typography>
+          <Box component="nav" aria-label="Recent runs" sx={{ px: 0.5 }}>
+            <Typography sx={{ px: 1.75, pt: 0.5, pb: 0.5, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
+              Recent
+            </Typography>
+            {recentRuns.length === 0 && (
+              <Typography sx={{ px: 1.75, py: 1, fontSize: 12, color: "var(--oh-label-2)" }}>
+                Chats, probes, and bake-offs show up here.
+              </Typography>
+            )}
+            {recentRuns.slice(0, 8).map((run) => (
+              <Box
+                key={`${run.kind}-${run.id}`}
+                component="button"
+                type="button"
+                onClick={() => onOpenRun?.(run.id)}
+                onKeyDown={(event) => {
+                  if (isActivateKey(event.key)) {
+                    event.preventDefault();
+                    onOpenRun?.(run.id);
+                  }
+                }}
+                sx={{
+                  display: "block",
+                  width: "calc(100% - 16px)",
+                  mx: 1,
+                  textAlign: "left",
+                  border: 0,
+                  cursor: "pointer",
+                  font: "inherit",
+                  color: "inherit",
+                  bgcolor: "transparent",
+                  px: 1,
+                  py: 0.6,
+                  borderRadius: "6px",
+                  "&:hover": { bgcolor: "var(--oh-fill)" },
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: 13 }}>{run.title}</Typography>
+                <Typography noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+                  {run.kind} · {run.subtitle}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
         )}
         {section === "chat" && conversations.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
@@ -318,9 +365,11 @@ export function Sidebar({
             No chats match “{search}”.
           </Typography>
         )}
-        {section === "chat" && groups.map((g) => (
+        {section === "chat" && (
+          <Box component="nav" aria-label="Chats">
+            {groups.map((g) => (
           <Box key={g.label} sx={{ mb: 1 }}>
-            <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-3)" }}>
+            <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
               {g.label}
             </Typography>
             {g.rows.map((r) => (
@@ -339,7 +388,9 @@ export function Sidebar({
               />
             ))}
           </Box>
-        ))}
+            ))}
+          </Box>
+        )}
       </Box>
 
       <Box

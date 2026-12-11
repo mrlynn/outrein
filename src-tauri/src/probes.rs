@@ -822,7 +822,7 @@ pub async fn run_probe(
     }
     builder.step(
         "template",
-        "Rendered chat",
+        "Messages sent",
         trace::render_chat(&messages),
         None,
     );
@@ -1098,6 +1098,55 @@ fn session_from_parts(
     })
 }
 
+/// Writes one probe from a comparison prompt so the same words can be measured later.
+pub fn save_prompt_probe(dir: &Path, prompt: &str) -> Result<ProbeSummary, String> {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return Err("the prompt is empty".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let id = format!("saved.{millis}");
+    let title: String = prompt
+        .lines()
+        .next()
+        .unwrap_or(prompt)
+        .chars()
+        .take(48)
+        .collect();
+    let probe = Probe {
+        id: id.clone(),
+        title: title.clone(),
+        category: "latency".into(),
+        blurb: "Saved from a comparison. It records the reply, the time, and tokens per second."
+            .into(),
+        system: String::new(),
+        prompt: prompt.to_string(),
+        tools: Vec::new(),
+        expect: Expect::Metric {
+            kind: "a saved comparison prompt".into(),
+        },
+    };
+    let path = dir.join(format!("{id}.json"));
+    let body = serde_json::to_string_pretty(&probe).map_err(|e| e.to_string())?;
+    std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(ProbeSummary {
+        id,
+        title,
+        category: probe.category,
+        category_label: category_label("latency"),
+        blurb: probe.blurb,
+        source: path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("custom")
+            .to_string(),
+    })
+}
+
 fn clip(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
@@ -1245,6 +1294,24 @@ mod tests {
         assert!(prompt.contains("What is the secret color?"));
         assert!(score_reply(&needle, "teal", &[]).passed);
         assert!(!score_reply(&needle, "blue", &[]).passed);
+    }
+
+    #[test]
+    fn saves_a_comparison_prompt_as_a_probe() {
+        let dir = std::env::temp_dir().join(format!("oh-probes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let summary = save_prompt_probe(&dir, "What is 17 × 23?").unwrap();
+        assert!(summary.id.starts_with("saved."));
+        assert_eq!(summary.title, "What is 17 × 23?");
+        assert_eq!(summary.category_label, "Latency");
+        let loaded = load_all(Some(&dir)).unwrap();
+        assert!(
+            loaded.iter().any(|(probe, _)| {
+                probe.id == summary.id && probe.prompt == "What is 17 × 23?"
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(save_prompt_probe(&dir, "  ").is_err());
     }
 
     async fn fake_ollama(body: String) -> String {

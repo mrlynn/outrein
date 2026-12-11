@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
+import AddIcon from "@mui/icons-material/AddRounded";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpwardRounded";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
@@ -10,6 +12,8 @@ import { useStickToBottom } from "../useStickToBottom";
 import { MessageList } from "./MessageList";
 import { Composer, ComposerChip } from "./Composer";
 import { ModelMenu, ModelPill } from "./ModelPill";
+import { MarkGlyph, ScreenFrame } from "./frame";
+import { marksInOrder, type ModelMark } from "../ui/marks";
 
 interface Props {
   /** The two chats of an existing comparison, or null to start a new one. */
@@ -24,6 +28,10 @@ interface Props {
   onActivity: () => void;
   /** Hub or library ids to include in the spec table, up to four with the live models. */
   libraryIds?: string[];
+  active?: boolean;
+  /** A prompt brought over from Chat, placed in the composer once. */
+  seedPrompt?: string | null;
+  onSaveProbe?: (prompt: string) => void;
   preview?: { names: string[]; rows: SpecRow[]; replies: string[] };
 }
 
@@ -31,7 +39,17 @@ function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
-function Stats({ stats, faster }: { stats: RunStats | null; faster: boolean }) {
+function Stats({
+  stats,
+  faster,
+  prompt,
+  onSaveProbe,
+}: {
+  stats: RunStats | null;
+  faster: boolean;
+  prompt: string | null;
+  onSaveProbe?: (prompt: string) => void;
+}) {
   if (!stats) return null;
   const parts = [
     stats.tokensPerSecond !== null ? `${stats.tokensPerSecond.toFixed(1)} tok/s` : null,
@@ -54,8 +72,27 @@ function Stats({ stats, faster }: { stats: RunStats | null; faster: boolean }) {
             bgcolor: "color-mix(in srgb, var(--oh-green) 14%, transparent)",
           }}
         >
-          Finished first
+          Fastest
         </Typography>
+      )}
+      {faster && prompt && onSaveProbe && (
+        <Box
+          component="button"
+          type="button"
+          onClick={() => onSaveProbe(prompt)}
+          sx={{
+            border: 0,
+            p: 0,
+            bgcolor: "transparent",
+            color: "var(--oh-accent)",
+            cursor: "pointer",
+            font: "inherit",
+            fontSize: 11,
+            fontWeight: 600,
+          }}
+        >
+          Save as a probe
+        </Box>
       )}
       {parts.map((p) => (
         <Typography key={p} sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
@@ -73,6 +110,10 @@ function Pane({
   onModel,
   locked,
   faster,
+  mark,
+  index,
+  prompt,
+  onSaveProbe,
 }: {
   run: ReturnType<typeof useAgentRun>;
   model: string;
@@ -80,6 +121,10 @@ function Pane({
   onModel: (m: string) => void;
   locked: boolean;
   faster: boolean;
+  mark: ModelMark;
+  index: number;
+  prompt: string | null;
+  onSaveProbe?: (prompt: string) => void;
 }) {
   const scroll = useStickToBottom<HTMLDivElement>([run.messages, run.streamingText, run.awaiting]);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -87,6 +132,8 @@ function Pane({
   return (
     <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
       <Box sx={{ px: 2, height: 44, display: "flex", alignItems: "center", gap: 1.5, flexShrink: 0 }}>
+        <MarkGlyph mark={mark} />
+        <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>{index + 1}</Typography>
         <ModelPill
           model={model}
           models={models}
@@ -98,11 +145,11 @@ function Pane({
         />
         <SamplingChip model={model} disabled={run.busy} />
         <Box sx={{ flex: 1 }} />
-        <Stats stats={run.stats} faster={faster} />
+        <Stats stats={run.stats} faster={faster} prompt={prompt} onSaveProbe={onSaveProbe} />
       </Box>
       <Box ref={scroll.ref} sx={{ flex: 1, overflowY: "auto", px: 2.5, pt: 1, pb: 2 }}>
         {run.messages.length === 0 && !run.busy && (
-          <Typography sx={{ mt: 6, textAlign: "center", fontSize: 13, color: "var(--oh-label-3)" }}>
+          <Typography sx={{ mt: 6, textAlign: "center", fontSize: 13, color: "var(--oh-label-2)" }}>
             {model ? `${modelName(model)} answers here` : "Choose a model"}
           </Typography>
         )}
@@ -151,6 +198,9 @@ function CompareLive({
   onCreated,
   onActivity,
   libraryIds = [],
+  active = true,
+  seedPrompt = null,
+  onSaveProbe,
 }: Props) {
   const initialCount = Math.min(4, Math.max(2, group?.length ?? 2));
   const [count, setCount] = useState(initialCount);
@@ -172,6 +222,10 @@ function CompareLive({
   const [draft, setDraft] = useState("");
   const [rows, setRows] = useState<SpecRow[]>([]);
   const [specsOpen, setSpecsOpen] = useState(true);
+  const [differencesOnly, setDifferencesOnly] = useState(false);
+  const [focused, setFocused] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const [sentPrompt, setSentPrompt] = useState<string | null>(null);
   const run0 = useAgentRun(ids[0] ?? null);
   const run1 = useAgentRun(ids[1] ?? null);
   const run2 = useAgentRun(ids[2] ?? null);
@@ -199,6 +253,10 @@ function CompareLive({
     setPick((cur) => cur.map((value, i) => value || models[i]?.key || models[0].key));
   }, [models, locked]);
 
+  useEffect(() => {
+    if (seedPrompt) setDraft(seedPrompt);
+  }, [seedPrompt]);
+
   const chosen = pick.slice(0, count);
   const specIds = [...new Set([...libraryIds, ...chosen.filter(Boolean)])].slice(0, 4);
 
@@ -223,6 +281,7 @@ function CompareLive({
   const send = async () => {
     const content = draft.trim();
     if (!content || busy || chosen.some((m) => !m)) return;
+    setSentPrompt(content);
     setDraft("");
     if (!locked) {
       const convs = await api.createComparison(chosen, workspace, profileId);
@@ -245,25 +304,84 @@ function CompareLive({
     .filter((stats): stats is RunStats => !!stats && !busy);
   const best = finished.length === count ? Math.min(...finished.map((stats) => stats.seconds)) : null;
 
+  const marks = marksInOrder(chosen);
+  const crowded = count > 2;
+  const visible = crowded && !showAll ? [focused] : chosen.map((_, index) => index);
+
   return (
-    <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 }}>
-      <Box sx={{ px: 2, pt: 1.25, pb: 0.5, flexShrink: 0 }}>
-        <Button variant="text" onClick={() => setSpecsOpen((v) => !v)} aria-expanded={specsOpen}>
-          {specsOpen ? "Hide" : "Show"} specifications
-        </Button>
-        {specsOpen && <SpecTable rows={rows} names={specIds.map((id) => modelName(id))} />}
+    <ScreenFrame title="Compare" active={active} layout="workspace">
+      <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto", pb: 1, flexShrink: 0 }}>
+        <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+          <Button variant="text" onClick={() => setSpecsOpen((v) => !v)} aria-expanded={specsOpen}>
+            {specsOpen ? "Hide" : "Show"} specifications
+          </Button>
+          <Button variant="text" aria-pressed={differencesOnly} onClick={() => setDifferencesOnly((v) => !v)}>
+            Differences only
+          </Button>
+          {crowded && (
+            <Button variant="text" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Focus one" : "Show all"}
+            </Button>
+          )}
+        </Box>
+        {specsOpen && (
+          <SpecTable
+            rows={differencesOnly ? rows.filter((row) => row.differs) : rows}
+            names={specIds.map((id) => modelName(id))}
+            marks={specIds.map((id, index) => marks[Math.max(0, chosen.indexOf(id))] ?? marks[index % marks.length])}
+          />
+        )}
       </Box>
-      <Box sx={{ display: "flex", flex: 1, minHeight: 0 }}>
-        {chosen.map((model, index) => (
-          <Box key={ids[index] ?? `slot-${index}`} sx={{ display: "flex", flex: 1, minWidth: 0 }}>
-            {index > 0 && <Box sx={{ width: "0.5px", bgcolor: "var(--oh-separator)" }} />}
+      {crowded && !showAll && (
+        <Box sx={{ display: "flex", gap: 0.75, px: 2, pb: 1, flexShrink: 0 }} role="tablist" aria-label="Reply panes">
+          {chosen.map((model, index) => (
+            <Box
+              key={ids[index] ?? `tab-${index}`}
+              component="button"
+              type="button"
+              role="tab"
+              aria-selected={focused === index}
+              onClick={() => setFocused(index)}
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 0.6,
+                border: 0,
+                cursor: "pointer",
+                font: "inherit",
+                fontSize: 12,
+                fontWeight: 600,
+                px: 1,
+                py: 0.45,
+                borderRadius: "999px",
+                color: "var(--oh-label)",
+                bgcolor: focused === index ? "var(--oh-accent-soft)" : "var(--oh-fill)",
+              }}
+            >
+              <MarkGlyph mark={marks[index]} />
+              {index + 1}. {modelName(model)}
+            </Box>
+          ))}
+        </Box>
+      )}
+      <Box sx={{ display: "flex", flex: 1, minHeight: 0, overflowX: crowded && showAll ? "auto" : "hidden" }}>
+        {visible.map((index, position) => (
+          <Box
+            key={ids[index] ?? `slot-${index}`}
+            sx={{ display: "flex", flex: 1, minWidth: crowded && showAll ? 320 : 0 }}
+          >
+            {position > 0 && <Box sx={{ width: "0.5px", bgcolor: "var(--oh-separator)" }} />}
             <Pane
               run={runs[index]}
-              model={model}
+              model={chosen[index]}
               models={models}
               onModel={(next) => setPick((cur) => cur.map((value, i) => (i === index ? next : value)))}
               locked={locked}
               faster={best !== null && runs[index].stats?.seconds === best}
+              mark={marks[index]}
+              index={index}
+              prompt={sentPrompt}
+              onSaveProbe={onSaveProbe}
             />
           </Box>
         ))}
@@ -280,7 +398,7 @@ function CompareLive({
           <>
             {!locked && count < 4 && (
               <ComposerChip
-                icon={<PersonIcon />}
+                icon={<AddIcon />}
                 label="Add model"
                 active={false}
                 disabled={busy || models.length <= count}
@@ -324,51 +442,81 @@ function CompareLive({
           </>
         }
       />
-    </Box>
+    </ScreenFrame>
   );
 }
 
-export function SpecTable({ rows, names }: { rows: SpecRow[]; names: string[] }) {
+function cellRank(value: string, key: string): number | null {
+  const fit: Record<string, number> = { fits: 3, tight: 2, "may spill": 1, spill: 1 };
+  if (key === "fit") return fit[value.trim().toLowerCase()] ?? null;
+  const token = value.trim().replace(/,/g, "");
+  const match = token.match(/^(-?\d+(?:\.\d+)?)\s*([kmgt]?i?b)?$/i);
+  if (!match) return null;
+  let number = Number(match[1]);
+  const suffix = (match[2] ?? "").toLowerCase();
+  if (suffix.startsWith("t")) number *= 1e12;
+  else if (suffix.startsWith("g") || suffix === "b") number *= 1e9;
+  else if (suffix.startsWith("m")) number *= 1e6;
+  else if (suffix.startsWith("k")) number *= 1e3;
+  return Number.isFinite(number) ? number : null;
+}
+
+export function SpecTable({ rows, names, marks }: { rows: SpecRow[]; names: string[]; marks?: ModelMark[] }) {
+  const identity = marks ?? marksInOrder(names);
   if (rows.length === 0) {
     return (
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", px: 0.5, pb: 1 }}>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", px: 0.5, pb: 1 }}>
         Specifications appear once two models are selected.
       </Typography>
     );
   }
   return (
-    <Box sx={{ overflowX: "auto", maxHeight: 196, mb: 0.5 }}>
+    <Box sx={{ overflowX: "auto", maxHeight: 220, mb: 0.5 }}>
       <Box
         component="table"
         sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12, "& td, & th": { textAlign: "left", py: 0.55, pr: 1.5, fontWeight: 400 } }}
       >
         <Box component="thead">
           <Box component="tr">
-            <Box component="th" sx={{ color: "var(--oh-label-3)", fontWeight: 600 }} />
-            {names.map((name) => (
-              <Box component="th" key={name} sx={{ fontWeight: 600 }}>
-                {name}
+            <Box component="th" sx={{ color: "var(--oh-label-2)", fontWeight: 600 }} />
+            {names.map((name, index) => (
+              <Box component="th" key={`${name}-${index}`} sx={{ fontWeight: 600 }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.6 }}>
+                  {identity[index] && <MarkGlyph mark={identity[index]} />}
+                  {index + 1}. {name}
+                </Box>
               </Box>
             ))}
           </Box>
         </Box>
         <Box component="tbody">
-          {rows.map((row) => (
-            <Box
-              component="tr"
-              key={row.key}
-              sx={{ bgcolor: row.differs ? "color-mix(in srgb, var(--oh-accent) 8%, transparent)" : "transparent" }}
-            >
-              <Box component="td" sx={{ color: "var(--oh-label-2)" }}>
-                {row.label}
-              </Box>
-              {row.values.map((value, index) => (
-                <Box component="td" key={`${row.key}-${index}`} sx={{ fontVariantNumeric: "tabular-nums" }}>
-                  {value}
+          {rows.map((row) => {
+            const ranks = row.values.map((value) => cellRank(value, row.key));
+            const known = ranks.filter((rank): rank is number => rank != null);
+            const best = known.length >= 2 ? Math.max(...known) : null;
+            return (
+              <Box
+                component="tr"
+                key={row.key}
+                sx={{ bgcolor: row.differs ? "color-mix(in srgb, var(--oh-accent) 8%, transparent)" : "transparent" }}
+              >
+                <Box component="td" sx={{ color: "var(--oh-label-2)" }}>
+                  {row.label}
                 </Box>
-              ))}
-            </Box>
-          ))}
+                {row.values.map((value, index) => {
+                  const larger = best != null && ranks[index] === best && known.some((rank) => rank !== best);
+                  return (
+                    <Box component="td" key={`${row.key}-${index}`} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
+                        {value}
+                        {larger && <ArrowUpwardIcon sx={{ fontSize: 13, color: "var(--oh-label-2)" }} aria-label="Larger" />}
+                      </Box>
+                    </Box>
+                  );
+                })}
+              </Box>
+            );
+          })}
         </Box>
       </Box>
     </Box>
@@ -376,25 +524,36 @@ export function SpecTable({ rows, names }: { rows: SpecRow[]; names: string[] })
 }
 
 function CompareStatic({ preview }: { preview: { names: string[]; rows: SpecRow[]; replies: string[] } }) {
+  const marks = marksInOrder(preview.names);
   return (
-    <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0 }}>
-      <Box sx={{ px: 3, pt: 2 }}>
-        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 28, fontWeight: 600, letterSpacing: "-0.02em" }}>
-          Compare
-        </Typography>
-        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mb: 1.5 }}>
-          Differences are highlighted. The same prompt streams under the table.
-        </Typography>
-        <SpecTable rows={preview.rows} names={preview.names} />
+    <ScreenFrame title="Compare" layout="workspace">
+      <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto" }}>
+        <SpecTable rows={preview.rows} names={preview.names} marks={marks} />
       </Box>
-      <Box sx={{ display: "flex", flex: 1, minHeight: 0, borderTop: "0.5px solid var(--oh-separator)" }}>
+      <Box sx={{ display: "flex", flex: 1, minHeight: 0, overflowX: preview.replies.length > 2 ? "auto" : "hidden", borderTop: "0.5px solid var(--oh-separator)" }}>
         {preview.replies.map((reply, index) => (
-          <Box key={preview.names[index]} sx={{ flex: 1, minWidth: 0, p: 2.5, borderLeft: index ? "0.5px solid var(--oh-separator)" : "none" }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>{preview.names[index]}</Typography>
+          <Box
+            key={preview.names[index]}
+            sx={{
+              flex: "1 0 280px",
+              minWidth: preview.replies.length > 2 ? 280 : 0,
+              p: 2.5,
+              borderLeft: index ? "0.5px solid var(--oh-separator)" : "none",
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
+              <MarkGlyph mark={marks[index]} />
+              <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                {index + 1}. {preview.names[index]}
+              </Typography>
+              {index === 0 && (
+                <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-green)", ml: 0.5 }}>Fastest</Typography>
+              )}
+            </Box>
             <Typography sx={{ fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{reply}</Typography>
           </Box>
         ))}
       </Box>
-    </Box>
+    </ScreenFrame>
   );
 }

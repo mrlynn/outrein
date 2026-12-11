@@ -19,6 +19,9 @@ interface Props {
   onDismissError?: () => void;
   onDecide: (callId: string, decision: Decision) => void;
   onRevert?: (messageId: string) => void;
+  /** Shown under a finished reply: open the run, or compare the same prompt. */
+  onInspect?: () => void;
+  onComparePrompt?: (prompt: string) => void;
 }
 
 export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"; children: React.ReactNode; onClose?: () => void }) {
@@ -61,6 +64,8 @@ export function MessageList({
   onDismissError,
   onDecide,
   onRevert,
+  onInspect,
+  onComparePrompt,
 }: Props) {
   const busy = streamingText !== null;
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
@@ -133,11 +138,58 @@ export function MessageList({
           streaming
         />
       )}
+      {!busy && (onInspect || onComparePrompt) && <RunBridge messages={messages} onInspect={onInspect} onComparePrompt={onComparePrompt} />}
       {error && (
         <InlineNote tone="error" onClose={onDismissError}>
           {error}
         </InlineNote>
       )}
     </>
+  );
+}
+
+function RunBridge({
+  messages,
+  onInspect,
+  onComparePrompt,
+}: {
+  messages: Message[];
+  onInspect?: () => void;
+  onComparePrompt?: (prompt: string) => void;
+}) {
+  const last = [...messages].reverse().find((message) => message.role === "assistant" && message.content.trim());
+  const prompt = [...messages].reverse().find((message) => message.role === "user")?.content.trim();
+  if (!last) return null;
+  return (
+    <Box sx={{ display: "flex", gap: 1.5, mb: 2, pl: 0.5 }}>
+      {onInspect && (
+        <BridgeButton onClick={onInspect}>See how this run worked</BridgeButton>
+      )}
+      {onComparePrompt && prompt && (
+        <BridgeButton onClick={() => onComparePrompt(prompt)}>Try another model</BridgeButton>
+      )}
+    </Box>
+  );
+}
+
+function BridgeButton({ children, onClick }: { children: string; onClick: () => void }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      sx={{
+        border: 0,
+        p: 0,
+        bgcolor: "transparent",
+        color: "var(--oh-accent)",
+        cursor: "pointer",
+        font: "inherit",
+        fontSize: 13,
+        fontWeight: 500,
+      }}
+    >
+      {children}
+    </Box>
   );
 }

@@ -16,6 +16,9 @@ import StopIcon from "@mui/icons-material/StopCircleOutlined";
 import RefreshIcon from "@mui/icons-material/RefreshRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import ScienceIcon from "@mui/icons-material/ScienceOutlined";
+import ExploreIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
+import EmojiEventsIcon from "@mui/icons-material/EmojiEventsOutlined";
 import {
   api,
   modelName,
@@ -24,18 +27,19 @@ import {
   type Conversation,
   type ModelEntry,
   type Profile,
+  type RunSummary,
   type ToolMode,
 } from "./api";
 import { ProfilesDialog } from "./components/ProfilesDialog";
 import { CompareView } from "./components/CompareView";
-import { BakeoffView } from "./components/BakeoffView";
 import { ExploreView } from "./components/ExploreView";
 import { TestView } from "./components/TestView";
 import { InspectorView } from "./components/InspectorView";
 import { ChangesetReview } from "./components/ChangesetReview";
 import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { Composer, ComposerChip } from "./components/Composer";
+import { Composer, ComposerChip, ComposerSummary } from "./components/Composer";
+import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { EmptyState } from "./components/EmptyState";
@@ -117,6 +121,17 @@ export default function App() {
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [section, setSection] = useState<Section>("explore");
+  const [seen, setSeen] = useState<Section[]>(["explore"]);
+  const [recentRuns, setRecentRuns] = useState<RunSummary[]>([]);
+  const [runFocus, setRunFocus] = useState<string | null>(null);
+  const [compareSeed, setCompareSeed] = useState<string | null>(null);
+  const [bakeoffToken, setBakeoffToken] = useState(0);
+  const [contextLabel, setContextLabel] = useState("8k context");
+  const go = useCallback((next: Section) => {
+    setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
+    setSection(next);
+  }, []);
+  const chrome = useChromeState();
   const [libraryIds, setLibraryIds] = useState<string[]>([]);
   const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
   const [draftReview, setDraftReview] = useState<boolean | null>(null);
@@ -168,7 +183,19 @@ export default function App() {
     loadModels();
     loadConversations();
     loadProfiles();
+    api.listRuns().then(setRecentRuns).catch(() => {});
   }, [loadModels, loadConversations, loadProfiles]);
+
+  useEffect(() => {
+    if (!model) return;
+    api
+      .getModelPrefs(model)
+      .then((prefs) => {
+        const scaled = prefs.numCtx / 1000;
+        setContextLabel(`${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1)}k context`);
+      })
+      .catch(() => {});
+  }, [model]);
 
   useEffect(() => {
     if (model) localStorage.setItem(LAST_MODEL_KEY, model);
@@ -297,7 +324,7 @@ export default function App() {
   const focusComposer = () => setTimeout(() => composerRef.current?.focus(), 0);
 
   const newChat = () => {
-    setSection("chat");
+    go("chat");
     setView("chat");
     setSelectedId(null);
     setDraftWorkspace(null);
@@ -313,8 +340,9 @@ export default function App() {
       setDraftProfileId(current.profileId);
     }
     setSelectedId(null);
-    setSection("test");
-    setView("bakeoff");
+    setBakeoffToken((token) => token + 1);
+    go("test");
+    setView("chat");
     setError(null);
   };
 
@@ -324,7 +352,7 @@ export default function App() {
       setDraftProfileId(current.profileId);
     }
     setSelectedId(null);
-    setSection("compare");
+    go("compare");
     setView("compare");
     setCompareKey((k) => k + 1);
   };
@@ -333,7 +361,7 @@ export default function App() {
     setSelectedId(id);
     const c = conversations.find((x) => x.id === id);
     const comparing = !!c?.compareGroup;
-    setSection(comparing ? "compare" : "chat");
+    go(comparing ? "compare" : "chat");
     setView(comparing ? "compare" : "chat");
     setCompareKey((k) => k + 1);
     setError(null);
@@ -415,12 +443,12 @@ export default function App() {
     "prev-chat": () => step(-1),
     "next-chat": () => step(1),
     "toggle-tools": () => !busy && setUseTools((t) => !t),
-    "go-explore": () => setSection("explore"),
-    "go-compare": () => setSection("compare"),
-    "go-test": () => setSection("test"),
-    "go-runs": () => setSection("runs"),
+    "go-explore": () => go("explore"),
+    "go-compare": () => go("compare"),
+    "go-test": () => go("test"),
+    "go-runs": () => go("runs"),
     "go-chat": () => {
-      setSection("chat");
+      go("chat");
       setView("chat");
     },
   };
@@ -460,14 +488,14 @@ export default function App() {
 
   const commands: Command[] = useMemo(
     () => [
-      { id: "go-explore", section: "Go", title: "Explore", hint: "⌘1", icon: <MemoryIcon />, keywords: "models library", run: () => setSection("explore") },
-      { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => setSection("compare") },
-      { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => setSection("test") },
-      { id: "go-runs", section: "Go", title: "Runs", hint: "⌘4", icon: <ChatIcon />, keywords: "inspector timeline", run: () => setSection("runs") },
-      { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { setSection("chat"); setView("chat"); } },
+      { id: "go-explore", section: "Go", title: "Explore", hint: "⌘1", icon: <ExploreIcon />, keywords: "models library", run: () => go("explore") },
+      { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => go("compare") },
+      { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => go("test") },
+      { id: "go-runs", section: "Go", title: "Runs", hint: "⌘4", icon: <TimelineIcon />, keywords: "inspector timeline", run: () => go("runs") },
+      { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { go("chat"); setView("chat"); } },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
-      { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <ScienceIcon />, keywords: "compare models benchmark", run: newBakeoff },
+      { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <EmojiEventsIcon />, keywords: "compare models benchmark", run: newBakeoff },
       {
         id: "a-tools",
         section: "Actions",
@@ -524,20 +552,6 @@ export default function App() {
       setDraftReview(mode);
     }
   };
-  const subtitle =
-    section === "explore"
-      ? "Models on this Mac and on Hugging Face"
-      : section === "compare"
-        ? "Specs and the same prompt, side by side"
-        : section === "test"
-          ? "Probes that show where models differ"
-          : section === "runs"
-            ? "The harness, one step at a time"
-            : view === "compare"
-              ? "Same prompt, two models"
-              : view === "bakeoff"
-                ? "Same task, isolated copies"
-                : [workspace ? basename(workspace) : null, profile?.name].filter(Boolean).join(", ") || "No workspace";
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
 
@@ -625,9 +639,14 @@ export default function App() {
             onRename={renameChat}
             onOpenSettings={() => setSettingsOpen(true)}
             status={status}
+            recentRuns={recentRuns}
+            onOpenRun={(id) => {
+              setRunFocus(id);
+              go("runs");
+            }}
             section={section}
             onSection={(next) => {
-              setSection(next);
+              go(next);
               if (next === "chat") setView("chat");
               if (next === "compare" && !compareGroup) {
                 setSelectedId(null);
@@ -667,13 +686,32 @@ export default function App() {
             borderBottom: "0.5px solid var(--oh-separator)",
           }}
         >
-          <Box data-tauri-drag-region sx={{ minWidth: 0 }}>
-            <Typography data-tauri-drag-region noWrap sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25 }}>
-              {windowTitle}
-            </Typography>
-            <Typography data-tauri-drag-region noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)", lineHeight: 1.25 }}>
-              {subtitle}
-            </Typography>
+          <Box data-tauri-drag-region sx={{ minWidth: 0, display: "flex", alignItems: "center", gap: 1 }}>
+            {chrome.hasBack && (
+              <Box
+                component="button"
+                type="button"
+                onClick={chrome.pressBack}
+                aria-label="Back"
+                sx={{
+                  border: 0,
+                  bgcolor: "transparent",
+                  color: "var(--oh-accent)",
+                  font: "inherit",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  px: 0.5,
+                }}
+              >
+                Back
+              </Box>
+            )}
+            {chrome.compactTitle && (
+              <Typography data-tauri-drag-region noWrap sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25 }}>
+                {chrome.compactTitle}
+              </Typography>
+            )}
           </Box>
           <Box ref={pillRef} sx={{ minWidth: 0 }}>
             {section === "chat" && view === "chat" && (
@@ -689,113 +727,133 @@ export default function App() {
             )}
           </Box>
           <Box data-tauri-drag-region sx={{ display: "flex", justifyContent: "flex-end", gap: 0.25 }}>
-            <Tooltip title="Model bake-off">
-              <IconButton
-                size="small"
-                onClick={newBakeoff}
-                aria-label="Model bake-off"
-                sx={view === "bakeoff" ? { color: "var(--oh-accent)" } : undefined}
-              >
-                <ScienceIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Compare two models (⇧⌘N)">
-              <IconButton
-                size="small"
-                onClick={newComparison}
-                aria-label="Compare two models"
-                sx={view === "compare" && !selectedId ? { color: "var(--oh-accent)" } : undefined}
-              >
-                <CompareArrowsIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="New chat (⌘N)">
-              <IconButton size="small" onClick={newChat} aria-label="New chat">
-                <NewChatIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {section === "chat" && (
+              <Tooltip title="New chat (⌘N)">
+                <IconButton size="small" onClick={newChat} aria-label="New chat">
+                  <NewChatIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {section === "compare" && (
+              <Tooltip title="New comparison (⇧⌘N)">
+                <IconButton size="small" onClick={newComparison} aria-label="New comparison">
+                  <CompareArrowsIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
           </Box>
         </Box>
 
-        {section === "explore" ? (
-          <ExploreView
-            onCompare={(id) => {
-              setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
-              setSection("compare");
-            }}
-          />
-        ) : section === "compare" ? (
-          <CompareView
-            key={compareKey}
-            group={compareGroup}
-            models={models}
-            workspace={workspace}
-            profileId={profileId}
-            profileName={profile?.name ?? null}
-            initialUseTools={useTools}
-            libraryIds={libraryIds}
-            onChooseWorkspace={chooseWorkspace}
-            onCreated={(convs) => {
-              setConversations((cs) => [...convs, ...cs]);
-              setSelectedId(convs[0].id);
-            }}
-            onActivity={loadConversations}
-          />
-        ) : section === "test" ? (
-          <TestView
-            models={models}
-            workspace={workspace}
-            profile={profile ?? null}
-            useTools={useTools}
-            onChooseWorkspace={chooseWorkspace}
-            openBakeoff={view === "bakeoff"}
-          />
-        ) : section === "runs" ? (
-          <InspectorView onOpenChat={selectChat} />
-        ) : view === "bakeoff" ? (
-          <BakeoffView
-            models={models}
-            workspace={workspace}
-            profile={profile ?? null}
-            useTools={useTools}
-            onChooseWorkspace={chooseWorkspace}
-          />
-        ) : view === "compare" ? (
-          <CompareView
-            key={compareKey}
-            group={compareGroup}
-            models={models}
-            workspace={workspace}
-            profileId={profileId}
-            profileName={profile?.name ?? null}
-            initialUseTools={useTools}
-            onChooseWorkspace={chooseWorkspace}
-            onCreated={(convs) => {
-              setConversations((cs) => [...convs, ...cs]);
-              setSelectedId(convs[0].id);
-            }}
-            onActivity={loadConversations}
-          />
-        ) : (
-          <>
-            <Box ref={scroll.ref} sx={{ flex: 1, overflowY: "auto" }}>
-              <Box sx={{ maxWidth: 800, mx: "auto", px: 4, pt: 3, pb: 2 }}>
-                {error && (
-                  <InlineNote tone="error" onClose={() => setError(null)}>
-                    {error}
-                  </InlineNote>
-                )}
-                {empty ? (
-                  <EmptyState
-                    model={currentModel}
-                    workspace={workspace}
-                    useTools={useTools}
-                    onSuggest={(t) => {
-                      setDraft(t);
-                      focusComposer();
-                    }}
+        {seen.includes("explore") && (
+          <SectionHost active={section === "explore"}>
+            <ExploreView
+              active={section === "explore"}
+              onCompare={(id) => {
+                setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
+                go("compare");
+              }}
+            />
+          </SectionHost>
+        )}
+        {seen.includes("compare") && (
+          <SectionHost active={section === "compare"}>
+            <CompareView
+              key={compareKey}
+              active={section === "compare"}
+              group={compareGroup}
+              models={models}
+              workspace={workspace}
+              profileId={profileId}
+              profileName={profile?.name ?? null}
+              initialUseTools={useTools}
+              libraryIds={libraryIds}
+              seedPrompt={compareSeed}
+              onChooseWorkspace={chooseWorkspace}
+              onSaveProbe={(prompt) => {
+                api
+                  .saveComparisonProbe(prompt)
+                  .then(() => go("test"))
+                  .catch((e: unknown) => setError(String(e)));
+              }}
+              onCreated={(convs) => {
+                setConversations((cs) => [...convs, ...cs]);
+                setSelectedId(convs[0].id);
+              }}
+              onActivity={loadConversations}
+            />
+          </SectionHost>
+        )}
+        {seen.includes("test") && (
+          <SectionHost active={section === "test"}>
+            <TestView
+              active={section === "test"}
+              models={models}
+              workspace={workspace}
+              profile={profile ?? null}
+              useTools={useTools}
+              onChooseWorkspace={chooseWorkspace}
+              bakeoffToken={bakeoffToken}
+            />
+          </SectionHost>
+        )}
+        {seen.includes("runs") && (
+          <SectionHost active={section === "runs"}>
+            <InspectorView active={section === "runs"} focusId={runFocus} onOpenChat={selectChat} />
+          </SectionHost>
+        )}
+        {seen.includes("chat") && (
+          <SectionHost active={section === "chat"}>
+            <ScreenFrame
+              title={current?.title ?? "New Chat"}
+              active={section === "chat" && view === "chat"}
+              width={800}
+              scrollRef={scroll.ref}
+              footer={
+                <>
+                  {run.review && (
+                    <ChangesetReview review={run.review} disabled={run.reviewLocked} onDecide={run.decideReview} />
+                  )}
+                  <Composer
+                    inputRef={composerRef}
+                    value={draft}
+                    onChange={setDraft}
+                    onSend={send}
+                    onStop={run.stop}
+                    busy={busy}
+                    disabled={!model}
+                    placeholder={model ? `Message ${modelName(model)}` : "Choose a model to start"}
+                    accessories={
+                      <ComposerSummary
+                        summary={[
+                          useTools ? "Tools on" : "Tools off",
+                          contextLabel,
+                          workspace ? basename(workspace) : "no workspace",
+                        ].join(" · ")}
+                      >
+                        {accessories}
+                      </ComposerSummary>
+                    }
                   />
-                ) : (
+                </>
+              }
+            >
+              {error && (
+                <InlineNote tone="error" onClose={() => setError(null)}>
+                  {error}
+                </InlineNote>
+              )}
+              {empty ? (
+                <EmptyState
+                  model={currentModel}
+                  workspace={workspace}
+                  useTools={useTools}
+                  onSuggest={(t) => {
+                    setDraft(t);
+                    focusComposer();
+                  }}
+                />
+              ) : (
+                <Box>
                   <MessageList
                     messages={run.messages}
                     streamingText={run.streamingText}
@@ -810,25 +868,23 @@ export default function App() {
                     onDismissError={() => run.setError(null)}
                     onDecide={run.decide}
                     onRevert={run.revert}
+                    onInspect={
+                      selectedId
+                        ? () => {
+                            setRunFocus(selectedId);
+                            go("runs");
+                          }
+                        : undefined
+                    }
+                    onComparePrompt={(prompt) => {
+                      setCompareSeed(prompt);
+                      go("compare");
+                    }}
                   />
-                )}
-              </Box>
-            </Box>
-            {run.review && (
-              <ChangesetReview review={run.review} disabled={run.reviewLocked} onDecide={run.decideReview} />
-            )}
-            <Composer
-              inputRef={composerRef}
-              value={draft}
-              onChange={setDraft}
-              onSend={send}
-              onStop={run.stop}
-              busy={busy}
-              disabled={!model}
-              placeholder={model ? `Message ${modelName(model)}` : "Choose a model to start"}
-              accessories={accessories}
-            />
-          </>
+                </Box>
+              )}
+            </ScreenFrame>
+          </SectionHost>
         )}
       </Box>
 

@@ -38,6 +38,11 @@ pub struct ModelCard {
     pub installed: bool,
     pub pipeline: Option<String>,
     pub blurb: String,
+    pub size_bytes: Option<u64>,
+    pub context_length: Option<u64>,
+    pub tool_calling: Option<String>,
+    pub purpose: Option<String>,
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -115,6 +120,7 @@ pub struct LocalModel {
     pub family: Option<String>,
     pub quantization: Option<String>,
     pub fit: Option<VramFit>,
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -219,14 +225,11 @@ pub fn card_from_local(model: &LocalModel) -> ModelCard {
         .parameter_size
         .clone()
         .or_else(|| model.family.clone());
-    let size = (model.size > 0).then(|| format_bytes(model.size));
-    let blurb = match (&model.parameter_size, &model.quantization, model.fit, size) {
-        (Some(p), Some(q), Some(fit), _) => format!("{p} · {q} · {}", fit_word(fit)),
-        (Some(p), Some(q), None, _) => format!("{p} · {q}"),
-        (Some(p), None, _, Some(size)) => format!("{p} · {size}"),
-        (Some(p), None, _, None) => p.clone(),
-        (None, _, _, Some(size)) => size,
-        _ => "Installed in Ollama".into(),
+    let blurb = match (&model.parameter_size, &model.quantization) {
+        (Some(p), Some(q)) => format!("{p} parameters, {q}"),
+        (Some(p), None) => format!("{p} parameters"),
+        (None, Some(q)) => q.clone(),
+        (None, None) => "Installed model".into(),
     };
     ModelCard {
         id: model.key.clone(),
@@ -242,6 +245,11 @@ pub fn card_from_local(model: &LocalModel) -> ModelCard {
         installed: true,
         pipeline: Some("text-generation".into()),
         blurb,
+        size_bytes: (model.size > 0).then_some(model.size),
+        context_length: None,
+        tool_calling: None,
+        purpose: None,
+        updated_at: model.updated_at.clone(),
     }
 }
 
@@ -259,11 +267,12 @@ pub fn card_from_summary(row: &huggingface::HubSummary, installed: bool) -> Mode
         fit: None,
         installed,
         pipeline: row.pipeline.clone(),
-        blurb: hub_blurb(
-            row.pipeline.as_deref(),
-            row.downloads,
-            row.license.as_deref(),
-        ),
+        blurb: hub_blurb(row.pipeline.as_deref(), row.license.as_deref()),
+        size_bytes: None,
+        context_length: None,
+        tool_calling: None,
+        purpose: row.pipeline.as_ref().map(|p| p.replace('-', " ")),
+        updated_at: None,
     }
 }
 
@@ -848,13 +857,10 @@ fn display_opt(v: Option<&str>) -> String {
         .to_string()
 }
 
-fn hub_blurb(pipeline: Option<&str>, downloads: Option<u64>, license: Option<&str>) -> String {
+fn hub_blurb(pipeline: Option<&str>, license: Option<&str>) -> String {
     let mut parts = Vec::new();
     if let Some(p) = pipeline {
         parts.push(p.replace('-', " "));
-    }
-    if let Some(n) = downloads {
-        parts.push(format!("{} downloads", format_grouped(n)));
     }
     if let Some(l) = license {
         parts.push(l.to_string());

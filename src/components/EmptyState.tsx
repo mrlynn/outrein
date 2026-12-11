@@ -39,17 +39,15 @@ export function EmptyState({ model, workspace, useTools, onSuggest }: Props) {
   return (
     <Box sx={{ maxWidth: 560, mx: "auto", pt: "12vh", px: 1 }}>
       <Typography
-        component="h1"
         sx={{
-          fontSize: 34,
-          fontWeight: 700,
-          letterSpacing: -0.4,
-          lineHeight: 1.1,
+          fontSize: 15,
+          fontWeight: 600,
+          lineHeight: 1.3,
           wordBreak: "break-word",
-          color: model ? "var(--oh-label)" : "var(--oh-label-3)",
+          color: model ? "var(--oh-label)" : "var(--oh-label-2)",
         }}
       >
-        {model?.name ?? "No model yet"}
+        {model ? model.name : "Choose a model in the toolbar to start."}
       </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1, color: "var(--oh-label-2)" }}>
         {model ? (

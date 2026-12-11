@@ -24,7 +24,9 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]) {
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
     };
-  }, []);
+    // Re-bind when the scrolling node appears after a section is first opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
 
   useLayoutEffect(() => {
     const el = ref.current;

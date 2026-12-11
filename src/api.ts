@@ -18,6 +18,8 @@ export interface ModelEntry {
   expiresAt: string | null;
   /** Null for non-Ollama models and when no VRAM budget is known. */
   fit: VramFit | null;
+  /** Family from the model server, when it sent one. */
+  family: string | null;
 }
 
 export interface RuntimeSettings {
@@ -336,6 +338,14 @@ export interface ModelCard {
   installed: boolean;
   pipeline: string | null;
   blurb: string;
+  /** Weight file size, shown as a number rather than inside the blurb. */
+  sizeBytes: number | null;
+  contextLength: number | null;
+  toolCalling: string | null;
+  /** What the publisher says the model is for, when the card has one. */
+  purpose: string | null;
+  /** When the model was last pulled or updated, for the Recent sort. */
+  updatedAt: string | null;
 }
 
 export interface BenchmarkClaim {
@@ -598,6 +608,7 @@ export const api = {
   modelDetail: (id: string) => invoke<ModelProfile>("model_detail", { id }),
   listExplainers: () => invoke<Explainer[]>("list_explainers"),
   compareSpecs: (ids: string[]) => invoke<SpecRow[]>("compare_specs", { ids }),
+  saveComparisonProbe: (prompt: string) => invoke<ProbeSummary>("save_comparison_probe", { prompt }),
   pullModel: (name: string, onEvent: (e: PullEvent) => void) => {
     const channel = new Channel<PullEvent>();
     channel.onmessage = onEvent;

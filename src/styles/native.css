@@ -216,6 +216,73 @@ a:focus-visible,
   outline-offset: 2px;
 }
 
+@media (prefers-contrast: more) {
+  html[data-oh-scheme="light"],
+  html:not([data-oh-scheme="dark"]) {
+    --oh-label: #000;
+    --oh-label-2: #1c1c1e;
+    --oh-label-3: #3a3a3c;
+    --oh-separator: #000;
+    --oh-accent: #0040dd;
+    --oh-fill: #e5e5ea;
+    --oh-fill-2: #d1d1d6;
+  }
+  html[data-oh-scheme="dark"] {
+    --oh-content: #000;
+    --oh-elevated: #000;
+    --oh-label: #fff;
+    --oh-label-2: #f2f2f7;
+    --oh-label-3: #aeaeb2;
+    --oh-separator: #fff;
+    --oh-accent: #64b5ff;
+    --oh-fill: #1c1c1e;
+    --oh-fill-2: #2c2c2e;
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  html[data-oh-scheme="light"],
+  html[data-oh-scheme="dark"] {
+    --oh-content: Canvas;
+    --oh-elevated: Canvas;
+    --oh-sidebar: Canvas;
+    --oh-sidebar-fallback: Canvas;
+    --oh-label: CanvasText;
+    --oh-label-2: CanvasText;
+    --oh-label-3: GrayText;
+    --oh-separator: CanvasText;
+    --oh-fill: Canvas;
+    --oh-fill-2: Canvas;
+    --oh-code: Canvas;
+    --oh-menu: Canvas;
+    --oh-accent: LinkText;
+    --oh-accent-soft: Canvas;
+    --oh-accent-ring: Highlight;
+    --oh-green: LinkText;
+    --oh-orange: LinkText;
+    --oh-red: LinkText;
+    --oh-shadow-pop: none;
+    --oh-shadow-card: none;
+  }
+  :focus-visible,
+  button:focus-visible,
+  a:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px;
+  }
+  button,
+  [role="button"],
+  [role="tab"],
+  input,
+  select,
+  textarea {
+    border: 1px solid ButtonText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

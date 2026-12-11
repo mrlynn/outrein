@@ -852,9 +852,10 @@ fn locals_from(list: &backend::ModelList) -> Vec<catalog::LocalModel> {
             name: m.name.clone(),
             size: m.size,
             parameter_size: m.parameter_size.clone(),
-            family: None,
+            family: m.family.clone(),
             quantization: m.quantization.clone(),
             fit: m.fit,
+            updated_at: m.modified_at.clone(),
         })
         .collect()
 }
@@ -1011,6 +1012,15 @@ fn list_probes(state: State<'_, AppState>) -> AppResult<Vec<probes::ProbeSummary
 #[tauri::command]
 fn probe_directory(state: State<'_, AppState>) -> String {
     state.data_dir.join("probes").display().to_string()
+}
+
+#[tauri::command]
+fn save_comparison_probe(
+    state: State<'_, AppState>,
+    prompt: String,
+) -> AppResult<probes::ProbeSummary> {
+    let dir = state.data_dir.join("probes");
+    probes::save_prompt_probe(&dir, &prompt).map_err(AppError::Other)
 }
 
 #[tauri::command]
@@ -1293,6 +1303,7 @@ pub fn run() {
             compare_specs,
             list_probes,
             probe_directory,
+            save_comparison_probe,
             run_probes,
             list_probe_sessions,
             get_probe_session,

@@ -566,6 +566,7 @@ pub struct ModelInfo {
     pub parameter_size: Option<String>,
     pub family: Option<String>,
     pub quantization: Option<String>,
+    pub modified_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -580,6 +581,8 @@ struct TagModel {
     size: u64,
     #[serde(default)]
     details: Option<TagDetails>,
+    #[serde(default)]
+    modified_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -755,6 +758,7 @@ impl Ollama {
                     .as_ref()
                     .and_then(|d| d.quantization_level.clone()),
                 family: m.details.and_then(|d| d.family),
+                modified_at: m.modified_at,
             })
             .collect())
     }

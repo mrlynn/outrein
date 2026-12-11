@@ -155,6 +155,10 @@ pub struct ModelEntry {
     /// How `size` compares with the configured VRAM budget. Null for non-Ollama
     /// models and when no budget is known.
     pub fit: Option<ollama::VramFit>,
+    /// Ollama's `modified_at` for this model, when the server sent one.
+    pub modified_at: Option<String>,
+    /// Model family from the server, used to group the library.
+    pub family: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -199,6 +203,8 @@ pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
                 size_vram: None,
                 expires_at: None,
                 fit: None,
+                modified_at: m.modified_at,
+                family: m.family,
             })),
             Err(e) => out.unreachable.push(Unreachable {
                 backend_name: cfg.name.clone(),
@@ -317,6 +323,8 @@ mod tests {
             size_vram: None,
             expires_at: None,
             fit: None,
+            modified_at: None,
+            family: None,
         }
     }
 

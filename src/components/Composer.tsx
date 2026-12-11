@@ -1,5 +1,5 @@
-import { type ReactNode, type Ref } from "react";
-import { Box, IconButton, InputBase, Tooltip, Typography } from "@mui/material";
+import { useState, type ReactNode, type Ref } from "react";
+import { Box, IconButton, InputBase, Popover, Tooltip, Typography } from "@mui/material";
 import ArrowUpIcon from "@mui/icons-material/ArrowUpwardRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
 
@@ -156,5 +156,32 @@ export function ComposerChip({ icon, label, active, onClick, tooltip, disabled, 
     </Tooltip>
   ) : (
     chip
+  );
+}
+
+/** One summary line that opens the composer options, instead of a row of chips. */
+export function ComposerSummary({ summary, children }: { summary: string; children: ReactNode }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <ComposerChip
+        icon={null}
+        label={summary}
+        active={!!anchor}
+        ariaLabel="Chat options"
+        tooltip="Tools, context, workspace, and profile"
+        onClick={(event) => setAnchor(event.currentTarget)}
+      />
+      <Popover
+        open={!!anchor}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "top", horizontal: "left" }}
+        transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+        slotProps={{ paper: { sx: { mt: -0.75, p: 1, display: "flex", flexWrap: "wrap", gap: 0.5, maxWidth: 360 } } }}
+      >
+        {children}
+      </Popover>
+    </>
   );
 }
