@@ -8,7 +8,9 @@ import {
   DialogTitle,
   MenuItem,
   Select,
+  Stack,
   Table,
+  TextField,
   TableBody,
   TableCell,
   TableHead,
@@ -27,6 +29,16 @@ interface Props {
   onClose: (changed: boolean) => void;
 }
 
+const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
+const KEEP_ALIVE = [
+  { value: "5m", label: "5 minutes" },
+  { value: "10m", label: "10 minutes" },
+  { value: "15m", label: "15 minutes" },
+  { value: "30m", label: "30 minutes" },
+  { value: "1h", label: "1 hour" },
+  { value: "-1", label: "Keep loaded" },
+] as const;
+
 const tabs = [
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Tools", Icon: BuildIcon },
@@ -38,12 +50,23 @@ export function SettingsDialog({ open, onClose }: Props) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
   const [tab, setTab] = useState<"models" | "tools" | "mcp">("models");
+  const [vramBudget, setVramBudget] = useState("auto");
+  const [keepAlive, setKeepAlive] = useState("15m");
+  const [detectedGb, setDetectedGb] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
     api.listBackends().then(setBackends);
     setSaveError(null);
     api.listToolSettings().then(setTools);
+    api
+      .getRuntimeSettings()
+      .then((settings) => {
+        setVramBudget(settings.vramBudget);
+        setKeepAlive(settings.keepAlive);
+        setDetectedGb(settings.detectedVramGb);
+      })
+      .catch(() => {});
   }, [open]);
 
   const reloadTools = () => {
@@ -55,9 +78,12 @@ export function SettingsDialog({ open, onClose }: Props) {
     setTools((ts) => ts.map((t) => (t.name === name ? { ...t, permission } : t)));
   };
 
+  const budgetChoice = (VRAM_PRESETS as readonly string[]).includes(vramBudget) ? vramBudget : "custom";
+
   const save = async () => {
     try {
       await api.saveBackends(backends);
+      await api.setRuntimeSettings(vramBudget.trim(), keepAlive);
       onClose(true);
     } catch (e) {
       setSaveError(String(e));
@@ -109,6 +135,69 @@ export function SettingsDialog({ open, onClose }: Props) {
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
         {tab === "models" && (
           <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Ollama compares each model's size with this budget, and keeps the model loaded between steps of a run so
+              it does not reload when the fast and heavy models trade off.
+            </Typography>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mb: 1 }}>
+              <TextField
+                select
+                size="small"
+                label="VRAM budget"
+                value={budgetChoice}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === "custom") {
+                    setVramBudget(detectedGb ? String(Math.round(detectedGb)) : "16");
+                  } else {
+                    setVramBudget(next);
+                  }
+                }}
+                sx={{ flex: 1 }}
+              >
+                <MenuItem value="auto">
+                  Auto{detectedGb ? ` (${detectedGb} GB detected)` : ""}
+                </MenuItem>
+                {VRAM_PRESETS.filter((preset) => preset !== "auto").map((preset) => (
+                  <MenuItem key={preset} value={preset}>
+                    {preset} GB
+                  </MenuItem>
+                ))}
+                <MenuItem value="custom">Custom</MenuItem>
+              </TextField>
+              <TextField
+                select
+                size="small"
+                label="Keep models loaded"
+                value={KEEP_ALIVE.some((option) => option.value === keepAlive) ? keepAlive : "15m"}
+                onChange={(e) => setKeepAlive(e.target.value)}
+                sx={{ flex: 1 }}
+              >
+                {KEEP_ALIVE.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Stack>
+            {budgetChoice === "custom" && (
+              <TextField
+                size="small"
+                type="number"
+                label="VRAM budget (GB)"
+                value={vramBudget}
+                onChange={(e) => setVramBudget(e.target.value)}
+                slotProps={{ htmlInput: { min: 0.5, max: 512, step: 0.5 } }}
+                sx={{ mb: 1, maxWidth: 220 }}
+              />
+            )}
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {vramBudget === "auto"
+                ? detectedGb
+                  ? `Auto is using about ${detectedGb} GB. A model near or over that may spill layers to CPU.`
+                  : "Auto couldn't see a GPU. Pick a budget to show whether a model fits."
+                : "Fits, tight, and may spill show on Ollama models in the picker. Other servers are unchanged."}
+            </Typography>
             <BackendsSection backends={backends} onChange={setBackends} />
             {saveError && (
               <Typography color="error" variant="body2" sx={{ mt: 1 }}>

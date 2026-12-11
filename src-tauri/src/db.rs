@@ -8,6 +8,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppResult;
 use crate::mcp::ServerConfig;
+use crate::ollama::{DEFAULT_KEEP_ALIVE, DEFAULT_VRAM_BUDGET};
+
+pub const SETTING_VRAM_BUDGET: &str = "vram_budget_gb";
+pub const SETTING_KEEP_ALIVE: &str = "ollama_keep_alive";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimePrefs {
+    /// `"auto"` or a number of gigabytes.
+    pub vram_budget: String,
+    /// A duration such as `15m`, or `-1` to keep the model loaded.
+    pub keep_alive: String,
+}
 
 const MIGRATIONS: &[&str] = &[
     // v1
@@ -440,6 +452,23 @@ pub fn delete_setting(conn: &Connection, key: &str) -> AppResult<()> {
     Ok(())
 }
 
+pub fn runtime_prefs(conn: &Connection) -> AppResult<RuntimePrefs> {
+    Ok(RuntimePrefs {
+        vram_budget: get_setting(conn, SETTING_VRAM_BUDGET)?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_VRAM_BUDGET.into()),
+        keep_alive: get_setting(conn, SETTING_KEEP_ALIVE)?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_KEEP_ALIVE.into()),
+    })
+}
+
+pub fn set_runtime_prefs(conn: &Connection, prefs: &RuntimePrefs) -> AppResult<()> {
+    set_setting(conn, SETTING_VRAM_BUDGET, prefs.vram_budget.trim())?;
+    set_setting(conn, SETTING_KEEP_ALIVE, prefs.keep_alive.trim())?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,5 +599,32 @@ mod tests {
     fn migrate_is_idempotent() {
         let conn = mem();
         migrate(&conn).unwrap();
+    }
+
+    #[test]
+    fn runtime_prefs_default_and_roundtrip() {
+        let conn = mem();
+        assert_eq!(
+            runtime_prefs(&conn).unwrap(),
+            RuntimePrefs {
+                vram_budget: "auto".into(),
+                keep_alive: "15m".into(),
+            }
+        );
+        set_runtime_prefs(
+            &conn,
+            &RuntimePrefs {
+                vram_budget: "24".into(),
+                keep_alive: "-1".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            runtime_prefs(&conn).unwrap(),
+            RuntimePrefs {
+                vram_budget: "24".into(),
+                keep_alive: "-1".into(),
+            }
+        );
     }
 }

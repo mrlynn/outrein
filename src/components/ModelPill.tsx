@@ -3,7 +3,18 @@ import { Box, ListSubheader, Menu, MenuItem, Typography } from "@mui/material";
 import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import TuneIcon from "@mui/icons-material/TuneRounded";
-import { api, formatBytes, modelName, type ContextUsage, type ModelEntry, type ModelPrefs } from "../api";
+import {
+  api,
+  formatBytes,
+  modelFitLabel,
+  modelFitTitle,
+  modelName,
+  modelStatus,
+  type ContextUsage,
+  type ModelEntry,
+  type ModelPrefs,
+  type VramFit,
+} from "../api";
 import { ComposerChip } from "./Composer";
 
 function formatTokens(n: number): string {
@@ -68,7 +79,7 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
         pr: 0.75,
         borderRadius: "8px",
         bgcolor: "var(--oh-fill)",
-        maxWidth: 440,
+        maxWidth: 520,
         transition: "background-color 120ms",
         "&:hover": { bgcolor: "var(--oh-fill-2)" },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
@@ -80,6 +91,22 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
       </Typography>
       {entry?.parameterSize && (
         <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
+      )}
+      {entry?.loaded && (
+        <Typography
+          title={loadedTitle(entry)}
+          sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-green)", flexShrink: 0 }}
+        >
+          Loaded
+        </Typography>
+      )}
+      {entry?.fit && (
+        <Typography
+          title={modelFitTitle(entry.fit) ?? ""}
+          sx={{ fontSize: 11, color: fitColor(entry.fit), flexShrink: 0 }}
+        >
+          {modelFitLabel(entry.fit)}
+        </Typography>
       )}
       {context && context.window > 0 && (
         <Typography
@@ -154,7 +181,7 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh }:
               </Box>
               <Box sx={{ flex: 1 }}>{m.name}</Box>
               <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>
-                {[m.parameterSize, m.size ? formatBytes(m.size) : null].filter(Boolean).join("  ")}
+                {[m.parameterSize, m.size ? formatBytes(m.size) : null, modelStatus(m)].filter(Boolean).join("  ")}
               </Typography>
             </MenuItem>
           )),
@@ -171,6 +198,31 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh }:
       </MenuItem>
     </Menu>
   );
+}
+
+function fitColor(fit: VramFit): string {
+  switch (fit) {
+    case "fits":
+      return "var(--oh-green)";
+    case "tight":
+      return "var(--oh-orange)";
+    case "spill":
+      return "var(--oh-red)";
+    default: {
+      const unexpected: never = fit;
+      return unexpected;
+    }
+  }
+}
+
+function loadedTitle(model: ModelEntry): string {
+  const vram = model.sizeVram ? ` (${formatBytes(model.sizeVram)} in VRAM)` : "";
+  if (!model.expiresAt) return `Loaded in memory${vram}`;
+  const when = Date.parse(model.expiresAt);
+  if (!Number.isFinite(when)) return `Loaded in memory${vram}`;
+  const year = new Date(when).getUTCFullYear();
+  if (year < 1971 || year > 2100) return `Loaded until you unload it${vram}`;
+  return `Loaded in memory until ${new Date(when).toLocaleTimeString()}${vram}`;
 }
 
 const WINDOWS = [4096, 8192, 16384, 32768];

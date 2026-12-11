@@ -12,6 +12,254 @@ use crate::context::GenParams;
 use crate::error::{AppError, AppResult};
 
 pub const DEFAULT_BASE_URL: &str = "http://localhost:11434";
+/// Sent when the user has not chosen a duration. Long enough to cover a
+/// multi-step agent run, short enough to free memory afterwards.
+pub const DEFAULT_KEEP_ALIVE: &str = "15m";
+pub const DEFAULT_VRAM_BUDGET: &str = "auto";
+
+/// How long Ollama should leave the model loaded after a request.
+/// A duration string is serialized as a string; `-1` is a JSON number.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeepAlive {
+    Seconds(i64),
+    Duration(String),
+}
+
+impl Serialize for KeepAlive {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            KeepAlive::Seconds(n) => serializer.serialize_i64(*n),
+            KeepAlive::Duration(s) => serializer.serialize_str(s),
+        }
+    }
+}
+
+/// A model Ollama currently has in memory, from `GET /api/ps`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunningModel {
+    pub name: String,
+    pub size: u64,
+    pub size_vram: u64,
+    pub expires_at: Option<String>,
+}
+
+/// How an Ollama model's on-disk size compares with the VRAM budget.
+/// `Fits` is under 75%, `Tight` is under 100%, `Spill` is at or over the budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VramFit {
+    Fits,
+    Tight,
+    Spill,
+}
+
+pub fn validate_keep_alive(raw: &str) -> Result<(), String> {
+    let raw = raw.trim();
+    if raw == "-1" {
+        return Ok(());
+    }
+    let lower = raw.to_ascii_lowercase();
+    let Some(unit) = lower.chars().next_back() else {
+        return Err("keep_alive is empty".into());
+    };
+    if !matches!(unit, 's' | 'm' | 'h') {
+        return Err(
+            "keep_alive must be a duration like 15m, or -1 to keep the model loaded".into(),
+        );
+    }
+    let n: u64 = lower[..lower.len() - 1].parse().map_err(|_| {
+        "keep_alive must be a duration like 15m, or -1 to keep the model loaded".to_string()
+    })?;
+    let ok = match unit {
+        's' => (1..=86_400).contains(&n),
+        'm' => (1..=1_440).contains(&n),
+        'h' => (1..=48).contains(&n),
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err("keep_alive duration is out of range".into())
+    }
+}
+
+pub fn validate_vram_budget(raw: &str) -> Result<(), String> {
+    let raw = raw.trim();
+    if raw.eq_ignore_ascii_case("auto") {
+        return Ok(());
+    }
+    let gb: f64 = raw
+        .parse()
+        .map_err(|_| "VRAM budget must be \"auto\" or a number of GB".to_string())?;
+    if gb.is_finite() && (0.5..=512.0).contains(&gb) {
+        Ok(())
+    } else {
+        Err("VRAM budget must be between 0.5 and 512 GB".into())
+    }
+}
+
+/// Uses the saved value when it is valid, otherwise the 15 minute default.
+pub fn keep_alive_from_setting(raw: Option<&str>) -> KeepAlive {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return KeepAlive::Duration(DEFAULT_KEEP_ALIVE.into());
+    };
+    if validate_keep_alive(raw).is_err() {
+        return KeepAlive::Duration(DEFAULT_KEEP_ALIVE.into());
+    }
+    if raw == "-1" {
+        KeepAlive::Seconds(-1)
+    } else {
+        KeepAlive::Duration(raw.to_ascii_lowercase())
+    }
+}
+
+/// Bytes of the configured budget. `auto` uses a detected GPU size when we have one.
+pub fn budget_bytes(setting: &str, detected: Option<u64>) -> Option<u64> {
+    let setting = setting.trim();
+    if setting.is_empty() || setting.eq_ignore_ascii_case("auto") {
+        return detected.filter(|n| *n > 0);
+    }
+    let gb: f64 = setting.parse().ok()?;
+    if !gb.is_finite() || gb <= 0.0 {
+        return None;
+    }
+    Some((gb * 1024.0 * 1024.0 * 1024.0).round() as u64)
+}
+
+pub fn effective_budget_bytes(setting: &str) -> Option<u64> {
+    budget_bytes(setting, detect_vram_bytes())
+}
+
+pub fn classify_fit(model_bytes: u64, budget_bytes: u64) -> VramFit {
+    if budget_bytes == 0 || (model_bytes as u128) >= budget_bytes as u128 {
+        VramFit::Spill
+    } else if (model_bytes as u128) * 100 >= (budget_bytes as u128) * 75 {
+        VramFit::Tight
+    } else {
+        VramFit::Fits
+    }
+}
+
+/// `llama3:latest` and `llama3` are the same model. Different tags are not.
+pub fn same_model(listed: &str, running: &str) -> bool {
+    fn norm(s: &str) -> &str {
+        let s = s.trim();
+        s.strip_suffix(":latest").unwrap_or(s)
+    }
+    let listed = listed.trim();
+    let running = running.trim();
+    !listed.is_empty() && (listed == running || norm(listed) == norm(running))
+}
+
+pub fn parse_ps(json: &str) -> AppResult<Vec<RunningModel>> {
+    let res: PsResponse = serde_json::from_str(json)
+        .map_err(|e| AppError::Other(format!("bad response from Ollama /api/ps: {e}")))?;
+    Ok(res
+        .models
+        .into_iter()
+        .filter_map(RunningModel::from_ps)
+        .collect())
+}
+
+pub fn bytes_to_gb(bytes: u64) -> f64 {
+    let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    (gb * 10.0).round() / 10.0
+}
+
+/// Two thirds of physical memory. Apple Silicon shares RAM with the GPU, so
+/// this is the auto budget when no discrete GPU reports a size.
+pub fn unified_budget(ram_bytes: u64) -> u64 {
+    ram_bytes.saturating_mul(2) / 3
+}
+
+pub fn parse_vram_sysfs(text: &str) -> Option<u64> {
+    let n: u64 = text.split_whitespace().next()?.parse().ok()?;
+    (n > 0).then_some(n)
+}
+
+pub fn detect_vram_bytes() -> Option<u64> {
+    static CACHE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(probe_vram_bytes)
+}
+
+fn probe_vram_bytes() -> Option<u64> {
+    if let Some(bytes) = discrete_gpu_vram() {
+        return Some(bytes);
+    }
+    host_memory().map(unified_budget)
+}
+
+fn host_memory() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+fn discrete_gpu_vram() -> Option<u64> {
+    let entries = std::fs::read_dir("/sys/class/drm").ok()?;
+    let mut best: Option<u64> = None;
+    for entry in entries.flatten() {
+        let path = entry.path().join("device/mem_info_vram_total");
+        let Some(n) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| parse_vram_sysfs(&text))
+        else {
+            continue;
+        };
+        best = Some(best.unwrap_or(0).max(n));
+    }
+    best.filter(|n| *n > 0)
+}
+
+#[derive(Deserialize)]
+struct PsResponse {
+    #[serde(default)]
+    models: Vec<PsModel>,
+}
+
+#[derive(Deserialize)]
+struct PsModel {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    size_vram: u64,
+    #[serde(default)]
+    expires_at: Option<String>,
+}
+
+impl RunningModel {
+    fn from_ps(m: PsModel) -> Option<Self> {
+        let name = if m.name.is_empty() { m.model } else { m.name };
+        if name.is_empty() {
+            return None;
+        }
+        Some(Self {
+            name,
+            size: m.size,
+            size_vram: m.size_vram,
+            expires_at: m.expires_at,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,6 +391,9 @@ struct ChatRequest<'a> {
     /// Ask reasoning models to think, or not. Omitted when the user left it on the model default.
     #[serde(skip_serializing_if = "Option::is_none")]
     think: Option<bool>,
+    /// Omitted when unset, so a caller that does not care keeps Ollama's own default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keep_alive: Option<&'a KeepAlive>,
     options: ChatOptions,
 }
 
@@ -202,6 +453,19 @@ impl Ollama {
             .collect())
     }
 
+    /// Models currently loaded in memory. Fails when Ollama is not running.
+    pub async fn ps(&self) -> AppResult<Vec<RunningModel>> {
+        let text = self
+            .http
+            .get(format!("{}/api/ps", self.base_url))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        parse_ps(&text)
+    }
+
     /// Streams a chat completion, calling `on_chunk` for each parsed line.
     /// Returns when the backend reports `done`, the stream ends, or `cancel` is set.
     pub async fn chat_stream<F>(
@@ -228,6 +492,7 @@ impl Ollama {
                 stream: true,
                 tools,
                 think: params.think,
+                keep_alive: params.keep_alive.as_ref(),
                 options: ChatOptions {
                     num_ctx: params.num_ctx,
                     temperature: params.temperature,
@@ -463,5 +728,173 @@ mod tests {
             started.elapsed()
         );
         assert!(err.to_string().contains("cancelled"));
+    }
+
+    #[test]
+    fn keep_alive_serializes_as_a_duration_or_a_number() {
+        let duration = KeepAlive::Duration("15m".into());
+        let forever = KeepAlive::Seconds(-1);
+        let with_duration = chat_json(Some(&duration));
+        assert_eq!(with_duration["keep_alive"], "15m");
+        assert_eq!(with_duration["options"]["num_ctx"], 8192);
+        assert!(with_duration.get("tools").is_none());
+        assert!(with_duration["options"].get("temperature").is_none());
+
+        let with_forever = chat_json(Some(&forever));
+        assert_eq!(with_forever["keep_alive"], -1);
+
+        let omitted = chat_json(None);
+        assert!(omitted.get("keep_alive").is_none());
+    }
+
+    fn chat_json(keep_alive: Option<&KeepAlive>) -> Value {
+        serde_json::to_value(&ChatRequest {
+            model: "m",
+            messages: &[],
+            stream: true,
+            tools: None,
+            think: None,
+            keep_alive,
+            options: ChatOptions {
+                num_ctx: 8192,
+                temperature: None,
+            },
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn parses_ps_and_ignores_unknown_fields() {
+        let models = parse_ps(
+            r#"{"models":[{"name":"qwen2.5:7b","model":"qwen2.5:7b","size":4000000000,"size_vram":3800000000,"expires_at":"2026-12-11T01:00:00Z","digest":"abc","details":{"parameter_size":"7B"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].name, "qwen2.5:7b");
+        assert_eq!(models[0].size, 4_000_000_000);
+        assert_eq!(models[0].size_vram, 3_800_000_000);
+        assert_eq!(
+            models[0].expires_at.as_deref(),
+            Some("2026-12-11T01:00:00Z")
+        );
+
+        let from_model_field =
+            parse_ps(r#"{"models":[{"model":"llama3:latest","size":10}]}"#).unwrap();
+        assert_eq!(from_model_field[0].name, "llama3:latest");
+        assert_eq!(from_model_field[0].size_vram, 0);
+        assert!(from_model_field[0].expires_at.is_none());
+
+        assert!(parse_ps("{}").unwrap().is_empty());
+        assert!(parse_ps(r#"{"models":[{"size":1}]}"#).unwrap().is_empty());
+        assert!(parse_ps("not json").is_err());
+    }
+
+    #[test]
+    fn classifies_vram_fit_at_the_boundaries() {
+        let gb = 1024u64 * 1024 * 1024;
+        let budget = 16 * gb;
+        assert_eq!(classify_fit(4 * gb, budget), VramFit::Fits);
+        assert_eq!(classify_fit(budget * 75 / 100 - 1, budget), VramFit::Fits);
+        assert_eq!(classify_fit(budget * 75 / 100, budget), VramFit::Tight);
+        assert_eq!(classify_fit(budget - 1, budget), VramFit::Tight);
+        assert_eq!(classify_fit(budget, budget), VramFit::Spill);
+        assert_eq!(classify_fit(budget + gb, budget), VramFit::Spill);
+        assert_eq!(classify_fit(1, 0), VramFit::Spill);
+    }
+
+    #[test]
+    fn keep_alive_and_budget_settings_parse() {
+        assert_eq!(
+            keep_alive_from_setting(None),
+            KeepAlive::Duration("15m".into())
+        );
+        assert_eq!(
+            keep_alive_from_setting(Some("10m")),
+            KeepAlive::Duration("10m".into())
+        );
+        assert_eq!(
+            keep_alive_from_setting(Some("30M")),
+            KeepAlive::Duration("30m".into())
+        );
+        assert_eq!(keep_alive_from_setting(Some("-1")), KeepAlive::Seconds(-1));
+        assert_eq!(
+            keep_alive_from_setting(Some("nope")),
+            KeepAlive::Duration("15m".into())
+        );
+        assert!(validate_keep_alive("15m").is_ok());
+        assert!(validate_keep_alive("-1").is_ok());
+        assert!(validate_keep_alive("0m").is_err());
+        assert!(validate_keep_alive("15").is_err());
+
+        assert!(validate_vram_budget("auto").is_ok());
+        assert!(validate_vram_budget("16").is_ok());
+        assert!(validate_vram_budget("7.5").is_ok());
+        assert!(validate_vram_budget("0").is_err());
+        assert!(validate_vram_budget("lots").is_err());
+
+        assert_eq!(budget_bytes("auto", None), None);
+        assert_eq!(
+            budget_bytes("auto", Some(8 * 1024 * 1024 * 1024)),
+            Some(8 * 1024 * 1024 * 1024)
+        );
+        assert_eq!(budget_bytes("16", Some(1)), Some(16 * 1024 * 1024 * 1024));
+        assert_eq!(budget_bytes("", None), None);
+    }
+
+    #[test]
+    fn model_names_match_with_or_without_latest() {
+        assert!(same_model("llama3", "llama3:latest"));
+        assert!(same_model("llama3:latest", "llama3"));
+        assert!(same_model("qwen2.5:7b", "qwen2.5:7b"));
+        assert!(!same_model("qwen2.5:7b", "qwen2.5:14b"));
+        assert!(!same_model("", "llama3"));
+    }
+
+    #[test]
+    fn parses_sysfs_vram_and_unified_memory_share() {
+        assert_eq!(parse_vram_sysfs("17179869184\n"), Some(17_179_869_184));
+        assert_eq!(parse_vram_sysfs("0\n"), None);
+        assert_eq!(parse_vram_sysfs("nope"), None);
+        assert_eq!(
+            unified_budget(24 * 1024 * 1024 * 1024),
+            16 * 1024 * 1024 * 1024
+        );
+        assert_eq!(bytes_to_gb(16 * 1024 * 1024 * 1024), 16.0);
+        let _ = detect_vram_bytes();
+    }
+
+    /// The chat POST carries keep_alive so a later step does not reload the model.
+    #[tokio::test]
+    async fn chat_request_sends_keep_alive() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let n = sock.read(&mut buf).await.unwrap();
+            *seen2.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let body = "{\"done\":true}\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let params = crate::context::GenParams {
+            keep_alive: Some(KeepAlive::Duration("30m".into())),
+            ..crate::context::GenParams::default()
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        client
+            .chat_stream("m", &[], None, &params, &cancel, |_| Ok(()))
+            .await
+            .unwrap();
+        let req = seen.lock().unwrap().clone();
+        assert!(req.contains("\"keep_alive\":\"30m\""), "{req}");
     }
 }

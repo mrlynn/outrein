@@ -145,6 +145,15 @@ pub struct ModelEntry {
     pub backend_name: String,
     pub size: u64,
     pub parameter_size: Option<String>,
+    /// True when this Ollama model is currently loaded in memory.
+    pub loaded: bool,
+    /// Bytes of the loaded copy that Ollama reports are in VRAM.
+    pub size_vram: Option<u64>,
+    /// When Ollama plans to unload the model. Null when it is not loaded.
+    pub expires_at: Option<String>,
+    /// How `size` compares with the configured VRAM budget. Null for non-Ollama
+    /// models and when no budget is known.
+    pub fit: Option<ollama::VramFit>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -184,6 +193,10 @@ pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
                 backend_name: cfg.name.clone(),
                 size: m.size,
                 parameter_size: m.parameter_size,
+                loaded: false,
+                size_vram: None,
+                expires_at: None,
+                fit: None,
             })),
             Err(e) => out.unreachable.push(Unreachable {
                 backend_name: cfg.name.clone(),
@@ -192,6 +205,37 @@ pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
         }
     }
     out
+}
+
+/// Marks Ollama models that are loaded and classifies each against the VRAM budget.
+/// Other backends are left without a loaded flag or a fit, so the picker can hide both.
+pub fn annotate_runtime(
+    list: &mut ModelList,
+    ollama_ids: &std::collections::HashSet<String>,
+    running: &[(String, ollama::RunningModel)],
+    budget: Option<u64>,
+) {
+    for entry in &mut list.models {
+        entry.loaded = false;
+        entry.size_vram = None;
+        entry.expires_at = None;
+        entry.fit = None;
+        if !ollama_ids.contains(&entry.backend_id) {
+            continue;
+        }
+        if let Some((_, live)) = running.iter().find(|(id, live)| {
+            id == &entry.backend_id && ollama::same_model(&entry.name, &live.name)
+        }) {
+            entry.loaded = true;
+            entry.size_vram = Some(live.size_vram);
+            entry.expires_at = live.expires_at.clone();
+        }
+        if let Some(budget) = budget.filter(|n| *n > 0)
+            && entry.size > 0
+        {
+            entry.fit = Some(ollama::classify_fit(entry.size, budget));
+        }
+    }
 }
 
 /// Whether an error means "this model/server can't do native tool calls".
@@ -256,5 +300,60 @@ mod tests {
         .await;
         assert!(list.models.is_empty());
         assert_eq!(list.unreachable[0].backend_name, "Nowhere");
+    }
+
+    fn entry(backend: &str, name: &str, size: u64) -> ModelEntry {
+        ModelEntry {
+            key: format!("{backend}::{name}"),
+            name: name.into(),
+            backend_id: backend.into(),
+            backend_name: backend.into(),
+            size,
+            parameter_size: None,
+            loaded: false,
+            size_vram: None,
+            expires_at: None,
+            fit: None,
+        }
+    }
+
+    #[test]
+    fn annotates_loaded_ollama_models_and_leaves_other_backends_alone() {
+        let gb = 1024u64 * 1024 * 1024;
+        let mut list = ModelList {
+            models: vec![
+                entry("ollama", "qwen2.5:7b", 4 * gb),
+                entry("ollama", "llama3", 20 * gb),
+                entry("ollama", "tiny", 0),
+                entry("lmstudio", "qwen2.5:7b", 4 * gb),
+            ],
+            unreachable: Vec::new(),
+        };
+        let ids = std::collections::HashSet::from(["ollama".to_string()]);
+        let running = [(
+            "ollama".into(),
+            ollama::RunningModel {
+                name: "llama3:latest".into(),
+                size: 20 * gb,
+                size_vram: 12 * gb,
+                expires_at: Some("2026-12-11T01:00:00Z".into()),
+            },
+        )];
+        annotate_runtime(&mut list, &ids, &running, Some(16 * gb));
+        assert!(!list.models[0].loaded);
+        assert_eq!(list.models[0].fit, Some(ollama::VramFit::Fits));
+        assert!(list.models[1].loaded);
+        assert_eq!(list.models[1].size_vram, Some(12 * gb));
+        assert_eq!(
+            list.models[1].expires_at.as_deref(),
+            Some("2026-12-11T01:00:00Z")
+        );
+        assert_eq!(list.models[1].fit, Some(ollama::VramFit::Spill));
+        assert!(list.models[2].fit.is_none(), "unknown size has no fit");
+        assert!(!list.models[3].loaded);
+        assert!(list.models[3].fit.is_none());
+
+        annotate_runtime(&mut list, &ids, &[], None);
+        assert!(list.models.iter().all(|m| !m.loaded && m.fit.is_none()));
     }
 }
