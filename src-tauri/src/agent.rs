@@ -320,6 +320,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     state.mcp.set_workspace_root(workspace.clone()).await;
     let turn_id = user_message.id.clone();
     send(on_event, ChatEvent::Started { user_message })?;
+    crate::trace::begin(state, &conv, &model);
 
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
     state
@@ -460,6 +461,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         )?
                     };
                     send(on_event, ChatEvent::ToolResult { message })?;
+                    crate::trace::record_tool_result(state, &conv, &call.name, ok, &output);
                     if ok && router::is_edit(&call.name) {
                         files_modified = true;
                     }
@@ -581,6 +583,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     }
     .await;
 
+    crate::trace::finish(state, &conv, &crate::title_from(&content));
     state.running.lock().unwrap().remove(&conv);
     state
         .pending
@@ -731,6 +734,7 @@ async fn stream_once(
     }
     wire.extend(prepare_history(&history, prompt_mode));
     let native_tools = (env.use_tools && !prompt_mode).then_some(env.tool_defs);
+    crate::trace::record_request(env.state, env.conv, &wire, native_tools, prompt_mode);
     let tool_tokens = native_tools
         .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
         .unwrap_or(0);
@@ -750,6 +754,7 @@ async fn stream_once(
     params.keep_alive = Some(load_keep_alive(env.state));
 
     let mut text = String::new();
+    let turn_started = std::time::Instant::now();
     let mut shown_v = 0usize;
     let mut shown_r = 0usize;
     let mut calls: Vec<ToolCall> = Vec::new();
@@ -814,6 +819,13 @@ async fn stream_once(
                     ),
                 },
             )?;
+            crate::trace::record_note(
+                env.state,
+                env.conv,
+                "repair",
+                "Switched to prompt-mode tools",
+                "The server refused native tool calling, so the next turn describes the tools in the system prompt and reads <tool_call> blocks from the reply.",
+            );
             return Ok(Streamed::RetryPrompt);
         }
         if cancel.load(Ordering::SeqCst) && !text.is_empty() {
@@ -843,6 +855,14 @@ async fn stream_once(
     for call in &mut calls {
         call.normalize();
     }
+    crate::trace::record_model(
+        env.state,
+        env.conv,
+        &answer,
+        &calls,
+        *env.tps,
+        turn_started.elapsed().as_millis() as u64,
+    );
     Ok(Streamed::Reply { answer, calls })
 }
 
@@ -1481,6 +1501,8 @@ mod tests {
             pending: std::sync::Mutex::new(HashMap::new()),
             reviews: std::sync::Mutex::new(HashMap::new()),
             mcp: crate::mcp::McpManager::default(),
+            data_dir: std::env::temp_dir(),
+            trace_logs: std::sync::Mutex::new(HashMap::new()),
         }
     }
 

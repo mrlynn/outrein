@@ -5,7 +5,20 @@ import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
 import ChatIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
 import CloseIcon from "@mui/icons-material/CancelRounded";
+import ExploreIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import ScienceIcon from "@mui/icons-material/ScienceOutlined";
+import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
 import { modelName, type Conversation } from "../api";
+
+export type Section = "explore" | "compare" | "test" | "runs" | "chat";
+
+const NAV: { id: Section; label: string; hint: string }[] = [
+  { id: "explore", label: "Explore", hint: "⌘1" },
+  { id: "compare", label: "Compare", hint: "⌘2" },
+  { id: "test", label: "Test", hint: "⌘3" },
+  { id: "runs", label: "Runs", hint: "⌘4" },
+  { id: "chat", label: "Chat", hint: "⌘5" },
+];
 
 export interface BackendStatus {
   modelCount: number;
@@ -25,6 +38,8 @@ interface Props {
   onRename: (id: string, title: string) => void;
   onOpenSettings: () => void;
   status: BackendStatus;
+  section: Section;
+  onSection: (section: Section) => void;
 }
 
 interface Row {
@@ -106,9 +121,9 @@ function SidebarRow({
         py: 0.625,
         mx: 1,
         borderRadius: "6px",
-        color: selected ? "#fff" : "var(--oh-label)",
-        bgcolor: selected ? "var(--oh-accent)" : "transparent",
-        "&:hover": { bgcolor: selected ? "var(--oh-accent)" : "var(--oh-fill)" },
+        color: "var(--oh-label)",
+        bgcolor: selected ? "var(--oh-fill-2)" : "transparent",
+        "&:hover": { bgcolor: selected ? "var(--oh-fill-2)" : "var(--oh-fill)" },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
       }}
     >
@@ -143,7 +158,7 @@ function SidebarRow({
         {row.secondary && (
           <Typography
             noWrap
-            sx={{ fontSize: 11, lineHeight: 1.3, color: selected ? "rgba(255,255,255,0.78)" : "var(--oh-label-2)" }}
+            sx={{ fontSize: 11, lineHeight: 1.3, color: "var(--oh-label-2)" }}
           >
             {row.secondary}
           </Typography>
@@ -164,6 +179,8 @@ export function Sidebar({
   onRename,
   onOpenSettings,
   status,
+  section,
+  onSection,
 }: Props) {
   const selected = conversations.find((c) => c.id === selectedId);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -202,6 +219,52 @@ export function Sidebar({
     >
       <Box data-tauri-drag-region sx={{ height: "var(--oh-toolbar-h)", flexShrink: 0 }} />
 
+      <Box component="nav" aria-label="Sections" sx={{ px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 0.25 }}>
+        {NAV.map((item) => {
+          const active = section === item.id;
+          const Icon =
+            item.id === "explore"
+              ? ExploreIcon
+              : item.id === "compare"
+                ? CompareArrowsIcon
+                : item.id === "test"
+                  ? ScienceIcon
+                  : item.id === "runs"
+                    ? TimelineIcon
+                    : ChatIcon;
+          return (
+            <Box
+              key={item.id}
+              role="button"
+              tabIndex={0}
+              aria-current={active ? "page" : undefined}
+              aria-label={item.label}
+              onClick={() => onSection(item.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onSection(item.id);
+              }}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                mx: 0.5,
+                px: 1,
+                py: 0.6,
+                borderRadius: "var(--oh-radius-xs)",
+                bgcolor: active ? "var(--oh-fill-2)" : "transparent",
+                color: "var(--oh-label)",
+                "&:hover": { bgcolor: active ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+              }}
+            >
+              <Icon sx={{ fontSize: 16, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+              <Typography sx={{ fontSize: 13, fontWeight: active ? 600 : 500, flex: 1 }}>{item.label}</Typography>
+              <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{item.hint}</Typography>
+            </Box>
+          );
+        })}
+      </Box>
+
+      {section === "chat" && (
       <Box sx={{ px: 1.25, pb: 1 }}>
         <Box
           sx={{
@@ -234,19 +297,28 @@ export function Sidebar({
           )}
         </Box>
       </Box>
+      )}
 
       <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
-        {conversations.length === 0 && (
+        {section !== "chat" && (
+          <Typography sx={{ px: 2.25, py: 1.5, fontSize: 12, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
+            {section === "explore" && "A library of models on this Mac and on Hugging Face."}
+            {section === "compare" && "Specs and live replies, two to four models."}
+            {section === "test" && "Short probes that show where models differ."}
+            {section === "runs" && "The harness timeline for a chat, a probe, or a bake-off."}
+          </Typography>
+        )}
+        {section === "chat" && conversations.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
             Your chats appear here. Press ⌘N to start one.
           </Typography>
         )}
-        {conversations.length > 0 && rows.length === 0 && (
+        {section === "chat" && conversations.length > 0 && rows.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
             No chats match “{search}”.
           </Typography>
         )}
-        {groups.map((g) => (
+        {section === "chat" && groups.map((g) => (
           <Box key={g.label} sx={{ mb: 1 }}>
             <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-3)" }}>
               {g.label}

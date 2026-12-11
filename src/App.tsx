@@ -29,8 +29,11 @@ import {
 import { ProfilesDialog } from "./components/ProfilesDialog";
 import { CompareView } from "./components/CompareView";
 import { BakeoffView } from "./components/BakeoffView";
+import { ExploreView } from "./components/ExploreView";
+import { TestView } from "./components/TestView";
+import { InspectorView } from "./components/InspectorView";
 import { ChangesetReview } from "./components/ChangesetReview";
-import { Sidebar, type BackendStatus } from "./components/Sidebar";
+import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Composer, ComposerChip } from "./components/Composer";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
@@ -72,7 +75,12 @@ type CommandId =
   | "choose-model"
   | "prev-chat"
   | "next-chat"
-  | "toggle-tools";
+  | "toggle-tools"
+  | "go-explore"
+  | "go-compare"
+  | "go-test"
+  | "go-runs"
+  | "go-chat";
 
 /** Shortcuts, matching the menu bar. Used in the browser preview and as a fallback. */
 function shortcutFor(e: KeyboardEvent): CommandId | null {
@@ -91,6 +99,11 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (k === ".") return "stop";
   if (k === "l") return "focus-composer";
   if (k === "f") return "find";
+  if (k === "1") return "go-explore";
+  if (k === "2") return "go-compare";
+  if (k === "3") return "go-test";
+  if (k === "4") return "go-runs";
+  if (k === "5") return "go-chat";
   return null;
 }
 
@@ -103,6 +116,8 @@ export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [section, setSection] = useState<Section>("explore");
+  const [libraryIds, setLibraryIds] = useState<string[]>([]);
   const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
   const [draftReview, setDraftReview] = useState<boolean | null>(null);
   const [compareKey, setCompareKey] = useState(0);
@@ -198,7 +213,19 @@ export default function App() {
     : null;
 
   const windowTitle =
-    view === "compare" ? (current?.title ?? "New Comparison") : view === "bakeoff" ? "Model bake-off" : (current?.title ?? "New Chat");
+    section === "explore"
+      ? "Explore"
+      : section === "compare"
+        ? (current?.title ?? "Compare")
+        : section === "test"
+          ? "Test"
+          : section === "runs"
+            ? "Runs"
+            : view === "compare"
+              ? (current?.title ?? "New Comparison")
+              : view === "bakeoff"
+                ? "Model bake-off"
+                : (current?.title ?? "New Chat");
   useEffect(() => {
     document.title = windowTitle;
     getCurrentWindow()
@@ -270,6 +297,7 @@ export default function App() {
   const focusComposer = () => setTimeout(() => composerRef.current?.focus(), 0);
 
   const newChat = () => {
+    setSection("chat");
     setView("chat");
     setSelectedId(null);
     setDraftWorkspace(null);
@@ -285,6 +313,7 @@ export default function App() {
       setDraftProfileId(current.profileId);
     }
     setSelectedId(null);
+    setSection("test");
     setView("bakeoff");
     setError(null);
   };
@@ -295,6 +324,7 @@ export default function App() {
       setDraftProfileId(current.profileId);
     }
     setSelectedId(null);
+    setSection("compare");
     setView("compare");
     setCompareKey((k) => k + 1);
   };
@@ -302,7 +332,9 @@ export default function App() {
   const selectChat = (id: string) => {
     setSelectedId(id);
     const c = conversations.find((x) => x.id === id);
-    setView(c?.compareGroup ? "compare" : "chat");
+    const comparing = !!c?.compareGroup;
+    setSection(comparing ? "compare" : "chat");
+    setView(comparing ? "compare" : "chat");
     setCompareKey((k) => k + 1);
     setError(null);
   };
@@ -383,6 +415,14 @@ export default function App() {
     "prev-chat": () => step(-1),
     "next-chat": () => step(1),
     "toggle-tools": () => !busy && setUseTools((t) => !t),
+    "go-explore": () => setSection("explore"),
+    "go-compare": () => setSection("compare"),
+    "go-test": () => setSection("test"),
+    "go-runs": () => setSection("runs"),
+    "go-chat": () => {
+      setSection("chat");
+      setView("chat");
+    },
   };
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -420,6 +460,11 @@ export default function App() {
 
   const commands: Command[] = useMemo(
     () => [
+      { id: "go-explore", section: "Go", title: "Explore", hint: "⌘1", icon: <MemoryIcon />, keywords: "models library", run: () => setSection("explore") },
+      { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => setSection("compare") },
+      { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => setSection("test") },
+      { id: "go-runs", section: "Go", title: "Runs", hint: "⌘4", icon: <ChatIcon />, keywords: "inspector timeline", run: () => setSection("runs") },
+      { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { setSection("chat"); setView("chat"); } },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
       { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <ScienceIcon />, keywords: "compare models benchmark", run: newBakeoff },
@@ -480,11 +525,19 @@ export default function App() {
     }
   };
   const subtitle =
-    view === "compare"
-      ? "Same prompt, two models"
-      : view === "bakeoff"
-        ? "Same task, isolated copies"
-        : [workspace ? basename(workspace) : null, profile?.name].filter(Boolean).join(", ") || "No workspace";
+    section === "explore"
+      ? "Models on this Mac and on Hugging Face"
+      : section === "compare"
+        ? "Specs and the same prompt, side by side"
+        : section === "test"
+          ? "Probes that show where models differ"
+          : section === "runs"
+            ? "The harness, one step at a time"
+            : view === "compare"
+              ? "Same prompt, two models"
+              : view === "bakeoff"
+                ? "Same task, isolated copies"
+                : [workspace ? basename(workspace) : null, profile?.name].filter(Boolean).join(", ") || "No workspace";
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
 
@@ -572,6 +625,15 @@ export default function App() {
             onRename={renameChat}
             onOpenSettings={() => setSettingsOpen(true)}
             status={status}
+            section={section}
+            onSection={(next) => {
+              setSection(next);
+              if (next === "chat") setView("chat");
+              if (next === "compare" && !compareGroup) {
+                setSelectedId(null);
+                setView("compare");
+              }
+            }}
           />
         </Box>
       </Box>
@@ -614,7 +676,7 @@ export default function App() {
             </Typography>
           </Box>
           <Box ref={pillRef} sx={{ minWidth: 0 }}>
-            {view === "chat" && (
+            {section === "chat" && view === "chat" && (
               <ModelPill
                 model={model}
                 models={models}
@@ -655,7 +717,42 @@ export default function App() {
           </Box>
         </Box>
 
-        {view === "bakeoff" ? (
+        {section === "explore" ? (
+          <ExploreView
+            onCompare={(id) => {
+              setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
+              setSection("compare");
+            }}
+          />
+        ) : section === "compare" ? (
+          <CompareView
+            key={compareKey}
+            group={compareGroup}
+            models={models}
+            workspace={workspace}
+            profileId={profileId}
+            profileName={profile?.name ?? null}
+            initialUseTools={useTools}
+            libraryIds={libraryIds}
+            onChooseWorkspace={chooseWorkspace}
+            onCreated={(convs) => {
+              setConversations((cs) => [...convs, ...cs]);
+              setSelectedId(convs[0].id);
+            }}
+            onActivity={loadConversations}
+          />
+        ) : section === "test" ? (
+          <TestView
+            models={models}
+            workspace={workspace}
+            profile={profile ?? null}
+            useTools={useTools}
+            onChooseWorkspace={chooseWorkspace}
+            openBakeoff={view === "bakeoff"}
+          />
+        ) : section === "runs" ? (
+          <InspectorView onOpenChat={selectChat} />
+        ) : view === "bakeoff" ? (
           <BakeoffView
             models={models}
             workspace={workspace}

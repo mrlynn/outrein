@@ -229,6 +229,174 @@ pub fn parse_embeddings(body: &str) -> AppResult<Vec<Vec<f32>>> {
     Ok(out)
 }
 
+/// What `POST /api/show` says about one installed model.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaShow {
+    pub modelfile: String,
+    pub parameters: String,
+    pub template: String,
+    pub family: Option<String>,
+    pub families: Vec<String>,
+    pub parameter_size: Option<String>,
+    pub quantization: Option<String>,
+    pub format: Option<String>,
+    pub parent_model: Option<String>,
+    pub parameter_count: Option<u64>,
+    pub context_length: Option<u64>,
+    pub architecture: Option<String>,
+    pub embedding_length: Option<u64>,
+    pub block_count: Option<u64>,
+    pub capabilities: Vec<String>,
+    pub license: Option<String>,
+}
+
+fn json_u64(v: &Value) -> Option<u64> {
+    if let Some(n) = v.as_u64() {
+        return Some(n);
+    }
+    let n = v.as_f64()?;
+    (n.is_finite() && n >= 0.0).then_some(n.round() as u64)
+}
+
+fn info_u64(info: &serde_json::Map<String, Value>, suffix: &str) -> Option<u64> {
+    let dotted = format!(".{suffix}");
+    info.iter()
+        .find(|(k, _)| k.as_str() == suffix || k.ends_with(&dotted))
+        .and_then(|(_, v)| json_u64(v))
+}
+
+fn info_str(info: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+    info.iter()
+        .find(|(k, _)| k.as_str() == key || k.ends_with(&format!(".{key}")))
+        .and_then(|(_, v)| v.as_str().map(str::to_string))
+        .filter(|s| !s.is_empty())
+}
+
+/// Parses an Ollama `/api/show` body. `model_info` keys are namespaced
+/// (`qwen2.context_length`), so numeric facts are matched by suffix.
+pub fn parse_show(body: &str) -> AppResult<OllamaShow> {
+    let v: Value = serde_json::from_str(body)
+        .map_err(|e| AppError::Other(format!("bad response from Ollama /api/show: {e}")))?;
+    if let Some(err) = v.get("error").and_then(Value::as_str) {
+        return Err(AppError::Other(err.to_string()));
+    }
+    let details = v.get("details");
+    let info = v
+        .get("model_info")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let families = details
+        .and_then(|d| d.get("families"))
+        .and_then(Value::as_array)
+        .map(|xs| {
+            xs.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let capabilities = v
+        .get("capabilities")
+        .and_then(Value::as_array)
+        .map(|xs| {
+            xs.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(OllamaShow {
+        modelfile: v
+            .get("modelfile")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        parameters: v
+            .get("parameters")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        template: v
+            .get("template")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        family: details
+            .and_then(|d| d.get("family"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
+        families,
+        parameter_size: details
+            .and_then(|d| d.get("parameter_size"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
+        quantization: details
+            .and_then(|d| d.get("quantization_level"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
+        format: details
+            .and_then(|d| d.get("format"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
+        parent_model: details
+            .and_then(|d| d.get("parent_model"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
+        parameter_count: info_u64(&info, "parameter_count"),
+        context_length: info_u64(&info, "context_length"),
+        architecture: info_str(&info, "architecture"),
+        embedding_length: info_u64(&info, "embedding_length"),
+        block_count: info_u64(&info, "block_count"),
+        capabilities,
+        license: v
+            .get("license")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+    })
+}
+
+/// One NDJSON line from `POST /api/pull`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullProgress {
+    pub status: String,
+    pub completed: Option<u64>,
+    pub total: Option<u64>,
+    pub done: bool,
+}
+
+pub fn parse_pull_line(line: &str) -> AppResult<PullProgress> {
+    let line = line.trim();
+    if line.is_empty() {
+        return Err(AppError::Other("empty pull status from Ollama".into()));
+    }
+    let v: Value = serde_json::from_str(line)
+        .map_err(|e| AppError::Other(format!("bad pull status from Ollama: {e}")))?;
+    if let Some(err) = v.get("error").and_then(Value::as_str) {
+        return Err(AppError::Other(err.to_string()));
+    }
+    let status = v
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("working")
+        .to_string();
+    let done = status.eq_ignore_ascii_case("success");
+    Ok(PullProgress {
+        status,
+        completed: v.get("completed").and_then(json_u64),
+        total: v.get("total").and_then(json_u64),
+        done,
+    })
+}
+
 pub fn parse_show_capabilities(body: &str) -> AppResult<Vec<String>> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| AppError::Other(format!("bad response from Ollama /api/show: {e}")))?;
@@ -397,6 +565,7 @@ pub struct ModelInfo {
     pub size: u64,
     pub parameter_size: Option<String>,
     pub family: Option<String>,
+    pub quantization: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -415,8 +584,12 @@ struct TagModel {
 
 #[derive(Deserialize)]
 struct TagDetails {
+    #[serde(default)]
     parameter_size: Option<String>,
+    #[serde(default)]
     family: Option<String>,
+    #[serde(default)]
+    quantization_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -577,6 +750,10 @@ impl Ollama {
                 name: m.name,
                 size: m.size,
                 parameter_size: m.details.as_ref().and_then(|d| d.parameter_size.clone()),
+                quantization: m
+                    .details
+                    .as_ref()
+                    .and_then(|d| d.quantization_level.clone()),
                 family: m.details.and_then(|d| d.family),
             })
             .collect())
@@ -595,17 +772,109 @@ impl Ollama {
         parse_catalog(&text)
     }
 
-    async fn show_capabilities(&self, model: &str) -> AppResult<Vec<String>> {
-        let text = self
+    async fn show_raw(&self, model: &str) -> AppResult<String> {
+        let res = self
             .http
             .post(format!("{}/api/show", self.base_url))
+            .timeout(Duration::from_secs(15))
             .json(&json!({ "model": model }))
             .send()
-            .await?
-            .error_for_status()?
-            .text()
-            .await?;
-        parse_show_capabilities(&text)
+            .await;
+        let res = match res {
+            Ok(r) => r,
+            Err(e) if e.is_timeout() => {
+                return Err(AppError::Other(format!(
+                    "Ollama did not answer /api/show for {model} within 15s"
+                )));
+            }
+            Err(e) if e.is_connect() => {
+                return Err(AppError::Other(format!(
+                    "Could not reach Ollama at {}: {e}",
+                    self.base_url
+                )));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            return Err(AppError::Other(format!(
+                "Ollama /api/show returned {status}: {body}"
+            )));
+        }
+        Ok(res.text().await?)
+    }
+
+    async fn show_capabilities(&self, model: &str) -> AppResult<Vec<String>> {
+        parse_show_capabilities(&self.show_raw(model).await?)
+    }
+
+    /// Modelfile, template, parameters, and architecture facts for one model.
+    pub async fn show(&self, model: &str) -> AppResult<OllamaShow> {
+        parse_show(&self.show_raw(model).await?)
+    }
+
+    /// Streams `POST /api/pull`. Calls `on_progress` for each status line.
+    pub async fn pull<F>(&self, model: &str, mut on_progress: F) -> AppResult<()>
+    where
+        F: FnMut(PullProgress) -> AppResult<()>,
+    {
+        let res = self
+            .http
+            .post(format!("{}/api/pull", self.base_url))
+            .json(&json!({ "name": model, "stream": true }))
+            .send()
+            .await;
+        let res = match res {
+            Ok(r) => r,
+            Err(e) if e.is_connect() => {
+                return Err(AppError::Other(format!(
+                    "Could not reach Ollama at {} to install {model}: {e}",
+                    self.base_url
+                )));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            return Err(AppError::Other(format!(
+                "Ollama /api/pull returned {status}: {body}"
+            )));
+        }
+        let mut stream = res.bytes_stream();
+        let mut buf: Vec<u8> = Vec::new();
+        let mut saw_success = false;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk?;
+            buf.extend_from_slice(&chunk);
+            while let Some(pos) = buf.iter().position(|b| *b == b'\n') {
+                let line = buf.drain(..=pos).collect::<Vec<_>>();
+                let line = String::from_utf8_lossy(&line);
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let progress = parse_pull_line(line)?;
+                saw_success = saw_success || progress.done;
+                on_progress(progress)?;
+            }
+        }
+        if !buf.is_empty() {
+            let line = String::from_utf8_lossy(&buf);
+            let line = line.trim();
+            if !line.is_empty() {
+                let progress = parse_pull_line(line)?;
+                saw_success = saw_success || progress.done;
+                on_progress(progress)?;
+            }
+        }
+        if !saw_success {
+            return Err(AppError::Other(format!(
+                "Ollama stopped pulling {model} before it reported success"
+            )));
+        }
+        Ok(())
     }
 
     /// Installed embedding models. Uses `/api/tags` capabilities when Ollama
@@ -1075,6 +1344,43 @@ mod tests {
         );
         assert_eq!(bytes_to_gb(16 * 1024 * 1024 * 1024), 16.0);
         let _ = detect_vram_bytes();
+    }
+
+    #[test]
+    fn parses_ollama_show_modelfile_template_and_architecture() {
+        let body = include_str!("../fixtures/ollama_show.json");
+        let show = parse_show(body).unwrap();
+        assert!(show.modelfile.contains("PARAMETER temperature"));
+        assert!(show.template.contains("<|im_start|>system"));
+        assert_eq!(show.parameters, "temperature 0.7");
+        assert_eq!(show.family.as_deref(), Some("qwen2"));
+        assert_eq!(show.families, vec!["qwen2".to_string()]);
+        assert_eq!(show.parameter_size.as_deref(), Some("7.6B"));
+        assert_eq!(show.quantization.as_deref(), Some("Q4_K_M"));
+        assert_eq!(show.format.as_deref(), Some("gguf"));
+        assert_eq!(show.parameter_count, Some(7_615_616_512));
+        assert_eq!(show.context_length, Some(32_768));
+        assert_eq!(show.architecture.as_deref(), Some("qwen2"));
+        assert_eq!(show.embedding_length, Some(3584));
+        assert_eq!(show.block_count, Some(28));
+        assert!(show.capabilities.iter().any(|c| c == "tools"));
+        assert_eq!(show.license.as_deref(), Some("Apache 2.0"));
+    }
+
+    #[test]
+    fn show_and_pull_errors_are_explicit() {
+        let err = parse_show(r#"{"error":"model 'missing' not found"}"#).unwrap_err();
+        assert!(err.to_string().contains("not found"), "{err}");
+        assert!(parse_show("not json").is_err());
+        let line =
+            parse_pull_line(r#"{"status":"downloading","completed":50,"total":100}"#).unwrap();
+        assert_eq!(line.status, "downloading");
+        assert_eq!(line.completed, Some(50));
+        assert_eq!(line.total, Some(100));
+        assert!(!line.done);
+        assert!(parse_pull_line(r#"{"status":"success"}"#).unwrap().done);
+        let err = parse_pull_line(r#"{"error":"disk full"}"#).unwrap_err();
+        assert!(err.to_string().contains("disk full"), "{err}");
     }
 
     /// The chat POST carries keep_alive so a later step does not reload the model.

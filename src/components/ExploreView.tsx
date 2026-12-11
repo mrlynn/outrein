@@ -1,0 +1,485 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Box, Button, Typography } from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBackRounded";
+import DownloadIcon from "@mui/icons-material/DownloadRounded";
+import {
+  api,
+  type BenchmarkClaim,
+  type ExplorePage,
+  type Explainer,
+  type ModelCard,
+  type ModelProfile,
+  type PullEvent,
+} from "../api";
+import { EmptyNote, ErrorNote, Explainers, FitPill, Page, formatBytes, formatCount, openLink } from "./learn";
+
+type Source = "installed" | "hub";
+
+interface Props {
+  onCompare: (id: string) => void;
+  fixturePage?: ExplorePage;
+  fixtureDetail?: ModelProfile;
+  startOnDetail?: boolean;
+}
+
+export function ExploreView({ onCompare, fixturePage, fixtureDetail, startOnDetail }: Props) {
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<Source>("installed");
+  const [page, setPage] = useState<ExplorePage | null>(fixturePage ?? null);
+  const [loading, setLoading] = useState(!fixturePage);
+  const [error, setError] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(startOnDetail && fixtureDetail ? fixtureDetail.id : null);
+
+  useEffect(() => {
+    if (fixturePage) return;
+    let cancel = false;
+    setLoading(true);
+    const handle = window.setTimeout(() => {
+      api
+        .exploreLibrary(query.trim())
+        .then((next) => {
+          if (!cancel) {
+            setPage(next);
+            setError(null);
+          }
+        })
+        .catch((e: unknown) => {
+          if (!cancel) setError(String(e));
+        })
+        .finally(() => {
+          if (!cancel) setLoading(false);
+        });
+    }, query ? 250 : 0);
+    return () => {
+      cancel = true;
+      window.clearTimeout(handle);
+    };
+  }, [query, fixturePage]);
+
+  const cards = source === "installed" ? (page?.installed ?? []) : (page?.hub ?? []);
+  const shown = useMemo(() => {
+    if (!fixturePage || !query.trim()) return cards;
+    const q = query.trim().toLowerCase();
+    return cards.filter((c) => `${c.name} ${c.publisher ?? ""} ${c.family ?? ""}`.toLowerCase().includes(q));
+  }, [cards, fixturePage, query]);
+
+  if (detailId) {
+    return (
+      <ModelDetail
+        id={detailId}
+        fixture={fixtureDetail && fixtureDetail.id === detailId ? fixtureDetail : undefined}
+        explainers={page?.explainers ?? []}
+        onBack={() => setDetailId(null)}
+        onCompare={onCompare}
+      />
+    );
+  }
+
+  return (
+    <Page
+      title="Explore"
+      subtitle="Models on this machine, and models you can read about before you install them."
+    >
+      <Box
+        component="input"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search by name, family, or publisher"
+        aria-label="Search models"
+        sx={{
+          width: "100%",
+          maxWidth: 560,
+          mb: 2.5,
+          border: 0,
+          outline: 0,
+          font: "inherit",
+          fontSize: 15,
+          px: 1.75,
+          py: 1.15,
+          borderRadius: "var(--oh-radius-md)",
+          color: "var(--oh-label)",
+          bgcolor: "var(--oh-fill)",
+          "&:focus": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
+        }}
+      />
+
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2.5 }}>
+        <Segment
+          value={source}
+          onChange={setSource}
+          options={[
+            { id: "installed", label: `On this Mac${page ? ` · ${page.installed.length}` : ""}` },
+            { id: "hub", label: "Hugging Face" },
+          ]}
+        />
+        {page?.detectedVramGb != null && (
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", ml: 1 }}>
+            About {page.detectedVramGb.toFixed(0)} GB detected
+          </Typography>
+        )}
+        {page?.hubFromCache && source === "hub" && (
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Saved copy</Typography>
+        )}
+      </Box>
+
+      {page && <Explainers items={page.explainers.slice(0, 5)} />}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {page?.hubError && source === "hub" && <ErrorNote>{page.hubError}</ErrorNote>}
+
+      {loading && !page && (
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 1.5 }}>
+          {[0, 1, 2, 3].map((i) => (
+            <Box key={i} className="oh-skeleton" sx={{ height: 148 }} />
+          ))}
+        </Box>
+      )}
+
+      {!loading && shown.length === 0 && (
+        <EmptyNote
+          title={source === "installed" ? "No models installed" : "Nothing matched"}
+          body={
+            source === "installed"
+              ? "Ollama models you have pulled show up here. Search Hugging Face to read a card before you install one."
+              : "Try a family name, such as Qwen or Llama, or check that you can reach Hugging Face."
+          }
+        />
+      )}
+
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 1.5 }}>
+        {shown.map((card) => (
+          <ModelTile key={card.id} card={card} onOpen={() => setDetailId(card.id)} />
+        ))}
+      </Box>
+    </Page>
+  );
+}
+
+function Segment<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: { id: T; label: string }[];
+  onChange: (id: T) => void;
+}) {
+  return (
+    <Box
+      role="tablist"
+      sx={{ display: "inline-flex", p: 0.35, borderRadius: "999px", bgcolor: "var(--oh-fill)", gap: 0.25 }}
+    >
+      {options.map((opt) => {
+        const selected = opt.id === value;
+        return (
+          <Box
+            key={opt.id}
+            component="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onChange(opt.id)}
+            sx={{
+              border: 0,
+              cursor: "pointer",
+              font: "inherit",
+              fontSize: 13,
+              fontWeight: 600,
+              px: 1.4,
+              py: 0.55,
+              borderRadius: "999px",
+              color: selected ? "var(--oh-label)" : "var(--oh-label-2)",
+              bgcolor: selected ? "var(--oh-elevated)" : "transparent",
+              boxShadow: selected ? "var(--oh-shadow-card)" : "none",
+            }}
+          >
+            {opt.label}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+function ModelTile({ card, onOpen }: { card: ModelCard; onOpen: () => void }) {
+  const meta = [card.parameterLabel, card.quantization, card.family].filter(Boolean).join(" · ");
+  return (
+    <Box
+      className="oh-card"
+      component="button"
+      onClick={onOpen}
+      aria-label={`Open ${card.name}`}
+      sx={{
+        textAlign: "left",
+        border: 0,
+        cursor: "pointer",
+        font: "inherit",
+        color: "inherit",
+        p: 2,
+        display: "flex",
+        flexDirection: "column",
+        gap: 0.75,
+        minHeight: 148,
+      }}
+    >
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
+          {card.name}
+        </Typography>
+        {card.installed && (
+          <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-accent)" }}>Installed</Typography>
+        )}
+      </Box>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+        {card.publisher || card.source}
+        {meta ? ` · ${meta}` : ""}
+      </Typography>
+      <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: "var(--oh-label)", flex: 1 }}>
+        {card.blurb}
+      </Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <FitPill fit={card.fit} />
+        {card.downloads != null && (
+          <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{formatCount(card.downloads)} downloads</Typography>
+        )}
+        {card.likes != null && (
+          <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{formatCount(card.likes)} likes</Typography>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+function ModelDetail({
+  id,
+  fixture,
+  explainers,
+  onBack,
+  onCompare,
+}: {
+  id: string;
+  fixture?: ModelProfile;
+  explainers: Explainer[];
+  onBack: () => void;
+  onCompare: (id: string) => void;
+}) {
+  const [profile, setProfile] = useState<ModelProfile | null>(fixture ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const [pulling, setPulling] = useState<string | null>(null);
+  const [pulled, setPulled] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+
+  useEffect(() => {
+    if (fixture) return;
+    let cancel = false;
+    setProfile(null);
+    api
+      .modelDetail(id)
+      .then((next) => {
+        if (!cancel) setProfile(next);
+      })
+      .catch((e: unknown) => {
+        if (!cancel) setError(String(e));
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [id, fixture]);
+
+  const pull = (name: string) => {
+    setPulling("Starting…");
+    setError(null);
+    api
+      .pullModel(name, (event: PullEvent) => {
+        if (event.event === "progress") {
+          const { completed, total, status } = event.data;
+          setPulling(total && completed != null ? `${status} · ${Math.round((completed / total) * 100)}%` : status);
+        }
+        if (event.event === "finished") {
+          setPulling(null);
+          setPulled(true);
+        }
+      })
+      .catch((e: unknown) => {
+        setPulling(null);
+        setError(String(e));
+      });
+  };
+
+  if (!profile && !error) {
+    return (
+      <Page title="Model">
+        <Box className="oh-skeleton" sx={{ height: 28, width: 180, mb: 2 }} />
+        <Box className="oh-skeleton" sx={{ height: 88, mb: 2 }} />
+        <Box className="oh-skeleton" sx={{ height: 220 }} />
+      </Page>
+    );
+  }
+
+  return (
+    <Page
+      title={profile?.name ?? "Model"}
+      subtitle={profile?.summary}
+      actions={
+        <Button variant="text" startIcon={<ArrowBackIcon />} onClick={onBack} aria-label="Back to the library">
+          Library
+        </Button>
+      }
+    >
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {profile && (
+        <>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 3, alignItems: "center" }}>
+            <FitPill fit={profile.fit} />
+            {profile.cached && (
+              <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Opened from the saved copy</Typography>
+            )}
+            <Box sx={{ flex: 1 }} />
+            <Button variant="outlined" onClick={() => onCompare(profile.id)}>
+              Compare
+            </Button>
+            {profile.pullName && (
+              <Button
+                variant="contained"
+                startIcon={<DownloadIcon />}
+                disabled={!!pulling || pulled || profile.installed}
+                onClick={() => pull(profile.pullName!)}
+              >
+                {profile.installed || pulled ? "Installed" : pulling ? pulling : `Install ${profile.pullName}`}
+              </Button>
+            )}
+          </Box>
+
+          <Explainers items={(profile.explainers.length ? profile.explainers : explainers).slice(0, 6)} />
+
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+              gap: 1.25,
+              mb: 3.5,
+            }}
+          >
+            <Fact label="Architecture" value={profile.architecture ?? profile.family ?? "—"} />
+            <Fact label="Parameters" value={profile.parameterLabel ?? "—"} />
+            <Fact
+              label="Context window"
+              value={profile.contextLength ? profile.contextLength.toLocaleString() : "—"}
+            />
+            <Fact label="Quantization" value={profile.quantization ?? "—"} note={profile.quantizationNote} />
+            <Fact label="License" value={profile.license ?? "—"} />
+            <Fact label="Tool calling" value={profile.toolCalling} note={profile.toolCallingNote} />
+            <Fact label="Weights" value={formatBytes(profile.vramBytes)} note={profile.fitNote} />
+            <Fact label="Base model" value={profile.baseModel ?? "—"} />
+          </Box>
+
+          <Section title="Benchmarks claimed on the model card">
+            {profile.benchmarks.length === 0 ? (
+              <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>
+                This card does not state a score this app knows how to read. Scores below are only what the publisher wrote.
+              </Typography>
+            ) : (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
+                {profile.benchmarks.map((b) => (
+                  <Benchmark key={`${b.name}-${b.score}`} claim={b} />
+                ))}
+              </Box>
+            )}
+          </Section>
+
+          {profile.gguf.length > 0 && (
+            <Section title="GGUF files">
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+                {profile.gguf.slice(0, 8).map((file) => (
+                  <Box key={file.filename} sx={{ display: "flex", gap: 1.5, alignItems: "baseline" }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600, width: 72 }}>{file.quant}</Typography>
+                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", flex: 1 }} noWrap>
+                      {file.filename}
+                    </Typography>
+                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>{formatBytes(file.size)}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Section>
+          )}
+
+          {profile.links.length > 0 && (
+            <Section title="Sources">
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                {profile.links.map((link) => (
+                  <Button key={link.url} variant="outlined" onClick={() => openLink(link.url)}>
+                    {link.label}
+                  </Button>
+                ))}
+              </Box>
+            </Section>
+          )}
+
+          {(profile.modelfile || profile.chatTemplate || profile.parameters) && (
+            <Box sx={{ mt: 1 }}>
+              <Button variant="text" onClick={() => setAdvanced((v) => !v)} aria-expanded={advanced}>
+                {advanced ? "Hide" : "Show"} chat template and parameters
+              </Button>
+              {advanced && (
+                <Box
+                  component="pre"
+                  sx={{
+                    mt: 1,
+                    p: 2,
+                    maxHeight: 280,
+                    overflow: "auto",
+                    borderRadius: "var(--oh-radius-md)",
+                    bgcolor: "var(--oh-code)",
+                    fontSize: 12,
+                    lineHeight: 1.45,
+                    whiteSpace: "pre-wrap",
+                  }}
+                >
+                  {[profile.parameters, profile.chatTemplate, profile.modelfile].filter(Boolean).join("\n\n")}
+                </Box>
+              )}
+            </Box>
+          )}
+        </>
+      )}
+    </Page>
+  );
+}
+
+function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <Box className="oh-card" sx={{ p: 1.75, "&:hover": { transform: "none" } }}>
+      <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-3)", mb: 0.4 }}>{label}</Typography>
+      <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", textTransform: "capitalize" }}>
+        {value}
+      </Typography>
+      {note && (
+        <Typography sx={{ mt: 0.6, fontSize: 12, lineHeight: 1.4, color: "var(--oh-label-2)" }}>{note}</Typography>
+      )}
+    </Box>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Box sx={{ mb: 3.5 }}>
+      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em", mb: 1.25 }}>
+        {title}
+      </Typography>
+      {children}
+    </Box>
+  );
+}
+
+function Benchmark({ claim }: { claim: BenchmarkClaim }) {
+  return (
+    <Box>
+      <Box sx={{ display: "flex", gap: 1.5, alignItems: "baseline" }}>
+        <Typography sx={{ fontSize: 14, fontWeight: 600, width: 120 }}>{claim.name}</Typography>
+        <Typography sx={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{claim.score}</Typography>
+      </Box>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25 }}>
+        Source: {claim.source}
+        {claim.excerpt ? ` — “${claim.excerpt}”` : ""}
+      </Typography>
+    </Box>
+  );
+}

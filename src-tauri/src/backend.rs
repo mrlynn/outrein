@@ -145,6 +145,7 @@ pub struct ModelEntry {
     pub backend_name: String,
     pub size: u64,
     pub parameter_size: Option<String>,
+    pub quantization: Option<String>,
     /// True when this Ollama model is currently loaded in memory.
     pub loaded: bool,
     /// Bytes of the loaded copy that Ollama reports are in VRAM.
@@ -193,6 +194,7 @@ pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
                 backend_name: cfg.name.clone(),
                 size: m.size,
                 parameter_size: m.parameter_size,
+                quantization: m.quantization,
                 loaded: false,
                 size_vram: None,
                 expires_at: None,
@@ -310,6 +312,7 @@ mod tests {
             backend_name: backend.into(),
             size,
             parameter_size: None,
+            quantization: None,
             loaded: false,
             size_vram: None,
             expires_at: None,

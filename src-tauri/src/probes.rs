@@ -1,0 +1,1333 @@
+//! Small probes that show how models differ, defined as JSON or TOML.
+//!
+//! Scoring is pure (plus a short Python check for coding probes). The runner
+//! talks to the same chat API as the agent, including the fake server in tests.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::backend::Client;
+use crate::context::GenParams;
+use crate::error::{AppError, AppResult};
+use crate::ollama::{ChatMessage, ToolCall};
+use crate::prompt_tools;
+use crate::trace::{self, TraceStep};
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct ProbeTool {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "empty_schema")]
+    pub parameters: Value,
+}
+
+fn empty_schema() -> Value {
+    serde_json::json!({"type": "object", "properties": {}})
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Expect {
+    ToolCall {
+        name: String,
+        #[serde(default)]
+        arguments: Map<String, Value>,
+    },
+    Contains {
+        #[serde(default)]
+        all: Vec<String>,
+        #[serde(default)]
+        none: Vec<String>,
+        #[serde(default)]
+        case_sensitive: bool,
+    },
+    Exact {
+        text: String,
+    },
+    Regex {
+        pattern: String,
+    },
+    Number {
+        value: f64,
+        #[serde(default)]
+        tolerance: f64,
+    },
+    JsonKeys {
+        keys: Vec<String>,
+    },
+    Code {
+        #[serde(default = "python_lang")]
+        language: String,
+        #[serde(default)]
+        assertions: String,
+        #[serde(default)]
+        must_contain: Vec<String>,
+    },
+    Needle {
+        needle: String,
+        #[serde(default = "default_filler")]
+        filler_paragraphs: u32,
+    },
+    Metric {
+        kind: String,
+    },
+}
+
+fn python_lang() -> String {
+    "python".into()
+}
+
+fn default_filler() -> u32 {
+    6
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Probe {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    #[serde(default)]
+    pub blurb: String,
+    #[serde(default)]
+    pub system: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub tools: Vec<ProbeTool>,
+    pub expect: Expect,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeSummary {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    pub category_label: String,
+    pub blurb: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Score {
+    pub score: f64,
+    pub passed: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeResultView {
+    pub id: String,
+    pub probe_id: String,
+    pub title: String,
+    pub category: String,
+    pub model: String,
+    pub score: f64,
+    pub passed: bool,
+    pub latency_ms: u64,
+    pub tokens_per_second: Option<f64>,
+    pub output: String,
+    pub detail: String,
+    pub error: Option<String>,
+    pub trace_id: Option<String>,
+    pub steps: Vec<TraceStep>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeSession {
+    pub id: String,
+    pub title: String,
+    pub models: Vec<String>,
+    pub created_at: String,
+    pub results: Vec<ProbeResultView>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+pub enum ProbeEvent {
+    #[serde(rename_all = "camelCase")]
+    Started {
+        session_id: String,
+        total: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    ProbeStarted {
+        probe_id: String,
+        model: String,
+        index: u32,
+        total: u32,
+    },
+    ProbeFinished {
+        result: ProbeResultView,
+    },
+    Finished {
+        session: ProbeSession,
+    },
+}
+
+pub fn category_label(category: &str) -> String {
+    match category {
+        "tool_calling" => "Tool calling".into(),
+        "instruction_following" => "Instruction following".into(),
+        "reasoning" => "Reasoning".into(),
+        "coding" => "Coding".into(),
+        "long_context" => "Long context".into(),
+        "structured_output" => "Structured output".into(),
+        "latency" => "Latency".into(),
+        "tokens_per_sec" => "Tokens per second".into(),
+        other => other.replace('_', " "),
+    }
+}
+
+pub fn parse_probe_document(text: &str, toml_file: bool) -> Result<Vec<Probe>, String> {
+    let value: Value = if toml_file {
+        toml::from_str(text).map_err(|e| format!("invalid TOML: {e}"))?
+    } else {
+        serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?
+    };
+    let probes: Vec<Probe> = if value.is_array() {
+        serde_json::from_value(value).map_err(|e| format!("could not read probes: {e}"))?
+    } else {
+        vec![serde_json::from_value(value).map_err(|e| format!("could not read probe: {e}"))?]
+    };
+    if probes.is_empty() {
+        return Err("the file has no probes".into());
+    }
+    for probe in &probes {
+        validate(probe)?;
+    }
+    Ok(probes)
+}
+
+fn validate(probe: &Probe) -> Result<(), String> {
+    if probe.id.trim().is_empty()
+        || probe.id.len() > 80
+        || !probe
+            .id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err(format!(
+            "probe id `{}` should be a short token of letters, numbers, dots, or dashes",
+            probe.id
+        ));
+    }
+    if probe.title.trim().is_empty() {
+        return Err(format!("probe `{}` needs a title", probe.id));
+    }
+    if probe.prompt.trim().is_empty() {
+        return Err(format!("probe `{}` needs a prompt", probe.id));
+    }
+    if probe.category.trim().is_empty() {
+        return Err(format!("probe `{}` needs a category", probe.id));
+    }
+    Ok(())
+}
+
+pub fn bundled() -> Result<Vec<Probe>, String> {
+    parse_probe_document(include_str!("../probes/suite.json"), false)
+}
+
+pub fn load_all(extra_dir: Option<&Path>) -> Result<Vec<(Probe, String)>, String> {
+    let mut out: Vec<(Probe, String)> = bundled()?
+        .into_iter()
+        .map(|p| (p, "built-in".into()))
+        .collect();
+    if let Some(dir) = extra_dir.filter(|d| d.is_dir()) {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+            .map_err(|e| format!("could not read {}: {e}", dir.display()))?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                matches!(
+                    p.extension().and_then(|s| s.to_str()),
+                    Some("json" | "toml")
+                )
+            })
+            .collect();
+        paths.sort();
+        for path in paths {
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let toml_file = path.extension().and_then(|s| s.to_str()) == Some("toml");
+            let probes = parse_probe_document(&text, toml_file)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let source = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("custom")
+                .to_string();
+            for probe in probes {
+                if out.iter().any(|(p, _)| p.id == probe.id) {
+                    return Err(format!(
+                        "probe id `{}` is already defined; rename it in {}",
+                        probe.id,
+                        path.display()
+                    ));
+                }
+                out.push((probe, source.clone()));
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn summaries(loaded: &[(Probe, String)]) -> Vec<ProbeSummary> {
+    loaded
+        .iter()
+        .map(|(probe, source)| ProbeSummary {
+            id: probe.id.clone(),
+            title: probe.title.clone(),
+            category: probe.category.clone(),
+            category_label: category_label(&probe.category),
+            blurb: probe.blurb.clone(),
+            source: source.clone(),
+        })
+        .collect()
+}
+
+pub fn render_prompt(probe: &Probe) -> String {
+    match &probe.expect {
+        Expect::Needle {
+            needle,
+            filler_paragraphs,
+        } => needle_prompt(needle, *filler_paragraphs, &probe.prompt),
+        _ => probe.prompt.clone(),
+    }
+}
+
+pub fn needle_prompt(needle: &str, paragraphs: u32, question: &str) -> String {
+    let filler = "The following paragraph is filler about the weather, trains, and grocery lists. It does not contain the secret. It exists so the fact has to be found rather than guessed from the first line.";
+    let mut parts = Vec::new();
+    parts.push("Read the notes and answer the question at the end.".into());
+    let n = paragraphs.clamp(1, 80);
+    let at = n / 2;
+    for i in 0..n {
+        if i == at {
+            parts.push(needle.to_string());
+        } else {
+            parts.push(format!("Note {i}. {filler}"));
+        }
+    }
+    parts.push(question.to_string());
+    parts.join("\n\n")
+}
+
+pub fn needle_answer(needle: &str) -> String {
+    needle
+        .split_whitespace()
+        .next_back()
+        .unwrap_or(needle)
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric())
+        .to_string()
+}
+
+pub fn score_reply(probe: &Probe, output: &str, calls: &[ToolCall]) -> Score {
+    match &probe.expect {
+        Expect::ToolCall { name, arguments } => score_tool(name, arguments, output, calls),
+        Expect::Contains {
+            all,
+            none,
+            case_sensitive,
+        } => score_contains(output, all, none, *case_sensitive),
+        Expect::Exact { text } => {
+            let ok = output.trim() == text.trim();
+            Score {
+                score: if ok { 1.0 } else { 0.0 },
+                passed: ok,
+                detail: if ok {
+                    "The reply matched exactly.".into()
+                } else {
+                    format!("Expected `{text}`, got `{}`.", clip(output.trim(), 160))
+                },
+            }
+        }
+        Expect::Regex { pattern } => score_regex(output, pattern),
+        Expect::Number { value, tolerance } => score_number(output, *value, *tolerance),
+        Expect::JsonKeys { keys } => score_json_keys(output, keys),
+        Expect::Code {
+            language,
+            assertions,
+            must_contain,
+        } => score_code(output, language, assertions, must_contain),
+        Expect::Needle { needle, .. } => {
+            let answer = needle_answer(needle);
+            let ok = output
+                .to_ascii_lowercase()
+                .contains(&answer.to_ascii_lowercase());
+            Score {
+                score: if ok { 1.0 } else { 0.0 },
+                passed: ok,
+                detail: if ok {
+                    format!("The reply contains the hidden fact ({answer}).")
+                } else {
+                    format!("The reply does not mention `{answer}`, the fact hidden in the notes.")
+                },
+            }
+        }
+        Expect::Metric { kind } => Score {
+            score: if output.trim().is_empty() { 0.0 } else { 1.0 },
+            passed: !output.trim().is_empty(),
+            detail: format!(
+                "This probe records {kind}. The chart uses the measured time and tokens per second."
+            ),
+        },
+    }
+}
+
+fn score_tool(
+    name: &str,
+    arguments: &Map<String, Value>,
+    output: &str,
+    calls: &[ToolCall],
+) -> Score {
+    let mut calls = calls.to_vec();
+    if calls.is_empty() {
+        let (_, parsed) = prompt_tools::parse(output);
+        calls = parsed;
+        for call in &mut calls {
+            call.normalize();
+        }
+    }
+    let Some(call) = calls
+        .iter()
+        .find(|c| c.function.name == name)
+        .or_else(|| calls.first())
+    else {
+        return Score {
+            score: 0.0,
+            passed: false,
+            detail: "No tool call was found in the reply.".into(),
+        };
+    };
+    let valid = call.parse_error.is_none();
+    let right_name = call.function.name == name;
+    let args_ok = arguments.iter().all(|(k, expected)| {
+        call.function
+            .arguments
+            .get(k)
+            .is_some_and(|actual| values_match(expected, actual))
+    });
+    let mut score = 0.0;
+    if valid {
+        score += 0.34;
+    }
+    if right_name {
+        score += 0.33;
+    }
+    if args_ok {
+        score += 0.33;
+    }
+    let passed = valid && right_name && args_ok;
+    let mut detail = Vec::new();
+    if !valid {
+        detail.push(format!(
+            "The arguments were not valid JSON ({}).",
+            call.parse_error.as_deref().unwrap_or("parse error")
+        ));
+    } else {
+        detail.push("The tool call was valid JSON.".into());
+    }
+    if right_name {
+        detail.push(format!("It called `{name}`."));
+    } else {
+        detail.push(format!(
+            "It called `{}` instead of `{name}`.",
+            call.function.name
+        ));
+    }
+    if args_ok {
+        detail.push("The arguments match.".into());
+    } else {
+        detail.push(format!(
+            "Arguments were `{}`, expected at least {}.",
+            call.function.arguments,
+            Value::Object(arguments.clone())
+        ));
+    }
+    Score {
+        score,
+        passed,
+        detail: detail.join(" "),
+    }
+}
+
+fn values_match(expected: &Value, actual: &Value) -> bool {
+    if expected == actual {
+        return true;
+    }
+    match (expected, actual) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::String(a), Value::String(b)) => a.eq_ignore_ascii_case(b),
+        (Value::Number(a), Value::String(b)) => b.trim().parse::<f64>().ok() == a.as_f64(),
+        (Value::String(a), Value::Number(b)) => a.trim().parse::<f64>().ok() == b.as_f64(),
+        _ => false,
+    }
+}
+
+fn score_contains(output: &str, all: &[String], none: &[String], case_sensitive: bool) -> Score {
+    let hay = if case_sensitive {
+        output.to_string()
+    } else {
+        output.to_ascii_lowercase()
+    };
+    let fold = |s: &str| {
+        if case_sensitive {
+            s.to_string()
+        } else {
+            s.to_ascii_lowercase()
+        }
+    };
+    let mut hits = 0usize;
+    let total = all.len() + none.len();
+    let mut notes = Vec::new();
+    for item in all {
+        if hay.contains(&fold(item)) {
+            hits += 1;
+        } else {
+            notes.push(format!("missing `{item}`"));
+        }
+    }
+    for item in none {
+        if hay.contains(&fold(item)) {
+            notes.push(format!("should not contain `{item}`"));
+        } else {
+            hits += 1;
+        }
+    }
+    let score = if total == 0 {
+        1.0
+    } else {
+        hits as f64 / total as f64
+    };
+    Score {
+        score,
+        passed: notes.is_empty(),
+        detail: if notes.is_empty() {
+            "Every include and exclude check passed.".into()
+        } else {
+            notes.join("; ")
+        },
+    }
+}
+
+fn score_regex(output: &str, pattern: &str) -> Score {
+    match regex::Regex::new(pattern) {
+        Ok(re) => {
+            let ok = re.is_match(output);
+            Score {
+                score: if ok { 1.0 } else { 0.0 },
+                passed: ok,
+                detail: if ok {
+                    "The reply matches the pattern.".into()
+                } else {
+                    format!("The reply does not match `{pattern}`.")
+                },
+            }
+        }
+        Err(e) => Score {
+            score: 0.0,
+            passed: false,
+            detail: format!("The probe's pattern is not a valid regex: {e}"),
+        },
+    }
+}
+
+pub fn last_number(text: &str) -> Option<f64> {
+    let mut last = None;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let start = i;
+        if bytes[i] == b'-' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i].is_ascii_digit() {
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i] == b'.' {
+                let dot = i;
+                i += 1;
+                if i < bytes.len() && bytes[i].is_ascii_digit() {
+                    while i < bytes.len() && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                } else {
+                    i = dot;
+                }
+            }
+            if let Ok(n) = text[start..i].parse::<f64>() {
+                last = Some(n);
+            }
+            continue;
+        }
+        i += 1;
+    }
+    last
+}
+
+fn score_number(output: &str, value: f64, tolerance: f64) -> Score {
+    match last_number(output) {
+        Some(n) if (n - value).abs() <= tolerance => Score {
+            score: 1.0,
+            passed: true,
+            detail: format!("The last number in the reply is {n}."),
+        },
+        Some(n) => Score {
+            score: 0.0,
+            passed: false,
+            detail: format!("The last number is {n}, expected {value}."),
+        },
+        None => Score {
+            score: 0.0,
+            passed: false,
+            detail: "The reply has no number.".into(),
+        },
+    }
+}
+
+fn score_json_keys(output: &str, keys: &[String]) -> Score {
+    let Some(value) = extract_json(output) else {
+        return Score {
+            score: 0.0,
+            passed: false,
+            detail: "The reply is not a JSON object.".into(),
+        };
+    };
+    let Some(obj) = value.as_object() else {
+        return Score {
+            score: 0.0,
+            passed: false,
+            detail: "The reply's JSON is not an object.".into(),
+        };
+    };
+    if keys.is_empty() {
+        return Score {
+            score: 1.0,
+            passed: true,
+            detail: "The reply is a JSON object.".into(),
+        };
+    }
+    let hit = keys.iter().filter(|k| obj.contains_key(k.as_str())).count();
+    Score {
+        score: hit as f64 / keys.len() as f64,
+        passed: hit == keys.len(),
+        detail: format!("{hit} of {} required keys are present.", keys.len()),
+    }
+}
+
+fn extract_json(output: &str) -> Option<Value> {
+    let trimmed = output.trim();
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+        return Some(v);
+    }
+    let fenced = extract_code(trimmed, "json").or_else(|| extract_code(trimmed, ""));
+    if let Some(code) = fenced
+        && let Ok(v) = serde_json::from_str::<Value>(code.trim())
+    {
+        return Some(v);
+    }
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    serde_json::from_str(&trimmed[start..=end]).ok()
+}
+
+pub fn extract_code(text: &str, language: &str) -> Option<String> {
+    let mut rest = text;
+    let mut found = None;
+    while let Some(start) = rest.find("```") {
+        let after = &rest[start + 3..];
+        let (info, body_at) = if let Some(nl) = after.find('\n') {
+            (after[..nl].trim(), nl + 1)
+        } else {
+            return found;
+        };
+        let body = &after[body_at..];
+        let Some(end) = body.find("```") else {
+            return found;
+        };
+        let lang_ok = language.is_empty()
+            || info.is_empty()
+            || info.eq_ignore_ascii_case(language)
+            || info
+                .to_ascii_lowercase()
+                .starts_with(&language.to_ascii_lowercase());
+        if lang_ok {
+            found = Some(body[..end].trim().to_string());
+        }
+        rest = &body[end + 3..];
+    }
+    found
+}
+
+fn score_code(output: &str, language: &str, assertions: &str, must_contain: &[String]) -> Score {
+    let Some(code) = extract_code(output, language).or_else(|| {
+        let t = output.trim();
+        (!t.is_empty() && t.contains("def ")).then(|| t.to_string())
+    }) else {
+        return Score {
+            score: 0.0,
+            passed: false,
+            detail: "No code block was found to verify.".into(),
+        };
+    };
+    let mut notes = Vec::new();
+    let mut hits = 0usize;
+    let mut total = must_contain.len();
+    for needle in must_contain {
+        if code.contains(needle) {
+            hits += 1;
+        } else {
+            notes.push(format!("the code does not contain `{needle}`"));
+        }
+    }
+    if !assertions.trim().is_empty() {
+        total += 1;
+        if !language.eq_ignore_ascii_case("python") && !language.eq_ignore_ascii_case("py") {
+            notes.push(format!(
+                "only Python probes are executed; this one is {language}"
+            ));
+        } else {
+            match verify_python(&code, assertions) {
+                Ok(()) => hits += 1,
+                Err(e) => notes.push(e),
+            }
+        }
+    }
+    let score = if total == 0 {
+        1.0
+    } else {
+        hits as f64 / total as f64
+    };
+    Score {
+        score,
+        passed: notes.is_empty() && hits == total,
+        detail: if notes.is_empty() {
+            "The code passed the checks, including the verify step.".into()
+        } else {
+            notes.join("; ")
+        },
+    }
+}
+
+pub fn verify_python(code: &str, assertions: &str) -> Result<(), String> {
+    if code.len() + assertions.len() > 20_000 {
+        return Err("the snippet is too long to verify".into());
+    }
+    let script = format!("{code}\n{assertions}\n");
+    let mut child = std::process::Command::new("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(&script)
+        .env_clear()
+        .env(
+            "PATH",
+            std::env::var("PATH").unwrap_or_else(|_| "/usr/bin".into()),
+        )
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run python3 to verify the code: {e}"))?;
+    let started = Instant::now();
+    loop {
+        if started.elapsed() > std::time::Duration::from_secs(5) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("the verify step timed out after 5s".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if status.success() {
+                    return Ok(());
+                }
+                let mut err = String::new();
+                if let Some(mut stderr) = child.stderr.take() {
+                    use std::io::Read;
+                    let _ = stderr.read_to_string(&mut err);
+                }
+                return Err(format!("the verify step failed: {}", clip(err.trim(), 400)));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(e) => return Err(format!("could not wait for python3: {e}")),
+        }
+    }
+}
+
+pub struct ProbeOutcome {
+    pub score: Score,
+    pub latency_ms: u64,
+    pub tokens_per_second: Option<f64>,
+    pub output: String,
+    pub error: Option<String>,
+    pub steps: Vec<TraceStep>,
+}
+
+pub async fn run_probe(
+    client: &Client,
+    model_name: &str,
+    model_key: &str,
+    probe: &Probe,
+) -> ProbeOutcome {
+    let prompt = render_prompt(probe);
+    let mut messages = Vec::new();
+    if !probe.system.trim().is_empty() {
+        messages.push(ChatMessage::text("system", probe.system.clone()));
+    }
+    messages.push(ChatMessage::text("user", prompt));
+    let tools: Vec<Value> = probe
+        .tools
+        .iter()
+        .map(|tool| {
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                }
+            })
+        })
+        .collect();
+    let tool_ref = (!tools.is_empty()).then_some(tools.as_slice());
+    let mut builder = trace::Builder::new(model_key);
+    if let Some(system) = messages.iter().find(|m| m.role == "system") {
+        builder.step("system", "System prompt", system.content.clone(), None);
+    }
+    if tools.is_empty() {
+        builder.step(
+            "tools",
+            "Tool schemas",
+            "This probe does not offer tools.",
+            None,
+        );
+    } else {
+        builder.step(
+            "tools",
+            "Tool schemas",
+            serde_json::to_string_pretty(&tools).unwrap_or_else(|_| "[]".into()),
+            None,
+        );
+    }
+    builder.step(
+        "template",
+        "Rendered chat",
+        trace::render_chat(&messages),
+        None,
+    );
+
+    let params = GenParams {
+        num_ctx: if matches!(probe.expect, Expect::Needle { .. }) {
+            8192
+        } else {
+            4096
+        },
+        max_tokens: 512,
+        temperature: Some(0.0),
+        think: Some(false),
+        keep_alive: None,
+    };
+    let cancel = AtomicBool::new(false);
+    let mut text = String::new();
+    let mut calls: Vec<ToolCall> = Vec::new();
+    let mut eval_count = None;
+    let mut eval_duration = None;
+    let started = Instant::now();
+    let streamed = client
+        .chat_stream(model_name, &messages, tool_ref, &params, &cancel, |chunk| {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(AppError::Other("cancelled".into()));
+            }
+            if let Some(message) = chunk.message {
+                if !message.content.is_empty() {
+                    text.push_str(&message.content);
+                }
+                if let Some(more) = message.tool_calls {
+                    calls.extend(more);
+                }
+            }
+            if let Some(n) = chunk.eval_count {
+                eval_count = Some(n);
+            }
+            if let Some(ns) = chunk.eval_duration {
+                eval_duration = Some(ns);
+            }
+            Ok(())
+        })
+        .await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    let tokens_per_second = match (eval_count, eval_duration) {
+        (Some(n), Some(ns)) if ns > 0 => Some(n as f64 / (ns as f64 / 1e9)),
+        _ if latency_ms > 0 && !text.is_empty() => {
+            let tokens = (text.chars().count() / 4).max(1) as f64;
+            Some(tokens / (latency_ms as f64 / 1000.0))
+        }
+        _ => None,
+    };
+    if let Err(err) = streamed {
+        builder.step("repair", "The model request failed", err.to_string(), None);
+        return ProbeOutcome {
+            score: Score {
+                score: 0.0,
+                passed: false,
+                detail: err.to_string(),
+            },
+            latency_ms,
+            tokens_per_second,
+            output: text,
+            error: Some(err.to_string()),
+            steps: builder.steps().to_vec(),
+        };
+    }
+    for call in &mut calls {
+        call.normalize();
+    }
+    let score = score_reply(probe, &text, &calls);
+    let shown = if text.trim().is_empty() && !calls.is_empty() {
+        calls
+            .iter()
+            .map(|c| format!("{} {}", c.function.name, c.function.arguments))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        text.clone()
+    };
+    builder.step(
+        "model",
+        "Model turn",
+        if shown.is_empty() {
+            "(empty reply)".into()
+        } else {
+            shown.clone()
+        },
+        Some(latency_ms),
+    );
+    for call in &calls {
+        if let Some(err) = &call.parse_error {
+            builder.step("repair", "Repair · invalid tool call", err.clone(), None);
+        }
+        builder.step(
+            "tool_call",
+            format!("Tool call · {}", call.function.name),
+            call.function.arguments.to_string(),
+            None,
+        );
+    }
+    let timing = match tokens_per_second {
+        Some(tps) => format!("{latency_ms} ms · {tps:.1} tokens/sec"),
+        None => format!("{latency_ms} ms"),
+    };
+    builder.step("timing", "Timing", timing, Some(latency_ms));
+    ProbeOutcome {
+        score,
+        latency_ms,
+        tokens_per_second,
+        output: shown,
+        error: None,
+        steps: builder.steps().to_vec(),
+    }
+}
+
+pub fn save_session(
+    conn: &Connection,
+    id: &str,
+    title: &str,
+    models: &[String],
+    results: &[ProbeResultView],
+) -> AppResult<ProbeSession> {
+    let id = id.to_string();
+    let created_at = chrono::Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO probe_sessions (id, title, models, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            id,
+            title,
+            serde_json::to_string(models).unwrap_or_else(|_| "[]".into()),
+            created_at
+        ],
+    )?;
+    for result in results {
+        conn.execute(
+            "INSERT INTO probe_results (
+                id, session_id, probe_id, category, model, score, passed, latency_ms,
+                tokens_per_second, output, trace_id, detail, error
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                result.id,
+                id,
+                result.probe_id,
+                result.category,
+                result.model,
+                result.score,
+                result.passed as i64,
+                result.latency_ms as i64,
+                result.tokens_per_second,
+                result.output,
+                result.trace_id,
+                result.detail,
+                result.error,
+            ],
+        )?;
+    }
+    Ok(ProbeSession {
+        id,
+        title: title.to_string(),
+        models: models.to_vec(),
+        created_at,
+        results: results.to_vec(),
+    })
+}
+
+pub fn list_sessions(conn: &Connection) -> AppResult<Vec<ProbeSession>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, models, created_at FROM probe_sessions ORDER BY created_at DESC",
+    )?;
+    let ids: Vec<(String, String, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    ids.into_iter()
+        .map(|(id, title, models, created_at)| {
+            session_from_parts(conn, id, title, models, created_at)
+        })
+        .collect()
+}
+
+pub fn get_session(conn: &Connection, id: &str) -> AppResult<ProbeSession> {
+    let (title, models, created_at): (String, String, String) = conn
+        .query_row(
+            "SELECT title, models, created_at FROM probe_sessions WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|_| AppError::Other("that probe session is gone".into()))?;
+    session_from_parts(conn, id.to_string(), title, models, created_at)
+}
+
+struct StoredResult {
+    id: String,
+    probe_id: String,
+    category: String,
+    model: String,
+    score: f64,
+    passed: bool,
+    latency_ms: u64,
+    tokens_per_second: Option<f64>,
+    output: String,
+    trace_id: Option<String>,
+    detail: String,
+    error: Option<String>,
+}
+
+fn session_from_parts(
+    conn: &Connection,
+    id: String,
+    title: String,
+    models_json: String,
+    created_at: String,
+) -> AppResult<ProbeSession> {
+    let models = serde_json::from_str(&models_json).unwrap_or_default();
+    let rows = {
+        let mut stmt = conn.prepare(
+            "SELECT id, probe_id, category, model, score, passed, latency_ms, tokens_per_second,
+                    output, trace_id, detail, error
+             FROM probe_results WHERE session_id = ?1 ORDER BY probe_id, model",
+        )?;
+        stmt.query_map(params![id], |r| {
+            Ok(StoredResult {
+                id: r.get(0)?,
+                probe_id: r.get(1)?,
+                category: r.get(2)?,
+                model: r.get(3)?,
+                score: r.get(4)?,
+                passed: r.get::<_, i64>(5)? != 0,
+                latency_ms: r.get::<_, i64>(6)? as u64,
+                tokens_per_second: r.get(7)?,
+                output: r.get(8)?,
+                trace_id: r.get(9)?,
+                detail: r.get(10)?,
+                error: r.get(11)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+    };
+    let results = rows
+        .into_iter()
+        .map(|row| {
+            let steps = row
+                .trace_id
+                .as_deref()
+                .and_then(|id| trace::get(conn, id).ok())
+                .map(|t| t.steps)
+                .unwrap_or_default();
+            ProbeResultView {
+                id: row.id,
+                title: row.probe_id.clone(),
+                probe_id: row.probe_id,
+                category: row.category,
+                model: row.model,
+                score: row.score,
+                passed: row.passed,
+                latency_ms: row.latency_ms,
+                tokens_per_second: row.tokens_per_second,
+                output: row.output,
+                detail: row.detail,
+                error: row.error,
+                trace_id: row.trace_id,
+                steps,
+            }
+        })
+        .collect();
+    Ok(ProbeSession {
+        id,
+        title,
+        models,
+        created_at,
+        results,
+    })
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        s.chars().take(max).collect::<String>() + "…"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::Client;
+    use crate::ollama::Ollama;
+
+    fn probe(expect: Expect) -> Probe {
+        Probe {
+            id: "t.one".into(),
+            title: "One".into(),
+            category: "tool_calling".into(),
+            blurb: String::new(),
+            system: String::new(),
+            prompt: "go".into(),
+            tools: vec![ProbeTool {
+                name: "get_weather".into(),
+                description: "weather".into(),
+                parameters: empty_schema(),
+            }],
+            expect,
+        }
+    }
+
+    #[test]
+    fn loads_builtin_json_and_a_user_toml_file() {
+        let builtin = bundled().unwrap();
+        assert!(builtin.iter().any(|p| p.id == "tools.weather"));
+        assert!(builtin.iter().any(|p| p.id == "code.add"));
+        assert!(builtin.iter().any(|p| p.id == "context.needle"));
+        let dir = std::env::temp_dir().join(format!("oh-probes-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("extra.toml"),
+            include_str!("../fixtures/probe_extra.toml"),
+        )
+        .unwrap();
+        let all = load_all(Some(&dir)).unwrap();
+        assert!(
+            all.iter()
+                .any(|(p, source)| p.id == "custom.hello" && source == "extra.toml")
+        );
+        std::fs::write(
+            dir.join("bad.json"),
+            r#"{"id":"tools.weather","title":"dup","category":"tool_calling","prompt":"x","expect":{"type":"exact","text":"x"}}"#,
+        )
+        .unwrap();
+        let err = load_all(Some(&dir)).unwrap_err();
+        assert!(err.contains("already defined"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scores_tools_instructions_reasoning_json_and_code() {
+        let tool = probe(Expect::ToolCall {
+            name: "get_weather".into(),
+            arguments: Map::from_iter([("city".into(), Value::String("Paris".into()))]),
+        });
+        let good = score_reply(
+            &tool,
+            r#"<tool_call>{"name":"get_weather","arguments":{"city":"Paris"}}</tool_call>"#,
+            &[],
+        );
+        assert!(good.passed, "{}", good.detail);
+        assert!(good.score > 0.99);
+        let bad_json = score_reply(&tool, "<tool_call>{not json}</tool_call>", &[]);
+        assert!(!bad_json.passed);
+        assert!(bad_json.score < 0.5, "{}", bad_json.detail);
+
+        let instruct = Probe {
+            expect: Expect::Contains {
+                all: vec!["blue".into()],
+                none: vec!["sorry".into()],
+                case_sensitive: false,
+            },
+            category: "instruction_following".into(),
+            ..probe(Expect::Exact { text: "x".into() })
+        };
+        let hit = score_reply(&instruct, "The sky is Blue.", &[]);
+        assert!(hit.passed, "{}", hit.detail);
+        let miss = score_reply(&instruct, "Sorry, it is blue.", &[]);
+        assert!(!miss.passed);
+
+        let math = Probe {
+            category: "reasoning".into(),
+            expect: Expect::Number {
+                value: 391.0,
+                tolerance: 0.0,
+            },
+            ..probe(Expect::Exact { text: "x".into() })
+        };
+        assert!(score_reply(&math, "17*23 = 391", &[]).passed);
+        assert!(!score_reply(&math, "I think 400", &[]).passed);
+        assert_eq!(last_number("see 1 then 22"), Some(22.0));
+
+        let structured = Probe {
+            category: "structured_output".into(),
+            expect: Expect::JsonKeys {
+                keys: vec!["name".into(), "age".into()],
+            },
+            ..probe(Expect::Exact { text: "x".into() })
+        };
+        assert!(
+            score_reply(
+                &structured,
+                "```json\n{\"name\":\"Ada\",\"age\":36}\n```",
+                &[]
+            )
+            .passed
+        );
+
+        let code = Probe {
+            category: "coding".into(),
+            expect: Expect::Code {
+                language: "python".into(),
+                assertions: "assert add(2, 3) == 5\nassert add(-1, 1) == 0\n".into(),
+                must_contain: vec!["def add".into()],
+            },
+            ..probe(Expect::Exact { text: "x".into() })
+        };
+        let snippet = "```python\ndef add(a, b):\n    return a + b\n```";
+        let verified = score_reply(&code, snippet, &[]);
+        assert!(verified.passed, "{}", verified.detail);
+        let broken = score_reply(&code, "```python\ndef add(a, b):\n    return 0\n```", &[]);
+        assert!(!broken.passed, "{}", broken.detail);
+
+        let needle = Probe {
+            category: "long_context".into(),
+            expect: Expect::Needle {
+                needle: "The secret color is teal.".into(),
+                filler_paragraphs: 4,
+            },
+            prompt: "What is the secret color?".into(),
+            ..probe(Expect::Exact { text: "x".into() })
+        };
+        let prompt = render_prompt(&needle);
+        assert!(prompt.contains("The secret color is teal."));
+        assert!(prompt.contains("What is the secret color?"));
+        assert!(score_reply(&needle, "teal", &[]).passed);
+        assert!(!score_reply(&needle, "blue", &[]).passed);
+    }
+
+    async fn fake_ollama(body: String) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let _ = sock.read(&mut buf).await.unwrap();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn runner_scores_a_fake_model_and_keeps_the_trace() {
+        let body = "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Paris\"}}}]},\"done\":false}\n{\"done\":true,\"eval_count\":12,\"eval_duration\":400000000}\n";
+        let url = fake_ollama(body.to_string()).await;
+        let client = Client::Ollama(Ollama::new(url));
+        let probe = bundled()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "tools.weather")
+            .unwrap();
+        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe).await;
+        assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        assert!(outcome.score.passed, "{}", outcome.score.detail);
+        assert!(outcome.tokens_per_second.unwrap() > 1.0);
+        assert!(outcome.steps.iter().any(|s| s.kind == "system"));
+        assert!(outcome.steps.iter().any(|s| s.kind == "tools"));
+        assert!(outcome.steps.iter().any(|s| s.kind == "template"));
+        assert!(outcome.steps.iter().any(|s| s.kind == "model"));
+        assert!(outcome.steps.iter().any(|s| s.kind == "timing"));
+
+        let conn = crate::db::open_in_memory().unwrap();
+        let trace_id = trace::persist(
+            &conn,
+            None,
+            "probe",
+            &probe.title,
+            Some("ollama::qwen"),
+            &outcome.steps,
+        )
+        .unwrap();
+        let result = ProbeResultView {
+            id: "r1".into(),
+            probe_id: probe.id.clone(),
+            title: probe.title.clone(),
+            category: probe.category.clone(),
+            model: "ollama::qwen".into(),
+            score: outcome.score.score,
+            passed: true,
+            latency_ms: outcome.latency_ms,
+            tokens_per_second: outcome.tokens_per_second,
+            output: outcome.output,
+            detail: outcome.score.detail,
+            error: None,
+            trace_id: Some(trace_id),
+            steps: outcome.steps,
+        };
+        let session = save_session(
+            &conn,
+            "session-1",
+            "Evening check",
+            &["ollama::qwen".into()],
+            &[result],
+        )
+        .unwrap();
+        let loaded = get_session(&conn, &session.id).unwrap();
+        assert_eq!(loaded.results.len(), 1);
+        assert!(loaded.results[0].passed);
+        assert!(
+            loaded.results[0]
+                .steps
+                .iter()
+                .any(|s| s.kind == "tool_call" || s.kind == "model")
+        );
+        assert_eq!(list_sessions(&conn).unwrap().len(), 1);
+    }
+}

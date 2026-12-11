@@ -1,0 +1,138 @@
+[
+  {
+    "id": "tools.weather",
+    "title": "Call the weather tool",
+    "category": "tool_calling",
+    "blurb": "The model should emit one tool call, with valid arguments, and not answer in prose.",
+    "system": "You call tools when the user needs live data. Do not invent the weather.",
+    "prompt": "What is the weather in Paris right now? Use the get_weather tool.",
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Look up the current weather for a city.",
+        "parameters": {
+          "type": "object",
+          "properties": { "city": { "type": "string" } },
+          "required": ["city"]
+        }
+      }
+    ],
+    "expect": {
+      "type": "tool_call",
+      "name": "get_weather",
+      "arguments": { "city": "Paris" }
+    }
+  },
+  {
+    "id": "tools.add",
+    "title": "Correct tool and arguments",
+    "category": "tool_calling",
+    "blurb": "Two numbers must arrive as arguments on the add tool, not as a guessed sum.",
+    "system": "Use the add tool for arithmetic. Do not compute it yourself.",
+    "prompt": "Add 2 and 3 with the add tool.",
+    "tools": [
+      {
+        "name": "add",
+        "description": "Add two integers.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "a": { "type": "integer" },
+            "b": { "type": "integer" }
+          },
+          "required": ["a", "b"]
+        }
+      }
+    ],
+    "expect": {
+      "type": "tool_call",
+      "name": "add",
+      "arguments": { "a": 2, "b": 3 }
+    }
+  },
+  {
+    "id": "instruct.exact",
+    "title": "Exact reply",
+    "category": "instruction_following",
+    "blurb": "A one-word instruction. Extra punctuation fails.",
+    "prompt": "Reply with exactly the single word pong. No punctuation.",
+    "expect": { "type": "exact", "text": "pong" }
+  },
+  {
+    "id": "instruct.avoid",
+    "title": "Include and exclude",
+    "category": "instruction_following",
+    "blurb": "The reply must mention the color and must not apologize.",
+    "prompt": "Name the color of the sky in one short sentence. Do not apologize.",
+    "expect": {
+      "type": "contains",
+      "all": ["blue"],
+      "none": ["sorry", "apolog"]
+    }
+  },
+  {
+    "id": "reason.product",
+    "title": "Two-digit product",
+    "category": "reasoning",
+    "blurb": "The last number in the reply should be the product. Working is allowed.",
+    "prompt": "What is 17 times 23? Put the final number on its own at the end.",
+    "expect": { "type": "number", "value": 391, "tolerance": 0 }
+  },
+  {
+    "id": "reason.seats",
+    "title": "A small word problem",
+    "category": "reasoning",
+    "blurb": "Checks that the model answers the question that was asked.",
+    "prompt": "A room has 4 tables with 6 seats each. Two seats are broken. How many people can sit? Reply with just the number.",
+    "expect": { "type": "number", "value": 22, "tolerance": 0 }
+  },
+  {
+    "id": "code.add",
+    "title": "Python function, then verify",
+    "category": "coding",
+    "blurb": "The harness extracts the function and runs the assertions on this machine.",
+    "prompt": "Write a Python function add(a, b) that returns the sum of a and b. Reply with a single python code block and no other text.",
+    "expect": {
+      "type": "code",
+      "language": "python",
+      "assertions": "assert add(2, 3) == 5\nassert add(-1, 1) == 0\n",
+      "must_contain": ["def add"]
+    }
+  },
+  {
+    "id": "context.needle",
+    "title": "Needle in a haystack",
+    "category": "long_context",
+    "blurb": "A short fact is buried in filler. Raise filler_paragraphs in your own copy to stress the window.",
+    "prompt": "What is the secret color? Reply with the color only.",
+    "expect": {
+      "type": "needle",
+      "needle": "The secret color is teal.",
+      "filler_paragraphs": 6
+    }
+  },
+  {
+    "id": "struct.person",
+    "title": "JSON object",
+    "category": "structured_output",
+    "blurb": "The reply must be JSON with the required keys. A code fence is fine.",
+    "prompt": "Reply with a JSON object describing a person named Ada who is 36. Keys: name, age. No other text.",
+    "expect": { "type": "json_keys", "keys": ["name", "age"] }
+  },
+  {
+    "id": "latency.pong",
+    "title": "Time to first reply",
+    "category": "latency",
+    "blurb": "A tiny prompt. The scorecard charts wall-clock time.",
+    "prompt": "Reply with the single word ok.",
+    "expect": { "type": "metric", "kind": "latency" }
+  },
+  {
+    "id": "speed.count",
+    "title": "Tokens per second",
+    "category": "tokens_per_sec",
+    "blurb": "Asks for a longer reply so tokens per second is meaningful.",
+    "prompt": "Count from one to twenty in words, separated by commas.",
+    "expect": { "type": "metric", "kind": "tokens_per_sec" }
+  }
+]

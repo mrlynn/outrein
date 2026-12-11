@@ -218,6 +218,46 @@ const MIGRATIONS: &[&str] = &[
         deleted    INTEGER NOT NULL DEFAULT 0
     );
     "#,
+    // v11: Hugging Face cache, harness traces, probe history
+    r#"
+    CREATE TABLE hub_cache (
+        key         TEXT PRIMARY KEY,
+        body        TEXT NOT NULL,
+        fetched_at  TEXT NOT NULL
+    );
+    CREATE TABLE harness_traces (
+        id               TEXT PRIMARY KEY,
+        conversation_id  TEXT,
+        source           TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        model            TEXT,
+        created_at       TEXT NOT NULL,
+        steps            TEXT NOT NULL
+    );
+    CREATE INDEX idx_traces_conv ON harness_traces(conversation_id, created_at);
+    CREATE TABLE probe_sessions (
+        id          TEXT PRIMARY KEY,
+        title       TEXT NOT NULL,
+        models      TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    CREATE TABLE probe_results (
+        id                  TEXT PRIMARY KEY,
+        session_id          TEXT NOT NULL,
+        probe_id            TEXT NOT NULL,
+        category            TEXT NOT NULL,
+        model               TEXT NOT NULL,
+        score               REAL NOT NULL,
+        passed              INTEGER NOT NULL,
+        latency_ms          INTEGER NOT NULL,
+        tokens_per_second   REAL,
+        output              TEXT NOT NULL,
+        trace_id            TEXT,
+        detail              TEXT NOT NULL,
+        error               TEXT
+    );
+    CREATE INDEX idx_probe_results_session ON probe_results(session_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
