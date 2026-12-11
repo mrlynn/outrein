@@ -29,7 +29,7 @@ import { CompareView } from "./components/CompareView";
 import { Sidebar, type BackendStatus } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Composer, ComposerChip } from "./components/Composer";
-import { ModelMenu, ModelPill } from "./components/ModelPill";
+import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { EmptyState } from "./components/EmptyState";
 import { InlineNote, MessageList } from "./components/MessageList";
@@ -240,6 +240,10 @@ export default function App() {
   };
 
   const newComparison = () => {
+    if (current) {
+      setDraftWorkspace(current.workspace);
+      setDraftProfileId(current.profileId);
+    }
     setSelectedId(null);
     setView("compare");
     setCompareKey((k) => k + 1);
@@ -427,7 +431,7 @@ export default function App() {
         tooltip={useTools ? "The model can call tools in an agent loop (⇧⌘T)" : "Tools are off: the model can only talk (⇧⌘T)"}
         onClick={() => setUseTools((t) => !t)}
       />
-      {useTools && (
+          {useTools && (
         <ComposerChip
           icon={null}
           label={{ auto: "Auto", native: "Native", prompt: "Prompt" }[toolMode]}
@@ -437,6 +441,7 @@ export default function App() {
           onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "mode" })}
         />
       )}
+      <SamplingChip model={model} disabled={busy} />
       <ComposerChip
         icon={<FolderIcon />}
         label={workspace ? basename(workspace) : "Workspace"}
@@ -531,6 +536,7 @@ export default function App() {
                 busy={!!run.streamingText}
                 rate={rate}
                 live={run.liveRate !== null}
+                context={run.context}
                 onClick={(el) => !busy && setModelAnchor(el)}
               />
             )}
@@ -559,6 +565,11 @@ export default function App() {
             key={compareKey}
             group={compareGroup}
             models={models}
+            workspace={workspace}
+            profileId={profileId}
+            profileName={profile?.name ?? null}
+            initialUseTools={useTools}
+            onChooseWorkspace={chooseWorkspace}
             onCreated={(convs) => {
               setConversations((cs) => [...convs, ...cs]);
               setSelectedId(convs[0].id);
@@ -588,6 +599,7 @@ export default function App() {
                   <MessageList
                     messages={run.messages}
                     streamingText={run.streamingText}
+                    streamingThink={run.streamingThink}
                     streamingModel={model}
                     awaiting={run.awaiting}
                     notices={run.notices}

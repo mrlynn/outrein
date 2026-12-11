@@ -1,6 +1,6 @@
 # OpenHarness
 
-A native macOS agent harness for open-weight models. It runs against models you already have locally (Ollama today; LM Studio and MLX next) and is growing into a full agent workbench with tools, MCP servers and side-by-side model comparison.
+A native macOS agent harness for open-weight models. It runs against models you already have locally — Ollama, LM Studio, MLX, and any OpenAI-compatible server such as llama.cpp or vLLM — and is a local agent workbench with tools, MCP servers, and side-by-side model comparison.
 
 Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite for local storage.
 
@@ -11,18 +11,23 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - **One model picker across servers**: Ollama, LM Studio and MLX (`mlx_lm.server`) out of the box, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …) with an optional API key. Servers that aren't running are skipped
 - Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
 - **Agent mode** (the Tools switch): the model can call tools in a loop until it has an answer
-  - `list_dir`, `read_file`, `write_file` confined to the chat's workspace folder (no `..` or symlink escapes)
+  - `list_dir`, `glob`, `grep`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`
+  - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout)
   - `fetch_url` for web pages and text
+- Context window, temperature, and thinking are stored per model (like the tool-calling mode). The prompt is estimated, older tool output is compacted to fit, and the toolbar shows tokens used / window. Ollama is sent `options.num_ctx`; OpenAI-compatible servers are sent `max_tokens`
+- Reasoning inside `<think>` blocks is folded in the transcript and left out of the next request
+- `AGENTS.md` or `OPENHARNESS.md` in the workspace is added to the system prompt
+- Stop aborts the in-flight model request. A tool call whose JSON does not parse is reported back to the model instead of being run
 - **Agent profiles**: save instructions, a default model, tools on/off and an allow-list of tools (including "all tools from this MCP server") as a named profile, then pick it per chat. A profile's tools are the only ones the model sees, and calls to anything else are refused
-- **Compare two models side by side**: send one prompt to both, watch them stream, and see tokens/sec, time and tool-call counts for each. Comparisons are saved and grouped in the sidebar
+- **Compare two models side by side**: send one prompt to both, watch them stream, and see tokens/sec, time and tool-call counts for each. Comparisons are saved and grouped in the sidebar, and they use the chat's workspace and profile so both models can work in the same folder
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
 - **MCP servers** (Settings → MCP servers): add any local stdio server by command line, or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
 
-Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Step 3 adds a prompt-based fallback for models that don't.
+Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
 
 ## Using it
 
@@ -90,6 +95,9 @@ src/                 React + MUI frontend
 src-tauri/src/
   lib.rs             Tauri commands and app state
   agent.rs           Agent loop: stream, run tools with approvals, repeat
+  context.rs         Token estimates, context-window compaction, sampling prefs
+  think.rs           `<think>` blocks: stream them folded, omit them from history
+  ignore.rs          `.gitignore` matching for list, grep, and glob
   tools.rs           Built-in tools, workspace sandboxing, permissions
   mcp.rs             MCP client: start stdio servers, list and call their tools
   backend.rs         Model servers config, `backend::model` keys, listing across servers

@@ -1,0 +1,338 @@
+//! Context window budgeting. Local models often default to a few thousand
+//! tokens and then truncate or error mid-loop, so each step estimates the
+//! prompt, compacts older tool output, and tells the server the window size.
+
+use crate::ollama::ChatMessage;
+
+/// Used when a model has no saved window. Large enough for a short agent run
+/// on a laptop, small enough that an 8B model usually still fits.
+pub const DEFAULT_NUM_CTX: u32 = 8192;
+const CHARS_PER_TOKEN: usize = 4;
+
+/// What one completion asks of the model server.
+#[derive(Debug, Clone, Copy)]
+pub struct GenParams {
+    pub num_ctx: u32,
+    pub max_tokens: u32,
+    pub temperature: Option<f32>,
+    pub think: Option<bool>,
+}
+
+impl Default for GenParams {
+    fn default() -> Self {
+        Self {
+            num_ctx: DEFAULT_NUM_CTX,
+            max_tokens: 2048,
+            temperature: None,
+            think: None,
+        }
+    }
+}
+
+impl GenParams {
+    pub fn from_prefs(prefs: Prefs, input_tokens: u32) -> Self {
+        Self {
+            num_ctx: prefs.num_ctx,
+            max_tokens: completion_budget(prefs.num_ctx, input_tokens),
+            temperature: prefs.temperature,
+            think: prefs.think,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Prefs {
+    pub num_ctx: u32,
+    pub temperature: Option<f32>,
+    pub think: Option<bool>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            num_ctx: DEFAULT_NUM_CTX,
+            temperature: None,
+            think: None,
+        }
+    }
+}
+
+pub fn num_ctx_key(model: &str) -> String {
+    format!("num_ctx.{model}")
+}
+pub fn temperature_key(model: &str) -> String {
+    format!("temperature.{model}")
+}
+pub fn think_key(model: &str) -> String {
+    format!("think.{model}")
+}
+
+pub fn parse_prefs(num_ctx: Option<&str>, temperature: Option<&str>, think: Option<&str>) -> Prefs {
+    let num_ctx = num_ctx
+        .and_then(|s| s.parse::<u32>().ok())
+        .map(|n| n.clamp(512, 131_072))
+        .unwrap_or(DEFAULT_NUM_CTX);
+    let temperature = temperature
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|t| (0.0..=2.0).contains(t));
+    let think = match think.map(str::trim) {
+        Some("on" | "true") => Some(true),
+        Some("off" | "false") => Some(false),
+        _ => None,
+    };
+    Prefs {
+        num_ctx,
+        temperature,
+        think,
+    }
+}
+
+pub fn estimate_tokens(text: &str) -> u32 {
+    let chars = text.chars().count();
+    if chars == 0 {
+        0
+    } else {
+        chars.div_ceil(CHARS_PER_TOKEN) as u32
+    }
+}
+
+fn message_tokens(m: &ChatMessage) -> u32 {
+    let mut n = 4 + estimate_tokens(&m.content);
+    if let Some(calls) = &m.tool_calls {
+        for c in calls {
+            n += 4 + estimate_tokens(&c.function.name);
+            n += estimate_tokens(&c.function.arguments.to_string());
+        }
+    }
+    n
+}
+
+pub fn estimate_messages(messages: &[ChatMessage]) -> u32 {
+    messages.iter().map(message_tokens).sum()
+}
+
+/// Tokens reserved for the completion so the prompt is not the whole window.
+pub fn input_budget(window: u32) -> u32 {
+    let reserve = (window / 4).clamp(256, 2048);
+    window.saturating_sub(reserve).max(256)
+}
+
+/// Completion cap sent as OpenAI `max_tokens`. Shrinks when the prompt is large.
+pub fn completion_budget(window: u32, input_tokens: u32) -> u32 {
+    window.saturating_sub(input_tokens).clamp(64, 2048)
+}
+
+fn is_tool_output(m: &ChatMessage) -> bool {
+    m.role == "tool" || (m.role == "user" && m.content.contains("<tool_result"))
+}
+
+fn stub(original_len: usize, content: &str) -> String {
+    let note = format!("[earlier output omitted to fit the context window; {original_len} bytes]");
+    if let Some(nl) = content.find('\n')
+        && content.starts_with("<tool_result")
+    {
+        let close = if content.trim_end().ends_with("</tool_result>") {
+            "\n</tool_result>"
+        } else {
+            ""
+        };
+        format!("{}{note}{close}", &content[..=nl])
+    } else {
+        note
+    }
+}
+
+/// Compacts older tool outputs until `messages` fits in `budget` tokens.
+/// The system prompt and the latest user message stay. The newest tool output
+/// is shortened only after older ones have been stubbed.
+pub fn fit_messages(messages: &mut [ChatMessage], budget: u32) -> u32 {
+    if estimate_messages(messages) <= budget {
+        return estimate_messages(messages);
+    }
+    let last_tool = messages.iter().rposition(is_tool_output);
+    let tool_idxs: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(i, m)| is_tool_output(m) && Some(*i) != last_tool)
+        .map(|(i, _)| i)
+        .collect();
+    for i in tool_idxs {
+        let len = messages[i].content.len();
+        messages[i].content = stub(len, &messages[i].content);
+        if estimate_messages(messages) <= budget {
+            return estimate_messages(messages);
+        }
+    }
+    if let Some(i) = last_tool
+        && estimate_messages(messages) > budget
+    {
+        truncate_to_budget(messages, i, budget);
+    }
+    if estimate_messages(messages) > budget {
+        stub_older_chat(messages, budget);
+    }
+    estimate_messages(messages)
+}
+
+fn truncate_to_budget(messages: &mut [ChatMessage], idx: usize, budget: u32) {
+    let original = messages[idx].content.len();
+    let mut content = messages[idx].content.clone();
+    // Drop from the end until the transcript fits or little remains.
+    while estimate_messages(messages) > budget && content.chars().count() > 240 {
+        let take = content.chars().count() * 2 / 3;
+        content = content.chars().take(take.max(240)).collect();
+        messages[idx].content = format!(
+            "{content}\n[truncated to fit the context window; original was {original} bytes]"
+        );
+    }
+}
+
+fn stub_older_chat(messages: &mut [ChatMessage], budget: u32) {
+    let last_user = messages
+        .iter()
+        .rposition(|m| m.role == "user" && !is_tool_output(m));
+    let last_assistant = messages.iter().rposition(|m| m.role == "assistant");
+    let mut i = 0;
+    while i < messages.len() && estimate_messages(messages) > budget {
+        let skip = messages[i].role == "system"
+            || Some(i) == last_user
+            || Some(i) == last_assistant
+            || messages[i].content.chars().count() < 80;
+        if !skip {
+            let len = messages[i].content.len();
+            messages[i].content =
+                format!("[earlier message omitted to fit the context window; {len} bytes]");
+            messages[i].tool_calls = None;
+        }
+        i += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ollama::{ToolCall, ToolCallFunction};
+    use serde_json::json;
+
+    fn msg(role: &str, content: &str) -> ChatMessage {
+        ChatMessage::text(role, content)
+    }
+
+    #[test]
+    fn estimates_about_four_chars_per_token() {
+        assert_eq!(estimate_tokens(""), 0);
+        assert_eq!(estimate_tokens("abcd"), 1);
+        assert_eq!(estimate_tokens("abcde"), 2);
+    }
+
+    #[test]
+    fn prefs_parse_and_clamp() {
+        let p = parse_prefs(Some("16384"), Some("0.2"), Some("off"));
+        assert_eq!(p.num_ctx, 16384);
+        assert!((p.temperature.unwrap() - 0.2).abs() < 0.001);
+        assert_eq!(p.think, Some(false));
+        let d = parse_prefs(None, None, None);
+        assert_eq!(d.num_ctx, DEFAULT_NUM_CTX);
+        assert!(d.temperature.is_none() && d.think.is_none());
+        assert_eq!(
+            parse_prefs(Some("10"), Some("9"), Some("maybe")).num_ctx,
+            512
+        );
+        assert!(
+            parse_prefs(Some("8192"), Some("9"), Some("maybe"))
+                .temperature
+                .is_none()
+        );
+        assert_eq!(parse_prefs(None, None, Some("on")).think, Some(true));
+    }
+
+    #[test]
+    fn stubs_older_tool_output_and_keeps_the_latest() {
+        let big = "x".repeat(8_000);
+        let latest = "LATEST-OUTPUT ".repeat(40);
+        let mut messages = vec![
+            msg("system", "You are OpenHarness."),
+            msg("user", "fix the bug"),
+            msg("assistant", "reading"),
+            msg("tool", &big),
+            msg("assistant", "reading again"),
+            msg("tool", &latest),
+            msg("user", "and the tests"),
+        ];
+        messages[3].tool_name = Some("read_file".into());
+        messages[5].tool_name = Some("read_file".into());
+        let budget = 700;
+        let used = fit_messages(&mut messages, budget);
+        assert!(used <= budget, "used {used}");
+        assert!(messages[0].content.contains("OpenHarness"));
+        assert!(messages[1].content.contains("fix the bug"));
+        assert!(messages[3].content.contains("omitted"));
+        assert!(!messages[3].content.contains(&big));
+        assert!(
+            messages[5].content.contains("LATEST-OUTPUT"),
+            "newest tool output should survive: {}",
+            messages[5].content
+        );
+        assert!(messages[6].content.contains("tests"));
+    }
+
+    #[test]
+    fn compacts_prompt_mode_tool_results() {
+        let mut messages = vec![
+            msg("system", "sys"),
+            msg("user", "go"),
+            msg(
+                "user",
+                &format!(
+                    "<tool_result name=\"read_file\">\n{}\n</tool_result>",
+                    "y".repeat(4000)
+                ),
+            ),
+            msg(
+                "user",
+                "<tool_result name=\"grep\">\nfound it\n</tool_result>",
+            ),
+        ];
+        let used = fit_messages(&mut messages, 400);
+        assert!(used <= 400, "used {used}");
+        assert!(
+            messages[2].content.contains("omitted") || messages[2].content.contains("truncated")
+        );
+        assert!(messages[2].content.contains("<tool_result"));
+        assert!(messages[3].content.contains("found it"));
+    }
+
+    #[test]
+    fn leaves_a_short_transcript_alone() {
+        let mut messages = vec![msg("user", "hi"), msg("assistant", "hello")];
+        let used = fit_messages(&mut messages, 8192);
+        assert_eq!(messages[1].content, "hello");
+        assert_eq!(used, estimate_messages(&messages));
+    }
+
+    #[test]
+    fn completion_budget_shrinks_with_the_prompt() {
+        assert_eq!(completion_budget(8192, 1000), 2048);
+        assert_eq!(completion_budget(8192, 8000), 192);
+        assert!(input_budget(8192) < 8192);
+    }
+
+    #[test]
+    fn tool_call_arguments_count() {
+        let m = ChatMessage {
+            role: "assistant".into(),
+            content: String::new(),
+            tool_calls: Some(vec![ToolCall {
+                id: None,
+                function: ToolCallFunction {
+                    name: "read_file".into(),
+                    arguments: json!({"path": "src/main.rs"}),
+                },
+                parse_error: None,
+            }]),
+            tool_name: None,
+            tool_call_id: None,
+        };
+        assert!(message_tokens(&m) > estimate_tokens("read_file"));
+    }
+}

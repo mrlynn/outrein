@@ -1,7 +1,18 @@
+import { useEffect, useState } from "react";
 import { Box, ListSubheader, Menu, MenuItem, Typography } from "@mui/material";
 import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
-import { formatBytes, modelName, type ModelEntry } from "../api";
+import TuneIcon from "@mui/icons-material/TuneRounded";
+import { api, formatBytes, modelName, type ContextUsage, type ModelEntry, type ModelPrefs } from "../api";
+import { ComposerChip } from "./Composer";
+
+function formatTokens(n: number): string {
+  if (n >= 1000) {
+    const scaled = n / 1000;
+    return `${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1)}k`;
+  }
+  return String(n);
+}
 
 /** Three bars that move while the model is producing tokens and rest when it isn't. */
 function EngineBars({ active }: { active: boolean }) {
@@ -33,11 +44,13 @@ interface Props {
   /** Live rate while streaming, else the last run's measured tokens per second. */
   rate: number | null;
   live: boolean;
+  /** Prompt tokens in use versus the context window for the latest step. */
+  context?: ContextUsage | null;
   onClick: (el: HTMLElement) => void;
 }
 
 /** The toolbar's model control: which engine is loaded, and how fast it's going. */
-export function ModelPill({ model, models, busy, rate, live, onClick }: Props) {
+export function ModelPill({ model, models, busy, rate, live, context, onClick }: Props) {
   const entry = models.find((m) => m.key === model);
   return (
     <Box
@@ -55,7 +68,7 @@ export function ModelPill({ model, models, busy, rate, live, onClick }: Props) {
         pr: 0.75,
         borderRadius: "8px",
         bgcolor: "var(--oh-fill)",
-        maxWidth: 360,
+        maxWidth: 440,
         transition: "background-color 120ms",
         "&:hover": { bgcolor: "var(--oh-fill-2)" },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
@@ -67,6 +80,14 @@ export function ModelPill({ model, models, busy, rate, live, onClick }: Props) {
       </Typography>
       {entry?.parameterSize && (
         <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
+      )}
+      {context && context.window > 0 && (
+        <Typography
+          sx={{ fontSize: 11, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)", flexShrink: 0 }}
+          title="Estimated prompt tokens / context window"
+        >
+          {formatTokens(context.used)} / {formatTokens(context.window)}
+        </Typography>
       )}
       {rate !== null && (
         <Typography
@@ -149,5 +170,92 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh }:
         Refresh models
       </MenuItem>
     </Menu>
+  );
+}
+
+const WINDOWS = [4096, 8192, 16384, 32768];
+const TEMPS = [0, 0.2, 0.7, 1];
+
+function prefsLabel(prefs: ModelPrefs | null): string {
+  if (!prefs) return "8k";
+  const temp = prefs.temperature === null ? null : String(prefs.temperature);
+  const think = prefs.think === true ? "think" : prefs.think === false ? "no think" : null;
+  return [formatTokens(prefs.numCtx), temp, think].filter(Boolean).join(" · ");
+}
+
+/** Per-model context window, temperature, and thinking. Stored like the tool-calling mode. */
+export function SamplingChip({ model, disabled }: { model: string; disabled?: boolean }) {
+  const [prefs, setPrefs] = useState<ModelPrefs | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!model) return;
+    api.getModelPrefs(model).then(setPrefs).catch(() => {});
+  }, [model]);
+
+  if (!model) return null;
+
+  const choose = async (pref: "numCtx" | "temperature" | "think", value: string | null) => {
+    setAnchor(null);
+    const next = await api.setModelPref(model, pref, value);
+    setPrefs(next);
+  };
+
+  const mark = (on: boolean) => (
+    <Box sx={{ width: 14, display: "grid" }}>{on && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+  );
+
+  return (
+    <>
+      <ComposerChip
+        icon={<TuneIcon />}
+        label={prefsLabel(prefs)}
+        active={prefs?.think === true}
+        disabled={disabled || !prefs}
+        ariaLabel="Sampling"
+        tooltip="Context window, temperature, and thinking for this model"
+        onClick={(e) => setAnchor(e.currentTarget)}
+      />
+      <Menu
+        anchorEl={anchor}
+        open={!!anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "top", horizontal: "left" }}
+        transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+        slotProps={{ paper: { sx: { mt: -0.75, minWidth: 220 } } }}
+      >
+        <ListSubheader>Context window</ListSubheader>
+        {WINDOWS.map((n) => (
+          <MenuItem key={n} onClick={() => choose("numCtx", String(n))} sx={{ gap: 1 }}>
+            {mark(prefs?.numCtx === n)}
+            {formatTokens(n)}
+          </MenuItem>
+        ))}
+        <ListSubheader>Temperature</ListSubheader>
+        <MenuItem onClick={() => choose("temperature", null)} sx={{ gap: 1 }}>
+          {mark(prefs?.temperature === null)}
+          Default
+        </MenuItem>
+        {TEMPS.map((t) => (
+          <MenuItem key={t} onClick={() => choose("temperature", String(t))} sx={{ gap: 1 }}>
+            {mark(prefs?.temperature != null && Math.abs(prefs.temperature - t) < 0.05)}
+            {t}
+          </MenuItem>
+        ))}
+        <ListSubheader>Thinking</ListSubheader>
+        <MenuItem onClick={() => choose("think", null)} sx={{ gap: 1 }}>
+          {mark(prefs?.think === null)}
+          Default
+        </MenuItem>
+        <MenuItem onClick={() => choose("think", "on")} sx={{ gap: 1 }}>
+          {mark(prefs?.think === true)}
+          On
+        </MenuItem>
+        <MenuItem onClick={() => choose("think", "off")} sx={{ gap: 1 }}>
+          {mark(prefs?.think === false)}
+          Off
+        </MenuItem>
+      </Menu>
+    </>
   );
 }

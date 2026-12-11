@@ -137,6 +137,9 @@ pub struct StoredToolCall {
     pub id: String,
     pub name: String,
     pub arguments: serde_json::Value,
+    /// Present when the model emitted a tool call whose JSON did not parse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parse_error: Option<String>,
 }
 
 /// Extra fields for agent-mode messages.
@@ -402,6 +405,11 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
     Ok(())
 }
 
+pub fn delete_setting(conn: &Connection, key: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +448,7 @@ mod tests {
             id: "call-1".into(),
             name: "read_file".into(),
             arguments: serde_json::json!({"path": "a"}),
+            parse_error: None,
         };
         insert_message_with(
             &conn,

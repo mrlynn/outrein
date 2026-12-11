@@ -108,14 +108,22 @@ impl Client {
         model: &str,
         messages: &[ChatMessage],
         tools: Option<&[Value]>,
+        params: &crate::context::GenParams,
+        cancel: &std::sync::atomic::AtomicBool,
         on_chunk: F,
     ) -> AppResult<()>
     where
         F: FnMut(ChatChunk) -> AppResult<()>,
     {
         match self {
-            Client::Ollama(c) => c.chat_stream(model, messages, tools, on_chunk).await,
-            Client::OpenAi(c) => c.chat_stream(model, messages, tools, on_chunk).await,
+            Client::Ollama(c) => {
+                c.chat_stream(model, messages, tools, params, cancel, on_chunk)
+                    .await
+            }
+            Client::OpenAi(c) => {
+                c.chat_stream(model, messages, tools, params, cancel, on_chunk)
+                    .await
+            }
         }
     }
 

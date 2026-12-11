@@ -4,6 +4,7 @@ import TerminalIcon from "@mui/icons-material/TerminalRounded";
 import DescriptionIcon from "@mui/icons-material/DescriptionOutlined";
 import EditNoteIcon from "@mui/icons-material/EditNoteRounded";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
+import SearchIcon from "@mui/icons-material/SearchRounded";
 import PublicIcon from "@mui/icons-material/PublicRounded";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
@@ -35,6 +36,12 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Read", object: a.path ?? "", Icon: DescriptionIcon };
     case "write_file":
       return { verb: "Write", object: a.path ?? "", Icon: EditNoteIcon };
+    case "search_replace":
+      return { verb: "Edit", object: a.path ?? "", Icon: EditNoteIcon };
+    case "grep":
+      return { verb: "Search", object: a.pattern ?? "", Icon: SearchIcon };
+    case "glob":
+      return { verb: "Find", object: a.pattern ?? "", Icon: FolderIcon };
     case "list_dir":
       return { verb: "List", object: a.path || ".", Icon: FolderIcon };
     case "fetch_url":
@@ -57,6 +64,12 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to run a shell command`;
     case "write_file":
       return `${who} wants to write a file`;
+    case "search_replace":
+      return `${who} wants to edit a file`;
+    case "grep":
+      return `${who} wants to search file contents`;
+    case "glob":
+      return `${who} wants to find files`;
     case "read_file":
       return `${who} wants to read a file`;
     case "list_dir":

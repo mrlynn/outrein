@@ -13,10 +13,12 @@ use tokio::sync::oneshot;
 
 use crate::AppState;
 use crate::backend;
+use crate::context::{self, GenParams, Prefs};
 use crate::db::{self, Message, MessageExtras, StoredToolCall};
 use crate::error::{AppError, AppResult};
 use crate::ollama::{ChatMessage, ToolCall, ToolCallFunction};
 use crate::prompt_tools;
+use crate::think;
 use crate::tools::{self, Permission};
 
 /// Stops a model that keeps calling tools without ever answering.
@@ -29,6 +31,11 @@ pub enum ChatEvent {
     Started { user_message: Message },
     /// A chunk of the assistant's text for the turn in progress.
     Delta { text: String },
+    /// A chunk of reasoning hidden from the answer. The UI folds it.
+    ThinkDelta { text: String },
+    /// Estimated prompt tokens versus the context window, after compaction.
+    #[serde(rename_all = "camelCase")]
+    Context { used: u32, window: u32 },
     /// An assistant turn is complete and saved (it may carry tool calls).
     Assistant { message: Message },
     /// A tool call is waiting for the user to approve or deny it.
@@ -97,17 +104,89 @@ fn send(ch: &Channel<ChatEvent>, ev: ChatEvent) -> AppResult<()> {
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))
 }
 
+const MAX_INSTRUCTIONS: usize = 6_000;
+
 fn system_prompt(workspace: Option<&str>) -> String {
     let ws = match workspace {
         Some(w) => format!("The user's workspace folder is `{w}`. File paths in tool calls are relative to it."),
         None => "No workspace folder is set, so file and shell tools will fail. If the user wants file work, ask them to choose a workspace folder.".into(),
     };
-    format!(
+    let mut prompt = format!(
         "You are OpenHarness, an agent running locally on the user's Mac. \
          You can call tools to inspect and change files, run shell commands and fetch web pages. \
-         {ws} Prefer reading before writing. When a task is done, reply with a short summary of what you did. \
+         {ws} Prefer grep and glob when looking for code, and read_file with offset and limit for long files. \
+         Edit existing files with search_replace: old_string must match exactly once. Use write_file only to create a file or replace it entirely. \
+         Prefer reading before writing. When a task is done, reply with a short summary of what you did. \
          The user may deny a tool call; if so, don't retry the same call, explain or ask instead."
-    )
+    );
+    if let Some(extra) = workspace.and_then(project_instructions) {
+        prompt.push_str("\n\n# Project instructions\n\n");
+        prompt.push_str(&extra);
+    }
+    prompt
+}
+
+/// OPENHARNESS.md and AGENTS.md from the workspace, capped so they cannot fill the window.
+fn project_instructions(workspace: &str) -> Option<String> {
+    let root = std::path::Path::new(workspace);
+    let mut chunks = Vec::new();
+    for name in ["OPENHARNESS.md", "AGENTS.md"] {
+        let Ok(text) = std::fs::read_to_string(root.join(name)) else {
+            continue;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        chunks.push(format!("## {name}\n\n{text}"));
+    }
+    if chunks.is_empty() {
+        return None;
+    }
+    let mut joined = chunks.join("\n\n");
+    if joined.chars().count() > MAX_INSTRUCTIONS {
+        joined = joined.chars().take(MAX_INSTRUCTIONS).collect();
+        joined.push_str("\n… [instructions truncated]");
+    }
+    Some(joined)
+}
+
+fn load_prefs(state: &AppState, model: &str) -> AppResult<Prefs> {
+    let conn = state.db.lock().unwrap();
+    let num_ctx = db::get_setting(&conn, &context::num_ctx_key(model))?;
+    let temperature = db::get_setting(&conn, &context::temperature_key(model))?;
+    let think = db::get_setting(&conn, &context::think_key(model))?;
+    Ok(context::parse_prefs(
+        num_ctx.as_deref(),
+        temperature.as_deref(),
+        think.as_deref(),
+    ))
+}
+
+/// History for the model: reasoning is removed, and prompt-mode chats are rewritten
+/// into `<tool_call>` / `<tool_result>` text.
+fn prepare_history(history: &[Message], prompt_mode: bool) -> Vec<ChatMessage> {
+    let mut wire = to_wire(history);
+    for message in &mut wire {
+        if message.role == "assistant" {
+            message.content = think::strip(&message.content);
+        }
+    }
+    if prompt_mode {
+        prompt_tools::to_plain_history(wire)
+    } else {
+        wire
+    }
+}
+
+fn saved_reply(raw: &str, prompt_mode: bool) -> (String, Vec<ToolCall>) {
+    let outside = think::stream_view(raw, false);
+    let (answer, parsed) = if prompt_mode {
+        prompt_tools::parse(&outside.visible)
+    } else {
+        (outside.visible, Vec::new())
+    };
+    (think::wrap(&outside.reasoning, &answer), parsed)
 }
 
 /// Converts saved messages into what Ollama expects.
@@ -126,6 +205,7 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
                             name: c.name.clone(),
                             arguments: c.arguments.clone(),
                         },
+                        parse_error: c.parse_error.clone(),
                     })
                     .collect()
             }),
@@ -184,6 +264,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .filter(|p| !p.is_empty());
     let ws_path = workspace.as_ref().map(PathBuf::from);
     let mode = tool_mode(state, &model)?;
+    let prefs = load_prefs(state, &model)?;
     let mut prompt_mode = use_tools && mode == ToolMode::Prompt;
     let mut tps = None;
 
@@ -207,29 +288,53 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             } else if let Some(pp) = &profile_prompt {
                 wire.push(ChatMessage::text("system", pp.clone()));
             }
-            if prompt_mode {
-                wire.extend(prompt_tools::to_plain_history(to_wire(&history)));
-            } else {
-                wire.extend(to_wire(&history));
-            }
+            wire.extend(prepare_history(&history, prompt_mode));
             let native_tools = (use_tools && !prompt_mode).then_some(tool_defs.as_slice());
+            let tool_tokens = native_tools
+                .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
+                .unwrap_or(0);
+            let budget = context::input_budget(prefs.num_ctx).saturating_sub(tool_tokens).max(128);
+            let used_messages = context::fit_messages(&mut wire, budget);
+            let used = used_messages.saturating_add(tool_tokens);
+            send(
+                on_event,
+                ChatEvent::Context {
+                    used,
+                    window: prefs.num_ctx,
+                },
+            )?;
+            let params = GenParams::from_prefs(prefs, used);
 
             let mut text = String::new();
-            let mut shown = 0usize;
+            let mut shown_v = 0usize;
+            let mut shown_r = 0usize;
             let mut calls: Vec<ToolCall> = Vec::new();
             let stream = client
-                .chat_stream(&model_name, &wire, native_tools, |chunk| {
+                .chat_stream(&model_name, &wire, native_tools, &params, &cancel, |chunk| {
                     if cancel.load(Ordering::SeqCst) {
                         return Err(AppError::Other("cancelled".into()));
                     }
                     if let Some(m) = chunk.message {
                         if !m.content.is_empty() {
                             text.push_str(&m.content);
-                            // In prompt mode, hold back anything that may be a <tool_call> block.
-                            let upto = if prompt_mode { prompt_tools::visible_len(&text) } else { text.len() };
-                            if upto > shown {
-                                send(on_event, ChatEvent::Delta { text: text[shown..upto].to_string() })?;
-                                shown = upto;
+                            let view = think::stream_view(&text, prompt_mode);
+                            if view.visible.len() > shown_v && view.visible.is_char_boundary(shown_v) {
+                                send(
+                                    on_event,
+                                    ChatEvent::Delta {
+                                        text: view.visible[shown_v..].to_string(),
+                                    },
+                                )?;
+                                shown_v = view.visible.len();
+                            }
+                            if view.reasoning.len() > shown_r && view.reasoning.is_char_boundary(shown_r) {
+                                send(
+                                    on_event,
+                                    ChatEvent::ThinkDelta {
+                                        text: view.reasoning[shown_r..].to_string(),
+                                    },
+                                )?;
+                                shown_r = view.reasoning.len();
                             }
                         }
                         if let Some(c) = m.tool_calls {
@@ -266,7 +371,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                 }
                 // Save whatever streamed before a cancel so it isn't lost.
                 if cancel.load(Ordering::SeqCst) && !text.is_empty() {
-                    let visible = if prompt_mode { prompt_tools::parse(&text).0 } else { text.clone() };
+                    let (visible, _) = saved_reply(&text, prompt_mode);
                     let conn = state.db.lock().unwrap();
                     let message = db::insert_message(&conn, &conv, "assistant", &visible, Some(&model))?;
                     drop(conn);
@@ -275,11 +380,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                 return Err(e);
             }
 
+            let (answer, parsed) = saved_reply(&text, prompt_mode);
             if prompt_mode {
-                let (visible, parsed) = prompt_tools::parse(&text);
-                text = visible;
                 calls.extend(parsed);
             }
+            for call in &mut calls {
+                call.normalize();
+            }
+            let text = answer;
 
             let stored: Vec<StoredToolCall> = calls
                 .iter()
@@ -287,6 +395,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     id: uuid::Uuid::new_v4().to_string(),
                     name: c.function.name.clone(),
                     arguments: c.function.arguments.clone(),
+                    parse_error: c.parse_error.clone(),
                 })
                 .collect();
             let message = {
@@ -371,6 +480,15 @@ async fn run_one(
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
+    if let Some(err) = &call.parse_error {
+        return Ok((
+            false,
+            format!(
+                "Error: could not parse this tool call ({err}). Call it again with one JSON object, \
+                 shaped like {{\"name\": \"tool_name\", \"arguments\": {{...}}}}."
+            ),
+        ));
+    }
     if let Some(p) = profile
         && !p.allows(&call.name)
     {
@@ -462,6 +580,7 @@ mod tests {
                 id: "x".into(),
                 name: "list_dir".into(),
                 arguments: serde_json::json!({"path": "."}),
+                parse_error: None,
             }]),
             tool_call_id: None,
             tool_name: None,
@@ -480,9 +599,30 @@ mod tests {
     }
 
     #[test]
-    fn prompt_mentions_workspace() {
-        assert!(system_prompt(Some("/Users/me/proj")).contains("/Users/me/proj"));
+    fn prompt_mentions_workspace_and_edit_tools() {
+        let prompt = system_prompt(Some("/Users/me/proj"));
+        assert!(prompt.contains("/Users/me/proj"));
+        assert!(prompt.contains("search_replace"));
+        assert!(prompt.contains("grep"));
         assert!(system_prompt(None).contains("No workspace"));
+    }
+
+    #[test]
+    fn loads_workspace_instruction_files() {
+        let dir = std::env::temp_dir().join(format!("oh-instr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("AGENTS.md"), "Always run the tests.").unwrap();
+        std::fs::write(dir.join("OPENHARNESS.md"), "Prefer small patches.").unwrap();
+        let prompt = system_prompt(Some(dir.to_str().unwrap()));
+        assert!(prompt.contains("Always run the tests."));
+        assert!(prompt.contains("Prefer small patches."));
+        assert!(prompt.contains("# Project instructions"));
+        let huge = "word ".repeat(5_000);
+        std::fs::write(dir.join("AGENTS.md"), &huge).unwrap();
+        let capped = system_prompt(Some(dir.to_str().unwrap()));
+        assert!(capped.contains("[instructions truncated]"));
+        assert!(capped.chars().count() < huge.chars().count());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ---- End-to-end loop against a fake Ollama ----
@@ -884,5 +1024,127 @@ mod tests {
             assert_eq!(msgs[1].content, "answer");
         }
         assert!(state.running.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn strips_think_blocks_from_the_next_request() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"<think>secret-thought</think>\\n\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "body");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "qwen".into(),
+                content: "read a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(msgs[1].content.contains("<think>secret-thought</think>"));
+        assert!(
+            !seen.lock().unwrap()[1].contains("secret-thought"),
+            "{}",
+            seen.lock().unwrap()[1]
+        );
+        let kinds: Vec<String> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e["event"].as_str().unwrap().to_string())
+            .collect();
+        assert!(kinds.contains(&"thinkDelta".to_string()));
+        assert!(kinds.contains(&"context".to_string()));
+        assert!(seen.lock().unwrap()[0].contains("\"num_ctx\""));
+    }
+
+    #[tokio::test]
+    async fn malformed_tool_call_is_reported_and_not_run() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Trying. <tool_call>not json</tool_call>\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I will not write it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "keep");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &tool_mode_key("m"), "prompt").unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "rewrite a.txt".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[1].tool_calls.as_ref().unwrap()[0].name, "_invalid");
+        assert_eq!(msgs[2].tool_ok, Some(false));
+        assert!(msgs[2].content.contains("could not parse"));
+        assert_eq!(
+            std::fs::read_to_string(format!("{ws}/a.txt")).unwrap(),
+            "keep"
+        );
+        assert!(seen.lock().unwrap()[1].contains("could not parse"));
+    }
+
+    #[tokio::test]
+    async fn compacts_old_tool_output_when_the_window_is_small() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"b.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Both read.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", &"A".repeat(4_000));
+        std::fs::write(std::path::Path::new(&ws).join("b.txt"), "B-MARKER").unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &context::num_ctx_key("m"), "900").unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "read both".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let third = &seen.lock().unwrap()[2];
+        assert!(
+            third.contains("omitted") || third.contains("truncated"),
+            "old tool output should be compacted: {third}"
+        );
+        assert!(
+            third.contains("B-MARKER"),
+            "the newest tool output should remain: {third}"
+        );
     }
 }

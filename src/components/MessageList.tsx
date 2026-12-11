@@ -8,6 +8,7 @@ import { ToolCallCard } from "./ToolCallCard";
 interface Props {
   messages: Message[];
   streamingText: string | null;
+  streamingThink?: string;
   streamingModel: string;
   awaiting: Set<string>;
   notices: string[];
@@ -45,6 +46,7 @@ export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"
 export function MessageList({
   messages,
   streamingText,
+  streamingThink = "",
   streamingModel,
   awaiting,
   notices,
@@ -116,6 +118,7 @@ export function MessageList({
         <MessageBubble
           role="assistant"
           content={streamingText ?? ""}
+          reasoning={streamingThink}
           model={lastSpeaker === "assistant" ? null : modelName(streamingModel)}
           streaming
         />

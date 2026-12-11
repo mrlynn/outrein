@@ -27,6 +27,18 @@ export interface BackendConfig {
 
 export type ToolMode = "auto" | "native" | "prompt";
 
+export interface ModelPrefs {
+  numCtx: number;
+  temperature: number | null;
+  /** null leaves thinking up to the model. */
+  think: boolean | null;
+}
+
+export interface ContextUsage {
+  used: number;
+  window: number;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -109,6 +121,8 @@ export interface Message {
 export type ChatEvent =
   | { event: "started"; data: { userMessage: Message } }
   | { event: "delta"; data: { text: string } }
+  | { event: "thinkDelta"; data: { text: string } }
+  | { event: "context"; data: ContextUsage }
   | { event: "assistant"; data: { message: Message } }
   | { event: "approvalNeeded"; data: { callId: string } }
   | { event: "toolResult"; data: { message: Message } }
@@ -126,6 +140,9 @@ export const api = {
     invoke<void>("set_conversation_profile", { id, profileId }),
   getToolMode: (model: string) => invoke<ToolMode>("get_tool_mode", { model }),
   setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
+  getModelPrefs: (model: string) => invoke<ModelPrefs>("get_model_prefs", { model }),
+  setModelPref: (model: string, pref: "numCtx" | "temperature" | "think", value: string | null) =>
+    invoke<ModelPrefs>("set_model_pref", { model, pref, value }),
   listConversations: () => invoke<Conversation[]>("list_conversations"),
   createConversation: (model: string | null, workspace: string | null) =>
     invoke<Conversation>("create_conversation", { model, workspace }),
