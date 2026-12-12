@@ -1,0 +1,1016 @@
+//! Headless runner: `openharness <command>` runs a prompt, probes, a Lab
+//! experiment or a card re-run without opening a window, and prints JSON.
+//!
+//! It lives in the app's own binary rather than a second one, so the copy
+//! inside `OpenHarness.app` is always the same version as the database it
+//! opens, and nothing extra has to be bundled or signed. `main` hands over
+//! here only when the first argument is one of [`COMMANDS`]; a plain launch
+//! still opens the window.
+//!
+//! Output contract (schema 1, see `docs/headless.md`):
+//! - Default: one JSON object on stdout, `{"type":"result", ...}`.
+//! - `--jsonl`: one `{"type":"event", ...}` line per event while running,
+//!   then the same result object as the last line.
+//! - Exit codes: 0 ok, 1 error, 2 bad arguments, 3 a `--min-pass-rate` or
+//!   `--fail-on-difference` gate failed.
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::ipc::{Channel, InvokeResponseBody};
+
+use crate::agent::{self, AskPolicy, EditsPolicy, Unattended};
+use crate::error::{AppError, AppResult};
+use crate::{AppState, cards, db, lab, probes, profiles};
+
+/// The output contract version. Bump it when a field changes meaning or goes away.
+pub const SCHEMA: u32 = 1;
+
+/// Must match `identifier` in tauri.conf.json, so the runner opens the app's own data.
+const APP_IDENTIFIER: &str = "dev.openharness.app";
+
+/// First arguments that start the headless runner instead of the window.
+const COMMANDS: &[&str] = &[
+    "run",
+    "probes",
+    "lab",
+    "card",
+    "list",
+    "help",
+    "--help",
+    "-h",
+    "--version",
+    "-V",
+];
+
+const EXIT_ERROR: i32 = 1;
+const EXIT_GATE: i32 = 3;
+
+/// Returns `Some(exit code)` when the arguments ask for the headless runner.
+pub fn main_from_args() -> Option<i32> {
+    let args: Vec<OsString> = std::env::args_os().collect();
+    if !wants_cli(&args) {
+        return None;
+    }
+    Some(run_cli(args))
+}
+
+/// True when the first argument after any global flags is a runner command.
+fn wants_cli(args: &[OsString]) -> bool {
+    let mut rest = args.iter().skip(1).map(|a| a.to_str().unwrap_or(""));
+    while let Some(arg) = rest.next() {
+        match arg {
+            "--jsonl" | "--pretty" => continue,
+            "--data-dir" => {
+                rest.next();
+                continue;
+            }
+            _ if arg.starts_with("--data-dir=") => continue,
+            _ => return COMMANDS.contains(&arg),
+        }
+    }
+    false
+}
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "openharness",
+    version,
+    about = "Run OpenHarness without a window and print JSON.",
+    long_about = "Run OpenHarness without a window and print JSON.\n\nUses the same database as the app, so runs, probe sessions, Lab experiments and cards show up there too. Nobody is present to answer approvals, so tool calls set to Ask follow --ask (deny by default) and staged edits follow --edits (reject by default). Command rules from Settings still apply first."
+)]
+struct Cli {
+    /// Print one JSON event per line while running, then the result line.
+    #[arg(long, global = true)]
+    jsonl: bool,
+    /// Indent the result JSON. Ignored with --jsonl.
+    #[arg(long, global = true)]
+    pretty: bool,
+    /// Use this data folder instead of the app's own.
+    #[arg(long, global = true, env = "OPENHARNESS_DATA_DIR", value_name = "DIR")]
+    data_dir: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Send one prompt through the agent loop, with tools.
+    Run(RunCmd),
+    /// Run probes against one to four models.
+    Probes(ProbesCmd),
+    /// Run a Lab A/B experiment from a spec, or re-run a saved one.
+    Lab(LabCmd),
+    /// Re-run, export or import experiment cards.
+    #[command(subcommand)]
+    Card(CardCmd),
+    /// List what the app knows about.
+    List {
+        #[arg(value_enum)]
+        what: ListWhat,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Toggle {
+    On,
+    Off,
+}
+
+impl Toggle {
+    fn on(self) -> bool {
+        self == Toggle::On
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum AskArg {
+    /// Refuse tool calls that would need approval. The model is told and can try another way.
+    Deny,
+    /// Run them as if approved. Deny settings and deny rules still refuse.
+    Allow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum EditsArg {
+    /// Discard edits staged for review. The workspace is left as it was.
+    Reject,
+    /// Apply every staged edit to the workspace.
+    Apply,
+}
+
+#[derive(Args, Debug)]
+struct RunCmd {
+    /// The prompt. Omit it, or pass -, to read it from stdin.
+    prompt: Option<String>,
+    /// backend::model key, as `list models` shows it. Defaults to the profile's model.
+    #[arg(long, short)]
+    model: Option<String>,
+    /// Workspace folder the tools work in.
+    #[arg(long, short)]
+    workspace: Option<PathBuf>,
+    /// Profile id or name.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Continue this chat instead of starting a new one.
+    #[arg(long, value_name = "ID")]
+    conversation: Option<String>,
+    /// Plan first, then act. The plan is approved as proposed.
+    #[arg(long, value_enum)]
+    plan: Option<Toggle>,
+    /// Stage file edits for review instead of writing them straight away.
+    #[arg(long, value_enum)]
+    review: Option<Toggle>,
+    /// What a tool call set to Ask becomes.
+    #[arg(long, value_enum, default_value = "deny")]
+    ask: AskArg,
+    /// What happens to edits staged for review.
+    #[arg(long, value_enum, default_value = "reject")]
+    edits: EditsArg,
+    /// Chat without tools.
+    #[arg(long)]
+    no_tools: bool,
+    /// Do not start MCP servers.
+    #[arg(long)]
+    no_mcp: bool,
+    /// Stop the run after this many seconds.
+    #[arg(long, value_name = "SECS")]
+    timeout: Option<u64>,
+}
+
+#[derive(Args, Debug)]
+struct ProbesCmd {
+    /// backend::model key. Repeat for up to four models.
+    #[arg(long = "model", short = 'm', required = true)]
+    models: Vec<String>,
+    /// Probe id. Repeatable.
+    #[arg(long = "probe", short = 'p')]
+    probes: Vec<String>,
+    /// Every probe in this pack, by name. Repeatable.
+    #[arg(long = "pack")]
+    packs: Vec<String>,
+    /// Every enabled probe.
+    #[arg(long)]
+    all: bool,
+    /// Save the session as an experiment card.
+    #[arg(long)]
+    save_card: bool,
+    /// Exit 3 when fewer than this share of results pass, from 0 to 1.
+    #[arg(long, value_name = "RATE")]
+    min_pass_rate: Option<f64>,
+}
+
+#[derive(Args, Debug)]
+#[group(required = true, multiple = false)]
+struct LabSource {
+    /// Lab spec JSON file, or - for stdin. Same shape the Lab tab sends.
+    #[arg(long, value_name = "FILE")]
+    spec: Option<String>,
+    /// Re-run a saved experiment by id. Its old trials are replaced.
+    #[arg(long, value_name = "ID")]
+    rerun: Option<String>,
+}
+
+#[derive(Args, Debug)]
+struct LabCmd {
+    #[command(flatten)]
+    source: LabSource,
+    /// Save the experiment as an experiment card.
+    #[arg(long)]
+    save_card: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum CardCmd {
+    /// Run a card's recipe again and compare the fresh scores with the saved ones.
+    Rerun {
+        id: String,
+        /// Exit 3 when any result flips between pass and fail.
+        #[arg(long)]
+        fail_on_difference: bool,
+    },
+    /// Print a card as its portable JSON.
+    Export { id: String },
+    /// Save a card from a JSON file, or - for stdin.
+    Import { file: String },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ListWhat {
+    Models,
+    Probes,
+    Packs,
+    Profiles,
+    Cards,
+    Labs,
+    Sessions,
+    Rules,
+}
+
+/// How results and events are printed.
+#[derive(Clone, Copy)]
+struct Out {
+    jsonl: bool,
+    pretty: bool,
+    command: &'static str,
+}
+
+impl Out {
+    /// A channel the core code can send events to. With `--jsonl` each event
+    /// becomes one line; otherwise events are dropped.
+    fn channel<T: tauri::ipc::IpcResponse>(self) -> Channel<T> {
+        let command = self.command;
+        let jsonl = self.jsonl;
+        Channel::new(move |body| {
+            if jsonl && let InvokeResponseBody::Json(raw) = body {
+                print_line(&event_line(command, &raw));
+            }
+            Ok(())
+        })
+    }
+
+    fn finish(self, outcome: AppResult<Outcome>) -> i32 {
+        let (line, code) = result_line(self.command, outcome);
+        let text = if self.pretty && !self.jsonl {
+            serde_json::to_string_pretty(&line)
+        } else {
+            serde_json::to_string(&line)
+        }
+        .unwrap_or_else(|_| "{\"type\":\"result\",\"ok\":false}".into());
+        print_line(&text);
+        code
+    }
+}
+
+/// What a command produced, and whether its gate passed.
+struct Outcome {
+    result: Value,
+    gate: Option<Gate>,
+}
+
+impl Outcome {
+    fn plain(result: impl Serialize) -> AppResult<Self> {
+        Ok(Self {
+            result: to_value(result)?,
+            gate: None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+struct Gate {
+    passed: bool,
+    reason: String,
+}
+
+fn to_value(v: impl Serialize) -> AppResult<Value> {
+    serde_json::to_value(v).map_err(|e| AppError::Other(format!("could not write JSON: {e}")))
+}
+
+fn event_line(command: &str, raw_event: &str) -> String {
+    // The event is already compact JSON, so it is spliced in rather than parsed again.
+    format!(
+        "{{\"type\":\"event\",\"schema\":{SCHEMA},\"command\":{},\"event\":{raw_event}}}",
+        Value::from(command)
+    )
+}
+
+fn result_line(command: &str, outcome: AppResult<Outcome>) -> (Value, i32) {
+    match outcome {
+        Ok(Outcome { result, gate }) => {
+            let code = match &gate {
+                Some(g) if !g.passed => EXIT_GATE,
+                _ => 0,
+            };
+            let mut line = json!({
+                "type": "result",
+                "schema": SCHEMA,
+                "command": command,
+                "ok": true,
+                "result": result,
+            });
+            if let Some(g) = gate {
+                line["gate"] = json!(g);
+            }
+            (line, code)
+        }
+        Err(err) => (
+            json!({
+                "type": "result",
+                "schema": SCHEMA,
+                "command": command,
+                "ok": false,
+                "error": err.to_string(),
+            }),
+            EXIT_ERROR,
+        ),
+    }
+}
+
+fn print_line(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
+}
+
+fn run_cli(args: Vec<OsString>) -> i32 {
+    let cli = match Cli::try_parse_from(args) {
+        Ok(cli) => cli,
+        Err(err) => {
+            // --help and --version land here too and exit 0.
+            let _ = err.print();
+            return err.exit_code();
+        }
+    };
+    let command = match &cli.command {
+        Command::Run(_) => "run",
+        Command::Probes(_) => "probes",
+        Command::Lab(_) => "lab",
+        Command::Card(_) => "card",
+        Command::List { .. } => "list",
+    };
+    let out = Out {
+        jsonl: cli.jsonl,
+        pretty: cli.pretty,
+        command,
+    };
+    let dir = match cli.data_dir.clone().or_else(default_data_dir) {
+        Some(dir) => dir,
+        None => {
+            return out.finish(Err(AppError::Other(
+                "could not find the app data folder; pass --data-dir".into(),
+            )));
+        }
+    };
+    let state = match AppState::open(dir) {
+        Ok(state) => state,
+        Err(err) => {
+            return out.finish(Err(AppError::Other(format!(
+                "could not open the app data: {err}"
+            ))));
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => return out.finish(Err(AppError::Other(err.to_string()))),
+    };
+    let outcome = runtime.block_on(dispatch(&state, cli.command, out));
+    let code = out.finish(outcome);
+    runtime.block_on(stop_mcp(&state));
+    code
+}
+
+/// The folder Tauri's `app_data_dir()` resolves to for this app.
+fn default_data_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join(APP_IDENTIFIER))
+}
+
+async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
+    match command {
+        Command::Run(cmd) => run_prompt(state, cmd, out).await,
+        Command::Probes(cmd) => run_probes(state, cmd, out).await,
+        Command::Lab(cmd) => run_lab(state, cmd, out).await,
+        Command::Card(cmd) => run_card(state, cmd, out).await,
+        Command::List { what } => list(state, what).await,
+    }
+}
+
+fn read_text(arg: &str) -> AppResult<String> {
+    if arg == "-" {
+        let mut text = String::new();
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| AppError::Other(format!("could not read stdin: {e}")))?;
+        Ok(text)
+    } else {
+        std::fs::read_to_string(arg)
+            .map_err(|e| AppError::Other(format!("could not read {arg}: {e}")))
+    }
+}
+
+fn find_profile(conn: &rusqlite::Connection, wanted: &str) -> AppResult<profiles::Profile> {
+    profiles::list(conn)?
+        .into_iter()
+        .find(|p| p.id == wanted || p.name.eq_ignore_ascii_case(wanted))
+        .ok_or_else(|| AppError::Other(format!("no profile with id or name `{wanted}`")))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolCallSummary {
+    name: String,
+    ok: bool,
+    /// Set to Ask, and refused because of `--ask deny`.
+    refused: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RunResult {
+    conversation_id: String,
+    model: String,
+    /// The last assistant reply of the turn.
+    answer: String,
+    tool_calls: Vec<ToolCallSummary>,
+    /// The saved harness timeline for this run, as Runs shows it.
+    trace_id: Option<String>,
+    tokens_per_second: Option<f64>,
+    timed_out: bool,
+}
+
+async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcome> {
+    let prompt = match cmd.prompt.as_deref() {
+        None | Some("-") => read_text("-")?,
+        Some(text) => text.to_string(),
+    };
+    if prompt.trim().is_empty() {
+        return Err(AppError::Other("the prompt is empty".into()));
+    }
+    let workspace = match &cmd.workspace {
+        Some(path) => {
+            let full = std::fs::canonicalize(path)
+                .map_err(|e| AppError::Other(format!("workspace {}: {e}", path.display())))?;
+            if !full.is_dir() {
+                return Err(AppError::Other(format!(
+                    "workspace {} is not a folder",
+                    full.display()
+                )));
+            }
+            Some(full.to_string_lossy().into_owned())
+        }
+        None => None,
+    };
+    let (conversation_id, model, before) = {
+        let conn = state.db.lock().unwrap();
+        let profile = cmd
+            .profile
+            .as_deref()
+            .map(|p| find_profile(&conn, p))
+            .transpose()?;
+        let model = cmd
+            .model
+            .clone()
+            .or_else(|| profile.as_ref().and_then(|p| p.model.clone()))
+            .ok_or_else(|| AppError::Other("pass --model, or a --profile that names one".into()))?;
+        let id = match &cmd.conversation {
+            Some(id) => {
+                if let Some(ws) = &workspace {
+                    db::set_workspace(&conn, id, Some(ws))?;
+                }
+                id.clone()
+            }
+            None => db::create_conversation(&conn, Some(model.clone()), workspace.clone())?.id,
+        };
+        if let Some(p) = &profile {
+            profiles::set_for_conversation(&conn, &id, Some(&p.id))?;
+        }
+        if let Some(plan) = cmd.plan {
+            db::set_plan_first(&conn, &id, Some(plan.on()))?;
+        }
+        if let Some(review) = cmd.review {
+            db::set_review_edits(&conn, &id, Some(review.on()))?;
+        }
+        let before = db::list_messages(&conn, &id)?.len();
+        (id, model, before)
+    };
+    if !cmd.no_mcp && !cmd.no_tools {
+        start_mcp(state).await;
+    }
+    let policy = Unattended {
+        ask: match cmd.ask {
+            AskArg::Allow => AskPolicy::Allow,
+            AskArg::Deny => AskPolicy::Deny,
+        },
+        edits: match cmd.edits {
+            EditsArg::Apply => EditsPolicy::Apply,
+            EditsArg::Reject => EditsPolicy::Reject,
+        },
+    };
+    let tps = Arc::new(std::sync::Mutex::new(None::<f64>));
+    let channel: Channel<agent::ChatEvent> = {
+        let tps = tps.clone();
+        let jsonl = out.jsonl;
+        let command = out.command;
+        Channel::new(move |body| {
+            if let InvokeResponseBody::Json(raw) = &body {
+                if let Some(rate) = finished_rate(raw) {
+                    *tps.lock().unwrap() = rate;
+                }
+                if jsonl {
+                    print_line(&event_line(command, raw));
+                }
+            }
+            Ok(())
+        })
+    };
+    let args = agent::RunArgs {
+        conversation_id: conversation_id.clone(),
+        model: model.clone(),
+        content: prompt,
+        use_tools: !cmd.no_tools,
+    };
+    let run = agent::run_unattended(state, args, policy, &channel);
+    let mut timed_out = false;
+    match cmd.timeout {
+        None => run.await?,
+        Some(secs) => {
+            tokio::pin!(run);
+            tokio::select! {
+                result = &mut run => result?,
+                _ = tokio::time::sleep(Duration::from_secs(secs)) => {
+                    timed_out = true;
+                    if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                    run.await?;
+                }
+            }
+        }
+    }
+    let (messages, trace_id) = {
+        let conn = state.db.lock().unwrap();
+        let messages = db::list_messages(&conn, &conversation_id)?;
+        let trace = crate::trace::latest_for_conversation(&conn, &conversation_id)?;
+        (messages, trace.map(|t| t.id))
+    };
+    let turn = messages.get(before..).unwrap_or_default();
+    let answer = turn
+        .iter()
+        .rev()
+        .find(|m| m.role == "assistant" && !m.content.trim().is_empty())
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
+    let tool_calls = turn
+        .iter()
+        .filter(|m| m.role == "tool")
+        .map(|m| ToolCallSummary {
+            name: m.tool_name.clone().unwrap_or_default(),
+            ok: m.tool_ok.unwrap_or(false),
+            refused: m.content == agent::HEADLESS_REFUSAL,
+        })
+        .collect();
+    let tokens_per_second = *tps.lock().unwrap();
+    Outcome::plain(RunResult {
+        conversation_id,
+        model,
+        answer,
+        tool_calls,
+        trace_id,
+        tokens_per_second,
+        timed_out,
+    })
+}
+
+/// Reads `tokensPerSecond` from a `finished` chat event, if `raw` is one.
+fn finished_rate(raw: &str) -> Option<Option<f64>> {
+    if !raw.contains("\"finished\"") {
+        return None;
+    }
+    let value: Value = serde_json::from_str(raw).ok()?;
+    (value["event"] == "finished").then(|| value["data"]["tokensPerSecond"].as_f64())
+}
+
+async fn start_mcp(state: &AppState) {
+    let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
+    for server in servers.into_iter().filter(|s| s.enabled) {
+        let _ = state.mcp.start(&server).await;
+    }
+}
+
+async fn stop_mcp(state: &AppState) {
+    let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
+    for server in servers {
+        state.mcp.stop(&server.id).await;
+    }
+}
+
+/// Picks probe ids from `--probe`, `--pack` and `--all`, keeping the order the
+/// probes are installed in and dropping repeats.
+fn pick_probes(
+    origins: &[probes::ProbeOrigin],
+    ids: &[String],
+    packs: &[String],
+    all: bool,
+) -> AppResult<Vec<String>> {
+    if !all && ids.is_empty() && packs.is_empty() {
+        return Err(AppError::Other(
+            "pick probes with --probe, --pack or --all".into(),
+        ));
+    }
+    for id in ids {
+        if !origins.iter().any(|o| &o.probe.id == id) {
+            return Err(AppError::Other(format!("no enabled probe with id `{id}`")));
+        }
+    }
+    for pack in packs {
+        if !origins
+            .iter()
+            .any(|o| o.pack_name.eq_ignore_ascii_case(pack))
+        {
+            return Err(AppError::Other(format!("no enabled pack named `{pack}`")));
+        }
+    }
+    let picked = origins
+        .iter()
+        .filter(|o| {
+            all || ids.contains(&o.probe.id)
+                || packs.iter().any(|p| o.pack_name.eq_ignore_ascii_case(p))
+        })
+        .map(|o| o.probe.id.clone())
+        .fold(Vec::<String>::new(), |mut acc, id| {
+            if !acc.contains(&id) {
+                acc.push(id);
+            }
+            acc
+        });
+    Ok(picked)
+}
+
+fn pass_rate_gate(results: &[(bool, f64)], min: f64) -> Gate {
+    let total = results.len();
+    let passed = results.iter().filter(|(ok, _)| *ok).count();
+    let rate = if total == 0 {
+        0.0
+    } else {
+        passed as f64 / total as f64
+    };
+    Gate {
+        passed: rate >= min,
+        reason: format!(
+            "{passed} of {total} passed ({:.0}%), minimum {:.0}%",
+            rate * 100.0,
+            min * 100.0
+        ),
+    }
+}
+
+async fn run_probes(state: &AppState, cmd: ProbesCmd, out: Out) -> AppResult<Outcome> {
+    if let Some(min) = cmd.min_pass_rate
+        && !(0.0..=1.0).contains(&min)
+    {
+        return Err(AppError::Other(
+            "--min-pass-rate is a share from 0 to 1".into(),
+        ));
+    }
+    let origins = crate::probe_origins(state)?;
+    let ids = pick_probes(&origins, &cmd.probes, &cmd.packs, cmd.all)?;
+    let session = crate::execute_probes(state, ids, cmd.models, &out.channel()).await?;
+    let card = if cmd.save_card {
+        let card = cards::from_probe_session(&session);
+        cards::insert_card(&state.db.lock().unwrap(), &card)?;
+        Some(card)
+    } else {
+        None
+    };
+    let gate = cmd.min_pass_rate.map(|min| {
+        let scores: Vec<_> = session
+            .results
+            .iter()
+            .map(|r| (r.passed, r.score))
+            .collect();
+        pass_rate_gate(&scores, min)
+    });
+    Ok(Outcome {
+        result: json!({ "session": session, "card": card }),
+        gate,
+    })
+}
+
+async fn run_lab(state: &AppState, cmd: LabCmd, out: Out) -> AppResult<Outcome> {
+    let spec: lab::LabSpec = match (&cmd.source.spec, &cmd.source.rerun) {
+        (Some(file), _) => serde_json::from_str(&read_text(file)?)
+            .map_err(|e| AppError::Other(format!("could not read the Lab spec: {e}")))?,
+        (None, Some(id)) => crate::rerun_spec(state, id.clone())?,
+        (None, None) => return Err(AppError::Other("pass --spec or --rerun".into())),
+    };
+    let experiment = crate::execute_lab(state, spec, &out.channel()).await?;
+    let card = if cmd.save_card {
+        let card = cards::from_experiment(&experiment);
+        cards::insert_card(&state.db.lock().unwrap(), &card)?;
+        Some(card)
+    } else {
+        None
+    };
+    Outcome::plain(json!({ "experiment": experiment, "card": card }))
+}
+
+async fn run_card(state: &AppState, cmd: CardCmd, out: Out) -> AppResult<Outcome> {
+    match cmd {
+        CardCmd::Rerun {
+            id,
+            fail_on_difference,
+        } => {
+            let report = crate::rerun_card_with(state, &id, &out.channel(), &out.channel()).await?;
+            let gate = fail_on_difference.then(|| difference_gate(&report.comparison));
+            Ok(Outcome {
+                result: to_value(&report)?,
+                gate,
+            })
+        }
+        CardCmd::Export { id } => {
+            let card = cards::get_card(&state.db.lock().unwrap(), &id)?;
+            let text = cards::export_json(&card).map_err(AppError::Other)?;
+            let value: Value = serde_json::from_str(&text)
+                .map_err(|e| AppError::Other(format!("could not read the card back: {e}")))?;
+            Outcome::plain(value)
+        }
+        CardCmd::Import { file } => {
+            let mut card = cards::parse_card(&read_text(&file)?).map_err(AppError::Other)?;
+            card.id = uuid::Uuid::new_v4().to_string();
+            cards::insert_card(&state.db.lock().unwrap(), &card)?;
+            Outcome::plain(card)
+        }
+    }
+}
+
+fn difference_gate(comparison: &cards::Comparison) -> Gate {
+    let flipped: Vec<String> = comparison
+        .rows
+        .iter()
+        .filter(|row| row.relation == "different")
+        .map(|row| format!("{} on {}", row.label, row.model))
+        .collect();
+    if flipped.is_empty() {
+        Gate {
+            passed: true,
+            reason: "every result kept its pass or fail".into(),
+        }
+    } else {
+        Gate {
+            passed: false,
+            reason: format!("{} flipped: {}", flipped.len(), flipped.join("; ")),
+        }
+    }
+}
+
+async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {
+    match what {
+        ListWhat::Models => Outcome::plain(crate::models_with_runtime(state).await?),
+        ListWhat::Probes => Outcome::plain(probes::summaries(&crate::probe_origins(state)?)),
+        ListWhat::Packs => {
+            let root = state.data_dir.join("packs");
+            Outcome::plain(crate::packs::list_infos(&state.db.lock().unwrap(), &root)?)
+        }
+        ListWhat::Profiles => Outcome::plain(profiles::list(&state.db.lock().unwrap())?),
+        ListWhat::Cards => Outcome::plain(cards::list_cards(&state.db.lock().unwrap())?),
+        ListWhat::Labs => Outcome::plain(lab::list_experiments(&state.db.lock().unwrap())?),
+        ListWhat::Sessions => Outcome::plain(probes::list_sessions(&state.db.lock().unwrap())?),
+        ListWhat::Rules => Outcome::plain(crate::rules::list(&state.db.lock().unwrap())?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn only_known_commands_start_the_runner() {
+        assert!(!wants_cli(&os(&["openharness"])));
+        assert!(!wants_cli(&os(&["openharness", "-psn_0_12345"])));
+        assert!(wants_cli(&os(&["openharness", "run", "hi"])));
+        assert!(wants_cli(&os(&["openharness", "--help"])));
+        assert!(wants_cli(&os(&["openharness", "list", "models"])));
+        assert!(wants_cli(&os(&[
+            "openharness",
+            "--jsonl",
+            "--data-dir",
+            "/tmp/x",
+            "run"
+        ])));
+        assert!(wants_cli(&os(&[
+            "openharness",
+            "--data-dir=/tmp/x",
+            "list",
+            "cards"
+        ])));
+        assert!(!wants_cli(&os(&["openharness", "--jsonl"])));
+        assert!(!wants_cli(&os(&["openharness", "--data-dir", "run"])));
+    }
+
+    #[test]
+    fn identifier_matches_tauri_config() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], APP_IDENTIFIER);
+    }
+
+    #[test]
+    fn parses_run_flags() {
+        let cli = Cli::try_parse_from(os(&[
+            "openharness",
+            "--jsonl",
+            "run",
+            "-m",
+            "ollama::qwen3:8b",
+            "--plan",
+            "on",
+            "--ask",
+            "allow",
+            "fix the tests",
+        ]))
+        .unwrap();
+        assert!(cli.jsonl);
+        let Command::Run(cmd) = cli.command else {
+            panic!("expected run");
+        };
+        assert_eq!(cmd.model.as_deref(), Some("ollama::qwen3:8b"));
+        assert_eq!(cmd.plan, Some(Toggle::On));
+        assert_eq!(cmd.ask, AskArg::Allow);
+        assert_eq!(cmd.edits, EditsArg::Reject);
+        assert_eq!(cmd.prompt.as_deref(), Some("fix the tests"));
+    }
+
+    #[test]
+    fn lab_needs_exactly_one_source() {
+        assert!(Cli::try_parse_from(os(&["openharness", "lab"])).is_err());
+        assert!(
+            Cli::try_parse_from(os(&[
+                "openharness",
+                "lab",
+                "--spec",
+                "a.json",
+                "--rerun",
+                "x"
+            ]))
+            .is_err()
+        );
+        assert!(Cli::try_parse_from(os(&["openharness", "lab", "--rerun", "x"])).is_ok());
+    }
+
+    #[test]
+    fn event_lines_wrap_the_raw_event() {
+        let line = event_line("probes", r#"{"event":"started","data":{"total":2}}"#);
+        let value: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["type"], "event");
+        assert_eq!(value["schema"], SCHEMA);
+        assert_eq!(value["command"], "probes");
+        assert_eq!(value["event"]["data"]["total"], 2);
+    }
+
+    #[test]
+    fn result_lines_and_exit_codes() {
+        let (ok, code) = result_line("list", Outcome::plain(json!([1, 2])));
+        assert_eq!(code, 0);
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["result"], json!([1, 2]));
+        assert!(ok.get("gate").is_none());
+
+        let gated = Ok(Outcome {
+            result: json!({}),
+            gate: Some(Gate {
+                passed: false,
+                reason: "1 of 2 passed".into(),
+            }),
+        });
+        let (line, code) = result_line("probes", gated);
+        assert_eq!(code, EXIT_GATE);
+        assert_eq!(line["gate"]["passed"], false);
+
+        let (err, code) = result_line("run", Err(AppError::Other("boom".into())));
+        assert_eq!(code, EXIT_ERROR);
+        assert_eq!(err["ok"], false);
+        assert_eq!(err["error"], "boom");
+    }
+
+    #[test]
+    fn finished_events_carry_the_rate() {
+        assert_eq!(
+            finished_rate(
+                r#"{"event":"finished","data":{"tokensPerSecond":12.5,"cancelled":false}}"#
+            ),
+            Some(Some(12.5))
+        );
+        assert_eq!(
+            finished_rate(r#"{"event":"delta","data":{"text":"finished"}}"#),
+            None
+        );
+    }
+
+    fn origin(id: &str, pack: &str) -> probes::ProbeOrigin {
+        probes::ProbeOrigin {
+            probe: probes::Probe {
+                id: id.into(),
+                title: id.into(),
+                category: "c".into(),
+                blurb: String::new(),
+                system: String::new(),
+                prompt: "p".into(),
+                tools: Vec::new(),
+                expect: probes::Expect::Contains {
+                    all: vec!["x".into()],
+                    none: Vec::new(),
+                    case_sensitive: false,
+                },
+            },
+            pack_name: pack.into(),
+            pack_version: "1".into(),
+        }
+    }
+
+    #[test]
+    fn picks_probes_by_id_pack_or_all() {
+        let origins = vec![
+            origin("a", "Core"),
+            origin("b", "Core"),
+            origin("c", "Extra"),
+        ];
+        assert!(pick_probes(&origins, &[], &[], false).is_err());
+        assert_eq!(
+            pick_probes(&origins, &["c".into()], &["core".into()], false).unwrap(),
+            vec!["a", "b", "c"]
+        );
+        assert_eq!(pick_probes(&origins, &[], &[], true).unwrap().len(), 3);
+        assert!(pick_probes(&origins, &["zzz".into()], &[], false).is_err());
+        assert!(pick_probes(&origins, &[], &["nope".into()], false).is_err());
+    }
+
+    #[test]
+    fn pass_rate_gate_compares_the_share() {
+        let results = [(true, 1.0), (false, 0.0), (true, 1.0), (true, 0.9)];
+        assert!(pass_rate_gate(&results, 0.75).passed);
+        let gate = pass_rate_gate(&results, 0.8);
+        assert!(!gate.passed);
+        assert_eq!(gate.reason, "3 of 4 passed (75%), minimum 80%");
+        assert!(!pass_rate_gate(&[], 0.5).passed);
+    }
+
+    #[test]
+    fn difference_gate_names_flips() {
+        let row = |relation: &str| cards::ComparisonRow {
+            label: "Tool call".into(),
+            model: "m".into(),
+            card_passed: true,
+            local_passed: relation == "similar",
+            card_score: 1.0,
+            local_score: 0.0,
+            relation: relation.into(),
+        };
+        let same = cards::Comparison {
+            rows: vec![row("similar")],
+            summary: String::new(),
+            note: String::new(),
+        };
+        assert!(difference_gate(&same).passed);
+        let flipped = cards::Comparison {
+            rows: vec![row("similar"), row("different")],
+            summary: String::new(),
+            note: String::new(),
+        };
+        let gate = difference_gate(&flipped);
+        assert!(!gate.passed);
+        assert_eq!(gate.reason, "1 flipped: Tool call on m");
+    }
+}

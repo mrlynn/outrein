@@ -434,6 +434,7 @@ async fn run_one(
             content: spec.prompt.clone(),
             use_tools: spec.use_tools,
         },
+        agent::Unattended::BAKEOFF,
         &ch,
     )
     .await;

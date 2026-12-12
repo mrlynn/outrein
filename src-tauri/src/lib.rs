@@ -14,6 +14,7 @@ mod error;
 mod failures;
 mod fingerprint;
 mod fork;
+pub mod headless;
 mod huggingface;
 mod ignore;
 mod index;
@@ -74,6 +75,27 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Opens the database and folders under the app data directory. The window
+    /// and the headless runner both start here, so they share one store.
+    pub(crate) fn open(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        std::fs::create_dir_all(&dir)?;
+        let conn = db::open(&dir.join("openharness.db"))?;
+        let _ = std::fs::create_dir_all(dir.join("probes"));
+        Ok(AppState {
+            db: Mutex::new(conn),
+            http: reqwest::Client::builder()
+                .user_agent(concat!("OpenHarness/", env!("CARGO_PKG_VERSION")))
+                .build()?,
+            running: Mutex::new(HashMap::new()),
+            pending: Mutex::new(HashMap::new()),
+            reviews: Mutex::new(HashMap::new()),
+            plans: Mutex::new(HashMap::new()),
+            mcp: mcp::McpManager::default(),
+            data_dir: dir,
+            trace_logs: Mutex::new(HashMap::new()),
+        })
+    }
+
     /// Resolves a `backend::model` key to a client and the backend's own model name.
     fn client_for(&self, model_key: &str) -> AppResult<(backend::Client, String)> {
         let (id, name) = backend::split_key(model_key);
@@ -88,6 +110,10 @@ impl AppState {
 
 #[tauri::command]
 async fn list_models(state: State<'_, AppState>) -> AppResult<backend::ModelList> {
+    models_with_runtime(&state).await
+}
+
+pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::ModelList> {
     let configs = backend::load(&state.db.lock().unwrap())?;
     let budget = {
         let conn = state.db.lock().unwrap();
@@ -1208,7 +1234,7 @@ async fn compare_specs(
     Ok(catalog::spec_rows(&profiles))
 }
 
-fn probe_origins(state: &AppState) -> AppResult<Vec<probes::ProbeOrigin>> {
+pub(crate) fn probe_origins(state: &AppState) -> AppResult<Vec<probes::ProbeOrigin>> {
     let packs_root = state.data_dir.join("packs");
     let loose = state.data_dir.join("probes");
     let conn = state.db.lock().unwrap();
@@ -1244,7 +1270,7 @@ async fn run_probes(
     execute_probes(&state, probe_ids, models, &on_event).await
 }
 
-async fn execute_probes(
+pub(crate) async fn execute_probes(
     state: &AppState,
     probe_ids: Vec<String>,
     models: Vec<String>,
@@ -1427,7 +1453,7 @@ async fn lookup_digest(state: &AppState, model_key: &str) -> Option<String> {
         .flatten()
 }
 
-async fn execute_lab(
+pub(crate) async fn execute_lab(
     state: &AppState,
     spec: lab::LabSpec,
     on_event: &Channel<lab::LabEvent>,
@@ -1603,22 +1629,25 @@ async fn rerun_lab(
     id: String,
     on_event: Channel<lab::LabEvent>,
 ) -> AppResult<lab::ExperimentView> {
-    let spec = {
-        let conn = state.db.lock().unwrap();
-        let existing = lab::get_experiment(&conn, &id)?;
-        lab::clear_trials(&conn, &id)?;
-        lab::LabSpec {
-            id: Some(id),
-            model: existing.model,
-            variant_a: existing.variant_a,
-            variant_b: existing.variant_b,
-            allow_confounded: existing.confounded,
-            repetitions: existing.repetitions,
-            probe_ids: existing.probe_ids,
-            title: Some(existing.title),
-        }
-    };
+    let spec = rerun_spec(&state, id)?;
     execute_lab(&state, spec, &on_event).await
+}
+
+/// Clears an experiment's trials and returns its spec, ready to run again.
+pub(crate) fn rerun_spec(state: &AppState, id: String) -> AppResult<lab::LabSpec> {
+    let conn = state.db.lock().unwrap();
+    let existing = lab::get_experiment(&conn, &id)?;
+    lab::clear_trials(&conn, &id)?;
+    Ok(lab::LabSpec {
+        id: Some(id),
+        model: existing.model,
+        variant_a: existing.variant_a,
+        variant_b: existing.variant_b,
+        allow_confounded: existing.confounded,
+        repetitions: existing.repetitions,
+        probe_ids: existing.probe_ids,
+        title: Some(existing.title),
+    })
 }
 
 #[tauri::command]
@@ -2185,7 +2214,7 @@ fn delete_card(state: State<'_, AppState>, id: String) -> AppResult<()> {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RerunReport {
+pub(crate) struct RerunReport {
     card: cards::ExperimentCard,
     fresh: Vec<cards::ScorePoint>,
     comparison: cards::Comparison,
@@ -2193,12 +2222,28 @@ struct RerunReport {
 
 #[tauri::command]
 async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<RerunReport> {
-    let card = cards::get_card(&state.db.lock().unwrap(), &id)?;
+    rerun_card_with(
+        &state,
+        &id,
+        &Channel::new(|_| Ok(())),
+        &Channel::new(|_| Ok(())),
+    )
+    .await
+}
+
+/// Re-runs a card's recipe and compares the fresh scores with the saved ones.
+/// The headless runner passes channels that print each event.
+pub(crate) async fn rerun_card_with(
+    state: &AppState,
+    id: &str,
+    probe_events: &Channel<probes::ProbeEvent>,
+    lab_events: &Channel<lab::LabEvent>,
+) -> AppResult<RerunReport> {
+    let card = cards::get_card(&state.db.lock().unwrap(), id)?;
     let fresh = match &card.rerun {
         cards::RerunRecipe::Probes { probe_ids, models } => {
-            let channel = Channel::new(|_| Ok(()));
             let session =
-                execute_probes(&state, probe_ids.clone(), models.clone(), &channel).await?;
+                execute_probes(state, probe_ids.clone(), models.clone(), probe_events).await?;
             session
                 .results
                 .iter()
@@ -2232,8 +2277,7 @@ async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<RerunRe
                 probe_ids: probe_ids.clone(),
                 title: Some(format!("Re-run · {}", card.title)),
             };
-            let channel = Channel::new(|_| Ok(()));
-            let experiment = execute_lab(&state, spec, &channel).await?;
+            let experiment = execute_lab(state, spec, lab_events).await?;
             cards::from_experiment(&experiment).points
         }
         cards::RerunRecipe::Bakeoff { .. } => {
@@ -2343,27 +2387,12 @@ pub fn run() {
         .setup(|app| {
             menu::install(app.handle())?;
             let dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("openharness.db"))?;
-            let _ = std::fs::create_dir_all(dir.join("probes"));
             let db_path = dir.join("openharness.db");
+            app.manage(AppState::open(dir)?);
             std::thread::spawn(move || {
                 if let Ok(conn) = db::open(&db_path) {
                     let _ = cost::refresh_power(&conn);
                 }
-            });
-            app.manage(AppState {
-                db: Mutex::new(conn),
-                http: reqwest::Client::builder()
-                    .user_agent(concat!("OpenHarness/", env!("CARGO_PKG_VERSION")))
-                    .build()?,
-                running: Mutex::new(HashMap::new()),
-                pending: Mutex::new(HashMap::new()),
-                reviews: Mutex::new(HashMap::new()),
-                plans: Mutex::new(HashMap::new()),
-                mcp: mcp::McpManager::default(),
-                data_dir: dir,
-                trace_logs: Mutex::new(HashMap::new()),
             });
             // Start enabled MCP servers in the background so the window opens right away.
             let handle = app.handle().clone();

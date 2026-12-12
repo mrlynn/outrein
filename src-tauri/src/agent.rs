@@ -112,23 +112,58 @@ pub struct ReviewWait {
     pub tx: oneshot::Sender<changeset::ChangesetDecision>,
 }
 
-tokio::task_local! {
-    /// Bake-off runs set this so an Ask permission cannot stall an unattended copy.
-    static UNATTENDED: bool;
+/// How a run with nobody watching answers the questions a person would answer.
+/// The bake-off and the headless runner set one; the app's own chats never do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unattended {
+    /// What a tool call set to Ask becomes. Deny always refuses either way.
+    pub ask: AskPolicy,
+    /// What happens to file edits staged for review.
+    pub edits: EditsPolicy,
 }
 
-/// Same as [`run`], but tool calls set to Ask are allowed. Deny still refuses.
-/// Used by the model bake-off, which writes only to a temporary copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskPolicy {
+    Allow,
+    Deny,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditsPolicy {
+    Apply,
+    Reject,
+}
+
+impl Unattended {
+    /// The bake-off writes only to a temporary copy, so Ask is allowed and
+    /// staged edits are applied to that copy.
+    pub const BAKEOFF: Self = Self {
+        ask: AskPolicy::Allow,
+        edits: EditsPolicy::Apply,
+    };
+}
+
+tokio::task_local! {
+    /// Set while a run has nobody to answer approvals, so an Ask cannot stall it.
+    static UNATTENDED: Unattended;
+}
+
+/// Same as [`run`], but approvals, plans and staged edits are answered by
+/// `policy` instead of waiting for a person. Plans are approved as proposed.
 pub async fn run_unattended(
     state: &AppState,
     args: RunArgs,
+    policy: Unattended,
     on_event: &Channel<ChatEvent>,
 ) -> AppResult<()> {
-    UNATTENDED.scope(true, run(state, args, on_event)).await
+    UNATTENDED.scope(policy, run(state, args, on_event)).await
 }
 
-fn unattended() -> bool {
-    UNATTENDED.try_with(|v| *v).unwrap_or(false)
+/// What the model is told when an unattended run refuses a tool call set to Ask.
+pub const HEADLESS_REFUSAL: &str = "This tool call needs approval and nobody is present to give it, so it was refused. Do not call it again; finish another way.";
+
+fn unattended() -> Option<Unattended> {
+    UNATTENDED.try_with(|v| *v).ok()
 }
 
 /// How a model is asked to call tools.
@@ -1116,23 +1151,29 @@ async fn review_round(
             },
         )?
     };
-    let (tx, rx) = oneshot::channel();
-    state.reviews.lock().unwrap().insert(
-        view.id.clone(),
-        ReviewWait {
-            conversation_id: conv.to_string(),
-            tx,
-        },
-    );
     send(
         on_event,
         ChatEvent::ChangesetReady {
             review: view.clone(),
         },
     )?;
-    let decision = rx
-        .await
-        .unwrap_or_else(|_| changeset::ChangesetDecision::reject_all());
+    let auto = unattended().map(|u| u.edits);
+    let decision = match auto {
+        Some(EditsPolicy::Apply) => changeset::ChangesetDecision::apply_all(&view),
+        Some(EditsPolicy::Reject) => changeset::ChangesetDecision::reject_all(),
+        None => {
+            let (tx, rx) = oneshot::channel();
+            state.reviews.lock().unwrap().insert(
+                view.id.clone(),
+                ReviewWait {
+                    conversation_id: conv.to_string(),
+                    tx,
+                },
+            );
+            rx.await
+                .unwrap_or_else(|_| changeset::ChangesetDecision::reject_all())
+        }
+    };
     let cancelled = cancel.load(Ordering::SeqCst);
     let decision = if cancelled {
         changeset::ChangesetDecision::reject_all()
@@ -1174,6 +1215,10 @@ async fn review_round(
     }
     let review = changeset::load(&state.db.lock().unwrap(), &view.id)?;
     send(on_event, ChatEvent::ChangesetResolved { review })?;
+    if outcome.rejected_any && auto == Some(EditsPolicy::Reject) {
+        // Nobody can write feedback, so asking the model to try again would loop.
+        return Ok(ReviewRound::Done);
+    }
     if outcome.rejected_any {
         if let Some(feedback) = outcome.feedback {
             insert_feedback(state, conv, &feedback, on_event)?;
@@ -1430,7 +1475,7 @@ async fn plan_phase(
         };
 
         let id = uuid::Uuid::new_v4().to_string();
-        let decision = if unattended() {
+        let decision = if unattended().is_some() {
             PlanDecision::Approve {
                 plan: proposed.clone(),
             }
@@ -1641,7 +1686,28 @@ async fn run_one(
             ));
         }
         Permission::Allow => {}
-        Permission::Ask if unattended() => {}
+        Permission::Ask if unattended().is_some_and(|u| u.ask == AskPolicy::Allow) => {}
+        Permission::Ask if unattended().is_some() => {
+            let what = shell_command
+                .map(|cmd| format!("`{cmd}`"))
+                .unwrap_or_else(|| format!("the `{}` tool", call.name));
+            send(
+                on_event,
+                ChatEvent::Notice {
+                    text: format!(
+                        "Headless run: {what} needs approval, and the ask policy is deny, so it was refused."
+                    ),
+                },
+            )?;
+            crate::trace::record_note(
+                state,
+                ctx.conv,
+                "permission",
+                "Ask refused (headless)",
+                shell_command.unwrap_or(&call.name),
+            );
+            return Ok((false, HEADLESS_REFUSAL.into()));
+        }
         Permission::Ask => {
             let (tx, rx) = oneshot::channel();
             state.pending.lock().unwrap().insert(
@@ -3464,6 +3530,120 @@ mod tests {
         let _ = std::fs::remove_dir_all(&ws);
     }
 
+    const HEADLESS_DENY: Unattended = Unattended {
+        ask: AskPolicy::Deny,
+        edits: EditsPolicy::Reject,
+    };
+
+    #[tokio::test]
+    async fn headless_deny_refuses_ask_but_keeps_command_rules() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"echo rule-ok\"}}},{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"git push origin main\"}}},{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"x\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            // run_shell and write_file stay on their default, Ask.
+            crate::rules::add(&conn, "echo *", Permission::Allow).unwrap();
+            crate::rules::add(&conn, "git push*", Permission::Ask).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run_unattended(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "go".into(),
+                use_tools: true,
+            },
+            HEADLESS_DENY,
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true));
+        assert!(tools[0].content.contains("rule-ok"), "{}", tools[0].content);
+        assert_eq!(tools[1].tool_ok, Some(false));
+        assert!(tools[1].content.contains("nobody is present"));
+        assert_eq!(tools[2].tool_ok, Some(false));
+        assert!(!std::path::Path::new(&ws).join("b.txt").exists());
+        assert_eq!(msgs.last().unwrap().content, "Done.");
+        let events = events.lock().unwrap();
+        assert!(!events.iter().any(|e| e["event"] == "approvalNeeded"));
+        let notices = events
+            .iter()
+            .filter(|e| e["event"] == "notice")
+            .filter_map(|e| e["data"]["text"].as_str())
+            .filter(|t| t.starts_with("Headless run:"))
+            .count();
+        assert_eq!(notices, 2);
+    }
+
+    async fn headless_review(edits: EditsPolicy) -> (String, Vec<Value>) {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"x\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Wrote it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &permission_key("write_file"), "allow").unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            db::set_review_edits(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, events) = recording_channel();
+        run_unattended(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "write b".into(),
+                use_tools: true,
+            },
+            Unattended {
+                ask: AskPolicy::Deny,
+                edits,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let events = events.lock().unwrap().clone();
+        (ws, events)
+    }
+
+    #[tokio::test]
+    async fn headless_review_applies_or_rejects_without_waiting() {
+        let (ws, events) = headless_review(EditsPolicy::Apply).await;
+        assert_eq!(
+            std::fs::read_to_string(std::path::Path::new(&ws).join("b.txt")).unwrap(),
+            "x"
+        );
+        let resolved = events
+            .iter()
+            .find(|e| e["event"] == "changesetResolved")
+            .unwrap();
+        assert_eq!(resolved["data"]["review"]["status"], "applied");
+
+        let (ws, events) = headless_review(EditsPolicy::Reject).await;
+        assert!(!std::path::Path::new(&ws).join("b.txt").exists());
+        let resolved = events
+            .iter()
+            .find(|e| e["event"] == "changesetResolved")
+            .unwrap();
+        assert_eq!(resolved["data"]["review"]["status"], "rejected");
+        assert!(events.iter().any(|e| e["event"] == "finished"));
+    }
+
     #[tokio::test]
     async fn unattended_runs_approve_the_plan_as_written() {
         let (url, seen) = fake_ollama(vec![
@@ -3489,6 +3669,7 @@ mod tests {
                 content: "hi".into(),
                 use_tools: true,
             },
+            Unattended::BAKEOFF,
             &ch,
         )
         .await

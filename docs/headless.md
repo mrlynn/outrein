@@ -1,0 +1,97 @@
+# Headless runner
+
+The app's own binary doubles as a command-line tool. When its first argument is `run`, `probes`, `lab`, `card` or `list`, it runs headless and prints JSON instead of opening a window. It uses the same database as the app, so runs, probe sessions, Lab experiments and cards it makes show up in Runs, Test and Cards.
+
+```sh
+# Put it on your PATH once
+ln -s /Applications/OpenHarness.app/Contents/MacOS/openharness /usr/local/bin/openharness
+
+# During development
+cargo run --manifest-path src-tauri/Cargo.toml -- list models
+```
+
+## Why one binary
+
+A second binary would have to be shipped as a Tauri sidecar, built per target triple and signed separately, and it could drift from the app's database schema. A mode in the same binary is always the version of the app you installed and adds nothing to bundle. A plain launch, or a launch with any other first argument, still opens the window.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `run [PROMPT]` | Sends one prompt through the agent loop. Reads the prompt from stdin when it is omitted or `-`. |
+| `probes -m MODEL [-p ID] [--pack NAME] [--all]` | Runs probes against one to four models. |
+| `lab --spec FILE` / `lab --rerun ID` | Runs a Lab A/B experiment from a spec (the JSON the Lab tab sends; `-` reads stdin), or re-runs a saved one. |
+| `card rerun ID` | Runs a card's recipe again and compares the fresh scores with the saved ones. |
+| `card export ID` / `card import FILE` | Prints a card's portable JSON, or saves one. |
+| `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules` | Prints what the app knows about. |
+
+Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR`, `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--no-tools`, `--no-mcp`, `--timeout SECS`.
+
+`probes` and `lab` take `--save-card` to save the result as an experiment card.
+
+Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OPENHARNESS_DATA_DIR`) to use another data folder, for example a throwaway one in CI.
+
+## Permissions without a person
+
+Nobody is there to answer an approval card, so:
+
+1. Command rules from Settings are checked first, exactly as in the app. An allow rule runs the command, a deny rule refuses it.
+2. A tool or rule set to Deny is refused.
+3. A tool or rule set to Ask follows `--ask`. The default, `deny`, refuses the call and tells the model to finish another way. `--ask allow` runs it.
+4. Edits staged for review (`--review on`, or a profile that turns review on) follow `--edits`. The default, `reject`, leaves the workspace as it was. `--edits apply` writes them.
+5. With plan mode on, the plan is approved as the model wrote it.
+
+Each refusal shows up as a `notice` event and as a `permission` step in the run's trace. In the result, the tool call has `"refused": true`.
+
+## Output (schema 1)
+
+Without `--jsonl`, stdout gets one JSON object when the command ends:
+
+```json
+{"type":"result","schema":1,"command":"run","ok":true,"result":{ ... }}
+```
+
+With `--jsonl`, every event the app's UI would receive is printed as a line first, then the same result object as the last line:
+
+```json
+{"type":"event","schema":1,"command":"probes","event":{"event":"probeFinished","data":{ ... }}}
+```
+
+The `event` field is exactly what the app's own UI receives for that command (chat events for `run`, probe events for `probes`, Lab events for `lab`). On failure the result is `{"type":"result","ok":false,"error":"..."}`.
+
+`run` returns `conversationId`, `model`, `answer` (the last reply), `toolCalls` (`name`, `ok`, `refused`), `traceId`, `tokensPerSecond` and `timedOut`. `probes` returns the probe `session` and the saved `card` if any; `lab` returns the `experiment` and `card`; `card rerun` returns the saved `card`, the `fresh` scores and their `comparison`.
+
+## Exit codes and gates
+
+| Code | Means |
+| --- | --- |
+| 0 | Done |
+| 1 | Error (the result says why) |
+| 2 | Bad arguments |
+| 3 | A gate failed |
+
+Gates make a regression fail a CI job:
+
+- `probes --min-pass-rate 0.8` fails when under 80% of results pass. The result carries `"gate": {"passed": false, "reason": "3 of 5 passed (60%), minimum 80%"}`.
+- `card rerun ID --fail-on-difference` fails when any result flips between pass and fail.
+
+## Examples
+
+Re-run a card nightly and keep the result:
+
+```sh
+0 3 * * * openharness card rerun 4f1c... --fail-on-difference > ~/oh/nightly-$(date +\%F).json
+```
+
+Probe a model after `ollama pull`:
+
+```sh
+ollama pull qwen3:8b && openharness probes -m ollama::qwen3:8b --all --min-pass-rate 0.7 --save-card
+```
+
+Stream a run and keep only the reply text:
+
+```sh
+openharness --jsonl run -m ollama::qwen3:8b -w . "summarise this repo" \
+  | jq -r 'select(.type=="event" and .event.event=="delta") | .event.data.text'
+```

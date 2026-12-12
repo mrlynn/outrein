@@ -287,7 +287,6 @@ impl ChangesetDecision {
         Self { files: Vec::new() }
     }
 
-    #[cfg(test)]
     pub fn apply_all(view: &ChangesetView) -> Self {
         Self {
             files: view
