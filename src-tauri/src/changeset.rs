@@ -924,6 +924,7 @@ mod tests {
             verify_command: None,
             verify_max_retries: None,
             review_edits: true,
+            plan_first: false,
             use_tools: true,
             allowed_tools: None,
         };

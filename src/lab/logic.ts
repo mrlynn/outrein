@@ -21,6 +21,7 @@ export const DIAL_ORDER: Dial[] = [
   "numPredict",
   "numCtx",
   "think",
+  "planFirst",
 ];
 
 export interface DialCopy {
@@ -102,6 +103,13 @@ export const DIALS: DialCopy[] = [
     about: "Thinking asks the server to reason before it answers, where the model supports it. The reasoning is not part of the scored reply.",
     expect: "Turns often take longer. Models that ignore the flag will look the same on both sides.",
   },
+  {
+    id: "planFirst",
+    label: "Plan first",
+    short: "plan first",
+    about: "Plan first asks the model for a numbered plan before it acts, approves that plan as written, and then runs the probe. It is the Lab version of plan mode in chat.",
+    expect: "Each trial makes two model calls, so latency and prompt tokens rise. Watch whether the pass rate rises enough to pay for them.",
+  },
 ];
 
 export const ONE_DIAL_NOTE =
@@ -130,7 +138,8 @@ export function dialCopy(dial: Dial): DialCopy {
     case "seed":
     case "numPredict":
     case "numCtx":
-    case "think": {
+    case "think":
+    case "planFirst": {
       const found = DIALS.find((item) => item.id === dial);
       if (found) return found;
       throw new Error(dial);
@@ -154,6 +163,7 @@ export function defaultVariant(): LabVariant {
     numPredict: null,
     numCtx: 4096,
     think: false,
+    planFirst: false,
   };
 }
 
@@ -189,6 +199,8 @@ export function sameDial(dial: Dial, a: LabVariant, b: LabVariant): boolean {
       return a.numCtx === b.numCtx;
     case "think":
       return a.think === b.think;
+    case "planFirst":
+      return !!a.planFirst === !!b.planFirst;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -234,6 +246,9 @@ export function collapseToDial(base: LabVariant, other: LabVariant, dial: Dial):
     case "think":
       next.think = other.think;
       break;
+    case "planFirst":
+      next.planFirst = !!other.planFirst;
+      break;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -277,6 +292,9 @@ export function diverge(base: LabVariant, dial: Dial): LabVariant {
     case "think":
       next.think = base.think === false ? true : false;
       break;
+    case "planFirst":
+      next.planFirst = !base.planFirst;
+      break;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -308,6 +326,8 @@ export function dialValue(dial: Dial, variant: LabVariant): string {
     case "think":
       if (variant.think == null) return "default";
       return variant.think ? "on" : "off";
+    case "planFirst":
+      return variant.planFirst ? "on" : "off";
     default: {
       const unexpected: never = dial;
       return unexpected;

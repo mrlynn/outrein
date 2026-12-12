@@ -375,6 +375,11 @@ const MIGRATIONS: &[&str] = &[
         updated_at  TEXT NOT NULL
     );
     "#,
+    // v18: plan mode. Off by default on profiles; chats inherit unless overridden.
+    r#"
+    ALTER TABLE profiles ADD COLUMN plan_first INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE conversations ADD COLUMN plan_first INTEGER;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -432,6 +437,8 @@ pub struct Conversation {
     pub compare_group: Option<String>,
     /// `None` inherits the profile. `Some` is a per-chat override.
     pub review_edits: Option<bool>,
+    /// `None` inherits the profile's plan mode. `Some` is a per-chat override.
+    pub plan_first: Option<bool>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -489,10 +496,11 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
+        let plan: Option<i64> = r.get(9)?;
         Ok(Conversation {
             id: r.get(0)?,
             title: r.get(1)?,
@@ -503,6 +511,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             profile_id: r.get(6)?,
             compare_group: r.get(7)?,
             review_edits: review.map(|n| n != 0),
+            plan_first: plan.map(|n| n != 0),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -522,6 +531,7 @@ pub fn create_conversation(
         profile_id: None,
         compare_group: None,
         review_edits: None,
+        plan_first: None,
         created_at: ts.clone(),
         updated_at: ts,
     };
@@ -565,6 +575,27 @@ pub fn review_edits(conn: &Connection, id: &str) -> AppResult<Option<bool>> {
     let stored: Option<Option<i64>> = conn
         .query_row(
             "SELECT review_edits FROM conversations WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(stored.flatten().map(|n| n != 0))
+}
+
+/// `None` inherits the profile's plan mode. `Some` forces it on or off for this chat.
+pub fn set_plan_first(conn: &Connection, id: &str, mode: Option<bool>) -> AppResult<()> {
+    let stored = mode.map(|on| if on { 1 } else { 0 });
+    conn.execute(
+        "UPDATE conversations SET plan_first = ?2 WHERE id = ?1",
+        params![id, stored],
+    )?;
+    Ok(())
+}
+
+pub fn plan_first(conn: &Connection, id: &str) -> AppResult<Option<bool>> {
+    let stored: Option<Option<i64>> = conn
+        .query_row(
+            "SELECT plan_first FROM conversations WHERE id = ?1",
             params![id],
             |r| r.get(0),
         )

@@ -95,3 +95,20 @@ function scoreTrials(): LabTrial[] {
     row("b", 2, true, 190),
   ];
 }
+
+describe("plan-first dial", () => {
+  it("differs in exactly one dial and reads on or off", async () => {
+    const { differingDials, dialValue, collapseToDial } = await import("../lab/logic");
+    const a = defaultVariant();
+    const b = diverge(a, "planFirst");
+    expect(b.planFirst).toBe(true);
+    expect(differingDials(a, b)).toEqual(["planFirst"]);
+    expect(dialValue("planFirst", a)).toBe("off");
+    expect(dialValue("planFirst", b)).toBe("on");
+    // Older saved variants have no planFirst field; that means off.
+    const legacy = { ...a };
+    delete legacy.planFirst;
+    expect(differingDials(legacy, a)).toEqual([]);
+    expect(collapseToDial(a, { ...b, temperature: 0.5 }, "planFirst")).toEqual({ ...a, planFirst: true });
+  });
+});

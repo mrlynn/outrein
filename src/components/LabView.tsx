@@ -704,6 +704,19 @@ function DialControl({
           <option value="on">On</option>
         </Box>
       );
+    case "planFirst":
+      return (
+        <Box
+          component="select"
+          aria-label={name}
+          value={variant.planFirst ? "on" : "off"}
+          onChange={(event) => onChange({ ...variant, planFirst: event.target.value === "on" })}
+          sx={fieldSx}
+        >
+          <option value="off">Off: run the probe directly</option>
+          <option value="on">On: plan, approve, then run</option>
+        </Box>
+      );
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -774,6 +787,8 @@ function dialName(dial: Dial): string {
       return "context size";
     case "think":
       return "thinking";
+    case "planFirst":
+      return "plan first";
     default: {
       const unexpected: never = dial;
       return unexpected;

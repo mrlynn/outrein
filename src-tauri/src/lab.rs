@@ -36,6 +36,7 @@ pub enum Dial {
     NumPredict,
     NumCtx,
     Think,
+    PlanFirst,
 }
 
 impl Dial {
@@ -51,6 +52,7 @@ impl Dial {
             Dial::NumPredict => "num_predict",
             Dial::NumCtx => "context size",
             Dial::Think => "thinking",
+            Dial::PlanFirst => "plan first",
         }
     }
 
@@ -66,6 +68,7 @@ impl Dial {
             Dial::NumPredict => "numPredict",
             Dial::NumCtx => "numCtx",
             Dial::Think => "think",
+            Dial::PlanFirst => "planFirst",
         }
     }
 
@@ -81,12 +84,13 @@ impl Dial {
             "numPredict" => Dial::NumPredict,
             "numCtx" => Dial::NumCtx,
             "think" => Dial::Think,
+            "planFirst" => Dial::PlanFirst,
             _ => return None,
         })
     }
 }
 
-const DIAL_ORDER: [Dial; 10] = [
+const DIAL_ORDER: [Dial; 11] = [
     Dial::SystemPrompt,
     Dial::ToolMode,
     Dial::SchemaVerbosity,
@@ -97,6 +101,7 @@ const DIAL_ORDER: [Dial; 10] = [
     Dial::NumPredict,
     Dial::NumCtx,
     Dial::Think,
+    Dial::PlanFirst,
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -126,6 +131,10 @@ pub struct Variant {
     /// `None` leaves thinking to the model.
     #[serde(default = "think_off")]
     pub think: Option<bool>,
+    /// Ask for a plan first, approve it as written, then run the probe.
+    /// Off keeps the single-turn probe.
+    #[serde(default)]
+    pub plan_first: bool,
 }
 
 fn native_mode() -> String {
@@ -154,6 +163,7 @@ impl Default for Variant {
             num_predict: None,
             num_ctx: default_ctx(),
             think: think_off(),
+            plan_first: false,
         }
     }
 }
@@ -515,6 +525,7 @@ fn same_dial(dial: Dial, a: &Variant, b: &Variant) -> bool {
         Dial::NumPredict => a.num_predict == b.num_predict,
         Dial::NumCtx => a.num_ctx == b.num_ctx,
         Dial::Think => a.think == b.think,
+        Dial::PlanFirst => a.plan_first == b.plan_first,
     }
 }
 
@@ -763,49 +774,43 @@ pub struct TrialInput<'a> {
     pub logprobs: bool,
 }
 
-pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
-    let prepared = match apply_variant(
-        input.probe,
-        input.variant,
-        input.repetition,
-        input.seed_is_dial,
-    ) {
-        Ok(prepared) => prepared,
-        Err(err) => return failed_draft(&input, &err.to_string()),
-    };
-    let mut prepared = prepared;
-    prepared.params.logprobs = input.logprobs;
-    let known: Vec<String> = input
-        .probe
-        .tools
-        .iter()
-        .map(|tool| tool.name.clone())
-        .collect();
-    let mut builder = trace::Builder::new(input.model_key);
-    let tool_ref = prepared.tools.as_deref();
-    builder.begin_turn(
-        &prepared.messages,
-        tool_ref,
-        prepared.prompt_mode,
-        &prepared.params,
-        input.model_name,
-        &known,
-    );
+/// Plan-first dial: the extra turn that asks for a plan before the probe runs.
+pub const PLAN_REQUEST_PROMPT: &str =
+    "Before you act, reply with a short numbered plan for this task. Do not call any tool yet.";
+/// Plan-first dial: the Lab approves every plan as written, like an unattended run.
+pub const PLAN_APPROVED_PROMPT: &str = "The plan is approved. Carry it out now.";
+
+struct TurnOutput {
+    result: AppResult<()>,
+    text: String,
+    calls: Vec<ToolCall>,
+    stats: crate::ollama::TurnStats,
+    latency_ms: u64,
+    tokens_per_second: Option<f64>,
+}
+
+async fn stream_turn(
+    input: &TrialInput<'_>,
+    messages: &[ChatMessage],
+    tools: Option<&[Value]>,
+    params: &GenParams,
+    prompt_mode: bool,
+) -> TurnOutput {
     let cancel = AtomicBool::new(false);
     let mut text = String::new();
     let mut calls: Vec<ToolCall> = Vec::new();
     let mut stats = crate::ollama::TurnStats {
-        logprobs_requested: input.logprobs,
+        logprobs_requested: params.logprobs,
         ..crate::ollama::TurnStats::default()
     };
     let started = Instant::now();
-    let streamed = input
+    let result = input
         .client
         .chat_stream(
             input.model_name,
-            &prepared.messages,
-            tool_ref,
-            &prepared.params,
+            messages,
+            tools,
+            params,
             &cancel,
             |chunk| {
                 if cancel.load(Ordering::SeqCst) {
@@ -833,7 +838,7 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
         }
         _ => None,
     };
-    if prepared.prompt_mode {
+    if prompt_mode {
         let (_, parsed) = prompt_tools::parse(&text);
         if calls.is_empty() {
             calls = parsed;
@@ -842,28 +847,138 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
     for call in &mut calls {
         call.normalize();
     }
-    if let Err(err) = streamed {
-        builder.abandon_turn(&err.to_string());
-        let mut steps = builder.steps().to_vec();
-        trace::annotate_recovery(&mut steps);
-        let request = steps.iter().find_map(|step| step.request.clone());
-        return TrialDraft {
-            variant: input.variant_label.to_string(),
-            probe_id: input.probe.id.clone(),
-            title: input.probe.title.clone(),
-            category: input.probe.category.clone(),
-            repetition: input.repetition,
-            passed: false,
-            score: 0.0,
-            repair_rate: None,
-            tokens_per_second,
-            latency_ms,
-            prompt_tokens: Some(prompt_tokens(&stats, &prepared.messages, tool_ref)),
-            steps: 0,
-            trace_steps: steps,
-            request,
-        };
+    TurnOutput {
+        result,
+        text,
+        calls,
+        stats,
+        latency_ms,
+        tokens_per_second,
     }
+}
+
+fn abandoned_draft(
+    input: &TrialInput<'_>,
+    mut builder: trace::Builder,
+    error: &str,
+    tokens_per_second: Option<f64>,
+    latency_ms: u64,
+    prompt_tokens: u64,
+) -> TrialDraft {
+    builder.abandon_turn(error);
+    let mut steps = builder.steps().to_vec();
+    trace::annotate_recovery(&mut steps);
+    let request = steps.iter().rev().find_map(|step| step.request.clone());
+    TrialDraft {
+        variant: input.variant_label.to_string(),
+        probe_id: input.probe.id.clone(),
+        title: input.probe.title.clone(),
+        category: input.probe.category.clone(),
+        repetition: input.repetition,
+        passed: false,
+        score: 0.0,
+        repair_rate: None,
+        tokens_per_second,
+        latency_ms,
+        prompt_tokens: Some(prompt_tokens),
+        steps: 0,
+        trace_steps: steps,
+        request,
+    }
+}
+
+pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
+    let prepared = match apply_variant(
+        input.probe,
+        input.variant,
+        input.repetition,
+        input.seed_is_dial,
+    ) {
+        Ok(prepared) => prepared,
+        Err(err) => return failed_draft(&input, &err.to_string()),
+    };
+    let mut prepared = prepared;
+    prepared.params.logprobs = input.logprobs;
+    let known: Vec<String> = input
+        .probe
+        .tools
+        .iter()
+        .map(|tool| tool.name.clone())
+        .collect();
+    let mut builder = trace::Builder::new(input.model_key);
+    let tool_ref = prepared.tools.as_deref();
+    let mut plan_latency = 0u64;
+    let mut plan_tokens = 0u64;
+    if input.variant.plan_first {
+        // Plan, approve as written, execute. The planning turn has no tools, so
+        // the only thing that differs from the plain run is the plan in history.
+        let mut plan_messages = prepared.messages.clone();
+        plan_messages.push(ChatMessage::text("user", PLAN_REQUEST_PROMPT));
+        builder.begin_turn(
+            &plan_messages,
+            None,
+            prepared.prompt_mode,
+            &prepared.params,
+            input.model_name,
+            &known,
+        );
+        let planned = stream_turn(&input, &plan_messages, None, &prepared.params, false).await;
+        plan_latency = planned.latency_ms;
+        plan_tokens = prompt_tokens(&planned.stats, &plan_messages, None);
+        if let Err(err) = planned.result {
+            return abandoned_draft(
+                &input,
+                builder,
+                &err.to_string(),
+                planned.tokens_per_second,
+                plan_latency,
+                plan_tokens,
+            );
+        }
+        let plan = crate::think::strip(&planned.text).trim().to_string();
+        builder.end_turn(
+            &plan,
+            &[],
+            planned.tokens_per_second,
+            planned.latency_ms,
+            &planned.stats,
+        );
+        prepared.messages = plan_messages;
+        prepared.messages.push(ChatMessage::text("assistant", plan));
+        prepared
+            .messages
+            .push(ChatMessage::text("user", PLAN_APPROVED_PROMPT));
+    }
+    builder.begin_turn(
+        &prepared.messages,
+        tool_ref,
+        prepared.prompt_mode,
+        &prepared.params,
+        input.model_name,
+        &known,
+    );
+    let run = stream_turn(
+        &input,
+        &prepared.messages,
+        tool_ref,
+        &prepared.params,
+        prepared.prompt_mode,
+    )
+    .await;
+    let latency_ms = plan_latency + run.latency_ms;
+    let total_prompt_tokens = plan_tokens + prompt_tokens(&run.stats, &prepared.messages, tool_ref);
+    if let Err(err) = run.result {
+        return abandoned_draft(
+            &input,
+            builder,
+            &err.to_string(),
+            run.tokens_per_second,
+            latency_ms,
+            total_prompt_tokens,
+        );
+    }
+    let calls = run.calls;
+    let text = run.text;
     let score = probes::score_reply(input.probe, &text, &calls);
     let shown = if text.trim().is_empty() && !calls.is_empty() {
         calls
@@ -874,11 +989,17 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
     } else {
         text
     };
-    builder.end_turn(&shown, &calls, tokens_per_second, latency_ms, &stats);
+    builder.end_turn(
+        &shown,
+        &calls,
+        run.tokens_per_second,
+        run.latency_ms,
+        &run.stats,
+    );
     let mut steps = builder.steps().to_vec();
     trace::annotate_recovery(&mut steps);
     let (failures, recovered) = repair_counts(&steps);
-    let request = steps.iter().find_map(|step| step.request.clone());
+    let request = steps.iter().rev().find_map(|step| step.request.clone());
     TrialDraft {
         variant: input.variant_label.to_string(),
         probe_id: input.probe.id.clone(),
@@ -888,9 +1009,9 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
         passed: score.passed,
         score: score.score,
         repair_rate: (failures > 0).then_some(recovered as f64 / failures as f64),
-        tokens_per_second,
+        tokens_per_second: run.tokens_per_second,
         latency_ms,
-        prompt_tokens: Some(prompt_tokens(&stats, &prepared.messages, tool_ref)),
+        prompt_tokens: Some(total_prompt_tokens),
         steps: steps.iter().filter(|step| step.kind == "model").count() as u32,
         trace_steps: steps,
         request,
@@ -1394,6 +1515,7 @@ mod tests {
             Dial::NumPredict => variant.num_predict = Some(64),
             Dial::NumCtx => variant.num_ctx = 2048,
             Dial::Think => variant.think = Some(true),
+            Dial::PlanFirst => variant.plan_first = true,
         }
         variant
     }
@@ -1592,40 +1714,42 @@ mod tests {
         let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let seen2 = seen.clone();
         tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 16384];
             loop {
-                let n = sock.read(&mut chunk).await.unwrap();
-                if n == 0 {
-                    break;
-                }
-                buf.extend_from_slice(&chunk[..n]);
-                let text = String::from_utf8_lossy(&buf);
-                if let Some(header) = text.find("\r\n\r\n") {
-                    let len = text[..header]
-                        .lines()
-                        .find_map(|line| {
-                            line.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|value| value.trim().parse::<usize>().unwrap_or(0))
-                        })
-                        .unwrap_or(0);
-                    if buf.len() >= header + 4 + len {
-                        *seen2.lock().unwrap() =
-                            String::from_utf8_lossy(&buf[header + 4..header + 4 + len])
-                                .into_owned();
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 16384];
+                loop {
+                    let n = sock.read(&mut chunk).await.unwrap();
+                    if n == 0 {
                         break;
                     }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&buf);
+                    if let Some(header) = text.find("\r\n\r\n") {
+                        let len = text[..header]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|value| value.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= header + 4 + len {
+                            *seen2.lock().unwrap() =
+                                String::from_utf8_lossy(&buf[header + 4..header + 4 + len])
+                                    .into_owned();
+                            break;
+                        }
+                    }
                 }
+                let body = "{\"message\":{\"role\":\"assistant\",\"content\":\"ok\",\"tool_calls\":[{\"function\":{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Paris\"}}}]},\"done\":true,\"eval_count\":8,\"eval_duration\":200000000,\"prompt_eval_count\":55}\n";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
             }
-            let body = "{\"message\":{\"role\":\"assistant\",\"content\":\"ok\",\"tool_calls\":[{\"function\":{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Paris\"}}}]},\"done\":true,\"eval_count\":8,\"eval_duration\":200000000,\"prompt_eval_count\":55}\n";
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            sock.write_all(resp.as_bytes()).await.unwrap();
         });
         (format!("http://{addr}"), seen)
     }
@@ -1675,6 +1799,17 @@ mod tests {
                 Dial::NumPredict => assert_eq!(body["options"]["num_predict"], 64),
                 Dial::NumCtx => assert_eq!(body["options"]["num_ctx"], 2048),
                 Dial::Think => assert_eq!(body["think"], true),
+                Dial::PlanFirst => {
+                    let messages = body["messages"].as_array().unwrap();
+                    let roles: Vec<&str> = messages
+                        .iter()
+                        .map(|m| m["role"].as_str().unwrap())
+                        .collect();
+                    assert_eq!(roles[roles.len() - 3..], ["user", "assistant", "user"]);
+                    assert_eq!(messages.last().unwrap()["content"], PLAN_APPROVED_PROMPT);
+                    assert!(body.get("tools").is_some(), "{body}");
+                    assert_eq!(draft.steps, 2);
+                }
             }
             if dial != Dial::Seed {
                 assert_eq!(body["options"]["seed"], SEED_BASE);
