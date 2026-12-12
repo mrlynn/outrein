@@ -131,3 +131,25 @@ describe("subagent dial", () => {
     expect(differingDials(legacy, a)).toEqual([]);
   });
 });
+
+describe("skill dial", () => {
+  it("adds a library skill to one side and keeps the saved text out of the comparison", async () => {
+    const { differingDials, dialValue, dialCopy, collapseToDial } = await import("../lab/logic");
+    const a = defaultVariant();
+    const b = diverge(a, "skill", ["terse", "review"]);
+    expect(b.skill).toBe("terse");
+    expect(differingDials(a, b)).toEqual(["skill"]);
+    expect(dialValue("skill", a)).toBe("none");
+    expect(dialValue("skill", b)).toBe("terse");
+    expect(dialCopy("skill").about).toContain("skills library");
+    // The text the app filled in does not count as a second dial.
+    expect(differingDials({ ...b, skillText: "old" }, { ...b, skillText: "new" })).toEqual([]);
+    expect(diverge(b, "skill", ["terse"]).skill).toBe("");
+    // Older saved variants have no skill field; that means none.
+    const legacy = { ...a };
+    delete legacy.skill;
+    expect(differingDials(legacy, a)).toEqual([]);
+    expect(collapseToDial(a, { ...b, temperature: 0.5 }, "skill").skill).toBe("terse");
+  });
+});
+

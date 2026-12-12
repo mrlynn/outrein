@@ -39,6 +39,7 @@ pub enum Dial {
     Think,
     PlanFirst,
     Delegate,
+    Skill,
 }
 
 impl Dial {
@@ -56,6 +57,7 @@ impl Dial {
             Dial::Think => "thinking",
             Dial::PlanFirst => "plan first",
             Dial::Delegate => "subagent",
+            Dial::Skill => "skill",
         }
     }
 
@@ -73,6 +75,7 @@ impl Dial {
             Dial::Think => "think",
             Dial::PlanFirst => "planFirst",
             Dial::Delegate => "delegate",
+            Dial::Skill => "skill",
         }
     }
 
@@ -90,12 +93,13 @@ impl Dial {
             "think" => Dial::Think,
             "planFirst" => Dial::PlanFirst,
             "delegate" => Dial::Delegate,
+            "skill" => Dial::Skill,
             _ => return None,
         })
     }
 }
 
-const DIAL_ORDER: [Dial; 12] = [
+const DIAL_ORDER: [Dial; 13] = [
     Dial::SystemPrompt,
     Dial::ToolMode,
     Dial::SchemaVerbosity,
@@ -108,6 +112,7 @@ const DIAL_ORDER: [Dial; 12] = [
     Dial::Think,
     Dial::PlanFirst,
     Dial::Delegate,
+    Dial::Skill,
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -145,6 +150,14 @@ pub struct Variant {
     /// probe to a subagent that sees only its brief, in a clean context.
     #[serde(default)]
     pub delegate: bool,
+    /// A library skill whose instructions join the system prompt. Empty
+    /// means none. The A/B question: does this skill help this model?
+    #[serde(default)]
+    pub skill: String,
+    /// The skill's text as it was when the experiment ran, so a re-run
+    /// uses the same instructions even if the skill has changed since.
+    #[serde(default)]
+    pub skill_text: String,
 }
 
 fn native_mode() -> String {
@@ -175,6 +188,8 @@ impl Default for Variant {
             think: think_off(),
             plan_first: false,
             delegate: false,
+            skill: String::new(),
+            skill_text: String::new(),
         }
     }
 }
@@ -538,6 +553,7 @@ fn same_dial(dial: Dial, a: &Variant, b: &Variant) -> bool {
         Dial::Think => a.think == b.think,
         Dial::PlanFirst => a.plan_first == b.plan_first,
         Dial::Delegate => a.delegate == b.delegate,
+        Dial::Skill => a.skill == b.skill,
     }
 }
 
@@ -591,6 +607,17 @@ pub fn validate_variant(variant: &Variant) -> AppResult<()> {
     }
     if variant.system_prompt.chars().count() > 20_000 {
         return Err(AppError::Other("the system prompt is too long".into()));
+    }
+    if !variant.skill.is_empty() && variant.skill_text.trim().is_empty() {
+        return Err(AppError::Other(format!(
+            "the skill `{}` has no instructions. Pick a skill from the library.",
+            variant.skill
+        )));
+    }
+    if variant.skill_text.chars().count() > crate::skills::MAX_BODY_CHARS {
+        return Err(AppError::Other(
+            "the skill's instructions are too long".into(),
+        ));
     }
     if variant.plan_first && variant.delegate {
         return Err(AppError::Other(
@@ -666,6 +693,50 @@ pub struct PreparedTurn {
     pub params: GenParams,
 }
 
+/// The probe's system prompt (or the variant's), with the variant's skill.
+fn base_system(probe: &Probe, variant: &Variant) -> String {
+    let mut system = if variant.system_prompt.trim().is_empty() {
+        probe.system.clone()
+    } else {
+        variant.system_prompt.clone()
+    };
+    if !variant.skill.is_empty() && !variant.skill_text.trim().is_empty() {
+        let section = format!(
+            "# Skill: {}\n\n{}",
+            variant.skill,
+            variant.skill_text.trim()
+        );
+        system = if system.trim().is_empty() {
+            section
+        } else {
+            format!("{}\n\n{section}", system.trim_end())
+        };
+    }
+    system
+}
+
+/// Fills in each variant's skill text from the library. A spec that already
+/// carries the text, such as a re-run, keeps it.
+pub fn resolve_skills(spec: &mut LabSpec, data_dir: &std::path::Path) -> AppResult<()> {
+    for variant in [&mut spec.variant_a, &mut spec.variant_b] {
+        variant.skill = variant.skill.trim().to_string();
+        if variant.skill.is_empty() {
+            variant.skill_text.clear();
+            continue;
+        }
+        if variant.skill_text.trim().is_empty() {
+            variant.skill_text =
+                crate::skills::library_body(data_dir, &variant.skill).ok_or_else(|| {
+                    AppError::Other(format!(
+                        "there is no skill named `{}` in the skills library",
+                        variant.skill
+                    ))
+                })?;
+        }
+    }
+    Ok(())
+}
+
 pub fn apply_variant(
     probe: &Probe,
     variant: &Variant,
@@ -679,11 +750,7 @@ pub fn apply_variant(
         .iter()
         .map(|tool| tool_schema(tool, &variant.schema_verbosity))
         .collect::<Vec<_>>();
-    let mut system = if variant.system_prompt.trim().is_empty() {
-        probe.system.clone()
-    } else {
-        variant.system_prompt.clone()
-    };
+    let mut system = base_system(probe, variant);
     if prompt_mode && !schemas.is_empty() {
         system.push_str(&prompt_tools::instructions(&schemas));
     }
@@ -1074,11 +1141,7 @@ async fn run_delegated(input: &TrialInput<'_>, prepared: PreparedTurn) -> TrialD
     let helpers = std::slice::from_ref(&helper);
     let delegate_defs = vec![subagent::delegate_def(helpers)];
 
-    let base = if input.variant.system_prompt.trim().is_empty() {
-        probe.system.clone()
-    } else {
-        input.variant.system_prompt.clone()
-    };
+    let base = base_system(probe, input.variant);
     let mut main_system = format!("{}{DELEGATE_NOTE}", base.trim_end())
         .trim_start()
         .to_string();
@@ -1807,6 +1870,10 @@ mod tests {
             Dial::Think => variant.think = Some(true),
             Dial::PlanFirst => variant.plan_first = true,
             Dial::Delegate => variant.delegate = true,
+            Dial::Skill => {
+                variant.skill = "terse".into();
+                variant.skill_text = "Answer in as few words as you can.".into();
+            }
         }
         variant
     }
@@ -2110,6 +2177,10 @@ mod tests {
                     assert!(system.contains(DELEGATE_NOTE.trim()), "{system}");
                     assert_eq!(draft.steps, 1);
                 }
+                Dial::Skill => {
+                    let system = body["messages"][0]["content"].as_str().unwrap();
+                    assert!(system.contains("# Skill: terse"), "{system}");
+                }
             }
             if dial != Dial::Seed {
                 assert_eq!(body["options"]["seed"], SEED_BASE);
@@ -2311,5 +2382,56 @@ mod tests {
             ..Variant::default()
         };
         assert!(validate_variant(&both).is_err());
+    }
+
+    #[test]
+    fn the_skill_dial_adds_the_skill_to_the_system_prompt() {
+        let probe = weather();
+        let plain = apply_variant(&probe, &Variant::default(), 0, false).unwrap();
+        let skilled = apply_variant(&probe, &changed(Dial::Skill), 0, false).unwrap();
+        let sys = |p: &PreparedTurn| {
+            p.messages
+                .iter()
+                .find(|m| m.role == "system")
+                .map(|m| m.content.clone())
+                .unwrap_or_default()
+        };
+        assert!(!sys(&plain).contains("# Skill: terse"));
+        assert!(sys(&skilled).contains("# Skill: terse\n\nAnswer in as few words"));
+        assert!(sys(&skilled).starts_with(sys(&plain).trim_end()));
+        let pairing = validate_pair(&Variant::default(), &changed(Dial::Skill), false).unwrap();
+        assert_eq!(pairing.dial, Some(Dial::Skill));
+        let empty = Variant {
+            skill: "missing".into(),
+            ..Variant::default()
+        };
+        assert!(validate_variant(&empty).is_err());
+    }
+
+    #[test]
+    fn resolve_skills_reads_the_library_and_keeps_saved_text() {
+        let data = std::env::temp_dir().join(format!("oh-lab-skill-{}", uuid::Uuid::new_v4()));
+        crate::skills::create(&data, "terse", "Be brief", "Short answers only.").unwrap();
+        let mut spec = LabSpec {
+            id: None,
+            model: "ollama::m".into(),
+            variant_a: Variant::default(),
+            variant_b: Variant {
+                skill: "terse".into(),
+                ..Variant::default()
+            },
+            allow_confounded: false,
+            repetitions: 2,
+            probe_ids: vec![],
+            title: None,
+        };
+        resolve_skills(&mut spec, &data).unwrap();
+        assert_eq!(spec.variant_b.skill_text, "Short answers only.");
+        spec.variant_b.skill_text = "Saved earlier.".into();
+        resolve_skills(&mut spec, &data).unwrap();
+        assert_eq!(spec.variant_b.skill_text, "Saved earlier.");
+        spec.variant_a.skill = "nope".into();
+        assert!(resolve_skills(&mut spec, &data).is_err());
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

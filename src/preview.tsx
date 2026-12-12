@@ -10,6 +10,8 @@ import { MessageList } from "./components/MessageList";
 import { PlanReview } from "./components/PlanReview";
 import { HooksSection } from "./components/HooksSection";
 import { SubagentsSection } from "./components/SubagentsSection";
+import { SkillsSection } from "./components/SkillsSection";
+import { SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { RunDebugger } from "./components/RunDebugger";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
@@ -720,6 +722,8 @@ type Screen =
   | "images"
   | "hooks"
   | "subagents"
+  | "skills"
+  | "slash"
   | "subagent-ask"
   | "runs-subagent"
   | "tokens"
@@ -760,6 +764,8 @@ function screenFromHash(): Screen {
     case "images":
     case "hooks":
     case "subagents":
+    case "skills":
+    case "slash":
     case "subagent-ask":
     case "runs-subagent":
     case "tokens":
@@ -816,6 +822,8 @@ function sectionFor(screen: Screen): Section {
     case "images":
     case "hooks":
     case "subagents":
+    case "skills":
+    case "slash":
     case "subagent-ask":
     case "tokens":
     case "tokens-popover":
@@ -1089,6 +1097,43 @@ export function PreviewApp() {
             <Box sx={{ p: 2 }}>
               <SubagentsSection fixture={SUBAGENT_SETTINGS} />
             </Box>
+          </ScreenFrame>
+        )}
+        {screen === "skills" && (
+          <ScreenFrame title="Settings · Skills" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <SkillsSection fixture={SKILL_SETTINGS} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "slash" && (
+          <ScreenFrame
+            title="Review the CSV parser"
+            active
+            width={800}
+            footer={
+              <Composer
+                value="/re"
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message qwen2.5-coder:7b"
+                commands={SLASH_COMMANDS}
+                accessories={<ComposerSummary summary="Tools on · 8.2k context · app">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={SKILL_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+            />
           </ScreenFrame>
         )}
         {screen === "subagent-ask" && (

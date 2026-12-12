@@ -323,6 +323,23 @@ export interface SubagentDef {
   enabled: boolean;
 }
 
+export interface Skill {
+  name: string;
+  description: string;
+  /** `library` (the app's skills folder) or `workspace` (the chat's folder). */
+  source: "library" | "workspace";
+  dir: string;
+  /** Files in the skill's folder besides SKILL.md. */
+  files: string[];
+  enabled: boolean;
+}
+
+export interface SkillSettings {
+  enabled: boolean;
+  libraryDir: string;
+  skills: Skill[];
+}
+
 export interface SubagentSettings {
   /** The master switch: off keeps the delegate tool away from the model. */
   enabled: boolean;
@@ -1077,7 +1094,8 @@ export type LabDial =
   | "numCtx"
   | "think"
   | "planFirst"
-  | "delegate";
+  | "delegate"
+  | "skill";
 
 export interface LabVariant {
   systemPrompt: string;
@@ -1094,6 +1112,10 @@ export interface LabVariant {
   planFirst?: boolean;
   /** Hand the probe to a subagent that sees only the main model's brief. Missing means off. */
   delegate?: boolean;
+  /** A library skill added to the system prompt. Empty or missing means none. */
+  skill?: string;
+  /** The skill's text when the experiment ran. Filled in by the app. */
+  skillText?: string;
 }
 
 export interface LabSpec {
@@ -1372,6 +1394,12 @@ export const api = {
   getSubagentSettings: () => invoke<SubagentSettings>("get_subagent_settings"),
   saveSubagents: (agents: SubagentDef[]) => invoke<SubagentDef[]>("save_subagents", { agents }),
   setSubagentsEnabled: (enabled: boolean) => invoke<void>("set_subagents_enabled", { enabled }),
+  getSkillSettings: (workspace: string | null) => invoke<SkillSettings>("get_skill_settings", { workspace }),
+  setSkillsEnabled: (enabled: boolean) => invoke<void>("set_skills_enabled", { enabled }),
+  setSkillEnabled: (name: string, enabled: boolean) => invoke<void>("set_skill_enabled", { name, enabled }),
+  createSkill: (name: string, description: string, body: string) =>
+    invoke<Skill>("create_skill", { name, description, body }),
+  listLibrarySkills: () => invoke<string[]>("list_library_skills"),
   testHook: (id: string, workspace: string | null) =>
     invoke<HookTestResult>("test_hook", { id, workspace }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),

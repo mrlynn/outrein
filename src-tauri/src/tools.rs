@@ -363,6 +363,10 @@ pub fn default_permission(name: &str) -> Permission {
     if name == crate::subagent::DELEGATE_TOOL {
         return Permission::Allow;
     }
+    // Loading a skill reads instructions the user put in a skills folder.
+    if name == crate::skills::LOAD_SKILL_TOOL {
+        return Permission::Allow;
+    }
     specs()
         .into_iter()
         .find(|s| s.name == name)

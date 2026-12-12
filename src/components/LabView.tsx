@@ -31,6 +31,8 @@ import {
   differingDials,
   diverge,
   formatDelta,
+  getKnownSkills,
+  setKnownSkills,
   formatMean,
   heldConstant,
   noisePhrase,
@@ -92,6 +94,17 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
     if (preset.repetitions != null) setRepetitions(preset.repetitions);
     setPhase("setup");
   }, [preset, presetToken]);
+  const [, setSkillsLoaded] = useState(0);
+  useEffect(() => {
+    if (quiet) return;
+    api
+      .listLibrarySkills()
+      .then((names) => {
+        setKnownSkills(names);
+        setSkillsLoaded((n) => n + 1);
+      })
+      .catch(() => undefined);
+  }, [quiet]);
   const [liveTrials, setLiveTrials] = useState<LabTrial[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -732,6 +745,27 @@ function DialControl({
           <option value="on">Delegating: a subagent with a clean context</option>
         </Box>
       );
+    case "skill": {
+      const names = getKnownSkills();
+      const current = variant.skill ?? "";
+      const choices = current && !names.includes(current) ? [current, ...names] : names;
+      return (
+        <Box
+          component="select"
+          aria-label={name}
+          value={current}
+          onChange={(event) => onChange({ ...variant, skill: event.target.value, skillText: undefined })}
+          sx={fieldSx}
+        >
+          <option value="">No skill</option>
+          {choices.map((skill) => (
+            <option key={skill} value={skill}>
+              {skill}
+            </option>
+          ))}
+        </Box>
+      );
+    }
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -806,6 +840,8 @@ function dialName(dial: Dial): string {
       return "plan first";
     case "delegate":
       return "subagent";
+    case "skill":
+      return "skill";
     default: {
       const unexpected: never = dial;
       return unexpected;

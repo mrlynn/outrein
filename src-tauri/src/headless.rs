@@ -171,6 +171,10 @@ struct RunCmd {
     /// Offer the delegate tool (subagents) whatever Settings say.
     #[arg(long, value_enum)]
     subagents: Option<Toggle>,
+    /// Offer the skills catalog and load_skill whatever Settings say.
+    /// Slash commands in the prompt work either way.
+    #[arg(long, value_enum)]
+    skills: Option<Toggle>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -578,13 +582,20 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         images,
     };
     let subagents = cmd.subagents.map(Toggle::on);
+    let skills = cmd.skills.map(Toggle::on);
     let run = async {
-        match subagents {
-            Some(on) => {
-                agent::with_subagents(on, agent::run_unattended(state, args, policy, &channel))
-                    .await
+        let inner = async {
+            match subagents {
+                Some(on) => {
+                    agent::with_subagents(on, agent::run_unattended(state, args, policy, &channel))
+                        .await
+                }
+                None => agent::run_unattended(state, args, policy, &channel).await,
             }
-            None => agent::run_unattended(state, args, policy, &channel).await,
+        };
+        match skills {
+            Some(on) => agent::with_skills(on, inner).await,
+            None => inner.await,
         }
     };
     let mut timed_out = false;
@@ -886,6 +897,8 @@ mod tests {
             "on",
             "--subagents",
             "on",
+            "--skills",
+            "off",
             "--ask",
             "allow",
             "fix the tests",
@@ -898,6 +911,7 @@ mod tests {
         assert_eq!(cmd.model.as_deref(), Some("ollama::qwen3:8b"));
         assert_eq!(cmd.plan, Some(Toggle::On));
         assert_eq!(cmd.subagents, Some(Toggle::On));
+        assert_eq!(cmd.skills, Some(Toggle::Off));
         assert_eq!(cmd.ask, AskArg::Allow);
         assert_eq!(cmd.edits, EditsArg::Reject);
         assert_eq!(cmd.prompt.as_deref(), Some("fix the tests"));

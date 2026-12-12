@@ -23,6 +23,7 @@ use crate::plan::{self, PlanDecision, PlanStatus, PlanView};
 use crate::prompt_tools;
 use crate::repo_map;
 use crate::router::{self, PriorTool};
+use crate::skills;
 use crate::subagent;
 use crate::think;
 use crate::tools::{self, Permission};
@@ -194,6 +195,20 @@ pub async fn with_subagents<F: std::future::Future>(on: bool, fut: F) -> F::Outp
 
 fn subagents_override() -> Option<bool> {
     SUBAGENTS.try_with(|v| *v).ok()
+}
+
+tokio::task_local! {
+    /// Turns the skills catalog on or off for one run, whatever Settings say.
+    static SKILLS: bool;
+}
+
+/// Runs `fut` with the skills catalog forced on or off. The headless runner uses it.
+pub async fn with_skills<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    SKILLS.scope(on, fut).await
+}
+
+fn skills_override() -> Option<bool> {
+    SKILLS.try_with(|v| *v).ok()
 }
 
 /// How a model is asked to call tools.
@@ -451,6 +466,30 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     } else {
         Vec::new()
     };
+    // Skills: the catalog joins the system prompt and load_skill joins the
+    // tools. Slash commands use every enabled skill, even with the catalog off.
+    let ws_dir = workspace.as_deref().map(std::path::Path::new);
+    let found_skills = {
+        let conn = state.db.lock().unwrap();
+        skills::discover(&conn, &state.data_dir, ws_dir)?
+    };
+    let catalog_on = use_tools
+        && profile
+            .as_ref()
+            .is_none_or(|p| p.allows(skills::LOAD_SKILL_TOOL))
+        && match skills_override() {
+            Some(on) => on,
+            None => skills::enabled(&state.db.lock().unwrap())?,
+        };
+    let offered_skills: Vec<skills::Skill> = if catalog_on {
+        found_skills.iter().filter(|s| s.enabled).cloned().collect()
+    } else {
+        Vec::new()
+    };
+    let skills_note = skills::catalog_note(&offered_skills);
+    if !offered_skills.is_empty() {
+        tool_defs.push(skills::tool_def(&offered_skills));
+    }
     if !agents.is_empty() {
         let mut def = subagent::delegate_def(&agents);
         subagent::offer_images(&mut def, images.len());
@@ -516,8 +555,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         let profile_prompt: Option<String> = {
             let mut parts: Vec<String> = profile_prompt.iter().cloned().collect();
             parts.extend(started.context);
+            parts.extend(skills_note.clone());
             (!parts.is_empty()).then(|| parts.join("\n\n"))
         };
+        if let Some((name, args)) = skills::parse_slash(&content)
+            && let Some(skill) = found_skills.iter().find(|s| s.enabled && s.name == name)
+        {
+            invoke_skill(state, &conv, &model, skill, &args, on_event)?;
+        }
         if plan_on {
             let outcome = plan_phase(
                 &mut PlanPhase {
@@ -1743,6 +1788,65 @@ pub fn save_rejection_feedback(state: &AppState, conv: &str, feedback: &str) -> 
     insert_feedback(state, conv, feedback, &sink)
 }
 
+/// A slash command loads a skill as if the model had called `load_skill`:
+/// the call and its result are saved after the user's message, so the
+/// instructions stay in the history for later turns and show in the chat.
+fn invoke_skill(
+    state: &AppState,
+    conv: &str,
+    model: &str,
+    skill: &skills::Skill,
+    args: &str,
+    on_event: &Channel<ChatEvent>,
+) -> AppResult<()> {
+    let call_id = format!("skill_{}", uuid::Uuid::new_v4().simple());
+    let (assistant, result) = {
+        let conn = state.db.lock().unwrap();
+        let assistant = db::insert_message_with(
+            &conn,
+            conv,
+            "assistant",
+            "",
+            Some(model),
+            MessageExtras {
+                tool_calls: Some(vec![StoredToolCall {
+                    id: call_id.clone(),
+                    name: skills::LOAD_SKILL_TOOL.into(),
+                    arguments: serde_json::json!({ "name": skill.name }),
+                    parse_error: None,
+                    diff: None,
+                    note: Some(format!("Loaded by /{}", skill.name)),
+                }]),
+                ..Default::default()
+            },
+        )?;
+        let result = db::insert_message_with(
+            &conn,
+            conv,
+            "tool",
+            &skills::invoked(skill, args),
+            None,
+            MessageExtras {
+                tool_call_id: Some(call_id),
+                tool_name: Some(skills::LOAD_SKILL_TOOL.into()),
+                tool_ok: Some(true),
+                ..Default::default()
+            },
+        )?;
+        (assistant, result)
+    };
+    crate::trace::record_note(
+        state,
+        conv,
+        "skill",
+        &format!("/{} loaded {} skill", skill.name, skill.source),
+        &skills::render(skill),
+    );
+    send(on_event, ChatEvent::Assistant { message: assistant })?;
+    send(on_event, ChatEvent::ToolResult { message: result })?;
+    Ok(())
+}
+
 /// Checks permission, waits for approval if needed, and runs one tool call.
 async fn run_one(
     state: &AppState,
@@ -1781,7 +1885,9 @@ async fn run_one(
             format!("Error: `{}` is not available here: {why}.", call.name),
         ));
     }
-    let builtin = verify || delegate || tools::specs().iter().any(|s| s.name == call.name);
+    let skill_call = call.name == skills::LOAD_SKILL_TOOL;
+    let builtin =
+        verify || delegate || skill_call || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
     } else {
@@ -1954,6 +2060,16 @@ async fn run_one(
     }
     let (ok, output) = if delegate {
         run_subagent(state, ctx, call, overlay, review, on_event, cancel).await?
+    } else if skill_call {
+        let found = {
+            let conn = state.db.lock().unwrap();
+            skills::discover(&conn, &state.data_dir, ctx.workspace)?
+        };
+        let enabled: Vec<skills::Skill> = found.into_iter().filter(|s| s.enabled).collect();
+        match skills::load(&enabled, &call.arguments) {
+            Ok(text) => (true, text),
+            Err(text) => (false, text),
+        }
     } else {
         execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?
     };
@@ -4961,5 +5077,171 @@ mod tests {
             .unwrap();
         assert_eq!(brief["content"], "Describe the screenshot.");
         assert_eq!(brief["images"][0], PNG_1X1);
+    }
+
+    fn workspace_with_skill() -> String {
+        let ws = workspace_with("a.txt", "");
+        let dir = std::path::Path::new(&ws).join(".openharness/skills/review");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: review\ndescription: Review a change for bugs\n---\nList each bug with a file and line.",
+        )
+        .unwrap();
+        std::fs::write(dir.join("checklist.md"), "- null checks").unwrap();
+        ws
+    }
+
+    #[tokio::test]
+    async fn the_model_sees_the_skill_catalog_and_can_load_a_skill() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("load_skill", serde_json::json!({"name": "review"})),
+            tool_reply(
+                "load_skill",
+                serde_json::json!({"name": "review", "file": "checklist.md"}),
+            ),
+            text_reply("No bugs."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with_skill();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "check my change".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        assert!(request_tool_names(&reqs[0]).contains(&"load_skill".to_string()));
+        let first: Value = serde_json::from_str(&reqs[0]).unwrap();
+        let system = first["messages"][0]["content"].as_str().unwrap();
+        assert!(
+            system.contains("`review`: Review a change for bugs"),
+            "{system}"
+        );
+        assert!(!system.contains("List each bug"), "{system}");
+        assert!(
+            reqs[1].contains("List each bug with a file and line"),
+            "{}",
+            reqs[1]
+        );
+        assert!(reqs[2].contains("null checks"), "{}", reqs[2]);
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "approvalNeeded")
+        );
+
+        // With skills off the catalog and the tool are gone.
+        let (url, seen) = fake_ollama(vec![text_reply("ok")]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            skills::set_enabled(&conn, false).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "hi".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap();
+        assert!(!request_tool_names(&reqs[0]).contains(&"load_skill".to_string()));
+        assert!(!reqs[0].contains("Review a change for bugs"));
+    }
+
+    #[tokio::test]
+    async fn a_slash_command_loads_the_skill_before_the_model_runs() {
+        let (url, seen) = fake_ollama(vec![text_reply("Found one bug.")]).await;
+        let state = state_for(&url);
+        let ws = workspace_with_skill();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            // The catalog is off: slash commands still work.
+            skills::set_enabled(&conn, false).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "/review the parser".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let roles: Vec<&str> = msgs.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+        assert_eq!(msgs[0].content, "/review the parser");
+        assert_eq!(msgs[1].tool_calls.as_ref().unwrap()[0].name, "load_skill");
+        assert!(msgs[2].content.contains("List each bug"));
+        assert!(msgs[2].content.contains("the parser"));
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(first.contains("List each bug"), "{first}");
+        let kinds: Vec<String> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["event"].as_str().map(str::to_string))
+            .collect();
+        assert!(kinds.contains(&"toolResult".to_string()), "{kinds:?}");
+        let trace = crate::trace::latest_for_conversation(&state.db.lock().unwrap(), &conv.id)
+            .unwrap()
+            .unwrap();
+        assert!(trace.steps.iter().any(|s| s.kind == "skill"));
+
+        // An unknown command is sent as typed.
+        let (url, seen) = fake_ollama(vec![text_reply("?")]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "/nothing here".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs.len(), 2);
+        assert!(seen.lock().unwrap()[0].contains("/nothing here"));
     }
 }

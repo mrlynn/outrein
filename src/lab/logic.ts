@@ -23,6 +23,7 @@ export const DIAL_ORDER: Dial[] = [
   "think",
   "planFirst",
   "delegate",
+  "skill",
 ];
 
 export interface DialCopy {
@@ -118,6 +119,13 @@ export const DIALS: DialCopy[] = [
     about: "Single agent runs the probe directly. Delegating makes the model hand the probe to a subagent with the delegate tool. The subagent starts with a clean context: the probe’s system prompt and tools, and only the brief it was given. If it calls a tool, that call is scored. Otherwise its report goes back to the main model, whose answer is scored.",
     expect: "Each trial makes two or three model calls, but each call sees less. Watch the pass rate: a model that writes a weak brief loses details the subagent needed. Pair it with a small context size to see what isolation buys a small-window model.",
   },
+  {
+    id: "skill",
+    label: "Skill",
+    short: "skill",
+    about: "A skill is a folder of instructions from your skills library. With the dial on, the skill’s instructions join the system prompt for every probe. It asks whether that skill helps this model, before you rely on it in chat. The experiment keeps the text it ran with, so a re-run uses the same instructions.",
+    expect: "Prompt tokens rise by the length of the skill. A skill written for a large model can confuse a small one, so the pass rate can fall as well as rise.",
+  },
 ];
 
 export const ONE_DIAL_NOTE =
@@ -148,7 +156,8 @@ export function dialCopy(dial: Dial): DialCopy {
     case "numCtx":
     case "think":
     case "planFirst":
-    case "delegate": {
+    case "delegate":
+    case "skill": {
       const found = DIALS.find((item) => item.id === dial);
       if (found) return found;
       throw new Error(dial);
@@ -174,6 +183,7 @@ export function defaultVariant(): LabVariant {
     think: false,
     planFirst: false,
     delegate: false,
+    skill: "",
   };
 }
 
@@ -213,6 +223,8 @@ export function sameDial(dial: Dial, a: LabVariant, b: LabVariant): boolean {
       return !!a.planFirst === !!b.planFirst;
     case "delegate":
       return !!a.delegate === !!b.delegate;
+    case "skill":
+      return (a.skill ?? "") === (b.skill ?? "");
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -264,6 +276,10 @@ export function collapseToDial(base: LabVariant, other: LabVariant, dial: Dial):
     case "delegate":
       next.delegate = !!other.delegate;
       break;
+    case "skill":
+      next.skill = other.skill ?? "";
+      next.skillText = other.skillText;
+      break;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -273,8 +289,19 @@ export function collapseToDial(base: LabVariant, other: LabVariant, dial: Dial):
   return next;
 }
 
+/** Library skills the skill dial can pick from. LabView fills this in. */
+let knownSkills: string[] = [];
+
+export function setKnownSkills(names: string[]): void {
+  knownSkills = [...names];
+}
+
+export function getKnownSkills(): string[] {
+  return knownSkills;
+}
+
 /** A second variant that differs from `base` in exactly `dial`. */
-export function diverge(base: LabVariant, dial: Dial): LabVariant {
+export function diverge(base: LabVariant, dial: Dial, skills: string[] = knownSkills): LabVariant {
   const next = { ...base };
   switch (dial) {
     case "systemPrompt":
@@ -315,6 +342,10 @@ export function diverge(base: LabVariant, dial: Dial): LabVariant {
       next.delegate = !base.delegate;
       if (next.delegate) next.planFirst = false;
       break;
+    case "skill":
+      next.skill = base.skill ? "" : (skills[0] ?? "");
+      next.skillText = undefined;
+      break;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -350,6 +381,8 @@ export function dialValue(dial: Dial, variant: LabVariant): string {
       return variant.planFirst ? "on" : "off";
     case "delegate":
       return variant.delegate ? "delegating" : "single";
+    case "skill":
+      return variant.skill ? variant.skill : "none";
     default: {
       const unexpected: never = dial;
       return unexpected;
