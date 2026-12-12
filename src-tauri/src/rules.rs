@@ -301,7 +301,7 @@ fn has_substitution(command: &str) -> bool {
 
 /// Whole-string glob match where `*` matches any run of characters. A pattern
 /// ending in ` *` also matches the command with no arguments.
-fn glob_match(pattern: &str, text: &str) -> bool {
+pub(crate) fn glob_match(pattern: &str, text: &str) -> bool {
     if let Some(head) = pattern.strip_suffix(" *")
         && !head.contains('*')
         && text == head

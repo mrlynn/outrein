@@ -15,6 +15,7 @@ mod failures;
 mod fingerprint;
 mod fork;
 pub mod headless;
+mod hooks;
 mod huggingface;
 mod ignore;
 mod index;
@@ -925,6 +926,43 @@ fn add_command_rule(
 #[tauri::command]
 fn remove_command_rule(state: State<'_, AppState>, id: String) -> AppResult<()> {
     rules::remove(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn get_hook_settings(state: State<'_, AppState>) -> AppResult<hooks::HookSettings> {
+    hooks::settings(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_hook(state: State<'_, AppState>, hook: hooks::HookDraft) -> AppResult<hooks::Hook> {
+    hooks::save(&state.db.lock().unwrap(), hook)
+}
+
+#[tauri::command]
+fn remove_hook(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    hooks::remove(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn set_hooks_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<()> {
+    hooks::set_enabled(&state.db.lock().unwrap(), enabled)
+}
+
+/// Runs a saved hook once with a sample event, so its answer can be checked.
+#[tauri::command]
+async fn test_hook(
+    state: State<'_, AppState>,
+    id: String,
+    workspace: Option<String>,
+) -> AppResult<hooks::HookTestResult> {
+    let hook = hooks::list(&state.db.lock().unwrap())?
+        .into_iter()
+        .find(|h| h.id == id)
+        .ok_or_else(|| AppError::Other("that hook no longer exists".into()))?;
+    let ws = workspace
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir());
+    Ok(hooks::test(&hook, ws.as_deref()).await)
 }
 
 #[tauri::command]
@@ -2455,6 +2493,11 @@ pub fn run() {
             list_command_rules,
             add_command_rule,
             remove_command_rule,
+            get_hook_settings,
+            save_hook,
+            remove_hook,
+            set_hooks_enabled,
+            test_hook,
             list_mcp_servers,
             add_mcp_server,
             import_mcp_servers,

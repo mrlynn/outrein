@@ -35,9 +35,9 @@ Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OPENHARNESS_DAT
 
 Nobody is there to answer an approval card, so:
 
-1. Command rules from Settings are checked first, exactly as in the app. An allow rule runs the command, a deny rule refuses it.
-2. A tool or rule set to Deny is refused.
-3. A tool or rule set to Ask follows `--ask`. The default, `deny`, refuses the call and tells the model to finish another way. `--ask allow` runs it.
+1. Checks run in the same order as in the app. First the profile's tool allow-list, then pre-tool hooks, then command rules, then the tool's own setting. When a hook and a rule both decide, the stricter one wins.
+2. Anything that ends up Deny is refused.
+3. Anything that ends up Ask follows `--ask`. The default, `deny`, refuses the call and tells the model to finish another way. `--ask allow` runs it.
 4. Edits staged for review (`--review on`, or a profile that turns review on) follow `--edits`. The default, `reject`, leaves the workspace as it was. `--edits apply` writes them.
 5. With plan mode on, the plan is approved as the model wrote it.
 

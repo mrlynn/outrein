@@ -541,6 +541,22 @@ pub fn record_note(state: &crate::AppState, conv: &str, kind: &str, title: &str,
     builder.step(kind, title, body, None);
 }
 
+/// Like [`record_note`], with how long the step took.
+pub fn record_step(
+    state: &crate::AppState,
+    conv: &str,
+    kind: &str,
+    title: &str,
+    body: &str,
+    duration_ms: Option<u64>,
+) {
+    let mut logs = state.trace_logs.lock().unwrap();
+    let Some(builder) = logs.get_mut(conv) else {
+        return;
+    };
+    builder.step(kind, title, body, duration_ms);
+}
+
 pub fn finish(state: &crate::AppState, conv: &str, title: &str) {
     let builder = state.trace_logs.lock().unwrap().remove(conv);
     let Some(builder) = builder else {

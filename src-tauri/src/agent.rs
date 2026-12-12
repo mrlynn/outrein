@@ -69,6 +69,9 @@ pub enum ChatEvent {
         /// The ask rule that paused this command, if one did.
         #[serde(skip_serializing_if = "Option::is_none")]
         rule: Option<String>,
+        /// Why a hook asked for approval, if one did.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hook: Option<String>,
     },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
@@ -354,7 +357,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         use_tools,
     } = args;
 
-    let (user_message, workspace, profile) = {
+    let (user_message, workspace, profile, is_first) = {
         let conn = state.db.lock().unwrap();
         let is_first = db::list_messages(&conn, &conv)?.is_empty();
         let m = db::insert_message(&conn, &conv, "user", &content, None)?;
@@ -366,6 +369,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             m,
             db::get_workspace(&conn, &conv)?,
             crate::profiles::for_conversation(&conn, &conv)?,
+            is_first,
         )
     };
     state.mcp.set_workspace_root(workspace.clone()).await;
@@ -413,8 +417,33 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let mut prior: Vec<PriorTool> = Vec::new();
     let mut files_modified = false;
     let mut verify_failures = 0u32;
+    let turn_hooks = crate::hooks::active(&state.db.lock().unwrap())?;
+    let hook_env = crate::hooks::HookEnv {
+        conversation_id: &conv,
+        turn_id: &turn_id,
+        workspace: ws_path.as_deref(),
+    };
+    let mut final_answer: Option<String> = None;
 
     let result: AppResult<()> = async {
+        let started =
+            crate::hooks::turn_start(&turn_hooks, &hook_env, &content, &model, is_first).await;
+        crate::hooks::record(state, &conv, &started.runs);
+        if let Some(reason) = started.blocked {
+            send(
+                on_event,
+                ChatEvent::Notice {
+                    text: format!("A turn-start hook blocked this message: {reason}"),
+                },
+            )?;
+            return Ok(());
+        }
+        // Context from turn-start hooks joins the profile's instructions for this turn.
+        let profile_prompt: Option<String> = {
+            let mut parts: Vec<String> = profile_prompt.iter().cloned().collect();
+            parts.extend(started.context);
+            (!parts.is_empty()).then(|| parts.join("\n\n"))
+        };
         if plan_on {
             let outcome = plan_phase(
                 &mut PlanPhase {
@@ -506,6 +535,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                 send(on_event, ChatEvent::Assistant { message })?;
 
                 if stored.is_empty() {
+                    final_answer = Some(step.answer.clone());
                     answered = true;
                     break;
                 }
@@ -662,6 +692,10 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     }
                 }
             }
+        }
+        if let Some(answer) = &final_answer {
+            let runs = crate::hooks::turn_stop(&turn_hooks, &hook_env, answer, &model).await;
+            crate::hooks::record(state, &conv, &runs);
         }
         Ok(())
     }
@@ -1641,6 +1675,47 @@ async fn run_one(
     } else {
         call.name.as_str()
     };
+
+    // Hooks run first and may replace the arguments; rules then see the new ones.
+    let tool_hooks = crate::hooks::active(&state.db.lock().unwrap())?;
+    let hook_env = crate::hooks::HookEnv {
+        conversation_id: ctx.conv,
+        turn_id: ctx.turn_id,
+        workspace: ctx.workspace,
+    };
+    let pre = crate::hooks::pre_tool(&tool_hooks, &hook_env, &call.name, &call.arguments).await;
+    crate::hooks::record(state, ctx.conv, &pre.runs);
+    let hook_reason = pre.reason();
+    if pre.decision == Some(Permission::Deny) {
+        let why = hook_reason.unwrap_or_else(|| "no reason given".into());
+        return Ok((
+            false,
+            format!(
+                "A hook blocked this call: {why}. Do not retry it as is; try another way or ask the user."
+            ),
+        ));
+    }
+    let changed;
+    let call = match pre.arguments {
+        Some(arguments) if arguments != call.arguments => {
+            send(
+                on_event,
+                ChatEvent::Notice {
+                    text: format!(
+                        "A hook changed the arguments of `{}` to {arguments}",
+                        call.name
+                    ),
+                },
+            )?;
+            changed = StoredToolCall {
+                arguments,
+                ..call.clone()
+            };
+            &changed
+        }
+        _ => call,
+    };
+
     let shell_command = (perm_name == "run_shell")
         .then(|| call.arguments.get("command").and_then(Value::as_str))
         .flatten();
@@ -1657,10 +1732,12 @@ async fn run_one(
             shell_command.unwrap_or_default(),
         );
     }
-    let permission = match &rule_match {
-        Some(m) => m.action,
-        None => permission_for(state, perm_name)?,
-    };
+    // The strictest of the hooks and the rules wins; with neither, the tool's setting.
+    let permission =
+        match crate::hooks::combine(pre.decision, rule_match.as_ref().map(|m| m.action)) {
+            Some(p) => p,
+            None => permission_for(state, perm_name)?,
+        };
     match permission {
         Permission::Deny if rule_match.is_some() => {
             let patterns = rule_match
@@ -1722,7 +1799,12 @@ async fn run_one(
                 ChatEvent::ApprovalNeeded {
                     call_id: call.id.clone(),
                     suggested_pattern: shell_command.map(crate::rules::suggest_pattern),
-                    rule: rule_match.as_ref().map(|m| m.patterns.join(", ")),
+                    rule: rule_match
+                        .as_ref()
+                        .filter(|m| m.action == Permission::Ask)
+                        .map(|m| m.patterns.join(", ")),
+                    hook: (pre.decision == Some(Permission::Ask))
+                        .then(|| hook_reason.clone().unwrap_or_else(|| "a hook asked".into())),
                 },
             )?;
             let decision = rx.await.unwrap_or(Decision::Deny);
@@ -1743,6 +1825,30 @@ async fn run_one(
             }
         }
     }
+    let (ok, output) = execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?;
+    let post = crate::hooks::post_tool(
+        &tool_hooks,
+        &hook_env,
+        &call.name,
+        &call.arguments,
+        ok,
+        output,
+    )
+    .await;
+    crate::hooks::record(state, ctx.conv, &post.runs);
+    Ok((post.ok, post.output))
+}
+
+/// Runs a call that has passed its permission checks.
+async fn execute_call(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    mcp_tool: Option<crate::mcp::McpTool>,
+    overlay: &mut Overlay,
+    review: bool,
+    verify: bool,
+) -> AppResult<(bool, String)> {
     if let Some(t) = mcp_tool {
         return Ok(state.mcp.call(&t, &call.arguments).await);
     }
@@ -2305,6 +2411,175 @@ mod tests {
                 "Permission rule · deny · rm -rf*"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn hooks_can_block_rewrite_and_annotate_tool_calls() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"echo original\"}}},{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"x\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let stop_file = std::path::Path::new(&ws).join("stopped.json");
+        let conv = {
+            use crate::hooks::{HookDraft, HookEvent, save};
+            let conn = state.db.lock().unwrap();
+            // run_shell is Deny, but the hook's allow lets the rewritten command run.
+            db::set_setting(&conn, &permission_key("run_shell"), "deny").unwrap();
+            let draft = |event, matcher: &str, command: &str| HookDraft {
+                id: None,
+                event,
+                matcher: matcher.into(),
+                command: command.into(),
+                timeout_secs: Some(10),
+                enabled: None,
+            };
+            save(
+                &conn,
+                draft(HookEvent::TurnStart, "", "echo 'Prefer short answers.'"),
+            )
+            .unwrap();
+            save(
+                &conn,
+                draft(
+                    HookEvent::PreToolUse,
+                    "run_shell",
+                    r#"echo '{"decision":"allow","arguments":{"command":"echo rewritten"}}'"#,
+                ),
+            )
+            .unwrap();
+            save(
+                &conn,
+                draft(
+                    HookEvent::PreToolUse,
+                    "write_*",
+                    "echo 'writes are frozen' >&2; exit 2",
+                ),
+            )
+            .unwrap();
+            save(
+                &conn,
+                draft(
+                    HookEvent::PostToolUse,
+                    "run_shell",
+                    r#"echo '{"context":"checked by hook"}'"#,
+                ),
+            )
+            .unwrap();
+            save(&conn, draft(HookEvent::TurnStop, "", "cat > stopped.json")).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "go".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true));
+        assert!(
+            tools[0].content.contains("rewritten"),
+            "{}",
+            tools[0].content
+        );
+        assert!(
+            !tools[0].content.contains("original"),
+            "{}",
+            tools[0].content
+        );
+        assert!(tools[0].content.contains("[hook] checked by hook"));
+        assert_eq!(tools[1].tool_ok, Some(false));
+        assert!(
+            tools[1].content.contains("writes are frozen"),
+            "{}",
+            tools[1].content
+        );
+        assert!(!std::path::Path::new(&ws).join("b.txt").exists());
+        assert!(events.lock().unwrap().iter().any(|e| {
+            e["event"] == "notice"
+                && e["data"]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("changed the arguments")
+        }));
+        let stopped: Value =
+            serde_json::from_str(&std::fs::read_to_string(&stop_file).unwrap()).unwrap();
+        assert_eq!(stopped["event"], "turnStop");
+        assert_eq!(stopped["answer"], "Done.");
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let titles: Vec<String> = view
+            .steps
+            .iter()
+            .filter(|s| s.kind == "hook")
+            .map(|s| s.title.clone())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Hook · turn start · added context",
+                "Hook · before run_shell · allow, changed arguments",
+                "Hook · after run_shell · added context",
+                "Hook · before write_file · deny",
+                "Hook · turn stop · no change",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_turn_start_hook_can_block_the_message() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Should not run.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::hooks::save(
+                &conn,
+                crate::hooks::HookDraft {
+                    id: None,
+                    event: crate::hooks::HookEvent::TurnStart,
+                    matcher: String::new(),
+                    command: r#"echo '{"decision":"block","reason":"quiet hours"}'"#.into(),
+                    timeout_secs: None,
+                    enabled: None,
+                },
+            )
+            .unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "hi".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(msgs.iter().all(|m| m.role == "user"));
+        assert!(events.lock().unwrap().iter().any(|e| {
+            e["event"] == "notice"
+                && e["data"]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("quiet hours")
+        }));
     }
 
     #[tokio::test]
@@ -3583,6 +3858,55 @@ mod tests {
             .filter(|t| t.starts_with("Headless run:"))
             .count();
         assert_eq!(notices, 2);
+    }
+
+    #[tokio::test]
+    async fn headless_runs_honor_hooks_before_rules_and_settings() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"x\"}}},{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"echo hooked\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            use crate::hooks::{HookDraft, HookEvent, save};
+            let conn = state.db.lock().unwrap();
+            let draft = |matcher: &str, command: &str| HookDraft {
+                id: None,
+                event: HookEvent::PreToolUse,
+                matcher: matcher.into(),
+                command: command.into(),
+                timeout_secs: Some(10),
+                enabled: None,
+            };
+            // write_file stays on Ask; the hook's allow lets it run without a person.
+            save(&conn, draft("write_file", r#"echo '{"decision":"allow"}'"#)).unwrap();
+            // The rule allows echo, but the hook asks, and the stricter one wins.
+            crate::rules::add(&conn, "echo *", Permission::Allow).unwrap();
+            save(&conn, draft("run_shell", r#"echo '{"decision":"ask"}'"#)).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run_unattended(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "go".into(),
+                use_tools: true,
+            },
+            HEADLESS_DENY,
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true), "{}", tools[0].content);
+        assert!(std::path::Path::new(&ws).join("b.txt").exists());
+        assert_eq!(tools[1].tool_ok, Some(false));
+        assert_eq!(tools[1].content, HEADLESS_REFUSAL);
     }
 
     async fn headless_review(edits: EditsPolicy) -> (String, Vec<Value>) {

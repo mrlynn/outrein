@@ -337,6 +337,11 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 Your rule <Box component="code" sx={mono}>{approvalHint.rule}</Box> asks before this command runs.
               </Typography>
             )}
+            {awaitingApproval && approvalHint?.hook && (
+              <Typography sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+                A hook asks before this call runs: {approvalHint.hook}
+              </Typography>
+            )}
             {awaitingApproval && approvalHint?.suggestedPattern != null && (
               <SaveRuleRow suggested={approvalHint.suggestedPattern} onDecide={onDecide} />
             )}
