@@ -43,6 +43,9 @@ interface Props {
   onSection: (section: Section) => void;
   recentRuns?: RunSummary[];
   onOpenRun?: (id: string) => void;
+  onLearn?: () => void;
+  learnActive?: boolean;
+  learnProgress?: string;
 }
 
 interface Row {
@@ -189,6 +192,9 @@ export function Sidebar({
   onSection,
   recentRuns = [],
   onOpenRun,
+  onLearn,
+  learnActive = false,
+  learnProgress,
 }: Props) {
   const selected = conversations.find((c) => c.id === selectedId);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -227,7 +233,7 @@ export function Sidebar({
 
       <Box component="nav" aria-label="Sections" sx={{ px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 0.25 }}>
         {NAV.map((item) => {
-          const active = section === item.id;
+          const active = !learnActive && section === item.id;
           const Icon =
             item.id === "explore"
               ? ExploreIcon
@@ -271,6 +277,37 @@ export function Sidebar({
             </Box>
           );
         })}
+        {onLearn && (
+          <Box
+            component="button"
+            type="button"
+            aria-current={learnActive ? "page" : undefined}
+            aria-label={learnProgress ? `Learn, ${learnProgress}` : "Learn"}
+            onClick={onLearn}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              mx: 0.5,
+              mt: 0.5,
+              px: 1,
+              py: 0.6,
+              border: 0,
+              bgcolor: learnActive ? "var(--oh-fill-2)" : "transparent",
+              color: "var(--oh-label)",
+              borderRadius: "var(--oh-radius-xs)",
+              font: "inherit",
+              textAlign: "left",
+              cursor: "pointer",
+              "&:hover": { bgcolor: learnActive ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+            }}
+          >
+            <Typography sx={{ fontSize: 13, fontWeight: learnActive ? 600 : 500, flex: 1, color: "var(--oh-label-2)" }}>Learn</Typography>
+            {learnProgress && (
+              <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{learnProgress}</Typography>
+            )}
+          </Box>
+        )}
       </Box>
 
       {section === "chat" && (

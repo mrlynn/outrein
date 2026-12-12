@@ -27,6 +27,7 @@ import {
   type ProbeSession,
   type ProbeSummary,
   type Profile,
+  type LessonPreset,
   type RecallRun,
   type TraceStep,
 } from "../api";
@@ -39,6 +40,7 @@ import { TokenToggle, TokenView } from "./TokenView";
 import { estimateRunSeconds, formatDuration, formatEstimate, formatWhen, sessionMeans, winnerLine } from "../ui/format";
 import { marksInOrder } from "../ui/marks";
 import { repairRateText } from "../runLanes";
+import { CostChip } from "./CostChip";
 
 interface Props {
   models: ModelEntry[];
@@ -65,6 +67,11 @@ interface Props {
   packsFixture?: PackInfo[];
   packsStartAdding?: boolean;
   predictOpen?: boolean;
+  focusTab?: Tab | null;
+  focusToken?: number;
+  revealEnergy?: number;
+  labPreset?: LessonPreset | null;
+  labPresetToken?: number;
 }
 
 type Tab = "probes" | "bakeoff" | "lab" | "recall" | "board" | "cards" | "packs";
@@ -92,6 +99,11 @@ export function TestView({
   packsFixture,
   packsStartAdding,
   predictOpen = false,
+  focusTab = null,
+  focusToken = 0,
+  revealEnergy = 0,
+  labPreset = null,
+  labPresetToken = 0,
 }: Props) {
   const [tab, setTab] = useState<Tab>(
     initialTab ?? (recallFixture ? "recall" : labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes"),
@@ -120,6 +132,10 @@ export function TestView({
   useEffect(() => {
     if (labToken > 0) setTab("lab");
   }, [labToken]);
+
+  useEffect(() => {
+    if (focusToken > 0 && focusTab) setTab(focusTab);
+  }, [focusToken, focusTab]);
 
   useEffect(() => {
     if (fixtureProbes) {
@@ -337,9 +353,12 @@ export function TestView({
           {live && (
             <>
               <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5, mb: 1 }}>
-                <Typography sx={{ fontSize: 15, fontWeight: 600, flex: 1 }}>
-                  {winnerLine(live) ?? (running ? `Running · ${running}` : "Scorecard")}
-                </Typography>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
+                    {winnerLine(live) ?? (running ? `Running · ${running}` : "Scorecard")}
+                  </Typography>
+                  {live.estimate && <CostChip estimate={live.estimate} />}
+                </Box>
                 {!fixtureSession && (
                   <Button variant="text" onClick={() => { setSession(null); setPartial([]); setRunning(null); }}>
                     Choose again
@@ -446,6 +465,8 @@ export function TestView({
           onOpenTraces={onOpenTraces ?? (() => {})}
           fixture={labFixture}
           offline={!!fixtureProbes && !labFixture}
+          preset={labPreset}
+          presetToken={labPresetToken}
         />
       </Box>
 
@@ -459,6 +480,7 @@ export function TestView({
           packsFixture={packsFixture}
           opened={savedCard}
           packsStartAdding={packsStartAdding}
+          revealEnergy={revealEnergy}
         />
       )}
 

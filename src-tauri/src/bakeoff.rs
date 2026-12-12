@@ -75,6 +75,7 @@ pub struct BakeoffDetail {
     pub profile_id: Option<String>,
     pub created_at: String,
     pub runs: Vec<BakeoffRunView>,
+    pub estimate: crate::cost::CostEstimate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -633,13 +634,24 @@ pub fn load(conn: &Connection, id: &str) -> AppResult<BakeoffDetail> {
             repro: crate::repro::repro_or_unknown(r.get(14)?),
         })
     })?;
+    let runs = runs.collect::<Result<Vec<_>, _>>()?;
+    let samples: Vec<crate::cost::TimingSample> = runs
+        .iter()
+        .map(|run| crate::cost::TimingSample {
+            wall_ms: Some(run.wall_ms),
+            passed: run.verify_ok == Some(true),
+            ..crate::cost::TimingSample::default()
+        })
+        .collect();
+    let estimate = crate::cost::stamp(conn, &samples);
     Ok(BakeoffDetail {
         id: id.to_string(),
         prompt,
         workspace,
         profile_id,
         created_at,
-        runs: runs.collect::<Result<Vec<_>, _>>()?,
+        runs,
+        estimate,
     })
 }
 

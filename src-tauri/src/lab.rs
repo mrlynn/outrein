@@ -259,6 +259,7 @@ pub struct ExperimentView {
     pub trials: Vec<TrialView>,
     #[serde(default = "crate::repro::Repro::unknown")]
     pub repro: crate::repro::Repro,
+    pub estimate: crate::cost::CostEstimate,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1276,7 +1277,38 @@ pub fn list_experiments(conn: &Connection) -> AppResult<Vec<ExperimentSummary>> 
 pub fn get_experiment(conn: &Connection, id: &str) -> AppResult<ExperimentView> {
     let stored = load_row(conn, id)?;
     let trials = load_trials(conn, id)?;
-    Ok(view_from(stored, trials))
+    let estimate = experiment_estimate(conn, &trials);
+    Ok(view_from(stored, trials, estimate))
+}
+
+fn experiment_estimate(conn: &Connection, trials: &[TrialView]) -> crate::cost::CostEstimate {
+    let mut samples = Vec::new();
+    for trial in trials {
+        let steps = trial
+            .trace_id
+            .as_deref()
+            .and_then(|id| crate::trace::get(conn, id).ok())
+            .map(|view| view.steps)
+            .unwrap_or_default();
+        let mut timings = crate::trace::timing_samples(&steps);
+        if crate::cost::prefer_model_duration(&timings).is_none() {
+            samples.push(crate::cost::TimingSample {
+                wall_ms: Some(trial.latency_ms),
+                prompt_tokens: trial.prompt_tokens,
+                passed: trial.passed,
+                ..crate::cost::TimingSample::default()
+            });
+        } else {
+            if let Some(first) = timings.first_mut() {
+                first.passed = trial.passed;
+                if first.prompt_tokens.is_none() {
+                    first.prompt_tokens = trial.prompt_tokens;
+                }
+            }
+            samples.extend(timings);
+        }
+    }
+    crate::cost::stamp(conn, &samples)
 }
 
 pub fn clone_experiment(
@@ -1398,7 +1430,11 @@ fn load_trials(conn: &Connection, experiment_id: &str) -> AppResult<Vec<TrialVie
     Ok(trials)
 }
 
-fn view_from(stored: StoredExperiment, trials: Vec<TrialView>) -> ExperimentView {
+fn view_from(
+    stored: StoredExperiment,
+    trials: Vec<TrialView>,
+    estimate: crate::cost::CostEstimate,
+) -> ExperimentView {
     ExperimentView {
         id: stored.id,
         title: stored.title,
@@ -1415,6 +1451,7 @@ fn view_from(stored: StoredExperiment, trials: Vec<TrialView>) -> ExperimentView
         updated_at: stored.updated_at,
         trials,
         repro: stored.repro,
+        estimate,
     }
 }
 

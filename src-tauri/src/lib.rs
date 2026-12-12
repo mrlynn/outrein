@@ -7,6 +7,7 @@ mod catalog;
 mod changeset;
 mod checkpoint;
 mod context;
+mod cost;
 mod db;
 mod diff;
 mod error;
@@ -17,6 +18,7 @@ mod huggingface;
 mod ignore;
 mod index;
 mod lab;
+mod lessons;
 mod lineage;
 mod mcp;
 mod menu;
@@ -131,6 +133,16 @@ struct RuntimeSettings {
     shell_sandbox_note: String,
     /// When on, chat requests ask for token log probabilities.
     token_lens: bool,
+    /// Watts typed in Settings. Empty means the automatic choice.
+    power_watts: String,
+    power_watts_effective: f64,
+    /// `measured` or `estimated`.
+    power_source: String,
+    power_detail: String,
+    power_chip: String,
+    usd_per_kwh: f64,
+    prices: cost::PriceTable,
+    prices_custom: bool,
 }
 
 fn shell_policy(prefs: &db::RuntimePrefs) -> tools::ShellPolicy {
@@ -140,8 +152,13 @@ fn shell_policy(prefs: &db::RuntimePrefs) -> tools::ShellPolicy {
     })
 }
 
-fn runtime_settings_view(prefs: &db::RuntimePrefs) -> RuntimeSettings {
+fn runtime_settings_view(conn: &Connection, prefs: &db::RuntimePrefs) -> RuntimeSettings {
     let shell = shell_policy(prefs);
+    let cost_ctx = cost::context_from_conn(conn);
+    let power_watts = db::get_setting(conn, cost::SETTING_POWER_WATTS)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     RuntimeSettings {
         vram_budget: prefs.vram_budget.clone(),
         keep_alive: prefs.keep_alive.clone(),
@@ -151,13 +168,22 @@ fn runtime_settings_view(prefs: &db::RuntimePrefs) -> RuntimeSettings {
         shell_sandbox_active: matches!(shell.resolve(), tools::SandboxStatus::Active),
         shell_sandbox_note: shell.card_note(),
         token_lens: db::token_lens_enabled(&prefs.token_lens),
+        power_watts,
+        power_watts_effective: cost_ctx.power.watts,
+        power_source: cost_ctx.power.source,
+        power_detail: cost_ctx.power.detail,
+        power_chip: cost_ctx.power.chip,
+        usd_per_kwh: cost_ctx.usd_per_kwh,
+        prices: cost_ctx.prices,
+        prices_custom: cost::price_table_is_custom(conn),
     }
 }
 
 #[tauri::command]
 fn get_runtime_settings(state: State<'_, AppState>) -> AppResult<RuntimeSettings> {
-    let prefs = db::runtime_prefs(&state.db.lock().unwrap())?;
-    Ok(runtime_settings_view(&prefs))
+    let conn = state.db.lock().unwrap();
+    let prefs = db::runtime_prefs(&conn)?;
+    Ok(runtime_settings_view(&conn, &prefs))
 }
 
 #[tauri::command]
@@ -182,8 +208,52 @@ fn set_runtime_settings(
         shell_sandbox: if shell_sandbox { "on" } else { "off" }.into(),
         token_lens: if token_lens { "on" } else { "off" }.into(),
     };
-    db::set_runtime_prefs(&state.db.lock().unwrap(), &prefs)?;
-    Ok(runtime_settings_view(&prefs))
+    let conn = state.db.lock().unwrap();
+    db::set_runtime_prefs(&conn, &prefs)?;
+    Ok(runtime_settings_view(&conn, &prefs))
+}
+
+#[tauri::command]
+fn set_cost_settings(
+    state: State<'_, AppState>,
+    watts: String,
+    usd_per_kwh: String,
+    prices_json: String,
+) -> AppResult<RuntimeSettings> {
+    let conn = state.db.lock().unwrap();
+    cost::set_cost_settings(&conn, &watts, &usd_per_kwh, &prices_json).map_err(AppError::Other)?;
+    let prefs = db::runtime_prefs(&conn)?;
+    Ok(runtime_settings_view(&conn, &prefs))
+}
+
+#[tauri::command]
+fn refresh_power_reading(state: State<'_, AppState>) -> AppResult<RuntimeSettings> {
+    let conn = state.db.lock().unwrap();
+    cost::refresh_power(&conn)?;
+    let prefs = db::runtime_prefs(&conn)?;
+    Ok(runtime_settings_view(&conn, &prefs))
+}
+
+#[tauri::command]
+fn list_lessons(state: State<'_, AppState>) -> AppResult<lessons::Catalog> {
+    lessons::catalog(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_lesson_progress(
+    state: State<'_, AppState>,
+    lesson_id: String,
+    step: u32,
+    completed: bool,
+    answers: std::collections::BTreeMap<String, String>,
+) -> AppResult<lessons::Progress> {
+    lessons::save_progress(
+        &state.db.lock().unwrap(),
+        &lesson_id,
+        step,
+        completed,
+        answers,
+    )
 }
 
 #[tauri::command]
@@ -195,7 +265,7 @@ fn set_shell_sandbox(state: State<'_, AppState>, enabled: bool) -> AppResult<Run
         if enabled { "on" } else { "off" },
     )?;
     let prefs = db::runtime_prefs(&conn)?;
-    Ok(runtime_settings_view(&prefs))
+    Ok(runtime_settings_view(&conn, &prefs))
 }
 
 #[tauri::command]
@@ -2186,7 +2256,8 @@ fn leaderboard(state: State<'_, AppState>) -> AppResult<Vec<board::BoardRow>> {
     let prefs = db::runtime_prefs(&conn)?;
     let budget = ollama::effective_budget_bytes(&prefs.vram_budget);
     let samples = board::load_samples(&conn)?;
-    let rows = board::aggregate(&samples, budget);
+    let power = cost::context_from_conn(&conn);
+    let rows = board::aggregate(&samples, budget, &power);
     Ok(board::filter_rows(&rows, false, None))
 }
 
@@ -2275,6 +2346,12 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("openharness.db"))?;
             let _ = std::fs::create_dir_all(dir.join("probes"));
+            let db_path = dir.join("openharness.db");
+            std::thread::spawn(move || {
+                if let Ok(conn) = db::open(&db_path) {
+                    let _ = cost::refresh_power(&conn);
+                }
+            });
             app.manage(AppState {
                 db: Mutex::new(conn),
                 http: reqwest::Client::builder()
@@ -2303,6 +2380,10 @@ pub fn run() {
             list_models,
             get_runtime_settings,
             set_runtime_settings,
+            set_cost_settings,
+            refresh_power_reading,
+            list_lessons,
+            save_lesson_progress,
             set_shell_sandbox,
             list_embedding_models,
             index_status,

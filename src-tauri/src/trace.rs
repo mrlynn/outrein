@@ -215,6 +215,31 @@ pub struct TraceView {
     pub fork_files: Vec<ForkFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_workspace: Option<String>,
+    /// Local energy and hosted-price estimate. Absent only before it is attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<crate::cost::CostEstimate>,
+}
+
+/// Model steps become timing samples. A pass flag is applied by the caller so
+/// a multi-step run counts as one probe, not one pass per step.
+pub fn timing_samples(steps: &[TraceStep]) -> Vec<crate::cost::TimingSample> {
+    steps
+        .iter()
+        .filter(|step| step.kind == "model")
+        .filter_map(|step| {
+            let response = step.response.as_ref()?;
+            Some(crate::cost::TimingSample {
+                load_ns: response.load_duration,
+                prompt_eval_ns: response.prompt_eval_duration,
+                eval_ns: response.eval_duration,
+                total_ns: response.total_duration,
+                wall_ms: step.duration_ms,
+                prompt_tokens: response.prompt_eval_count,
+                completion_tokens: response.eval_count,
+                passed: false,
+            })
+        })
+        .collect()
 }
 
 pub struct Builder {
@@ -696,7 +721,9 @@ fn finish_view(conn: &Connection, row: TraceRow, family: bool) -> AppResult<Trac
         branches: Vec::new(),
         fork_files: row.fork_files,
         fork_workspace: row.fork_workspace,
+        estimate: None,
     };
+    view.estimate = Some(crate::cost::stamp(conn, &timing_samples(&view.steps)));
     if family {
         if let Some(parent) = row.parent_id.as_deref()
             && let Ok(parent_view) = get_inner(conn, parent, false)
@@ -956,6 +983,7 @@ pub fn reconstruct(messages: &[Message], title: &str, model: Option<&str>) -> Tr
         branches: Vec::new(),
         fork_files: Vec::new(),
         fork_workspace: None,
+        estimate: None,
     }
 }
 
@@ -972,7 +1000,9 @@ pub fn inspect_conversation(conn: &Connection, conversation_id: &str) -> AppResu
         )
         .optional()?
         .unwrap_or_else(|| ("Run".into(), None));
-    Ok(reconstruct(&messages, &title.0, title.1.as_deref()))
+    let mut view = reconstruct(&messages, &title.0, title.1.as_deref());
+    view.estimate = Some(crate::cost::stamp(conn, &timing_samples(&view.steps)));
+    Ok(view)
 }
 
 fn clip(s: &str, max: usize) -> String {

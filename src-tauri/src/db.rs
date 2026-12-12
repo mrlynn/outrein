@@ -367,7 +367,15 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_recall_runs_model ON recall_runs(model, created_at);
     "#,
-    // v17: plan mode. Off by default on profiles; chats inherit unless overridden.
+    // v17: local lesson progress. The body is a JSON document, not a script.
+    r#"
+    CREATE TABLE lesson_progress (
+        lesson_id   TEXT PRIMARY KEY,
+        body        TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    );
+    "#,
+    // v18: plan mode. Off by default on profiles; chats inherit unless overridden.
     r#"
     ALTER TABLE profiles ADD COLUMN plan_first INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE conversations ADD COLUMN plan_first INTEGER;

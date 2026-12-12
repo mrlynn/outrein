@@ -16,7 +16,9 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 **Test.** A curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, refusal, verbosity, latency, tokens per second). The scorecard shows the raw reply and the harness trace. Bake-off runs one task on isolated copies of a workspace. The Lab tab is a harness A/B test: one model, two variants that differ in one dial, repeated N times, with the mean, the spread, and whether the gap is within that noise. Recall plants one fact at several depths and lengths and draws whether the model still has it.
 
-**This machine.** A leaderboard of your own probe and lab runs: model, quantization, tokens per second, time to first token (load time plus prompt evaluation), VRAM from Ollama, probe score, and when you last ran it. Filter to models that fit and score above a line you choose.
+**This machine.** A leaderboard of your own probe and lab runs: model, quantization, tokens per second, time to first token (load time plus prompt evaluation), VRAM from Ollama, probe score, and when you last ran it. An optional column shows watt-hours per passed probe. It is an estimate unless powermetrics could sample this Mac without administrator rights. A pass with no timing is left unknown. Filter to models that fit and score above a line you choose.
+
+**Cost.** A run, a probe suite, a bake-off, a lab experiment, and a saved card can show what the local work cost: watt-hours from the recorded duration and a wattage, electricity at a $/kWh you set, and the same token counts at public list prices. The wattage is yours, a short powermetrics sample when that tool runs without administrator rights, or a per-chip default you can edit. Prices live in a local JSON table with an as-of date and a source URL. The app does not fetch them. Every figure is labeled estimate or measured, and the assumptions are one click away.
 
 **Guess.** Before a probe run, optionally pick the model you think will pass each probe. The scorecard marks the guesses and keeps a running intuition score. On a token-lens reply you can guess the next word, then reveal the model’s top choices.
 
@@ -25,6 +27,8 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 **Packs.** The built-in suite ships as a pack. You can add another pack from a folder or a Git URL: a manifest with a name, version, author, categories, and a line about what each probe teaches. Packs are JSON and TOML only. The app never runs code from an imported pack, and it asks before it copies one. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses. Packs can be enabled, disabled, updated, or removed.
 
 **Runs.** A debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. Each model step keeps the exact request. A context meter shows what filled the window. Fork re-runs from a step you edit. Failures collect the repairs across runs.
+
+**Lessons.** Short readings that open the screens already in the app: temperature in the lab, token confidence, quantization against the leaderboard, context and lost-in-the-middle on the recall map, tool calling in the runs debugger, and fingerprinting a model. Each lesson is a JSON file with a try step and one check question. The built-in pack ships with the app. Progress stays in SQLite. Lessons is in the command palette and in a quiet Learn row. A try step still opens when no model is installed.
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
@@ -58,8 +62,9 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - Follows macOS light and dark mode
 - **Explore**: a library of installed Ollama models (`/api/tags`, `/api/show`) and Hugging Face model cards (search, README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page. A repo without a GGUF file explains that and suggests GGUF versions instead of a pull that cannot work
 - **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
-- **Test**: probes, bake-off, the harness A/B lab, recall, the hardware leaderboard, experiment cards, and probe packs. See [What you can learn](#what-you-can-learn). A model step in a probe trace has the same Tokens toggle as chat. The lab scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent. An override can change more than one dial; the scorecard then says the result is confounded. Recall runs in the background, one cell at a time, and can be cancelled. Every new probe result, bake-off, and lab experiment stores reproducibility metadata. Rows from before that show unknown
-- **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, the temperature, top_p, top_k, seed, or num_predict, and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. The Test scorecard shows a repair rate. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
+- **Test**: probes, bake-off, the harness A/B lab, recall, the hardware leaderboard (with an optional watt-hours column), experiment cards, and probe packs. See [What you can learn](#what-you-can-learn). A model step in a probe trace has the same Tokens toggle as chat. The lab scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent. An override can change more than one dial; the scorecard then says the result is confounded. Recall runs in the background, one cell at a time, and can be cancelled. Every new probe result, bake-off, and lab experiment stores reproducibility metadata. Rows from before that show unknown
+- **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, the temperature, top_p, top_k, seed, or num_predict, and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. The Test scorecard shows a repair rate. A cost chip on a run, a probe suite, a bake-off, a lab experiment, and a saved card estimates watt-hours, electricity, and the same token counts at public list prices. The assumptions are one click away, and the figure is labeled estimate or measured. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
+- **Lessons**: a built-in pack of short readings. Each one explains a concept, opens a screen with preset dials, and asks one check question. Progress is stored locally. Learn sits under the section list, and Lessons is in the command palette
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
 
@@ -69,7 +74,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 
 | Shortcut | Does |
 | --- | --- |
-| ⌘K | Command palette: actions, models, profiles and chats |
+| ⌘K | Command palette: actions, models, profiles, lessons, and chats |
 | ⌘1 … ⌘5 | Explore, Compare, Test (Probes, Bake-off, Lab, Recall, Board, Cards, Packs), Runs, Chat |
 | ⌘N / ⇧⌘N | New chat / new comparison |
 | ⇧⌘M | Choose model |
@@ -102,7 +107,7 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 4. ✅ Local code index with `search_code`, macOS Seatbelt around `run_shell`, and MCP over Streamable HTTP with roots and stderr
 5. ✅ Optional changeset review, and model bake-off on isolated workspace copies
 
-The app is now organized around learning the harness: Explore, Compare, Test, Runs, and Chat.
+The app is now organized around learning the harness: Explore, Compare, Test, Runs, and Chat, with local cost and energy estimates and a built-in lesson pack.
 
 ## Run it
 
@@ -138,7 +143,10 @@ src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
   App.tsx            Main window: Explore, Compare, Test, Runs, and Chat
   useAgentRun.ts     Hook that runs the agent for one chat and tracks its events
-  components/        Sidebar, model library, probes, inspector, chat, profiles, settings
+  components/        Sidebar, model library, probes, inspector, chat, profiles, settings, the cost chip, and lessons
+  lessons/           Lesson player logic. The pack itself lives in src-tauri/lessons
+src-tauri/cost/      Chip wattage defaults and the hosted price table (local JSON, no network)
+src-tauri/lessons/   Built-in lesson pack
 src-tauri/src/
   lib.rs             Tauri commands and app state
   catalog.rs         Model cards, plain-language summaries, spec rows, Hub cache
@@ -148,7 +156,9 @@ src-tauri/src/
   cards.rs           Experiment cards, export, and similar-versus-different re-runs
   fingerprint.rs     Local fingerprint scoring: nine axes, confidence, and the probes still missing
   lineage.rs         Model family graph: cited and inferred links, cached in SQLite
-  board.rs           This machine’s leaderboard: speed, time to first token, memory, score
+  board.rs           This machine’s leaderboard: speed, time to first token, memory, score, watt-hours
+  cost.rs            Energy and hosted-price estimates. Local price table, no network
+  lessons.rs         Guided lessons: declarative packs, progress, no executable content
   predict.rs         Guesses before a probe run, and the running intuition score
   repro.rs           Model digest, Ollama version, and machine facts stored with a result
   trace.rs           Harness timeline: full request per step, recorded while a chat runs, or rebuilt from messages
@@ -185,7 +195,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 
 ```sh
 npm run build                                       # type-check + bundle the UI
-npm test                                            # Vitest, including the fingerprint radar, the family graph, cards, the leaderboard, prediction, the token lens, and the lab scorecard
+npm test                                            # Vitest, including the cost chip, lessons, the fingerprint radar, the family graph, cards, the leaderboard, prediction, the token lens, and the lab scorecard
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
                                                     # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```

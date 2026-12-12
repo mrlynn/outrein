@@ -166,6 +166,7 @@ pub struct ProbeSession {
     pub models: Vec<String>,
     pub created_at: String,
     pub results: Vec<ProbeResultView>,
+    pub estimate: crate::cost::CostEstimate,
 }
 
 #[derive(Clone, Serialize)]
@@ -1006,13 +1007,38 @@ pub fn save_session(
             ],
         )?;
     }
+    let estimate = session_estimate(conn, results);
     Ok(ProbeSession {
         id,
         title: title.to_string(),
         models: models.to_vec(),
         created_at,
         results: results.to_vec(),
+        estimate,
     })
+}
+
+fn session_estimate(conn: &Connection, results: &[ProbeResultView]) -> crate::cost::CostEstimate {
+    let mut samples = Vec::new();
+    for result in results {
+        samples.extend(result_timings(result));
+    }
+    crate::cost::stamp(conn, &samples)
+}
+
+fn result_timings(result: &ProbeResultView) -> Vec<crate::cost::TimingSample> {
+    let mut timings = crate::trace::timing_samples(&result.steps);
+    if crate::cost::prefer_model_duration(&timings).is_none() {
+        return vec![crate::cost::TimingSample {
+            wall_ms: Some(result.latency_ms),
+            passed: result.passed,
+            ..crate::cost::TimingSample::default()
+        }];
+    }
+    if let Some(first) = timings.first_mut() {
+        first.passed = result.passed;
+    }
+    timings
 }
 
 pub fn list_sessions(conn: &Connection) -> AppResult<Vec<ProbeSession>> {
@@ -1123,13 +1149,15 @@ fn session_from_parts(
                 vram_bytes: row.vram_bytes.map(|n| n as u64),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let estimate = session_estimate(conn, &results);
     Ok(ProbeSession {
         id,
         title,
         models,
         created_at,
         results,
+        estimate,
     })
 }
 
@@ -1432,5 +1460,54 @@ mod tests {
                 .any(|s| s.kind == "tool_call" || s.kind == "model")
         );
         assert_eq!(list_sessions(&conn).unwrap().len(), 1);
+        assert_eq!(loaded.estimate.duration_basis, "parts");
+        assert!(loaded.estimate.energy_wh.is_some());
+        assert_eq!(loaded.estimate.power_source, "estimated");
+    }
+
+    #[tokio::test]
+    async fn a_run_keeps_ollama_duration_in_the_energy_estimate() {
+        let body = "{\"message\":{\"role\":\"assistant\",\"content\":\"pong\"},\"done\":false}\n{\"done\":true,\"prompt_eval_count\":20,\"eval_count\":4,\"total_duration\":500000000,\"eval_duration\":400000000}\n";
+        let url = fake_ollama(body.to_string()).await;
+        let client = Client::Ollama(Ollama::new(url));
+        let probe = bundled()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "instruct.exact")
+            .unwrap();
+        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, false).await;
+        let conn = crate::db::open_in_memory().unwrap();
+        let result = ProbeResultView {
+            id: "r1".into(),
+            probe_id: probe.id.clone(),
+            title: probe.title.clone(),
+            category: probe.category.clone(),
+            model: "ollama::qwen".into(),
+            score: outcome.score.score,
+            passed: outcome.score.passed,
+            latency_ms: outcome.latency_ms,
+            tokens_per_second: outcome.tokens_per_second,
+            output: outcome.output,
+            detail: outcome.score.detail,
+            error: None,
+            trace_id: None,
+            steps: outcome.steps,
+            repro: crate::repro::Repro::unknown(),
+            ttft_ns: outcome.ttft_ns,
+            vram_bytes: None,
+        };
+        let session =
+            save_session(&conn, "s", "check", &["ollama::qwen".into()], &[result]).unwrap();
+        assert_eq!(session.estimate.duration_basis, "total");
+        assert_eq!(session.estimate.duration_ns, Some(500_000_000));
+        assert_eq!(session.estimate.prompt_tokens, Some(20));
+        assert_eq!(session.estimate.completion_tokens, Some(4));
+        let expected = crate::cost::energy_wh(500_000_000, session.estimate.watts).unwrap();
+        assert!((session.estimate.energy_wh.unwrap() - expected).abs() < 1e-9);
+        assert!(
+            session.estimate.summary.contains("estimate")
+                || session.estimate.summary.contains("measured")
+        );
+        assert!(!session.estimate.cloud.is_empty());
     }
 }

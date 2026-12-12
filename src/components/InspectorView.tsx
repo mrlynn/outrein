@@ -10,6 +10,7 @@ import {
   type TraceView,
 } from "../api";
 import { EmptyNote, ErrorNote } from "./learn";
+import { CostChip } from "./CostChip";
 import { ScreenFrame } from "./frame";
 import { RunDebugger } from "./RunDebugger";
 import { dayGroup, formatDuration, formatWhen } from "../ui/format";
@@ -28,6 +29,7 @@ interface Props {
   focusId?: string | null;
   /** A second lab trace opened beside `focusId`. */
   focusPair?: string | null;
+  costOpen?: boolean;
 }
 
 const FILTERS = [
@@ -53,6 +55,7 @@ export function InspectorView({
   active = true,
   focusId,
   focusPair,
+  costOpen = false,
 }: Props) {
   const [runs, setRuns] = useState<RunSummary[]>(fixtureRuns ?? []);
   const [selected, setSelected] = useState<string | null>(fixtureSelected ?? fixtureRuns?.[0]?.id ?? null);
@@ -409,6 +412,7 @@ export function InspectorView({
                 onOpenChat={onOpenChat}
                 onFork={(index, edits) => void forkFrom(trace.id, index, edits)}
                 onStage={trace.forkFiles && trace.forkFiles.length > 0 ? () => void stage(trace.id) : undefined}
+                costOpen={costOpen}
               />
             )}
             {probe && (
@@ -460,6 +464,7 @@ function TracePane({
   onOpenChat,
   onFork,
   onStage,
+  costOpen,
 }: {
   trace: TraceView;
   focusStep: number | null;
@@ -468,11 +473,13 @@ function TracePane({
   onOpenChat: (id: string) => void;
   onFork: (index: number, edits: ForkEdits) => void;
   onStage?: () => void;
+  costOpen?: boolean;
 }) {
   const replayable = Boolean(trace.replayable);
   return (
     <>
       <Origin note={trace.origin} model={trace.model} replayable={replayable} />
+      <CostChip estimate={trace.estimate} open={costOpen ? true : undefined} />
       {trace.branches && trace.branches.length > 0 && (
         <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
           {trace.branches.length} fork{trace.branches.length === 1 ? "" : "s"} from this run
