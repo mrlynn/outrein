@@ -38,6 +38,7 @@ http = "1"
 toml = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "7"
+base64 = "0.22"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

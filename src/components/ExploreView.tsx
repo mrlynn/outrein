@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, Tooltip, Typography } from "@mui/material";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
+import VisibilityIcon from "@mui/icons-material/VisibilityOutlined";
 import {
   api,
   type BenchmarkClaim,
@@ -65,6 +66,7 @@ export function ExploreView({
   const [sort, setSort] = useState<SortKey>("name");
   const [fitsOnly, setFitsOnly] = useState(false);
   const [toolsOnly, setToolsOnly] = useState(false);
+  const [visionOnly, setVisionOnly] = useState(false);
   const [family, setFamily] = useState("all");
 
   useEffect(() => {
@@ -114,13 +116,14 @@ export function ExploreView({
       if (fixturePage && q && !`${card.name} ${card.publisher ?? ""} ${card.family ?? ""}`.toLowerCase().includes(q)) return false;
       if (fitsOnly && card.fit !== "fits" && card.fit !== "tight") return false;
       if (toolsOnly && card.toolCalling !== "native" && card.toolCalling !== "prompt") return false;
+      if (visionOnly && !card.vision) return false;
       if (family !== "all" && card.family !== family) return false;
       return true;
     });
     const copy = [...filtered];
     copy.sort((a, b) => compareCards(a, b, sort));
     return copy;
-  }, [cards, family, fitsOnly, fixturePage, query, sort, toolsOnly]);
+  }, [cards, family, fitsOnly, fixturePage, query, sort, toolsOnly, visionOnly]);
 
   if (detailId) {
     return (
@@ -199,6 +202,7 @@ export function ExploreView({
           </FilterSelect>
           <FilterToggle label="Fits my memory" on={fitsOnly} onClick={() => setFitsOnly((v) => !v)} />
           <FilterToggle label="Supports tools" on={toolsOnly} onClick={() => setToolsOnly((v) => !v)} />
+          <FilterToggle label="Reads images" on={visionOnly} onClick={() => setVisionOnly((v) => !v)} />
           <FilterSelect label="Model family" value={family} onChange={setFamily}>
             <option value="all">All families</option>
             {families.map((name) => (
@@ -490,6 +494,11 @@ function ModelTile({ card, explainers, onOpen }: { card: ModelCard; explainers: 
         <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
           {card.name}
         </Typography>
+        {card.vision && (
+          <Tooltip title="Reads images: paste or drop one into a chat, or run the Vision probes">
+            <VisibilityIcon aria-label="Reads images" sx={{ fontSize: 15, color: "var(--oh-label-2)" }} />
+          </Tooltip>
+        )}
         {card.installed && (
           <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-accent)" }}>Installed</Typography>
         )}
@@ -711,6 +720,15 @@ function ModelDetail({
               term={findExplainer(glossary, "tool_calling")}
             />
           </Box>
+
+          {profile.visionNote && (
+            <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 640, mt: -1, mb: 2.5 }}>
+              <Box component="span" sx={{ fontWeight: 600, color: "var(--oh-label)" }}>
+                {profile.vision ? "Vision. " : "No vision. "}
+              </Box>
+              {profile.visionNote}
+            </Typography>
+          )}
 
           <MemoryBar
             weights={profile.vramBytes}

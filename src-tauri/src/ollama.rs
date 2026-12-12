@@ -715,6 +715,10 @@ pub struct ChatMessage {
     /// Set on `role: "tool"` messages for OpenAI-style APIs. Ollama doesn't use it.
     #[serde(skip)]
     pub tool_call_id: Option<String>,
+    /// Images on a user message, as bare base64. Ollama reads this field as is;
+    /// `openai.rs` turns it into `image_url` content parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<Vec<String>>,
 }
 
 impl ChatMessage {

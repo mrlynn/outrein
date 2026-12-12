@@ -89,6 +89,8 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | ← / → | Previous / next step, on the Runs debugger |
 | Space | Play or pause the Runs debugger |
 
+Paste, drop or attach images in the composer to ask a vision model about them. Ollama's own capability list decides which models can see, with a name check for OpenAI-compatible servers. A model that can't see is told so before anything is sent, and Explore marks the models that read images.
+
 When the agent asks to run a tool, Return allows it once and Esc denies it. Right-click or double-click a chat in the sidebar to rename it.
 
 ![A chat where the agent waits for approval to run a shell command](docs/screenshots/agent-light.png)
@@ -184,6 +186,7 @@ src-tauri/src/
   index.rs           Workspace code index: chunk, embed with Ollama, store in SQLite, `search_code`
   tools.rs           Built-in tools, workspace sandboxing, macOS Seatbelt for the shell, permissions
   hooks.rs           Lifecycle hooks: user shell commands at turn start and stop and around each tool call
+  vision.rs          Image input: which models can see, image checks, and notes in place of images for those that can't
   rules.rs           Shell command pattern rules (allow, ask, deny), checked before the run_shell permission
   headless.rs        `openharness run|probes|lab|card|list`: the window-less runner and its JSON output
   mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture

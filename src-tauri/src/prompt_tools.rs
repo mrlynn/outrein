@@ -125,7 +125,10 @@ pub fn to_plain_history(messages: Vec<ChatMessage>) -> Vec<ChatMessage> {
                     m.content
                 ),
             ),
-            _ => ChatMessage::text(&m.role, m.content),
+            _ => ChatMessage {
+                images: m.images,
+                ..ChatMessage::text(&m.role, m.content)
+            },
         })
         .collect()
 }

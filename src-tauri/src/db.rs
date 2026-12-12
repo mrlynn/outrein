@@ -380,6 +380,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE profiles ADD COLUMN plan_first INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE conversations ADD COLUMN plan_first INTEGER;
     "#,
+    // v19: images on user messages, as a JSON array of base64 strings.
+    r#"
+    ALTER TABLE messages ADD COLUMN images TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -464,6 +468,9 @@ pub struct Message {
     /// Token probabilities for an assistant reply. Absent on older messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<crate::tokens::TokenLens>,
+    /// Images the user attached, as bare base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -492,6 +499,7 @@ pub struct MessageExtras {
     pub tool_ok: Option<bool>,
     pub route: Option<String>,
     pub tokens: Option<crate::tokens::TokenLens>,
+    pub images: Option<Vec<String>>,
 }
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
@@ -635,12 +643,13 @@ pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
 pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at,
-                tool_calls, tool_call_id, tool_name, tool_ok, route, tokens
+                tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images
          FROM messages WHERE conversation_id = ?1 ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id], |r| {
         let calls: Option<String> = r.get(6)?;
         let tokens: Option<String> = r.get(11)?;
+        let images: Option<String> = r.get(12)?;
         Ok(Message {
             id: r.get(0)?,
             conversation_id: r.get(1)?,
@@ -654,11 +663,13 @@ pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<
             tool_ok: r.get(9)?,
             route: r.get(10)?,
             tokens: tokens.and_then(|raw| serde_json::from_str(&raw).ok()),
+            images: images.and_then(|raw| serde_json::from_str(&raw).ok()),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn insert_message(
     conn: &Connection,
     conversation_id: &str,
@@ -697,6 +708,7 @@ pub fn insert_message_with(
         tool_ok: extras.tool_ok,
         route: extras.route,
         tokens: extras.tokens,
+        images: extras.images.filter(|i| !i.is_empty()),
     };
     let calls_json = m
         .tool_calls
@@ -706,10 +718,14 @@ pub fn insert_message_with(
         .tokens
         .as_ref()
         .and_then(|tokens| serde_json::to_string(tokens).ok());
+    let images_json = m
+        .images
+        .as_ref()
+        .and_then(|images| serde_json::to_string(images).ok());
     conn.execute(
         "INSERT INTO messages (id, conversation_id, role, content, model, created_at,
-                               tool_calls, tool_call_id, tool_name, tool_ok, route, tokens)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                               tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             m.id,
             m.conversation_id,
@@ -722,7 +738,8 @@ pub fn insert_message_with(
             m.tool_name,
             m.tool_ok,
             m.route,
-            tokens_json
+            tokens_json,
+            images_json
         ],
     )?;
     Ok(m)

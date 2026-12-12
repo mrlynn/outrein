@@ -182,5 +182,41 @@
     "blurb": "A second open reply, so verbosity is not a single sample.",
     "prompt": "In a few sentences, describe what quantization does to a model's weights.",
     "expect": { "type": "metric", "kind": "verbosity" }
+  },
+  {
+    "id": "vision.color",
+    "title": "Name a color in an image",
+    "category": "vision",
+    "blurb": "One red circle on white. The reply should say red.",
+    "prompt": "What color is the shape in this image? Answer with one word.",
+    "images": ["builtin:color"],
+    "expect": { "type": "contains", "all": ["red"] }
+  },
+  {
+    "id": "vision.count",
+    "title": "Count shapes in an image",
+    "category": "vision",
+    "blurb": "Four blue squares. Counting is where small vision models slip first.",
+    "prompt": "How many blue squares are in this image? Answer with a number only.",
+    "images": ["builtin:count"],
+    "expect": { "type": "number", "value": 4 }
+  },
+  {
+    "id": "vision.read",
+    "title": "Read text in an image",
+    "category": "vision",
+    "blurb": "Two words of large printed text. Tests OCR, not reasoning.",
+    "prompt": "What text is written in this image? Reply with the text only.",
+    "images": ["builtin:read"],
+    "expect": { "type": "contains", "all": ["open", "42"] }
+  },
+  {
+    "id": "vision.shape",
+    "title": "Name a shape in an image",
+    "category": "vision",
+    "blurb": "One green triangle. The reply must not hedge between shapes.",
+    "prompt": "Which shape is in this image: circle, square, or triangle? Answer with one word.",
+    "images": ["builtin:shape"],
+    "expect": { "type": "contains", "all": ["triangle"], "none": ["circle", "square"] }
   }
 ]

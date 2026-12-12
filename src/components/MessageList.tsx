@@ -94,6 +94,7 @@ export function MessageList({
                 reverted={edit?.reverted}
                 revertFiles={edit?.files}
                 tokens={m.role === "assistant" ? m.tokens : undefined}
+                images={m.role === "user" ? m.images : undefined}
                 divergeAt={divergence?.messageId === m.id ? divergence.index : undefined}
                 divergeLabel={divergence?.messageId === m.id ? divergence.label : undefined}
               />

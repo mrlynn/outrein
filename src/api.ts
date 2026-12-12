@@ -354,6 +354,18 @@ export interface Message {
   route?: "fast" | "heavy" | null;
   /** Token probabilities for an assistant reply. Absent on older messages. */
   tokens?: TokenLens | null;
+  /** Images the user attached, as bare base64. */
+  images?: string[] | null;
+}
+
+export type VisionMode = "auto" | "on" | "off";
+
+/** Whether a model can read images, and where that answer came from. */
+export interface Vision {
+  supported: boolean;
+  /** `server`: Ollama lists vision. `name`: guessed from the name. `setting`: the user chose. */
+  source: "server" | "name" | "setting";
+  mode: VisionMode;
 }
 
 export type ChatEvent =
@@ -490,6 +502,8 @@ export interface ModelCard {
   sizeBytes: number | null;
   contextLength: number | null;
   toolCalling: string | null;
+  /** True when the model can read images; null when nothing says either way. */
+  vision?: boolean | null;
   /** What the publisher says the model is for, when the card has one. */
   purpose: string | null;
   /** When the model was last pulled or updated, for the Recent sort. */
@@ -546,6 +560,8 @@ export interface ModelProfile {
   chatTemplate: string | null;
   toolCalling: string;
   toolCallingNote: string;
+  vision?: boolean;
+  visionNote?: string;
   vramBytes: number | null;
   fit: VramFit | null;
   fitNote: string;
@@ -1009,7 +1025,16 @@ export type ProbeEvent =
   | { event: "started"; data: { sessionId: string; total: number } }
   | { event: "probeStarted"; data: { probeId: string; model: string; index: number; total: number } }
   | { event: "probeFinished"; data: { result: ProbeResult } }
+  | { event: "skipped"; data: { skipped: SkippedProbe } }
   | { event: "finished"; data: { session: ProbeSession } };
+
+/** A vision probe that did not run because the model can't read images. */
+export interface SkippedProbe {
+  probeId: string;
+  title: string;
+  model: string;
+  reason: string;
+}
 
 export type LabDial =
   | "systemPrompt"
@@ -1244,6 +1269,8 @@ export const api = {
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
   setConversationProfile: (id: string, profileId: string | null) =>
     invoke<void>("set_conversation_profile", { id, profileId }),
+  modelVision: (model: string) => invoke<Vision>("model_vision", { model }),
+  setVisionMode: (model: string, mode: VisionMode) => invoke<void>("set_vision_mode", { model, mode }),
   getToolMode: (model: string) => invoke<ToolMode>("get_tool_mode", { model }),
   setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
   getModelPrefs: (model: string) => invoke<ModelPrefs>("get_model_prefs", { model }),
@@ -1418,6 +1445,7 @@ export const api = {
     content: string,
     useTools: boolean,
     onEvent: (e: ChatEvent) => void,
+    images: string[] = [],
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -1426,6 +1454,7 @@ export const api = {
       model,
       content,
       useTools,
+      images,
       onEvent: channel,
     });
   },

@@ -41,6 +41,7 @@ mod tokens;
 mod tools;
 mod trace;
 mod verify;
+mod vision;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -73,6 +74,8 @@ pub struct AppState {
     data_dir: PathBuf,
     /// Harness timelines being recorded, keyed by conversation id.
     trace_logs: Mutex<HashMap<String, trace::Builder>>,
+    /// Ollama capabilities per model key, so vision checks ask `/api/show` once.
+    vision_caps: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl AppState {
@@ -94,6 +97,7 @@ impl AppState {
             mcp: mcp::McpManager::default(),
             data_dir: dir,
             trace_logs: Mutex::new(HashMap::new()),
+            vision_caps: Mutex::new(HashMap::new()),
         })
     }
 
@@ -403,6 +407,26 @@ fn set_conversation_profile(
 #[tauri::command]
 fn get_tool_mode(state: State<'_, AppState>, model: String) -> AppResult<agent::ToolMode> {
     agent::tool_mode(&state, &model)
+}
+
+/// Whether a model can read images, and where that answer came from.
+#[tauri::command]
+async fn model_vision(state: State<'_, AppState>, model: String) -> AppResult<vision::Vision> {
+    vision::detect(&state, &model).await
+}
+
+#[tauri::command]
+fn set_vision_mode(
+    state: State<'_, AppState>,
+    model: String,
+    mode: vision::VisionMode,
+) -> AppResult<()> {
+    let value = serde_json::to_value(mode).unwrap();
+    db::set_setting(
+        &state.db.lock().unwrap(),
+        &vision::mode_key(&model),
+        value.as_str().unwrap_or("auto"),
+    )
 }
 
 #[tauri::command]
@@ -1093,6 +1117,7 @@ async fn send_message(
     model: String,
     content: String,
     use_tools: bool,
+    images: Option<Vec<String>>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     agent::run(
@@ -1102,6 +1127,7 @@ async fn send_message(
             model,
             content,
             use_tools,
+            images: images.unwrap_or_default(),
         },
         &on_event,
     )
@@ -1126,6 +1152,7 @@ fn locals_from(list: &backend::ModelList) -> Vec<catalog::LocalModel> {
             quantization: m.quantization.clone(),
             fit: m.fit,
             updated_at: m.modified_at.clone(),
+            vision: None,
         })
         .collect()
 }
@@ -1137,7 +1164,12 @@ async fn explore_library(
 ) -> AppResult<catalog::ExplorePage> {
     let query = query.unwrap_or_default();
     let listed = list_models(state.clone()).await?;
-    let locals = locals_from(&listed);
+    let mut locals = locals_from(&listed);
+    let sight =
+        futures_util::future::join_all(locals.iter().map(|m| vision::detect(&state, &m.key))).await;
+    for (local, seen) in locals.iter_mut().zip(sight) {
+        local.vision = seen.ok().map(|v| v.supported);
+    }
     let installed: Vec<_> = locals.iter().map(catalog::card_from_local).collect();
     let hub = huggingface::Hub::new()?;
     let (hub_cards, hub_error, hub_from_cache) =
@@ -1329,7 +1361,21 @@ pub(crate) async fn execute_probes(
         return Err(AppError::Other("none of those probes are installed".into()));
     }
     let session_id = uuid::Uuid::new_v4().to_string();
-    let total = (selected.len() * models.len()) as u32;
+    // Vision probes only run on models that can see. The rest are reported as
+    // skipped and kept out of the scores.
+    let mut sighted = HashMap::new();
+    if selected.iter().any(|item| item.probe.needs_vision()) {
+        for model_key in &models {
+            sighted.insert(model_key.clone(), vision::detect(state, model_key).await?);
+        }
+    }
+    let runs = |model_key: &String, probe: &probes::Probe| {
+        !probe.needs_vision() || sighted.get(model_key).is_some_and(|v| v.supported)
+    };
+    let total = models
+        .iter()
+        .map(|m| selected.iter().filter(|item| runs(m, &item.probe)).count())
+        .sum::<usize>() as u32;
     on_event
         .send(probes::ProbeEvent::Started {
             session_id: session_id.clone(),
@@ -1353,6 +1399,23 @@ pub(crate) async fn execute_probes(
             }
         };
         for origin in &selected {
+            if !runs(model_key, &origin.probe) {
+                let reason = sighted
+                    .get(model_key)
+                    .map(|v| vision::refusal(model_key, v))
+                    .unwrap_or_else(|| "this model can't read images".into());
+                on_event
+                    .send(probes::ProbeEvent::Skipped {
+                        skipped: probes::SkippedProbe {
+                            probe_id: origin.probe.id.clone(),
+                            title: origin.probe.title.clone(),
+                            model: model_key.clone(),
+                            reason,
+                        },
+                    })
+                    .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+                continue;
+            }
             on_event
                 .send(probes::ProbeEvent::ProbeStarted {
                     probe_id: origin.probe.id.clone(),
@@ -2460,6 +2523,8 @@ pub fn run() {
             save_backends,
             get_tool_mode,
             set_tool_mode,
+            model_vision,
+            set_vision_mode,
             get_model_prefs,
             set_model_pref,
             list_profiles,

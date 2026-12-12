@@ -77,7 +77,7 @@ export function useAgentRun(conversationId: string | null) {
 
   const busy = streamingText !== null;
 
-  const send = useCallback(async (model: string, content: string, useTools: boolean, newId?: string) => {
+  const send = useCallback(async (model: string, content: string, useTools: boolean, newId?: string, images: string[] = []) => {
     const id = newId ?? convRef.current;
     if (!id) return;
     if (newId) {
@@ -192,7 +192,7 @@ export function useAgentRun(conversationId: string | null) {
             void unexpected;
           }
         }
-      });
+      }, images);
     } catch (e) {
       setError(String(e));
     } finally {

@@ -324,7 +324,7 @@ impl Builder {
         self.pending = Some(StepRequest {
             model_key: self.model.clone(),
             model: model_name.to_string(),
-            messages: messages.to_vec(),
+            messages: without_images(messages),
             tools: tools.map(|tools| tools.to_vec()),
             options: RequestOptions::from_params(params),
             known_tools: known_tools.to_vec(),
@@ -876,12 +876,23 @@ fn failure_kind_name(kind: FailureKind) -> &'static str {
 
 /// Shows the message list the way a chat template would, and says that the
 /// model server applies the model's own template on top.
+/// Traces keep a short note in place of each image, so a step does not store
+/// megabytes of base64 every time it is recorded. The chat keeps the images.
+fn without_images(messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    let mut out = messages.to_vec();
+    crate::vision::strip_images(&mut out, "kept in the chat, not in the trace");
+    out
+}
+
 pub fn render_chat(messages: &[ChatMessage]) -> String {
     let mut out = String::from(
         "The harness sends these messages in order. The model server then applies this model's chat template. OpenHarness does not rewrite that template.\n\n",
     );
     for message in messages {
         out.push_str(&format!("<|{}|>\n{}\n", message.role, message.content));
+        for image in message.images.iter().flatten() {
+            out.push_str(&format!("[image: {}]\n", crate::vision::describe(image)));
+        }
         if let Some(calls) = &message.tool_calls {
             for call in calls {
                 out.push_str(&format!(

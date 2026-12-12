@@ -32,6 +32,7 @@ import {
   type LessonFeature,
   type LessonPreset,
   type ToolMode,
+  type Vision,
 } from "./api";
 import { ProfilesDialog } from "./components/ProfilesDialog";
 import { CompareView } from "./components/CompareView";
@@ -42,7 +43,7 @@ import { ChangesetReview } from "./components/ChangesetReview";
 import { PlanReview } from "./components/PlanReview";
 import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { Composer, ComposerChip, ComposerSummary } from "./components/Composer";
+import { Composer, ComposerChip, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -123,6 +124,8 @@ export default function App() {
   const [unreachable, setUnreachable] = useState<string[]>([]);
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
+  const [draftImages, setDraftImages] = useState<string[]>([]);
+  const [vision, setVision] = useState<Vision | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
@@ -218,6 +221,20 @@ export default function App() {
   useEffect(() => {
     if (model) localStorage.setItem(LAST_MODEL_KEY, model);
     if (model) api.getToolMode(model).then(setToolMode);
+  }, [model]);
+
+  // Whether the chosen model can read images, so the composer can say so before sending.
+  useEffect(() => {
+    setVision(null);
+    if (!model) return;
+    let live = true;
+    api
+      .modelVision(model)
+      .then((v) => live && setVision(v))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, [model]);
 
   // The agent may switch a model to prompt-based tool calls and say so in a notice.
@@ -449,15 +466,19 @@ export default function App() {
     loadConversations();
   };
 
+  const imagesBlocked = draftImages.length > 0 && vision?.supported === false;
+
   const send = async () => {
     const content = draft.trim();
-    if (!content || !model || busy) return;
+    const images = draftImages;
+    if ((!content && !images.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
     setError(null);
     setDraft("");
+    setDraftImages([]);
     scroll.pin();
     try {
       if (selectedId) {
-        await run.send(model, content, useTools);
+        await run.send(model, content, useTools, undefined, images);
       } else {
         const conv = await api.createConversation(model, draftWorkspace);
         if (draftProfileId) {
@@ -474,7 +495,7 @@ export default function App() {
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
-        const pending = run.send(model, content, useTools, conv.id);
+        const pending = run.send(model, content, useTools, conv.id, images);
         // The first message gives the chat its title.
         setTimeout(loadConversations, 600);
         await pending;
@@ -951,6 +972,24 @@ export default function App() {
                     busy={busy}
                     disabled={!model}
                     placeholder={model ? `Message ${modelName(model)}` : "Choose a model to start"}
+                    images={draftImages}
+                    onImagesChange={setDraftImages}
+                    imagesAllowed={!imagesBlocked}
+                    imageNote={
+                      imagesBlocked && vision ? (
+                        <VisionWarning
+                          model={modelName(model)}
+                          source={vision.source}
+                          onOverride={() => {
+                            api
+                              .setVisionMode(model, "on")
+                              .then(() => api.modelVision(model))
+                              .then(setVision)
+                              .catch((e: unknown) => setError(String(e)));
+                          }}
+                        />
+                      ) : null
+                    }
                     accessories={
                       <ComposerSummary
                         summary={[
