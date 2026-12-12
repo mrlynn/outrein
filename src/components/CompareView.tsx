@@ -192,6 +192,7 @@ function Pane({
           streamingRoute={run.stepRoute}
           showStreamingModel={run.stepLive}
           awaiting={run.awaiting}
+          approvalHints={run.approvalHints}
           notices={run.notices}
           error={run.error}
           turnEdits={run.turnEdits}

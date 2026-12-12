@@ -14,6 +14,7 @@ export function laneOf(kind: string): Lane | null {
       return "model";
     case "tool_call":
     case "tool":
+    case "permission":
       return "tool";
     case "tool_result":
       return "result";

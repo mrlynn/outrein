@@ -1,0 +1,67 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ToolCall } from "../api";
+
+const addCommandRule = vi.fn();
+vi.mock("../api", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../api")>();
+  return { ...mod, api: { ...mod.api, addCommandRule: (...args: unknown[]) => addCommandRule(...args) } };
+});
+
+const { ToolCallCard } = await import("./ToolCallCard");
+
+const CALL: ToolCall = { id: "c1", name: "run_shell", arguments: { command: "npm test -- --watch" } };
+
+describe("Approval card rules", () => {
+  beforeEach(() => {
+    addCommandRule.mockReset();
+    addCommandRule.mockResolvedValue({ id: "r1", pattern: "npm test *", action: "allow", createdAt: "" });
+  });
+
+  it("saves an allow rule from the suggested pattern and approves the call", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    render(
+      <ToolCallCard
+        call={CALL}
+        result={undefined}
+        awaitingApproval
+        approvalHint={{ suggestedPattern: "npm test *" }}
+        running
+        onDecide={onDecide}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /save a rule/i }));
+    expect(screen.getByRole("textbox", { name: "Command pattern" })).toHaveProperty("value", "npm test *");
+    await user.click(screen.getByRole("button", { name: "Always allow matching" }));
+    expect(addCommandRule).toHaveBeenCalledWith("npm test *", "allow");
+    expect(onDecide).toHaveBeenCalledWith("approve");
+  });
+
+  it("saves a deny rule and denies the call", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    render(
+      <ToolCallCard call={CALL} result={undefined} awaitingApproval approvalHint={{ suggestedPattern: "npm test *" }} running onDecide={onDecide} />,
+    );
+    await user.click(screen.getByRole("button", { name: /save a rule/i }));
+    const field = screen.getByRole("textbox", { name: "Command pattern" });
+    await user.clear(field);
+    await user.type(field, "npm *");
+    await user.click(screen.getByRole("button", { name: "Always deny matching" }));
+    expect(addCommandRule).toHaveBeenCalledWith("npm *", "deny");
+    expect(onDecide).toHaveBeenCalledWith("deny");
+  });
+
+  it("names the ask rule that paused the command, and hides the rule row for other tools", () => {
+    const { rerender } = render(
+      <ToolCallCard call={CALL} result={undefined} awaitingApproval approvalHint={{ suggestedPattern: "npm test *", rule: "npm*" }} running onDecide={vi.fn()} />,
+    );
+    expect(screen.getByText("npm*")).toBeTruthy();
+    rerender(
+      <ToolCallCard call={{ id: "c2", name: "write_file", arguments: { path: "a" } }} result={undefined} awaitingApproval running onDecide={vi.fn()} />,
+    );
+    expect(screen.queryByRole("button", { name: /save a rule/i })).toBeNull();
+  });
+});
