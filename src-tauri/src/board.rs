@@ -4,6 +4,7 @@
 use rusqlite::Connection;
 use serde::Serialize;
 
+use crate::cost::{self, CostContext, TimingSample};
 use crate::error::AppResult;
 use crate::repro::{self, Repro};
 
@@ -16,6 +17,7 @@ pub struct Sample {
     pub vram_bytes: Option<u64>,
     pub score: f64,
     pub at: String,
+    pub timings: Vec<TimingSample>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -30,12 +32,21 @@ pub struct BoardRow {
     pub runs: u32,
     pub last_run: String,
     pub fits: bool,
+    pub energy_wh: Option<f64>,
+    pub wh_per_passed: Option<f64>,
+    pub wh_label: String,
+    pub energy_basis: String,
+    pub energy_source: String,
 }
 
 /// Groups one machine's history by model and quant.
 /// `budget_bytes` is the memory this machine can give a model. A row fits when
 /// Ollama reported VRAM at or under that budget.
-pub fn aggregate(samples: &[Sample], budget_bytes: Option<u64>) -> Vec<BoardRow> {
+pub fn aggregate(
+    samples: &[Sample],
+    budget_bytes: Option<u64>,
+    power: &CostContext,
+) -> Vec<BoardRow> {
     let mut groups: Vec<Vec<&Sample>> = Vec::new();
     for sample in samples {
         if let Some(group) = groups
@@ -49,7 +60,7 @@ pub fn aggregate(samples: &[Sample], budget_bytes: Option<u64>) -> Vec<BoardRow>
     }
     let mut rows: Vec<BoardRow> = groups
         .into_iter()
-        .map(|group| row_from(&group, budget_bytes))
+        .map(|group| row_from(&group, budget_bytes, power))
         .collect();
     rows.sort_by(|a, b| {
         b.probe_score
@@ -61,7 +72,7 @@ pub fn aggregate(samples: &[Sample], budget_bytes: Option<u64>) -> Vec<BoardRow>
     rows
 }
 
-fn row_from(group: &[&Sample], budget_bytes: Option<u64>) -> BoardRow {
+fn row_from(group: &[&Sample], budget_bytes: Option<u64>, power: &CostContext) -> BoardRow {
     let mean = |values: &[f64]| {
         if values.is_empty() {
             None
@@ -102,6 +113,11 @@ fn row_from(group: &[&Sample], budget_bytes: Option<u64>) -> BoardRow {
         (Some(used), Some(budget)) => used > 0 && used <= budget,
         _ => false,
     };
+    let timings: Vec<TimingSample> = group
+        .iter()
+        .flat_map(|sample| sample.timings.clone())
+        .collect();
+    let estimate = cost::estimate(&timings, power);
     BoardRow {
         model: group[0].model.clone(),
         quant: group[0].quant.clone(),
@@ -112,6 +128,11 @@ fn row_from(group: &[&Sample], budget_bytes: Option<u64>) -> BoardRow {
         runs: group.len() as u32,
         last_run,
         fits,
+        energy_wh: estimate.energy_wh,
+        wh_per_passed: estimate.wh_per_passed,
+        wh_label: cost::format_wh_label(estimate.wh_per_passed),
+        energy_basis: estimate.duration_basis,
+        energy_source: estimate.power_source,
     }
 }
 
@@ -136,7 +157,8 @@ pub fn filter_rows(rows: &[BoardRow], fits: bool, min_score: Option<f64>) -> Vec
 pub fn load_samples(conn: &Connection) -> AppResult<Vec<Sample>> {
     let mut samples = Vec::new();
     let mut stmt = conn.prepare(
-        "SELECT r.model, r.score, r.tokens_per_second, r.ttft_ns, r.vram_bytes, r.repro, s.created_at
+        "SELECT r.model, r.score, r.tokens_per_second, r.ttft_ns, r.vram_bytes, r.repro, s.created_at,
+                r.passed, r.latency_ms, r.trace_id
          FROM probe_results r
          JOIN probe_sessions s ON s.id = r.session_id",
     )?;
@@ -149,16 +171,23 @@ pub fn load_samples(conn: &Connection) -> AppResult<Vec<Sample>> {
             row.get::<_, Option<i64>>(4)?,
             row.get::<_, Option<String>>(5)?,
             row.get::<_, String>(6)?,
+            row.get::<_, i64>(7)?,
+            row.get::<_, i64>(8)?,
+            row.get::<_, Option<String>>(9)?,
         ))
     })?;
     for row in rows {
-        let (model, score, tps, ttft, vram, repro_json, at) = row?;
+        let (model, score, tps, ttft, vram, repro_json, at, passed, latency, trace_id) = row?;
         let repro = repro::repro_or_unknown(repro_json);
-        samples.push(sample_from(model, repro, score, tps, ttft, vram, at));
+        let timings = timings_for(conn, trace_id, latency.max(0) as u64, None, passed != 0);
+        samples.push(sample_from(
+            model, repro, score, tps, ttft, vram, at, timings,
+        ));
     }
     drop(stmt);
     let mut stmt = conn.prepare(
-        "SELECT e.model, t.score, t.tokens_per_second, e.repro, e.updated_at
+        "SELECT e.model, t.score, t.tokens_per_second, e.repro, e.updated_at,
+                t.passed, t.latency_ms, t.trace_id, t.prompt_tokens
          FROM lab_trials t
          JOIN lab_experiments e ON e.id = t.experiment_id",
     )?;
@@ -169,16 +198,60 @@ pub fn load_samples(conn: &Connection) -> AppResult<Vec<Sample>> {
             row.get::<_, Option<f64>>(2)?,
             row.get::<_, Option<String>>(3)?,
             row.get::<_, String>(4)?,
+            row.get::<_, i64>(5)?,
+            row.get::<_, i64>(6)?,
+            row.get::<_, Option<String>>(7)?,
+            row.get::<_, Option<i64>>(8)?,
         ))
     })?;
     for row in rows {
-        let (model, score, tps, repro_json, at) = row?;
+        let (model, score, tps, repro_json, at, passed, latency, trace_id, prompt) = row?;
         let repro = repro::repro_or_unknown(repro_json);
-        samples.push(sample_from(model, repro, score, tps, None, None, at));
+        let timings = timings_for(
+            conn,
+            trace_id,
+            latency.max(0) as u64,
+            prompt.and_then(|n| (n >= 0).then_some(n as u64)),
+            passed != 0,
+        );
+        samples.push(sample_from(
+            model, repro, score, tps, None, None, at, timings,
+        ));
     }
     Ok(samples)
 }
 
+fn timings_for(
+    conn: &Connection,
+    trace_id: Option<String>,
+    latency_ms: u64,
+    prompt_tokens: Option<u64>,
+    passed: bool,
+) -> Vec<TimingSample> {
+    let steps = trace_id
+        .as_deref()
+        .and_then(|id| crate::trace::get(conn, id).ok())
+        .map(|view| view.steps)
+        .unwrap_or_default();
+    let mut timings = crate::trace::timing_samples(&steps);
+    if cost::prefer_model_duration(&timings).is_none() {
+        return vec![TimingSample {
+            wall_ms: Some(latency_ms),
+            prompt_tokens,
+            passed,
+            ..TimingSample::default()
+        }];
+    }
+    if let Some(first) = timings.first_mut() {
+        first.passed = passed;
+        if first.prompt_tokens.is_none() {
+            first.prompt_tokens = prompt_tokens;
+        }
+    }
+    timings
+}
+
+#[allow(clippy::too_many_arguments)]
 fn sample_from(
     model: String,
     repro: Repro,
@@ -187,6 +260,7 @@ fn sample_from(
     ttft: Option<i64>,
     vram: Option<i64>,
     at: String,
+    timings: Vec<TimingSample>,
 ) -> Sample {
     Sample {
         model,
@@ -200,6 +274,7 @@ fn sample_from(
         vram_bytes: vram.and_then(|n| (n > 0).then_some(n as u64)),
         score,
         at,
+        timings,
     }
 }
 
@@ -224,6 +299,20 @@ mod tests {
             vram_bytes: Some(vram),
             score,
             at: at.into(),
+            timings: Vec::new(),
+        }
+    }
+
+    fn power() -> CostContext {
+        CostContext {
+            power: cost::PowerChoice {
+                watts: 18.0,
+                source: "estimated".into(),
+                detail: "Estimated 18 W, a documented chip default.".into(),
+                chip: "Apple M3 Pro".into(),
+            },
+            usd_per_kwh: 0.16,
+            prices: cost::bundled_prices().clone(),
         }
     }
 
@@ -260,6 +349,7 @@ mod tests {
                 ),
             ],
             Some(8_000_000_000),
+            &power(),
         );
         assert_eq!(rows.len(), 2);
         let qwen = rows.iter().find(|row| row.model == "qwen").unwrap();
@@ -300,6 +390,7 @@ mod tests {
                 sample("big", "Q8_0", 10.0, 1, 20_000, 0.95, "2026-12-11T00:00:00Z"),
             ],
             Some(8_000),
+            &power(),
         );
         let kept = filter_rows(&rows, true, Some(0.8));
         assert_eq!(kept.len(), 1);
@@ -317,11 +408,59 @@ mod tests {
                 vram_bytes: None,
                 score: 1.0,
                 at: "2026-01-01T00:00:00Z".into(),
+                timings: Vec::new(),
             }],
             Some(8_000),
+            &power(),
         );
         assert_eq!(rows[0].quant, "unknown");
         assert!(rows[0].ttft_ms.is_none());
         assert!(!rows[0].fits);
+        assert!(rows[0].wh_per_passed.is_none());
+    }
+
+    fn timed(passed: bool, total_ns: Option<u64>) -> Sample {
+        Sample {
+            model: "qwen".into(),
+            quant: "Q4_K_M".into(),
+            tokens_per_second: None,
+            ttft_ns: None,
+            vram_bytes: None,
+            score: if passed { 1.0 } else { 0.0 },
+            at: "2026-12-11T00:00:00Z".into(),
+            timings: vec![TimingSample {
+                total_ns,
+                passed,
+                prompt_tokens: Some(10),
+                completion_tokens: Some(4),
+                ..TimingSample::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn watt_hours_per_passed_probe_needs_a_duration_on_every_pass() {
+        let rows = aggregate(
+            &[
+                timed(true, Some(120_000_000_000)),
+                timed(true, Some(120_000_000_000)),
+            ],
+            None,
+            &power(),
+        );
+        let per = rows[0].wh_per_passed.unwrap();
+        assert!((per - 0.6).abs() < 1e-6, "{per}");
+        assert_eq!(rows[0].wh_label, "~0.6");
+        assert_eq!(rows[0].energy_source, "estimated");
+        assert_eq!(rows[0].energy_basis, "total");
+
+        let rows = aggregate(
+            &[timed(true, Some(120_000_000_000)), timed(true, None)],
+            None,
+            &power(),
+        );
+        assert!(rows[0].wh_per_passed.is_none());
+        assert!(rows[0].energy_wh.is_some());
+        assert_eq!(rows[0].wh_label, "unknown");
     }
 }

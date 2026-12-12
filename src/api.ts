@@ -38,6 +38,61 @@ export interface RuntimeSettings {
   shellSandboxNote: string;
   /** When on, chat requests ask the model server for token log probabilities. */
   tokenLens: boolean;
+  /** Watts typed in Settings. Empty means the automatic choice. */
+  powerWatts: string;
+  powerWattsEffective: number;
+  /** `measured` or `estimated`. */
+  powerSource: string;
+  powerDetail: string;
+  powerChip: string;
+  usdPerKwh: number;
+  prices: PriceTable;
+  pricesCustom: boolean;
+}
+
+export interface PriceEntry {
+  id: string;
+  name: string;
+  provider: string;
+  inputPerMillionUsd: number;
+  outputPerMillionUsd: number;
+  sourceUrl: string;
+  asOf: string;
+}
+
+export interface PriceTable {
+  asOf: string;
+  note: string;
+  models: PriceEntry[];
+}
+
+export interface CloudQuote {
+  id: string;
+  name: string;
+  provider: string;
+  usd: number;
+  sourceUrl: string;
+  asOf: string;
+}
+
+/** A local energy and hosted-price estimate. The numbers are estimates. */
+export interface CostEstimate {
+  summary: string;
+  energyWh: number | null;
+  electricityUsd: number | null;
+  cloud: CloudQuote[];
+  whPerPassed: number | null;
+  watts: number;
+  powerSource: string;
+  durationBasis: string;
+  durationNs: number | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  passed: number;
+  complete: boolean;
+  usdPerKwh: number;
+  priceAsOf: string;
+  assumptions: string[];
 }
 
 export interface IndexStatus {
@@ -324,6 +379,7 @@ export interface BakeoffDetail {
   profileId: string | null;
   createdAt: string;
   runs: BakeoffRun[];
+  estimate?: CostEstimate | null;
 }
 
 export type BakeoffEvent =
@@ -579,6 +635,7 @@ export interface TraceView {
   branches?: BranchLink[];
   forkFiles?: ForkFile[];
   forkWorkspace?: string | null;
+  estimate?: CostEstimate | null;
 }
 
 export interface ProbeResult {
@@ -604,6 +661,7 @@ export interface ProbeSession {
   models: string[];
   createdAt: string;
   results: ProbeResult[];
+  estimate?: CostEstimate | null;
 }
 
 /** Facts stored with a result so it can be run again. Missing facts are the word "unknown". */
@@ -730,6 +788,8 @@ export interface ExperimentCard {
   note: string;
   /** Present when the card's runs measured at least one fingerprint axis. */
   fingerprints?: Fingerprint[] | null;
+  /** Energy and hosted-price estimate copied from the run that made the card. */
+  estimate?: CostEstimate | null;
 }
 
 export interface CardSummary {
@@ -798,6 +858,11 @@ export interface BoardRow {
   runs: number;
   lastRun: string;
   fits: boolean;
+  energyWh: number | null;
+  whPerPassed: number | null;
+  whLabel: string;
+  energyBasis: string;
+  energySource: string;
 }
 
 export interface Intuition {
@@ -924,6 +989,7 @@ export interface LabExperiment {
   createdAt: string;
   updatedAt: string;
   trials: LabTrial[];
+  estimate?: CostEstimate | null;
 }
 
 export interface LabExperimentSummary {
@@ -958,6 +1024,75 @@ export interface TurnEdit {
   reverted: boolean;
 }
 
+export interface LessonPreset {
+  dial?: string | null;
+  temperatureA?: number | null;
+  temperatureB?: number | null;
+  repetitions?: number | null;
+  showEnergy?: boolean | null;
+}
+
+export type LessonFeature = "lab" | "tokens" | "compare" | "board" | "recall" | "runs" | "fingerprint";
+
+export interface LessonTry {
+  feature: LessonFeature;
+  label: string;
+  preset?: LessonPreset | null;
+}
+
+export interface LessonChoice {
+  id: string;
+  text: string;
+}
+
+export interface LessonCheck {
+  prompt: string;
+  choices: LessonChoice[];
+  answer: string;
+  explain: string;
+}
+
+export interface LessonStep {
+  id: string;
+  title: string;
+  body: string;
+  tryIt?: LessonTry | null;
+  check?: LessonCheck | null;
+}
+
+export interface Lesson {
+  id: string;
+  title: string;
+  summary: string;
+  minutes: number;
+  steps: LessonStep[];
+}
+
+export interface LessonPack {
+  schema: number;
+  id: string;
+  name: string;
+  version: string;
+  lessons: Lesson[];
+}
+
+export interface LessonProgress {
+  schema: number;
+  step: number;
+  completed: boolean;
+  answers: Record<string, string>;
+}
+
+export interface LessonProgressRow {
+  lessonId: string;
+  progress: LessonProgress;
+}
+
+export interface LessonCatalog {
+  pack: LessonPack;
+  progress: LessonProgressRow[];
+}
+
 export interface RevertReport {
   restored: string[];
   removed: string[];
@@ -984,6 +1119,16 @@ export const api = {
     }),
   setShellSandbox: (enabled: boolean) =>
     invoke<RuntimeSettings>("set_shell_sandbox", { enabled }),
+  setCostSettings: (watts: string, usdPerKwh: string, pricesJson: string) =>
+    invoke<RuntimeSettings>("set_cost_settings", { watts, usdPerKwh, pricesJson }),
+  refreshPowerReading: () => invoke<RuntimeSettings>("refresh_power_reading"),
+  listLessons: () => invoke<LessonCatalog>("list_lessons"),
+  saveLessonProgress: (
+    lessonId: string,
+    step: number,
+    completed: boolean,
+    answers: Record<string, string>,
+  ) => invoke<LessonProgress>("save_lesson_progress", { lessonId, step, completed, answers }),
   listEmbeddingModels: () => invoke<string[]>("list_embedding_models"),
   indexStatus: (workspace: string) => invoke<IndexStatus>("index_status", { workspace }),
   indexWorkspace: (workspace: string) => invoke<IndexStatus>("index_workspace", { workspace }),

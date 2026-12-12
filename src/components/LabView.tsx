@@ -11,6 +11,7 @@ import {
   type ModelEntry,
   type ProbeSummary,
   type Profile,
+  type LessonPreset,
   type StepRequest,
 } from "../api";
 import { ChoiceRow, MarkGlyph } from "./frame";
@@ -41,6 +42,7 @@ import {
   type TrialSample,
 } from "../lab/logic";
 import { marksInOrder, modelMark } from "../ui/marks";
+import { CostChip } from "./CostChip";
 
 export interface LabFixture {
   step: "setup" | "scorecard" | "diff";
@@ -55,6 +57,8 @@ interface Props {
   fixture?: LabFixture;
   /** Preview screens render the lab without calling the model server. */
   offline?: boolean;
+  preset?: LessonPreset | null;
+  presetToken?: number;
 }
 
 export interface DialState {
@@ -64,7 +68,7 @@ export interface DialState {
   confounded: boolean;
 }
 
-export function LabView({ models, profiles, probes, onOpenTraces, fixture, offline = false }: Props) {
+export function LabView({ models, profiles, probes, onOpenTraces, fixture, offline = false, preset = null, presetToken = 0 }: Props) {
   const quiet = !!fixture || offline;
   const forced = fixture?.step ?? null;
   const [phase, setPhase] = useState<"setup" | "results">(forced && forced !== "setup" ? "results" : "setup");
@@ -78,6 +82,16 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
   const [draftId, setDraftId] = useState<string | null>(null);
   const [draftClean, setDraftClean] = useState(false);
   const [experiment, setExperiment] = useState<LabExperiment | null>(fixture?.experiment ?? null);
+
+  useEffect(() => {
+    if (presetToken <= 0 || !preset || preset.dial !== "temperature") return;
+    if (preset.temperatureA == null || preset.temperatureB == null) return;
+    const a = { ...defaultVariant(), temperature: preset.temperatureA };
+    const b = { ...defaultVariant(), temperature: preset.temperatureB };
+    setDialState({ dial: "temperature", a, b, confounded: false });
+    if (preset.repetitions != null) setRepetitions(preset.repetitions);
+    setPhase("setup");
+  }, [preset, presetToken]);
   const [liveTrials, setLiveTrials] = useState<LabTrial[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -395,6 +409,7 @@ function ResultsHeader({ experiment, running }: { experiment: LabExperiment; run
         {experiment.confounded && (
           <Typography sx={{ fontSize: 13, color: "var(--oh-orange)", mt: 0.6, lineHeight: 1.45 }}>{CONFOUND_BANNER}</Typography>
         )}
+        <CostChip estimate={experiment.estimate} />
       </Box>
     </Box>
   );

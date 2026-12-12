@@ -37,6 +37,9 @@ pub struct ExperimentCard {
     /// Local fingerprint when any axis was measured. Older cards omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprints: Option<Vec<Fingerprint>>,
+    /// Energy and hosted-price estimate from the run that made the card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<crate::cost::CostEstimate>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -283,6 +286,7 @@ pub fn from_probe_session(session: &ProbeSession) -> ExperimentCard {
         points,
         note: SIMILAR_NOTE.into(),
         fingerprints: probe_fingerprints(session),
+        estimate: Some(session.estimate.clone()),
     }
 }
 
@@ -358,6 +362,7 @@ pub fn from_bakeoff(detail: &BakeoffDetail) -> ExperimentCard {
         points,
         note: SIMILAR_NOTE.into(),
         fingerprints: bakeoff_fingerprints(detail),
+        estimate: Some(detail.estimate.clone()),
     }
 }
 
@@ -430,6 +435,7 @@ pub fn from_experiment(experiment: &ExperimentView) -> ExperimentCard {
         points: buckets,
         note: SIMILAR_NOTE.into(),
         fingerprints: lab_fingerprints(experiment),
+        estimate: Some(experiment.estimate.clone()),
     }
 }
 
@@ -772,6 +778,7 @@ mod tests {
             },
             note: SIMILAR_NOTE.into(),
             fingerprints: None,
+            estimate: None,
         }
     }
 
@@ -858,6 +865,7 @@ mod tests {
                 ttft_ns: Some(1_500_000_000),
                 vram_bytes: Some(100),
             }],
+            estimate: crate::cost::stamp(&crate::db::open_in_memory().unwrap(), &[]),
         };
         let card = from_probe_session(&session);
         assert!(card.question.contains("Exact reply"));

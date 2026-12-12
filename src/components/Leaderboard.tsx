@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import { formatBytes, modelName, type BoardRow } from "../api";
 import { filterBoard, formatScore, formatTps, formatTtft, sortBoard, type BoardSortKey, type SortDir } from "../board/logic";
@@ -11,15 +11,23 @@ const COLUMNS: { key: BoardSortKey; label: string }[] = [
   { key: "ttftMs", label: "Time to first token" },
   { key: "memoryBytes", label: "Memory" },
   { key: "probeScore", label: "Probe score" },
+  { key: "whPerPassed", label: "Wh per passed probe" },
   { key: "lastRun", label: "Last run" },
 ];
 
-export function Leaderboard({ rows }: { rows: BoardRow[] }) {
+export function Leaderboard({ rows, revealEnergy = 0 }: { rows: BoardRow[]; revealEnergy?: number }) {
   const [key, setKey] = useState<BoardSortKey>("probeScore");
   const [dir, setDir] = useState<SortDir>("desc");
   const [fitsAbove, setFitsAbove] = useState(false);
   const [minimum, setMinimum] = useState(80);
   const [explain, setExplain] = useState(false);
+  const [showEnergy, setShowEnergy] = useState(true);
+
+  useEffect(() => {
+    if (revealEnergy > 0) setShowEnergy(true);
+  }, [revealEnergy]);
+
+  const columns = showEnergy ? COLUMNS : COLUMNS.filter((column) => column.key !== "whPerPassed");
 
   const shown = useMemo(() => {
     const filtered = filterBoard(rows, fitsAbove, fitsAbove ? minimum / 100 : null);
@@ -53,7 +61,7 @@ export function Leaderboard({ rows }: { rows: BoardRow[] }) {
       </Box>
       {explain && (
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.5, maxWidth: 680, lineHeight: 1.5 }}>
-          These rows are your own probe and lab runs on this computer. Nothing is uploaded. Tokens per second is the average decode rate. Time to first token adds the model load time and the prompt evaluation time Ollama reported. Memory is the VRAM from the last time that model was loaded. A row fits when that memory is within this machine’s budget. Probe score is the average of the scores those runs recorded. An older run that did not store these facts shows unknown.
+          These rows are your own probe and lab runs on this computer. Nothing is uploaded. Tokens per second is the average decode rate. Time to first token adds the model load time and the prompt evaluation time Ollama reported. Memory is the VRAM from the last time that model was loaded. A row fits when that memory is within this machine’s budget. Probe score is the average of the scores those runs recorded. Watt-hours per passed probe divide the estimated energy by the passes that had a duration. A pass with no timing leaves the cell unknown, so the number is not quietly low. An older run that did not store these facts shows unknown.
         </Typography>
       )}
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, mb: 1.5, flexWrap: "wrap" }}>
@@ -87,6 +95,10 @@ export function Leaderboard({ rows }: { rows: BoardRow[] }) {
           }}
         />
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>%</Typography>
+        <Box component="label" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, fontSize: 13 }}>
+          <input type="checkbox" checked={showEnergy} onChange={(event) => setShowEnergy(event.target.checked)} />
+          Wh per passed probe
+        </Box>
       </Box>
       {rows.length === 0 ? (
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
@@ -97,7 +109,7 @@ export function Leaderboard({ rows }: { rows: BoardRow[] }) {
           <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <Box component="thead">
               <Box component="tr">
-                {COLUMNS.map((column) => {
+                {columns.map((column) => {
                   const active = column.key === key;
                   const ariaSort = active ? (dir === "asc" ? "ascending" : "descending") : "none";
                   return (
@@ -119,7 +131,7 @@ export function Leaderboard({ rows }: { rows: BoardRow[] }) {
             <Box component="tbody">
               {shown.length === 0 && (
                 <Box component="tr">
-                  <Box component="td" colSpan={7} sx={{ py: 1.5, color: "var(--oh-label-2)" }}>
+                  <Box component="td" colSpan={columns.length} sx={{ py: 1.5, color: "var(--oh-label-2)" }}>
                     Nothing on this machine fits and scores that high.
                   </Box>
                 </Box>
@@ -137,6 +149,14 @@ export function Leaderboard({ rows }: { rows: BoardRow[] }) {
                     </Box>
                   </Cell>
                   <Cell>{formatScore(row.probeScore)}</Cell>
+                  {showEnergy && (
+                    <Cell>
+                      {row.whLabel}
+                      <Box component="span" sx={{ display: "block", fontSize: 11, color: "var(--oh-label-2)" }}>
+                        {row.energySource === "measured" ? "Measured power" : "Estimate"}
+                      </Box>
+                    </Cell>
+                  )}
                   <Cell>{formatWhen(row.lastRun)}</Cell>
                 </Box>
               ))}

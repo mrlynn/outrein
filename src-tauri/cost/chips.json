@@ -1,0 +1,25 @@
+{
+  "asOf": "2026-12-12",
+  "note": "Typical package power while a laptop-sized model generates. These are published ballparks, not a measurement of this machine. A number you set in Settings replaces the match.",
+  "fallbackWatts": 18,
+  "fallbackNote": "No per-chip default matched this processor, so 18 W is a placeholder.",
+  "chips": [
+    { "match": "Apple M4 Ultra", "watts": 55, "note": "Ultra-class package while generating. A Max or Pro draws less." },
+    { "match": "Apple M4 Max", "watts": 32, "note": "Max-class package while generating." },
+    { "match": "Apple M4 Pro", "watts": 20, "note": "Pro-class package while generating." },
+    { "match": "Apple M4", "watts": 12, "note": "Base M4 package while generating." },
+    { "match": "Apple M3 Ultra", "watts": 48, "note": "Ultra-class package while generating." },
+    { "match": "Apple M3 Max", "watts": 30, "note": "Max-class package while generating." },
+    { "match": "Apple M3 Pro", "watts": 18, "note": "Pro-class package while generating." },
+    { "match": "Apple M3", "watts": 14, "note": "Base M3 package while generating." },
+    { "match": "Apple M2 Ultra", "watts": 45, "note": "Ultra-class package while generating." },
+    { "match": "Apple M2 Max", "watts": 28, "note": "Max-class package while generating." },
+    { "match": "Apple M2 Pro", "watts": 18, "note": "Pro-class package while generating." },
+    { "match": "Apple M2", "watts": 12, "note": "Base M2 package while generating." },
+    { "match": "Apple M1 Ultra", "watts": 40, "note": "Ultra-class package while generating." },
+    { "match": "Apple M1 Max", "watts": 25, "note": "Max-class package while generating." },
+    { "match": "Apple M1 Pro", "watts": 16, "note": "Pro-class package while generating." },
+    { "match": "Apple M1", "watts": 11, "note": "Base M1 package while generating." },
+    { "match": "Intel", "watts": 28, "note": "A rough laptop package power. Desktops are often higher." }
+  ]
+}

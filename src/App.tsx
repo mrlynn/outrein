@@ -19,6 +19,7 @@ import ScienceIcon from "@mui/icons-material/ScienceOutlined";
 import ExploreIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEventsOutlined";
+import SchoolIcon from "@mui/icons-material/SchoolOutlined";
 import {
   api,
   modelName,
@@ -28,6 +29,8 @@ import {
   type ModelEntry,
   type Profile,
   type RunSummary,
+  type LessonFeature,
+  type LessonPreset,
   type ToolMode,
 } from "./api";
 import { ProfilesDialog } from "./components/ProfilesDialog";
@@ -43,6 +46,7 @@ import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { EmptyState } from "./components/EmptyState";
+import { LessonsView } from "./components/LessonsView";
 import { InlineNote, MessageList } from "./components/MessageList";
 import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
@@ -130,7 +134,16 @@ export default function App() {
   const [bakeoffToken, setBakeoffToken] = useState(0);
   const [labToken, setLabToken] = useState(0);
   const [contextLabel, setContextLabel] = useState("8k context");
+  const [learning, setLearning] = useState(false);
+  const [learnProgress, setLearnProgress] = useState<string | undefined>();
+  const [labPreset, setLabPreset] = useState<LessonPreset | null>(null);
+  const [labPresetToken, setLabPresetToken] = useState(0);
+  const [focusTab, setFocusTab] = useState<"lab" | "board" | "recall" | null>(null);
+  const [focusToken, setFocusToken] = useState(0);
+  const [revealEnergy, setRevealEnergy] = useState(0);
+  const [exploreToken, setExploreToken] = useState(0);
   const go = useCallback((next: Section) => {
+    setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
     setSection(next);
   }, []);
@@ -331,6 +344,47 @@ export default function App() {
     go("test");
   };
 
+  const openLessonTry = (feature: LessonFeature, preset: LessonPreset | null) => {
+    const token = Date.now();
+    switch (feature) {
+      case "lab":
+        setLabPreset(preset);
+        setLabPresetToken(token);
+        setLabToken((current) => current + 1);
+        go("test");
+        break;
+      case "board":
+        setFocusTab("board");
+        setFocusToken(token);
+        setRevealEnergy(token);
+        go("test");
+        break;
+      case "recall":
+        setFocusTab("recall");
+        setFocusToken(token);
+        go("test");
+        break;
+      case "compare":
+        go("compare");
+        break;
+      case "tokens":
+        setView("chat");
+        go("chat");
+        break;
+      case "runs":
+        go("runs");
+        break;
+      case "fingerprint":
+        setExploreToken(token);
+        go("explore");
+        break;
+      default: {
+        const unexpected: never = feature;
+        return unexpected;
+      }
+    }
+  };
+
   const newChat = () => {
     go("chat");
     setView("chat");
@@ -505,6 +559,7 @@ export default function App() {
       { id: "go-lab", section: "Go", title: "Harness lab", hint: "⌘3", icon: <ScienceIcon />, keywords: "a/b dial experiment probes", run: openLab },
       { id: "go-runs", section: "Go", title: "Runs", hint: "⌘4", icon: <TimelineIcon />, keywords: "inspector timeline", run: () => go("runs") },
       { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { go("chat"); setView("chat"); } },
+      { id: "go-learn", section: "Go", title: "Lessons", icon: <SchoolIcon />, keywords: "learn temperature tokens quantization context tools fingerprint", run: () => setLearning(true) },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
       { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <EmojiEventsIcon />, keywords: "compare models benchmark", run: newBakeoff },
@@ -658,6 +713,9 @@ export default function App() {
               go("runs");
             }}
             section={section}
+            onLearn={() => setLearning(true)}
+            learnActive={learning}
+            learnProgress={learnProgress}
             onSection={(next) => {
               go(next);
               if (next === "chat") setView("chat");
@@ -758,9 +816,10 @@ export default function App() {
         </Box>
 
         {seen.includes("explore") && (
-          <SectionHost active={section === "explore"}>
+          <SectionHost active={!learning && section === "explore"}>
             <ExploreView
-              active={section === "explore"}
+              active={!learning && section === "explore"}
+              openInstalledToken={exploreToken}
               onCompare={(id) => {
                 setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
                 go("compare");
@@ -769,10 +828,10 @@ export default function App() {
           </SectionHost>
         )}
         {seen.includes("compare") && (
-          <SectionHost active={section === "compare"}>
+          <SectionHost active={!learning && section === "compare"}>
             <CompareView
               key={compareKey}
-              active={section === "compare"}
+              active={!learning && section === "compare"}
               group={compareGroup}
               models={models}
               workspace={workspace}
@@ -797,9 +856,14 @@ export default function App() {
           </SectionHost>
         )}
         {seen.includes("test") && (
-          <SectionHost active={section === "test"}>
+          <SectionHost active={!learning && section === "test"}>
             <TestView
-              active={section === "test"}
+              active={!learning && section === "test"}
+              focusTab={focusTab}
+              focusToken={focusToken}
+              revealEnergy={revealEnergy}
+              labPreset={labPreset}
+              labPresetToken={labPresetToken}
               models={models}
               workspace={workspace}
               profile={profile ?? null}
@@ -817,12 +881,17 @@ export default function App() {
           </SectionHost>
         )}
         {seen.includes("runs") && (
-          <SectionHost active={section === "runs"}>
-            <InspectorView active={section === "runs"} focusId={runFocus} focusPair={runPair} onOpenChat={selectChat} />
+          <SectionHost active={!learning && section === "runs"}>
+            <InspectorView active={!learning && section === "runs"} focusId={runFocus} focusPair={runPair} onOpenChat={selectChat} />
+          </SectionHost>
+        )}
+        {learning && (
+          <SectionHost active>
+            <LessonsView modelCount={models.length} onTry={openLessonTry} onProgressLabel={setLearnProgress} />
           </SectionHost>
         )}
         {seen.includes("chat") && (
-          <SectionHost active={section === "chat"}>
+          <SectionHost active={!learning && section === "chat"}>
             <ScreenFrame
               title={current?.title ?? "New Chat"}
               active={section === "chat" && view === "chat"}

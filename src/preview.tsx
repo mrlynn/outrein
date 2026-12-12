@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
+import type { CostEstimate, ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -18,6 +18,8 @@ import { PredictionFlow } from "./components/PredictionFlow";
 import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/fixture";
 import { renderCardPng } from "./cards/png";
 import { LAB_EXPERIMENT } from "./lab/fixture";
+import { LessonsView } from "./components/LessonsView";
+import { BUILTIN_PACK } from "./lessons/builtin";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import { FAMILY_GRAPH, LIBRARY_GRAPH } from "./lineage/fixture";
 
@@ -302,6 +304,47 @@ const INVALID: FailureRecord = {
   tool: "add",
 };
 
+const COST: CostEstimate = {
+  summary: "About 2 minutes · roughly 0.6 Wh at 18 W · estimate",
+  energyWh: 0.6,
+  electricityUsd: 0.0001,
+  cloud: [
+    {
+      id: "gpt-4.1",
+      name: "GPT-4.1",
+      provider: "OpenAI",
+      usd: 0.002,
+      sourceUrl: "https://platform.openai.com/docs/pricing",
+      asOf: "2025-12-02",
+    },
+    {
+      id: "claude-sonnet-4-5",
+      name: "Claude Sonnet 4.5",
+      provider: "Anthropic",
+      usd: 0.003,
+      sourceUrl: "https://www.anthropic.com/pricing",
+      asOf: "2025-12-02",
+    },
+  ],
+  whPerPassed: null,
+  watts: 18,
+  powerSource: "estimated",
+  durationBasis: "total",
+  durationNs: 120_000_000_000,
+  promptTokens: 246,
+  completionTokens: 26,
+  passed: 0,
+  complete: true,
+  usdPerKwh: 0.16,
+  priceAsOf: "2025-12-02",
+  assumptions: [
+    "Estimated 18 W for Apple M3 Pro, from the built-in chip table. Not a measurement of this run.",
+    "Duration is Ollama's total_duration, which covers load, prompt evaluation, and generation. The harness around that request is not included.",
+    "Electricity uses 0.16 $/kWh from Settings. It is not a utility bill.",
+    "Hosted prices are public list prices as of 2025-12-02. They are not a quote. OpenHarness does not fetch them.",
+  ],
+};
+
 const TRACE: TraceView = {
   id: "chat-1",
   conversationId: "chat-1",
@@ -311,6 +354,7 @@ const TRACE: TraceView = {
   createdAt: "2026-12-11T08:00:00Z",
   origin: "recorded",
   replayable: true,
+  estimate: COST,
   steps: [
     { kind: "system", title: "System prompt", body: SYSTEM, atMs: 4, durationMs: null },
     { kind: "tools", title: "Tool schemas", body: JSON.stringify(ADD_SCHEMA, null, 2), atMs: 8, durationMs: null },
@@ -457,6 +501,10 @@ type Screen =
   | "runs"
   | "runs-fork"
   | "runs-failure"
+  | "runs-cost"
+  | "runs-assumptions"
+  | "lessons"
+  | "lesson"
   | "chat"
   | "tokens"
   | "tokens-popover"
@@ -485,6 +533,10 @@ function screenFromHash(): Screen {
     case "runs":
     case "runs-fork":
     case "runs-failure":
+    case "runs-cost":
+    case "runs-assumptions":
+    case "lessons":
+    case "lesson":
     case "chat":
     case "tokens":
     case "tokens-popover":
@@ -524,7 +576,12 @@ function sectionFor(screen: Screen): Section {
     case "runs":
     case "runs-fork":
     case "runs-failure":
+    case "runs-cost":
+    case "runs-assumptions":
       return "runs";
+    case "lessons":
+    case "lesson":
+      return "explore";
     case "chat":
     case "tokens":
     case "tokens-popover":
@@ -569,6 +626,9 @@ export function PreviewApp() {
           recentRuns={RUNS}
           onOpenRun={() => setScreen("runs")}
           section={sectionFor(screen)}
+          onLearn={() => setScreen("lessons")}
+          learnActive={screen === "lessons" || screen === "lesson"}
+          learnProgress={screen === "lessons" ? "1 of 6" : screen === "lesson" ? "0 of 6" : "1 of 6"}
           onSection={(next) => setScreen(next === "explore" ? "explore" : next)}
         />
       </Box>
@@ -729,7 +789,7 @@ export function PreviewApp() {
             onChooseWorkspace={() => {}}
           />
         )}
-        {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure") && (
+        {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure" || screen === "runs-cost" || screen === "runs-assumptions") && (
           <InspectorView
             active
             onOpenChat={() => setScreen("chat")}
@@ -738,6 +798,26 @@ export function PreviewApp() {
             fixtureFailures={FAILURES}
             fixtureSelected={screen === "runs-fork" ? FORK.id : TRACE.id}
             fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : MODEL_AT}
+            costOpen={screen === "runs-assumptions"}
+          />
+        )}
+        {screen === "lessons" && (
+          <LessonsView
+            modelCount={2}
+            onTry={() => setScreen("lab-setup")}
+            pack={BUILTIN_PACK}
+            initialProgress={[
+              { lessonId: "confidence", progress: { schema: 1, step: 2, completed: true, answers: { check: "unsure" } } },
+            ]}
+          />
+        )}
+        {screen === "lesson" && (
+          <LessonsView
+            modelCount={2}
+            onTry={() => setScreen("lab-setup")}
+            pack={BUILTIN_PACK}
+            initialLessonId="temperature"
+            initialStep={1}
           />
         )}
         {(screen === "tokens" || screen === "tokens-popover" || screen === "diverge" || screen === "context" || screen === "recall") && (

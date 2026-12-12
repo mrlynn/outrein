@@ -22,7 +22,8 @@ import {
 import DnsIcon from "@mui/icons-material/DnsOutlined";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
-import { api, type BackendConfig, type IndexStatus, type Permission, type ToolSetting } from "../api";
+import BoltIcon from "@mui/icons-material/BoltOutlined";
+import { api, type BackendConfig, type IndexStatus, type Permission, type PriceTable, type RuntimeSettings, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
 import { McpServersSection } from "./McpServersSection";
@@ -47,13 +48,23 @@ const tabs = [
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Tools", Icon: BuildIcon },
   { id: "mcp", label: "MCP Servers", Icon: ExtensionIcon },
+  { id: "cost", label: "Cost", Icon: BoltIcon },
 ] as const;
 
 export function SettingsDialog({ open, onClose, workspace }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
-  const [tab, setTab] = useState<"models" | "tools" | "mcp">("models");
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("models");
+  const [powerWatts, setPowerWatts] = useState("");
+  const [usdPerKwh, setUsdPerKwh] = useState("0.16");
+  const [prices, setPrices] = useState<PriceTable | null>(null);
+  const [powerDetail, setPowerDetail] = useState("");
+  const [powerSource, setPowerSource] = useState("estimated");
+  const [effectiveWatts, setEffectiveWatts] = useState<number | null>(null);
+  const [pricesCustom, setPricesCustom] = useState(false);
+  const [sampling, setSampling] = useState(false);
+  const [costReady, setCostReady] = useState(false);
   const [vramBudget, setVramBudget] = useState("auto");
   const [keepAlive, setKeepAlive] = useState("15m");
   const [detectedGb, setDetectedGb] = useState<number | null>(null);
@@ -80,6 +91,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
         setShellSandbox(settings.shellSandbox);
         setShellNote(settings.shellSandboxNote);
         setTokenLens(settings.tokenLens);
+        applyCost(settings);
       })
       .catch(() => {});
     api.listEmbeddingModels().then(setEmbeddingChoices).catch(() => setEmbeddingChoices([]));
@@ -122,11 +134,46 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
     }
   };
 
+  const applyCost = (settings: RuntimeSettings) => {
+    setPowerWatts(settings.powerWatts ?? "");
+    setUsdPerKwh(String(settings.usdPerKwh ?? 0.16));
+    setPrices(settings.prices ?? null);
+    setPowerDetail(settings.powerDetail ?? "");
+    setPowerSource(settings.powerSource ?? "estimated");
+    setEffectiveWatts(settings.powerWattsEffective ?? null);
+    setPricesCustom(Boolean(settings.pricesCustom));
+    setCostReady(Boolean(settings.prices));
+  };
+
   const save = async () => {
     try {
       await api.saveBackends(backends);
       await api.setRuntimeSettings(vramBudget.trim(), keepAlive, embeddingModel.trim(), shellSandbox, tokenLens);
+      if (costReady && prices) {
+        await api.setCostSettings(powerWatts.trim(), usdPerKwh.trim(), JSON.stringify(prices));
+      }
       onClose(true);
+    } catch (e) {
+      setSaveError(String(e));
+    }
+  };
+
+  const samplePower = async () => {
+    setSampling(true);
+    setSaveError(null);
+    try {
+      applyCost(await api.refreshPowerReading());
+    } catch (e) {
+      setSaveError(String(e));
+    } finally {
+      setSampling(false);
+    }
+  };
+
+  const resetCost = async () => {
+    setSaveError(null);
+    try {
+      applyCost(await api.setCostSettings("", "0.16", ""));
     } catch (e) {
       setSaveError(String(e));
     }
@@ -382,6 +429,101 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
           </>
         )}
         {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}
+        {tab === "cost" && (
+          <Stack spacing={2} sx={{ pt: 2 }}>
+            <Typography sx={{ fontSize: 14, lineHeight: 1.5, maxWidth: 640 }}>
+              Energy is duration times a wattage. The wattage is a powermetrics sample when that tool can run without administrator rights, otherwise a per-chip default you can replace. Hosted prices are a local table. Nothing here is fetched.
+            </Typography>
+            <TextField
+              label="Watts for this machine"
+              value={powerWatts}
+              placeholder={effectiveWatts == null ? "Automatic" : `Automatic, about ${effectiveWatts}`}
+              onChange={(event) => setPowerWatts(event.target.value)}
+              helperText="Leave this empty to use the automatic choice. A number you type is always an estimate."
+              fullWidth
+            />
+            <TextField
+              label="Electricity, $ per kWh"
+              value={usdPerKwh}
+              onChange={(event) => setUsdPerKwh(event.target.value)}
+              fullWidth
+            />
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+              {powerSource === "measured" ? "Measured" : "Estimated"}
+              {effectiveWatts != null ? ` · ${effectiveWatts} W` : ""}. {powerDetail}
+            </Typography>
+            <Stack direction="row" spacing={1}>
+              <Button variant="outlined" onClick={() => void samplePower()} disabled={sampling}>
+                {sampling ? "Sampling…" : "Sample this Mac"}
+              </Button>
+              <Button variant="text" onClick={() => void resetCost()}>
+                Use the built-in tables
+              </Button>
+            </Stack>
+            <Typography sx={{ fontSize: 13, fontWeight: 650 }}>
+              Hosted prices {prices ? `as of ${prices.asOf}` : ""}
+              {pricesCustom ? " · your edits" : " · built in"}
+            </Typography>
+            {prices && (
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Model</TableCell>
+                    <TableCell>Input / million</TableCell>
+                    <TableCell>Output / million</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {prices.models.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>
+                        {row.name}
+                        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{row.asOf}</Typography>
+                      </TableCell>
+                      <TableCell>
+                        <TextField
+                          size="small"
+                          type="number"
+                          value={row.inputPerMillionUsd}
+                          aria-label={`${row.name} input price`}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            setPrices({
+                              ...prices,
+                              models: prices.models.map((item) =>
+                                item.id === row.id ? { ...item, inputPerMillionUsd: value } : item,
+                              ),
+                            });
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <TextField
+                          size="small"
+                          type="number"
+                          value={row.outputPerMillionUsd}
+                          aria-label={`${row.name} output price`}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            setPrices({
+                              ...prices,
+                              models: prices.models.map((item) =>
+                                item.id === row.id ? { ...item, outputPerMillionUsd: value } : item,
+                              ),
+                            });
+                          }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            {prices && (
+              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{prices.note}</Typography>
+            )}
+          </Stack>
+        )}
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" onClick={() => onClose(false)}>

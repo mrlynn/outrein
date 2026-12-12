@@ -13,6 +13,7 @@ import {
 } from "../api";
 import { ChangesetReview } from "./ChangesetReview";
 import { ComposerChip } from "./Composer";
+import { CostChip } from "./CostChip";
 
 interface Props {
   models: ModelEntry[];
@@ -201,6 +202,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
             }}
           />
         )}
+        {detail?.estimate && <CostChip estimate={detail.estimate} />}
         {detail && detail.runs.length > 0 && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
             <Button
