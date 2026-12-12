@@ -931,7 +931,7 @@ fn failure_kind_name(kind: FailureKind) -> &'static str {
 /// megabytes of base64 every time it is recorded. The chat keeps the images.
 fn without_images(messages: &[ChatMessage]) -> Vec<ChatMessage> {
     let mut out = messages.to_vec();
-    crate::vision::strip_images(&mut out, "kept in the chat, not in the trace");
+    crate::vision::strip_images(&mut out, crate::vision::TRACE_NOTE);
     out
 }
 

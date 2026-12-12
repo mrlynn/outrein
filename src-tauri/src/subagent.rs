@@ -214,6 +214,30 @@ pub fn delegate_def(agents: &[SubagentDef]) -> Value {
     })
 }
 
+/// When the user's message carries images, the delegate tool offers to pass
+/// them along. A subagent otherwise sees only the brief, so it would be told
+/// about a screenshot it can never look at.
+pub fn offer_images(def: &mut Value, count: usize) {
+    if count == 0 {
+        return;
+    }
+    def["function"]["parameters"]["properties"]["images"] = json!({
+        "type": "boolean",
+        "description": format!(
+            "Set true to give the subagent the {count} image(s) the user attached to this message. It cannot see them otherwise."
+        )
+    });
+}
+
+/// Whether a delegate call asked for the user's images.
+pub fn wants_images(arguments: &Value) -> bool {
+    match arguments.get("images") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
 /// The agent and the brief from a delegate call, or a message for the model.
 pub fn parse_call<'a>(
     agents: &'a [SubagentDef],
@@ -466,6 +490,25 @@ mod tests {
         let mut twice = builtin();
         twice[1].name = "explorer".into();
         assert!(save_all(&conn, twice).is_err());
+    }
+
+    #[test]
+    fn delegate_offers_images_only_when_there_are_some() {
+        let mut def = delegate_def(&builtin());
+        offer_images(&mut def, 0);
+        assert!(
+            def["function"]["parameters"]["properties"]
+                .get("images")
+                .is_none()
+        );
+        offer_images(&mut def, 2);
+        let prop = &def["function"]["parameters"]["properties"]["images"];
+        assert_eq!(prop["type"], "boolean");
+        assert!(prop["description"].as_str().unwrap().contains("2 image(s)"));
+        assert!(wants_images(&json!({"images": true})));
+        assert!(wants_images(&json!({"images": "True"})));
+        assert!(!wants_images(&json!({"images": false})));
+        assert!(!wants_images(&json!({})));
     }
 
     #[test]

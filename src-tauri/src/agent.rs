@@ -407,7 +407,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             &content,
             None,
             MessageExtras {
-                images: (!images.is_empty()).then_some(images),
+                images: (!images.is_empty()).then(|| images.clone()),
                 ..Default::default()
             },
         )?;
@@ -452,13 +452,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         Vec::new()
     };
     if !agents.is_empty() {
-        tool_defs.push(subagent::delegate_def(&agents));
+        let mut def = subagent::delegate_def(&agents);
+        subagent::offer_images(&mut def, images.len());
+        tool_defs.push(def);
     }
     let delegation = (!agents.is_empty()).then(|| Delegation {
         agents,
         tool_defs: &subagent_tools,
         chat_model: &model,
         workspace: workspace.as_deref(),
+        images,
     });
     let profile_prompt = profile
         .as_ref()
@@ -867,6 +870,8 @@ struct Delegation<'a> {
     tool_defs: &'a [Value],
     chat_model: &'a str,
     workspace: Option<&'a str>,
+    /// Images on the user's message, which a delegate call may pass along.
+    images: Vec<String>,
 }
 
 enum VerifyOutcome {
@@ -2006,7 +2011,21 @@ fn run_subagent<'a>(
             subagent: Some(&agent.name),
         };
         let started = std::time::Instant::now();
-        let mut history = vec![ChatMessage::text("user", task.clone())];
+        let mut brief = ChatMessage::text("user", task.clone());
+        // The subagent sees the user's images only when the main agent passed
+        // them and its own model can read them. Otherwise it is told they exist.
+        let mut sees_images = false;
+        if subagent::wants_images(&call.arguments) && !delegation.images.is_empty() {
+            brief.images = Some(delegation.images.clone());
+            sees_images = crate::vision::detect(state, &model_key).await?.supported;
+            if !sees_images {
+                crate::vision::strip_images(
+                    std::slice::from_mut(&mut brief),
+                    "this subagent's model can't read images",
+                );
+            }
+        }
+        let mut history = vec![brief];
         let mut report: Option<String> = None;
         let mut last_text = String::new();
         let mut tool_calls = 0usize;
@@ -2032,8 +2051,8 @@ fn run_subagent<'a>(
                 } else {
                     wire.extend(history.iter().cloned());
                 }
-                if crate::vision::has_images(&wire) {
-                    crate::vision::strip_images(&mut wire, "subagents get text only");
+                if !sees_images && crate::vision::has_images(&wire) {
+                    crate::vision::strip_images(&mut wire, "this subagent's model can't read images");
                 }
                 let native = (!prompt_mode && !defs.is_empty()).then_some(defs.as_slice());
                 let tool_tokens = native
@@ -4887,5 +4906,60 @@ mod tests {
         .unwrap();
         let reqs = seen.lock().unwrap();
         assert!(!request_tool_names(&reqs[0]).contains(&"delegate".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_delegate_call_can_pass_the_users_images_to_a_subagent() {
+        let (url, seen) = fake_ollama(vec![
+            r#"{"capabilities":["completion","vision","tools"]}"#.into(),
+            tool_reply(
+                "delegate",
+                serde_json::json!({"agent": "worker", "task": "Describe the screenshot.", "images": true}),
+            ),
+            text_reply("A red dot."),
+            text_reply("It shows a red dot."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            subagent::set_enabled(&conn, true).unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "ollama::seer".into(),
+                content: "What is this?".into(),
+                use_tools: true,
+                images: vec![PNG_1X1.into()],
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        let main: Value = serde_json::from_str(&reqs[1]).unwrap();
+        let delegate = main["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["function"]["name"] == "delegate")
+            .unwrap();
+        assert_eq!(
+            delegate["function"]["parameters"]["properties"]["images"]["type"],
+            "boolean"
+        );
+        let sub: Value = serde_json::from_str(&reqs[2]).unwrap();
+        let brief = sub["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["role"] == "user")
+            .unwrap();
+        assert_eq!(brief["content"], "Describe the screenshot.");
+        assert_eq!(brief["images"][0], PNG_1X1);
     }
 }
