@@ -31,6 +31,7 @@ mod prompt_tools;
 mod repo_map;
 mod repro;
 mod router;
+mod rules;
 mod think;
 mod tokens;
 mod tools;
@@ -809,6 +810,25 @@ fn set_tool_permission(
         &agent::permission_key(&name),
         value.as_str().unwrap_or("ask"),
     )
+}
+
+#[tauri::command]
+fn list_command_rules(state: State<'_, AppState>) -> AppResult<Vec<rules::CommandRule>> {
+    rules::list(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn add_command_rule(
+    state: State<'_, AppState>,
+    pattern: String,
+    action: Permission,
+) -> AppResult<rules::CommandRule> {
+    rules::add(&state.db.lock().unwrap(), &pattern, action)
+}
+
+#[tauri::command]
+fn remove_command_rule(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    rules::remove(&state.db.lock().unwrap(), &id)
 }
 
 #[tauri::command]
@@ -2322,6 +2342,9 @@ pub fn run() {
             stage_bakeoff_winner,
             list_tool_settings,
             set_tool_permission,
+            list_command_rules,
+            add_command_rule,
+            remove_command_rule,
             list_mcp_servers,
             add_mcp_server,
             import_mcp_servers,

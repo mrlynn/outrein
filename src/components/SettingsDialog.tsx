@@ -25,6 +25,7 @@ import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
+import { CommandRulesSection } from "./CommandRulesSection";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
@@ -379,6 +380,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
                 ))}
               </TableBody>
             </Table>
+            <CommandRulesSection />
           </>
         )}
         {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}

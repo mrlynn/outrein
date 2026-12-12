@@ -355,14 +355,38 @@ async fn run_tool(
         return (false, failures::unknown_tool_sent_back(name));
     }
     let perm_name = if name == "verify" { "run_shell" } else { name };
+    let mut rule_decided = false;
+    if perm_name == "run_shell"
+        && let Some(cmd) = call
+            .function
+            .arguments
+            .get("command")
+            .and_then(|v| v.as_str())
+    {
+        match crate::rules::evaluate(&state.db.lock().unwrap(), cmd) {
+            Ok(Some(m)) if m.action == Permission::Deny => {
+                return (
+                    false,
+                    format!(
+                        "The user has blocked commands matching `{}`. Do not run this command again.",
+                        m.patterns.join("`, `")
+                    ),
+                );
+            }
+            // A matching allow or ask rule overrides a per-tool Deny, as in a chat run.
+            Ok(Some(_)) => rule_decided = true,
+            Ok(None) => {}
+            Err(err) => return (false, err.to_string()),
+        }
+    }
     match crate::agent::permission_for(state, perm_name) {
-        Ok(Permission::Deny) => {
+        Ok(Permission::Deny) if !rule_decided => {
             return (
                 false,
                 format!("The user has blocked the `{name}` tool. Do not call it again."),
             );
         }
-        Ok(Permission::Allow | Permission::Ask) => {}
+        Ok(_) => {}
         Err(err) => return (false, err.to_string()),
     }
     if review && router::is_edit(name) {

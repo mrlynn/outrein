@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  type ApprovalHint,
   type ChangesetDecision,
   type ChangesetView,
   type ContextUsage,
@@ -27,6 +28,7 @@ export function useAgentRun(conversationId: string | null) {
   const [streamingThink, setStreamingThink] = useState("");
   const [context, setContext] = useState<ContextUsage | null>(null);
   const [awaiting, setAwaiting] = useState<Set<string>>(new Set());
+  const [approvalHints, setApprovalHints] = useState<Record<string, ApprovalHint>>({});
   const [notices, setNotices] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<RunStats | null>(null);
@@ -140,6 +142,10 @@ export function useAgentRun(conversationId: string | null) {
             break;
           case "approvalNeeded":
             setAwaiting((s) => new Set(s).add(ev.data.callId));
+            if (ev.data.suggestedPattern || ev.data.rule) {
+              const { callId, suggestedPattern, rule } = ev.data;
+              setApprovalHints((h) => ({ ...h, [callId]: { suggestedPattern, rule } }));
+            }
             break;
           case "toolResult":
             toolCalls += 1;
@@ -178,6 +184,7 @@ export function useAgentRun(conversationId: string | null) {
             setStreamingText(null);
             setAwaiting(new Set());
             setPlan(null);
+            setApprovalHints({});
             api.listTurnEdits(id).then(setTurnEdits);
             break;
           default: {
@@ -268,6 +275,7 @@ export function useAgentRun(conversationId: string | null) {
     context,
     busy,
     awaiting,
+    approvalHints,
     notices,
     error,
     stats,

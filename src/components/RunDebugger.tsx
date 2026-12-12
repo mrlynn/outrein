@@ -752,7 +752,7 @@ function callsAfter(steps: TraceStep[], index: number): { step: TraceStep; index
   for (let i = index + 1; i < steps.length; i += 1) {
     const step = steps[i];
     if (!step || step.kind === "model" || step.kind === "template") break;
-    if (step.kind === "tool_call" || step.kind === "tool" || step.kind === "tool_result" || step.kind === "verify") {
+    if (step.kind === "tool_call" || step.kind === "tool" || step.kind === "permission" || step.kind === "tool_result" || step.kind === "verify") {
       out.push({ step, index: i });
     }
   }

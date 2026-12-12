@@ -61,7 +61,15 @@ pub enum ChatEvent {
     Assistant { message: Message },
     /// A tool call is waiting for the user to approve or deny it.
     #[serde(rename_all = "camelCase")]
-    ApprovalNeeded { call_id: String },
+    ApprovalNeeded {
+        call_id: String,
+        /// For a shell command: a starting pattern for saving a rule from the card.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggested_pattern: Option<String>,
+        /// The ask rule that paused this command, if one did.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rule: Option<String>,
+    },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
     /// Something the user should know that isn't an error.
@@ -1588,7 +1596,39 @@ async fn run_one(
     } else {
         call.name.as_str()
     };
-    match permission_for(state, perm_name)? {
+    let shell_command = (perm_name == "run_shell")
+        .then(|| call.arguments.get("command").and_then(Value::as_str))
+        .flatten();
+    let rule_match = match shell_command {
+        Some(cmd) => crate::rules::evaluate(&state.db.lock().unwrap(), cmd)?,
+        None => None,
+    };
+    if let Some(m) = &rule_match {
+        crate::trace::record_note(
+            state,
+            ctx.conv,
+            "permission",
+            &m.title(),
+            shell_command.unwrap_or_default(),
+        );
+    }
+    let permission = match &rule_match {
+        Some(m) => m.action,
+        None => permission_for(state, perm_name)?,
+    };
+    match permission {
+        Permission::Deny if rule_match.is_some() => {
+            let patterns = rule_match
+                .as_ref()
+                .map(|m| m.patterns.join("`, `"))
+                .unwrap_or_default();
+            return Ok((
+                false,
+                format!(
+                    "The user has blocked commands matching `{patterns}`. Do not run this command again; try another way or ask the user."
+                ),
+            ));
+        }
         Permission::Deny => {
             let what = if verify {
                 "shell commands, so the verify command".to_string()
@@ -1615,6 +1655,8 @@ async fn run_one(
                 on_event,
                 ChatEvent::ApprovalNeeded {
                     call_id: call.id.clone(),
+                    suggested_pattern: shell_command.map(crate::rules::suggest_pattern),
+                    rule: rule_match.as_ref().map(|m| m.patterns.join(", ")),
                 },
             )?;
             let decision = rx.await.unwrap_or(Decision::Deny);
@@ -2136,6 +2178,117 @@ mod tests {
         assert_eq!(msgs[2].tool_ok, Some(false));
         assert!(msgs[2].content.contains("denied"));
         assert_eq!(msgs[3].content, "OK, I won't.");
+    }
+
+    #[tokio::test]
+    async fn command_rules_decide_shell_calls_before_the_tool_setting() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"echo rule-ok\"}}},{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"echo hi && rm -rf gone\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        std::fs::create_dir_all(std::path::Path::new(&ws).join("gone")).unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            // The tool itself is Deny; the allow rule still lets `echo` run.
+            db::set_setting(&conn, &permission_key("run_shell"), "deny").unwrap();
+            crate::rules::add(&conn, "echo *", Permission::Allow).unwrap();
+            crate::rules::add(&conn, "rm -rf*", Permission::Deny).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "go".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true));
+        assert!(tools[0].content.contains("rule-ok"), "{}", tools[0].content);
+        assert_eq!(tools[1].tool_ok, Some(false));
+        assert!(tools[1].content.contains("rm -rf*"), "{}", tools[1].content);
+        assert!(std::path::Path::new(&ws).join("gone").exists());
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "approvalNeeded")
+        );
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let titles: Vec<String> = view
+            .steps
+            .iter()
+            .filter(|s| s.kind == "permission")
+            .map(|s| s.title.clone())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Permission rule · allow · echo *",
+                "Permission rule · deny · rm -rf*"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn ask_rule_pauses_and_suggests_a_pattern() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"git push origin main\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"OK.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &permission_key("run_shell"), "allow").unwrap();
+            crate::rules::add(&conn, "git push*", Permission::Ask).unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let found = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find_map(|e| (e["event"] == "approvalNeeded").then(|| e["data"].clone()));
+                if let Some(data) = found {
+                    assert_eq!(data["suggestedPattern"], "git push *");
+                    assert_eq!(data["rule"], "git push*");
+                    let id = data["callId"].as_str().unwrap();
+                    let p = state.pending.lock().unwrap().remove(id).unwrap();
+                    p.tx.send(Decision::Deny).unwrap();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "push".into(),
+                    use_tools: true
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
     }
 
     #[tokio::test]

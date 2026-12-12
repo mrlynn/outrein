@@ -228,6 +228,23 @@ export interface McpServer {
 
 export type Decision = "approve" | "alwaysAllow" | "deny";
 
+/** A saved rule for shell commands, checked before the run_shell permission. */
+export interface CommandRule {
+  id: string;
+  /** Glob pattern such as `npm test *`. `*` matches anything. */
+  pattern: string;
+  action: Permission;
+  createdAt: string;
+}
+
+/** Extra context sent with an approval request for a shell command. */
+export interface ApprovalHint {
+  /** A starting pattern for saving a rule, such as `npm test *`. */
+  suggestedPattern?: string;
+  /** The ask rule that paused this command. */
+  rule?: string;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -252,7 +269,7 @@ export type ChatEvent =
   | { event: "context"; data: ContextUsage }
   | { event: "step"; data: { model: string; route: string; reason: string } }
   | { event: "assistant"; data: { message: Message } }
-  | { event: "approvalNeeded"; data: { callId: string } }
+  | { event: "approvalNeeded"; data: { callId: string } & ApprovalHint }
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
@@ -1101,6 +1118,10 @@ export const api = {
   listToolSettings: () => invoke<ToolSetting[]>("list_tool_settings"),
   setToolPermission: (name: string, permission: Permission) =>
     invoke<void>("set_tool_permission", { name, permission }),
+  listCommandRules: () => invoke<CommandRule[]>("list_command_rules"),
+  addCommandRule: (pattern: string, action: Permission) =>
+    invoke<CommandRule>("add_command_rule", { pattern, action }),
+  removeCommandRule: (id: string) => invoke<void>("remove_command_rule", { id }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
   addMcpServer: (server: {
     name: string;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, Button, CircularProgress, Collapse, Typography } from "@mui/material";
+import { Box, Button, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
 import TerminalIcon from "@mui/icons-material/TerminalRounded";
 import DescriptionIcon from "@mui/icons-material/DescriptionOutlined";
 import EditNoteIcon from "@mui/icons-material/EditNoteRounded";
@@ -11,12 +11,14 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import PanToolIcon from "@mui/icons-material/PanToolOutlined";
-import type { Decision, Message, ToolCall } from "../api";
+import { api, type ApprovalHint, type Decision, type Message, type Permission, type ToolCall } from "../api";
 
 interface Props {
   call: ToolCall;
   result: Message | undefined;
   awaitingApproval: boolean;
+  /** For a shell command waiting on approval: a rule pattern to offer, and any ask rule that matched. */
+  approvalHint?: ApprovalHint;
   running: boolean;
   model?: string | null;
   onDecide: (decision: Decision) => void;
@@ -189,7 +191,7 @@ function StatusGlyph({ state }: { state: "ask" | "ok" | "fail" | "running" | "id
  * One step of the agent's trace: what it did, whether it worked, and, while the
  * agent waits, the approval prompt. ↩ allows, ⎋ denies.
  */
-export function ToolCallCard({ call, result, awaitingApproval, running, model, onDecide }: Props) {
+export function ToolCallCard({ call, result, awaitingApproval, approvalHint, running, model, onDecide }: Props) {
   const [open, setOpen] = useState(false);
   const allowRef = useRef<HTMLButtonElement>(null);
   const { verb, object, Icon } = describeCall(call);
@@ -330,6 +332,14 @@ export function ToolCallCard({ call, result, awaitingApproval, running, model, o
                 {result.content || "(no output)"}
               </Box>
             )}
+            {awaitingApproval && approvalHint?.rule && (
+              <Typography sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+                Your rule <Box component="code" sx={mono}>{approvalHint.rule}</Box> asks before this command runs.
+              </Typography>
+            )}
+            {awaitingApproval && approvalHint?.suggestedPattern != null && (
+              <SaveRuleRow suggested={approvalHint.suggestedPattern} onDecide={onDecide} />
+            )}
             {awaitingApproval && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
@@ -348,6 +358,75 @@ export function ToolCallCard({ call, result, awaitingApproval, running, model, o
             )}
           </Box>
         </Collapse>
+      </Box>
+    </Box>
+  );
+}
+
+/**
+ * Saves a command pattern rule from the approval card, then answers this call
+ * the same way: allow matching commands and run this one, or deny both.
+ */
+function SaveRuleRow({ suggested, onDecide }: { suggested: string; onDecide: (decision: Decision) => void }) {
+  const [open, setOpen] = useState(false);
+  const [pattern, setPattern] = useState(suggested);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async (action: Permission) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.addCommandRule(pattern, action);
+      onDecide(action === "allow" ? "approve" : "deny");
+    } catch (err) {
+      setError(String(err));
+      setSaving(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <Button size="small" sx={{ mt: 0.75, px: 0.5, minWidth: 0 }} onClick={() => setOpen(true)}>
+        Save a rule for commands like this…
+      </Button>
+    );
+  }
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+        <TextField
+          size="small"
+          autoFocus
+          fullWidth
+          value={pattern}
+          onChange={(e) => setPattern(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setOpen(false);
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (pattern.trim()) void save("allow");
+            }
+          }}
+          slotProps={{ htmlInput: { "aria-label": "Command pattern", spellCheck: false, style: mono } }}
+          helperText={error ?? "* matches anything. Deny rules win over allow rules."}
+          error={!!error}
+        />
+      </Box>
+      <Box sx={{ display: "flex", gap: 1, mt: 0.75, justifyContent: "flex-end" }}>
+        <Button size="small" onClick={() => setOpen(false)} disabled={saving}>
+          Cancel
+        </Button>
+        <Button size="small" variant="outlined" color="error" disabled={saving || !pattern.trim()} onClick={() => save("deny")}>
+          Always deny matching
+        </Button>
+        <Button size="small" variant="outlined" disabled={saving || !pattern.trim()} onClick={() => save("allow")}>
+          Always allow matching
+        </Button>
       </Box>
     </Box>
   );
