@@ -127,6 +127,17 @@ npm run tauri build
 
 The database lives at `~/Library/Application Support/dev.openharness.app/openharness.db`.
 
+### Headless
+
+The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI:
+
+```sh
+openharness probes -m ollama::qwen3:8b --all --min-pass-rate 0.7
+openharness --jsonl run -m ollama::qwen3:8b -w . "fix the failing test"
+```
+
+Tool calls set to Ask are refused unless you pass `--ask allow`, and command rules still apply. See [docs/headless.md](docs/headless.md).
+
 ## Releases
 
 Tag a version to build it. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then:
@@ -174,6 +185,7 @@ src-tauri/src/
   tools.rs           Built-in tools, workspace sandboxing, macOS Seatbelt for the shell, permissions
   hooks.rs           Lifecycle hooks: user shell commands at turn start and stop and around each tool call
   rules.rs           Shell command pattern rules (allow, ask, deny), checked before the run_shell permission
+  headless.rs        `openharness run|probes|lab|card|list`: the window-less runner and its JSON output
   mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture
   backend.rs         Model servers config, `backend::model` keys, listing across servers
   ollama.rs          Ollama client (model list, loaded models, embeddings, NDJSON chat, keep_alive)
