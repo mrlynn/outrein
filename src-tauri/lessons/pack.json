@@ -1,0 +1,241 @@
+{
+  "schema": 1,
+  "id": "builtin",
+  "name": "Learning the harness",
+  "version": "1.0.0",
+  "lessons": [
+    {
+      "id": "temperature",
+      "title": "What temperature really does",
+      "summary": "One dial, two settings, the same prompts.",
+      "minutes": 4,
+      "steps": [
+        {
+          "id": "scale",
+          "title": "A scale, not a quality knob",
+          "body": "Temperature scales how sharply the model prefers the likely next token. Zero is the most repeatable. Higher lets less likely words in. It does not make the model smarter, and it does not change the context window or the tools."
+        },
+        {
+          "id": "try",
+          "title": "Hold everything else still",
+          "body": "The lab runs the same probes on one model. Open it with temperature 0 on one side and 1 on the other. If the scorecard moves, that dial is the thing that moved. The spread is the noise. A gap inside the spread is not a verdict.",
+          "tryIt": {
+            "feature": "lab",
+            "label": "Open the lab at temperature 0 and 1",
+            "preset": { "dial": "temperature", "temperatureA": 0, "temperatureB": 1, "repetitions": 3 }
+          }
+        },
+        {
+          "id": "check",
+          "title": "Check",
+          "body": "One sentence is enough.",
+          "check": {
+            "prompt": "When temperature goes up, the model is more likely to…",
+            "choices": [
+              { "id": "words", "text": "Pick a less likely next word" },
+              { "id": "context", "text": "Read a longer context window" },
+              { "id": "tools", "text": "Call more tools" }
+            ],
+            "answer": "words",
+            "explain": "Temperature changes the next-word distribution. Context length and tools are other dials. A warmer reply can still be wrong, and a cold one can still be wrong. The lab’s spread tells you whether the change cleared the noise."
+          }
+        }
+      ]
+    },
+    {
+      "id": "confidence",
+      "title": "Reading token confidence",
+      "summary": "A heavy mark is hesitation, not a fact check.",
+      "minutes": 4,
+      "steps": [
+        {
+          "id": "mark",
+          "title": "The mark is the model’s own probability",
+          "body": "Token lens paints each token by how sure the model was. A faint token was nearly certain. A heavy mark is where it hesitated, which is usually where a wrong answer starts. The percent is not a check against the world. A confident token can still be false."
+        },
+        {
+          "id": "try",
+          "title": "Read one reply",
+          "body": "Open Chat, send a short question, and open Tokens on the reply. Click a heavy token to see the alternatives the server considered. A server that did not send probabilities says so, instead of pretending the model was certain.",
+          "tryIt": {
+            "feature": "tokens",
+            "label": "Open Chat, where Token lens sits on a reply"
+          }
+        },
+        {
+          "id": "check",
+          "title": "Check",
+          "body": "What the underline is allowed to mean.",
+          "check": {
+            "prompt": "A heavy mark on a token means…",
+            "choices": [
+              { "id": "unsure", "text": "The model was unsure of that token" },
+              { "id": "false", "text": "The token is factually wrong" },
+              { "id": "rewritten", "text": "The harness rewrote the token" }
+            ],
+            "answer": "unsure",
+            "explain": "The mark is confidence, not truth. The harness does not rewrite tokens to match an answer key. Use the alternatives list to see what else was close."
+          }
+        }
+      ]
+    },
+    {
+      "id": "quantization",
+      "title": "Why quantization matters",
+      "summary": "A smaller file, and what this machine measured.",
+      "minutes": 5,
+      "steps": [
+        {
+          "id": "bits",
+          "title": "Fewer bits, same family",
+          "body": "Quantization stores each weight in fewer bits, so the file is smaller and often faster, and some answers get worse. Q4_K_M is a common laptop default. A quant is a build of a model, not a new family. Compare shows the quant beside the reply. The leaderboard shows what that file did on this machine."
+        },
+        {
+          "id": "compare",
+          "title": "See the quant next to the reply",
+          "body": "Open Compare. The spec table’s quantization row is the file. The reply next to it is what that file actually said. A smaller file that still answers is the trade you are judging.",
+          "tryIt": {
+            "feature": "compare",
+            "label": "Open Compare"
+          }
+        },
+        {
+          "id": "board",
+          "title": "Then the numbers from this machine",
+          "body": "The leaderboard is only your runs. Tokens per second, time to first token, probe score, and watt-hours per passed probe sit on one row. Watt-hours are an estimate from the run’s duration and a wattage you can edit. A blank cell was not measured.",
+          "tryIt": {
+            "feature": "board",
+            "label": "Open the leaderboard, including energy",
+            "preset": { "showEnergy": true }
+          }
+        },
+        {
+          "id": "check",
+          "title": "Check",
+          "body": "What a smaller quant is.",
+          "check": {
+            "prompt": "A smaller quant is…",
+            "choices": [
+              { "id": "file", "text": "A smaller file of the same model, which can lose some accuracy" },
+              { "id": "family", "text": "A different model family" },
+              { "id": "window", "text": "A longer context window" }
+            ],
+            "answer": "file",
+            "explain": "The family graph draws a quant as a build of the base model. Context length is a separate fact. Whether the smaller file was worth it is what your leaderboard row is for."
+          }
+        }
+      ]
+    },
+    {
+      "id": "context",
+      "title": "Context windows and lost in the middle",
+      "summary": "Where a fact sits can matter more than the fact.",
+      "minutes": 4,
+      "steps": [
+        {
+          "id": "window",
+          "title": "The window is everything it can see",
+          "body": "The context window holds the system prompt, the conversation, tool results, and the reply being written. Past the window, the front of the prompt is dropped. Inside the window, a fact in the middle of a long prompt is easier to miss than the same fact at the start or the end. That pattern is called lost in the middle."
+        },
+        {
+          "id": "try",
+          "title": "Plant one fact at several depths",
+          "body": "Recall plants one fact in prompts of several lengths, at several depths, and records whether the model still has it. A miss in the middle, with hits at the edges, is the pattern. One map is a picture of this model on this machine, not a law.",
+          "tryIt": {
+            "feature": "recall",
+            "label": "Open the recall map"
+          }
+        },
+        {
+          "id": "check",
+          "title": "Check",
+          "body": "Name the pattern.",
+          "check": {
+            "prompt": "Lost in the middle means…",
+            "choices": [
+              { "id": "position", "text": "A fact in the middle of a long prompt is easier to drop" },
+              { "id": "power", "text": "The model runs out of power" },
+              { "id": "warm", "text": "The temperature is too high" }
+            ],
+            "answer": "position",
+            "explain": "It is about position in the window. Power and temperature are different questions. The recall map is how you see the position effect on a model you actually have."
+          }
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "title": "How tool calling works",
+      "summary": "The model asks. The harness runs it.",
+      "minutes": 4,
+      "steps": [
+        {
+          "id": "loop",
+          "title": "A request, then a result",
+          "body": "A tool call is the model asking the harness to do something: read a file, run a command, fetch a page. The harness runs it, then sends the result back, and the model continues. That loop is the agent. Native calls use a schema. Prompt calls are read out of the reply. A call the harness cannot parse is repaired and shown, not run."
+        },
+        {
+          "id": "try",
+          "title": "Step through a real trace",
+          "body": "Open Runs. Lanes separate the model turn, the tool call, the result, and a repair. Step with the arrow keys. The request kept on a model turn is exactly what was sent, including the tool schemas.",
+          "tryIt": {
+            "feature": "runs",
+            "label": "Open the Runs debugger"
+          }
+        },
+        {
+          "id": "check",
+          "title": "Check",
+          "body": "Who acts.",
+          "check": {
+            "prompt": "When the model asks for a tool, who runs it?",
+            "choices": [
+              { "id": "harness", "text": "The harness" },
+              { "id": "model", "text": "The model, inside the reply" },
+              { "id": "prices", "text": "The price table" }
+            ],
+            "answer": "harness",
+            "explain": "The model requests. The harness runs the tool and returns the result. The model does not execute the command itself. The price table is only a comparison for token counts."
+          }
+        }
+      ]
+    },
+    {
+      "id": "fingerprint",
+      "title": "Fingerprinting a model",
+      "summary": "A picture made only of runs on this machine.",
+      "minutes": 4,
+      "steps": [
+        {
+          "id": "axes",
+          "title": "Empty means unmeasured",
+          "body": "A fingerprint is this machine’s picture of a model: instruction following, JSON, tools, reasoning, code, long context, refusal, verbosity, and speed. Each axis is the mean of your own probes. No samples means no value. One sample is drawn dashed, because one run is a weak picture. Two or more are solid. Nothing here is copied from a public leaderboard."
+        },
+        {
+          "id": "try",
+          "title": "Open a model’s radar",
+          "body": "Open the model page. The radar sits with the description. Axes with no runs stay empty, and the page names probes that would fill a missing or dashed axis. If no model is installed, the library says so. Install one, run a few probes, and come back.",
+          "tryIt": {
+            "feature": "fingerprint",
+            "label": "Open a model’s fingerprint"
+          }
+        },
+        {
+          "id": "check",
+          "title": "Check",
+          "body": "What a dashed line is allowed to mean.",
+          "check": {
+            "prompt": "A dashed axis means…",
+            "choices": [
+              { "id": "once", "text": "Only one local run has measured it" },
+              { "id": "failed", "text": "The model failed that axis" },
+              { "id": "web", "text": "The score was copied from the web" }
+            ],
+            "answer": "once",
+            "explain": "Dashed is low confidence: a single sample on this machine. Solid needs two or more. A failed probe still counts as a sample. The value is the score, and the dash is how little evidence is behind it."
+          }
+        }
+      ]
+    }
+  ]
+}

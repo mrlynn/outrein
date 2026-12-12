@@ -35,6 +35,8 @@ interface Props {
   fixtureLibrary?: LineageGraphData | null;
   startOnDetail?: boolean;
   startOnFamily?: boolean;
+  /** Opens the first installed model, for the fingerprint lesson. */
+  openInstalledToken?: number;
   fixturePullError?: string;
   fixtureErrorOpen?: boolean;
 }
@@ -49,6 +51,7 @@ export function ExploreView({
   fixtureLibrary,
   startOnDetail,
   startOnFamily,
+  openInstalledToken = 0,
   fixturePullError,
   fixtureErrorOpen,
 }: Props) {
@@ -89,6 +92,12 @@ export function ExploreView({
       window.clearTimeout(handle);
     };
   }, [query, fixturePage]);
+
+  useEffect(() => {
+    if (!openInstalledToken) return;
+    const first = page?.installed[0];
+    if (first) setDetailId(first.id);
+  }, [openInstalledToken, page]);
 
   const cards = source === "installed" ? (page?.installed ?? []) : (page?.hub ?? []);
   const families = useMemo(() => {

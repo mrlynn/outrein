@@ -23,6 +23,7 @@ export function StudyPanels({
   packsFixture,
   opened,
   packsStartAdding = false,
+  revealEnergy = 0,
 }: {
   tab: "board" | "cards" | "packs";
   offline: boolean;
@@ -32,6 +33,7 @@ export function StudyPanels({
   packsFixture?: PackInfo[];
   opened?: ExperimentCard | null;
   packsStartAdding?: boolean;
+  revealEnergy?: number;
 }) {
   const [rows, setRows] = useState<BoardRow[]>(boardFixture ?? []);
   const [cards, setCards] = useState<CardSummary[]>(cardsFixture ?? []);
@@ -92,7 +94,7 @@ export function StudyPanels({
   return (
     <>
       <Panel hidden={tab !== "board"}>
-        <Leaderboard rows={rows} />
+        <Leaderboard rows={rows} revealEnergy={revealEnergy} />
       </Panel>
       <Panel hidden={tab !== "cards"}>
         <CardLibrary

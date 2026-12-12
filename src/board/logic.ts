@@ -7,6 +7,7 @@ export type BoardSortKey =
   | "ttftMs"
   | "memoryBytes"
   | "probeScore"
+  | "whPerPassed"
   | "lastRun";
 
 export type SortDir = "asc" | "desc";
@@ -49,6 +50,8 @@ export function sortBoard(rows: BoardRow[], key: BoardSortKey, dir: SortDir): Bo
         return numberCompare(a.memoryBytes, b.memoryBytes, dir);
       case "probeScore":
         return numberCompare(a.probeScore, b.probeScore, dir) || textCompare(a.model, b.model, "asc");
+      case "whPerPassed":
+        return numberCompare(a.whPerPassed, b.whPerPassed, dir) || textCompare(a.model, b.model, "asc");
       case "lastRun":
         return textCompare(a.lastRun, b.lastRun, dir);
       default: {

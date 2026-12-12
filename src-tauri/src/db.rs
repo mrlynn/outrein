@@ -367,6 +367,14 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_recall_runs_model ON recall_runs(model, created_at);
     "#,
+    // v17: local lesson progress. The body is a JSON document, not a script.
+    r#"
+    CREATE TABLE lesson_progress (
+        lesson_id   TEXT PRIMARY KEY,
+        body        TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

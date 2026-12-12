@@ -3,6 +3,7 @@ import { Box, Button, Typography } from "@mui/material";
 import { modelName, type Comparison, type ExperimentCard } from "../api";
 import { modelMark } from "../ui/marks";
 import { formatWhen } from "../ui/format";
+import { CostChip } from "./CostChip";
 import { RadarChart } from "./RadarChart";
 
 function kindLabel(kind: ExperimentCard["kind"]): string {
@@ -57,6 +58,7 @@ export function CardView({
         {card.question}
       </Typography>
       <Typography sx={{ fontSize: 15, fontWeight: 550, mt: 2, lineHeight: 1.45 }}>{card.verdict}</Typography>
+      <CostChip estimate={card.estimate} />
 
       {card.fingerprints && card.fingerprints.length > 0 && (
         <Box sx={{ mt: 2.5 }}>
