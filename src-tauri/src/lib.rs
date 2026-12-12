@@ -36,6 +36,7 @@ mod repo_map;
 mod repro;
 mod router;
 mod rules;
+mod skills;
 mod subagent;
 mod think;
 mod tokens;
@@ -775,6 +776,15 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, subagent::DELEGATE_TOOL)?,
     });
+    out.push(ToolSetting {
+        name: skills::LOAD_SKILL_TOOL.into(),
+        description:
+            "Load a skill's instructions. Offered when skills are on and at least one is found."
+                .into(),
+        risk: "Reads files from a skills folder. Changes nothing.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, skills::LOAD_SKILL_TOOL)?,
+    });
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
             permission: agent::permission_for(&state, &t.exposed_name)?,
@@ -992,6 +1002,43 @@ fn save_subagents(
     agents: Vec<subagent::SubagentDef>,
 ) -> AppResult<Vec<subagent::SubagentDef>> {
     subagent::save_all(&state.db.lock().unwrap(), agents)
+}
+
+#[tauri::command]
+fn get_skill_settings(
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+) -> AppResult<skills::SkillSettings> {
+    let ws = workspace
+        .filter(|w| !w.trim().is_empty())
+        .map(PathBuf::from);
+    skills::settings(&state.db.lock().unwrap(), &state.data_dir, ws.as_deref())
+}
+
+#[tauri::command]
+fn set_skills_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<()> {
+    skills::set_enabled(&state.db.lock().unwrap(), enabled)
+}
+
+#[tauri::command]
+fn set_skill_enabled(state: State<'_, AppState>, name: String, enabled: bool) -> AppResult<()> {
+    skills::set_skill_enabled(&state.db.lock().unwrap(), &name, enabled)
+}
+
+#[tauri::command]
+fn create_skill(
+    state: State<'_, AppState>,
+    name: String,
+    description: String,
+    body: String,
+) -> AppResult<skills::Skill> {
+    skills::create(&state.data_dir, &name, &description, &body)
+}
+
+/// Library skills, for the Lab's skill dial.
+#[tauri::command]
+fn list_library_skills(state: State<'_, AppState>) -> Vec<String> {
+    skills::library_names(&state.data_dir)
 }
 
 #[tauri::command]
@@ -1586,6 +1633,8 @@ pub(crate) async fn execute_lab(
     spec: lab::LabSpec,
     on_event: &Channel<lab::LabEvent>,
 ) -> AppResult<lab::ExperimentView> {
+    let mut spec = spec;
+    lab::resolve_skills(&mut spec, &state.data_dir)?;
     let repetitions = lab::check_repetitions(spec.repetitions)?;
     let pairing = lab::validate_pair(&spec.variant_a, &spec.variant_b, spec.allow_confounded)?;
     let probes = selected_probes(state, &spec.probe_ids)?;
@@ -2592,6 +2641,11 @@ pub fn run() {
             get_subagent_settings,
             save_subagents,
             set_subagents_enabled,
+            get_skill_settings,
+            set_skills_enabled,
+            set_skill_enabled,
+            create_skill,
+            list_library_skills,
             test_hook,
             list_mcp_servers,
             add_mcp_server,

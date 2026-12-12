@@ -43,7 +43,7 @@ import { ChangesetReview } from "./components/ChangesetReview";
 import { PlanReview } from "./components/PlanReview";
 import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { Composer, ComposerChip, ComposerSummary, VisionWarning } from "./components/Composer";
+import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -248,6 +248,23 @@ export default function App() {
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+  // Skills from the library and this chat's workspace, offered as /commands.
+  const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
+  useEffect(() => {
+    if (settingsOpen) return;
+    let live = true;
+    api
+      .getSkillSettings(workspace)
+      .then((settings) => {
+        if (live) setSlashCommands(settings.skills.filter((skill) => skill.enabled));
+      })
+      .catch(() => {
+        if (live) setSlashCommands([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [workspace, settingsOpen]);
   const [indexNote, setIndexNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -975,6 +992,7 @@ export default function App() {
                     images={draftImages}
                     onImagesChange={setDraftImages}
                     imagesAllowed={!imagesBlocked}
+                    commands={slashCommands}
                     imageNote={
                       imagesBlocked && vision ? (
                         <VisionWarning

@@ -7,6 +7,23 @@ import CloseIcon from "@mui/icons-material/CloseRounded";
 import { addImages, imageFiles, IMAGE_TYPES, MAX_IMAGES } from "../ui/images";
 import type { Vision } from "../api";
 
+/** A skill offered as a slash command in the composer. */
+export interface SlashCommand {
+  name: string;
+  description: string;
+  source: string;
+}
+
+/** Commands that match what is typed, while the text is still a bare `/word`. */
+export function slashMatches(value: string, commands: SlashCommand[]): SlashCommand[] {
+  const match = /^\/([a-z0-9_-]*)$/i.exec(value);
+  if (!match) return [];
+  const typed = match[1].toLowerCase();
+  const starts = commands.filter((c) => c.name.startsWith(typed));
+  const contains = commands.filter((c) => !c.name.startsWith(typed) && c.name.includes(typed));
+  return [...starts, ...contains].slice(0, 8);
+}
+
 interface Props {
   value: string;
   onChange: (v: string) => void;
@@ -25,6 +42,8 @@ interface Props {
   imageNote?: ReactNode;
   /** False blocks sending while images are attached. */
   imagesAllowed?: boolean;
+  /** Skills that can be run by typing `/name`. */
+  commands?: SlashCommand[];
 }
 
 /** The floating message field at the bottom of a chat. */
@@ -42,8 +61,17 @@ export function Composer({
   onImagesChange,
   imageNote,
   imagesAllowed = true,
+  commands = [],
 }: Props) {
   const [dragging, setDragging] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const matches = dismissed === value ? [] : slashMatches(value, commands);
+  const active = Math.min(highlight, Math.max(0, matches.length - 1));
+  const complete = (command: SlashCommand) => {
+    onChange(`/${command.name} `);
+    setHighlight(0);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const attached = images ?? [];
@@ -148,6 +176,48 @@ export function Composer({
             )}
           </Box>
         )}
+        {matches.length > 0 && (
+          <Box
+            role="listbox"
+            id="oh-slash-menu"
+            aria-label="Skills"
+            sx={{ px: 0.75, pt: 0.75, display: "flex", flexDirection: "column", gap: 0.25 }}
+          >
+            {matches.map((command, i) => (
+              <Box
+                key={command.name}
+                role="option"
+                id={`oh-slash-${command.name}`}
+                aria-selected={i === active}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  complete(command);
+                }}
+                onMouseEnter={() => setHighlight(i)}
+                sx={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: 1,
+                  px: 1,
+                  py: 0.5,
+                  borderRadius: "7px",
+                  cursor: "pointer",
+                  bgcolor: i === active ? "var(--oh-accent-soft)" : "transparent",
+                }}
+              >
+                <Typography sx={{ fontSize: 13, fontWeight: 600, fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", color: i === active ? "var(--oh-accent)" : "var(--oh-label)" }}>
+                  /{command.name}
+                </Typography>
+                <Typography noWrap sx={{ fontSize: 12, color: "var(--oh-label-2)", flex: 1, minWidth: 0 }}>
+                  {command.description}
+                </Typography>
+                {command.source === "workspace" && (
+                  <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>project</Typography>
+                )}
+              </Box>
+            ))}
+          </Box>
+        )}
         <InputBase
           inputRef={inputRef}
           fullWidth
@@ -166,13 +236,39 @@ export function Composer({
             void take(files);
           }}
           onKeyDown={(e) => {
+            if (matches.length > 0 && !e.nativeEvent.isComposing) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setHighlight((active + step + matches.length) % matches.length);
+                return;
+              }
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                complete(matches[active]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setDismissed(value);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (canSend) onSend();
             }
           }}
           sx={{ px: 2, pt: 1.5, pb: 0.5, fontSize: 14, lineHeight: 1.5 }}
-          inputProps={{ "aria-label": "Message", spellCheck: true }}
+          inputProps={{
+            "aria-label": "Message",
+            spellCheck: true,
+            role: matches.length > 0 ? "combobox" : undefined,
+            "aria-expanded": matches.length > 0 ? true : undefined,
+            "aria-controls": matches.length > 0 ? "oh-slash-menu" : undefined,
+            "aria-activedescendant": matches.length > 0 ? `oh-slash-${matches[active].name}` : undefined,
+          }}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 1, pb: 1, minHeight: 36 }}>
           {onImagesChange && (

@@ -31,6 +31,8 @@ import { BackendsSection } from "./BackendsSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { HooksSection } from "./HooksSection";
 import { SubagentsSection } from "./SubagentsSection";
+import { SkillsSection } from "./SkillsSection";
+import SkillIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
@@ -55,6 +57,7 @@ const tabs = [
   { id: "mcp", label: "MCP Servers", Icon: ExtensionIcon },
   { id: "hooks", label: "Hooks", Icon: HookIcon },
   { id: "subagents", label: "Subagents", Icon: SubagentIcon },
+  { id: "skills", label: "Skills", Icon: SkillIcon },
   { id: "cost", label: "Cost", Icon: BoltIcon },
 ] as const;
 
@@ -439,8 +442,9 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
         {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}
         {tab === "hooks" && <HooksSection workspace={workspace} />}
         {tab === "subagents" && (
-          <SubagentsSection toolNames={tools.length ? tools.map((t) => t.name).filter((name) => name !== "delegate") : undefined} />
+          <SubagentsSection toolNames={tools.length ? tools.map((t) => t.name).filter((name) => name !== "delegate" && name !== "load_skill") : undefined} />
         )}
+        {tab === "skills" && <SkillsSection workspace={workspace} />}
         {tab === "cost" && (
           <Stack spacing={2} sx={{ pt: 2 }}>
             <Typography sx={{ fontSize: 14, lineHeight: 1.5, maxWidth: 640 }}>
