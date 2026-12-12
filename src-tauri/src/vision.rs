@@ -334,6 +334,30 @@ pub fn strip_images(messages: &mut [ChatMessage], note: &str) {
     }
 }
 
+/// The note a trace keeps in place of each message's images.
+pub const TRACE_NOTE: &str = "kept in the chat, not in the trace";
+
+/// Undoes [`strip_images`] on one message's text: when `content` ends with the
+/// omission line for `note`, returns the text before it and the image count.
+pub fn split_omitted(content: &str, note: &str) -> Option<(String, usize)> {
+    let tail = format!("): {note}]");
+    let trimmed = content.trim_end();
+    if !trimmed.ends_with(&tail) {
+        return None;
+    }
+    let start = trimmed.rfind("[")?;
+    // The image list contains no brackets, so the last "[" opens the line.
+    let line = &trimmed[start..];
+    let count = line
+        .strip_prefix('[')?
+        .split_once(" image(s) omitted (")?
+        .0
+        .parse::<usize>()
+        .ok()?;
+    let before = trimmed[..start].trim_end().to_string();
+    Some((before, count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

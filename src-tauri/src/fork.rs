@@ -146,7 +146,7 @@ pub async fn run(
     step_index: usize,
     edits: ForkEdits,
 ) -> AppResult<TraceView> {
-    let (parent_title, request, workspace, review) = {
+    let (parent_title, mut request, workspace, review, lost) = {
         let conn = state.db.lock().unwrap();
         let parent = trace::get(&conn, trace_id)?;
         if !parent.replayable {
@@ -154,7 +154,15 @@ pub async fn run(
                 "this run cannot be replayed exactly. It was saved before each step kept its full request.".into(),
             ));
         }
-        let request = apply_edits(trace::replay_request(&parent.steps, step_index)?, &edits)?;
+        let mut request = trace::replay_request(&parent.steps, step_index)?;
+        let stored = parent
+            .conversation_id
+            .as_deref()
+            .and_then(|id| db::list_messages(&conn, id).ok())
+            .unwrap_or_default();
+        let lost = restore_images(&mut request.messages, &stored);
+        let mut request = apply_edits(request, &edits)?;
+        drop_image_notes(&mut request.messages);
         let workspace = parent
             .conversation_id
             .as_deref()
@@ -165,9 +173,22 @@ pub async fn run(
             .conversation_id
             .as_deref()
             .is_some_and(|id| review_enabled(&conn, id));
-        (parent.title, request, workspace, review)
+        (parent.title, request, workspace, review, lost)
     };
     let (client, model_name) = state.client_for(&request.model_key)?;
+    let mut image_note = None;
+    if crate::vision::has_images(&request.messages) {
+        let vision = crate::vision::detect(state, &request.model_key).await?;
+        if !vision.supported {
+            crate::vision::strip_images(&mut request.messages, "this model can't read images");
+            image_note = Some("The saved request had images, but this model can't read them, so it gets a note in their place.".to_string());
+        }
+    }
+    if lost > 0 {
+        image_note = Some(format!(
+            "{lost} image(s) from the saved request could not be found in the chat, which may have been deleted, so this branch runs without them."
+        ));
+    }
     let copy = match workspace.as_ref() {
         Some(path) => Some(crate::bakeoff::TempCopy::create(path).map_err(AppError::Other)?),
         None => None,
@@ -195,6 +216,9 @@ pub async fn run(
          File edits reach the real folder only when you apply them through changeset review.",
         None,
     );
+    if let Some(note) = image_note {
+        builder.step("request", "Images", note, None);
+    }
     let cancel = AtomicBool::new(false);
     for _ in 0..FORK_STEPS {
         builder.begin_turn(
@@ -293,6 +317,51 @@ pub async fn run(
     };
     let conn = state.db.lock().unwrap();
     trace::get(&conn, &id)
+}
+
+/// A trace stores a note in place of each user message's images. A fork puts
+/// the images back from the chat, matching user messages in order by their
+/// text, so a step that had images replays with them. Returns how many images
+/// could not be found.
+fn restore_images(messages: &mut [ChatMessage], stored: &[db::Message]) -> usize {
+    let pool: Vec<&db::Message> = stored
+        .iter()
+        .filter(|m| m.role == "user" && m.images.as_ref().is_some_and(|i| !i.is_empty()))
+        .collect();
+    let mut next = 0;
+    let mut lost = 0;
+    for message in messages.iter_mut().filter(|m| m.role == "user") {
+        let Some((text, count)) =
+            crate::vision::split_omitted(&message.content, crate::vision::TRACE_NOTE)
+        else {
+            continue;
+        };
+        let hit = pool[next.min(pool.len())..]
+            .iter()
+            .position(|m| m.content.trim_end() == text)
+            .map(|i| next + i);
+        match hit.map(|i| (i, pool[i])) {
+            Some((i, found)) => {
+                next = i + 1;
+                message.content = found.content.clone();
+                message.images = found.images.clone();
+            }
+            None => lost += count,
+        }
+    }
+    lost
+}
+
+/// An edit may keep the omission note in a message whose images came back.
+fn drop_image_notes(messages: &mut [ChatMessage]) {
+    for message in messages {
+        if message.images.as_ref().is_some_and(|i| !i.is_empty())
+            && let Some((text, _)) =
+                crate::vision::split_omitted(&message.content, crate::vision::TRACE_NOTE)
+        {
+            message.content = text;
+        }
+    }
 }
 
 /// Opens the fork's file changes as a changeset against the real workspace.
@@ -762,5 +831,60 @@ mod tests {
             "original"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restores_images_from_the_chat_in_order() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let conn = db::open_in_memory().unwrap();
+        let conv = db::create_conversation(&conn, Some("ollama::m".into()), None).unwrap();
+        let with = |content: &str| db::MessageExtras {
+            images: Some(vec![format!("{png}{content}")]),
+            ..Default::default()
+        };
+        db::insert_message_with(&conn, &conv.id, "user", "look", None, with("")).unwrap();
+        db::insert_message(&conn, &conv.id, "assistant", "ok", None).unwrap();
+        db::insert_message_with(&conn, &conv.id, "user", "look", None, with("A")).unwrap();
+        db::insert_message_with(&conn, &conv.id, "user", "", None, with("B")).unwrap();
+        let stored = db::list_messages(&conn, &conv.id).unwrap();
+
+        let mut sent = vec![
+            ChatMessage::text("system", "s"),
+            ChatMessage::text("user", "look"),
+            ChatMessage::text("assistant", "ok"),
+            ChatMessage::text("user", "look"),
+            ChatMessage::text("user", ""),
+            ChatMessage::text("user", "gone"),
+            ChatMessage::text("user", "plain"),
+        ];
+        for (i, m) in sent.iter_mut().enumerate() {
+            if m.role == "user" && i != 6 {
+                m.images = Some(vec![png.to_string()]);
+            }
+        }
+        crate::vision::strip_images(&mut sent, crate::vision::TRACE_NOTE);
+        assert!(sent[1].content.contains("omitted"));
+        let lost = restore_images(&mut sent, &stored);
+        assert_eq!(lost, 1);
+        assert_eq!(sent[1].content, "look");
+        assert_eq!(sent[1].images.as_ref().unwrap()[0], png);
+        assert_eq!(sent[3].images.as_ref().unwrap()[0], format!("{png}A"));
+        assert_eq!(sent[4].content, "");
+        assert_eq!(sent[4].images.as_ref().unwrap()[0], format!("{png}B"));
+        assert!(sent[5].images.is_none());
+        assert!(sent[5].content.contains("omitted"));
+        assert_eq!(sent[6].content, "plain");
+    }
+
+    #[test]
+    fn an_edit_that_keeps_the_note_loses_it_once_images_are_back() {
+        let mut m = ChatMessage::text(
+            "user",
+            "edited\n\n[1 image(s) omitted (PNG, 1 KB): kept in the chat, not in the trace]",
+        );
+        m.images = Some(vec!["x".into()]);
+        let mut list = vec![m];
+        drop_image_notes(&mut list);
+        assert_eq!(list[0].content, "edited");
     }
 }
