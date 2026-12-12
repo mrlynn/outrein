@@ -52,6 +52,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - **Model bake-off**: pin a prompt, a workspace, and optionally a profile, then run it on two or more local models. Each model gets its own temporary copy of the workspace and they run one after another. Scores (verify, steps, tool calls, diff size, tokens/sec, wall time, errors and tool-JSON repairs) and diffs are saved in SQLite. Applying a winner opens that patch in changeset review against the real workspace
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
+- Shell command rules in Settings → Tools, such as allow `npm test *` or deny `rm -rf*`. They are checked before the run_shell permission: a deny on any part of a line such as `a && b` wins, and allow needs every part allowed and no `$(...)`. Save one from a shell approval card with "Save a rule for commands like this". Runs shows which rule decided each command
 - **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
@@ -160,6 +161,7 @@ src-tauri/src/
   repo_map.rs        Capped workspace tree and top-level signatures for the system prompt
   index.rs           Workspace code index: chunk, embed with Ollama, store in SQLite, `search_code`
   tools.rs           Built-in tools, workspace sandboxing, macOS Seatbelt for the shell, permissions
+  rules.rs           Shell command pattern rules (allow, ask, deny), checked before the run_shell permission
   mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture
   backend.rs         Model servers config, `backend::model` keys, listing across servers
   ollama.rs          Ollama client (model list, loaded models, embeddings, NDJSON chat, keep_alive)

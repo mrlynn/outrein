@@ -1,7 +1,7 @@
 import { Box, Typography } from "@mui/material";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type Decision, type Message, type TurnEdit } from "../api";
+import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit } from "../api";
 import { MessageBubble, ModelLabel } from "./MessageBubble";
 import { ToolCallCard } from "./ToolCallCard";
 
@@ -13,6 +13,8 @@ interface Props {
   streamingRoute?: string | null;
   showStreamingModel?: boolean;
   awaiting: Set<string>;
+  /** Suggested rule patterns for shell commands waiting on approval. */
+  approvalHints?: Record<string, ApprovalHint>;
   notices: string[];
   error?: string | null;
   turnEdits?: TurnEdit[];
@@ -60,6 +62,7 @@ export function MessageList({
   streamingRoute,
   showStreamingModel = false,
   awaiting,
+  approvalHints,
   notices,
   error,
   turnEdits = [],
@@ -120,6 +123,7 @@ export function MessageList({
                     model={m.model ? modelName(m.model) : null}
                     result={messages.find((r) => r.role === "tool" && r.toolCallId === call.id)}
                     awaitingApproval={awaiting.has(call.id)}
+                    approvalHint={approvalHints?.[call.id]}
                     running={busy}
                     onDecide={(d) => onDecide(call.id, d)}
                   />
