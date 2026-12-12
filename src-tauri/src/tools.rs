@@ -359,6 +359,10 @@ pub fn shell_argv(workspace: &Path, command: &str, status: SandboxStatus) -> (St
 }
 
 pub fn default_permission(name: &str) -> Permission {
+    // Delegating only starts a subagent; each of its tool calls is checked on its own.
+    if name == crate::subagent::DELEGATE_TOOL {
+        return Permission::Allow;
+    }
     specs()
         .into_iter()
         .find(|s| s.name == name)

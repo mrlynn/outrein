@@ -300,6 +300,33 @@ export interface ApprovalHint {
   rule?: string;
   /** Why a hook asked for approval of this call. */
   hook?: string;
+  /** Set when a subagent made the call. Its calls are not in the chat, so the card is drawn from this. */
+  subagent?: SubagentAsk;
+}
+
+export interface SubagentAsk {
+  agent: string;
+  call: ToolCall;
+}
+
+/** A helper the main agent can hand a task to with the delegate tool. */
+export interface SubagentDef {
+  /** What the main agent passes as `agent`: lowercase letters, digits, - and _. */
+  name: string;
+  /** Shown to the main agent, so it knows when to use this one. */
+  description: string;
+  instructions: string;
+  /** "" for the chat's model, "fast" or "heavy" for the profile's routed models, or a backend::model key. */
+  model: string;
+  /** Tools it may call. Empty means every tool the main agent has, except delegate. */
+  tools: string[];
+  enabled: boolean;
+}
+
+export interface SubagentSettings {
+  /** The master switch: off keeps the delegate tool away from the model. */
+  enabled: boolean;
+  agents: SubagentDef[];
 }
 
 /** When a lifecycle hook runs. */
@@ -690,6 +717,8 @@ export interface TraceStep {
   context?: ContextFill | null;
   failure?: FailureRecord | null;
   raw?: string | null;
+  /** A subagent's own run, nested under the step that started it. */
+  children?: TraceStep[];
 }
 
 export interface BranchLink {
@@ -1047,7 +1076,8 @@ export type LabDial =
   | "numPredict"
   | "numCtx"
   | "think"
-  | "planFirst";
+  | "planFirst"
+  | "delegate";
 
 export interface LabVariant {
   systemPrompt: string;
@@ -1062,6 +1092,8 @@ export interface LabVariant {
   think: boolean | null;
   /** Ask for a plan, approve it as written, then run the probe. Missing means off. */
   planFirst?: boolean;
+  /** Hand the probe to a subagent that sees only the main model's brief. Missing means off. */
+  delegate?: boolean;
 }
 
 export interface LabSpec {
@@ -1337,6 +1369,9 @@ export const api = {
   saveHook: (hook: HookDraft) => invoke<Hook>("save_hook", { hook }),
   removeHook: (id: string) => invoke<void>("remove_hook", { id }),
   setHooksEnabled: (enabled: boolean) => invoke<void>("set_hooks_enabled", { enabled }),
+  getSubagentSettings: () => invoke<SubagentSettings>("get_subagent_settings"),
+  saveSubagents: (agents: SubagentDef[]) => invoke<SubagentDef[]>("save_subagents", { agents }),
+  setSubagentsEnabled: (enabled: boolean) => invoke<void>("set_subagents_enabled", { enabled }),
   testHook: (id: string, workspace: string | null) =>
     invoke<HookTestResult>("test_hook", { id, workspace }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),

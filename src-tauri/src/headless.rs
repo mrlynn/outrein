@@ -168,6 +168,9 @@ struct RunCmd {
     /// Stage file edits for review instead of writing them straight away.
     #[arg(long, value_enum)]
     review: Option<Toggle>,
+    /// Offer the delegate tool (subagents) whatever Settings say.
+    #[arg(long, value_enum)]
+    subagents: Option<Toggle>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -574,7 +577,16 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         use_tools: !cmd.no_tools,
         images,
     };
-    let run = agent::run_unattended(state, args, policy, &channel);
+    let subagents = cmd.subagents.map(Toggle::on);
+    let run = async {
+        match subagents {
+            Some(on) => {
+                agent::with_subagents(on, agent::run_unattended(state, args, policy, &channel))
+                    .await
+            }
+            None => agent::run_unattended(state, args, policy, &channel).await,
+        }
+    };
     let mut timed_out = false;
     match cmd.timeout {
         None => run.await?,
@@ -872,6 +884,8 @@ mod tests {
             "ollama::qwen3:8b",
             "--plan",
             "on",
+            "--subagents",
+            "on",
             "--ask",
             "allow",
             "fix the tests",
@@ -883,6 +897,7 @@ mod tests {
         };
         assert_eq!(cmd.model.as_deref(), Some("ollama::qwen3:8b"));
         assert_eq!(cmd.plan, Some(Toggle::On));
+        assert_eq!(cmd.subagents, Some(Toggle::On));
         assert_eq!(cmd.ask, AskArg::Allow);
         assert_eq!(cmd.edits, EditsArg::Reject);
         assert_eq!(cmd.prompt.as_deref(), Some("fix the tests"));

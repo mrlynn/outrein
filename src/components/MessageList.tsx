@@ -134,6 +134,24 @@ export function MessageList({
           </Box>
         );
       })}
+      {[...awaiting]
+        .map((id) => ({ id, ask: approvalHints?.[id]?.subagent }))
+        .filter((item): item is { id: string; ask: NonNullable<ApprovalHint["subagent"]> } => !!item.ask)
+        .map(({ id, ask }) => (
+          <Box key={id} aria-label={`Subagent ${ask.agent} asks to run ${ask.call.name}`} sx={{ mb: 2, pl: 1.5, borderLeft: "2px solid var(--oh-lane-subagent)" }}>
+            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-lane-subagent)", mb: 0.5 }}>
+              Subagent {ask.agent} asks to run a tool
+            </Typography>
+            <ToolCallCard
+              call={ask.call}
+              result={undefined}
+              awaitingApproval
+              approvalHint={approvalHints?.[id]}
+              running={busy}
+              onDecide={(d) => onDecide(id, d)}
+            />
+          </Box>
+        ))}
       {notices.map((n, i) => (
         <InlineNote key={i} tone="info">
           {n}

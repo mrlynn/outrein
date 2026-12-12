@@ -15,6 +15,7 @@ use crate::error::{AppError, AppResult};
 use crate::ollama::{ChatMessage, ToolCall};
 use crate::probes::{self, Probe, ProbeTool};
 use crate::prompt_tools;
+use crate::subagent::{self, SubagentDef};
 use crate::trace::{self, StepRequest, TraceStep};
 
 const MIN_REPS: u32 = 1;
@@ -37,6 +38,7 @@ pub enum Dial {
     NumCtx,
     Think,
     PlanFirst,
+    Delegate,
 }
 
 impl Dial {
@@ -53,6 +55,7 @@ impl Dial {
             Dial::NumCtx => "context size",
             Dial::Think => "thinking",
             Dial::PlanFirst => "plan first",
+            Dial::Delegate => "subagent",
         }
     }
 
@@ -69,6 +72,7 @@ impl Dial {
             Dial::NumCtx => "numCtx",
             Dial::Think => "think",
             Dial::PlanFirst => "planFirst",
+            Dial::Delegate => "delegate",
         }
     }
 
@@ -85,12 +89,13 @@ impl Dial {
             "numCtx" => Dial::NumCtx,
             "think" => Dial::Think,
             "planFirst" => Dial::PlanFirst,
+            "delegate" => Dial::Delegate,
             _ => return None,
         })
     }
 }
 
-const DIAL_ORDER: [Dial; 11] = [
+const DIAL_ORDER: [Dial; 12] = [
     Dial::SystemPrompt,
     Dial::ToolMode,
     Dial::SchemaVerbosity,
@@ -102,6 +107,7 @@ const DIAL_ORDER: [Dial; 11] = [
     Dial::NumCtx,
     Dial::Think,
     Dial::PlanFirst,
+    Dial::Delegate,
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +141,10 @@ pub struct Variant {
     /// Off keeps the single-turn probe.
     #[serde(default)]
     pub plan_first: bool,
+    /// Single agent (off) or delegating (on): the main model must hand the
+    /// probe to a subagent that sees only its brief, in a clean context.
+    #[serde(default)]
+    pub delegate: bool,
 }
 
 fn native_mode() -> String {
@@ -164,6 +174,7 @@ impl Default for Variant {
             num_ctx: default_ctx(),
             think: think_off(),
             plan_first: false,
+            delegate: false,
         }
     }
 }
@@ -526,6 +537,7 @@ fn same_dial(dial: Dial, a: &Variant, b: &Variant) -> bool {
         Dial::NumCtx => a.num_ctx == b.num_ctx,
         Dial::Think => a.think == b.think,
         Dial::PlanFirst => a.plan_first == b.plan_first,
+        Dial::Delegate => a.delegate == b.delegate,
     }
 }
 
@@ -579,6 +591,11 @@ pub fn validate_variant(variant: &Variant) -> AppResult<()> {
     }
     if variant.system_prompt.chars().count() > 20_000 {
         return Err(AppError::Other("the system prompt is too long".into()));
+    }
+    if variant.plan_first && variant.delegate {
+        return Err(AppError::Other(
+            "plan first and subagent cannot both be on in one variant".into(),
+        ));
     }
     Ok(())
 }
@@ -903,6 +920,9 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
     };
     let mut prepared = prepared;
     prepared.params.logprobs = input.logprobs;
+    if input.variant.delegate {
+        return run_delegated(&input, prepared).await;
+    }
     let known: Vec<String> = input
         .probe
         .tools
@@ -1017,6 +1037,272 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
         latency_ms,
         prompt_tokens: Some(total_prompt_tokens),
         steps: steps.iter().filter(|step| step.kind == "model").count() as u32,
+        trace_steps: steps,
+        request,
+    }
+}
+
+/// Subagent dial: added to the main model's system prompt when it must delegate.
+pub const DELEGATE_NOTE: &str = "\n\nYou work with a helper subagent. Do not answer and do not call any other tool yourself: hand the whole task to the helper with the delegate tool. The helper cannot see this conversation, only your brief, so put every detail it needs in the task: quote the text, numbers and constraints it must use, and say what form the answer should take.";
+
+/// The one subagent the Lab offers: it gets the probe's tools.
+fn lab_helper() -> SubagentDef {
+    SubagentDef {
+        name: "helper".into(),
+        description: "Does the task you hand it, with the tools the task needs, and reports back."
+            .into(),
+        instructions: String::new(),
+        model: String::new(),
+        tools: Vec::new(),
+        enabled: true,
+    }
+}
+
+/// Subagent dial, on: the main model writes a brief with the delegate tool, a
+/// helper answers from that brief alone (the probe's system prompt and tools,
+/// none of the conversation), and then:
+/// - if the helper called a tool, that call is scored, because in a real run
+///   the helper is the one who acts;
+/// - otherwise its report goes back to the main model, whose final answer is scored.
+///
+/// A main model that answers without delegating is scored on that answer.
+async fn run_delegated(input: &TrialInput<'_>, prepared: PreparedTurn) -> TrialDraft {
+    let probe = input.probe;
+    let prompt_mode = prepared.prompt_mode;
+    let params = prepared.params.clone();
+    let helper = lab_helper();
+    let helpers = std::slice::from_ref(&helper);
+    let delegate_defs = vec![subagent::delegate_def(helpers)];
+
+    let base = if input.variant.system_prompt.trim().is_empty() {
+        probe.system.clone()
+    } else {
+        input.variant.system_prompt.clone()
+    };
+    let mut main_system = format!("{}{DELEGATE_NOTE}", base.trim_end())
+        .trim_start()
+        .to_string();
+    if prompt_mode {
+        main_system.push_str(&prompt_tools::instructions(&delegate_defs));
+    }
+    let user = prepared
+        .messages
+        .iter()
+        .find(|m| m.role == "user")
+        .cloned()
+        .unwrap_or_else(|| ChatMessage::text("user", probes::render_prompt(probe)));
+    let main_messages = vec![ChatMessage::text("system", main_system), user];
+    let main_tools = (!prompt_mode).then_some(delegate_defs.as_slice());
+    let mut builder = trace::Builder::new(input.model_key);
+    builder.begin_turn(
+        &main_messages,
+        main_tools,
+        prompt_mode,
+        &params,
+        input.model_name,
+        &[subagent::DELEGATE_TOOL.to_string()],
+    );
+    let first = stream_turn(input, &main_messages, main_tools, &params, prompt_mode).await;
+    let mut latency = first.latency_ms;
+    let mut tokens = prompt_tokens(&first.stats, &main_messages, main_tools);
+    if let Err(err) = first.result {
+        return abandoned_draft(
+            input,
+            builder,
+            &err.to_string(),
+            first.tokens_per_second,
+            latency,
+            tokens,
+        );
+    }
+    builder.end_turn(
+        &first.text,
+        &first.calls,
+        first.tokens_per_second,
+        first.latency_ms,
+        &first.stats,
+    );
+    let Some(call) = first
+        .calls
+        .iter()
+        .find(|c| c.function.name == subagent::DELEGATE_TOOL)
+        .cloned()
+    else {
+        builder.step(
+            "subagent",
+            "Did not delegate",
+            "The main model answered without calling delegate, so its own reply is scored.",
+            None,
+        );
+        return finished_draft(
+            input,
+            builder,
+            &first.text,
+            &first.calls,
+            first.tokens_per_second,
+            latency,
+            tokens,
+        );
+    };
+    let task = match subagent::parse_call(helpers, &call.function.arguments) {
+        Ok((_, task)) => task,
+        Err(message) => {
+            builder.step("repair", "The delegate call was not usable", message, None);
+            return finished_draft(input, builder, "", &[], None, latency, tokens);
+        }
+    };
+
+    // The helper: the probe's own system prompt and tools, and the brief. Nothing else.
+    let mut sub_messages: Vec<ChatMessage> = prepared
+        .messages
+        .iter()
+        .filter(|m| m.role == "system")
+        .cloned()
+        .collect();
+    sub_messages.push(ChatMessage::text("user", task.clone()));
+    let sub_tools = prepared.tools.as_deref();
+    let known: Vec<String> = probe.tools.iter().map(|t| t.name.clone()).collect();
+    let mut sub_builder = trace::Builder::new(input.model_key);
+    sub_builder.begin_turn(
+        &sub_messages,
+        sub_tools,
+        prompt_mode,
+        &params,
+        input.model_name,
+        &known,
+    );
+    let sub = stream_turn(input, &sub_messages, sub_tools, &params, prompt_mode).await;
+    latency += sub.latency_ms;
+    tokens += prompt_tokens(&sub.stats, &sub_messages, sub_tools);
+    let sub_failed = sub.result.as_ref().err().map(|e| e.to_string());
+    match &sub_failed {
+        Some(err) => sub_builder.abandon_turn(err),
+        None => sub_builder.end_turn(
+            &sub.text,
+            &sub.calls,
+            sub.tokens_per_second,
+            sub.latency_ms,
+            &sub.stats,
+        ),
+    }
+    let mut sub_steps = sub_builder.steps().to_vec();
+    trace::annotate_recovery(&mut sub_steps);
+    builder.nest(
+        "subagent",
+        "Subagent · helper",
+        format!("Task:\n{task}"),
+        Some(sub.latency_ms),
+        sub_steps,
+    );
+    if let Some(err) = sub_failed {
+        let mut steps = builder.steps().to_vec();
+        trace::annotate_recovery(&mut steps);
+        let mut draft = failed_draft(input, &err);
+        draft.trace_steps = steps;
+        draft.latency_ms = latency;
+        draft.prompt_tokens = Some(tokens);
+        return draft;
+    }
+    if !sub.calls.is_empty() {
+        return finished_draft(
+            input,
+            builder,
+            &sub.text,
+            &sub.calls,
+            sub.tokens_per_second,
+            latency,
+            tokens,
+        );
+    }
+
+    // The report goes back to the main model, which gives the final answer.
+    let report = subagent::report(&helper.name, &crate::think::strip(&sub.text), 0, 1);
+    let mut relay = main_messages.clone();
+    relay.push(ChatMessage {
+        role: "assistant".into(),
+        content: crate::think::strip(&first.text),
+        tool_calls: Some(vec![call.clone()]),
+        ..Default::default()
+    });
+    relay.push(ChatMessage {
+        role: "tool".into(),
+        content: report,
+        tool_name: Some(subagent::DELEGATE_TOOL.into()),
+        tool_call_id: call.id.clone(),
+        ..Default::default()
+    });
+    let relay = if prompt_mode {
+        prompt_tools::to_plain_history(relay)
+    } else {
+        relay
+    };
+    builder.begin_turn(&relay, None, false, &params, input.model_name, &[]);
+    let last = stream_turn(input, &relay, None, &params, false).await;
+    latency += last.latency_ms;
+    tokens += prompt_tokens(&last.stats, &relay, None);
+    if let Err(err) = last.result {
+        return abandoned_draft(
+            input,
+            builder,
+            &err.to_string(),
+            last.tokens_per_second,
+            latency,
+            tokens,
+        );
+    }
+    builder.end_turn(
+        &last.text,
+        &last.calls,
+        last.tokens_per_second,
+        last.latency_ms,
+        &last.stats,
+    );
+    finished_draft(
+        input,
+        builder,
+        &last.text,
+        &last.calls,
+        last.tokens_per_second,
+        latency,
+        tokens,
+    )
+}
+
+/// Scores a reply whose turns are already in `builder`.
+fn finished_draft(
+    input: &TrialInput<'_>,
+    builder: trace::Builder,
+    text: &str,
+    calls: &[ToolCall],
+    tokens_per_second: Option<f64>,
+    latency_ms: u64,
+    prompt_tokens: u64,
+) -> TrialDraft {
+    let score = probes::score_reply(input.probe, text, calls);
+    let mut steps = builder.steps().to_vec();
+    trace::annotate_recovery(&mut steps);
+    let (failures, recovered) = repair_counts(&steps);
+    let request = steps.iter().rev().find_map(|step| step.request.clone());
+    let model_steps = steps
+        .iter()
+        .map(|step| {
+            u32::from(step.kind == "model")
+                + step.children.iter().filter(|c| c.kind == "model").count() as u32
+        })
+        .sum();
+    TrialDraft {
+        variant: input.variant_label.to_string(),
+        probe_id: input.probe.id.clone(),
+        title: input.probe.title.clone(),
+        category: input.probe.category.clone(),
+        repetition: input.repetition,
+        passed: score.passed,
+        score: score.score,
+        repair_rate: (failures > 0).then_some(recovered as f64 / failures as f64),
+        tokens_per_second,
+        latency_ms,
+        prompt_tokens: Some(prompt_tokens),
+        steps: model_steps,
         trace_steps: steps,
         request,
     }
@@ -1520,6 +1806,7 @@ mod tests {
             Dial::NumCtx => variant.num_ctx = 2048,
             Dial::Think => variant.think = Some(true),
             Dial::PlanFirst => variant.plan_first = true,
+            Dial::Delegate => variant.delegate = true,
         }
         variant
     }
@@ -1814,6 +2101,15 @@ mod tests {
                     assert!(body.get("tools").is_some(), "{body}");
                     assert_eq!(draft.steps, 2);
                 }
+                Dial::Delegate => {
+                    // The fake model never delegates, so its own reply is scored.
+                    let tools = body["tools"].to_string();
+                    assert!(tools.contains("\"delegate\""), "{tools}");
+                    assert!(!tools.contains("get_weather"), "{tools}");
+                    let system = body["messages"][0]["content"].as_str().unwrap();
+                    assert!(system.contains(DELEGATE_NOTE.trim()), "{system}");
+                    assert_eq!(draft.steps, 1);
+                }
             }
             if dial != Dial::Seed {
                 assert_eq!(body["options"]["seed"], SEED_BASE);
@@ -1841,5 +2137,179 @@ mod tests {
                 .get("description")
                 .is_none()
         );
+    }
+    async fn fake_ollama_seq(
+        bodies: Vec<String>,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            for body in bodies {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 16384];
+                loop {
+                    let n = sock.read(&mut chunk).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&buf);
+                    if let Some(header) = text.find("\r\n\r\n") {
+                        let len = text[..header]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|value| value.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= header + 4 + len {
+                            seen2.lock().unwrap().push(
+                                String::from_utf8_lossy(&buf[header + 4..header + 4 + len])
+                                    .into_owned(),
+                            );
+                            break;
+                        }
+                    }
+                }
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn call_body(name: &str, args: Value) -> String {
+        let body = serde_json::json!({
+            "message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": name, "arguments": args}}]},
+            "done": true,
+            "prompt_eval_count": 40
+        });
+        format!("{body}\n")
+    }
+
+    fn text_body(text: &str) -> String {
+        let body = serde_json::json!({"message": {"role": "assistant", "content": text}, "done": true, "prompt_eval_count": 30});
+        format!("{body}\n")
+    }
+
+    async fn delegated_trial(probe: &Probe, bodies: Vec<String>) -> (TrialDraft, Vec<String>) {
+        let (url, seen) = fake_ollama_seq(bodies).await;
+        let client = Client::Ollama(Ollama::new(url));
+        let variant = Variant {
+            delegate: true,
+            ..Variant::default()
+        };
+        let draft = run_trial(TrialInput {
+            client: &client,
+            model_name: "qwen",
+            model_key: "ollama::qwen",
+            probe,
+            variant_label: "b",
+            variant: &variant,
+            repetition: 0,
+            seed_is_dial: false,
+            logprobs: false,
+        })
+        .await;
+        let seen = seen.lock().unwrap().clone();
+        (draft, seen)
+    }
+
+    #[tokio::test]
+    async fn a_delegated_tool_probe_scores_the_helpers_call() {
+        let probe = weather();
+        let (draft, seen) = delegated_trial(
+            &probe,
+            vec![
+                call_body(
+                    "delegate",
+                    serde_json::json!({"agent": "helper", "task": "Look up the current weather in Paris with get_weather."}),
+                ),
+                call_body("get_weather", serde_json::json!({"city": "Paris"})),
+            ],
+        )
+        .await;
+        assert_eq!(seen.len(), 2);
+        let helper: Value = serde_json::from_str(&seen[1]).unwrap();
+        let user = helper["messages"].as_array().unwrap().last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        // Clean context: the brief, not the probe's own prompt.
+        assert_eq!(
+            user,
+            "Look up the current weather in Paris with get_weather."
+        );
+        assert!(helper["tools"].to_string().contains("get_weather"));
+        assert!(!helper["tools"].to_string().contains("delegate"));
+        assert!(
+            draft.passed,
+            "{:?}",
+            draft.trace_steps.last().map(|s| &s.body)
+        );
+        assert_eq!(draft.steps, 2);
+        assert_eq!(draft.prompt_tokens, Some(80));
+        let nested = draft
+            .trace_steps
+            .iter()
+            .find(|s| s.kind == "subagent")
+            .unwrap();
+        assert_eq!(
+            nested.children.iter().filter(|s| s.kind == "model").count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn a_delegated_text_probe_relays_the_report_and_scores_the_main_answer() {
+        let probe = probes::bundled()
+            .unwrap()
+            .into_iter()
+            .find(|p| matches!(p.expect, probes::Expect::Number { .. }))
+            .unwrap();
+        let probes::Expect::Number { value, .. } = probe.expect else {
+            unreachable!()
+        };
+        let (draft, seen) = delegated_trial(
+            &probe,
+            vec![
+                call_body(
+                    "delegate",
+                    serde_json::json!({"task": "Work this out and give the number."}),
+                ),
+                text_body(&format!("The answer is {value}.")),
+                text_body(&format!("{value}")),
+            ],
+        )
+        .await;
+        assert_eq!(seen.len(), 3);
+        assert!(
+            seen[2].contains("Report from subagent `helper`"),
+            "{}",
+            seen[2]
+        );
+        let last: Value = serde_json::from_str(&seen[2]).unwrap();
+        assert!(last.get("tools").is_none());
+        assert!(draft.passed);
+        assert_eq!(draft.steps, 3);
+    }
+
+    #[test]
+    fn plan_first_and_subagent_cannot_share_a_variant() {
+        let both = Variant {
+            plan_first: true,
+            delegate: true,
+            ..Variant::default()
+        };
+        assert!(validate_variant(&both).is_err());
     }
 }

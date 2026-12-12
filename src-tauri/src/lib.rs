@@ -36,6 +36,7 @@ mod repo_map;
 mod repro;
 mod router;
 mod rules;
+mod subagent;
 mod think;
 mod tokens;
 mod tools;
@@ -766,6 +767,14 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
             permission: agent::permission_for(&state, spec.name)?,
         });
     }
+    out.push(ToolSetting {
+        name: subagent::DELEGATE_TOOL.into(),
+        description:
+            "Hand a task to a subagent with a clean context. Offered when subagents are on.".into(),
+        risk: "Starts a subagent. Each tool call it makes is checked on its own.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, subagent::DELEGATE_TOOL)?,
+    });
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
             permission: agent::permission_for(&state, &t.exposed_name)?,
@@ -970,6 +979,24 @@ fn remove_hook(state: State<'_, AppState>, id: String) -> AppResult<()> {
 #[tauri::command]
 fn set_hooks_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<()> {
     hooks::set_enabled(&state.db.lock().unwrap(), enabled)
+}
+
+#[tauri::command]
+fn get_subagent_settings(state: State<'_, AppState>) -> AppResult<subagent::SubagentSettings> {
+    subagent::settings(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_subagents(
+    state: State<'_, AppState>,
+    agents: Vec<subagent::SubagentDef>,
+) -> AppResult<Vec<subagent::SubagentDef>> {
+    subagent::save_all(&state.db.lock().unwrap(), agents)
+}
+
+#[tauri::command]
+fn set_subagents_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<()> {
+    subagent::set_enabled(&state.db.lock().unwrap(), enabled)
 }
 
 /// Runs a saved hook once with a sample event, so its answer can be checked.
@@ -2562,6 +2589,9 @@ pub fn run() {
             save_hook,
             remove_hook,
             set_hooks_enabled,
+            get_subagent_settings,
+            save_subagents,
+            set_subagents_enabled,
             test_hook,
             list_mcp_servers,
             add_mcp_server,

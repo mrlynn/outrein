@@ -183,13 +183,16 @@ function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) 
 }
 
 export function ModelLabel({ model, route }: { model: string; route?: string | null }) {
-  const chip = route === "fast" ? "Fast" : route === "heavy" ? "Heavy" : null;
+  const chip = route === "fast" ? "Fast" : route === "heavy" ? "Heavy" : route === "subagent" ? "Subagent" : null;
   const hint =
     route === "fast"
       ? "Fast model — planning and exploration"
       : route === "heavy"
         ? "Heavy model — edits and retries"
-        : "";
+        : route === "subagent"
+          ? "A subagent is working on a delegated task in its own clean context"
+          : "";
+  const tone = route === "fast" ? "var(--oh-accent)" : route === "subagent" ? "var(--oh-lane-subagent)" : "var(--oh-orange)";
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.5, height: 22 }}>
       <Typography variant="caption" sx={{ color: "var(--oh-label-2)", fontWeight: 600 }}>
@@ -206,11 +209,8 @@ export function ModelLabel({ model, route }: { model: string; route?: string | n
               px: 0.6,
               lineHeight: "16px",
               borderRadius: "4px",
-              color: route === "fast" ? "var(--oh-accent)" : "var(--oh-orange)",
-              bgcolor:
-                route === "fast"
-                  ? "color-mix(in srgb, var(--oh-accent) 14%, transparent)"
-                  : "color-mix(in srgb, var(--oh-orange) 16%, transparent)",
+              color: tone,
+              bgcolor: `color-mix(in srgb, ${tone} 15%, transparent)`,
             }}
           >
             {chip}

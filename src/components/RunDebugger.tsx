@@ -6,6 +6,7 @@ import HandymanOutlinedIcon from "@mui/icons-material/HandymanOutlined";
 import SubdirectoryArrowRightRoundedIcon from "@mui/icons-material/SubdirectoryArrowRightRounded";
 import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined";
 import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
+import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import SkipPreviousRoundedIcon from "@mui/icons-material/SkipPreviousRounded";
 import SkipNextRoundedIcon from "@mui/icons-material/SkipNextRounded";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
@@ -30,6 +31,8 @@ interface Props {
   stageNote?: string | null;
   onFork?: (stepIndex: number, edits: ForkEdits) => void;
   onStage?: () => void;
+  /** Drawn inside another run, such as a subagent's. */
+  nested?: boolean;
 }
 
 export function RunDebugger({
@@ -43,6 +46,7 @@ export function RunDebugger({
   stageNote,
   onFork,
   onStage,
+  nested = false,
 }: Props) {
   const visible = visibleSteps(steps);
   const [cursor, setCursor] = useState(() => cursorFor(steps, initialStep));
@@ -75,12 +79,15 @@ export function RunDebugger({
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return;
     if (event.key === "ArrowRight") {
       event.preventDefault();
+      event.stopPropagation();
       stepBy(1);
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
+      event.stopPropagation();
       stepBy(-1);
     } else if (event.key === " ") {
       event.preventDefault();
+      event.stopPropagation();
       setPlaying((value) => !value);
     }
   }
@@ -92,7 +99,7 @@ export function RunDebugger({
   return (
     <Box
       role="region"
-      aria-label="Run debugger"
+      aria-label={nested ? "Subagent run debugger" : "Run debugger"}
       aria-keyshortcuts="ArrowLeft ArrowRight Space"
       tabIndex={0}
       onKeyDown={onKeyDown}
@@ -129,7 +136,7 @@ export function RunDebugger({
               lane={current.lane}
               steps={steps}
               stepIndex={current.index}
-              replayable={replayable}
+              replayable={replayable || nested}
               forkFiles={forkFiles}
               forking={forking}
               stageNote={stageNote}
@@ -139,10 +146,41 @@ export function RunDebugger({
           )}
         </Box>
       </Box>
+      {current && current.step.children && current.step.children.length > 0 && (
+        <SubagentRun key={current.index} step={current.step} />
+      )}
       <Box aria-live="polite" sx={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
         {playing ? "Playing. " : ""}
         {current?.step.title}
       </Box>
+    </Box>
+  );
+}
+
+/** A subagent's own run, drawn with the same debugger one level in. */
+function SubagentRun({ step }: { step: TraceStep }) {
+  const children = step.children ?? [];
+  const modelSteps = children.filter((child) => child.kind === "model").length;
+  const toolSteps = children.filter((child) => child.kind === "tool_result").length;
+  return (
+    <Box
+      aria-label="Subagent run"
+      sx={{
+        mt: 0.5,
+        pl: 1.5,
+        borderLeft: "2px solid var(--oh-lane-subagent)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 1,
+      }}
+    >
+      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
+        <Typography sx={{ fontSize: 12, fontWeight: 650, color: "var(--oh-lane-subagent)" }}>Inside the subagent</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+          {modelSteps === 1 ? "1 model step" : `${modelSteps} model steps`} · {toolSteps === 1 ? "1 tool result" : `${toolSteps} tool results`} · its own context, not the main agent’s
+        </Typography>
+      </Box>
+      <RunDebugger steps={children} replayable={false} nested />
     </Box>
   );
 }
@@ -156,6 +194,8 @@ function waterfallTitle(title: string): string {
   if (tool?.[1]) return tool[1];
   const result = title.match(/^Tool result · (.+)$/);
   if (result?.[1]) return result[1];
+  const sub = title.match(/^Subagent · ([^·]+)/);
+  if (sub?.[1]) return sub[1].trim();
   const repair = title.match(/^Repair · (.+)$/);
   if (repair?.[1]) return repair[1];
   return title;
@@ -811,6 +851,8 @@ function laneIcon(lane: Lane): typeof SettingsOutlinedIcon {
       return ChatBubbleOutlineRoundedIcon;
     case "tool":
       return HandymanOutlinedIcon;
+    case "subagent":
+      return AccountTreeOutlinedIcon;
     case "result":
       return SubdirectoryArrowRightRoundedIcon;
     case "repair":
@@ -832,6 +874,8 @@ function laneVar(lane: Lane): string {
       return "var(--oh-lane-model)";
     case "tool":
       return "var(--oh-lane-tool)";
+    case "subagent":
+      return "var(--oh-lane-subagent)";
     case "result":
       return "var(--oh-lane-result)";
     case "repair":

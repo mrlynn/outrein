@@ -9,6 +9,9 @@ import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { PlanReview } from "./components/PlanReview";
 import { HooksSection } from "./components/HooksSection";
+import { SubagentsSection } from "./components/SubagentsSection";
+import { RunDebugger } from "./components/RunDebugger";
+import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
 import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
@@ -716,6 +719,9 @@ type Screen =
   | "plan"
   | "images"
   | "hooks"
+  | "subagents"
+  | "subagent-ask"
+  | "runs-subagent"
   | "tokens"
   | "tokens-popover"
   | "diverge"
@@ -753,6 +759,9 @@ function screenFromHash(): Screen {
     case "plan":
     case "images":
     case "hooks":
+    case "subagents":
+    case "subagent-ask":
+    case "runs-subagent":
     case "tokens":
     case "tokens-popover":
     case "diverge":
@@ -797,6 +806,7 @@ function sectionFor(screen: Screen): Section {
     case "runs-failure":
     case "runs-cost":
     case "runs-assumptions":
+    case "runs-subagent":
       return "runs";
     case "lessons":
     case "lesson":
@@ -805,6 +815,8 @@ function sectionFor(screen: Screen): Section {
     case "plan":
     case "images":
     case "hooks":
+    case "subagents":
+    case "subagent-ask":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -1069,6 +1081,33 @@ export function PreviewApp() {
           <ScreenFrame title="Settings · Hooks" active width={860}>
             <Box sx={{ p: 2 }}>
               <HooksSection workspace={null} fixture={HOOKS_PREVIEW} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "subagents" && (
+          <ScreenFrame title="Settings · Subagents" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <SubagentsSection fixture={SUBAGENT_SETTINGS} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "subagent-ask" && (
+          <ScreenFrame title="Add a --no-header flag" active width={800}>
+            <MessageList
+              messages={SUBAGENT_CHAT}
+              streamingText=""
+              streamingModel="ollama::qwen2.5-coder:7b"
+              awaiting={new Set([SUBAGENT_ASK_ID])}
+              approvalHints={{ [SUBAGENT_ASK_ID]: { subagent: SUBAGENT_ASK } }}
+              notices={[]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "runs-subagent" && (
+          <ScreenFrame title="Runs · Where is the CSV header written?" active width={1100}>
+            <Box sx={{ p: 2 }}>
+              <RunDebugger steps={SUBAGENT_TRACE_STEPS} replayable={false} initialStep={SUBAGENT_STEP_INDEX} />
             </Box>
           </ScreenFrame>
         )}

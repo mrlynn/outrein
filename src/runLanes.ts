@@ -1,7 +1,7 @@
 import type { TraceStep } from "./api";
 
 /** Swimlanes in the run debugger. Timing steps are omitted; they repeat the model duration. */
-export type Lane = "setup" | "model" | "tool" | "result" | "repair" | "verify";
+export type Lane = "setup" | "model" | "tool" | "subagent" | "result" | "repair" | "verify";
 
 export function laneOf(kind: string): Lane | null {
   switch (kind) {
@@ -17,6 +17,8 @@ export function laneOf(kind: string): Lane | null {
     case "permission":
     case "hook":
       return "tool";
+    case "subagent":
+      return "subagent";
     case "tool_result":
       return "result";
     case "repair":
@@ -36,6 +38,8 @@ export function laneLabel(lane: Lane): string {
       return "Model";
     case "tool":
       return "Tool call";
+    case "subagent":
+      return "Subagent";
     case "result":
       return "Result";
     case "repair":
@@ -49,7 +53,7 @@ export function laneLabel(lane: Lane): string {
   }
 }
 
-export const LANE_ORDER: Lane[] = ["setup", "model", "tool", "result", "repair", "verify"];
+export const LANE_ORDER: Lane[] = ["setup", "model", "tool", "subagent", "result", "repair", "verify"];
 
 export interface VisibleStep {
   step: TraceStep;

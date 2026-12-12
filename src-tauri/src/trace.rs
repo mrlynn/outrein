@@ -37,6 +37,9 @@ pub struct TraceStep {
     /// Raw tool-call text, kept even when parsing failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw: Option<String>,
+    /// A subagent's own run, nested under the step that started it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<TraceStep>,
 }
 
 /// Messages, tool schemas, and options sent for one model turn.
@@ -223,8 +226,16 @@ pub struct TraceView {
 /// Model steps become timing samples. A pass flag is applied by the caller so
 /// a multi-step run counts as one probe, not one pass per step.
 pub fn timing_samples(steps: &[TraceStep]) -> Vec<crate::cost::TimingSample> {
-    steps
-        .iter()
+    // A subagent's model steps cost the same as the main agent's.
+    let mut flat: Vec<&TraceStep> = Vec::new();
+    fn walk<'a>(steps: &'a [TraceStep], out: &mut Vec<&'a TraceStep>) {
+        for step in steps {
+            out.push(step);
+            walk(&step.children, out);
+        }
+    }
+    walk(steps, &mut flat);
+    flat.into_iter()
         .filter(|step| step.kind == "model")
         .filter_map(|step| {
             let response = step.response.as_ref()?;
@@ -446,6 +457,21 @@ impl Builder {
     pub fn steps(&self) -> &[TraceStep] {
         &self.steps
     }
+
+    /// Adds a step that carries another run's steps, such as a subagent's.
+    pub fn nest(
+        &mut self,
+        kind: &str,
+        title: impl Into<String>,
+        body: impl Into<String>,
+        duration_ms: Option<u64>,
+        children: Vec<TraceStep>,
+    ) {
+        self.step(kind, title, body, duration_ms);
+        if let Some(last) = self.steps.last_mut() {
+            last.children = children;
+        }
+    }
 }
 
 pub fn begin(state: &crate::AppState, conv: &str, model: &str) {
@@ -555,6 +581,31 @@ pub fn record_step(
         return;
     };
     builder.step(kind, title, body, duration_ms);
+}
+
+/// Starts a separate timeline under `key`, for a subagent of the run at `conv`.
+pub fn begin_child(state: &crate::AppState, key: &str, model: &str) {
+    begin(state, key, model);
+}
+
+/// Ends the timeline at `key` and nests its steps under one step of the run at `parent`.
+pub fn finish_child(
+    state: &crate::AppState,
+    key: &str,
+    parent: &str,
+    title: &str,
+    body: &str,
+    duration_ms: u64,
+) {
+    let mut logs = state.trace_logs.lock().unwrap();
+    let Some(child) = logs.remove(key) else {
+        return;
+    };
+    let mut steps = child.steps;
+    annotate_recovery(&mut steps);
+    if let Some(builder) = logs.get_mut(parent) {
+        builder.nest("subagent", title, body, Some(duration_ms), steps);
+    }
 }
 
 pub fn finish(state: &crate::AppState, conv: &str, title: &str) {
@@ -1057,6 +1108,7 @@ fn blank_step(
         context: None,
         failure: None,
         raw: None,
+        children: Vec::new(),
     }
 }
 

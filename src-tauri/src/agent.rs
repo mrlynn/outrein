@@ -23,6 +23,7 @@ use crate::plan::{self, PlanDecision, PlanStatus, PlanView};
 use crate::prompt_tools;
 use crate::repo_map;
 use crate::router::{self, PriorTool};
+use crate::subagent;
 use crate::think;
 use crate::tools::{self, Permission};
 use crate::verify::{self, VerifyAction, VerifyState};
@@ -72,6 +73,10 @@ pub enum ChatEvent {
         /// Why a hook asked for approval, if one did.
         #[serde(skip_serializing_if = "Option::is_none")]
         hook: Option<String>,
+        /// Set when a subagent made the call. Its calls are not in the chat,
+        /// so the card is drawn from this.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        subagent: Option<SubagentAsk>,
     },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
@@ -93,6 +98,14 @@ pub enum ChatEvent {
         tokens_per_second: Option<f64>,
         cancelled: bool,
     },
+}
+
+/// A subagent's tool call waiting for approval.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentAsk {
+    pub agent: String,
+    pub call: StoredToolCall,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -167,6 +180,20 @@ pub const HEADLESS_REFUSAL: &str = "This tool call needs approval and nobody is 
 
 fn unattended() -> Option<Unattended> {
     UNATTENDED.try_with(|v| *v).ok()
+}
+
+tokio::task_local! {
+    /// Turns subagents on or off for one run, whatever Settings say.
+    static SUBAGENTS: bool;
+}
+
+/// Runs `fut` with subagents forced on or off. The headless runner uses it.
+pub async fn with_subagents<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    SUBAGENTS.scope(on, fut).await
+}
+
+fn subagents_override() -> Option<bool> {
+    SUBAGENTS.try_with(|v| *v).ok()
 }
 
 /// How a model is asked to call tools.
@@ -412,6 +439,27 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
+    // Subagents get the main agent's tools (already narrowed by the profile),
+    // then the delegate tool is offered on top when the profile allows it.
+    let subagent_tools = tool_defs.clone();
+    let agents = if use_tools
+        && profile
+            .as_ref()
+            .is_none_or(|p| p.allows(subagent::DELEGATE_TOOL))
+    {
+        subagent::active(&state.db.lock().unwrap(), subagents_override())?
+    } else {
+        Vec::new()
+    };
+    if !agents.is_empty() {
+        tool_defs.push(subagent::delegate_def(&agents));
+    }
+    let delegation = (!agents.is_empty()).then(|| Delegation {
+        agents,
+        tool_defs: &subagent_tools,
+        chat_model: &model,
+        workspace: workspace.as_deref(),
+    });
     let profile_prompt = profile
         .as_ref()
         .map(|p| p.system_prompt.trim().to_string())
@@ -569,6 +617,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     workspace: ws_path.as_deref(),
                     profile: profile.as_ref(),
                     shell,
+                    trace_key: &conv,
+                    delegation: delegation.as_ref(),
+                    subagent: None,
                 };
                 for call in stored {
                     let (ok, output) = run_one(
@@ -678,6 +729,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         workspace: ws_path.as_deref(),
                         shell,
                         profile: profile.as_ref(),
+                        trace_key: &conv,
+                        delegation: None,
+                        subagent: None,
                     };
                     match run_verify(
                         state,
@@ -798,6 +852,21 @@ struct ToolCtx<'a> {
     workspace: Option<&'a std::path::Path>,
     profile: Option<&'a crate::profiles::Profile>,
     shell: tools::ShellPolicy,
+    /// Where trace steps go: the chat's run, or a subagent's nested run.
+    trace_key: &'a str,
+    /// Set when the delegate tool is on offer to this caller.
+    delegation: Option<&'a Delegation<'a>>,
+    /// The subagent making these calls, if one is.
+    subagent: Option<&'a str>,
+}
+
+/// What a delegate call needs from the main agent's run.
+struct Delegation<'a> {
+    agents: Vec<subagent::SubagentDef>,
+    /// The main agent's tools before delegate was added.
+    tool_defs: &'a [Value],
+    chat_model: &'a str,
+    workspace: Option<&'a str>,
 }
 
 enum VerifyOutcome {
@@ -1267,6 +1336,9 @@ async fn review_round(
             workspace: Some(ws),
             profile,
             shell,
+            trace_key: conv,
+            delegation: None,
+            subagent: None,
         };
         let verdict =
             run_verify(state, &ctx, command, 1, 1, overlay, false, on_event, cancel).await?;
@@ -1424,6 +1496,9 @@ async fn plan_phase(
         workspace: p.ws_path,
         profile: p.profile,
         shell: p.shell,
+        trace_key: p.conv,
+        delegation: None,
+        subagent: None,
     };
     send(
         p.on_event,
@@ -1689,7 +1764,19 @@ async fn run_one(
             ),
         ));
     }
-    let builtin = verify || tools::specs().iter().any(|s| s.name == call.name);
+    let delegate = call.name == subagent::DELEGATE_TOOL;
+    if delegate && ctx.delegation.is_none() {
+        let why = if ctx.subagent.is_some() {
+            "a subagent cannot delegate"
+        } else {
+            "subagents are off"
+        };
+        return Ok((
+            false,
+            format!("Error: `{}` is not available here: {why}.", call.name),
+        ));
+    }
+    let builtin = verify || delegate || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
     } else {
@@ -1715,7 +1802,7 @@ async fn run_one(
         workspace: ctx.workspace,
     };
     let pre = crate::hooks::pre_tool(&tool_hooks, &hook_env, &call.name, &call.arguments).await;
-    crate::hooks::record(state, ctx.conv, &pre.runs);
+    crate::hooks::record(state, ctx.trace_key, &pre.runs);
     let hook_reason = pre.reason();
     if pre.decision == Some(Permission::Deny) {
         let why = hook_reason.unwrap_or_else(|| "no reason given".into());
@@ -1757,7 +1844,7 @@ async fn run_one(
     if let Some(m) = &rule_match {
         crate::trace::record_note(
             state,
-            ctx.conv,
+            ctx.trace_key,
             "permission",
             &m.title(),
             shell_command.unwrap_or_default(),
@@ -1809,7 +1896,7 @@ async fn run_one(
             )?;
             crate::trace::record_note(
                 state,
-                ctx.conv,
+                ctx.trace_key,
                 "permission",
                 "Ask refused (headless)",
                 shell_command.unwrap_or(&call.name),
@@ -1836,6 +1923,10 @@ async fn run_one(
                         .map(|m| m.patterns.join(", ")),
                     hook: (pre.decision == Some(Permission::Ask))
                         .then(|| hook_reason.clone().unwrap_or_else(|| "a hook asked".into())),
+                    subagent: ctx.subagent.map(|agent| SubagentAsk {
+                        agent: agent.to_string(),
+                        call: call.clone(),
+                    }),
                 },
             )?;
             let decision = rx.await.unwrap_or(Decision::Deny);
@@ -1856,7 +1947,11 @@ async fn run_one(
             }
         }
     }
-    let (ok, output) = execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?;
+    let (ok, output) = if delegate {
+        run_subagent(state, ctx, call, overlay, review, on_event, cancel).await?
+    } else {
+        execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?
+    };
     let post = crate::hooks::post_tool(
         &tool_hooks,
         &hook_env,
@@ -1866,8 +1961,283 @@ async fn run_one(
         output,
     )
     .await;
-    crate::hooks::record(state, ctx.conv, &post.runs);
+    crate::hooks::record(state, ctx.trace_key, &post.runs);
     Ok((post.ok, post.output))
+}
+
+type BoxedToolRun<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<(bool, String)>> + Send + 'a>>;
+
+/// Runs a delegate call: a subagent with a clean context works through its
+/// own short loop and hands back one report. Its tool calls go through
+/// [`run_one`], so the profile, hooks, command rules and tool settings apply
+/// exactly as they do to the main agent. Its steps are nested in the trace.
+fn run_subagent<'a>(
+    state: &'a AppState,
+    ctx: &'a ToolCtx<'a>,
+    call: &'a StoredToolCall,
+    overlay: &'a mut Overlay,
+    review: bool,
+    on_event: &'a Channel<ChatEvent>,
+    cancel: &'a std::sync::atomic::AtomicBool,
+) -> BoxedToolRun<'a> {
+    Box::pin(async move {
+        let Some(delegation) = ctx.delegation else {
+            return Ok((false, "Error: subagents are not available here.".into()));
+        };
+        let (agent, task) = match subagent::parse_call(&delegation.agents, &call.arguments) {
+            Ok(found) => found,
+            Err(message) => return Ok((false, message)),
+        };
+        let model_key = subagent::resolve_model(agent, ctx.profile, delegation.chat_model);
+        let defs = subagent::tools_for(agent, delegation.tool_defs);
+        let instructions = delegation.workspace.and_then(project_instructions);
+        let system = subagent::system_prompt(agent, delegation.workspace, instructions.as_deref());
+        let key = format!("{}#subagent#{}", ctx.conv, call.id);
+        crate::trace::begin_child(state, &key, &model_key);
+        let sub_ctx = ToolCtx {
+            conv: ctx.conv,
+            turn_id: ctx.turn_id,
+            workspace: ctx.workspace,
+            profile: ctx.profile,
+            shell: ctx.shell,
+            trace_key: &key,
+            delegation: None,
+            subagent: Some(&agent.name),
+        };
+        let started = std::time::Instant::now();
+        let mut history = vec![ChatMessage::text("user", task.clone())];
+        let mut report: Option<String> = None;
+        let mut last_text = String::new();
+        let mut tool_calls = 0usize;
+        let mut steps = 0usize;
+        let mut switched_to_prompt = false;
+
+        let result: AppResult<()> = async {
+            while steps < subagent::MAX_SUBAGENT_STEPS {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(AppError::Other("cancelled".into()));
+                }
+                let (client, model_name) = state.client_for(&model_key)?;
+                let mode = tool_mode(state, &model_key)?;
+                let prefs = load_prefs(state, &model_key)?;
+                let prompt_mode = mode == ToolMode::Prompt && !defs.is_empty();
+                let mut sys = system.clone();
+                if prompt_mode {
+                    sys.push_str(&prompt_tools::instructions(&defs));
+                }
+                let mut wire = vec![ChatMessage::text("system", sys)];
+                if prompt_mode {
+                    wire.extend(prompt_tools::to_plain_history(history.clone()));
+                } else {
+                    wire.extend(history.iter().cloned());
+                }
+                if crate::vision::has_images(&wire) {
+                    crate::vision::strip_images(&mut wire, "subagents get text only");
+                }
+                let native = (!prompt_mode && !defs.is_empty()).then_some(defs.as_slice());
+                let tool_tokens = native
+                    .map(|t| {
+                        context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default())
+                    })
+                    .unwrap_or(0);
+                let budget = context::input_budget(prefs.num_ctx)
+                    .saturating_sub(tool_tokens)
+                    .max(128);
+                let used = context::fit_messages(&mut wire, budget).saturating_add(tool_tokens);
+                let mut params = GenParams::from_prefs(prefs, used);
+                params.logprobs = false;
+                params.keep_alive = Some(load_keep_alive(state));
+                let known: Vec<String> = defs
+                    .iter()
+                    .filter_map(|d| d["function"]["name"].as_str().map(str::to_string))
+                    .collect();
+                crate::trace::record_request(
+                    state,
+                    &key,
+                    &wire,
+                    native,
+                    prompt_mode,
+                    &params,
+                    &model_name,
+                    &known,
+                );
+                send(
+                    on_event,
+                    ChatEvent::Step {
+                        model: model_key.clone(),
+                        route: "subagent".into(),
+                        reason: agent.name.clone(),
+                    },
+                )?;
+                steps += 1;
+                let mut text = String::new();
+                let mut calls: Vec<ToolCall> = Vec::new();
+                let mut stats = crate::ollama::TurnStats::default();
+                let mut tps = None;
+                let turn_started = std::time::Instant::now();
+                let streamed = client
+                    .chat_stream(&model_name, &wire, native, &params, cancel, |chunk| {
+                        if cancel.load(Ordering::SeqCst) {
+                            return Err(AppError::Other("cancelled".into()));
+                        }
+                        stats.observe(&chunk);
+                        if let Some(m) = chunk.message {
+                            text.push_str(&m.content);
+                            if let Some(more) = m.tool_calls {
+                                calls.extend(more);
+                            }
+                        }
+                        if let (Some(n), Some(ns)) = (chunk.eval_count, chunk.eval_duration)
+                            && ns > 0
+                        {
+                            tps = Some(n as f64 / (ns as f64 / 1e9));
+                        }
+                        Ok(())
+                    })
+                    .await;
+                if let Err(e) = streamed {
+                    if mode == ToolMode::Auto
+                        && native.is_some()
+                        && text.is_empty()
+                        && !switched_to_prompt
+                        && backend::is_tools_unsupported(&e)
+                    {
+                        db::set_setting(
+                            &state.db.lock().unwrap(),
+                            &tool_mode_key(&model_key),
+                            "prompt",
+                        )?;
+                        crate::trace::record_note(
+                            state,
+                            &key,
+                            "repair",
+                            "Switched to prompt-mode tools",
+                            "The server refused native tool calling, so the subagent's next turn describes the tools in the system prompt.",
+                        );
+                        switched_to_prompt = true;
+                        steps -= 1;
+                        continue;
+                    }
+                    crate::trace::record_abandoned(state, &key, &e.to_string());
+                    return Err(e);
+                }
+                let (answer, parsed) = saved_reply(&text, prompt_mode);
+                if prompt_mode && calls.is_empty() {
+                    calls = parsed;
+                }
+                for c in &mut calls {
+                    c.normalize();
+                }
+                crate::trace::record_model(
+                    state,
+                    &key,
+                    &answer,
+                    &calls,
+                    tps,
+                    turn_started.elapsed().as_millis() as u64,
+                    &stats,
+                );
+                let visible = think::strip(&answer).trim().to_string();
+                if calls.is_empty() {
+                    report = Some(visible);
+                    return Ok(());
+                }
+                last_text = visible.clone();
+                let stored: Vec<StoredToolCall> = calls
+                    .iter()
+                    .map(|c| StoredToolCall {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        name: c.function.name.clone(),
+                        arguments: c.function.arguments.clone(),
+                        parse_error: c.parse_error.clone(),
+                        diff: if review {
+                            overlay.preview(
+                                ctx.workspace.unwrap_or(std::path::Path::new("")),
+                                &c.function.name,
+                                &c.function.arguments,
+                            )
+                        } else {
+                            diff::preview(ctx.workspace, &c.function.name, &c.function.arguments)
+                        },
+                        note: (c.function.name == "run_shell").then(|| ctx.shell.card_note()),
+                    })
+                    .collect();
+                history.push(ChatMessage {
+                    role: "assistant".into(),
+                    content: visible,
+                    tool_calls: Some(
+                        stored
+                            .iter()
+                            .map(|c| ToolCall {
+                                id: Some(c.id.clone()),
+                                function: ToolCallFunction {
+                                    name: c.name.clone(),
+                                    arguments: c.arguments.clone(),
+                                },
+                                parse_error: c.parse_error.clone(),
+                                raw: None,
+                            })
+                            .collect(),
+                    ),
+                    ..Default::default()
+                });
+                for c in &stored {
+                    tool_calls += 1;
+                    let (ok, output) = if subagent::allows(agent, &c.name) {
+                        run_one(state, &sub_ctx, c, overlay, review, on_event, cancel).await?
+                    } else {
+                        (
+                            false,
+                            format!(
+                                "Error: `{}` is not one of the tools subagent `{}` may use.",
+                                c.name, agent.name
+                            ),
+                        )
+                    };
+                    crate::trace::record_tool_result(state, &key, &c.name, ok, &output);
+                    history.push(ChatMessage {
+                        role: "tool".into(),
+                        content: output,
+                        tool_name: Some(c.name.clone()),
+                        tool_call_id: Some(c.id.clone()),
+                        ..Default::default()
+                    });
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err(AppError::Other("cancelled".into()));
+                    }
+                }
+            }
+            Ok(())
+        }
+        .await;
+
+        let (ok, text) = match (&result, report) {
+            (Err(e), _) => (false, format!("Subagent `{}` failed: {e}", agent.name)),
+            (Ok(()), Some(found)) => (
+                true,
+                subagent::report(&agent.name, &found, tool_calls, steps),
+            ),
+            (Ok(()), None) => (false, subagent::out_of_steps(&agent.name, &last_text)),
+        };
+        let model_label = backend::split_key(&model_key).1.to_string();
+        crate::trace::finish_child(
+            state,
+            &key,
+            ctx.trace_key,
+            &format!(
+                "Subagent · {} · {model_label} · {}",
+                agent.name,
+                if ok { "reported" } else { "no report" }
+            ),
+            &format!("Task:\n{task}\n\nReturned to the main agent:\n{text}"),
+            started.elapsed().as_millis() as u64,
+        );
+        if cancel.load(Ordering::SeqCst) {
+            return Err(AppError::Other("cancelled".into()));
+        }
+        Ok((ok, text))
+    })
 }
 
 /// Runs a call that has passed its permission checks.
@@ -4230,5 +4600,292 @@ mod tests {
         .unwrap();
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert!(!seen.lock().unwrap()[0].contains("Plan mode"));
+    }
+    fn tool_reply(name: &str, args: Value) -> String {
+        let reply = serde_json::json!({
+            "message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": name, "arguments": args}}]},
+            "done": true
+        });
+        format!("{reply}\n")
+    }
+
+    fn text_reply(text: &str) -> String {
+        let reply =
+            serde_json::json!({"message": {"role": "assistant", "content": text}, "done": true});
+        format!("{reply}\n")
+    }
+
+    fn request_tool_names(body: &str) -> Vec<String> {
+        let v: Value = serde_json::from_str(body).unwrap();
+        v["tools"]
+            .as_array()
+            .map(|tools| {
+                tools
+                    .iter()
+                    .filter_map(|t| t["function"]["name"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn an_explorer_works_in_a_clean_context_and_reports_back() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply(
+                "delegate",
+                serde_json::json!({"agent": "explorer", "task": "Read a.txt and report the code in it."}),
+            ),
+            tool_reply("read_file", serde_json::json!({"path": "a.txt"})),
+            text_reply("a.txt holds the code secret-42."),
+            text_reply("The code is secret-42."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "secret-42");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            subagent::set_enabled(&conn, true).unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "PARENT-ONLY: what code is in a.txt?".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        let reqs = seen.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 4);
+        // The main agent is offered delegate; the explorer only the read-only tools.
+        assert!(request_tool_names(&reqs[0]).contains(&"delegate".to_string()));
+        let sub_tools = request_tool_names(&reqs[1]);
+        assert!(
+            sub_tools.contains(&"read_file".to_string()),
+            "{sub_tools:?}"
+        );
+        for locked in ["write_file", "search_replace", "run_shell", "delegate"] {
+            assert!(!sub_tools.contains(&locked.to_string()), "{sub_tools:?}");
+        }
+        // Clean context: the brief is there, the chat is not.
+        assert!(reqs[1].contains("Read a.txt and report the code in it."));
+        assert!(!reqs[1].contains("PARENT-ONLY"));
+        assert!(reqs[2].contains("secret-42"));
+        // The main agent sees only the report, not the file it came from.
+        assert!(reqs[3].contains("Report from subagent `explorer`"));
+
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let roles: Vec<&str> = msgs.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+        assert_eq!(msgs[2].tool_ok, Some(true));
+        assert!(msgs[2].content.contains("a.txt holds the code secret-42."));
+        assert_eq!(msgs[3].content, "The code is secret-42.");
+
+        let events = events.lock().unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|e| e["event"] == "step" && e["data"]["route"] == "subagent")
+        );
+
+        let trace = crate::trace::latest_for_conversation(&state.db.lock().unwrap(), &conv.id)
+            .unwrap()
+            .unwrap();
+        let nested = trace
+            .steps
+            .iter()
+            .find(|s| s.kind == "subagent")
+            .expect("a subagent step");
+        assert!(
+            nested.title.starts_with("Subagent · explorer"),
+            "{}",
+            nested.title
+        );
+        let kinds: Vec<&str> = nested.children.iter().map(|s| s.kind.as_str()).collect();
+        assert_eq!(
+            kinds.iter().filter(|k| **k == "model").count(),
+            2,
+            "{kinds:?}"
+        );
+        assert!(kinds.contains(&"tool_result"), "{kinds:?}");
+        // The subagent's steps are not mixed into the main agent's timeline.
+        assert_eq!(trace.steps.iter().filter(|s| s.kind == "model").count(), 2);
+    }
+
+    #[tokio::test]
+    async fn subagent_calls_ask_for_approval_with_the_agent_named() {
+        let (url, _) = fake_ollama(vec![
+            tool_reply(
+                "delegate",
+                serde_json::json!({"agent": "worker", "task": "Create b.txt containing x."}),
+            ),
+            tool_reply(
+                "write_file",
+                serde_json::json!({"path": "b.txt", "content": "x"}),
+            ),
+            text_reply("I was not allowed to write b.txt."),
+            text_reply("The write was denied."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            subagent::set_enabled(&conn, true).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let ask = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|e| e["event"] == "approvalNeeded")
+                    .cloned();
+                if let Some(ask) = ask {
+                    assert_eq!(ask["data"]["subagent"]["agent"], "worker");
+                    assert_eq!(ask["data"]["subagent"]["call"]["name"], "write_file");
+                    let id = ask["data"]["callId"].as_str().unwrap().to_string();
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(Decision::Deny).unwrap();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "make b".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        assert!(!std::path::Path::new(&ws).join("b.txt").exists());
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            msgs[2].content.contains("I was not allowed"),
+            "{}",
+            msgs[2].content
+        );
+        assert_eq!(msgs[3].content, "The write was denied.");
+    }
+
+    #[tokio::test]
+    async fn headless_subagents_follow_rules_and_settings() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply(
+                "delegate",
+                serde_json::json!({"agent": "worker", "task": "Tidy up."}),
+            ),
+            format!(
+                "{}\n",
+                serde_json::json!({
+                    "message": {"role": "assistant", "content": "", "tool_calls": [
+                        {"function": {"name": "run_shell", "arguments": {"command": "echo rule-ok"}}},
+                        {"function": {"name": "run_shell", "arguments": {"command": "rm -rf build"}}},
+                        {"function": {"name": "write_file", "arguments": {"path": "b.txt", "content": "x"}}},
+                        {"function": {"name": "delegate", "arguments": {"agent": "worker", "task": "again"}}}
+                    ]},
+                    "done": true
+                })
+            ),
+            text_reply("Echo ran; the rest was refused."),
+            text_reply("Done."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            // Subagents stay off in Settings: the run turns them on, like --subagents on.
+            crate::rules::add(&conn, "echo *", Permission::Allow).unwrap();
+            crate::rules::add(&conn, "rm *", Permission::Deny).unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        with_subagents(
+            true,
+            run_unattended(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "go".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                HEADLESS_DENY,
+                &ch,
+            ),
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        let results = &reqs[2];
+        assert!(results.contains("rule-ok"), "{results}");
+        assert!(
+            results.contains("blocked commands matching `rm *`"),
+            "{results}"
+        );
+        assert!(results.contains("nobody is present"), "{results}");
+        assert!(
+            results.contains("`delegate` is not one of the tools"),
+            "{results}"
+        );
+        assert!(!std::path::Path::new(&ws).join("b.txt").exists());
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "approvalNeeded")
+        );
+        let trace = crate::trace::latest_for_conversation(&state.db.lock().unwrap(), &conv.id)
+            .unwrap()
+            .unwrap();
+        let nested = trace.steps.iter().find(|s| s.kind == "subagent").unwrap();
+        assert!(nested.children.iter().any(|s| s.kind == "permission"));
+    }
+
+    #[tokio::test]
+    async fn delegate_is_not_offered_when_subagents_are_off() {
+        let (url, seen) = fake_ollama(vec![text_reply("Hi.")]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "hi".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap();
+        assert!(!request_tool_names(&reqs[0]).contains(&"delegate".to_string()));
     }
 }

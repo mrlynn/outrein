@@ -22,6 +22,7 @@ export const DIAL_ORDER: Dial[] = [
   "numCtx",
   "think",
   "planFirst",
+  "delegate",
 ];
 
 export interface DialCopy {
@@ -110,6 +111,13 @@ export const DIALS: DialCopy[] = [
     about: "Plan first asks the model for a numbered plan before it acts, approves that plan as written, and then runs the probe. It is the Lab version of plan mode in chat.",
     expect: "Each trial makes two model calls, so latency and prompt tokens rise. Watch whether the pass rate rises enough to pay for them.",
   },
+  {
+    id: "delegate",
+    label: "Subagent",
+    short: "subagent",
+    about: "Single agent runs the probe directly. Delegating makes the model hand the probe to a subagent with the delegate tool. The subagent starts with a clean context: the probe’s system prompt and tools, and only the brief it was given. If it calls a tool, that call is scored. Otherwise its report goes back to the main model, whose answer is scored.",
+    expect: "Each trial makes two or three model calls, but each call sees less. Watch the pass rate: a model that writes a weak brief loses details the subagent needed. Pair it with a small context size to see what isolation buys a small-window model.",
+  },
 ];
 
 export const ONE_DIAL_NOTE =
@@ -139,7 +147,8 @@ export function dialCopy(dial: Dial): DialCopy {
     case "numPredict":
     case "numCtx":
     case "think":
-    case "planFirst": {
+    case "planFirst":
+    case "delegate": {
       const found = DIALS.find((item) => item.id === dial);
       if (found) return found;
       throw new Error(dial);
@@ -164,6 +173,7 @@ export function defaultVariant(): LabVariant {
     numCtx: 4096,
     think: false,
     planFirst: false,
+    delegate: false,
   };
 }
 
@@ -201,6 +211,8 @@ export function sameDial(dial: Dial, a: LabVariant, b: LabVariant): boolean {
       return a.think === b.think;
     case "planFirst":
       return !!a.planFirst === !!b.planFirst;
+    case "delegate":
+      return !!a.delegate === !!b.delegate;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -249,6 +261,9 @@ export function collapseToDial(base: LabVariant, other: LabVariant, dial: Dial):
     case "planFirst":
       next.planFirst = !!other.planFirst;
       break;
+    case "delegate":
+      next.delegate = !!other.delegate;
+      break;
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -294,6 +309,11 @@ export function diverge(base: LabVariant, dial: Dial): LabVariant {
       break;
     case "planFirst":
       next.planFirst = !base.planFirst;
+      if (next.planFirst) next.delegate = false;
+      break;
+    case "delegate":
+      next.delegate = !base.delegate;
+      if (next.delegate) next.planFirst = false;
       break;
     default: {
       const unexpected: never = dial;
@@ -328,6 +348,8 @@ export function dialValue(dial: Dial, variant: LabVariant): string {
       return variant.think ? "on" : "off";
     case "planFirst":
       return variant.planFirst ? "on" : "off";
+    case "delegate":
+      return variant.delegate ? "delegating" : "single";
     default: {
       const unexpected: never = dial;
       return unexpected;
