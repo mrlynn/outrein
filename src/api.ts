@@ -298,6 +298,45 @@ export interface ApprovalHint {
   suggestedPattern?: string;
   /** The ask rule that paused this command. */
   rule?: string;
+  /** Why a hook asked for approval of this call. */
+  hook?: string;
+}
+
+/** When a lifecycle hook runs. */
+export type HookEvent = "turnStart" | "preToolUse" | "postToolUse" | "turnStop";
+
+/** A user-configured shell command run at a point in each turn. */
+export interface Hook {
+  id: string;
+  event: HookEvent;
+  /** Tool-name globs split on `|`, for tool events. Empty matches every tool. */
+  matcher: string;
+  command: string;
+  timeoutSecs: number;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface HookSettings {
+  /** The master switch for every hook. */
+  enabled: boolean;
+  hooks: Hook[];
+}
+
+export interface HookDraft {
+  id?: string;
+  event: HookEvent;
+  matcher: string;
+  command: string;
+  timeoutSecs?: number;
+  enabled?: boolean;
+}
+
+/** What a hook did with a sample event, from the Test button. */
+export interface HookTestResult {
+  input: string;
+  title: string;
+  body: string;
 }
 
 export interface Message {
@@ -1267,6 +1306,12 @@ export const api = {
   addCommandRule: (pattern: string, action: Permission) =>
     invoke<CommandRule>("add_command_rule", { pattern, action }),
   removeCommandRule: (id: string) => invoke<void>("remove_command_rule", { id }),
+  getHookSettings: () => invoke<HookSettings>("get_hook_settings"),
+  saveHook: (hook: HookDraft) => invoke<Hook>("save_hook", { hook }),
+  removeHook: (id: string) => invoke<void>("remove_hook", { id }),
+  setHooksEnabled: (enabled: boolean) => invoke<void>("set_hooks_enabled", { enabled }),
+  testHook: (id: string, workspace: string | null) =>
+    invoke<HookTestResult>("test_hook", { id, workspace }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
   addMcpServer: (server: {
     name: string;

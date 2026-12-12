@@ -57,6 +57,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 - Every tool call shows as a card with its arguments and result
 - Per-tool permissions in Settings: Allow, Ask (approve/deny each call) or Deny. Reads default to Allow; writes, shell and web default to Ask. "Always allow" on an approval card flips a tool to Allow
 - Shell command rules in Settings → Tools, such as allow `npm test *` or deny `rm -rf*`. They are checked before the run_shell permission: a deny on any part of a line such as `a && b` wins, and allow needs every part allowed and no `$(...)`. Save one from a shell approval card with "Save a rule for commands like this". Runs shows which rule decided each command
+- Lifecycle hooks in Settings → Hooks: shell commands that run at turn start, before a tool call, after a tool call and at turn stop. Each gets the event as JSON on stdin. A hook answers with exit 2 (deny, stderr is the reason) or JSON on stdout such as `{"decision":"ask","reason":"touches prod"}`, `{"arguments":{...}}` to rewrite a call, `{"output":"..."}` or `{"context":"..."}` after a call. For a tool call the order is: profile allow-list, before-tool hooks, shell command rules, then the tool's own setting, and the strictest answer wins. A hook that crashes or times out is ignored. Every hook run is a step in Runs, and the Test button runs a hook once with a sample event
 - **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
@@ -171,6 +172,7 @@ src-tauri/src/
   repo_map.rs        Capped workspace tree and top-level signatures for the system prompt
   index.rs           Workspace code index: chunk, embed with Ollama, store in SQLite, `search_code`
   tools.rs           Built-in tools, workspace sandboxing, macOS Seatbelt for the shell, permissions
+  hooks.rs           Lifecycle hooks: user shell commands at turn start and stop and around each tool call
   rules.rs           Shell command pattern rules (allow, ask, deny), checked before the run_shell permission
   mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture
   backend.rs         Model servers config, `backend::model` keys, listing across servers
