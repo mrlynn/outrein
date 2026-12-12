@@ -6,17 +6,21 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 ## What you can learn
 
-**Explore.** Installed Ollama models and Hugging Face model cards, in plain language: architecture, parameter count, context length, quantization, an estimated VRAM fit, the chat template, tool calling, and benchmarks copied from the model card with the source named.
+**Explore.** Installed Ollama models and Hugging Face model cards, in plain language: architecture, parameter count, context length, quantization, an estimated VRAM fit, the chat template, tool calling, and benchmarks copied from the model card with the source named. A model’s page also shows its fingerprint and its family.
 
-**Compare.** Two to four models, a spec table of what differs, and the same prompt streaming in each column. Token lens can mark the first token where two replies diverge.
+**Fingerprint.** A radar of how a model behaved on this machine: instruction following, JSON, tool calling, reasoning, code, long-context recall, refusal, verbosity, and speed. Each axis is the mean of your own probe scores and, for long context, the recall map. One sample is drawn dashed. An axis with no samples is left empty. Hover or focus an axis to see which probes and runs produced it, how many samples, and the date. **Fingerprint this model** runs only the probes still missing. The same chart overlays two to four models in Compare, in each model’s color, and it is saved on an experiment card when a run measured any axis.
 
-**Test.** A curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, latency, tokens per second). The scorecard shows the raw reply and the harness trace. Bake-off runs one task on isolated copies of a workspace. The Lab tab is a harness A/B test: one model, two variants that differ in one dial, repeated N times, with the mean, the spread, and whether the gap is within that noise. Recall plants one fact at several depths and lengths and draws whether the model still has it.
+**Family.** A lineage of base models, fine-tunes, quantizations, merges, and adapters. Links come from the cached Hugging Face card (`base_model`, `base_model_relation`, and `base_model:` tags) and from Ollama (`parent_model`, quantization, and the Modelfile `FROM` line). A solid edge was named by that source. A dashed edge is inferred, and the table says so. Installed models are highlighted. The Family tab is the whole library; a model’s page shows its own branch. The graph is cached in SQLite. If Hugging Face does not answer, the saved copy and the models installed here still draw.
+
+**Compare.** Two to four models, a spec table of what differs, the fingerprint overlay when you have local scores, and the same prompt streaming in each column. Token lens can mark the first token where two replies diverge.
+
+**Test.** A curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, refusal, verbosity, latency, tokens per second). The scorecard shows the raw reply and the harness trace. Bake-off runs one task on isolated copies of a workspace. The Lab tab is a harness A/B test: one model, two variants that differ in one dial, repeated N times, with the mean, the spread, and whether the gap is within that noise. Recall plants one fact at several depths and lengths and draws whether the model still has it.
 
 **This machine.** A leaderboard of your own probe and lab runs: model, quantization, tokens per second, time to first token (load time plus prompt evaluation), VRAM from Ollama, probe score, and when you last ran it. Filter to models that fit and score above a line you choose.
 
 **Guess.** Before a probe run, optionally pick the model you think will pass each probe. The scorecard marks the guesses and keeps a running intuition score. On a token-lens reply you can guess the next word, then reveal the model’s top choices.
 
-**Cards.** Save a probe scorecard, a bake-off, or a lab result as a card: the question, the dials, the verdict, a small chart, and the facts needed to run it again (model digest and quantization, harness variant, probe pack and version, Ollama version, chip, memory, and OS). Export JSON or a PNG. Open a card someone else exported and re-run it here. The comparison says **similar** or **different**. The same settings can still diverge across hardware, even at temperature 0 with a fixed seed, so a match is not called identical. Older results that were saved before these facts existed show unknown.
+**Cards.** Save a probe scorecard, a bake-off, or a lab result as a card: the question, the dials, the verdict, a small chart, the fingerprint when the run measured one, and the facts needed to run it again (model digest and quantization, harness variant, probe pack and version, Ollama version, chip, memory, and OS). Export JSON or a PNG. Open a card someone else exported and re-run it here. The comparison says **similar** or **different**. The same settings can still diverge across hardware, even at temperature 0 with a fixed seed, so a match is not called identical. Older results that were saved before these facts existed show unknown.
 
 **Packs.** The built-in suite ships as a pack. You can add another pack from a folder or a Git URL: a manifest with a name, version, author, categories, and a line about what each probe teaches. Packs are JSON and TOML only. The app never runs code from an imported pack, and it asks before it copies one. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses. Packs can be enabled, disabled, updated, or removed.
 
@@ -141,6 +145,8 @@ src-tauri/src/
   probes.rs          Probe definitions (JSON/TOML), scoring, and the probe runner
   packs.rs           Probe packs: manifest checks, no executable content, folder and git import
   cards.rs           Experiment cards, export, and similar-versus-different re-runs
+  fingerprint.rs     Local fingerprint scoring: nine axes, confidence, and the probes still missing
+  lineage.rs         Model family graph: cited and inferred links, cached in SQLite
   board.rs           This machine’s leaderboard: speed, time to first token, memory, score
   predict.rs         Guesses before a probe run, and the running intuition score
   repro.rs           Model digest, Ollama version, and machine facts stored with a result
@@ -177,7 +183,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 
 ```sh
 npm run build                                       # type-check + bundle the UI
-npm test                                            # Vitest, including cards, the leaderboard, prediction, the token lens, and the lab scorecard
+npm test                                            # Vitest, including the fingerprint radar, the family graph, cards, the leaderboard, prediction, the token lens, and the lab scorecard
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
                                                     # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```

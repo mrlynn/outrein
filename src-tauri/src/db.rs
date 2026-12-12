@@ -347,6 +347,26 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_predictions_kind ON predictions(kind, created_at);
     "#,
+    // v16: model lineage and recall-map history. New tables only, so older rows stay readable.
+    r#"
+    CREATE TABLE lineage_edges (
+        child_id    TEXT NOT NULL,
+        parent_id   TEXT NOT NULL,
+        relation    TEXT NOT NULL,
+        citation    TEXT NOT NULL,
+        inferred    INTEGER NOT NULL,
+        fetched_at  TEXT NOT NULL,
+        PRIMARY KEY (child_id, parent_id, relation)
+    );
+    CREATE INDEX idx_lineage_parent ON lineage_edges(parent_id);
+    CREATE TABLE recall_runs (
+        id          TEXT PRIMARY KEY,
+        model       TEXT NOT NULL,
+        body        TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    CREATE INDEX idx_recall_runs_model ON recall_runs(model, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

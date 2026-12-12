@@ -654,6 +654,65 @@ export type RerunRecipe =
   | { kind: "bakeoff"; prompt: string; models: string[]; useTools: boolean; workspace: string; profileId: string | null }
   | { kind: "lab"; model: string; probeIds: string[]; variantA: unknown; variantB: unknown; repetitions: number };
 
+export type FingerprintConfidence = "none" | "low" | "solid";
+
+export interface FingerprintSource {
+  probeId: string;
+  title: string;
+  sessionId: string;
+  score: number;
+  createdAt: string;
+}
+
+export interface AxisScore {
+  id: string;
+  label: string;
+  /** 0 to 1. Null when this machine has not measured the axis. */
+  value: number | null;
+  confidence: FingerprintConfidence;
+  samples: number;
+  latest: string | null;
+  note: string;
+  sources: FingerprintSource[];
+}
+
+export interface Fingerprint {
+  model: string;
+  axes: AxisScore[];
+}
+
+export interface FingerprintPlan {
+  fingerprint: Fingerprint;
+  missingProbeIds: string[];
+  lowProbeIds: string[];
+}
+
+export type LineageRelation = "finetune" | "quantized" | "merge" | "adapter";
+
+export interface LineageLink {
+  childId: string;
+  parentId: string;
+  relation: LineageRelation;
+  citation: string;
+  inferred: boolean;
+}
+
+export interface LineageNode {
+  id: string;
+  label: string;
+  installed: boolean;
+  downloads: number | null;
+  family: string | null;
+}
+
+export interface LineageGraph {
+  focus: string | null;
+  nodes: LineageNode[];
+  links: LineageLink[];
+  offline: boolean;
+  note: string;
+}
+
 export interface ExperimentCard {
   schema: number;
   id: string;
@@ -669,6 +728,8 @@ export interface ExperimentCard {
   points: ScorePoint[];
   rerun: RerunRecipe;
   note: string;
+  /** Present when the card's runs measured at least one fingerprint axis. */
+  fingerprints?: Fingerprint[] | null;
 }
 
 export interface CardSummary {
@@ -1059,6 +1120,9 @@ export const api = {
   },
   cancelRecallMap: () => invoke<void>("cancel_recall_map"),
   latestRecallMap: () => invoke<RecallRun | null>("latest_recall_map"),
+  modelFingerprint: (model: string) => invoke<Fingerprint>("model_fingerprint", { model }),
+  fingerprintPlan: (model: string) => invoke<FingerprintPlan>("fingerprint_plan", { model }),
+  lineageGraph: (focus: string | null) => invoke<LineageGraph>("lineage_graph", { focus }),
   listPacks: () => invoke<PackInfo[]>("list_packs"),
   previewPack: (path: string) => invoke<PackInfo>("preview_pack", { path }),
   importPackFolder: (path: string) => invoke<PackInfo>("import_pack_folder", { path }),

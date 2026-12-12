@@ -422,6 +422,106 @@ a:focus-visible,
   }
 }
 
+.oh-radar-grid {
+  fill: none;
+  stroke: var(--oh-separator);
+  stroke-width: 1;
+}
+.oh-radar-spoke {
+  stroke: var(--oh-separator);
+  stroke-width: 1;
+}
+.oh-radar-series {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.oh-radar-dot {
+  stroke: var(--oh-content);
+  stroke-width: 1.5;
+}
+.oh-radar-axis {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--oh-label);
+  font-family: inherit;
+}
+.oh-radar-missing {
+  font-size: 10px;
+  fill: var(--oh-label-3);
+  font-family: inherit;
+}
+.oh-lineage-edge {
+  fill: none;
+  stroke: var(--oh-label-3);
+  stroke-width: 1.25;
+}
+.oh-lineage-edge[data-inferred="true"] {
+  stroke-dasharray: 4 3;
+}
+.oh-lineage-label-bg {
+  fill: var(--oh-content);
+  stroke: var(--oh-separator);
+  stroke-width: 0.5;
+}
+.oh-lineage-label {
+  font-size: 11px;
+  fill: var(--oh-label-2);
+  font-family: inherit;
+}
+.oh-lineage-node {
+  width: 148px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 0.5px solid var(--oh-separator);
+  background: var(--oh-elevated);
+  color: var(--oh-label);
+  box-shadow: var(--oh-shadow-card);
+  font: inherit;
+  cursor: pointer;
+}
+.oh-lineage-node[data-installed="true"] {
+  border-color: var(--oh-accent);
+  box-shadow: inset 3px 0 0 var(--oh-accent);
+}
+.oh-lineage-node:focus-visible {
+  outline: 2px solid var(--oh-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-contrast: more) {
+  .oh-radar-series {
+    stroke-width: 2.75;
+  }
+  .oh-lineage-edge {
+    stroke-width: 2;
+  }
+  .oh-lineage-node {
+    border-width: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  .oh-radar-grid,
+  .oh-radar-spoke,
+  .oh-lineage-edge {
+    stroke: CanvasText;
+  }
+  .oh-radar-series {
+    stroke: CanvasText;
+  }
+  .oh-lineage-node {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+  .oh-lineage-node[data-installed="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

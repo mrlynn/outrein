@@ -11,11 +11,13 @@ mod db;
 mod diff;
 mod error;
 mod failures;
+mod fingerprint;
 mod fork;
 mod huggingface;
 mod ignore;
 mod index;
 mod lab;
+mod lineage;
 mod mcp;
 mod menu;
 mod ollama;
@@ -1774,6 +1776,7 @@ async fn run_recall_map(
         let conn = state.db.lock().unwrap();
         let json = serde_json::to_string(&run).unwrap_or_default();
         db::set_setting(&conn, RECALL_SETTING, &json)?;
+        fingerprint::save_recall(&conn, &run)?;
     }
     send_recall(&on_event, RecallEvent::Finished { run: run.clone() })?;
     Ok(run)
@@ -1793,6 +1796,135 @@ fn latest_recall_map(state: State<'_, AppState>) -> AppResult<Option<tokens::Rec
         return Ok(None);
     };
     Ok(serde_json::from_str(&raw).ok())
+}
+
+#[tauri::command]
+fn model_fingerprint(
+    state: State<'_, AppState>,
+    model: String,
+) -> AppResult<fingerprint::Fingerprint> {
+    fingerprint::for_model(&state.db.lock().unwrap(), &model)
+}
+
+#[tauri::command]
+fn fingerprint_plan(
+    state: State<'_, AppState>,
+    model: String,
+) -> AppResult<fingerprint::FingerprintPlan> {
+    fingerprint::plan_for_model(&state.db.lock().unwrap(), &model)
+}
+
+#[tauri::command]
+async fn lineage_graph(
+    state: State<'_, AppState>,
+    focus: Option<String>,
+) -> AppResult<lineage::LineageGraph> {
+    assemble_lineage(&state, focus.as_deref()).await
+}
+
+async fn assemble_lineage(
+    state: &AppState,
+    focus: Option<&str>,
+) -> AppResult<lineage::LineageGraph> {
+    let (cached_edges, hub_bodies) = {
+        let conn = state.db.lock().unwrap();
+        (
+            lineage::load_edges(&conn)?,
+            lineage::cached_hub_bodies(&conn)?,
+        )
+    };
+    let (installed, mut fresh_links) = local_lineage(state).await;
+    let mut extras = Vec::new();
+    for (_repo, body) in &hub_bodies {
+        if let Ok(parsed) = lineage::parse_hub_json(body) {
+            fresh_links.extend(parsed.links);
+            extras.push(parsed.node);
+        }
+    }
+    let offline = refresh_focus_card(state, focus, &mut fresh_links, &mut extras).await;
+    {
+        let conn = state.db.lock().unwrap();
+        lineage::upsert_edges(&conn, &fresh_links)?;
+    }
+    let mut links = cached_edges;
+    links.extend(fresh_links);
+    Ok(lineage::build_graph(
+        focus, &installed, &extras, links, offline,
+    ))
+}
+
+async fn local_lineage(state: &AppState) -> (Vec<lineage::LocalModel>, Vec<lineage::LineageLink>) {
+    let Some(url) = ollama_base(state) else {
+        return (Vec::new(), Vec::new());
+    };
+    let client = ollama::Ollama::new(&url);
+    let Ok(models) = client.list_models().await else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut installed = Vec::new();
+    let mut links = Vec::new();
+    for model in models.into_iter().take(24) {
+        let mut local = lineage::LocalModel {
+            name: model.name.clone(),
+            family: model.family.clone(),
+            installed: true,
+        };
+        if let Ok(show) = client.show(&model.name).await {
+            if local.family.is_none() {
+                local.family = show.family.clone();
+            }
+            links.extend(lineage::links_from_show(&model.name, &show));
+        }
+        installed.push(local);
+    }
+    let inferred = lineage::infer_quant_siblings(&installed);
+    let inferred: Vec<_> = inferred
+        .into_iter()
+        .filter(|link| {
+            !links
+                .iter()
+                .any(|existing| existing.child_id == link.child_id && !existing.inferred)
+        })
+        .collect();
+    links.extend(inferred);
+    (installed, links)
+}
+
+fn ollama_base(state: &AppState) -> Option<String> {
+    let configs = backend::load(&state.db.lock().unwrap()).ok()?;
+    configs
+        .into_iter()
+        .find(|cfg| cfg.enabled && cfg.kind == backend::Kind::Ollama)
+        .map(|cfg| cfg.base_url)
+}
+
+async fn refresh_focus_card(
+    state: &AppState,
+    focus: Option<&str>,
+    links: &mut Vec<lineage::LineageLink>,
+    extras: &mut Vec<lineage::LineageNode>,
+) -> bool {
+    let Some(repo) = focus.and_then(|id| id.strip_prefix("hf:")) else {
+        return false;
+    };
+    let Ok(hub) = huggingface::Hub::new() else {
+        return true;
+    };
+    match hub.model(repo).await {
+        Ok(body) => {
+            if let Ok(parsed) = lineage::parse_hub_json(&body) {
+                let id = parsed.node.id.clone();
+                extras.retain(|node| node.id != id);
+                links.retain(|link| link.child_id != id);
+                links.extend(parsed.links);
+                extras.push(parsed.node);
+            }
+            let conn = state.db.lock().unwrap();
+            let _ = catalog::cache_put(&conn, &format!("model:{repo}"), &body);
+            false
+        }
+        Err(_) => true,
+    }
 }
 
 pub(crate) fn title_from(text: &str) -> String {
@@ -2189,6 +2321,9 @@ pub fn run() {
             run_recall_map,
             cancel_recall_map,
             latest_recall_map,
+            model_fingerprint,
+            fingerprint_plan,
+            lineage_graph,
             list_packs,
             preview_pack,
             import_pack_folder,

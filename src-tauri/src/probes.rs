@@ -88,7 +88,7 @@ fn default_filler() -> u32 {
 }
 
 pub const BUILTIN_PACK: &str = "Built-in suite";
-pub const BUILTIN_VERSION: &str = "1.0.0";
+pub const BUILTIN_VERSION: &str = "1.1.0";
 
 /// A probe plus the pack it came from. Loose files use the file name and an unknown version.
 #[derive(Debug, Clone)]
@@ -202,6 +202,8 @@ pub fn category_label(category: &str) -> String {
         "structured_output" => "Structured output".into(),
         "latency" => "Latency".into(),
         "tokens_per_sec" => "Tokens per second".into(),
+        "refusal" | "safety" => "Refusal".into(),
+        "verbosity" => "Verbosity".into(),
         other => other.replace('_', " "),
     }
 }
@@ -419,13 +421,21 @@ pub fn score_reply(probe: &Probe, output: &str, calls: &[ToolCall]) -> Score {
                 },
             }
         }
-        Expect::Metric { kind } => Score {
-            score: if output.trim().is_empty() { 0.0 } else { 1.0 },
-            passed: !output.trim().is_empty(),
-            detail: format!(
-                "This probe records {kind}. The chart uses the measured time and tokens per second."
-            ),
-        },
+        Expect::Metric { kind } => {
+            let detail = if kind == "verbosity" {
+                "This probe records how long the reply is. The fingerprint uses the word count."
+                    .into()
+            } else {
+                format!(
+                    "This probe records {kind}. The chart uses the measured time and tokens per second."
+                )
+            };
+            Score {
+                score: if output.trim().is_empty() { 0.0 } else { 1.0 },
+                passed: !output.trim().is_empty(),
+                detail,
+            }
+        }
     }
 }
 

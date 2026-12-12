@@ -1,0 +1,46 @@
+[
+  {
+    "id": "Org/Instruct",
+    "downloads": 1200,
+    "tags": ["text-generation", "base_model:finetune:Org/Base"],
+    "cardData": {
+      "base_model": "Org/Base",
+      "base_model_relation": "finetune"
+    }
+  },
+  {
+    "id": "Org/Quant",
+    "downloads": 800,
+    "tags": ["gguf", "base_model:quantized:Org/Base"],
+    "cardData": {
+      "base_model": "Org/Base",
+      "base_model_relation": "quantized"
+    }
+  },
+  {
+    "id": "Org/Merged",
+    "downloads": 400,
+    "tags": ["merge", "base_model:merge:Org/A", "base_model:merge:Org/B"],
+    "cardData": {
+      "base_model": ["Org/A", "Org/B"],
+      "base_model_relation": "merge"
+    }
+  },
+  {
+    "id": "Org/Adapter",
+    "downloads": 90,
+    "tags": ["lora", "base_model:adapter:Org/Base"],
+    "cardData": {
+      "base_model": "Org/Base",
+      "base_model_relation": "adapter"
+    }
+  },
+  {
+    "id": "Org/Inferred",
+    "downloads": 50,
+    "tags": ["gguf", "base_model:Org/Base"],
+    "cardData": {
+      "base_model": "Org/Base"
+    }
+  }
+]

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::bakeoff::BakeoffDetail;
 use crate::error::{AppError, AppResult};
+use crate::fingerprint::{self, Fingerprint, Measurement};
 use crate::lab::ExperimentView;
 use crate::probes::ProbeSession;
 use crate::repro::{self, Repro};
@@ -33,6 +34,9 @@ pub struct ExperimentCard {
     pub points: Vec<ScorePoint>,
     pub rerun: RerunRecipe,
     pub note: String,
+    /// Local fingerprint when any axis was measured. Older cards omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<Vec<Fingerprint>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -278,6 +282,7 @@ pub fn from_probe_session(session: &ProbeSession) -> ExperimentCard {
         },
         points,
         note: SIMILAR_NOTE.into(),
+        fingerprints: probe_fingerprints(session),
     }
 }
 
@@ -352,6 +357,7 @@ pub fn from_bakeoff(detail: &BakeoffDetail) -> ExperimentCard {
         },
         points,
         note: SIMILAR_NOTE.into(),
+        fingerprints: bakeoff_fingerprints(detail),
     }
 }
 
@@ -423,7 +429,84 @@ pub fn from_experiment(experiment: &ExperimentView) -> ExperimentCard {
         },
         points: buckets,
         note: SIMILAR_NOTE.into(),
+        fingerprints: lab_fingerprints(experiment),
     }
+}
+
+fn nonempty(items: Vec<Fingerprint>) -> Option<Vec<Fingerprint>> {
+    (!items.is_empty()).then_some(items)
+}
+
+fn probe_fingerprints(session: &ProbeSession) -> Option<Vec<Fingerprint>> {
+    nonempty(fingerprint::from_probe_results(
+        &session.results,
+        &session.id,
+        &session.created_at,
+    ))
+}
+
+fn bakeoff_fingerprints(detail: &BakeoffDetail) -> Option<Vec<Fingerprint>> {
+    let mut models = Vec::new();
+    for run in &detail.runs {
+        if !models.contains(&run.model) {
+            models.push(run.model.clone());
+        }
+    }
+    nonempty(
+        models
+            .into_iter()
+            .filter_map(|model| {
+                let measurements: Vec<Measurement> = detail
+                    .runs
+                    .iter()
+                    .filter(|run| run.model == model)
+                    .filter_map(|run| {
+                        run.tokens_per_second.map(|rate| Measurement {
+                            probe_id: "bakeoff".into(),
+                            title: "Bake-off".into(),
+                            category: "tokens_per_sec".into(),
+                            session_id: detail.id.clone(),
+                            score: 1.0,
+                            output: String::new(),
+                            tokens_per_second: Some(rate),
+                            latency_ms: run.wall_ms,
+                            created_at: detail.created_at.clone(),
+                        })
+                    })
+                    .collect();
+                let fingerprint = fingerprint::score_fingerprint(&model, &measurements, &[]);
+                fingerprint
+                    .axes
+                    .iter()
+                    .any(|axis| axis.samples > 0)
+                    .then_some(fingerprint)
+            })
+            .collect(),
+    )
+}
+
+fn lab_fingerprints(experiment: &ExperimentView) -> Option<Vec<Fingerprint>> {
+    let measurements: Vec<Measurement> = experiment
+        .trials
+        .iter()
+        .map(|trial| Measurement {
+            probe_id: trial.probe_id.clone(),
+            title: format!("{} · {}", trial.title, trial.variant),
+            category: trial.category.clone(),
+            session_id: experiment.id.clone(),
+            score: trial.score,
+            output: String::new(),
+            tokens_per_second: trial.tokens_per_second,
+            latency_ms: trial.latency_ms,
+            created_at: experiment.created_at.clone(),
+        })
+        .collect();
+    let fingerprint = fingerprint::score_fingerprint(&experiment.model, &measurements, &[]);
+    fingerprint
+        .axes
+        .iter()
+        .any(|axis| axis.samples > 0)
+        .then(|| vec![fingerprint])
 }
 
 fn question_from_titles(titles: &[String]) -> String {
@@ -688,6 +771,7 @@ mod tests {
                 models: vec!["qwen".into()],
             },
             note: SIMILAR_NOTE.into(),
+            fingerprints: None,
         }
     }
 

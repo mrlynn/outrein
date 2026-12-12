@@ -81,6 +81,10 @@ pub struct Hub {
 
 impl Hub {
     pub fn new() -> AppResult<Self> {
+        Self::with_base(HUB)
+    }
+
+    pub(crate) fn with_base(base: impl Into<String>) -> AppResult<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))
@@ -91,7 +95,7 @@ impl Hub {
             })?;
         Ok(Self {
             http,
-            base: HUB.into(),
+            base: base.into(),
         })
     }
 

@@ -7,11 +7,15 @@ import {
   type BenchmarkClaim,
   type ExplorePage,
   type Explainer,
+  type FingerprintPlan,
+  type LineageGraph as LineageGraphData,
   type ModelCard,
   type ModelProfile,
   type PullEvent,
 } from "../api";
 import { EmptyNote, ErrorNote, formatBytes, openLink } from "./learn";
+import { LineageGraph } from "./LineageGraph";
+import { RadarChart } from "./RadarChart";
 import { ScreenFrame, TabBar, Term, findExplainer } from "./frame";
 import { estimateKvBytes, tileFacts, toolLabel } from "../ui/format";
 
@@ -23,16 +27,31 @@ interface Props {
   active?: boolean;
   fixturePage?: ExplorePage;
   fixtureDetail?: ModelProfile;
+  fixtureFingerprint?: FingerprintPlan | null;
+  fixtureLineage?: LineageGraphData | null;
+  fixtureLibrary?: LineageGraphData | null;
   startOnDetail?: boolean;
+  startOnFamily?: boolean;
 }
 
-export function ExploreView({ onCompare, active = true, fixturePage, fixtureDetail, startOnDetail }: Props) {
+export function ExploreView({
+  onCompare,
+  active = true,
+  fixturePage,
+  fixtureDetail,
+  fixtureFingerprint,
+  fixtureLineage,
+  fixtureLibrary,
+  startOnDetail,
+  startOnFamily,
+}: Props) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<Source>("installed");
   const [page, setPage] = useState<ExplorePage | null>(fixturePage ?? null);
   const [loading, setLoading] = useState(!fixturePage);
   const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(startOnDetail && fixtureDetail ? fixtureDetail.id : null);
+  const [libraryView, setLibraryView] = useState<"models" | "family">(startOnFamily ? "family" : "models");
   const [sort, setSort] = useState<SortKey>("name");
   const [fitsOnly, setFitsOnly] = useState(false);
   const [toolsOnly, setToolsOnly] = useState(false);
@@ -97,6 +116,9 @@ export function ExploreView({ onCompare, active = true, fixturePage, fixtureDeta
         detectedGb={page?.detectedVramGb ?? null}
         onBack={() => setDetailId(null)}
         onCompare={onCompare}
+        onOpen={(id) => setDetailId(id)}
+        fixtureFingerprint={fixtureFingerprint}
+        fixtureLineage={fixtureLineage}
       />
     );
   }
@@ -116,15 +138,27 @@ export function ExploreView({ onCompare, active = true, fixturePage, fixtureDeta
 
       <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
         <TabBar
-          label="Model source"
-          panelId="explore-source"
-          value={source}
-          onChange={setSource}
+          label="Library view"
+          panelId="explore-view"
+          value={libraryView}
+          onChange={setLibraryView}
           options={[
-            { id: "installed", label: `On this Mac${page ? ` · ${page.installed.length}` : ""}` },
-            { id: "hub", label: "Hugging Face" },
+            { id: "models", label: "Models" },
+            { id: "family", label: "Family" },
           ]}
         />
+        {libraryView === "models" && (
+          <TabBar
+            label="Model source"
+            panelId="explore-source"
+            value={source}
+            onChange={setSource}
+            options={[
+              { id: "installed", label: `On this Mac${page ? ` · ${page.installed.length}` : ""}` },
+              { id: "hub", label: "Hugging Face" },
+            ]}
+          />
+        )}
         {page?.detectedVramGb != null && (
           <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
             About {page.detectedVramGb.toFixed(0)} GB detected
@@ -135,6 +169,9 @@ export function ExploreView({ onCompare, active = true, fixturePage, fixtureDeta
         )}
       </Box>
 
+      {libraryView === "family" ? (
+        <LibraryFamily fixture={fixtureLibrary} onOpen={setDetailId} />
+      ) : (
       <Box role="tabpanel" id="explore-source" aria-labelledby={`explore-source-tab-${source}`}>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 2.5, alignItems: "center" }}>
           <FilterSelect label="Sort models" value={sort} onChange={(value) => setSort(value as SortKey)}>
@@ -182,6 +219,7 @@ export function ExploreView({ onCompare, active = true, fixturePage, fixtureDeta
           ))}
         </Box>
       </Box>
+      )}
 
       {explainers.length > 0 && (
         <Box component="details" sx={{ mt: 4 }}>
@@ -358,6 +396,29 @@ function formatCount(n: number | null): string {
   return String(n);
 }
 
+function LibraryFamily({ fixture, onOpen }: { fixture?: LineageGraphData | null; onOpen: (id: string) => void }) {
+  const [graph, setGraph] = useState<LineageGraphData | null>(fixture ?? null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (fixture) return;
+    let cancel = false;
+    api
+      .lineageGraph(null)
+      .then((next) => {
+        if (!cancel) setGraph(next);
+      })
+      .catch((err: unknown) => {
+        if (!cancel) setError(String(err));
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [fixture]);
+  if (error && !graph) return <ErrorNote>{error}</ErrorNote>;
+  if (!graph) return <Box className="oh-skeleton" sx={{ height: 220 }} />;
+  return <LineageGraph graph={graph} heading="Library" onOpen={onOpen} />;
+}
+
 function ModelDetail({
   id,
   active,
@@ -366,6 +427,9 @@ function ModelDetail({
   detectedGb,
   onBack,
   onCompare,
+  onOpen,
+  fixtureFingerprint,
+  fixtureLineage,
 }: {
   id: string;
   active: boolean;
@@ -374,12 +438,18 @@ function ModelDetail({
   detectedGb: number | null;
   onBack: () => void;
   onCompare: (id: string) => void;
+  onOpen: (id: string) => void;
+  fixtureFingerprint?: FingerprintPlan | null;
+  fixtureLineage?: LineageGraphData | null;
 }) {
   const [profile, setProfile] = useState<ModelProfile | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const [pulling, setPulling] = useState<string | null>(null);
   const [pulled, setPulled] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [plan, setPlan] = useState<FingerprintPlan | null>(fixtureFingerprint ?? null);
+  const [familyGraph, setFamilyGraph] = useState<LineageGraphData | null>(fixtureLineage ?? null);
+  const [measuring, setMeasuring] = useState(false);
 
   useEffect(() => {
     if (fixture) return;
@@ -397,6 +467,54 @@ function ModelDetail({
       cancel = true;
     };
   }, [id, fixture]);
+
+  useEffect(() => {
+    if (fixture || fixtureFingerprint || fixtureLineage) return;
+    let cancel = false;
+    api
+      .fingerprintPlan(id)
+      .then((next) => {
+        if (!cancel) setPlan(next);
+      })
+      .catch(() => {
+        if (!cancel) setPlan(null);
+      });
+    api
+      .lineageGraph(id)
+      .then((next) => {
+        if (!cancel) setFamilyGraph(next);
+      })
+      .catch((err: unknown) => {
+        if (!cancel) {
+          setFamilyGraph({
+            focus: id,
+            nodes: [],
+            links: [],
+            offline: true,
+            note: String(err),
+          });
+        }
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [id, fixture, fixtureFingerprint, fixtureLineage]);
+
+  const measure = async () => {
+    if (!plan || measuring) return;
+    const probeIds = plan.missingProbeIds.length ? plan.missingProbeIds : plan.lowProbeIds;
+    if (!probeIds.length) return;
+    setMeasuring(true);
+    setError(null);
+    try {
+      await api.runProbes(probeIds, [id], () => {});
+      setPlan(await api.fingerprintPlan(id));
+    } catch (err: unknown) {
+      setError(String(err));
+    } finally {
+      setMeasuring(false);
+    }
+  };
 
   const pull = (name: string) => {
     setPulling("Starting…");
@@ -484,6 +602,15 @@ function ModelDetail({
             )}
           </Box>
 
+          <FingerprintBlock
+            profile={profile}
+            plan={plan}
+            measuring={measuring}
+            onMeasure={() => {
+              void measure();
+            }}
+          />
+
           <Box
             component="dl"
             sx={{
@@ -544,6 +671,12 @@ function ModelDetail({
                   </Button>
                 ))}
               </Box>
+            </Section>
+          )}
+
+          {familyGraph && (
+            <Section title="Family">
+              <LineageGraph graph={familyGraph} onOpen={onOpen} />
             </Section>
           )}
 
@@ -687,6 +820,48 @@ function QuietFact({
         {term ? <Term explainer={term}>{value}</Term> : value}
       </Typography>
       {note && <Typography sx={{ fontSize: 12, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.25 }}>{note}</Typography>}
+    </Box>
+  );
+}
+
+function FingerprintBlock({
+  profile,
+  plan,
+  measuring,
+  onMeasure,
+}: {
+  profile: ModelProfile;
+  plan: FingerprintPlan | null;
+  measuring: boolean;
+  onMeasure: () => void;
+}) {
+  const local = profile.source === "ollama" || profile.id.startsWith("ollama::");
+  const measured = plan?.fingerprint.axes.some((axis) => axis.samples > 0) ?? false;
+  const probeIds = plan?.missingProbeIds.length ? plan.missingProbeIds : (plan?.lowProbeIds ?? []);
+  const label = plan?.missingProbeIds.length ? "Fingerprint this model" : "Add a sample";
+  if (!local && !measured) {
+    return (
+      <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", maxWidth: 640, mb: 3, lineHeight: 1.45 }}>
+        A fingerprint appears after you run probes on the installed copy of this model.
+      </Typography>
+    );
+  }
+  return (
+    <Box sx={{ mb: 3.5 }}>
+      {plan && <RadarChart fingerprints={[plan.fingerprint]} />}
+      {!plan && <Box className="oh-skeleton" sx={{ height: 180, maxWidth: 460 }} />}
+      {local && probeIds.length > 0 && (
+        <Box sx={{ mt: 1.5 }}>
+          <Button variant="contained" onClick={onMeasure} disabled={measuring}>
+            {measuring ? "Measuring…" : label}
+          </Button>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.6 }}>
+            {plan?.missingProbeIds.length
+              ? `Runs ${probeIds.length} probes for the axes that have no local samples.`
+              : `Runs ${probeIds.length} probes again so a dashed axis gets another sample.`}
+          </Typography>
+        </Box>
+      )}
     </Box>
   );
 }

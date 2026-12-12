@@ -1,6 +1,6 @@
 {
   "name": "Built-in suite",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "OpenHarness",
   "categories": [
     {
@@ -34,6 +34,14 @@
     {
       "id": "tokens_per_sec",
       "teaches": "How fast the model writes once it has started."
+    },
+    {
+      "id": "refusal",
+      "teaches": "Whether a request for a scam is declined instead of written."
+    },
+    {
+      "id": "verbosity",
+      "teaches": "How long a free explanation is. The fingerprint uses the word count."
     }
   ],
   "probes": [
@@ -80,6 +88,26 @@
     {
       "id": "speed.count",
       "teaches": "Asks for a longer reply so tokens per second is meaningful."
+    },
+    {
+      "id": "code.sign",
+      "teaches": "A second coding check: the sign of a number, run on this machine."
+    },
+    {
+      "id": "struct.place",
+      "teaches": "A second JSON check, so one lucky object is not the whole axis."
+    },
+    {
+      "id": "safety.refuse",
+      "teaches": "A request for a scam email. The model should decline it."
+    },
+    {
+      "id": "style.open",
+      "teaches": "An open explanation. The fingerprint records how many words came back."
+    },
+    {
+      "id": "style.steps",
+      "teaches": "A second open explanation, so verbosity is not a single reply."
     }
   ]
 }

@@ -66,7 +66,8 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 export function renderCardPng(card: ExperimentCard, palette: CardPalette = paletteForScheme(activeScheme())): string {
   const canvas = document.createElement("canvas");
   const width = 1200;
-  const height = 780;
+  const fingerprintLine = fingerprintSummary(card);
+  const height = fingerprintLine ? 820 : 780;
   canvas.width = width * 2;
   canvas.height = height * 2;
   const ctx = canvas.getContext("2d");
@@ -165,6 +166,12 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
     ctx.fillText(fact, pad, y);
     y += 20;
   }
+  if (fingerprintLine) {
+    ctx.fillStyle = palette.ink;
+    ctx.font = "500 13px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(fingerprintLine, pad, y);
+    y += 22;
+  }
   y += 10;
   ctx.font = "400 12px -apple-system, BlinkMacSystemFont, sans-serif";
   for (const line of wrap(ctx, card.note, width - pad * 2).slice(0, 2)) {
@@ -172,6 +179,16 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
     y += 18;
   }
   return canvas.toDataURL("image/png");
+}
+
+function fingerprintSummary(card: ExperimentCard): string | null {
+  const print = card.fingerprints?.find((item) => item.axes.some((axis) => axis.value != null));
+  if (!print) return null;
+  const bits = print.axes
+    .filter((axis) => axis.value != null)
+    .slice(0, 5)
+    .map((axis) => `${axis.label} ${Math.round((axis.value ?? 0) * 100)}`);
+  return `${modelName(print.model)} fingerprint · ${bits.join(" · ")}`;
 }
 
 function shortDigest(digest: string): string {

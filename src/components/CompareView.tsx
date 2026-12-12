@@ -5,7 +5,7 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpwardRounded";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
-import { api, modelName, normalizeModelKey, type Conversation, type Message, type ModelEntry, type SpecRow } from "../api";
+import { api, modelName, normalizeModelKey, type Conversation, type Fingerprint, type Message, type ModelEntry, type SpecRow } from "../api";
 import { SamplingChip } from "./ModelPill";
 import { useAgentRun, type RunStats } from "../useAgentRun";
 import { useStickToBottom } from "../useStickToBottom";
@@ -13,6 +13,7 @@ import { MessageList } from "./MessageList";
 import { Composer, ComposerChip } from "./Composer";
 import { ModelMenu, ModelPill } from "./ModelPill";
 import { MarkGlyph, ScreenFrame } from "./frame";
+import { RadarChart } from "./RadarChart";
 import { marksInOrder, type ModelMark } from "../ui/marks";
 import { firstDivergence } from "../tokens/lens";
 import { divergenceFrom } from "./TokenView";
@@ -33,7 +34,7 @@ interface Props {
   /** A prompt brought over from Chat, placed in the composer once. */
   seedPrompt?: string | null;
   onSaveProbe?: (prompt: string) => void;
-  preview?: { names: string[]; rows: SpecRow[]; replies: string[] };
+  preview?: { names: string[]; rows: SpecRow[]; replies: string[]; fingerprints?: Fingerprint[] };
 }
 
 function basename(path: string): string {
@@ -252,6 +253,7 @@ function CompareLive({
   const [useTools, setUseTools] = useState(initialUseTools);
   const [draft, setDraft] = useState("");
   const [rows, setRows] = useState<SpecRow[]>([]);
+  const [fingerprints, setFingerprints] = useState<Fingerprint[]>([]);
   const [specsOpen, setSpecsOpen] = useState(true);
   const [differencesOnly, setDifferencesOnly] = useState(false);
   const [focused, setFocused] = useState(0);
@@ -309,6 +311,24 @@ function CompareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [specIds.join("|")]);
 
+  useEffect(() => {
+    const ids = chosen.filter((id): id is string => !!id);
+    if (ids.length < 2) {
+      setFingerprints([]);
+      return;
+    }
+    let cancel = false;
+    Promise.all(ids.map((id) => api.modelFingerprint(id).catch(() => null)))
+      .then((next) => {
+        if (!cancel) setFingerprints(next.filter((item): item is Fingerprint => item != null));
+      })
+      .catch(() => {});
+    return () => {
+      cancel = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen.join("|")]);
+
   const send = async () => {
     const content = draft.trim();
     if (!content || busy || chosen.some((m) => !m)) return;
@@ -355,6 +375,11 @@ function CompareLive({
             </Button>
           )}
         </Box>
+        {fingerprints.length > 0 && (
+          <Box sx={{ mb: 1.5 }}>
+            <RadarChart fingerprints={fingerprints.slice(0, 4)} heading="Fingerprint" />
+          </Box>
+        )}
         {specsOpen && (
           <SpecTable
             rows={differencesOnly ? rows.filter((row) => row.differs) : rows}
@@ -555,11 +580,16 @@ export function SpecTable({ rows, names, marks }: { rows: SpecRow[]; names: stri
   );
 }
 
-function CompareStatic({ preview }: { preview: { names: string[]; rows: SpecRow[]; replies: string[] } }) {
+function CompareStatic({ preview }: { preview: { names: string[]; rows: SpecRow[]; replies: string[]; fingerprints?: Fingerprint[] } }) {
   const marks = marksInOrder(preview.names);
   return (
     <ScreenFrame title="Compare" layout="workspace">
       <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto" }}>
+        {preview.fingerprints && preview.fingerprints.length > 0 && (
+          <Box sx={{ mb: 2 }}>
+            <RadarChart fingerprints={preview.fingerprints} />
+          </Box>
+        )}
         <SpecTable rows={preview.rows} names={preview.names} marks={marks} />
       </Box>
       <Box sx={{ display: "flex", flex: 1, minHeight: 0, overflowX: preview.replies.length > 2 ? "auto" : "hidden", borderTop: "0.5px solid var(--oh-separator)" }}>

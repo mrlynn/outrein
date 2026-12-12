@@ -3,6 +3,7 @@ import { Box, Button, Typography } from "@mui/material";
 import { modelName, type Comparison, type ExperimentCard } from "../api";
 import { modelMark } from "../ui/marks";
 import { formatWhen } from "../ui/format";
+import { RadarChart } from "./RadarChart";
 
 function kindLabel(kind: ExperimentCard["kind"]): string {
   switch (kind) {
@@ -56,6 +57,12 @@ export function CardView({
         {card.question}
       </Typography>
       <Typography sx={{ fontSize: 15, fontWeight: 550, mt: 2, lineHeight: 1.45 }}>{card.verdict}</Typography>
+
+      {card.fingerprints && card.fingerprints.length > 0 && (
+        <Box sx={{ mt: 2.5 }}>
+          <RadarChart fingerprints={card.fingerprints} />
+        </Box>
+      )}
 
       <Box role="img" aria-label="Scores" sx={{ mt: 2.5, display: "flex", flexDirection: "column", gap: 1 }}>
         {card.chart.map((bar) => {

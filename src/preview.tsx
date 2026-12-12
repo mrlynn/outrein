@@ -18,6 +18,8 @@ import { PredictionFlow } from "./components/PredictionFlow";
 import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/fixture";
 import { renderCardPng } from "./cards/png";
 import { LAB_EXPERIMENT } from "./lab/fixture";
+import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
+import { FAMILY_GRAPH, LIBRARY_GRAPH } from "./lineage/fixture";
 
 const EXPLAINERS = [
   {
@@ -160,6 +162,22 @@ const DETAIL: ModelProfile = {
   pipeline: "text-generation",
   cached: false,
   explainers: EXPLAINERS,
+};
+
+const INSTALLED_DETAIL: ModelProfile = {
+  ...DETAIL,
+  id: "ollama::qwen2.5:7b",
+  source: "ollama",
+  name: "qwen2.5:7b",
+  publisher: "Qwen",
+  downloads: null,
+  likes: null,
+  pullName: null,
+  installed: true,
+  pipeline: null,
+  gguf: [],
+  summary:
+    "qwen2.5:7b is installed on this machine. The fingerprint below is drawn from probes and a recall map run here, not from the model card.",
 };
 
 const SPECS: SpecRow[] = [
@@ -450,7 +468,9 @@ type Screen =
   | "cards"
   | "packs"
   | "board"
-  | "predict";
+  | "predict"
+  | "fingerprint"
+  | "lineage";
 
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
@@ -477,6 +497,8 @@ function screenFromHash(): Screen {
     case "packs":
     case "board":
     case "predict":
+    case "fingerprint":
+    case "lineage":
     case "explore":
       return hash;
     default:
@@ -488,6 +510,8 @@ function sectionFor(screen: Screen): Section {
   switch (screen) {
     case "explore":
     case "detail":
+    case "fingerprint":
+    case "lineage":
       return "explore";
     case "compare":
       return "compare";
@@ -573,6 +597,20 @@ export function PreviewApp() {
         {screen === "detail" && (
           <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureDetail={DETAIL} startOnDetail />
         )}
+        {screen === "fingerprint" && (
+          <ExploreView
+            active
+            onCompare={() => setScreen("compare")}
+            fixturePage={PAGE}
+            fixtureDetail={INSTALLED_DETAIL}
+            fixtureFingerprint={QWEN_PLAN}
+            fixtureLineage={FAMILY_GRAPH}
+            startOnDetail
+          />
+        )}
+        {screen === "lineage" && (
+          <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOnFamily />
+        )}
         {screen === "compare" && (
           <CompareView
             active
@@ -594,6 +632,10 @@ export function PreviewApp() {
                 "391.",
                 "Seventeen times twenty-three is three hundred ninety-one.",
               ],
+              fingerprints: COMPARE_FINGERPRINTS.map((item, index) => ({
+                ...item,
+                model: ["qwen2.5:7b", "llama3.1:8b", "mistral:7b"][index] ?? item.model,
+              })),
             }}
           />
         )}
