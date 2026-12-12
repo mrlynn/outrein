@@ -9,11 +9,14 @@ import {
   type Explainer,
   type FingerprintPlan,
   type LineageGraph as LineageGraphData,
+  type GgufVariant,
   type ModelCard,
   type ModelProfile,
   type PullEvent,
+  type VramFit,
 } from "../api";
-import { EmptyNote, ErrorNote, formatBytes, openLink } from "./learn";
+import { explainPullError } from "../ui/pullError";
+import { EmptyNote, ErrorNote, FitPill, formatBytes, openLink } from "./learn";
 import { LineageGraph } from "./LineageGraph";
 import { RadarChart } from "./RadarChart";
 import { ScreenFrame, TabBar, Term, findExplainer } from "./frame";
@@ -34,6 +37,8 @@ interface Props {
   startOnFamily?: boolean;
   /** Opens the first installed model, for the fingerprint lesson. */
   openInstalledToken?: number;
+  fixturePullError?: string;
+  fixtureErrorOpen?: boolean;
 }
 
 export function ExploreView({
@@ -47,6 +52,8 @@ export function ExploreView({
   startOnDetail,
   startOnFamily,
   openInstalledToken = 0,
+  fixturePullError,
+  fixtureErrorOpen,
 }: Props) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<Source>("installed");
@@ -128,6 +135,8 @@ export function ExploreView({
         onOpen={(id) => setDetailId(id)}
         fixtureFingerprint={fixtureFingerprint}
         fixtureLineage={fixtureLineage}
+        fixturePullError={fixturePullError}
+        fixtureErrorOpen={fixtureErrorOpen}
       />
     );
   }
@@ -339,6 +348,123 @@ function FilterToggle({ label, on, onClick }: { label: string; on: boolean; onCl
   );
 }
 
+function fileFit(size: number | null, detectedGb: number | null): VramFit | null {
+  if (size == null || size <= 0 || detectedGb == null || detectedGb <= 0) return null;
+  const budget = detectedGb * 1024 * 1024 * 1024;
+  if (size >= budget) return "spill";
+  if (size * 100 >= budget * 75) return "tight";
+  return "fits";
+}
+
+function VariantCard({
+  variant,
+  detectedGb,
+  pulling,
+  onPull,
+}: {
+  variant: GgufVariant;
+  detectedGb: number | null;
+  pulling: string | null;
+  onPull: (name: string) => void;
+}) {
+  const title = variant.id.split("/").pop() ?? variant.id;
+  return (
+    <Box className="oh-card" sx={{ p: 2 }}>
+      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.35 }}>
+        <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
+          {title}
+        </Typography>
+        <FitPill fit={variant.fit} />
+      </Box>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1.25 }}>
+        {variant.publisher ?? "Hugging Face"}
+        {variant.quant ? ` · ${variant.quant}` : ""}
+        {variant.sizeBytes ? ` · ${formatBytes(variant.sizeBytes)}` : ""}
+      </Typography>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.4, mb: 1.5 }}>
+        {variant.files.slice(0, 6).map((file) => (
+          <Box key={file.filename} sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
+            <Typography sx={{ fontSize: 12, fontWeight: 600, width: 72 }}>{file.quant}</Typography>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flex: 1 }} noWrap>
+              {file.filename}
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
+              {formatBytes(file.size)}
+            </Typography>
+            <FitPill fit={fileFit(file.size, detectedGb)} />
+          </Box>
+        ))}
+      </Box>
+      <Button
+        variant="contained"
+        startIcon={<DownloadIcon />}
+        aria-label={`Install ${variant.id}`}
+        disabled={!!pulling}
+        onClick={() => onPull(variant.pullName)}
+      >
+        Install
+      </Button>
+    </Box>
+  );
+}
+
+function PullErrorView({ raw, startOpen }: { raw: string; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const info = explainPullError(raw);
+  return (
+    <Box
+      role="alert"
+      sx={{
+        maxWidth: 640,
+        mb: 2.5,
+        px: 1.75,
+        py: 1.5,
+        borderRadius: "var(--oh-radius-sm)",
+        bgcolor: "var(--oh-fill)",
+      }}
+    >
+      <Typography sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.4, mb: 0.5 }}>{info.message}</Typography>
+      <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{info.next}</Typography>
+      <Box
+        component="button"
+        type="button"
+        aria-expanded={open}
+        aria-controls="pull-error-details"
+        onClick={() => setOpen((value) => !value)}
+        sx={{
+          mt: 1,
+          p: 0,
+          border: 0,
+          background: "transparent",
+          color: "var(--oh-accent)",
+          font: "inherit",
+          fontSize: 13,
+          cursor: "pointer",
+        }}
+      >
+        {open ? "Hide details" : "Details"}
+      </Box>
+      {open && (
+        <Typography
+          id="pull-error-details"
+          component="pre"
+          sx={{
+            mt: 1,
+            mb: 0,
+            fontFamily: "var(--oh-mono)",
+            fontSize: 12,
+            lineHeight: 1.45,
+            whiteSpace: "pre-wrap",
+            color: "var(--oh-label-2)",
+          }}
+        >
+          {info.raw}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
 function ModelTile({ card, explainers, onOpen }: { card: ModelCard; explainers: Explainer[]; onOpen: () => void }) {
   const meta = [card.parameterLabel, card.family].filter(Boolean).join(" · ");
   return (
@@ -439,6 +565,8 @@ function ModelDetail({
   onOpen,
   fixtureFingerprint,
   fixtureLineage,
+  fixturePullError,
+  fixtureErrorOpen = false,
 }: {
   id: string;
   active: boolean;
@@ -450,9 +578,12 @@ function ModelDetail({
   onOpen: (id: string) => void;
   fixtureFingerprint?: FingerprintPlan | null;
   fixtureLineage?: LineageGraphData | null;
+  fixturePullError?: string;
+  fixtureErrorOpen?: boolean;
 }) {
   const [profile, setProfile] = useState<ModelProfile | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [pullError, setPullError] = useState<string | null>(fixturePullError ?? null);
   const [pulling, setPulling] = useState<string | null>(null);
   const [pulled, setPulled] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -527,7 +658,7 @@ function ModelDetail({
 
   const pull = (name: string) => {
     setPulling("Starting…");
-    setError(null);
+    setPullError(null);
     api
       .pullModel(name, (event: PullEvent) => {
         if (event.event === "progress") {
@@ -541,7 +672,7 @@ function ModelDetail({
       })
       .catch((e: unknown) => {
         setPulling(null);
-        setError(String(e));
+        setPullError(String(e));
       });
   };
 
@@ -559,6 +690,7 @@ function ModelDetail({
 
   return (
     <ScreenFrame title={profile?.name ?? "Model"} active={active} onBack={onBack}>
+      {pullError && <PullErrorView raw={pullError} startOpen={fixtureErrorOpen} />}
       {error && <ErrorNote>{error}</ErrorNote>}
       {profile && (
         <>
@@ -587,15 +719,69 @@ function ModelDetail({
             detectedGb={detectedGb}
           />
 
+          {!profile.pullable && profile.pullNote && (
+            <Box
+              role="note"
+              sx={{
+                maxWidth: 640,
+                mb: 2.5,
+                px: 1.75,
+                py: 1.35,
+                borderRadius: "var(--oh-radius-sm)",
+                bgcolor: "var(--oh-fill)",
+              }}
+            >
+              <Typography sx={{ fontSize: 14, lineHeight: 1.45 }}>{profile.pullNote}</Typography>
+            </Box>
+          )}
+
+          {profile.quantEstimates.length > 0 && (
+            <Section title="Estimated memory">
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 0.35, maxWidth: 640 }}>
+                {profile.quantEstimates.map((row) => (
+                  <Box key={row.quant} sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600, width: 72 }}>{row.quant}</Typography>
+                    <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", flex: 1 }}>
+                      {formatBytes(row.bytes)}
+                    </Typography>
+                    <FitPill fit={row.fit} />
+                  </Box>
+                ))}
+              </Box>
+            </Section>
+          )}
+
+          {(profile.variants.length > 0 || profile.variantsNote) && (
+            <Section title="GGUF versions">
+              {profile.variantsNote && (
+                <Typography sx={{ fontSize: 14, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: 640, mb: 1.5 }}>
+                  {profile.variantsNote}
+                </Typography>
+              )}
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25, maxWidth: 640 }}>
+                {profile.variants.map((variant) => (
+                  <VariantCard
+                    key={variant.id}
+                    variant={variant}
+                    detectedGb={detectedGb}
+                    pulling={pulling}
+                    onPull={pull}
+                  />
+                ))}
+              </Box>
+            </Section>
+          )}
+
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", mb: 3.5 }}>
             <Button variant="outlined" onClick={() => onCompare(profile.id)}>
               Compare
             </Button>
-            {profile.pullName && (
+            {profile.pullable && profile.pullName && (
               <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.35 }}>
                 <Button
                   variant="contained"
                   startIcon={<DownloadIcon />}
+                  aria-label={`Install ${profile.name}`}
                   disabled={!!pulling || installed}
                   onClick={() => pull(profile.pullName!)}
                 >

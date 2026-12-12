@@ -1,0 +1,17 @@
+{
+  "id": "Qwen/Qwen2.5-7B-Instruct-GGUF",
+  "author": "Qwen",
+  "downloads": 2000000,
+  "likes": 4000,
+  "pipeline_tag": "text-generation",
+  "tags": ["gguf", "base_model:quantized:Qwen/Qwen2.5-7B-Instruct", "license:apache-2.0"],
+  "cardData": {
+    "license": "apache-2.0",
+    "base_model": "Qwen/Qwen2.5-7B-Instruct"
+  },
+  "siblings": [
+    { "rfilename": "qwen2.5-7b-instruct-q4_k_m.gguf", "size": 4700000000 },
+    { "rfilename": "qwen2.5-7b-instruct-q8_0.gguf", "size": 8100000000 },
+    { "rfilename": "README.md", "size": 400 }
+  ]
+}

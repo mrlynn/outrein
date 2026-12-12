@@ -431,6 +431,22 @@ export interface GgufFile {
   quant: string;
 }
 
+export interface QuantEstimate {
+  quant: string;
+  bytes: number;
+  fit: VramFit | null;
+}
+
+export interface GgufVariant {
+  id: string;
+  publisher: string | null;
+  pullName: string;
+  quant: string;
+  sizeBytes: number | null;
+  fit: VramFit | null;
+  files: GgufFile[];
+}
+
 export interface SourceLink {
   label: string;
   url: string;
@@ -471,6 +487,12 @@ export interface ModelProfile {
   pipeline: string | null;
   cached: boolean;
   explainers: Explainer[];
+  /** False when this repo has no GGUF file Ollama can install. */
+  pullable: boolean;
+  pullNote: string | null;
+  quantEstimates: QuantEstimate[];
+  variants: GgufVariant[];
+  variantsNote: string | null;
 }
 
 export interface SpecRow {
