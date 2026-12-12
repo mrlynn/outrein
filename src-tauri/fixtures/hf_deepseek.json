@@ -1,0 +1,20 @@
+{
+  "id": "deepseek-ai/DeepSeek-V3.2",
+  "author": "deepseek-ai",
+  "downloads": 1200000,
+  "likes": 8400,
+  "pipeline_tag": "text-generation",
+  "library_name": "transformers",
+  "tags": ["safetensors", "text-generation", "license:mit"],
+  "cardData": { "license": "mit" },
+  "safetensors": {
+    "parameters": { "BF16": 685000000000 },
+    "total": 685000000000
+  },
+  "siblings": [
+    { "rfilename": "model-00001-of-00002.safetensors", "size": 700000000000 },
+    { "rfilename": "model-00002-of-00002.safetensors", "size": 670000000000 },
+    { "rfilename": "config.json", "size": 2400 },
+    { "rfilename": "README.md", "size": 8000 }
+  ]
+}

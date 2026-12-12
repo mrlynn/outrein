@@ -1,0 +1,22 @@
+{
+  "id": "bartowski/DeepSeek-V3.2-GGUF",
+  "author": "bartowski",
+  "downloads": 900000,
+  "likes": 1500,
+  "pipeline_tag": "text-generation",
+  "tags": [
+    "gguf",
+    "text-generation",
+    "base_model:quantized:deepseek-ai/DeepSeek-V3.2",
+    "license:mit"
+  ],
+  "cardData": {
+    "license": "mit",
+    "base_model": "deepseek-ai/DeepSeek-V3.2"
+  },
+  "siblings": [
+    { "rfilename": "DeepSeek-V3.2-Q2_K.gguf", "size": 228000000000 },
+    { "rfilename": "DeepSeek-V3.2-Q4_K_M.gguf", "size": 405000000000 },
+    { "rfilename": "README.md", "size": 1200 }
+  ]
+}

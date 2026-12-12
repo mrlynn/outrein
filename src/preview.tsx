@@ -162,6 +162,11 @@ const DETAIL: ModelProfile = {
   pipeline: "text-generation",
   cached: false,
   explainers: EXPLAINERS,
+  pullable: true,
+  pullNote: null,
+  quantEstimates: [],
+  variants: [],
+  variantsNote: null,
 };
 
 const INSTALLED_DETAIL: ModelProfile = {
@@ -178,6 +183,90 @@ const INSTALLED_DETAIL: ModelProfile = {
   gguf: [],
   summary:
     "qwen2.5:7b is installed on this machine. The fingerprint below is drawn from probes and a recall map run here, not from the model card.",
+};
+
+const PULL_ERROR =
+  'pull model manifest: 400: {"error":"Repository is not GGUF or is not compatible with llama.cpp"}';
+
+const WEIGHTS_PAGE: ExplorePage = {
+  ...PAGE,
+  detectedVramGb: 24,
+};
+
+const WEIGHTS: ModelProfile = {
+  id: "hf:deepseek-ai/DeepSeek-V3.2",
+  source: "Hugging Face",
+  name: "deepseek-ai/DeepSeek-V3.2",
+  publisher: "deepseek-ai",
+  family: "deepseek_v3",
+  architecture: "DeepseekV3ForCausalLM",
+  parameterCount: 685_000_000_000,
+  parameterLabel: "685B",
+  contextLength: 163840,
+  quantization: null,
+  quantizationNote: "No quantization was listed. The weights may be full precision, or the source did not say.",
+  license: "mit",
+  chatTemplate: null,
+  toolCalling: "unknown",
+  toolCallingNote: "Tool calling was not declared.",
+  vramBytes: 242_746_875_000,
+  fit: "spill",
+  fitNote:
+    "The original weights are about 1,276 GB. Even Q2_K (226.1 GB) is larger than the 24.0 GB budget on this machine, so it will not fit in VRAM at any common quantization.",
+  benchmarks: [],
+  links: [{ label: "Hugging Face", url: "https://huggingface.co/deepseek-ai/DeepSeek-V3.2" }],
+  summary:
+    "deepseek-ai/DeepSeek-V3.2 is a 685B model. The original weights are about 1,276 GB. Even Q2_K (226.1 GB) is larger than the 24.0 GB budget on this machine, so it will not fit in VRAM at any common quantization.",
+  modelfile: null,
+  parameters: null,
+  gguf: [],
+  downloads: 1200000,
+  likes: 8400,
+  baseModel: null,
+  tags: ["safetensors", "text-generation"],
+  pullName: null,
+  installed: false,
+  readmeExcerpt: null,
+  pipeline: "text-generation",
+  cached: false,
+  explainers: EXPLAINERS,
+  pullable: false,
+  pullNote: "This repo has the original weights only. Ollama needs a GGUF version.",
+  quantEstimates: [
+    { quant: "Q2_K", bytes: 242_746_875_000, fit: "spill" },
+    { quant: "Q3_K_M", bytes: 314_562_500_000, fit: "spill" },
+    { quant: "Q4_K_M", bytes: 404_437_500_000, fit: "spill" },
+    { quant: "Q5_K_M", bytes: 494_312_500_000, fit: "spill" },
+    { quant: "Q6_K", bytes: 584_187_500_000, fit: "spill" },
+    { quant: "Q8_0", bytes: 763_937_500_000, fit: "spill" },
+  ],
+  variants: [
+    {
+      id: "bartowski/DeepSeek-V3.2-GGUF",
+      publisher: "bartowski",
+      pullName: "hf.co/bartowski/DeepSeek-V3.2-GGUF:Q2_K",
+      quant: "Q2_K",
+      sizeBytes: 228_000_000_000,
+      fit: "spill",
+      files: [
+        { filename: "DeepSeek-V3.2-Q2_K.gguf", size: 228_000_000_000, quant: "Q2_K" },
+        { filename: "DeepSeek-V3.2-Q4_K_M.gguf", size: 405_000_000_000, quant: "Q4_K_M" },
+      ],
+    },
+    {
+      id: "unsloth/DeepSeek-V3.2-GGUF",
+      publisher: "unsloth",
+      pullName: "hf.co/unsloth/DeepSeek-V3.2-GGUF:Q2_K",
+      quant: "Q2_K",
+      sizeBytes: 220_000_000_000,
+      fit: "spill",
+      files: [
+        { filename: "DeepSeek-V3.2-Q2_K.gguf", size: 220_000_000_000, quant: "Q2_K" },
+        { filename: "DeepSeek-V3.2-Q3_K_M.gguf", size: 280_000_000_000, quant: "Q3_K_M" },
+      ],
+    },
+  ],
+  variantsNote: null,
 };
 
 const SPECS: SpecRow[] = [
@@ -470,7 +559,9 @@ type Screen =
   | "board"
   | "predict"
   | "fingerprint"
-  | "lineage";
+  | "lineage"
+  | "weights"
+  | "pull-error";
 
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
@@ -499,6 +590,8 @@ function screenFromHash(): Screen {
     case "predict":
     case "fingerprint":
     case "lineage":
+    case "weights":
+    case "pull-error":
     case "explore":
       return hash;
     default:
@@ -512,6 +605,8 @@ function sectionFor(screen: Screen): Section {
     case "detail":
     case "fingerprint":
     case "lineage":
+    case "weights":
+    case "pull-error":
       return "explore";
     case "compare":
       return "compare";
@@ -610,6 +705,26 @@ export function PreviewApp() {
         )}
         {screen === "lineage" && (
           <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOnFamily />
+        )}
+        {screen === "weights" && (
+          <ExploreView
+            active
+            onCompare={() => setScreen("compare")}
+            fixturePage={WEIGHTS_PAGE}
+            fixtureDetail={WEIGHTS}
+            startOnDetail
+          />
+        )}
+        {screen === "pull-error" && (
+          <ExploreView
+            active
+            onCompare={() => setScreen("compare")}
+            fixturePage={PAGE}
+            fixtureDetail={DETAIL}
+            startOnDetail
+            fixturePullError={PULL_ERROR}
+            fixtureErrorOpen
+          />
         )}
         {screen === "compare" && (
           <CompareView
