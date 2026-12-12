@@ -183,6 +183,9 @@ pub fn estimate_tokens(text: &str) -> u32 {
 
 fn message_tokens(m: &ChatMessage) -> u32 {
     let mut n = 4 + estimate_tokens(&m.content);
+    if let Some(images) = &m.images {
+        n += images.len() as u32 * crate::vision::IMAGE_TOKENS;
+    }
     if let Some(calls) = &m.tool_calls {
         for c in calls {
             n += 4 + estimate_tokens(&c.function.name);
@@ -254,9 +257,28 @@ pub fn fit_messages(messages: &mut [ChatMessage], budget: u32) -> u32 {
         truncate_to_budget(messages, i, budget);
     }
     if estimate_messages(messages) > budget {
+        drop_older_images(messages, budget);
+    }
+    if estimate_messages(messages) > budget {
         stub_older_chat(messages, budget);
     }
     estimate_messages(messages)
+}
+
+/// Images in earlier messages cost hundreds of tokens each. Before older text
+/// goes, they are replaced with a note; the latest user message keeps its images.
+fn drop_older_images(messages: &mut [ChatMessage], budget: u32) {
+    let last_user = messages
+        .iter()
+        .rposition(|m| m.role == "user" && !is_tool_output(m));
+    for i in 0..messages.len() {
+        if estimate_messages(messages) <= budget {
+            return;
+        }
+        if Some(i) != last_user {
+            crate::vision::strip_images(&mut messages[i..=i], "dropped to fit the context window");
+        }
+    }
 }
 
 fn truncate_to_budget(messages: &mut [ChatMessage], idx: usize, budget: u32) {
@@ -288,6 +310,7 @@ fn stub_older_chat(messages: &mut [ChatMessage], budget: u32) {
             messages[i].content =
                 format!("[earlier message omitted to fit the context window; {len} bytes]");
             messages[i].tool_calls = None;
+            messages[i].images = None;
         }
         i += 1;
     }
@@ -298,6 +321,29 @@ mod tests {
     use super::*;
     use crate::ollama::{ToolCall, ToolCallFunction};
     use serde_json::json;
+
+    #[test]
+    fn images_count_and_older_ones_go_first() {
+        let img = || Some(vec!["iVBORw0KGgoAAAANSUhEUg".to_string()]);
+        let mut msgs = vec![
+            ChatMessage {
+                images: img(),
+                ..msg("user", "first picture")
+            },
+            msg("assistant", "a cat"),
+            ChatMessage {
+                images: img(),
+                ..msg("user", "second picture")
+            },
+        ];
+        let full = estimate_messages(&msgs);
+        assert!(full > 2 * crate::vision::IMAGE_TOKENS);
+        let used = fit_messages(&mut msgs, full - 10);
+        assert!(used < full);
+        assert!(msgs[0].images.is_none());
+        assert!(msgs[0].content.contains("omitted"));
+        assert!(msgs[2].images.is_some());
+    }
 
     fn msg(role: &str, content: &str) -> ChatMessage {
         ChatMessage::text(role, content)
@@ -459,6 +505,7 @@ mod tests {
             }]),
             tool_name: None,
             tool_call_id: None,
+            images: None,
         };
         assert!(message_tokens(&m) > estimate_tokens("read_file"));
     }

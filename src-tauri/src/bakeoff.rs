@@ -433,6 +433,7 @@ async fn run_one(
             model: model.to_string(),
             content: spec.prompt.clone(),
             use_tools: spec.use_tools,
+            images: Vec::new(),
         },
         agent::Unattended::BAKEOFF,
         &ch,
@@ -739,6 +740,7 @@ mod tests {
             tool_ok,
             route: None,
             tokens: None,
+            images: None,
         }
     }
 
@@ -920,6 +922,7 @@ mod tests {
             mcp: crate::mcp::McpManager::default(),
             data_dir: std::env::temp_dir(),
             trace_logs: Mutex::new(HashMap::new()),
+            vision_caps: Mutex::new(HashMap::new()),
         };
         let ws = std::env::temp_dir().join(format!("oh-bake-src-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&ws).unwrap();

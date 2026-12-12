@@ -674,7 +674,11 @@ pub fn apply_variant(
     if !system.trim().is_empty() {
         messages.push(ChatMessage::text("system", system));
     }
-    messages.push(ChatMessage::text("user", probes::render_prompt(probe)));
+    let images = probes::probe_images(probe).unwrap_or_default();
+    messages.push(ChatMessage {
+        images: (!images.is_empty()).then_some(images),
+        ..ChatMessage::text("user", probes::render_prompt(probe))
+    });
     let tools = if prompt_mode || schemas.is_empty() {
         None
     } else {

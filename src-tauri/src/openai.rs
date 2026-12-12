@@ -360,7 +360,23 @@ fn to_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
                     .collect();
                 json!({ "role": "assistant", "content": m.content, "tool_calls": calls })
             }
-            _ => json!({ "role": m.role, "content": m.content }),
+            _ => match m.images.as_ref().filter(|i| !i.is_empty()) {
+                // OpenAI's vision format: text and images as content parts.
+                Some(images) => {
+                    let mut parts = Vec::with_capacity(images.len() + 1);
+                    if !m.content.is_empty() {
+                        parts.push(json!({ "type": "text", "text": m.content }));
+                    }
+                    parts.extend(images.iter().map(|b64| {
+                        json!({
+                            "type": "image_url",
+                            "image_url": { "url": crate::vision::data_url(b64) },
+                        })
+                    }));
+                    json!({ "role": m.role, "content": parts })
+                }
+                None => json!({ "role": m.role, "content": m.content }),
+            },
         })
         .collect()
 }
@@ -454,6 +470,29 @@ mod tests {
         let (value, err) = assemble_arguments("{\"path\":\"a\"}");
         assert!(err.is_none());
         assert_eq!(value["path"], "a");
+    }
+
+    #[test]
+    fn images_become_content_parts() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let msgs = vec![
+            ChatMessage {
+                images: Some(vec![png.into()]),
+                ..ChatMessage::text("user", "What color?")
+            },
+            ChatMessage::text("assistant", "Red."),
+        ];
+        let v = to_openai_messages(&msgs);
+        assert_eq!(v[0]["content"][0]["type"], "text");
+        assert_eq!(v[0]["content"][0]["text"], "What color?");
+        assert_eq!(v[0]["content"][1]["type"], "image_url");
+        assert!(
+            v[0]["content"][1]["image_url"]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,iVBOR")
+        );
+        assert_eq!(v[1]["content"], "Red.");
     }
 
     #[test]

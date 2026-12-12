@@ -183,6 +183,9 @@ struct RunCmd {
     /// Stop the run after this many seconds.
     #[arg(long, value_name = "SECS")]
     timeout: Option<u64>,
+    /// Attach an image (PNG, JPEG, GIF or WebP). Repeatable. The model must support vision.
+    #[arg(long = "image", short = 'i', value_name = "PATH")]
+    images: Vec<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -490,6 +493,17 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         }
         None => None,
     };
+    let images = cmd
+        .images
+        .iter()
+        .map(|path| crate::vision::load_file(path))
+        .collect::<AppResult<Vec<_>>>()?;
+    if images.len() > crate::vision::MAX_IMAGES {
+        return Err(AppError::Other(format!(
+            "pass at most {} images",
+            crate::vision::MAX_IMAGES
+        )));
+    }
     let (conversation_id, model, before) = {
         let conn = state.db.lock().unwrap();
         let profile = cmd
@@ -558,6 +572,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         model: model.clone(),
         content: prompt,
         use_tools: !cmd.no_tools,
+        images,
     };
     let run = agent::run_unattended(state, args, policy, &channel);
     let mut timed_out = false;
@@ -874,6 +889,29 @@ mod tests {
     }
 
     #[test]
+    fn parses_repeated_images() {
+        let cli = Cli::try_parse_from(os(&[
+            "openharness",
+            "run",
+            "-m",
+            "ollama::gemma3:4b",
+            "--image",
+            "a.png",
+            "-i",
+            "b.jpg",
+            "what changed between these?",
+        ]))
+        .unwrap();
+        let Command::Run(cmd) = cli.command else {
+            panic!("expected run");
+        };
+        assert_eq!(
+            cmd.images,
+            vec![PathBuf::from("a.png"), PathBuf::from("b.jpg")]
+        );
+    }
+
+    #[test]
     fn lab_needs_exactly_one_source() {
         assert!(Cli::try_parse_from(os(&["openharness", "lab"])).is_err());
         assert!(
@@ -949,6 +987,7 @@ mod tests {
                 system: String::new(),
                 prompt: "p".into(),
                 tools: Vec::new(),
+                images: Vec::new(),
                 expect: probes::Expect::Contains {
                     all: vec!["x".into()],
                     none: Vec::new(),

@@ -41,6 +41,8 @@ pub struct ModelCard {
     pub size_bytes: Option<u64>,
     pub context_length: Option<u64>,
     pub tool_calling: Option<String>,
+    /// True when the model can read images. Null when nothing says either way.
+    pub vision: Option<bool>,
     pub purpose: Option<String>,
     pub updated_at: Option<String>,
 }
@@ -90,6 +92,9 @@ pub struct ModelProfile {
     pub chat_template: Option<String>,
     pub tool_calling: String,
     pub tool_calling_note: String,
+    /// Whether the model can read images.
+    pub vision: bool,
+    pub vision_note: String,
     pub vram_bytes: Option<u64>,
     pub fit: Option<VramFit>,
     pub fit_note: String,
@@ -146,6 +151,7 @@ pub struct LocalModel {
     pub quantization: Option<String>,
     pub fit: Option<VramFit>,
     pub updated_at: Option<String>,
+    pub vision: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -245,6 +251,27 @@ pub fn prefer_fresh(
     }
 }
 
+/// Hugging Face marks vision-language models with the `image-text-to-text`
+/// pipeline. Older cards leave it out, so the name and tags count too.
+pub fn hub_vision(pipeline: Option<&str>, tags: &[String], id: &str) -> bool {
+    matches!(
+        pipeline,
+        Some("image-text-to-text" | "visual-question-answering" | "image-to-text")
+    ) || tags
+        .iter()
+        .any(|t| t == "image-text-to-text" || t == "vision" || t == "multimodal")
+        || crate::vision::name_suggests_vision(id)
+}
+
+pub fn vision_note(supported: bool, from_server: bool) -> String {
+    match (supported, from_server) {
+        (true, true) => "Reads images: the server lists vision among this model's capabilities. Paste or drop an image into a chat to use it, or run the Vision probes.".into(),
+        (true, false) => "Probably reads images: its name or card marks it as a vision model. Run the Vision probes to check.".into(),
+        (false, true) => "Text only: the server does not list vision for this model. Images sent to it are refused.".into(),
+        (false, false) => "Text only, as far as its name and card say. If it can see, choose \"This model can see\" when you attach an image in a chat.".into(),
+    }
+}
+
 pub fn card_from_local(model: &LocalModel) -> ModelCard {
     let label = model
         .parameter_size
@@ -273,6 +300,7 @@ pub fn card_from_local(model: &LocalModel) -> ModelCard {
         size_bytes: (model.size > 0).then_some(model.size),
         context_length: None,
         tool_calling: None,
+        vision: model.vision,
         purpose: None,
         updated_at: model.updated_at.clone(),
     }
@@ -296,6 +324,7 @@ pub fn card_from_summary(row: &huggingface::HubSummary, installed: bool) -> Mode
         size_bytes: None,
         context_length: None,
         tool_calling: None,
+        vision: hub_vision(row.pipeline.as_deref(), &row.tags, &row.id).then_some(true),
         purpose: row.pipeline.as_ref().map(|p| p.replace('-', " ")),
         updated_at: None,
     }
@@ -325,6 +354,11 @@ pub fn profile_from_show(
         "prompt"
     };
     let architecture = show.architecture.clone().or_else(|| show.family.clone());
+    let vision = crate::vision::resolve(
+        crate::vision::VisionMode::Auto,
+        Some(&show.capabilities),
+        name,
+    );
     let summary = plain_summary(SummaryFacts {
         name,
         architecture: architecture.as_deref(),
@@ -358,6 +392,11 @@ pub fn profile_from_show(
         chat_template: (!show.template.trim().is_empty()).then(|| show.template.clone()),
         tool_calling_note: tool_note(tool),
         tool_calling: tool.into(),
+        vision: vision.supported,
+        vision_note: vision_note(
+            vision.supported,
+            vision.source == crate::vision::VisionSource::Server,
+        ),
         fit_note: fit_note(fit, bytes, budget),
         vram_bytes: bytes,
         fit,
@@ -486,6 +525,11 @@ pub fn profile_from_hub(
         chat_template,
         tool_calling_note: tool_note(tool),
         tool_calling: tool.into(),
+        vision: hub_vision(model.pipeline.as_deref(), &model.tags, &model.id),
+        vision_note: vision_note(
+            hub_vision(model.pipeline.as_deref(), &model.tags, &model.id),
+            model.pipeline.is_some(),
+        ),
         fit_note: honesty
             .clone()
             .unwrap_or_else(|| fit_note(fit, bytes, budget)),

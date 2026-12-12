@@ -7,6 +7,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { TokenLens } from "../tokens/lens";
 import { TokenToggle, TokenView } from "./TokenView";
+import { toDataUrl } from "../ui/images";
 
 interface Props {
   role: "user" | "assistant" | "system";
@@ -27,6 +28,8 @@ interface Props {
   /** Opens the token strip immediately. Used by the screenshot fixture. */
   tokensOpen?: boolean;
   pinnedPopover?: number | null;
+  /** Images on a user message, as bare base64 or data URLs. */
+  images?: string[] | null;
 }
 
 const THINK_OPEN = "<think>";
@@ -233,12 +236,34 @@ export function MessageBubble({
   divergeLabel,
   tokensOpen = false,
   pinnedPopover = null,
+  images,
 }: Props) {
   const [tokensOn, setTokensOn] = useState(tokensOpen);
   if (role === "user") {
     const files = revertFiles?.length ? revertFiles.join(", ") : "files changed after this message";
     return (
       <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", mb: 2.5, animation: "oh-rise 180ms ease-out" }}>
+        {!!images?.length && (
+          <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 0.75, mb: content ? 0.75 : 0, maxWidth: "78%" }}>
+            {images.map((img, i) => (
+              <Box
+                key={i}
+                component="img"
+                src={toDataUrl(img)}
+                alt={`Image ${i + 1} sent with this message`}
+                sx={{
+                  display: "block",
+                  maxWidth: images.length === 1 ? 280 : 132,
+                  maxHeight: images.length === 1 ? 220 : 132,
+                  objectFit: "cover",
+                  borderRadius: "12px",
+                  border: "0.5px solid var(--oh-separator)",
+                }}
+              />
+            ))}
+          </Box>
+        )}
+        {content && (
         <Box
           className="selectable"
           sx={{
@@ -255,6 +280,7 @@ export function MessageBubble({
         >
           {content}
         </Box>
+        )}
         {onRevert && (
           <Tooltip title={`Restores ${files}`}>
             <Button

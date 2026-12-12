@@ -25,7 +25,9 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `card export ID` / `card import FILE` | Prints a card's portable JSON, or saves one. |
 | `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules` | Prints what the app knows about. |
 
-Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR`, `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--no-tools`, `--no-mcp`, `--timeout SECS`.
+Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR`, `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--no-tools`, `--no-mcp`, `--timeout SECS`, and `--image PATH` (or `-i`, repeatable, up to 8).
+
+`--image` attaches a PNG, JPEG, GIF or WebP file of up to 20 MB to the prompt. The model must support vision: Ollama models that list `vision` among their capabilities, models whose names mark them as vision models (llava, llama3.2-vision, gemma3 from 4B up, qwen2.5vl and others), or any model you marked with "This model can see" in the app's composer. A model without vision support fails the run with exit code 1 and a message that says why; the image is never sent.
 
 `probes` and `lab` take `--save-card` to save the result as an experiment card.
 
@@ -94,4 +96,16 @@ Stream a run and keep only the reply text:
 ```sh
 openharness --jsonl run -m ollama::qwen3:8b -w . "summarise this repo" \
   | jq -r 'select(.type=="event" and .event.event=="delta") | .event.data.text'
+```
+
+Ask a vision model about a screenshot:
+
+```sh
+openharness run -m ollama::gemma3:4b --no-tools -i ~/Desktop/error.png "What does this error dialog say?"
+```
+
+Run only the vision probes. A model without vision support gets them marked skipped, not failed:
+
+```sh
+openharness probes -m ollama::gemma3:4b -m ollama::qwen3:8b -p vision.color -p vision.count -p vision.read -p vision.shape
 ```

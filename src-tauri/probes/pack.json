@@ -1,6 +1,6 @@
 {
   "name": "Built-in suite",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "OpenHarness",
   "categories": [
     {
@@ -42,6 +42,10 @@
     {
       "id": "verbosity",
       "teaches": "How long a free explanation is. The fingerprint uses the word count."
+    },
+    {
+      "id": "vision",
+      "teaches": "Whether a model that can see reads color, count, text and shape from a small image. Models without vision skip these."
     }
   ],
   "probes": [
@@ -108,6 +112,22 @@
     {
       "id": "style.steps",
       "teaches": "A second open explanation, so verbosity is not a single reply."
+    },
+    {
+      "id": "vision.color",
+      "teaches": "One red circle on white. The reply should say red."
+    },
+    {
+      "id": "vision.count",
+      "teaches": "Four blue squares. Counting is where small vision models slip first."
+    },
+    {
+      "id": "vision.read",
+      "teaches": "Two words of large printed text. Tests OCR, not reasoning."
+    },
+    {
+      "id": "vision.shape",
+      "teaches": "One green triangle. The reply must not hedge between shapes."
     }
   ]
 }

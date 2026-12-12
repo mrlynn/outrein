@@ -28,6 +28,7 @@ import {
   type ProbeSession,
   type ProbeSummary,
   type Profile,
+  type SkippedProbe,
   type LessonPreset,
   type RecallRun,
   type TraceStep,
@@ -115,6 +116,7 @@ export function TestView({
   const [pickedProbes, setPickedProbes] = useState<string[]>([]);
   const [session, setSession] = useState<ProbeSession | null>(fixtureSession ?? null);
   const [partial, setPartial] = useState<ProbeResult[]>([]);
+  const [skipped, setSkipped] = useState<SkippedProbe[]>([]);
   const [activeCell, setActiveCell] = useState<string | null>(null);
   const [history, setHistory] = useState<ProbeSession[]>(fixtureSession ? [fixtureSession] : []);
   const [running, setRunning] = useState<string | null>(null);
@@ -180,12 +182,16 @@ export function TestView({
     setError(null);
     setSession(null);
     setPartial([]);
+    setSkipped([]);
     setActiveCell(null);
     api
       .runProbes(pickedProbes, pickedModels, (event) => {
         if (event.event === "probeStarted") {
           setActiveCell(`${event.data.probeId}::${event.data.model}`);
           setRunning(`${event.data.index + 1} of ${event.data.total}`);
+        }
+        if (event.event === "skipped") {
+          setSkipped((cur) => [...cur, event.data.skipped]);
         }
         if (event.event === "probeFinished") {
           setPartial((cur) => [...cur, event.data.result]);
@@ -272,6 +278,7 @@ export function TestView({
       >
         <Box sx={{ maxWidth: 1040, width: "100%", mx: "auto", px: 5, pb: 6 }}>
           {error && <ErrorNote>{error}</ErrorNote>}
+          {live && skipped.length > 0 && <SkippedNote skipped={skipped} />}
           {!live && (
             <>
               <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>
@@ -825,6 +832,24 @@ function TraceRow({ step, last, end }: { step: TraceStep; last: boolean; end: nu
           </Box>
         )}
       </Box>
+    </Box>
+  );
+}
+
+/** Vision probes that a text-only model did not take. They are not scored. */
+function SkippedNote({ skipped }: { skipped: SkippedProbe[] }) {
+  const byModel = new Map<string, string[]>();
+  for (const item of skipped) byModel.set(item.model, [...(byModel.get(item.model) ?? []), item.title]);
+  return (
+    <Box role="note" sx={{ mb: 2, px: 1.75, py: 1.25, borderRadius: "var(--oh-radius-sm)", bgcolor: "var(--oh-fill)" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.25 }}>
+        Skipped {skipped.length} vision {skipped.length === 1 ? "probe" : "probes"}
+      </Typography>
+      {[...byModel.entries()].map(([model, titles]) => (
+        <Typography key={model} sx={{ fontSize: 12, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
+          {modelName(model)} can't read images, so it did not take {titles.join(", ")}. Skipped probes are not scored.
+        </Typography>
+      ))}
     </Box>
   );
 }

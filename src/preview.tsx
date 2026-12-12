@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import type { CostEstimate, ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
-import { Composer, ComposerSummary } from "./components/Composer";
+import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
 import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
@@ -94,6 +94,27 @@ const PAGE: ExplorePage = {
       toolCalling: "native",
       purpose: "General",
       updatedAt: "2026-12-10T08:00:00Z",
+    },
+    {
+      id: "ollama::gemma3:4b",
+      source: "Ollama",
+      name: "gemma3:4b",
+      publisher: "Google",
+      family: "gemma3",
+      parameterLabel: "4.3B",
+      quantization: "Q4_K_M",
+      downloads: null,
+      likes: null,
+      fit: "fits",
+      installed: true,
+      pipeline: null,
+      blurb: "131,072 context · Reads images",
+      sizeBytes: 3_300_000_000,
+      contextLength: 131072,
+      toolCalling: "prompt",
+      vision: true,
+      purpose: "General",
+      updatedAt: "2026-12-12T08:00:00Z",
     },
   ],
   hub: [
@@ -553,6 +574,37 @@ const MODELS: ModelEntry[] = [
   },
 ];
 
+const RED_DOT = "iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAIAAABC8jL9AAAET0lEQVR42u3bsZHjMAxAUVHjPhio/5IUsBIolCOPx4kM4L38EgJf5O7OjYjYgJx2RwACBgQMCBgEDAgYEDAgYBAwIGBAwCBgQMCAgAEBg4ABAQMCBgQMAgYEDAgYBAwIGBAwIGAQMCBgQMCAgEHAgIABAYOAAQEDAgYEDAIGBAwIGAQMCBgQMCBgEDAgYEDAgIBBwICAAQGDgAEBAwIGBAwCBgQMCBgQMFTwcgQFnHP+9g+PtZxeaiMinEL5UIUtYCoXq2cBUypaMQuYOt0qWcBU6FbJAqZCt0oWsHQ3GSNg3SpZwEhXxgJGujIWsHRljIClK2MBI10Z/yf/nVC9TswNbBFxFQtYujLGE1q9zlPA2Dan6gltyfCcdgOr1zkjYFvltD2hLROe025g9eL8BWx7TEHA2BuzELCNwUQEbFcwFwHbEtMRsP3AjARsMzApAdsJzEvAtsHUBGwPMDsB2wBMUMBmb44CNnVMU8DmjZkKGBCwT7XJCtiMMV8Bmy6mLGCgW8CuX7MWsIli4gI2S8xdwOBnYJ9hTF/AgIB9gLEDAlYvLTbBExoE7KOLfRAwIGDXL122wg0MAvahxW4IGGgdsOuXVhviBgYB+7hiTwQMCBgE7F2EV7SAAQG7frEzbmBwAwMC9hbC5ggY3MCAgL2CsD8CBgQMAvb+wStawICAAQGDgP3ogh+DBQwIGAQMCBgQ8Cd+g4WNcgODGxgQMCBgEDAgYEDAQKGA/REYe+UGBjcwIGBAwCBgQMCAgAEBg4ABAQMCBgE7AhAwIGBAwCBgQMCAgIEiAR9rmRz2yg0MbmBAwICAQcCAgAEBA7UC9qdgbJQbGNzAgIABAYOAM/B7LOySGxjcwICAgUYB+zGY5lvkBgY3MCBgr2jsjxsY3MCAgL2CsDkCBgQMAvYWws4IGBCwS5jG2+IGBgEDAvYuwp64gcEN7OOK61fAgIBdwtgNNzAI2IcWWyFgQMAuYRrvgxsYBOyji00QsMlhBwQMntA+wJi+gAEB+wxj7o1vYA2rV8AmilkLGBCwDzOmvJsu5itgM8ZkBQwI2KfaTAVs3pimgE0dcxSw2WOCArYBZidge4CpCdg2YF4CthMmJWBshhkJ2H5gOgK2JZiLgO2KiQjYxmAWArY3mIKAbY/z582ICKfwjXNOhyBdN7B9wmkL2FY5ZzyhPael6wa2ZzhVAds254kntOe0dAWMjKXrCW0XcWJuYFexdBGwjKUrYGQsXQHLWLoIWMbSFTBK1q2AaZ6xdAWsZN0iYCXrVsAoWbcCJn3MohUwmXpWrIBJELZQBQw8xn8nBAEDAgYEDAIGBAwIGBAwCBgQMCBgEDAgYEDAgIBBwICAAQEDAgYBAwIGBAwCBgQMCBgQMAgYEDAgYEDAIGBAwICAQcCAgAEBAwIGAQMCBgQMAgYEDAgYEDAIGBAwIGBAwCBgQMCAgEHAgIABAQMCBgEDAgYEDNwuHubTAn129fYAAAAASUVORK5CYII=";
+const GREEN_TRIANGLE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAIAAABC8jL9AAAEXklEQVR42u3W0YHiMBBEQUwiREKwRDqEwB/tUVclcIusp75rZh7ATk9HAAIGBAwIGAQMCBgQMCBgEDAgYEDAIGBAwICAAQGDgAEBAwIGBAwCBgQMCBgEDAgYEDAgYBAwIGBAwICAQcCAgAEBg4ABAQMCBgQMAgYEDAiYn16ft0MQMIvr1bCAAQET+s+zERYwIGD+Pr9GWMCAgAnNrxEWMCBgQvNrhAUMCJjQ/BphAQMCJjS/RljAgIAJza8RFjAgYELza4QFDAiY0PwaYQEDAiY0v0ZYwICAiY6nERYwW+vVsIABARMdTCMsYEDAhKbSCAsYEDChkTTCAgYETGgejbCAAQETGkYjLGBAwIQm0QgLGBCw+Q2NoREWMCBg81v5ryNgEDDFA2iEBQwI2PwaYQQMAqZr9IywgNldi4YFDAjY/PrbEDAImK6JM8ICBgRsfv2dAnYEIGC6Zs0ICxgQsPn1NwsYEDBdU2aEBQwI2Pz6+wUMCJiu+TLCAgYEbLj8FgEDAqZrsoywgAEBGyu/S8C45X6dgAEBGyi/EQGDgDFNfqmAAQEbJb9XwICAMUdGWMCAgA2R3y5gQMAmyAkgYEDAxsc5CBgQsNlxGggYBIzBcSYCBgRsapwMAgYBY2Scj4DdTpySgAEBGxZnJWBAwCbFiSFgEDDGxLkJGBCwGXF6CBgEjAFxhgIGBGw6nKSAHQEI2GjgPAUMCNhcOFUBAwI2FDhbAQMCNhFOWMCAgI0DzlnAbpXTFjAgYIOAMxcwIGBT4OQFDAjYCOD8BQwI2PPvKwgYELCHH99CwCBgPPm+iIABAXvs8V0EDAL2zOPrCBgQsAfeN0LAIGBPO76UgAEBe9R9LwG7DfhqAgYE7CHHtxMwCNgTji8oYEDAHm/Kv6MFBgF7tvE1BQwI2IPtmwoYELCnGl9WwICAza/vK2BAwJ5nfGUBgwX2MONbCxgQsCcZX1zAIGCPMb67gH1FfH0BA0UBm1/OvgMWGATs6cVNEDAgYPNLy32wwCBgzy1uhYCB9oDNLz13wwKDgD2xuCECBnoDNr+03RMLDAL2rOK2CBhoDNj80nlnLDAI2FOKmyNgoCtg80vz/Xk6fTQsYEDA5hd3yQKDBfZkYoQFDAjY/OJeWWCwwJ5JjLCAga6AzS/umAUGC+xpxAgLGDg/YPOL+2aBwQJ7DjHCAgbOD9j84u5ZYLDAnkCMsICB8wM2v7iHWwNWL26j/0KD/0J78DDCt7yTFhgssPnFCAsY2B2w+cUIW2CwwOYX7n1LLTBYYPOLEbbAwMqAzS9G2AKDBTa/sOTeWmCwwOYXI2yBgU0Bm1+MsAUGC2x+YdtNtsBggc0vRjjhmhmnDxYYEDAgYBAwIGBAwICAQcCAgAEBg4ABAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgEHAgIABAQMCBgEDAgYEDAIGBAwIGBAwCBgQMCBgEDAgYEDAgIBBwICAAQEDAgYBA3Ffd0/2pnxsk6MAAAAASUVORK5CYII=";
+
+const IMAGE_CHAT: Message[] = [
+  {
+    id: "iu1",
+    conversationId: "chat-img",
+    role: "user",
+    content: "What color is the shape?",
+    model: null,
+    createdAt: "2026-12-12T08:00:00Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+    images: [RED_DOT],
+  },
+  {
+    id: "ia1",
+    conversationId: "chat-img",
+    role: "assistant",
+    content: "It is a red circle on a white background.",
+    model: "ollama::gemma3:4b",
+    createdAt: "2026-12-12T08:00:03Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  },
+];
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -662,6 +714,7 @@ type Screen =
   | "lesson"
   | "chat"
   | "plan"
+  | "images"
   | "hooks"
   | "tokens"
   | "tokens-popover"
@@ -698,6 +751,7 @@ function screenFromHash(): Screen {
     case "lesson":
     case "chat":
     case "plan":
+    case "images":
     case "hooks":
     case "tokens":
     case "tokens-popover":
@@ -749,6 +803,7 @@ function sectionFor(screen: Screen): Section {
       return "explore";
     case "chat":
     case "plan":
+    case "images":
     case "hooks":
     case "tokens":
     case "tokens-popover":
@@ -1043,6 +1098,39 @@ export function PreviewApp() {
               streamingModel=""
               awaiting={new Set()}
               notices={["Plan mode: the model can only read until you approve its plan."]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "images" && (
+          <ScreenFrame
+            title="What color is the shape?"
+            active
+            width={800}
+            footer={
+              <Composer
+                value="And this one?"
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message qwen3:8b"
+                images={[GREEN_TRIANGLE, `data:image/png;base64,${RED_DOT}`]}
+                onImagesChange={() => {}}
+                imagesAllowed={false}
+                imageNote={<VisionWarning model="qwen3:8b" source="server" onOverride={() => {}} />}
+                accessories={<ComposerSummary summary="Tools off · 8.2k context · no workspace">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={IMAGE_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
               onDecide={() => {}}
               onInspect={() => {}}
               onComparePrompt={() => {}}

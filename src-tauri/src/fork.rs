@@ -647,6 +647,7 @@ mod tests {
             mcp: crate::mcp::McpManager::default(),
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            vision_caps: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 

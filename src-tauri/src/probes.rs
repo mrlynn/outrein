@@ -88,7 +88,7 @@ fn default_filler() -> u32 {
 }
 
 pub const BUILTIN_PACK: &str = "Built-in suite";
-pub const BUILTIN_VERSION: &str = "1.1.0";
+pub const BUILTIN_VERSION: &str = "1.2.0";
 
 /// A probe plus the pack it came from. Loose files use the file name and an unknown version.
 #[derive(Debug, Clone)]
@@ -110,7 +110,55 @@ pub struct Probe {
     pub prompt: String,
     #[serde(default)]
     pub tools: Vec<ProbeTool>,
+    /// Images sent with the prompt: `builtin:<name>` for one bundled with the
+    /// app, or a `data:` URL. A probe with images only runs on vision models.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     pub expect: Expect,
+}
+
+/// Small test images bundled for the vision probes.
+const BUILTIN_IMAGES: &[(&str, &[u8])] = &[
+    ("color", include_bytes!("../probes/images/color.png")),
+    ("count", include_bytes!("../probes/images/count.png")),
+    ("read", include_bytes!("../probes/images/read.png")),
+    ("shape", include_bytes!("../probes/images/shape.png")),
+];
+
+impl Probe {
+    pub fn needs_vision(&self) -> bool {
+        !self.images.is_empty()
+    }
+}
+
+/// Turns a probe's image references into bare base64.
+pub fn probe_images(probe: &Probe) -> Result<Vec<String>, String> {
+    probe
+        .images
+        .iter()
+        .enumerate()
+        .map(|(i, img)| match img.strip_prefix("builtin:") {
+            Some(name) => BUILTIN_IMAGES
+                .iter()
+                .find(|(n, _)| *n == name)
+                .ok_or_else(|| {
+                    format!(
+                        "probe `{}` names an unknown built-in image `{name}`",
+                        probe.id
+                    )
+                })
+                .and_then(|(_, bytes)| {
+                    crate::vision::encode_bytes(bytes, name).map_err(|e| e.to_string())
+                }),
+            None if img.trim_start().starts_with("data:") => {
+                crate::vision::normalize(img, i).map_err(|e| format!("probe `{}`: {e}", probe.id))
+            }
+            None => Err(format!(
+                "probe `{}`: images must be `builtin:<name>` or a data: URL",
+                probe.id
+            )),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -188,6 +236,10 @@ pub enum ProbeEvent {
     ProbeFinished {
         result: ProbeResultView,
     },
+    /// A vision probe was not run because the model can't read images.
+    Skipped {
+        skipped: SkippedProbe,
+    },
     Finished {
         session: ProbeSession,
     },
@@ -205,6 +257,7 @@ pub fn category_label(category: &str) -> String {
         "tokens_per_sec" => "Tokens per second".into(),
         "refusal" | "safety" => "Refusal".into(),
         "verbosity" => "Verbosity".into(),
+        "vision" => "Vision".into(),
         other => other.replace('_', " "),
     }
 }
@@ -251,6 +304,14 @@ fn validate(probe: &Probe) -> Result<(), String> {
     if probe.category.trim().is_empty() {
         return Err(format!("probe `{}` needs a category", probe.id));
     }
+    if probe.images.len() > crate::vision::MAX_IMAGES {
+        return Err(format!(
+            "probe `{}` has more than {} images",
+            probe.id,
+            crate::vision::MAX_IMAGES
+        ));
+    }
+    probe_images(probe)?;
     Ok(())
 }
 
@@ -845,7 +906,11 @@ pub async fn run_probe(
     if !probe.system.trim().is_empty() {
         messages.push(ChatMessage::text("system", probe.system.clone()));
     }
-    messages.push(ChatMessage::text("user", prompt));
+    let images = probe_images(probe).unwrap_or_default();
+    messages.push(ChatMessage {
+        images: (!images.is_empty()).then_some(images),
+        ..ChatMessage::text("user", prompt)
+    });
     let tools: Vec<Value> = probe
         .tools
         .iter()
@@ -961,6 +1026,18 @@ pub async fn run_probe(
         steps,
         ttft_ns,
     }
+}
+
+/// What a probe that needs vision reports on a model that can't see. It is
+/// shown while the run is live and left out of the saved scores, so a text-only
+/// model is not marked down for a test it was never able to take.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedProbe {
+    pub probe_id: String,
+    pub title: String,
+    pub model: String,
+    pub reason: String,
 }
 
 pub fn save_session(
@@ -1189,6 +1266,7 @@ pub fn save_prompt_probe(dir: &Path, prompt: &str) -> Result<ProbeSummary, Strin
         system: String::new(),
         prompt: prompt.to_string(),
         tools: Vec::new(),
+        images: Vec::new(),
         expect: Expect::Metric {
             kind: "a saved comparison prompt".into(),
         },
@@ -1237,6 +1315,7 @@ mod tests {
                 description: "weather".into(),
                 parameters: empty_schema(),
             }],
+            images: Vec::new(),
             expect,
         }
     }
@@ -1391,6 +1470,49 @@ mod tests {
             sock.write_all(resp.as_bytes()).await.unwrap();
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn vision_probes_carry_bundled_images() {
+        let vision: Vec<Probe> = bundled()
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.category == "vision")
+            .collect();
+        assert_eq!(vision.len(), 4);
+        for probe in &vision {
+            assert!(probe.needs_vision());
+            let images = probe_images(probe).unwrap();
+            assert_eq!(images.len(), 1);
+            assert_eq!(crate::vision::mime_of_base64(&images[0]), "image/png");
+        }
+        assert_eq!(category_label("vision"), "Vision");
+        let mut bad = vision[0].clone();
+        bad.images = vec!["builtin:nope".into()];
+        assert!(
+            probe_images(&bad)
+                .unwrap_err()
+                .contains("unknown built-in image")
+        );
+        bad.images = vec!["/etc/passwd".into()];
+        assert!(validate(&bad).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_vision_probe_sends_its_image_and_scores_the_reply() {
+        let body = "{\"message\":{\"role\":\"assistant\",\"content\":\"Red.\"},\"done\":true}\n";
+        let url = fake_ollama(body.to_string()).await;
+        let client = Client::Ollama(Ollama::new(url));
+        let probe = bundled()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "vision.color")
+            .unwrap();
+        let outcome = run_probe(&client, "llava", "ollama::llava", &probe, false).await;
+        assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        assert!(outcome.score.passed, "{}", outcome.score.detail);
+        let template = outcome.steps.iter().find(|s| s.kind == "template").unwrap();
+        assert!(template.body.contains("[image: PNG"), "{}", template.body);
     }
 
     #[tokio::test]

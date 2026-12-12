@@ -338,6 +338,7 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
             }),
             tool_name: m.tool_name.clone(),
             tool_call_id: m.tool_call_id.clone(),
+            images: m.images.clone(),
         })
         .collect()
 }
@@ -347,6 +348,8 @@ pub struct RunArgs {
     pub model: String,
     pub content: String,
     pub use_tools: bool,
+    /// Images attached to this message: data URLs or bare base64.
+    pub images: Vec<String>,
 }
 
 pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>) -> AppResult<()> {
@@ -355,12 +358,32 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         model,
         content,
         use_tools,
+        images,
     } = args;
+
+    // Images are checked before anything is saved, so a refused message leaves no trace.
+    let images = crate::vision::normalize_all(&images)?;
+    if !images.is_empty() {
+        let vision = crate::vision::detect(state, &model).await?;
+        if !vision.supported {
+            return Err(AppError::Other(crate::vision::refusal(&model, &vision)));
+        }
+    }
 
     let (user_message, workspace, profile, is_first) = {
         let conn = state.db.lock().unwrap();
         let is_first = db::list_messages(&conn, &conv)?.is_empty();
-        let m = db::insert_message(&conn, &conv, "user", &content, None)?;
+        let m = db::insert_message_with(
+            &conn,
+            &conv,
+            "user",
+            &content,
+            None,
+            MessageExtras {
+                images: (!images.is_empty()).then_some(images),
+                ..Default::default()
+            },
+        )?;
         db::touch_conversation(&conn, &conv, &model)?;
         if is_first {
             db::rename_conversation(&conn, &conv, &crate::title_from(&content))?;
@@ -871,6 +894,14 @@ async fn stream_once(
         wire.push(ChatMessage::text("system", pp.to_string()));
     }
     wire.extend(prepare_history(&history, prompt_mode));
+    // A routed step, or a chat switched to another model, may land on a model
+    // that can't see. It gets a note in place of the images.
+    if crate::vision::has_images(&wire) {
+        let vision = crate::vision::detect(env.state, model_key).await?;
+        if !vision.supported {
+            crate::vision::strip_images(&mut wire, "this model can't read images");
+        }
+    }
     let native_tools = (env.use_tools && !prompt_mode).then_some(env.tool_defs);
     let tool_tokens = native_tools
         .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
@@ -1996,6 +2027,7 @@ mod tests {
             tool_ok: None,
             route: None,
             tokens: None,
+            images: None,
         };
         let w = to_wire(&[m]);
         let v = serde_json::to_value(&w[0]).unwrap();
@@ -2131,6 +2163,7 @@ mod tests {
             mcp: crate::mcp::McpManager::default(),
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(HashMap::new()),
+            vision_caps: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -2174,6 +2207,7 @@ mod tests {
                 model: "m".into(),
                 content: "what's in a.txt?".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2207,6 +2241,136 @@ mod tests {
         assert!(!kinds.contains(&"approvalNeeded".to_string()));
     }
 
+    const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    #[tokio::test]
+    async fn sends_images_to_a_vision_model_and_keeps_them_out_of_the_trace() {
+        let (url, seen) = fake_ollama(vec![
+            r#"{"capabilities":["completion","vision"]}"#.into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"A red dot.\"},\"done\":true}\n"
+                .into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "ollama::seer".into(),
+                content: "What is this?".into(),
+                use_tools: false,
+                images: vec![format!("data:image/png;base64,{PNG_1X1}")],
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[0].images.as_deref(), Some(&[PNG_1X1.to_string()][..]));
+        let reqs = seen.lock().unwrap();
+        assert!(reqs[0].contains("\"model\":\"seer\""), "{}", reqs[0]);
+        let chat: Value = serde_json::from_str(&reqs[1]).unwrap();
+        assert_eq!(chat["messages"][0]["images"][0], PNG_1X1);
+
+        let conn = state.db.lock().unwrap();
+        let stored: String = conn
+            .query_row("SELECT steps FROM harness_traces LIMIT 1", [], |r| r.get(0))
+            .unwrap();
+        assert!(!stored.contains(PNG_1X1));
+        assert!(stored.contains("PNG, 1 KB"));
+    }
+
+    #[tokio::test]
+    async fn refuses_images_for_a_model_without_vision_and_saves_nothing() {
+        let (url, seen) =
+            fake_ollama(vec![r#"{"capabilities":["completion","tools"]}"#.into()]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let err = run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "ollama::qwen3:8b".into(),
+                content: "What is this?".into(),
+                use_tools: true,
+                images: vec![PNG_1X1.into()],
+            },
+            &ch,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("qwen3:8b can't read images"), "{err}");
+        assert!(
+            db::list_messages(&state.db.lock().unwrap(), &conv.id)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(events.lock().unwrap().is_empty());
+        assert_eq!(seen.lock().unwrap().len(), 1, "only /api/show was asked");
+    }
+
+    #[tokio::test]
+    async fn a_routed_model_without_vision_gets_a_note_instead_of_images() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I can't see it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let conv = db::create_conversation(&conn, None, None).unwrap();
+            db::insert_message_with(
+                &conn,
+                &conv.id,
+                "user",
+                "look",
+                None,
+                MessageExtras {
+                    images: Some(vec![PNG_1X1.into()]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            db::insert_message(&conn, &conv.id, "assistant", "A dot.", None).unwrap();
+            db::set_setting(&conn, &crate::vision::mode_key("ollama::plain"), "off").unwrap();
+            conv
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "ollama::plain".into(),
+                content: "and now?".into(),
+                use_tools: false,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap();
+        let chat: Value = serde_json::from_str(&reqs[0]).unwrap();
+        assert!(chat["messages"][0].get("images").is_none());
+        assert!(
+            chat["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("image(s) omitted")
+        );
+    }
+
     #[tokio::test]
     async fn classifies_failures_from_the_fake_model() {
         let repeated = "The capital is Paris. ".repeat(8);
@@ -2233,6 +2397,7 @@ mod tests {
                 model: "m".into(),
                 content: "Reply with exactly \"teal\" and do not use tools.".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2338,7 +2503,8 @@ mod tests {
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "write b".into(),
-                    use_tools: true
+                    use_tools: true,
+                    images: Vec::new(),
                 },
                 &ch
             ),
@@ -2378,6 +2544,7 @@ mod tests {
                 model: "m".into(),
                 content: "go".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2479,6 +2646,7 @@ mod tests {
                 model: "m".into(),
                 content: "go".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2566,6 +2734,7 @@ mod tests {
                 model: "m".into(),
                 content: "hi".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2623,7 +2792,8 @@ mod tests {
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "push".into(),
-                    use_tools: true
+                    use_tools: true,
+                    images: Vec::new(),
                 },
                 &ch
             ),
@@ -2674,6 +2844,7 @@ mod tests {
                 model: "m".into(),
                 content: "echo ping".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2707,6 +2878,7 @@ mod tests {
                 model: "tiny:1b".into(),
                 content: "read a.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2785,6 +2957,7 @@ mod tests {
                 model: "m".into(),
                 content: "read a.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2832,6 +3005,7 @@ mod tests {
             model: "m".into(),
             content: "same prompt".into(),
             use_tools: false,
+            images: Vec::new(),
         };
         let (ra, rb) = tokio::join!(
             run(&state, args(&a.id), &ch_a),
@@ -2868,6 +3042,7 @@ mod tests {
                 model: "qwen".into(),
                 content: "read a.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2918,6 +3093,7 @@ mod tests {
                 model: "m".into(),
                 content: "rewrite a.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -2958,6 +3134,7 @@ mod tests {
                 model: "m".into(),
                 content: "read both".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3051,6 +3228,7 @@ mod tests {
                 model: "ollama::base".into(),
                 content: "update a.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3122,6 +3300,7 @@ mod tests {
                 model: "m".into(),
                 content: "rewrite a.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3187,6 +3366,7 @@ mod tests {
                 model: "m".into(),
                 content: "read both".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3231,6 +3411,7 @@ mod tests {
                 model: "m".into(),
                 content: "change it".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3273,6 +3454,7 @@ mod tests {
                 model: "m".into(),
                 content: "create hello.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3323,6 +3505,7 @@ mod tests {
                 model: "m".into(),
                 content: "make hello.txt".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3386,6 +3569,7 @@ mod tests {
                 model: "m".into(),
                 content: "try".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3441,6 +3625,7 @@ mod tests {
                 model: "m".into(),
                 content: "look".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             &ch,
         )
@@ -3555,6 +3740,7 @@ mod tests {
                     model: "m".into(),
                     content: "create hello.txt".into(),
                     use_tools: true,
+                    images: Vec::new(),
                 },
                 &ch,
             ),
@@ -3623,6 +3809,7 @@ mod tests {
                     model: "m".into(),
                     content: "write b.txt".into(),
                     use_tools: true,
+                    images: Vec::new(),
                 },
                 &ch,
             ),
@@ -3690,6 +3877,7 @@ mod tests {
                     model: "m".into(),
                     content: "copy a.txt to b.txt".into(),
                     use_tools: true,
+                    images: Vec::new(),
                 },
                 &ch,
             ),
@@ -3776,6 +3964,7 @@ mod tests {
                     model: "m".into(),
                     content: "clean up".into(),
                     use_tools: true,
+                    images: Vec::new(),
                 },
                 &ch,
             ),
@@ -3834,6 +4023,7 @@ mod tests {
                 model: "m".into(),
                 content: "go".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             HEADLESS_DENY,
             &ch,
@@ -3895,6 +4085,7 @@ mod tests {
                 model: "m".into(),
                 content: "go".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             HEADLESS_DENY,
             &ch,
@@ -3932,6 +4123,7 @@ mod tests {
                 model: "m".into(),
                 content: "write b".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             Unattended {
                 ask: AskPolicy::Deny,
@@ -3992,6 +4184,7 @@ mod tests {
                 model: "m".into(),
                 content: "hi".into(),
                 use_tools: true,
+                images: Vec::new(),
             },
             Unattended::BAKEOFF,
             &ch,
@@ -4029,6 +4222,7 @@ mod tests {
                 model: "m".into(),
                 content: "hi".into(),
                 use_tools: false,
+                images: Vec::new(),
             },
             &ch,
         )
