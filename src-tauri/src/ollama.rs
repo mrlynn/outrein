@@ -420,6 +420,90 @@ pub fn parse_pull_line(line: &str) -> AppResult<PullProgress> {
     })
 }
 
+/// A pull failure rewritten for the model page. `raw` is what Ollama sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullFailure {
+    pub message: String,
+    pub next: String,
+    pub raw: String,
+}
+
+impl PullFailure {
+    pub fn format(&self) -> String {
+        format!(
+            "{}\n\n{}\n\nDetails:\n{}",
+            self.message, self.next, self.raw
+        )
+    }
+}
+
+pub fn explain_pull_error(raw: &str) -> PullFailure {
+    let raw = raw.trim();
+    let lower = raw.to_ascii_lowercase();
+    let (message, next) = if lower.contains("not gguf")
+        || lower.contains("not compatible with llama.cpp")
+    {
+        (
+            "This repo is not a GGUF build, so Ollama cannot install it.",
+            "Choose a GGUF version of the model. The model page lists any that Hugging Face has.",
+        )
+    } else if lower.contains("not found") || lower.contains("404") || lower.contains("no such file")
+    {
+        (
+            "Ollama could not find that model.",
+            "Check the name, or search Hugging Face for a GGUF repo that is still published.",
+        )
+    } else if lower.contains("no space left")
+        || lower.contains("disk full")
+        || lower.contains("not enough space")
+        || lower.contains("enospc")
+    {
+        (
+            "There is not enough free disk to finish this install.",
+            "Free some space, then try again. A smaller quantization uses less disk.",
+        )
+    } else if lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("unauthorized")
+        || lower.contains("forbidden")
+        || lower.contains("gated")
+        || lower.contains("invalid username or password")
+        || lower.contains("authentication required")
+        || lower.contains("access is restricted")
+        || lower.contains("is restricted")
+    {
+        (
+            "This repo is gated, or Ollama needs a Hugging Face login.",
+            "Accept the license on the model page, sign in to Hugging Face, and try the install again.",
+        )
+    } else if lower.contains("could not reach")
+        || lower.contains("connection refused")
+        || lower.contains("connection reset")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("offline")
+        || lower.contains("failed to connect")
+        || lower.contains("network is unreachable")
+        || lower.contains("dns")
+        || lower.contains("temporarily unavailable")
+    {
+        (
+            "OpenHarness could not reach Ollama.",
+            "Check that Ollama is running and that this machine is online, then try again.",
+        )
+    } else {
+        (
+            "Ollama could not install this model.",
+            "The details below are what Ollama sent back.",
+        )
+    };
+    PullFailure {
+        message: message.into(),
+        next: next.into(),
+        raw: raw.into(),
+    }
+}
+
 pub fn parse_show_capabilities(body: &str) -> AppResult<Vec<String>> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| AppError::Other(format!("bad response from Ollama /api/show: {e}")))?;
@@ -949,7 +1033,17 @@ impl Ollama {
     }
 
     /// Streams `POST /api/pull`. Calls `on_progress` for each status line.
-    pub async fn pull<F>(&self, model: &str, mut on_progress: F) -> AppResult<()>
+    /// Known failures are rewritten into a short message; the raw text stays under Details.
+    pub async fn pull<F>(&self, model: &str, on_progress: F) -> AppResult<()>
+    where
+        F: FnMut(PullProgress) -> AppResult<()>,
+    {
+        self.pull_lines(model, on_progress)
+            .await
+            .map_err(|err| AppError::Other(explain_pull_error(&err.to_string()).format()))
+    }
+
+    async fn pull_lines<F>(&self, model: &str, mut on_progress: F) -> AppResult<()>
     where
         F: FnMut(PullProgress) -> AppResult<()>,
     {
@@ -1676,6 +1770,94 @@ mod tests {
         assert!(parse_pull_line(r#"{"status":"success"}"#).unwrap().done);
         let err = parse_pull_line(r#"{"error":"disk full"}"#).unwrap_err();
         assert!(err.to_string().contains("disk full"), "{err}");
+    }
+
+    #[test]
+    fn pull_errors_map_to_a_next_step_and_keep_the_raw_text() {
+        let cases = [
+            (
+                r#"pull model manifest: 400: {"error":"Repository is not GGUF or is not compatible with llama.cpp"}"#,
+                "not a GGUF build",
+                "GGUF version",
+            ),
+            (
+                r#"pull model manifest: 404: {"error":"The requested URL returned error: 404"}"#,
+                "could not find",
+                "still published",
+            ),
+            (
+                "model 'hf.co/missing/repo' not found",
+                "could not find",
+                "still published",
+            ),
+            (
+                "write /Users/me/.ollama/models/blobs/sha256-abc: no space left on device",
+                "not enough free disk",
+                "Free some space",
+            ),
+            (
+                r#"pull model manifest: 401: {"error":"Invalid username or password."}"#,
+                "gated",
+                "sign in to Hugging Face",
+            ),
+            (
+                "pull model manifest: 403: {\"error\":\"Access to model org/name is restricted and you are not in the authorized list.\"}",
+                "gated",
+                "sign in to Hugging Face",
+            ),
+            (
+                "Could not reach Ollama at http://127.0.0.1:11434 to install qwen: connection refused",
+                "could not reach Ollama",
+                "Ollama is running",
+            ),
+            (
+                "something unexpected from the server",
+                "could not install",
+                "what Ollama sent back",
+            ),
+        ];
+        for (raw, message, next) in cases {
+            let explained = explain_pull_error(raw);
+            assert!(
+                explained
+                    .message
+                    .to_ascii_lowercase()
+                    .contains(&message.to_ascii_lowercase()),
+                "{raw} -> {}",
+                explained.message
+            );
+            assert!(explained.next.contains(next), "{raw} -> {}", explained.next);
+            let formatted = explained.format();
+            assert!(formatted.contains("Details:\n"));
+            assert!(formatted.contains(raw));
+        }
+    }
+
+    #[tokio::test]
+    async fn pull_from_a_fake_server_rewrites_a_non_gguf_manifest_error() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await.unwrap();
+            let body = r#"{"error":"Repository is not GGUF or is not compatible with llama.cpp"}"#;
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let err = client
+            .pull("hf.co/deepseek-ai/DeepSeek-V3.2", |_| Ok(()))
+            .await
+            .unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("not a GGUF build"), "{text}");
+        assert!(text.contains("Details:"));
+        assert!(text.contains("not compatible with llama.cpp"), "{text}");
     }
 
     /// The chat POST carries keep_alive so a later step does not reload the model.

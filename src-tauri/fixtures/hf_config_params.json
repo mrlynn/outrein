@@ -1,0 +1,7 @@
+{
+  "architectures": ["DeepseekV3ForCausalLM"],
+  "model_type": "deepseek_v3",
+  "num_parameters": 7000000000,
+  "torch_dtype": "bfloat16",
+  "max_position_embeddings": 163840
+}

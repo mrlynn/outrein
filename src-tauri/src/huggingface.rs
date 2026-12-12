@@ -47,6 +47,12 @@ pub struct HubModel {
     pub base_model: Option<String>,
     pub gguf: Vec<GgufFile>,
     pub siblings: Vec<String>,
+    /// From `safetensors.total`, when the model payload includes it.
+    pub parameter_count: Option<u64>,
+    /// Sum of `.safetensors` sibling sizes.
+    pub safetensors_bytes: Option<u64>,
+    /// Bits per weight in the stored files. 16 for BF16/F16, 32 for F32.
+    pub stored_bits: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -62,6 +68,7 @@ pub struct ModelConfig {
     pub vocab_size: Option<u64>,
     pub torch_dtype: Option<String>,
     pub chat_template: Option<String>,
+    pub parameter_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,7 +102,7 @@ impl Hub {
             })?;
         Ok(Self {
             http,
-            base: base.into(),
+            base: base.into().trim_end_matches('/').to_string(),
         })
     }
 
@@ -118,6 +125,17 @@ impl Hub {
         let id = check_repo_id(id)?;
         self.get_text(&format!("{}/api/models/{id}", self.base))
             .await
+    }
+
+    /// GGUF repos Hugging Face links with `base_model:quantized:<id>`.
+    pub async fn quantized_relatives(&self, id: &str) -> AppResult<String> {
+        let id = check_repo_id(id)?;
+        let filter = encode_query(&format!("base_model:quantized:{id}"));
+        let url = format!(
+            "{}/api/models?limit=6&sort=downloads&direction=-1&filter=gguf&filter={filter}",
+            self.base
+        );
+        self.get_text(&url).await
     }
 
     pub async fn readme(&self, id: &str) -> AppResult<Option<String>> {
@@ -288,9 +306,25 @@ pub fn parse_model(body: &str) -> Result<HubModel, String> {
         base_model: base_model_of(&v, &tags),
         tags,
         gguf,
+        parameter_count: parameter_count_of(&v),
+        safetensors_bytes: safetensors_bytes_of(&siblings),
+        stored_bits: stored_bits_of(&v),
         siblings: sibling_names,
         id,
     })
+}
+
+/// True when a sibling is a `.gguf` file. A `gguf` tag alone is not enough:
+/// Ollama rejects a repo that does not actually contain GGUF weights.
+pub fn repo_is_pullable(model: &HubModel) -> bool {
+    model
+        .siblings
+        .iter()
+        .any(|name| name.to_ascii_lowercase().ends_with(".gguf"))
+        || model
+            .gguf
+            .iter()
+            .any(|file| file.filename.to_ascii_lowercase().ends_with(".gguf"))
 }
 
 pub fn parse_config(body: &str) -> Result<ModelConfig, String> {
@@ -327,6 +361,7 @@ pub fn parse_config(body: &str) -> Result<ModelConfig, String> {
             .and_then(Value::as_str)
             .map(str::to_string)
             .filter(|s| !s.trim().is_empty()),
+        parameter_count: named_param_count(Some(&v)),
     })
 }
 
@@ -611,6 +646,62 @@ fn string_list(v: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn parameter_count_of(v: &Value) -> Option<u64> {
+    v.get("safetensors")
+        .and_then(|s| s.get("total"))
+        .and_then(json_u64)
+        .or_else(|| named_param_count(v.get("config")))
+}
+
+fn named_param_count(v: Option<&Value>) -> Option<u64> {
+    let v = v?;
+    for key in ["num_parameters", "num_params", "n_params"] {
+        if let Some(n) = v.get(key).and_then(json_u64).filter(|n| *n > 0) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+fn safetensors_bytes_of(siblings: &[Value]) -> Option<u64> {
+    let mut sum = 0u64;
+    let mut any = false;
+    for sibling in siblings {
+        let Some(name) = sibling.get("rfilename").and_then(Value::as_str) else {
+            continue;
+        };
+        if !name.to_ascii_lowercase().ends_with(".safetensors") {
+            continue;
+        }
+        if let Some(n) = sibling.get("size").and_then(json_u64).filter(|n| *n > 0) {
+            sum = sum.saturating_add(n);
+            any = true;
+        }
+    }
+    any.then_some(sum)
+}
+
+fn stored_bits_of(v: &Value) -> f64 {
+    let Some(obj) = v
+        .get("safetensors")
+        .and_then(|s| s.get("parameters"))
+        .and_then(Value::as_object)
+    else {
+        return 16.0;
+    };
+    let mut bits16 = 0u64;
+    let mut bits32 = 0u64;
+    for (key, val) in obj {
+        let n = json_u64(val).unwrap_or(0);
+        if key.to_ascii_uppercase().contains("32") {
+            bits32 = bits32.saturating_add(n);
+        } else {
+            bits16 = bits16.saturating_add(n);
+        }
+    }
+    if bits32 > bits16 { 32.0 } else { 16.0 }
 }
 
 fn json_u64(v: &Value) -> Option<u64> {

@@ -54,6 +54,26 @@ pub struct SourceLink {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct QuantEstimate {
+    pub quant: String,
+    pub bytes: u64,
+    pub fit: Option<VramFit>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GgufVariant {
+    pub id: String,
+    pub publisher: Option<String>,
+    pub pull_name: String,
+    pub quant: String,
+    pub size_bytes: Option<u64>,
+    pub fit: Option<VramFit>,
+    pub files: Vec<GgufFile>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelProfile {
     pub id: String,
     pub source: String,
@@ -89,6 +109,11 @@ pub struct ModelProfile {
     pub pipeline: Option<String>,
     pub cached: bool,
     pub explainers: Vec<Explainer>,
+    pub pullable: bool,
+    pub pull_note: Option<String>,
+    pub quant_estimates: Vec<QuantEstimate>,
+    pub variants: Vec<GgufVariant>,
+    pub variants_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -312,6 +337,7 @@ pub fn profile_from_show(
         fit,
         bytes,
         budget,
+        fit_sentence: None,
     });
     ModelProfile {
         id: format!("ollama::{name}"),
@@ -357,6 +383,11 @@ pub fn profile_from_show(
         pipeline: Some("text-generation".into()),
         cached: false,
         explainers: explainers(),
+        pullable: true,
+        pull_note: None,
+        quant_estimates: Vec::new(),
+        variants: Vec::new(),
+        variants_note: None,
     }
 }
 
@@ -368,15 +399,38 @@ pub fn profile_from_hub(
     budget: Option<u64>,
     installed: bool,
 ) -> ModelProfile {
+    let pullable = huggingface::repo_is_pullable(model);
     let quant = preferred_quant(&model.gguf).map(str::to_string);
-    let params = None;
+    let params = model
+        .parameter_count
+        .or_else(|| config.and_then(|c| c.parameter_count));
+    let parameter_label = params.map(format_params);
     let file_size = model
         .gguf
         .iter()
         .find(|f| quant.as_deref() == Some(f.quant.as_str()))
         .and_then(|f| f.size);
-    let bytes = weight_bytes(file_size, params, quant.as_deref());
+    let stored = model.safetensors_bytes.filter(|n| *n > 0);
+    let estimates = if pullable {
+        Vec::new()
+    } else {
+        quant_estimates(params, stored, model.stored_bits, budget)
+    };
+    let q4 = estimates
+        .iter()
+        .find(|row| row.quant == "Q4_K_M")
+        .map(|row| row.bytes);
+    let bytes = if pullable {
+        weight_bytes(file_size, params, quant.as_deref())
+    } else {
+        q4.or(stored)
+    };
     let fit = bytes.and_then(|b| budget.map(|budget| ollama::classify_fit(b, budget)));
+    let honesty = if pullable {
+        None
+    } else {
+        weight_honesty(params, stored, &estimates, budget)
+    };
     let context = config.and_then(|c| c.max_position_embeddings);
     let architecture = config
         .and_then(|c| c.architectures.first().cloned())
@@ -398,7 +452,7 @@ pub fn profile_from_hub(
         name: &model.id,
         architecture: architecture.as_deref(),
         params,
-        parameter_label: None,
+        parameter_label: parameter_label.as_deref(),
         context,
         quant: quant.as_deref(),
         license: model.license.as_deref(),
@@ -406,14 +460,15 @@ pub fn profile_from_hub(
         fit,
         bytes,
         budget,
+        fit_sentence: honesty.as_deref(),
     });
-    let pull_name = if model.gguf.is_empty() {
-        Some(format!("hf.co/{}", model.id))
-    } else {
+    let pull_name = if pullable {
         Some(match quant.as_deref() {
             Some(q) => format!("hf.co/{}:{q}", model.id),
             None => format!("hf.co/{}", model.id),
         })
+    } else {
+        None
     };
     ModelProfile {
         id: format!("hf:{}", model.id),
@@ -423,7 +478,7 @@ pub fn profile_from_hub(
         family: config.and_then(|c| c.model_type.clone()),
         architecture,
         parameter_count: params,
-        parameter_label: None,
+        parameter_label,
         context_length: context,
         quantization_note: quantization_note(quant.as_deref()),
         quantization: quant,
@@ -431,7 +486,9 @@ pub fn profile_from_hub(
         chat_template,
         tool_calling_note: tool_note(tool),
         tool_calling: tool.into(),
-        fit_note: fit_note(fit, bytes, budget),
+        fit_note: honesty
+            .clone()
+            .unwrap_or_else(|| fit_note(fit, bytes, budget)),
         vram_bytes: bytes,
         fit,
         benchmarks: huggingface::parse_readme_benchmarks(readme, &model.id),
@@ -459,6 +516,11 @@ pub fn profile_from_hub(
         pipeline: model.pipeline.clone(),
         cached: false,
         explainers: explainers(),
+        pullable,
+        pull_note: pull_block_note(model),
+        quant_estimates: estimates,
+        variants: Vec::new(),
+        variants_note: None,
     }
 }
 
@@ -619,6 +681,257 @@ pub fn preferred_quant(files: &[GgufFile]) -> Option<&str> {
     files.first().map(|f| f.quant.as_str())
 }
 
+const ESTIMATE_QUANTS: &[&str] = &["Q2_K", "Q3_K_M", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"];
+
+const VARIANT_LIMIT: usize = 3;
+
+pub fn quant_estimates(
+    params: Option<u64>,
+    stored_bytes: Option<u64>,
+    stored_bits: f64,
+    budget: Option<u64>,
+) -> Vec<QuantEstimate> {
+    ESTIMATE_QUANTS
+        .iter()
+        .filter_map(|quant| {
+            let bytes = estimate_quant_bytes(params, stored_bytes, stored_bits, quant)?;
+            let fit = budget.map(|b| ollama::classify_fit(bytes, b));
+            Some(QuantEstimate {
+                quant: (*quant).to_string(),
+                bytes,
+                fit,
+            })
+        })
+        .collect()
+}
+
+pub fn estimate_quant_bytes(
+    params: Option<u64>,
+    stored_bytes: Option<u64>,
+    stored_bits: f64,
+    quant: &str,
+) -> Option<u64> {
+    if params.is_some_and(|n| n > 0) {
+        return weight_bytes(None, params, Some(quant));
+    }
+    let stored = stored_bytes.filter(|n| *n > 0)?;
+    let bits = quant_bits(quant)?;
+    let from = if stored_bits.is_finite() && stored_bits > 0.0 {
+        stored_bits
+    } else {
+        16.0
+    };
+    Some(((stored as f64) * (bits / from)).round() as u64)
+}
+
+fn weight_honesty(
+    params: Option<u64>,
+    stored: Option<u64>,
+    estimates: &[QuantEstimate],
+    budget: Option<u64>,
+) -> Option<String> {
+    if estimates.is_empty() {
+        return None;
+    }
+    let original = if let Some(n) = stored.filter(|n| *n > 0) {
+        format!("The original weights are about {}.", format_bytes(n))
+    } else if let Some(n) = params {
+        format!("This model is about {} parameters.", format_params(n))
+    } else {
+        "The weight size was estimated from the card.".into()
+    };
+    let smallest = estimates.iter().min_by_key(|row| row.bytes)?;
+    if let Some(b) = budget.filter(|b| *b > 0)
+        && estimates.iter().all(|row| row.bytes >= b)
+    {
+        return Some(format!(
+            "{original} Even {} ({}) is larger than the {} budget on this machine, so it will not fit in VRAM at any common quantization.",
+            smallest.quant,
+            format_bytes(smallest.bytes),
+            format_bytes(b),
+        ));
+    }
+    let q4 = estimates
+        .iter()
+        .find(|row| row.quant == "Q4_K_M")
+        .unwrap_or(smallest);
+    let fit_clause = match (q4.fit, budget) {
+        (Some(VramFit::Fits), Some(b)) => format!("which fits in the {} budget", format_bytes(b)),
+        (Some(VramFit::Tight), Some(b)) => {
+            format!("which is close to the {} budget", format_bytes(b))
+        }
+        (Some(VramFit::Spill), Some(b)) => {
+            format!("which is larger than the {} budget", format_bytes(b))
+        }
+        _ => "and fit depends on the VRAM budget in Settings".into(),
+    };
+    Some(format!(
+        "{original} A {} build is about {}, {fit_clause}.",
+        q4.quant,
+        format_bytes(q4.bytes),
+    ))
+}
+
+fn pull_block_note(model: &HubModel) -> Option<String> {
+    if huggingface::repo_is_pullable(model) {
+        return None;
+    }
+    let tagged = model.tags.iter().any(|tag| {
+        let tag = tag.to_ascii_lowercase();
+        tag == "gguf" || tag.starts_with("gguf-")
+    });
+    if model.siblings.is_empty() {
+        if tagged {
+            Some(
+                "This repo is tagged as GGUF, but the file list did not load. Open it again when Hugging Face is reachable."
+                    .into(),
+            )
+        } else {
+            Some(
+                "The file list did not load, so OpenHarness cannot tell whether Ollama can install this repo. Open it again when Hugging Face is reachable."
+                    .into(),
+            )
+        }
+    } else {
+        Some("This repo has the original weights only. Ollama needs a GGUF version.".into())
+    }
+}
+
+struct VariantSearch {
+    variants: Vec<GgufVariant>,
+    note: Option<String>,
+}
+
+fn summary_is_gguf(row: &huggingface::HubSummary) -> bool {
+    row.tags.iter().any(|tag| tag.eq_ignore_ascii_case("gguf"))
+        || row.id.to_ascii_lowercase().contains("gguf")
+}
+
+fn variant_from(model: &HubModel, budget: Option<u64>) -> Option<GgufVariant> {
+    let file = choose_gguf_file(&model.gguf, budget)?;
+    let fit = file
+        .size
+        .and_then(|size| budget.map(|b| ollama::classify_fit(size, b)));
+    let quant = file.quant.clone();
+    Some(GgufVariant {
+        pull_name: format!("hf.co/{}:{quant}", model.id),
+        id: model.id.clone(),
+        publisher: model.author.clone(),
+        quant,
+        size_bytes: file.size,
+        fit,
+        files: model.gguf.clone(),
+    })
+}
+
+fn choose_gguf_file(files: &[GgufFile], budget: Option<u64>) -> Option<&GgufFile> {
+    if files.is_empty() {
+        return None;
+    }
+    let fitting: Vec<&GgufFile> = files
+        .iter()
+        .filter(|file| match (file.size, budget) {
+            (Some(size), Some(b)) => ollama::classify_fit(size, b) != VramFit::Spill,
+            _ => false,
+        })
+        .collect();
+    if !fitting.is_empty() {
+        return preferred_file(&fitting);
+    }
+    if budget.is_some() && files.iter().any(|file| file.size.is_some()) {
+        return files
+            .iter()
+            .min_by_key(|file| file.size.unwrap_or(u64::MAX));
+    }
+    preferred_file(&files.iter().collect::<Vec<_>>())
+}
+
+fn preferred_file<'a>(files: &[&'a GgufFile]) -> Option<&'a GgufFile> {
+    const ORDER: &[&str] = &[
+        "Q4_K_M", "Q5_K_M", "Q4_K_S", "Q6_K", "Q8_0", "Q4_0", "Q3_K_M", "Q2_K",
+    ];
+    for quant in ORDER {
+        if let Some(file) = files
+            .iter()
+            .find(|file| file.quant.eq_ignore_ascii_case(quant))
+        {
+            return Some(*file);
+        }
+    }
+    files.first().copied()
+}
+
+async fn discover_variants(
+    db: &Mutex<Connection>,
+    hub: &Hub,
+    repo: &str,
+    budget: Option<u64>,
+) -> AppResult<VariantSearch> {
+    let offline =
+        "GGUF versions could not be loaded. Open this card again when Hugging Face is reachable.";
+    let relation = cached_text(
+        db,
+        hub.quantized_relatives(repo),
+        &format!("gguf-rel:{repo}"),
+        SEARCH_TTL,
+    )
+    .await;
+    let mut rows = match &relation {
+        Ok((body, _)) => huggingface::parse_search(body).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    rows.retain(|row| row.id != repo && summary_is_gguf(row));
+    if rows.is_empty() {
+        let name = repo.rsplit('/').next().unwrap_or(repo);
+        match search_hub(db, hub, &format!("{name} GGUF")).await {
+            Ok((found, _)) => {
+                rows = found;
+                rows.retain(|row| row.id != repo && summary_is_gguf(row));
+            }
+            Err(_) => {
+                return Ok(VariantSearch {
+                    variants: Vec::new(),
+                    note: Some(offline.into()),
+                });
+            }
+        }
+    }
+    rows.truncate(VARIANT_LIMIT + 2);
+    let mut variants = Vec::new();
+    let mut failed = 0u32;
+    for row in rows {
+        if variants.len() >= VARIANT_LIMIT {
+            break;
+        }
+        match cached_text(
+            db,
+            hub.model(&row.id),
+            &format!("model:{}", row.id),
+            CARD_TTL,
+        )
+        .await
+        {
+            Ok((body, _)) => match huggingface::parse_model(&body) {
+                Ok(model) => {
+                    if let Some(variant) = variant_from(&model, budget) {
+                        variants.push(variant);
+                    }
+                }
+                Err(_) => failed += 1,
+            },
+            Err(_) => failed += 1,
+        }
+    }
+    let note = if variants.is_empty() && failed > 0 {
+        Some(offline.into())
+    } else if variants.is_empty() {
+        Some("No GGUF version of this model showed up on Hugging Face.".into())
+    } else {
+        None
+    };
+    Ok(VariantSearch { variants, note })
+}
+
 async fn cached_text(
     db: &Mutex<Connection>,
     hub_fetch: impl std::future::Future<Output = AppResult<String>>,
@@ -701,6 +1014,20 @@ pub async fn load_hub_profile(
         installed,
     );
     profile.cached = model_cached;
+    if !profile.pullable {
+        match discover_variants(db, hub, repo, budget).await {
+            Ok(found) => {
+                profile.variants = found.variants;
+                profile.variants_note = found.note;
+            }
+            Err(_) => {
+                profile.variants_note = Some(
+                    "GGUF versions could not be loaded. Open this card again when Hugging Face is reachable."
+                        .into(),
+                );
+            }
+        }
+    }
     Ok(profile)
 }
 
@@ -761,6 +1088,7 @@ struct SummaryFacts<'a> {
     fit: Option<VramFit>,
     bytes: Option<u64>,
     budget: Option<u64>,
+    fit_sentence: Option<&'a str>,
 }
 
 fn plain_summary(facts: SummaryFacts<'_>) -> String {
@@ -782,7 +1110,12 @@ fn plain_summary(facts: SummaryFacts<'_>) -> String {
         )),
         None => parts.push("The context window was not listed.".into()),
     }
-    parts.push(fit_note(facts.fit, facts.bytes, facts.budget));
+    parts.push(
+        facts
+            .fit_sentence
+            .map(str::to_string)
+            .unwrap_or_else(|| fit_note(facts.fit, facts.bytes, facts.budget)),
+    );
     parts.push(tool_note(facts.tool));
     match facts.license {
         Some(l) => parts.push(format!("License: {l}.")),
@@ -938,6 +1271,57 @@ pub fn installed_names_match(local_name: &str, pull_name: &str) -> bool {
 }
 
 #[cfg(test)]
+async fn spawn_hub(handler: impl Fn(&str) -> (u16, String) + Send + Sync + 'static) -> String {
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handler = Arc::new(handler);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let handler = handler.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 1024];
+                loop {
+                    let Ok(n) = sock.read(&mut tmp).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 32_768 {
+                        break;
+                    }
+                }
+                let req = String::from_utf8_lossy(&buf);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let (status, body) = handler(path);
+                let reason = match status {
+                    200 => "OK",
+                    404 => "Not Found",
+                    _ => "Error",
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::db;
@@ -1013,13 +1397,16 @@ mod tests {
             .find(|b| b.name == "MMLU")
             .unwrap();
         assert!(mmlu.source.contains("Model card README"));
+        assert!(profile.pull_name.is_none());
+        assert!(!profile.pullable);
         assert!(
             profile
-                .pull_name
-                .as_ref()
-                .unwrap()
-                .starts_with("hf.co/Qwen/")
+                .pull_note
+                .as_deref()
+                .is_some_and(|note| note.contains("original weights"))
         );
+        assert!(!profile.fit_note.contains("unknown size"));
+        assert!(!profile.summary.contains("unknown size"));
         assert!(explainers().iter().any(|e| e.id == "agent_loop"));
 
         let show = ollama::parse_show(include_str!("../fixtures/ollama_show.json")).unwrap();
@@ -1029,5 +1416,234 @@ mod tests {
         assert!(arch.differs, "{:?}", arch.values);
         let tools = rows.iter().find(|r| r.key == "tools").unwrap();
         assert!(!tools.differs, "{:?}", tools.values);
+    }
+
+    #[test]
+    fn gguf_detection_size_estimates_and_a_plain_block() {
+        let safe = huggingface::parse_model(include_str!("../fixtures/hf_deepseek.json")).unwrap();
+        assert!(!huggingface::repo_is_pullable(&safe));
+        assert_eq!(safe.parameter_count, Some(685_000_000_000));
+        assert_eq!(safe.safetensors_bytes, Some(1_370_000_000_000));
+        assert_eq!(safe.stored_bits, 16.0);
+        assert!(safe.gguf.is_empty());
+
+        let gguf = huggingface::parse_model(include_str!("../fixtures/hf_gguf_repo.json")).unwrap();
+        assert!(huggingface::repo_is_pullable(&gguf));
+        assert_eq!(gguf.gguf.len(), 2);
+        assert!(gguf.gguf.iter().any(|file| file.quant == "Q2_K"));
+
+        let budget = 24 * 1024 * 1024 * 1024;
+        let profile = profile_from_hub(&safe, "", None, None, Some(budget), false);
+        assert!(!profile.pullable);
+        assert!(profile.pull_name.is_none());
+        assert_eq!(profile.parameter_count, Some(685_000_000_000));
+        assert_eq!(profile.parameter_label.as_deref(), Some("685B"));
+        assert!(profile.fit_note.contains("will not fit"));
+        assert!(profile.fit_note.contains("Q2_K"));
+        assert!(!profile.fit_note.contains("unknown size"));
+        let q2 = profile
+            .quant_estimates
+            .iter()
+            .find(|row| row.quant == "Q2_K")
+            .unwrap();
+        assert_eq!(q2.bytes, 242_746_875_000);
+        assert_eq!(q2.fit, Some(VramFit::Spill));
+        assert!(
+            profile
+                .quant_estimates
+                .iter()
+                .all(|row| row.fit == Some(VramFit::Spill))
+        );
+
+        let summed = estimate_quant_bytes(None, Some(16_000_000_000), 16.0, "Q4_K_M").unwrap();
+        assert_eq!(summed, 4_500_000_000);
+        let from_params = estimate_quant_bytes(Some(7_000_000_000), None, 16.0, "Q4_K_M").unwrap();
+        assert_eq!(from_params, 4_134_375_000);
+
+        let config =
+            huggingface::parse_config(include_str!("../fixtures/hf_config_params.json")).unwrap();
+        assert_eq!(config.parameter_count, Some(7_000_000_000));
+        let bare = huggingface::parse_model(
+            r#"{"id":"org/Counted","siblings":[{"rfilename":"model.safetensors"}],"tags":["safetensors"]}"#,
+        )
+        .unwrap();
+        let counted = profile_from_hub(&bare, "", Some(&config), None, Some(budget), false);
+        assert_eq!(counted.parameter_count, Some(7_000_000_000));
+        assert!(counted.fit_note.contains("7B"));
+        assert!(!counted.pullable);
+        assert!(
+            counted
+                .pull_note
+                .as_deref()
+                .unwrap()
+                .contains("original weights")
+        );
+
+        let missing =
+            huggingface::parse_model(r#"{"id":"org/Mystery","tags":["text-generation"]}"#).unwrap();
+        let missing_profile = profile_from_hub(&missing, "", None, None, Some(budget), false);
+        assert!(
+            missing_profile
+                .pull_note
+                .as_deref()
+                .unwrap()
+                .contains("file list did not load")
+        );
+        assert!(missing_profile.fit_note.contains("unknown size"));
+        assert!(missing_profile.quant_estimates.is_empty());
+
+        let tagged = huggingface::parse_model(r#"{"id":"org/Maybe","tags":["gguf"]}"#).unwrap();
+        let tagged_profile = profile_from_hub(&tagged, "", None, None, Some(budget), false);
+        assert!(!tagged_profile.pullable);
+        assert!(tagged_profile.pull_name.is_none());
+        assert!(
+            tagged_profile
+                .pull_note
+                .as_deref()
+                .unwrap()
+                .contains("tagged as GGUF")
+        );
+
+        let own = profile_from_hub(&gguf, "", None, None, Some(budget), false);
+        assert!(own.pullable);
+        assert_eq!(
+            own.pull_name.as_deref(),
+            Some("hf.co/bartowski/DeepSeek-V3.2-GGUF:Q4_K_M")
+        );
+        assert!(own.pull_note.is_none());
+    }
+
+    #[tokio::test]
+    async fn variant_discovery_reads_quantized_relatives_from_a_fake_server() {
+        let base = super::spawn_hub(|path| {
+            if path.contains("filter=gguf") {
+                return (
+                    200,
+                    include_str!("../fixtures/hf_variant_search.json").to_string(),
+                );
+            }
+            if path.contains("bartowski/") {
+                return (
+                    200,
+                    include_str!("../fixtures/hf_gguf_repo.json").to_string(),
+                );
+            }
+            if path.contains("unsloth/") {
+                return (
+                    200,
+                    include_str!("../fixtures/hf_gguf_unsloth.json").to_string(),
+                );
+            }
+            if path.contains("/api/models/deepseek-ai/") {
+                return (
+                    200,
+                    include_str!("../fixtures/hf_deepseek.json").to_string(),
+                );
+            }
+            (404, String::new())
+        })
+        .await;
+        let hub = huggingface::Hub::with_base(base).unwrap();
+        let db = Mutex::new(db::open_in_memory().unwrap());
+        let budget = 24 * 1024 * 1024 * 1024;
+        let profile = load_hub_profile(&db, &hub, "deepseek-ai/DeepSeek-V3.2", Some(budget), false)
+            .await
+            .unwrap();
+        assert!(!profile.pullable);
+        assert!(profile.pull_name.is_none());
+        assert_eq!(profile.variants.len(), 2);
+        assert_eq!(profile.variants[0].publisher.as_deref(), Some("bartowski"));
+        assert_eq!(profile.variants[0].quant, "Q2_K");
+        assert_eq!(profile.variants[0].size_bytes, Some(228_000_000_000));
+        assert_eq!(profile.variants[0].fit, Some(VramFit::Spill));
+        assert!(
+            profile.variants[0]
+                .pull_name
+                .ends_with("bartowski/DeepSeek-V3.2-GGUF:Q2_K")
+        );
+        assert!(profile.variants[0].files.len() >= 2);
+        assert_eq!(profile.variants[1].publisher.as_deref(), Some("unsloth"));
+        assert!(profile.variants_note.is_none());
+        assert!(profile.fit_note.contains("will not fit"));
+    }
+
+    #[tokio::test]
+    async fn variant_discovery_falls_back_to_a_name_search() {
+        let base = super::spawn_hub(|path| {
+            if path.contains("filter=gguf") {
+                return (200, "[]".to_string());
+            }
+            if path.contains("search=") {
+                return (
+                    200,
+                    serde_json::json!([{
+                        "id": "Qwen/Qwen2.5-7B-Instruct-GGUF",
+                        "author": "Qwen",
+                        "tags": ["gguf", "base_model:quantized:Qwen/Qwen2.5-7B-Instruct"],
+                        "downloads": 10
+                    }])
+                    .to_string(),
+                );
+            }
+            if path.contains("Qwen2.5-7B-Instruct-GGUF") {
+                return (
+                    200,
+                    include_str!("../fixtures/hf_gguf_small.json").to_string(),
+                );
+            }
+            if path.contains("/api/models/Qwen/") {
+                return (200, include_str!("../fixtures/hf_model.json").to_string());
+            }
+            (404, String::new())
+        })
+        .await;
+        let hub = huggingface::Hub::with_base(base).unwrap();
+        let db = Mutex::new(db::open_in_memory().unwrap());
+        let budget = 8 * 1024 * 1024 * 1024;
+        let profile = load_hub_profile(&db, &hub, "Qwen/Qwen2.5-7B-Instruct", Some(budget), false)
+            .await
+            .unwrap();
+        assert!(!profile.pullable);
+        assert_eq!(profile.variants.len(), 1);
+        assert_eq!(profile.variants[0].quant, "Q4_K_M");
+        assert_eq!(profile.variants[0].fit, Some(VramFit::Fits));
+        assert_eq!(
+            profile.variants[0].pull_name,
+            "hf.co/Qwen/Qwen2.5-7B-Instruct-GGUF:Q4_K_M"
+        );
+        assert!(profile.fit_note.contains("fits"));
+    }
+
+    #[tokio::test]
+    async fn missing_variant_metadata_stays_calm_when_the_hub_errors() {
+        let base = super::spawn_hub(|path| {
+            if path.contains('?') {
+                return (500, r#"{"error":"unavailable"}"#.to_string());
+            }
+            if path.contains("/api/models/deepseek-ai/") {
+                return (
+                    200,
+                    include_str!("../fixtures/hf_deepseek.json").to_string(),
+                );
+            }
+            (404, String::new())
+        })
+        .await;
+        let hub = huggingface::Hub::with_base(base).unwrap();
+        let db = Mutex::new(db::open_in_memory().unwrap());
+        let profile = load_hub_profile(&db, &hub, "deepseek-ai/DeepSeek-V3.2", None, false)
+            .await
+            .unwrap();
+        assert!(!profile.pullable);
+        assert!(profile.variants.is_empty());
+        assert!(
+            profile
+                .variants_note
+                .as_deref()
+                .unwrap()
+                .contains("could not be loaded")
+        );
+        assert!(profile.fit_note.contains("685B") || profile.fit_note.contains("original weights"));
+        assert!(!profile.fit_note.contains("unknown size"));
     }
 }
