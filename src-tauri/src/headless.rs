@@ -190,6 +190,10 @@ struct RunCmd {
     /// Slash commands in the prompt work either way.
     #[arg(long, value_enum)]
     skills: Option<Toggle>,
+    /// `off` hides the web_search tool. `on` offers it, but only when a
+    /// provider is set up in Settings (it is an Ask tool, so pair with --ask allow).
+    #[arg(long, value_enum)]
+    web_search: Option<Toggle>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -623,6 +627,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     };
     let subagents = cmd.subagents.map(Toggle::on);
     let skills = cmd.skills.map(Toggle::on);
+    let web_search = cmd.web_search.map(Toggle::on);
     let commit = cmd.commit.clone();
     let run = async {
         let inner = async {
@@ -637,6 +642,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = async {
             match skills {
                 Some(on) => agent::with_skills(on, inner).await,
+                None => inner.await,
+            }
+        };
+        let inner = async {
+            match web_search {
+                Some(on) => agent::with_web_search(on, inner).await,
                 None => inner.await,
             }
         };

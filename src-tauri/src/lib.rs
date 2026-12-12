@@ -46,6 +46,7 @@ mod trace;
 mod transcript;
 mod verify;
 mod vision;
+mod websearch;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -787,6 +788,13 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, skills::LOAD_SKILL_TOOL)?,
     });
+    out.push(ToolSetting {
+        name: websearch::WEB_SEARCH_TOOL.into(),
+        description: "Search the web. Offered when a search provider is set up below.".into(),
+        risk: "Sends the query to the search provider.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, websearch::WEB_SEARCH_TOOL)?,
+    });
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
             permission: agent::permission_for(&state, &t.exposed_name)?,
@@ -1015,6 +1023,32 @@ fn get_skill_settings(
         .filter(|w| !w.trim().is_empty())
         .map(PathBuf::from);
     skills::settings(&state.db.lock().unwrap(), &state.data_dir, ws.as_deref())
+}
+
+#[tauri::command]
+fn get_web_search(state: State<'_, AppState>) -> AppResult<websearch::WebSearchSettings> {
+    websearch::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_web_search(
+    state: State<'_, AppState>,
+    settings: websearch::WebSearchSettings,
+) -> AppResult<websearch::WebSearchSettings> {
+    websearch::save(&state.db.lock().unwrap(), settings)
+}
+
+/// Runs one search with the given settings, saved or not, so Settings can
+/// show that the provider answers before the model relies on it.
+#[tauri::command]
+async fn test_web_search(
+    state: State<'_, AppState>,
+    settings: websearch::WebSearchSettings,
+    query: String,
+) -> AppResult<Vec<websearch::SearchResult>> {
+    websearch::search(&state.http, &settings, &query, Some(3))
+        .await
+        .map_err(AppError::Other)
 }
 
 #[tauri::command]
@@ -2713,6 +2747,9 @@ pub fn run() {
             set_subagents_enabled,
             get_skill_settings,
             set_skills_enabled,
+            get_web_search,
+            set_web_search,
+            test_web_search,
             set_skill_enabled,
             create_skill,
             list_library_skills,

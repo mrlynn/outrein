@@ -212,6 +212,17 @@ fn skills_override() -> Option<bool> {
 }
 
 tokio::task_local! {
+    /// Turns the web search tool on or off for one run, whatever Settings say.
+    /// On still needs a provider set up in Settings.
+    static WEB_SEARCH: bool;
+}
+
+/// Runs `fut` with web search forced on or off. The headless runner uses it.
+pub async fn with_web_search<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    WEB_SEARCH.scope(on, fut).await
+}
+
+tokio::task_local! {
     /// The commit message for edits an unattended run applies.
     static COMMIT: String;
 }
@@ -468,6 +479,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let shell = load_shell_policy(state);
     let mut tool_defs = tools::ollama_tool_defs_for(shell);
     tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
+    // Web search joins only once a provider is set up, and before the profile
+    // narrows the list, so a profile and subagents can leave it out.
+    if use_tools && WEB_SEARCH.try_with(|v| *v).unwrap_or(true) {
+        let web = crate::websearch::load(&state.db.lock().unwrap())?;
+        if web.ready() {
+            tool_defs.push(crate::websearch::tool_def(&web));
+        }
+    }
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
@@ -1906,8 +1925,12 @@ async fn run_one(
         ));
     }
     let skill_call = call.name == skills::LOAD_SKILL_TOOL;
-    let builtin =
-        verify || delegate || skill_call || tools::specs().iter().any(|s| s.name == call.name);
+    let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
+    let builtin = verify
+        || delegate
+        || skill_call
+        || web_call
+        || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
     } else {
@@ -2090,6 +2113,9 @@ async fn run_one(
             Ok(text) => (true, text),
             Err(text) => (false, text),
         }
+    } else if web_call {
+        let settings = crate::websearch::load(&state.db.lock().unwrap())?;
+        crate::websearch::run(&state.http, &settings, &call.arguments).await
     } else {
         execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?
     };
@@ -5194,6 +5220,68 @@ mod tests {
         let reqs = seen.lock().unwrap();
         assert!(!request_tool_names(&reqs[0]).contains(&"load_skill".to_string()));
         assert!(!reqs[0].contains("Review a change for bugs"));
+    }
+
+    #[tokio::test]
+    async fn web_search_is_offered_once_a_provider_is_set_up() {
+        let run_once = |state: AppState, content: &'static str| async move {
+            let conv = {
+                let conn = state.db.lock().unwrap();
+                db::create_conversation(&conn, None, None).unwrap()
+            };
+            let (ch, events) = recording_channel();
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: content.into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch,
+            )
+            .await
+            .unwrap();
+            events
+        };
+
+        // Off by default: the tool is not offered.
+        let (url, seen) = fake_ollama(vec![text_reply("ok")]).await;
+        run_once(state_for(&url), "hi").await;
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(!request_tool_names(&first).contains(&"web_search".to_string()));
+
+        // Set up and allowed: the model searches and reads the results.
+        let results = serde_json::json!({"results": [
+            {"title": "Ollama", "url": "https://ollama.com", "content": "Run models locally"}
+        ]})
+        .to_string();
+        let (search_url, searched) = fake_ollama(vec![results]).await;
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("web_search", serde_json::json!({"query": "ollama"})),
+            text_reply("Found it."),
+        ])
+        .await;
+        let state = state_for(&url);
+        {
+            let conn = state.db.lock().unwrap();
+            crate::websearch::save(
+                &conn,
+                crate::websearch::WebSearchSettings {
+                    provider: "searxng".into(),
+                    url: search_url,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            db::set_setting(&conn, &permission_key("web_search"), "allow").unwrap();
+        }
+        run_once(state, "what is ollama").await;
+        let reqs = seen.lock().unwrap().clone();
+        assert!(request_tool_names(&reqs[0]).contains(&"web_search".to_string()));
+        assert!(reqs[1].contains("https://ollama.com"), "{}", reqs[1]);
+        assert_eq!(searched.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

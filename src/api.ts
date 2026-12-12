@@ -1316,6 +1316,24 @@ export interface RevertReport {
   summary: string;
 }
 
+export type WebSearchProvider = "off" | "searxng" | "brave";
+
+export interface WebSearchSettings {
+  provider: WebSearchProvider;
+  /** The SearXNG instance, such as http://localhost:8080. */
+  url: string;
+  /** The Brave Search API key. */
+  apiKey: string;
+  /** Results the model gets when it doesn't ask for a number. */
+  results: number;
+}
+
+export interface SearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
 export const api = {
   listModels: () => invoke<ModelList>("list_models"),
   getRuntimeSettings: () => invoke<RuntimeSettings>("get_runtime_settings"),
@@ -1428,6 +1446,10 @@ export const api = {
   getSubagentSettings: () => invoke<SubagentSettings>("get_subagent_settings"),
   saveSubagents: (agents: SubagentDef[]) => invoke<SubagentDef[]>("save_subagents", { agents }),
   setSubagentsEnabled: (enabled: boolean) => invoke<void>("set_subagents_enabled", { enabled }),
+  getWebSearch: () => invoke<WebSearchSettings>("get_web_search"),
+  setWebSearch: (settings: WebSearchSettings) => invoke<WebSearchSettings>("set_web_search", { settings }),
+  testWebSearch: (settings: WebSearchSettings, query: string) =>
+    invoke<SearchResult[]>("test_web_search", { settings, query }),
   getSkillSettings: (workspace: string | null) => invoke<SkillSettings>("get_skill_settings", { workspace }),
   setSkillsEnabled: (enabled: boolean) => invoke<void>("set_skills_enabled", { enabled }),
   setSkillEnabled: (name: string, enabled: boolean) => invoke<void>("set_skill_enabled", { name, enabled }),
