@@ -717,6 +717,21 @@ function DialControl({
           <option value="on">On: plan, approve, then run</option>
         </Box>
       );
+    case "delegate":
+      return (
+        <Box
+          component="select"
+          aria-label={name}
+          value={variant.delegate ? "on" : "off"}
+          onChange={(event) =>
+            onChange({ ...variant, delegate: event.target.value === "on", planFirst: event.target.value === "on" ? false : variant.planFirst })
+          }
+          sx={fieldSx}
+        >
+          <option value="off">Single agent</option>
+          <option value="on">Delegating: a subagent with a clean context</option>
+        </Box>
+      );
     default: {
       const unexpected: never = dial;
       return unexpected;
@@ -789,6 +804,8 @@ function dialName(dial: Dial): string {
       return "thinking";
     case "planFirst":
       return "plan first";
+    case "delegate":
+      return "subagent";
     default: {
       const unexpected: never = dial;
       return unexpected;

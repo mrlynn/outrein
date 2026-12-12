@@ -112,3 +112,22 @@ describe("plan-first dial", () => {
     expect(collapseToDial(a, { ...b, temperature: 0.5 }, "planFirst")).toEqual({ ...a, planFirst: true });
   });
 });
+
+describe("subagent dial", () => {
+  it("compares a single agent with a delegating one and never pairs it with plan first", async () => {
+    const { differingDials, dialValue, dialCopy } = await import("../lab/logic");
+    const a = defaultVariant();
+    const b = diverge(a, "delegate");
+    expect(b.delegate).toBe(true);
+    expect(differingDials(a, b)).toEqual(["delegate"]);
+    expect(dialValue("delegate", a)).toBe("single");
+    expect(dialValue("delegate", b)).toBe("delegating");
+    expect(dialCopy("delegate").about).toContain("clean context");
+    // Turning delegation on switches plan first off, because the backend refuses both.
+    const planned = diverge(a, "planFirst");
+    expect(diverge(planned, "delegate").planFirst).toBe(false);
+    const legacy = { ...a };
+    delete legacy.delegate;
+    expect(differingDials(legacy, a)).toEqual([]);
+  });
+});
