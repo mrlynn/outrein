@@ -474,7 +474,9 @@ async fn run_tool(
     }
     let name = call.function.name.as_str();
     let web = name == crate::websearch::WEB_SEARCH_TOOL;
-    let builtin = name == "verify" || web || tools::specs().iter().any(|spec| spec.name == name);
+    let image = crate::imagegen::is_image_tool(name);
+    let builtin =
+        name == "verify" || web || image || tools::specs().iter().any(|spec| spec.name == name);
     if !builtin {
         return (false, failures::unknown_tool_sent_back(name));
     }
@@ -519,6 +521,22 @@ async fn run_tool(
             Err(err) => return (false, err.to_string()),
         };
         return crate::websearch::run(&state.http, &settings, &call.function.arguments).await;
+    }
+    if image {
+        // A fork runs on a copy and keeps no chat, so an edit needs `path`.
+        let settings = match crate::imagegen::load(&state.db.lock().unwrap()) {
+            Ok(s) => s,
+            Err(err) => return (false, err.to_string()),
+        };
+        let env = crate::imagegen::Env {
+            http: &state.http,
+            settings: &settings,
+            workspace,
+            data_dir: &state.data_dir,
+            latest_image: None,
+        };
+        let out = crate::imagegen::run(&env, name, &call.function.arguments).await;
+        return (out.ok, out.text);
     }
     if review && router::is_edit(name) {
         let Some(workspace) = workspace else {
@@ -725,6 +743,7 @@ mod tests {
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(std::collections::HashMap::new()),
             vision_caps: std::sync::Mutex::new(std::collections::HashMap::new()),
+            tool_images: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 

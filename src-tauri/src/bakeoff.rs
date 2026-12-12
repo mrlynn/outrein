@@ -923,6 +923,7 @@ mod tests {
             data_dir: std::env::temp_dir(),
             trace_logs: Mutex::new(HashMap::new()),
             vision_caps: Mutex::new(HashMap::new()),
+            tool_images: Mutex::new(HashMap::new()),
         };
         let ws = std::env::temp_dir().join(format!("oh-bake-src-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&ws).unwrap();

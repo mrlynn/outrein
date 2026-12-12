@@ -1,3 +1,4 @@
+import { toDataUrl } from "../ui/images";
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
@@ -427,6 +428,19 @@ function StepDetail({
       {!step.request && !step.failure && (
         <Box component="pre" sx={preSx}>
           {step.body || "—"}
+        </Box>
+      )}
+      {!!step.images?.length && (
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mt: 1 }}>
+          {step.images.map((img, i) => (
+            <Box
+              key={i}
+              component="img"
+              src={toDataUrl(img)}
+              alt={`Thumbnail ${i + 1} from this step`}
+              sx={{ maxWidth: 240, maxHeight: 240, borderRadius: "6px", boxShadow: "0 0 0 0.5px var(--oh-separator)" }}
+            />
+          ))}
         </Box>
       )}
       {step.failure && (

@@ -11,6 +11,8 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import PanToolIcon from "@mui/icons-material/PanToolOutlined";
+import ImageIcon from "@mui/icons-material/ImageOutlined";
+import { toDataUrl } from "../ui/images";
 import { api, type ApprovalHint, type Decision, type Message, type Permission, type ToolCall } from "../api";
 
 interface Props {
@@ -56,6 +58,12 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "List", object: a.path || ".", Icon: FolderIcon };
     case "fetch_url":
       return { verb: "Fetch", object: a.url ?? "", Icon: PublicIcon };
+    case "web_search":
+      return { verb: "Search the web", object: a.query ?? "", Icon: PublicIcon };
+    case "image_generate":
+      return { verb: "Make image", object: a.prompt ?? "", Icon: ImageIcon };
+    case "image_edit":
+      return { verb: "Edit image", object: a.prompt ?? "", Icon: ImageIcon };
     default: {
       const [server, tool] = call.name.includes("__") ? call.name.split("__", 2) : [null, call.name];
       return {
@@ -276,6 +284,26 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             <ChevronRightIcon
               sx={{ fontSize: 16, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 160ms" }}
             />
+          </Box>
+        )}
+
+        {!!result?.images?.length && (
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", px: 1.25, pt: 0.5, pb: 0.75 }}>
+            {result.images.map((img, i) => (
+              <Box
+                key={i}
+                component="img"
+                src={toDataUrl(img)}
+                alt={`Image from ${call.name}${result.images!.length > 1 ? ` ${i + 1}` : ""}`}
+                sx={{
+                  maxWidth: 420,
+                  maxHeight: 420,
+                  width: "auto",
+                  borderRadius: "8px",
+                  boxShadow: "0 0 0 0.5px var(--oh-separator), 0 2px 10px rgba(0,0,0,0.08)",
+                }}
+              />
+            ))}
           </Box>
         )}
 

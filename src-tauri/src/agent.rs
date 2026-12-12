@@ -223,6 +223,21 @@ pub async fn with_web_search<F: std::future::Future>(on: bool, fut: F) -> F::Out
 }
 
 tokio::task_local! {
+    /// Turns the image tools on or off for one run, whatever Settings say.
+    static IMAGE_GEN: bool;
+}
+
+/// Runs `fut` with the image tools forced on or off. The headless runner uses it.
+pub async fn with_image_gen<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    IMAGE_GEN.scope(on, fut).await
+}
+
+/// Images an image tool made for this call, for its result message.
+fn take_tool_images(state: &AppState, call_id: &str) -> Option<Vec<String>> {
+    state.tool_images.lock().unwrap().remove(call_id)
+}
+
+tokio::task_local! {
     /// The commit message for edits an unattended run applies.
     static COMMIT: String;
 }
@@ -408,7 +423,12 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
             }),
             tool_name: m.tool_name.clone(),
             tool_call_id: m.tool_call_id.clone(),
-            images: m.images.clone(),
+            // Images a tool made are for the user; the model gets the tool's text.
+            images: if m.role == "tool" {
+                None
+            } else {
+                m.images.clone()
+            },
         })
         .collect()
 }
@@ -486,6 +506,10 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         if web.ready() {
             tool_defs.push(crate::websearch::tool_def(&web));
         }
+    }
+    if use_tools && IMAGE_GEN.try_with(|v| *v).unwrap_or(true) {
+        let gen_settings = crate::imagegen::load(&state.db.lock().unwrap())?;
+        tool_defs.extend(crate::imagegen::tool_defs(&gen_settings));
     }
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
@@ -716,6 +740,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         &cancel,
                     )
                     .await?;
+                    let images = take_tool_images(state, &call.id);
                     let message = {
                         let conn = state.db.lock().unwrap();
                         db::insert_message_with(
@@ -728,12 +753,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                                 tool_call_id: Some(call.id.clone()),
                                 tool_name: Some(call.name.clone()),
                                 tool_ok: Some(ok),
+                                images: images.clone(),
                                 ..Default::default()
                             },
                         )?
                     };
                     send(on_event, ChatEvent::ToolResult { message })?;
                     crate::trace::record_tool_result(state, &conv, &call.name, ok, &output);
+                    if let Some(images) = &images {
+                        crate::trace::attach_images(state, &conv, images);
+                    }
                     if ok && router::is_edit(&call.name) {
                         files_modified = true;
                     }
@@ -1664,6 +1693,7 @@ async fn plan_phase(
                 } else {
                     (false, plan::locked_message(&call.name))
                 };
+                let images = take_tool_images(p.state, &call.id);
                 let message = {
                     let conn = p.state.db.lock().unwrap();
                     db::insert_message_with(
@@ -1676,12 +1706,16 @@ async fn plan_phase(
                             tool_call_id: Some(call.id.clone()),
                             tool_name: Some(call.name.clone()),
                             tool_ok: Some(ok),
+                            images: images.clone(),
                             ..Default::default()
                         },
                     )?
                 };
                 send(p.on_event, ChatEvent::ToolResult { message })?;
                 crate::trace::record_tool_result(p.state, p.conv, &call.name, ok, &output);
+                if let Some(images) = &images {
+                    crate::trace::attach_images(p.state, p.conv, images);
+                }
                 prior.push(PriorTool {
                     name: call.name.clone(),
                     ok,
@@ -1926,10 +1960,12 @@ async fn run_one(
     }
     let skill_call = call.name == skills::LOAD_SKILL_TOOL;
     let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
+    let image_call = crate::imagegen::is_image_tool(&call.name);
     let builtin = verify
         || delegate
         || skill_call
         || web_call
+        || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
         None
@@ -2116,6 +2152,31 @@ async fn run_one(
     } else if web_call {
         let settings = crate::websearch::load(&state.db.lock().unwrap())?;
         crate::websearch::run(&state.http, &settings, &call.arguments).await
+    } else if image_call {
+        let (settings, latest_image) = {
+            let conn = state.db.lock().unwrap();
+            let latest = db::list_messages(&conn, ctx.conv)?
+                .iter()
+                .rev()
+                .find_map(|m| m.images.as_ref().and_then(|i| i.last().cloned()));
+            (crate::imagegen::load(&conn)?, latest)
+        };
+        let env = crate::imagegen::Env {
+            http: &state.http,
+            settings: &settings,
+            workspace: ctx.workspace,
+            data_dir: &state.data_dir,
+            latest_image,
+        };
+        let out = crate::imagegen::run(&env, &call.name, &call.arguments).await;
+        if !out.images.is_empty() {
+            state
+                .tool_images
+                .lock()
+                .unwrap()
+                .insert(call.id.clone(), out.images);
+        }
+        (out.ok, out.text)
     } else {
         execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?
     };
@@ -2377,6 +2438,9 @@ fn run_subagent<'a>(
                         )
                     };
                     crate::trace::record_tool_result(state, &key, &c.name, ok, &output);
+                    if let Some(images) = take_tool_images(state, &c.id) {
+                        crate::trace::attach_images(state, &key, &images);
+                    }
                     history.push(ChatMessage {
                         role: "tool".into(),
                         content: output,
@@ -2715,6 +2779,7 @@ mod tests {
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(HashMap::new()),
             vision_caps: std::sync::Mutex::new(HashMap::new()),
+            tool_images: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -5220,6 +5285,86 @@ mod tests {
         let reqs = seen.lock().unwrap();
         assert!(!request_tool_names(&reqs[0]).contains(&"load_skill".to_string()));
         assert!(!reqs[0].contains("Review a change for bugs"));
+    }
+
+    #[tokio::test]
+    async fn an_image_tool_saves_the_image_and_shows_it_in_the_chat_and_trace() {
+        use base64::Engine;
+        let png = crate::imagegen::tests::png(64, 64);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+        let (backend, _) =
+            fake_ollama(vec![serde_json::json!({"images": [b64]}).to_string()]).await;
+        let (url, seen) = fake_ollama(vec![
+            tool_reply(
+                "image_generate",
+                serde_json::json!({"prompt": "a small red square"}),
+            ),
+            text_reply("Here it is."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::imagegen::save(
+                &conn,
+                crate::imagegen::ImageGenSettings {
+                    provider: "drawthings".into(),
+                    url: backend,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            db::set_setting(&conn, &permission_key("image_generate"), "allow").unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "draw a red square".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        let names = request_tool_names(&reqs[0]);
+        assert!(names.contains(&"image_generate".to_string()));
+        assert!(names.contains(&"image_edit".to_string()));
+        assert!(
+            reqs[1].contains("Saved images/a-small-red-square.png"),
+            "{}",
+            reqs[1]
+        );
+        assert!(
+            !reqs[1].contains(&b64),
+            "the model gets text, not the image"
+        );
+        assert!(
+            std::path::Path::new(&ws)
+                .join("images/a-small-red-square.png")
+                .exists()
+        );
+
+        let conn = state.db.lock().unwrap();
+        let msgs = db::list_messages(&conn, &conv.id).unwrap();
+        let tool = msgs.iter().find(|m| m.role == "tool").unwrap();
+        assert_eq!(tool.images.as_deref(), Some(&[b64.clone()][..]));
+        assert!(state.tool_images.lock().unwrap().is_empty());
+        let trace = crate::trace::latest_for_conversation(&conn, &conv.id)
+            .unwrap()
+            .unwrap();
+        let step = trace
+            .steps
+            .iter()
+            .find(|s| s.kind == "tool_result")
+            .unwrap();
+        assert_eq!(step.images.len(), 1);
     }
 
     #[tokio::test]

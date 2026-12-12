@@ -1,0 +1,1088 @@
+//! Image generation and editing through a local image backend. The agent gets
+//! `image_generate` and, where the backend can edit, `image_edit`. Off until a
+//! backend is set up in Settings → Images.
+//!
+//! Backends:
+//! - `openai`: an OpenAI-compatible `/v1/images/generations` endpoint, which
+//!   Ollama serves for its image models (such as `x/z-image-turbo`).
+//! - `drawthings`: Draw Things' HTTP API server (Automatic1111-style
+//!   `/sdapi/v1/txt2img` and `/img2img`).
+//! - `comfyui`: a ComfyUI workflow exported in API format, with `{{prompt}}`,
+//!   `{{negative}}`, `{{seed}}`, `{{width}}`, `{{height}}` and (for editing)
+//!   `{{image}}` where the values go.
+//!
+//! Images are saved as files (in the workspace's `images/` folder, or the
+//! app's own when a chat has none) and shown in the chat. They are not
+//! staged for review, because review compares text.
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::db;
+use crate::error::{AppError, AppResult};
+
+pub const GENERATE_TOOL: &str = "image_generate";
+pub const EDIT_TOOL: &str = "image_edit";
+pub const SETTING_IMAGE_GEN: &str = "image_gen";
+const TIMEOUT: Duration = Duration::from_secs(600);
+const MAX_SIDE: u32 = 2048;
+const THUMB_SIDE: u32 = 320;
+
+pub fn is_image_tool(name: &str) -> bool {
+    name == GENERATE_TOOL || name == EDIT_TOOL
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImageGenSettings {
+    /// `off`, `openai`, `drawthings` or `comfyui`.
+    pub provider: String,
+    pub url: String,
+    /// The model name, for the OpenAI-compatible backend.
+    pub model: String,
+    /// Sent as a bearer token when set (OpenAI-compatible only).
+    pub api_key: String,
+    pub width: u32,
+    pub height: u32,
+    /// Sampler steps for Draw Things; 0 uses the app's setting.
+    pub steps: u32,
+    /// ComfyUI workflow in API format, for generating.
+    pub workflow: String,
+    /// ComfyUI workflow in API format, for editing. Empty means no image_edit.
+    pub edit_workflow: String,
+}
+
+impl Default for ImageGenSettings {
+    fn default() -> Self {
+        Self {
+            provider: "off".into(),
+            url: String::new(),
+            model: String::new(),
+            api_key: String::new(),
+            width: 1024,
+            height: 1024,
+            steps: 0,
+            workflow: String::new(),
+            edit_workflow: String::new(),
+        }
+    }
+}
+
+impl ImageGenSettings {
+    pub fn label(&self) -> &'static str {
+        match self.provider.as_str() {
+            "openai" => "the OpenAI-compatible server",
+            "drawthings" => "Draw Things",
+            "comfyui" => "ComfyUI",
+            _ => "no backend",
+        }
+    }
+
+    pub fn can_generate(&self) -> bool {
+        if self.url.trim().is_empty() {
+            return false;
+        }
+        match self.provider.as_str() {
+            "openai" => !self.model.trim().is_empty(),
+            "drawthings" => true,
+            "comfyui" => !self.workflow.trim().is_empty(),
+            _ => false,
+        }
+    }
+
+    pub fn can_edit(&self) -> bool {
+        if self.url.trim().is_empty() {
+            return false;
+        }
+        match self.provider.as_str() {
+            "drawthings" => true,
+            "comfyui" => !self.edit_workflow.trim().is_empty(),
+            _ => false,
+        }
+    }
+}
+
+pub fn load(conn: &Connection) -> AppResult<ImageGenSettings> {
+    Ok(db::get_setting(conn, SETTING_IMAGE_GEN)?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default())
+}
+
+fn check_workflow(text: &str, label: &str, needs: &[&str]) -> AppResult<()> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let parsed: Value = serde_json::from_str(text)
+        .map_err(|e| AppError::Other(format!("the {label} workflow is not JSON: {e}")))?;
+    if !parsed.is_object() || parsed.get("nodes").is_some() {
+        return Err(AppError::Other(format!(
+            "the {label} workflow must be in API format: in ComfyUI use Workflow → Export (API)"
+        )));
+    }
+    for need in needs {
+        if !text.contains(need) {
+            return Err(AppError::Other(format!(
+                "the {label} workflow needs {need} where that value goes"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn save(conn: &Connection, mut s: ImageGenSettings) -> AppResult<ImageGenSettings> {
+    s.provider = s.provider.trim().to_lowercase();
+    s.url = s.url.trim().trim_end_matches('/').to_string();
+    s.model = s.model.trim().to_string();
+    s.api_key = s.api_key.trim().to_string();
+    s.width = s.width.clamp(64, MAX_SIDE);
+    s.height = s.height.clamp(64, MAX_SIDE);
+    s.steps = s.steps.min(150);
+    if !matches!(
+        s.provider.as_str(),
+        "off" | "openai" | "drawthings" | "comfyui"
+    ) {
+        return Err(AppError::Other(format!(
+            "`{}` is not an image backend: use off, openai, drawthings or comfyui",
+            s.provider
+        )));
+    }
+    if !s.url.is_empty() && !(s.url.starts_with("http://") || s.url.starts_with("https://")) {
+        return Err(AppError::Other(
+            "the address must start with http:// or https://".into(),
+        ));
+    }
+    check_workflow(&s.workflow, "generate", &["{{prompt}}"])?;
+    check_workflow(&s.edit_workflow, "edit", &["{{prompt}}", "{{image}}"])?;
+    db::set_setting(
+        conn,
+        SETTING_IMAGE_GEN,
+        &serde_json::to_string(&s).unwrap_or_else(|_| "{}".into()),
+    )?;
+    Ok(s)
+}
+
+pub fn tool_defs(s: &ImageGenSettings) -> Vec<Value> {
+    let mut defs = Vec::new();
+    if s.can_generate() {
+        defs.push(json!({
+            "type": "function",
+            "function": {
+                "name": GENERATE_TOOL,
+                "description": format!(
+                    "Make an image from a text description with {}. The image is saved as a file and shown to the user. Describe the subject, style, lighting and composition in the prompt.",
+                    s.label()
+                ),
+                "parameters": {
+                    "type": "object",
+                    "required": ["prompt"],
+                    "properties": {
+                        "prompt": { "type": "string", "description": "What the image shows" },
+                        "negative_prompt": { "type": "string", "description": "What to keep out of the image" },
+                        "width": { "type": "integer", "description": format!("Pixels. Default {}.", s.width) },
+                        "height": { "type": "integer", "description": format!("Pixels. Default {}.", s.height) },
+                        "seed": { "type": "integer", "description": "Repeat a seed to repeat an image" },
+                        "file": { "type": "string", "description": "File name to save as, such as logo.png. Optional." }
+                    }
+                }
+            }
+        }));
+    }
+    if s.can_edit() {
+        defs.push(json!({
+            "type": "function",
+            "function": {
+                "name": EDIT_TOOL,
+                "description": format!(
+                    "Change an existing image with {}, following an instruction. With no path it edits the latest image in this chat, whether the user attached it or a tool made it. The result is saved as a new file and shown to the user.",
+                    s.label()
+                ),
+                "parameters": {
+                    "type": "object",
+                    "required": ["prompt"],
+                    "properties": {
+                        "prompt": { "type": "string", "description": "The change to make, or the image to aim for" },
+                        "path": { "type": "string", "description": "An image file in the workspace. Optional." },
+                        "strength": { "type": "number", "description": "0 to 1: how far to move from the original. Default 0.6." },
+                        "negative_prompt": { "type": "string" },
+                        "seed": { "type": "integer" },
+                        "file": { "type": "string", "description": "File name to save as. Optional." }
+                    }
+                }
+            }
+        }));
+    }
+    defs
+}
+
+/// A finished tool call: text for the model, and the image for the chat.
+pub struct Outcome {
+    pub ok: bool,
+    pub text: String,
+    /// Base64 of the saved image.
+    pub images: Vec<String>,
+}
+
+impl Outcome {
+    fn fail(text: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            text: format!("Error: {}", text.into()),
+            images: Vec::new(),
+        }
+    }
+}
+
+pub struct Env<'a> {
+    pub http: &'a reqwest::Client,
+    pub settings: &'a ImageGenSettings,
+    pub workspace: Option<&'a Path>,
+    pub data_dir: &'a Path,
+    /// The latest image in the chat, for an edit with no path.
+    pub latest_image: Option<String>,
+}
+
+/// Width and height of encoded image bytes.
+pub fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
+/// A small JPEG of the image, as base64, for the run trace.
+pub fn thumbnail(b64: &str) -> Option<String> {
+    let bytes = STANDARD.decode(b64.trim()).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    let small = img.thumbnail(THUMB_SIDE, THUMB_SIDE).to_rgb8();
+    let mut out = Cursor::new(Vec::new());
+    small.write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
+    Some(STANDARD.encode(out.into_inner()))
+}
+
+fn extension(bytes: &[u8]) -> &'static str {
+    match crate::vision::sniff_mime(bytes) {
+        Some("image/jpeg") => "jpg",
+        Some("image/webp") => "webp",
+        Some("image/gif") => "gif",
+        _ => "png",
+    }
+}
+
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 40 {
+            break;
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if out.is_empty() { "image".into() } else { out }
+}
+
+/// Where a new image goes: `images/` in the workspace, or in the app's folder.
+/// Returns the full path and the name to show.
+fn destination(
+    env: &Env<'_>,
+    requested: Option<&str>,
+    prompt: &str,
+    ext: &str,
+) -> Result<(PathBuf, String), String> {
+    let (root, shown_root) = match env.workspace {
+        Some(ws) => (ws.to_path_buf(), String::new()),
+        None => (
+            env.data_dir.to_path_buf(),
+            format!("{}/", env.data_dir.display()),
+        ),
+    };
+    let stem_and_ext = |name: &str| -> (String, String) {
+        let p = Path::new(name);
+        let stem = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(slug)
+            .unwrap_or_else(|| slug(prompt));
+        (stem, ext.to_string())
+    };
+    let (dir_rel, stem, ext) = match requested.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => {
+            let p = Path::new(name);
+            if p.is_absolute()
+                || p.components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err(format!("`{name}` must be a file name inside the workspace"));
+            }
+            let dir = p
+                .parent()
+                .map(|d| d.to_string_lossy().to_string())
+                .filter(|d| !d.is_empty())
+                .unwrap_or_else(|| "images".into());
+            let (stem, ext) = stem_and_ext(name);
+            (dir, stem, ext)
+        }
+        None => ("images".to_string(), slug(prompt), ext.to_string()),
+    };
+    let dir = root.join(&dir_rel);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {dir_rel}: {e}"))?;
+    let mut name = format!("{stem}.{ext}");
+    let mut n = 2;
+    while dir.join(&name).exists() {
+        name = format!("{stem}-{n}.{ext}");
+        n += 1;
+    }
+    Ok((dir.join(&name), format!("{shown_root}{dir_rel}/{name}")))
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn num_arg(args: &Value, key: &str) -> Option<f64> {
+    args.get(key).and_then(|v| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    })
+}
+
+/// The input image for an edit: a workspace file, or the chat's latest image.
+fn source_image(env: &Env<'_>, args: &Value) -> Result<(Vec<u8>, String), String> {
+    if let Some(path) = str_arg(args, "path") {
+        let Some(ws) = env.workspace else {
+            return Err("no workspace folder is set, so `path` cannot be read. Leave it out to edit the latest image in the chat.".into());
+        };
+        let p = Path::new(path);
+        if p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(format!("`{path}` is outside the workspace"));
+        }
+        let full = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            ws.join(p)
+        };
+        if !full.starts_with(ws) {
+            return Err(format!("`{path}` is outside the workspace"));
+        }
+        let bytes = std::fs::read(&full).map_err(|e| format!("could not read {path}: {e}"))?;
+        if crate::vision::sniff_mime(&bytes).is_none() {
+            return Err(format!("{path} is not a PNG, JPEG, WebP or GIF image"));
+        }
+        return Ok((bytes, path.to_string()));
+    }
+    let Some(b64) = &env.latest_image else {
+        return Err("there is no image in this chat yet. Attach one, make one with image_generate, or give `path`.".into());
+    };
+    let bytes = STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("the chat's latest image could not be read: {e}"))?;
+    Ok((bytes, "the latest image in the chat".into()))
+}
+
+struct Request<'a> {
+    prompt: &'a str,
+    negative: &'a str,
+    width: u32,
+    height: u32,
+    seed: Option<i64>,
+    /// For an edit: the input image and how far to move from it.
+    input: Option<(&'a [u8], f64)>,
+}
+
+fn random_seed() -> i64 {
+    let id = uuid::Uuid::new_v4();
+    i64::from(u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap_or([7; 4])) >> 1)
+}
+
+async fn json_or_error(res: reqwest::Response, who: &str) -> Result<Value, String> {
+    let status = res.status();
+    if !status.is_success() {
+        let body = res.text().await.unwrap_or_default();
+        let body: String = body.chars().take(300).collect();
+        return Err(format!("{who} answered HTTP {status}: {body}"));
+    }
+    res.json()
+        .await
+        .map_err(|e| format!("{who}'s answer was not JSON: {e}"))
+}
+
+fn first_b64(value: Option<&Value>, who: &str) -> Result<Vec<u8>, String> {
+    let b64 = value
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{who} answered without an image"))?;
+    let b64 = b64.split_once("base64,").map_or(b64, |(_, rest)| rest);
+    STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("{who} sent an image that is not base64: {e}"))
+}
+
+async fn openai(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
+    if req.input.is_some() {
+        return Err("the OpenAI-compatible backend can only make new images".into());
+    }
+    let s = env.settings;
+    let base = if s.url.ends_with("/v1") {
+        s.url.clone()
+    } else {
+        format!("{}/v1", s.url)
+    };
+    let mut body = json!({
+        "model": s.model,
+        "prompt": req.prompt,
+        "size": format!("{}x{}", req.width, req.height),
+        "n": 1,
+        "response_format": "b64_json",
+    });
+    if let Some(seed) = req.seed {
+        body["seed"] = json!(seed);
+    }
+    let mut call = env
+        .http
+        .post(format!("{base}/images/generations"))
+        .timeout(TIMEOUT)
+        .json(&body);
+    if !s.api_key.is_empty() {
+        call = call.bearer_auth(&s.api_key);
+    }
+    let res = call
+        .send()
+        .await
+        .map_err(|e| format!("{} did not answer: {e}", s.label()))?;
+    let value = json_or_error(res, s.label()).await?;
+    first_b64(value["data"][0].get("b64_json"), s.label())
+}
+
+async fn drawthings(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
+    let s = env.settings;
+    let mut body = json!({
+        "prompt": req.prompt,
+        "negative_prompt": req.negative,
+        "width": req.width,
+        "height": req.height,
+        "seed": req.seed.unwrap_or(-1),
+    });
+    if s.steps > 0 {
+        body["steps"] = json!(s.steps);
+    }
+    let endpoint = match req.input {
+        Some((bytes, strength)) => {
+            body["init_images"] = json!([STANDARD.encode(bytes)]);
+            body["strength"] = json!(strength);
+            body["denoising_strength"] = json!(strength);
+            "img2img"
+        }
+        None => "txt2img",
+    };
+    let res = env
+        .http
+        .post(format!("{}/sdapi/v1/{endpoint}", s.url))
+        .timeout(TIMEOUT)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| {
+            format!(
+                "Draw Things did not answer at {}: {e}. Turn on its HTTP API server in Settings → API Server.",
+                s.url
+            )
+        })?;
+    let value = json_or_error(res, "Draw Things").await?;
+    first_b64(value["images"].get(0), "Draw Things")
+}
+
+/// Puts values where a ComfyUI workflow has `{{name}}`. A string that is only
+/// a placeholder becomes the value itself, so numbers stay numbers.
+pub fn fill_workflow(workflow: &Value, vars: &[(&str, Value)]) -> Value {
+    match workflow {
+        Value::String(text) => {
+            for (name, value) in vars {
+                if text == &format!("{{{{{name}}}}}") {
+                    return value.clone();
+                }
+            }
+            let mut out = text.clone();
+            for (name, value) in vars {
+                let shown = match value {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                out = out.replace(&format!("{{{{{name}}}}}"), &shown);
+            }
+            Value::String(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|v| fill_workflow(v, vars)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), fill_workflow(v, vars)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// The first image a finished ComfyUI prompt saved: (filename, subfolder, type).
+pub fn comfy_output(history: &Value, prompt_id: &str) -> Option<(String, String, String)> {
+    let outputs = history.get(prompt_id)?.get("outputs")?.as_object()?;
+    let mut found = None;
+    for node in outputs.values() {
+        for img in node
+            .get("images")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let entry = (
+                img["filename"].as_str()?.to_string(),
+                img["subfolder"].as_str().unwrap_or_default().to_string(),
+                img["type"].as_str().unwrap_or("output").to_string(),
+            );
+            if entry.2 == "output" {
+                return Some(entry);
+            }
+            found.get_or_insert(entry);
+        }
+    }
+    found
+}
+
+async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
+    let s = env.settings;
+    let base = &s.url;
+    let not_reached = |e: reqwest::Error| format!("ComfyUI did not answer at {base}: {e}");
+    let mut vars: Vec<(&str, Value)> = vec![
+        ("prompt", json!(req.prompt)),
+        ("negative", json!(req.negative)),
+        ("seed", json!(req.seed.unwrap_or_else(random_seed))),
+        ("width", json!(req.width)),
+        ("height", json!(req.height)),
+    ];
+    let template = match req.input {
+        Some((bytes, strength)) => {
+            let part = reqwest::multipart::Part::bytes(bytes.to_vec())
+                .file_name(format!("openharness-input.{}", extension(bytes)));
+            let form = reqwest::multipart::Form::new()
+                .part("image", part)
+                .text("overwrite", "true");
+            let res = env
+                .http
+                .post(format!("{base}/upload/image"))
+                .timeout(TIMEOUT)
+                .multipart(form)
+                .send()
+                .await
+                .map_err(not_reached)?;
+            let up = json_or_error(res, "ComfyUI").await?;
+            let name = up["name"].as_str().unwrap_or("openharness-input.png");
+            let name = match up["subfolder"].as_str().filter(|s| !s.is_empty()) {
+                Some(sub) => format!("{sub}/{name}"),
+                None => name.to_string(),
+            };
+            vars.push(("image", json!(name)));
+            vars.push(("strength", json!(strength)));
+            &s.edit_workflow
+        }
+        None => &s.workflow,
+    };
+    let workflow: Value = serde_json::from_str(template)
+        .map_err(|e| format!("the ComfyUI workflow is not JSON: {e}"))?;
+    let filled = fill_workflow(&workflow, &vars);
+    let res = env
+        .http
+        .post(format!("{base}/prompt"))
+        .timeout(Duration::from_secs(30))
+        .json(&json!({ "prompt": filled, "client_id": "openharness" }))
+        .send()
+        .await
+        .map_err(not_reached)?;
+    let queued = json_or_error(res, "ComfyUI").await?;
+    let prompt_id = queued["prompt_id"]
+        .as_str()
+        .ok_or_else(|| format!("ComfyUI did not queue the workflow: {queued}"))?
+        .to_string();
+    let started = Instant::now();
+    let (filename, subfolder, kind) = loop {
+        if started.elapsed() > TIMEOUT {
+            return Err("ComfyUI did not finish within 10 minutes".into());
+        }
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let res = env
+            .http
+            .get(format!("{base}/history/{prompt_id}"))
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(not_reached)?;
+        let history = json_or_error(res, "ComfyUI").await?;
+        if let Some(status) = history[&prompt_id]["status"]["status_str"].as_str()
+            && status == "error"
+        {
+            return Err(
+                "ComfyUI reported an error running the workflow. Its console says why.".into(),
+            );
+        }
+        if let Some(found) = comfy_output(&history, &prompt_id) {
+            break found;
+        }
+        if history[&prompt_id]["status"]["completed"].as_bool() == Some(true) {
+            return Err("the workflow finished without saving an image. It needs a SaveImage or PreviewImage node.".into());
+        }
+    };
+    let mut url = reqwest::Url::parse(&format!("{base}/view"))
+        .map_err(|e| format!("bad ComfyUI address: {e}"))?;
+    url.query_pairs_mut()
+        .append_pair("filename", &filename)
+        .append_pair("subfolder", &subfolder)
+        .append_pair("type", &kind);
+    let res = env
+        .http
+        .get(url)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(not_reached)?;
+    if !res.status().is_success() {
+        return Err(format!(
+            "ComfyUI answered HTTP {} for the image",
+            res.status()
+        ));
+    }
+    res.bytes()
+        .await
+        .map(|b| b.to_vec())
+        .map_err(|e| format!("could not download the image from ComfyUI: {e}"))
+}
+
+/// Runs an `image_generate` or `image_edit` call.
+pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
+    let s = env.settings;
+    let editing = name == EDIT_TOOL;
+    let ready = if editing {
+        s.can_edit()
+    } else {
+        s.can_generate()
+    };
+    if !ready {
+        return Outcome::fail(if editing {
+            "image editing is not set up. Choose Draw Things, or ComfyUI with an edit workflow, in Settings → Images."
+        } else {
+            "image generation is not set up. Choose a backend in Settings → Images."
+        });
+    }
+    let Some(prompt) = str_arg(args, "prompt") else {
+        return Outcome::fail("`prompt` is empty");
+    };
+    let side = |key: &str, default: u32| {
+        num_arg(args, key)
+            .map(|n| (n as u32).clamp(64, MAX_SIDE))
+            .unwrap_or(default)
+    };
+    let source = if editing {
+        match source_image(env, args) {
+            Ok(found) => Some(found),
+            Err(err) => return Outcome::fail(err),
+        }
+    } else {
+        None
+    };
+    // An edit keeps the source's size unless the call asks for another.
+    let (default_w, default_h) = source
+        .as_ref()
+        .and_then(|(bytes, _)| dimensions(bytes))
+        .map(|(w, h)| (w.min(MAX_SIDE), h.min(MAX_SIDE)))
+        .unwrap_or((s.width, s.height));
+    let strength = num_arg(args, "strength").unwrap_or(0.6).clamp(0.0, 1.0);
+    let req = Request {
+        prompt,
+        negative: str_arg(args, "negative_prompt").unwrap_or_default(),
+        width: side("width", default_w) / 8 * 8,
+        height: side("height", default_h) / 8 * 8,
+        seed: num_arg(args, "seed").map(|n| n as i64),
+        input: source
+            .as_ref()
+            .map(|(bytes, _)| (bytes.as_slice(), strength)),
+    };
+    let started = Instant::now();
+    let made = match s.provider.as_str() {
+        "openai" => openai(env, &req).await,
+        "drawthings" => drawthings(env, &req).await,
+        "comfyui" => comfyui(env, &req).await,
+        other => Err(format!("`{other}` is not an image backend")),
+    };
+    let bytes = match made {
+        Ok(bytes) => bytes,
+        Err(err) => return Outcome::fail(err),
+    };
+    if crate::vision::sniff_mime(&bytes).is_none() {
+        return Outcome::fail(format!("{} sent something that is not an image", s.label()));
+    }
+    let ext = extension(&bytes);
+    let (path, shown) = match destination(env, str_arg(args, "file"), prompt, ext) {
+        Ok(found) => found,
+        Err(err) => return Outcome::fail(err),
+    };
+    if let Err(err) = std::fs::write(&path, &bytes) {
+        return Outcome::fail(format!("could not save {shown}: {err}"));
+    }
+    let size = dimensions(&bytes)
+        .map(|(w, h)| format!("{w}×{h}, "))
+        .unwrap_or_default();
+    let kb = bytes.len().div_ceil(1024);
+    let secs = started.elapsed().as_secs_f32();
+    let from = match &source {
+        Some((_, what)) => format!(", edited from {what}"),
+        None => String::new(),
+    };
+    Outcome {
+        ok: true,
+        text: format!(
+            "Saved {shown} ({size}{kb} KB) with {} in {secs:.1} s{from}. The user can see it in the chat.",
+            s.label()
+        ),
+        images: vec![STANDARD.encode(&bytes)],
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("oh-img-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(w, h, image::Rgb([200, 40, 90]));
+        let mut out = Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// Answers each request in turn with (content type, body); returns the
+    /// request lines and bodies it saw.
+    async fn fake_server(
+        replies: Vec<(&'static str, Vec<u8>)>,
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for (kind, body) in replies {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 65536];
+                loop {
+                    let n = sock.read(&mut chunk).await.unwrap();
+                    buf.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(h) = text.find("\r\n\r\n") {
+                        let len = text[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= h + 4 + len || n == 0 {
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                seen.push(String::from_utf8_lossy(&buf).to_string());
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(&body).await.unwrap();
+            }
+            seen
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    fn env<'a>(
+        http: &'a reqwest::Client,
+        settings: &'a ImageGenSettings,
+        ws: &'a Path,
+        latest: Option<String>,
+    ) -> Env<'a> {
+        Env {
+            http,
+            settings,
+            workspace: Some(ws),
+            data_dir: ws,
+            latest_image: latest,
+        }
+    }
+
+    #[test]
+    fn settings_validate_and_say_which_tools_are_offered() {
+        let conn = db::open_in_memory().unwrap();
+        assert_eq!(load(&conn).unwrap().provider, "off");
+        assert!(tool_defs(&load(&conn).unwrap()).is_empty());
+        let saved = save(
+            &conn,
+            ImageGenSettings {
+                provider: "DrawThings".into(),
+                url: "http://127.0.0.1:7860/".into(),
+                width: 9000,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.url, "http://127.0.0.1:7860");
+        assert_eq!(saved.width, MAX_SIDE);
+        let names: Vec<_> = tool_defs(&saved)
+            .iter()
+            .map(|d| d["function"]["name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, [GENERATE_TOOL, EDIT_TOOL]);
+
+        let openai = ImageGenSettings {
+            provider: "openai".into(),
+            url: "http://localhost:11434".into(),
+            model: "x/z-image-turbo".into(),
+            ..Default::default()
+        };
+        assert!(openai.can_generate() && !openai.can_edit());
+
+        let bad = ImageGenSettings {
+            provider: "comfyui".into(),
+            url: "http://127.0.0.1:8188".into(),
+            workflow: r#"{"nodes": []}"#.into(),
+            ..Default::default()
+        };
+        assert!(
+            save(&conn, bad)
+                .unwrap_err()
+                .to_string()
+                .contains("API format")
+        );
+        let missing = ImageGenSettings {
+            provider: "comfyui".into(),
+            url: "http://127.0.0.1:8188".into(),
+            workflow: r#"{"6": {"inputs": {"text": "{{prompt}}"}}}"#.into(),
+            edit_workflow: r#"{"6": {"inputs": {"text": "{{prompt}}"}}}"#.into(),
+            ..Default::default()
+        };
+        assert!(
+            save(&conn, missing)
+                .unwrap_err()
+                .to_string()
+                .contains("{{image}}")
+        );
+    }
+
+    #[test]
+    fn fills_comfy_placeholders_and_finds_the_output() {
+        let wf = json!({
+            "3": {"inputs": {"seed": "{{seed}}", "steps": 20}},
+            "6": {"inputs": {"text": "a photo of {{prompt}}, sharp"}},
+            "10": {"inputs": {"image": "{{image}}"}}
+        });
+        let filled = fill_workflow(
+            &wf,
+            &[
+                ("seed", json!(42)),
+                ("prompt", json!("a fox")),
+                ("image", json!("in.png")),
+            ],
+        );
+        assert_eq!(filled["3"]["inputs"]["seed"], 42);
+        assert_eq!(filled["6"]["inputs"]["text"], "a photo of a fox, sharp");
+        assert_eq!(filled["10"]["inputs"]["image"], "in.png");
+
+        let history = json!({"abc": {"outputs": {
+            "8": {"images": [{"filename": "tmp.png", "subfolder": "", "type": "temp"}]},
+            "9": {"images": [{"filename": "ComfyUI_0001.png", "subfolder": "", "type": "output"}]}
+        }}});
+        assert_eq!(comfy_output(&history, "abc").unwrap().0, "ComfyUI_0001.png");
+        assert!(comfy_output(&json!({}), "abc").is_none());
+    }
+
+    #[test]
+    fn names_files_inside_the_workspace() {
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings::default();
+        let e = env(&http, &s, dir.path(), None);
+        let (path, shown) = destination(&e, None, "A Red Fox, at dawn!", "png").unwrap();
+        assert_eq!(shown, "images/a-red-fox-at-dawn.png");
+        std::fs::write(&path, b"x").unwrap();
+        let (_, shown) = destination(&e, None, "A Red Fox, at dawn!", "png").unwrap();
+        assert_eq!(shown, "images/a-red-fox-at-dawn-2.png");
+        let (_, shown) = destination(&e, Some("art/Logo.jpg"), "x", "png").unwrap();
+        assert_eq!(shown, "art/logo.png");
+        assert!(destination(&e, Some("../escape.png"), "x", "png").is_err());
+        assert!(destination(&e, Some("/etc/x.png"), "x", "png").is_err());
+    }
+
+    #[test]
+    fn makes_a_small_thumbnail() {
+        let b64 = STANDARD.encode(png(1024, 512));
+        let thumb = thumbnail(&b64).unwrap();
+        let bytes = STANDARD.decode(thumb).unwrap();
+        assert_eq!(dimensions(&bytes), Some((320, 160)));
+    }
+
+    #[tokio::test]
+    async fn generates_with_an_openai_compatible_server() {
+        let reply = json!({"created": 1, "data": [{"b64_json": STANDARD.encode(png(64, 48))}]});
+        let (url, seen) =
+            fake_server(vec![("application/json", reply.to_string().into_bytes())]).await;
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings {
+            provider: "openai".into(),
+            url,
+            model: "x/z-image-turbo".into(),
+            ..Default::default()
+        };
+        let out = run(
+            &env(&http, &s, dir.path(), None),
+            GENERATE_TOOL,
+            &json!({"prompt": "a lighthouse", "width": 512, "height": 384}),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text.contains("Saved images/a-lighthouse.png (64×48"),
+            "{}",
+            out.text
+        );
+        assert!(dir.path().join("images/a-lighthouse.png").exists());
+        assert_eq!(out.images.len(), 1);
+        let req = &seen.await.unwrap()[0];
+        assert!(req.starts_with("POST /v1/images/generations"), "{req}");
+        assert!(req.contains(r#""size":"512x384""#), "{req}");
+
+        let refused = run(
+            &env(&http, &s, dir.path(), None),
+            EDIT_TOOL,
+            &json!({"prompt": "x"}),
+        )
+        .await;
+        assert!(!refused.ok && refused.text.contains("not set up"));
+    }
+
+    #[tokio::test]
+    async fn edits_the_latest_chat_image_with_draw_things() {
+        let reply = json!({"images": [STANDARD.encode(png(96, 64))]});
+        let (url, seen) =
+            fake_server(vec![("application/json", reply.to_string().into_bytes())]).await;
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings {
+            provider: "drawthings".into(),
+            url,
+            ..Default::default()
+        };
+        let latest = STANDARD.encode(png(96, 64));
+        let out = run(
+            &env(&http, &s, dir.path(), Some(latest.clone())),
+            EDIT_TOOL,
+            &json!({"prompt": "make it blue", "strength": 0.4, "file": "blue.png"}),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        assert!(out.text.contains("images/blue.png"), "{}", out.text);
+        assert!(
+            out.text
+                .contains("edited from the latest image in the chat")
+        );
+        let req = &seen.await.unwrap()[0];
+        assert!(req.starts_with("POST /sdapi/v1/img2img"), "{req}");
+        assert!(req.contains(r#""strength":0.4"#), "{req}");
+        assert!(req.contains(r#""width":96"#), "{req}");
+        assert!(req.contains(&latest), "the source image is sent");
+
+        let none = run(
+            &env(&http, &s, dir.path(), None),
+            EDIT_TOOL,
+            &json!({"prompt": "x"}),
+        )
+        .await;
+        assert!(!none.ok && none.text.contains("no image in this chat"));
+    }
+
+    #[tokio::test]
+    async fn runs_a_comfyui_workflow() {
+        let image = png(32, 32);
+        let (url, seen) = fake_server(vec![
+            ("application/json", br#"{"prompt_id": "p1"}"#.to_vec()),
+            ("application/json", br#"{}"#.to_vec()),
+            (
+                "application/json",
+                json!({"p1": {"status": {"completed": true}, "outputs": {"9": {"images": [
+                    {"filename": "ComfyUI_00001_.png", "subfolder": "", "type": "output"}
+                ]}}}})
+                .to_string()
+                .into_bytes(),
+            ),
+            ("image/png", image),
+        ])
+        .await;
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings {
+            provider: "comfyui".into(),
+            url,
+            workflow: r#"{"3": {"inputs": {"seed": "{{seed}}"}}, "6": {"inputs": {"text": "{{prompt}}"}}}"#.into(),
+            ..Default::default()
+        };
+        let out = run(
+            &env(&http, &s, dir.path(), None),
+            GENERATE_TOOL,
+            &json!({"prompt": "a teapot", "seed": 7}),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        let seen = seen.await.unwrap();
+        assert!(seen[0].starts_with("POST /prompt"));
+        assert!(
+            seen[0].contains(r#""seed":7"#) && seen[0].contains(r#""text":"a teapot""#),
+            "{}",
+            seen[0]
+        );
+        assert!(seen[1].starts_with("GET /history/p1"));
+        assert!(
+            seen[3].starts_with("GET /view?filename=ComfyUI_00001_.png"),
+            "{}",
+            seen[3]
+        );
+    }
+}
