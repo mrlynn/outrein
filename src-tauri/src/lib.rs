@@ -14,6 +14,7 @@ mod error;
 mod failures;
 mod fingerprint;
 mod fork;
+mod git;
 pub mod headless;
 mod hooks;
 mod huggingface;
@@ -2571,6 +2572,38 @@ pub(crate) fn build_transcript(
 }
 
 #[tauri::command]
+fn git_info(workspace: String) -> git::GitInfo {
+    git::info(std::path::Path::new(&workspace))
+}
+
+/// Moves a chat into a new git worktree on its own branch. The worktree
+/// lives next to the app's data, and the chat's workspace becomes it.
+#[tauri::command]
+fn create_worktree(
+    state: State<'_, AppState>,
+    workspace: String,
+    name: String,
+    conversation_id: Option<String>,
+) -> AppResult<git::Worktree> {
+    let wt = git::add_worktree(
+        std::path::Path::new(&workspace),
+        &state.data_dir.join("worktrees"),
+        &name,
+    )
+    .map_err(AppError::Other)?;
+    if let Some(id) = conversation_id {
+        db::set_workspace(&state.db.lock().unwrap(), &id, Some(&wt.path))?;
+    }
+    Ok(wt)
+}
+
+/// Removes a worktree the app made. Its branch and commits stay.
+#[tauri::command]
+fn remove_worktree(workspace: String) -> AppResult<()> {
+    git::remove_worktree(std::path::Path::new(&workspace)).map_err(AppError::Other)
+}
+
+#[tauri::command]
 fn export_transcript(
     state: State<'_, AppState>,
     conversation_id: String,
@@ -2684,6 +2717,9 @@ pub fn run() {
             create_skill,
             list_library_skills,
             export_transcript,
+            git_info,
+            create_worktree,
+            remove_worktree,
             test_hook,
             list_mcp_servers,
             add_mcp_server,

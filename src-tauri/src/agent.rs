@@ -211,6 +211,23 @@ fn skills_override() -> Option<bool> {
     SKILLS.try_with(|v| *v).ok()
 }
 
+tokio::task_local! {
+    /// The commit message for edits an unattended run applies.
+    static COMMIT: String;
+}
+
+/// Runs `fut` so that edits it applies unattended are committed with `message`.
+pub async fn with_commit<F: std::future::Future>(message: String, fut: F) -> F::Output {
+    COMMIT.scope(message, fut).await
+}
+
+fn commit_message() -> Option<String> {
+    COMMIT
+        .try_with(|m| m.clone())
+        .ok()
+        .filter(|m| !m.trim().is_empty())
+}
+
 /// How a model is asked to call tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1343,7 +1360,10 @@ async fn review_round(
     )?;
     let auto = unattended().map(|u| u.edits);
     let decision = match auto {
-        Some(EditsPolicy::Apply) => changeset::ChangesetDecision::apply_all(&view),
+        Some(EditsPolicy::Apply) => changeset::ChangesetDecision {
+            commit_message: commit_message(),
+            ..changeset::ChangesetDecision::apply_all(&view)
+        },
         Some(EditsPolicy::Reject) => changeset::ChangesetDecision::reject_all(),
         None => {
             let (tx, rx) = oneshot::channel();
@@ -4167,7 +4187,10 @@ mod tests {
                                 .collect(),
                         })
                         .collect();
-                    changeset::ChangesetDecision { files }
+                    changeset::ChangesetDecision {
+                        files,
+                        commit_message: None,
+                    }
                 } else {
                     changeset::ChangesetDecision::reject_all()
                 };

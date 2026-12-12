@@ -196,6 +196,9 @@ struct RunCmd {
     /// What happens to edits staged for review.
     #[arg(long, value_enum, default_value = "reject")]
     edits: EditsArg,
+    /// With `--review on --edits apply`: commit the applied files with this message.
+    #[arg(long, value_name = "MESSAGE")]
+    commit: Option<String>,
     /// Chat without tools.
     #[arg(long)]
     no_tools: bool,
@@ -620,6 +623,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     };
     let subagents = cmd.subagents.map(Toggle::on);
     let skills = cmd.skills.map(Toggle::on);
+    let commit = cmd.commit.clone();
     let run = async {
         let inner = async {
             match subagents {
@@ -630,8 +634,14 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
                 None => agent::run_unattended(state, args, policy, &channel).await,
             }
         };
-        match skills {
-            Some(on) => agent::with_skills(on, inner).await,
+        let inner = async {
+            match skills {
+                Some(on) => agent::with_skills(on, inner).await,
+                None => inner.await,
+            }
+        };
+        match commit {
+            Some(message) => agent::with_commit(message, inner).await,
             None => inner.await,
         }
     };
@@ -950,6 +960,7 @@ mod tests {
         assert_eq!(cmd.plan, Some(Toggle::On));
         assert_eq!(cmd.subagents, Some(Toggle::On));
         assert_eq!(cmd.skills, Some(Toggle::Off));
+        assert!(cmd.commit.is_none());
         assert_eq!(cmd.ask, AskArg::Allow);
         assert_eq!(cmd.edits, EditsArg::Reject);
         assert_eq!(cmd.prompt.as_deref(), Some("fix the tests"));

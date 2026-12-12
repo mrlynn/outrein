@@ -384,6 +384,11 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE messages ADD COLUMN images TEXT;
     "#,
+    // v20: the git commit made when a changeset was applied, or why it failed.
+    r#"
+    ALTER TABLE changesets ADD COLUMN commit_sha TEXT;
+    ALTER TABLE changesets ADD COLUMN commit_error TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
