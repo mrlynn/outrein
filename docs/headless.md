@@ -23,7 +23,8 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `lab --spec FILE` / `lab --rerun ID` | Runs a Lab A/B experiment from a spec (the JSON the Lab tab sends; `-` reads stdin), or re-runs a saved one. |
 | `card rerun ID` | Runs a card's recipe again and compares the fresh scores with the saved ones. |
 | `card export ID` / `card import FILE` | Prints a card's portable JSON, or saves one. |
-| `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules` | Prints what the app knows about. |
+| `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules\|chats` | Prints what the app knows about. |
+| `transcript ID [-o FILE] [--no-tools] [--max-result N]` | Exports a chat as Markdown: messages, models and tool calls with results. Without `-o` the Markdown is in the result's `markdown` field. |
 
 Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR`, `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--subagents on|off` (offer the delegate tool whatever Settings say), `--skills on|off` (offer the skills catalog and `load_skill` whatever Settings say; a prompt starting with `/name` loads that skill either way), `--no-tools`, `--no-mcp`, `--timeout SECS`, and `--image PATH` (or `-i`, repeatable, up to 8).
 

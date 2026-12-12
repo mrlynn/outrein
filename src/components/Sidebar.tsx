@@ -37,6 +37,8 @@ interface Props {
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
+  /** Save the chat as Markdown. */
+  onExport?: (id: string) => void;
   onOpenSettings: () => void;
   status: BackendStatus;
   section: Section;
@@ -186,6 +188,7 @@ export function Sidebar({
   onSelect,
   onDelete,
   onRename,
+  onExport,
   onOpenSettings,
   status,
   section,
@@ -478,6 +481,16 @@ export function Sidebar({
         >
           Rename
         </MenuItem>
+        {onExport && (
+          <MenuItem
+            onClick={() => {
+              onExport(menu!.id);
+              setMenu(null);
+            }}
+          >
+            Export as Markdown…
+          </MenuItem>
+        )}
         <Box sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />
         <MenuItem
           onClick={() => {

@@ -42,6 +42,7 @@ mod think;
 mod tokens;
 mod tools;
 mod trace;
+mod transcript;
 mod verify;
 mod vision;
 
@@ -2542,6 +2543,42 @@ fn session_guesses(
     predict::for_session(&state.db.lock().unwrap(), &session_id)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Transcript {
+    file_name: String,
+    markdown: String,
+}
+
+/// A chat as Markdown: messages, models, and tool calls with their results.
+pub(crate) fn build_transcript(
+    state: &AppState,
+    conversation_id: &str,
+    options: &transcript::TranscriptOptions,
+) -> AppResult<Transcript> {
+    let conn = state.db.lock().unwrap();
+    let conv = db::list_conversations(&conn)?
+        .into_iter()
+        .find(|c| c.id == conversation_id)
+        .ok_or_else(|| AppError::Other("that chat no longer exists".into()))?;
+    let messages = db::list_messages(&conn, conversation_id)?;
+    let profile = profiles::for_conversation(&conn, conversation_id)?.map(|p| p.name);
+    let exported = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    Ok(Transcript {
+        file_name: transcript::file_name(&conv.title),
+        markdown: transcript::render(&conv, &messages, profile.as_deref(), &exported, options),
+    })
+}
+
+#[tauri::command]
+fn export_transcript(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    options: Option<transcript::TranscriptOptions>,
+) -> AppResult<Transcript> {
+    build_transcript(&state, &conversation_id, &options.unwrap_or_default())
+}
+
 #[tauri::command]
 fn write_export(path: String, data: Vec<u8>) -> AppResult<()> {
     let path = PathBuf::from(path.trim());
@@ -2646,6 +2683,7 @@ pub fn run() {
             set_skill_enabled,
             create_skill,
             list_library_skills,
+            export_transcript,
             test_hook,
             list_mcp_servers,
             add_mcp_server,

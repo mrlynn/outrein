@@ -44,4 +44,43 @@ describe("Sidebar", () => {
     expect(sections.contains(chats)).toBe(false);
     expect(chats.contains(sections)).toBe(false);
   });
+
+  it("exports a chat as Markdown from its context menu", async () => {
+    const user = userEvent.setup();
+    const onExport = vi.fn();
+    const now = new Date().toISOString();
+    render(
+      <Sidebar
+        conversations={[
+          {
+            id: "c1",
+            title: "Fix the parser",
+            model: "ollama::qwen3:8b",
+            workspace: null,
+            profileId: null,
+            compareGroup: null,
+            reviewEdits: null,
+            planFirst: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]}
+        selectedId="c1"
+        search=""
+        onSearch={() => {}}
+        searchRef={{ current: null }}
+        onSelect={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onExport={onExport}
+        onOpenSettings={() => {}}
+        status={status}
+        section="chat"
+        onSection={() => {}}
+      />,
+    );
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByText("Fix the parser") });
+    await user.click(screen.getByRole("menuitem", { name: "Export as Markdown…" }));
+    expect(onExport).toHaveBeenCalledWith("c1");
+  });
 });

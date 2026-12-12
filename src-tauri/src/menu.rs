@@ -45,6 +45,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 Some("CmdOrCtrl+Shift+N"),
             )?,
             &sep()?,
+            &item(
+                "export-chat",
+                "Export Chat as Markdown…",
+                Some("CmdOrCtrl+Shift+E"),
+            )?,
+            &sep()?,
             &PredefinedMenuItem::close_window(app, None)?,
         ],
     )?;
