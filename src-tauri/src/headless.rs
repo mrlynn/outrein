@@ -43,6 +43,7 @@ const COMMANDS: &[&str] = &[
     "lab",
     "card",
     "list",
+    "transcript",
     "help",
     "--help",
     "-h",
@@ -115,6 +116,20 @@ enum Command {
     List {
         #[arg(value_enum)]
         what: ListWhat,
+    },
+    /// Export a chat as Markdown. Use `list chats` for ids.
+    Transcript {
+        /// The chat's id, as `run` and `list chats` print it.
+        conversation: String,
+        /// Leave tool calls and results out.
+        #[arg(long)]
+        no_tools: bool,
+        /// Longest tool result kept, in characters (0 keeps them whole).
+        #[arg(long, default_value_t = crate::transcript::DEFAULT_MAX_RESULT_CHARS)]
+        max_result: usize,
+        /// Write the Markdown to this file instead of printing it in the result.
+        #[arg(long, short = 'o', value_name = "FILE")]
+        out: Option<String>,
     },
 }
 
@@ -262,6 +277,7 @@ enum ListWhat {
     Labs,
     Sessions,
     Rules,
+    Chats,
 }
 
 /// How results and events are printed.
@@ -385,6 +401,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Lab(_) => "lab",
         Command::Card(_) => "card",
         Command::List { .. } => "list",
+        Command::Transcript { .. } => "transcript",
     };
     let out = Out {
         jsonl: cli.jsonl,
@@ -432,6 +449,26 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Lab(cmd) => run_lab(state, cmd, out).await,
         Command::Card(cmd) => run_card(state, cmd, out).await,
         Command::List { what } => list(state, what).await,
+        Command::Transcript {
+            conversation,
+            no_tools,
+            max_result,
+            out,
+        } => {
+            let opts = crate::transcript::TranscriptOptions {
+                include_tools: !no_tools,
+                max_result_chars: max_result,
+            };
+            let t = crate::build_transcript(state, &conversation, &opts)?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, &t.markdown)
+                        .map_err(|e| AppError::Other(format!("could not write {path}: {e}")))?;
+                    Outcome::plain(json!({ "path": path, "bytes": t.markdown.len() }))
+                }
+                None => Outcome::plain(t),
+            }
+        }
     }
 }
 
@@ -844,6 +881,7 @@ async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {
         ListWhat::Labs => Outcome::plain(lab::list_experiments(&state.db.lock().unwrap())?),
         ListWhat::Sessions => Outcome::plain(probes::list_sessions(&state.db.lock().unwrap())?),
         ListWhat::Rules => Outcome::plain(crate::rules::list(&state.db.lock().unwrap())?),
+        ListWhat::Chats => Outcome::plain(db::list_conversations(&state.db.lock().unwrap())?),
     }
 }
 
@@ -1080,5 +1118,32 @@ mod tests {
         let gate = difference_gate(&flipped);
         assert!(!gate.passed);
         assert_eq!(gate.reason, "1 flipped: Tool call on m");
+    }
+
+    #[test]
+    fn parses_transcript_export() {
+        assert!(wants_cli(&os(&["openharness", "transcript", "abc"])));
+        let cli = Cli::try_parse_from(os(&[
+            "openharness",
+            "transcript",
+            "abc",
+            "--no-tools",
+            "-o",
+            "chat.md",
+        ]))
+        .unwrap();
+        let Command::Transcript {
+            conversation,
+            no_tools,
+            max_result,
+            out,
+        } = cli.command
+        else {
+            panic!("expected transcript");
+        };
+        assert_eq!(conversation, "abc");
+        assert!(no_tools);
+        assert_eq!(max_result, crate::transcript::DEFAULT_MAX_RESULT_CHARS);
+        assert_eq!(out.as_deref(), Some("chat.md"));
     }
 }

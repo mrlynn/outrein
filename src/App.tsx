@@ -43,6 +43,8 @@ import { ChangesetReview } from "./components/ChangesetReview";
 import { PlanReview } from "./components/PlanReview";
 import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { copyTranscript, saveTranscript } from "./transcript/save";
+import DownloadIcon from "@mui/icons-material/FileDownloadOutlined";
 import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
@@ -76,6 +78,7 @@ function chatOrder(conversations: Conversation[]): Conversation[] {
 type CommandId =
   | "new-chat"
   | "new-comparison"
+  | "export-chat"
   | "settings"
   | "palette"
   | "toggle-sidebar"
@@ -103,6 +106,7 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (e.ctrlKey || e.altKey) return null;
   if (k === "n") return e.shiftKey ? "new-comparison" : "new-chat";
   if (k === "m" && e.shiftKey) return "choose-model";
+  if (k === "e" && e.shiftKey) return "export-chat";
   if (k === "t" && e.shiftKey) return "toggle-tools";
   if (e.shiftKey) return null;
   if (k === "k") return "palette";
@@ -534,9 +538,16 @@ export default function App() {
     selectChat(next.id);
   };
 
+  const exportChat = (id: string) => {
+    saveTranscript(id).catch((e: unknown) => setError(`Couldn't export the chat: ${e}`));
+  };
+
   const actions: Record<CommandId, () => void> = {
     "new-chat": newChat,
     "new-comparison": newComparison,
+    "export-chat": () => {
+      if (selectedId) exportChat(selectedId);
+    },
     settings: () => setSettingsOpen(true),
     palette: () => setPaletteOpen((o) => !o),
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
@@ -623,6 +634,20 @@ export default function App() {
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
+      ...(selectedId
+        ? [
+            { id: "a-export", section: "Actions", title: "Export Chat as Markdown…", hint: "⇧⌘E", icon: <DownloadIcon />, run: () => exportChat(selectedId) },
+            {
+              id: "a-copy-md",
+              section: "Actions",
+              title: "Copy Chat as Markdown",
+              icon: <DownloadIcon />,
+              run: () => {
+                copyTranscript(selectedId).catch((e: unknown) => setError(`Couldn't copy the chat: ${e}`));
+              },
+            },
+          ]
+        : []),
       ...models.map((m) => ({
         id: `m-${m.key}`,
         section: "Models",
@@ -778,6 +803,7 @@ export default function App() {
             searchRef={searchRef}
             onSelect={selectChat}
             onDelete={deleteChat}
+            onExport={exportChat}
             onRename={renameChat}
             onOpenSettings={() => setSettingsOpen(true)}
             status={status}

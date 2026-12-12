@@ -323,6 +323,18 @@ export interface SubagentDef {
   enabled: boolean;
 }
 
+export interface TranscriptOptions {
+  /** Include tool calls and results. */
+  includeTools: boolean;
+  /** Longest tool result kept, in characters. 0 keeps them whole. */
+  maxResultChars: number;
+}
+
+export interface Transcript {
+  fileName: string;
+  markdown: string;
+}
+
 export interface Skill {
   name: string;
   description: string;
@@ -1499,6 +1511,8 @@ export const api = {
     invoke<TokenGuessReport>("record_token_guess", { guess, choices }),
   sessionGuesses: (sessionId: string) => invoke<GradedGuess[]>("session_guesses", { sessionId }),
   writeExport: (path: string, data: number[]) => invoke<void>("write_export", { path, data }),
+  exportTranscript: (conversationId: string, options?: TranscriptOptions) =>
+    invoke<Transcript>("export_transcript", { conversationId, options: options ?? null }),
   forkTrace: (traceId: string, stepIndex: number, edits: ForkEdits) =>
     invoke<TraceView>("fork_trace", { traceId, stepIndex, edits }),
   stageFork: (traceId: string) => invoke<ChangesetView>("stage_fork", { traceId }),
