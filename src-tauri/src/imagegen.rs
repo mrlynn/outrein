@@ -267,7 +267,7 @@ pub fn thumbnail(b64: &str) -> Option<String> {
     Some(STANDARD.encode(out.into_inner()))
 }
 
-fn extension(bytes: &[u8]) -> &'static str {
+pub(crate) fn extension(bytes: &[u8]) -> &'static str {
     match crate::vision::sniff_mime(bytes) {
         Some("image/jpeg") => "jpg",
         Some("image/webp") => "webp",
@@ -294,7 +294,7 @@ fn slug(text: &str) -> String {
 
 /// Where a new image goes: `images/` in the workspace, or in the app's folder.
 /// Returns the full path and the name to show.
-fn destination(
+pub(crate) fn destination(
     env: &Env<'_>,
     requested: Option<&str>,
     prompt: &str,
@@ -346,14 +346,14 @@ fn destination(
     Ok((dir.join(&name), format!("{shown_root}{dir_rel}/{name}")))
 }
 
-fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
 }
 
-fn num_arg(args: &Value, key: &str) -> Option<f64> {
+pub(crate) fn num_arg(args: &Value, key: &str) -> Option<f64> {
     args.get(key).and_then(|v| {
         v.as_f64()
             .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
@@ -361,7 +361,7 @@ fn num_arg(args: &Value, key: &str) -> Option<f64> {
 }
 
 /// The input image for an edit: a workspace file, or the chat's latest image.
-fn source_image(env: &Env<'_>, args: &Value) -> Result<(Vec<u8>, String), String> {
+pub(crate) fn source_image(env: &Env<'_>, args: &Value) -> Result<(Vec<u8>, String), String> {
     if let Some(path) = str_arg(args, "path") {
         let Some(ws) = env.workspace else {
             return Err("no workspace folder is set, so `path` cannot be read. Leave it out to edit the latest image in the chat.".into());

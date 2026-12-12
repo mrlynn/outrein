@@ -1238,6 +1238,7 @@ export function PreviewApp() {
             <Box sx={{ p: 2 }}>
               <ImageGenSection
                 fixture={{ ...IMAGE_GEN_DEFAULTS, provider: "drawthings", url: "http://127.0.0.1:7860", steps: 8 }}
+                transformFixture
               />
             </Box>
           </ScreenFrame>

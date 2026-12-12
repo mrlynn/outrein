@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Box, Button, Link, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
+import { Box, Button, Divider, FormControlLabel, Link, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
 import { api, type ImageBackend, type ImageGenSettings } from "../api";
 
 export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
@@ -27,6 +27,8 @@ const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fon
 interface Props {
   /** Fixed settings for the preview and tests. Skips loading from the backend. */
   fixture?: ImageGenSettings;
+  /** Fixed transform_image switch for the preview and tests. */
+  transformFixture?: boolean;
 }
 
 /** Status line: which tools the agent gets with these settings. */
@@ -41,8 +43,14 @@ export function offeredTools(s: ImageGenSettings): string[] {
 }
 
 /** Settings → Images: the local backend behind image_generate and image_edit. */
-export function ImageGenSection({ fixture }: Props) {
+export function ImageGenSection({ fixture, transformFixture }: Props) {
   const [settings, setSettings] = useState<ImageGenSettings>(fixture ?? IMAGE_GEN_DEFAULTS);
+  const [transformOn, setTransformOn] = useState(transformFixture ?? true);
+
+  useEffect(() => {
+    if (transformFixture !== undefined) return;
+    api.getTransformEnabled().then(setTransformOn).catch(() => {});
+  }, [transformFixture]);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
@@ -82,6 +90,37 @@ export function ImageGenSection({ fixture }: Props) {
 
   return (
     <Box sx={{ pt: 1 }}>
+      <FormControlLabel
+        sx={{ alignItems: "flex-start", mb: 1 }}
+        control={
+          <Switch
+            checked={transformOn}
+            onChange={async (e) => {
+              const next = e.target.checked;
+              setTransformOn(next);
+              try {
+                await api.setTransformEnabled(next);
+              } catch (err) {
+                setTransformOn(!next);
+                setError(String(err));
+              }
+            }}
+          />
+        }
+        label={
+          <Box>
+            <Typography variant="body2">Offer transform_image</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 620 }}>
+              Resize, crop, rotate, flip, convert and annotate with boxes, arrows and labels. Needs no image model, so any model that
+              can call tools can use it. Turn it off to save a small model about 400 tokens of context.
+            </Typography>
+          </Box>
+        }
+      />
+      <Divider sx={{ mb: 2 }} />
+      <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+        Image backend
+      </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, maxWidth: 680 }}>
         Gives the agent image_generate and, where the backend can edit, image_edit. Images are saved under{" "}
         <Box component="code" sx={mono}>
