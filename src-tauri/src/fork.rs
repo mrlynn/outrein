@@ -565,6 +565,7 @@ mod tests {
             running: std::sync::Mutex::new(std::collections::HashMap::new()),
             pending: std::sync::Mutex::new(std::collections::HashMap::new()),
             reviews: std::sync::Mutex::new(std::collections::HashMap::new()),
+            plans: std::sync::Mutex::new(std::collections::HashMap::new()),
             mcp: crate::mcp::McpManager::default(),
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(std::collections::HashMap::new()),

@@ -36,6 +36,7 @@ import { ExploreView } from "./components/ExploreView";
 import { TestView } from "./components/TestView";
 import { InspectorView } from "./components/InspectorView";
 import { ChangesetReview } from "./components/ChangesetReview";
+import { PlanReview } from "./components/PlanReview";
 import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Composer, ComposerChip, ComposerSummary } from "./components/Composer";
@@ -138,6 +139,7 @@ export default function App() {
   const [libraryIds, setLibraryIds] = useState<string[]>([]);
   const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
   const [draftReview, setDraftReview] = useState<boolean | null>(null);
+  const [draftPlan, setDraftPlan] = useState<boolean | null>(null);
   const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -150,7 +152,7 @@ export default function App() {
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "profile" | "mode" | "review" } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "profile" | "mode" | "review" | "plan" } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -339,6 +341,7 @@ export default function App() {
     setDraftWorkspace(null);
     setDraftProfileId(null);
     setDraftReview(null);
+    setDraftPlan(null);
     setError(null);
     focusComposer();
   };
@@ -410,6 +413,10 @@ export default function App() {
         if (draftReview !== null) {
           await api.setConversationReview(conv.id, draftReview);
           conv.reviewEdits = draftReview;
+        }
+        if (draftPlan !== null) {
+          await api.setConversationPlan(conv.id, draftPlan);
+          conv.planFirst = draftPlan;
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
@@ -564,6 +571,17 @@ export default function App() {
       setDraftReview(mode);
     }
   };
+  const planMode = selectedId ? (current?.planFirst ?? null) : draftPlan;
+  const planOn = planMode === null ? !!profile?.planFirst : planMode;
+  const setPlanMode = async (mode: boolean | null) => {
+    setMenuAnchor(null);
+    if (selectedId) {
+      await api.setConversationPlan(selectedId, mode);
+      setConversations((cs) => cs.map((c) => (c.id === selectedId ? { ...c, planFirst: mode } : c)));
+    } else {
+      setDraftPlan(mode);
+    }
+  };
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
 
@@ -615,6 +633,25 @@ export default function App() {
         }
         onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "review" })}
       />
+      {useTools && (
+        <ComposerChip
+          icon={null}
+          label="Plan"
+          active={planOn}
+          disabled={busy}
+          ariaLabel="Plan before acting"
+          tooltip={
+            planMode === null
+              ? planOn
+                ? "Plan mode is on because the profile plans first: the model reads, proposes a plan, and waits for you"
+                : "The model acts right away. The profile does not plan first."
+              : planOn
+                ? "This chat plans first: the model reads, proposes a plan, and waits for you"
+                : "This chat acts right away, without a plan"
+          }
+          onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "plan" })}
+        />
+      )}
       <ComposerChip
         icon={<PersonIcon />}
         label={profile?.name ?? "Profile"}
@@ -830,6 +867,9 @@ export default function App() {
               scrollRef={scroll.ref}
               footer={
                 <>
+                  {run.plan && (
+                    <PlanReview plan={run.plan} disabled={run.planLocked} onDecide={run.decidePlan} />
+                  )}
                   {run.review && (
                     <ChangesetReview review={run.review} disabled={run.reviewLocked} onDecide={run.decideReview} />
                   )}
@@ -969,6 +1009,20 @@ export default function App() {
           <MenuItem key="off" onClick={() => setReviewMode(false)}>
             <Box sx={{ width: 14, display: "grid" }}>{reviewMode === false && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
             Write immediately
+          </MenuItem>,
+        ]}
+        {menuAnchor?.kind === "plan" && [
+          <MenuItem key="inherit" onClick={() => setPlanMode(null)}>
+            <Box sx={{ width: 14, display: "grid" }}>{planMode === null && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            Inherit from profile
+          </MenuItem>,
+          <MenuItem key="on" onClick={() => setPlanMode(true)}>
+            <Box sx={{ width: 14, display: "grid" }}>{planMode === true && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            Plan first
+          </MenuItem>,
+          <MenuItem key="off" onClick={() => setPlanMode(false)}>
+            <Box sx={{ width: 14, display: "grid" }}>{planMode === false && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            Act right away
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "profile" && [

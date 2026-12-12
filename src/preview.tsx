@@ -7,6 +7,7 @@ import { ExploreView } from "./components/ExploreView";
 import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
+import { PlanReview } from "./components/PlanReview";
 import { ModelPill } from "./components/ModelPill";
 import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
@@ -534,6 +535,60 @@ const CHAT: Message[] = [
   },
 ];
 
+const PLAN_CHAT: Message[] = [
+  {
+    ...CHAT[0],
+    id: "pu1",
+    content: "Add a --json flag to the export command",
+  },
+  {
+    ...CHAT[1],
+    id: "pa1",
+    content: "",
+    route: "fast",
+    toolCalls: [{ id: "pc1", name: "grep", arguments: { pattern: "fn export" } }],
+  },
+  {
+    ...CHAT[0],
+    id: "pt1",
+    role: "tool",
+    content: "src/cli.rs:42: fn export(args: &ExportArgs) -> Result<()> {",
+    toolCallId: "pc1",
+    toolName: "grep",
+    toolOk: true,
+  },
+  {
+    ...CHAT[1],
+    id: "pa2",
+    content: "",
+    route: "fast",
+    toolCalls: [{ id: "pc2", name: "read_file", arguments: { path: "src/cli.rs" } }],
+  },
+  {
+    ...CHAT[0],
+    id: "pt2",
+    role: "tool",
+    content: "pub struct ExportArgs { pub path: PathBuf }\n…",
+    toolCallId: "pc2",
+    toolName: "read_file",
+    toolOk: true,
+  },
+  {
+    ...CHAT[1],
+    id: "pa3",
+    route: "fast",
+    content:
+      "1. Add `json: bool` to `ExportArgs` in src/cli.rs.\n2. Branch in `export` to serialize rows with serde_json.\n3. Add a test for the JSON output in tests/export.rs.\n4. Run `cargo test export`.",
+  },
+];
+
+const PLAN_PREVIEW = {
+  id: "plan-1",
+  plan: "1. Add `json: bool` to `ExportArgs` in src/cli.rs.\n2. Branch in `export` to serialize rows with serde_json.\n3. Add a test for the JSON output in tests/export.rs.\n4. Run `cargo test export`.",
+  status: "pending" as const,
+  round: 1,
+};
+
 type Screen =
   | "explore"
   | "detail"
@@ -547,6 +602,7 @@ type Screen =
   | "runs-fork"
   | "runs-failure"
   | "chat"
+  | "plan"
   | "tokens"
   | "tokens-popover"
   | "diverge"
@@ -577,6 +633,7 @@ function screenFromHash(): Screen {
     case "runs-fork":
     case "runs-failure":
     case "chat":
+    case "plan":
     case "tokens":
     case "tokens-popover":
     case "diverge":
@@ -621,6 +678,7 @@ function sectionFor(screen: Screen): Section {
     case "runs-failure":
       return "runs";
     case "chat":
+    case "plan":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -857,6 +915,38 @@ export function PreviewApp() {
         )}
         {(screen === "tokens" || screen === "tokens-popover" || screen === "diverge" || screen === "context" || screen === "recall") && (
           <LensPreview screen={screen} />
+        )}
+        {screen === "plan" && (
+          <ScreenFrame
+            title="Add a --json flag"
+            active
+            width={800}
+            footer={
+              <>
+                <PlanReview plan={PLAN_PREVIEW} onDecide={() => {}} />
+                <Composer
+                  value=""
+                  onChange={() => {}}
+                  onSend={() => {}}
+                  onStop={() => {}}
+                  busy
+                  placeholder="Message qwen2.5-coder:7b"
+                  accessories={<ComposerSummary summary="Tools on · Plan · 8.2k context · cli">{null}</ComposerSummary>}
+                />
+              </>
+            }
+          >
+            <MessageList
+              messages={PLAN_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={["Plan mode: the model can only read until you approve its plan."]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+            />
+          </ScreenFrame>
         )}
         {screen === "chat" && (
           <ScreenFrame

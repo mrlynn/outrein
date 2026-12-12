@@ -42,6 +42,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Verify", object: a.command ?? "", Icon: TerminalIcon };
     case "changeset":
       return { verb: "Review", object: "pending edits", Icon: EditNoteIcon };
+    case "plan":
+      return { verb: "Plan", object: "your decision", Icon: EditNoteIcon };
     case "grep":
       return { verb: "Search", object: a.pattern ?? "", Icon: SearchIcon };
     case "search_code":

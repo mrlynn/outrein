@@ -19,6 +19,7 @@ use crate::db::{self, Message, MessageExtras, StoredToolCall};
 use crate::diff;
 use crate::error::{AppError, AppResult};
 use crate::ollama::{ChatMessage, KeepAlive, ToolCall, ToolCallFunction};
+use crate::plan::{self, PlanDecision, PlanStatus, PlanView};
 use crate::prompt_tools;
 use crate::repo_map;
 use crate::router::{self, PriorTool};
@@ -71,6 +72,11 @@ pub enum ChatEvent {
     /// The user decided. `review.status` is applied, rejected, or partial.
     #[serde(rename_all = "camelCase")]
     ChangesetResolved { review: changeset::ChangesetView },
+    /// Plan mode produced a plan. The run waits until the user approves,
+    /// edits, asks for a revision, or rejects it.
+    PlanReady { plan: PlanView },
+    /// The user decided about the plan.
+    PlanResolved { plan: PlanView },
     #[serde(rename_all = "camelCase")]
     Finished {
         tokens_per_second: Option<f64>,
@@ -355,6 +361,10 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         changeset::enabled(profile.as_ref(), chat)
     };
     let review_note = review_on.then_some(REVIEW_NOTE);
+    let plan_on = use_tools && {
+        let conn = state.db.lock().unwrap();
+        plan::enabled(profile.as_ref(), db::plan_first(&conn, &conv)?)
+    };
     let mut overlay = Overlay::new();
     let mut tps = None;
     let mut prior: Vec<PriorTool> = Vec::new();
@@ -362,6 +372,33 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let mut verify_failures = 0u32;
 
     let result: AppResult<()> = async {
+        if plan_on {
+            let outcome = plan_phase(
+                &mut PlanPhase {
+                    state,
+                    conv: &conv,
+                    turn_id: &turn_id,
+                    chat_model: &model,
+                    workspace: workspace.as_deref(),
+                    ws_path: ws_path.as_deref(),
+                    profile_prompt: profile_prompt.as_deref(),
+                    profile: profile.as_ref(),
+                    tool_defs: &tool_defs,
+                    shell,
+                    on_event,
+                    cancel: &cancel,
+                },
+                &mut prior,
+                &mut tps,
+                &mut overlay,
+            )
+            .await?;
+            match outcome {
+                PlanOutcome::Approved => {}
+                PlanOutcome::Stopped => return Ok(()),
+                PlanOutcome::Cancelled => return Err(AppError::Other("cancelled".into())),
+            }
+        }
         loop {
             let mut answered = false;
             for _step in 0..MAX_STEPS {
@@ -374,6 +411,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     profile_prompt: profile_prompt.as_deref(),
                     verify_note: verify_note.as_deref(),
                     review_note,
+                    planning: false,
                     profile: profile.as_ref(),
                     tool_defs: &tool_defs,
                     prior: &prior,
@@ -598,6 +636,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .lock()
         .unwrap()
         .retain(|_, p| p.conversation_id != conv);
+    state
+        .plans
+        .lock()
+        .unwrap()
+        .retain(|_, p| p.conversation_id != conv);
     let cancelled = cancel.load(Ordering::SeqCst);
     match result {
         Err(e) if !cancelled => Err(e),
@@ -620,6 +663,8 @@ struct StepEnv<'a> {
     profile_prompt: Option<&'a str>,
     verify_note: Option<&'a str>,
     review_note: Option<&'a str>,
+    /// Plan mode: read-only tools, the plan note, and fast-model routing.
+    planning: bool,
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     prior: &'a [PriorTool],
@@ -665,7 +710,11 @@ enum VerifyOutcome {
 /// One model step, including a single switch to prompt mode and at most one
 /// fast/heavy re-run when the reply shows the first choice was wrong.
 async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
-    let mut decision = router::route_step(env.profile, env.chat_model, env.prior);
+    let mut decision = if env.planning {
+        router::route_plan(env.profile, env.chat_model)
+    } else {
+        router::route_step(env.profile, env.chat_model, env.prior)
+    };
     let mut upgraded = false;
     for _ in 0..4 {
         let route = (decision.role != router::RouteRole::Default)
@@ -685,7 +734,7 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
                 calls,
                 tokens,
             } => {
-                if !upgraded {
+                if !upgraded && !env.planning {
                     let names: Vec<&str> = calls.iter().map(|c| c.function.name.as_str()).collect();
                     let next = router::reconcile(&decision, env.profile, env.chat_model, &names);
                     if next.model_key != decision.model_key {
@@ -732,7 +781,9 @@ async fn stream_once(
         if let Some(note) = env.verify_note {
             sys.push_str(note);
         }
-        if let Some(note) = env.review_note {
+        if env.planning {
+            sys.push_str(plan::PLAN_NOTE);
+        } else if let Some(note) = env.review_note {
             sys.push_str(note);
         }
         if prompt_mode {
@@ -1143,13 +1194,43 @@ fn insert_feedback(
     feedback: &str,
     on_event: &Channel<ChatEvent>,
 ) -> AppResult<()> {
+    insert_synthetic(
+        state,
+        conv,
+        Synthetic {
+            name: "changeset",
+            arguments: serde_json::json!({ "action": "review" }),
+            note: "Changeset review",
+            ok: false,
+            result: feedback,
+        },
+        on_event,
+    )
+}
+
+/// A tool call the harness makes on the user's behalf, so a decision they took
+/// outside the chat (a review, a plan) reaches the model in its history.
+struct Synthetic<'a> {
+    name: &'a str,
+    arguments: Value,
+    note: &'a str,
+    ok: bool,
+    result: &'a str,
+}
+
+fn insert_synthetic(
+    state: &AppState,
+    conv: &str,
+    synthetic: Synthetic<'_>,
+    on_event: &Channel<ChatEvent>,
+) -> AppResult<()> {
     let call = StoredToolCall {
         id: uuid::Uuid::new_v4().to_string(),
-        name: "changeset".into(),
-        arguments: serde_json::json!({ "action": "review" }),
+        name: synthetic.name.into(),
+        arguments: synthetic.arguments,
         parse_error: None,
         diff: None,
-        note: Some("Changeset review".into()),
+        note: Some(synthetic.note.into()),
     };
     let message = {
         let conn = state.db.lock().unwrap();
@@ -1172,18 +1253,289 @@ fn insert_feedback(
             &conn,
             conv,
             "tool",
-            feedback,
+            synthetic.result,
             None,
             MessageExtras {
                 tool_call_id: Some(call.id),
-                tool_name: Some("changeset".into()),
-                tool_ok: Some(false),
+                tool_name: Some(synthetic.name.into()),
+                tool_ok: Some(synthetic.ok),
                 ..Default::default()
             },
         )?
     };
     send(on_event, ChatEvent::ToolResult { message })?;
     Ok(())
+}
+
+enum PlanOutcome {
+    /// The user approved a plan. The normal loop runs with every tool.
+    Approved,
+    /// No plan, a rejected plan, or too many revisions. The turn ends here.
+    Stopped,
+    Cancelled,
+}
+
+/// Everything the planning phase borrows from [`run`].
+struct PlanPhase<'a> {
+    state: &'a AppState,
+    conv: &'a str,
+    turn_id: &'a str,
+    chat_model: &'a str,
+    workspace: Option<&'a str>,
+    ws_path: Option<&'a std::path::Path>,
+    profile_prompt: Option<&'a str>,
+    profile: Option<&'a crate::profiles::Profile>,
+    tool_defs: &'a [Value],
+    shell: tools::ShellPolicy,
+    on_event: &'a Channel<ChatEvent>,
+    cancel: &'a std::sync::atomic::AtomicBool,
+}
+
+/// Plan mode. The model explores with read-only tools until it replies with a
+/// plan, then the run waits for the user. Revisions loop back into planning.
+async fn plan_phase(
+    p: &mut PlanPhase<'_>,
+    prior: &mut Vec<PriorTool>,
+    tps: &mut Option<f64>,
+    overlay: &mut Overlay,
+) -> AppResult<PlanOutcome> {
+    let defs = plan::planning_tools(p.tool_defs);
+    let ctx = ToolCtx {
+        conv: p.conv,
+        turn_id: p.turn_id,
+        workspace: p.ws_path,
+        profile: p.profile,
+        shell: p.shell,
+    };
+    send(
+        p.on_event,
+        ChatEvent::Notice {
+            text: "Plan mode: the model can only read until you approve its plan.".into(),
+        },
+    )?;
+    crate::trace::record_note(
+        p.state,
+        p.conv,
+        "plan",
+        "Plan mode",
+        "Read-only tools until the user approves a plan.",
+    );
+    let mut round = 0u32;
+    loop {
+        round += 1;
+        let mut proposed: Option<String> = None;
+        for _step in 0..MAX_STEPS {
+            let step = complete_step(&mut StepEnv {
+                state: p.state,
+                conv: p.conv,
+                chat_model: p.chat_model,
+                use_tools: true,
+                workspace: p.workspace,
+                profile_prompt: p.profile_prompt,
+                verify_note: None,
+                review_note: None,
+                planning: true,
+                profile: p.profile,
+                tool_defs: &defs,
+                prior,
+                on_event: p.on_event,
+                cancel: p.cancel,
+                tps,
+            })
+            .await?;
+            let stored: Vec<StoredToolCall> = step
+                .calls
+                .iter()
+                .map(|c| StoredToolCall {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name: c.function.name.clone(),
+                    arguments: c.function.arguments.clone(),
+                    parse_error: c.parse_error.clone(),
+                    diff: None,
+                    note: None,
+                })
+                .collect();
+            let message = {
+                let conn = p.state.db.lock().unwrap();
+                db::insert_message_with(
+                    &conn,
+                    p.conv,
+                    "assistant",
+                    &step.answer,
+                    Some(&step.model_key),
+                    MessageExtras {
+                        tool_calls: (!stored.is_empty()).then(|| stored.clone()),
+                        route: step.route.clone(),
+                        tokens: Some(step.tokens.clone()),
+                        ..Default::default()
+                    },
+                )?
+            };
+            send(p.on_event, ChatEvent::Assistant { message })?;
+            if stored.is_empty() {
+                proposed = Some(plan::clean_plan(&step.answer));
+                break;
+            }
+            for call in stored {
+                let (ok, output) = if plan::allowed_while_planning(&call.name) {
+                    run_one(p.state, &ctx, &call, overlay, false, p.on_event, p.cancel).await?
+                } else {
+                    (false, plan::locked_message(&call.name))
+                };
+                let message = {
+                    let conn = p.state.db.lock().unwrap();
+                    db::insert_message_with(
+                        &conn,
+                        p.conv,
+                        "tool",
+                        &output,
+                        None,
+                        MessageExtras {
+                            tool_call_id: Some(call.id.clone()),
+                            tool_name: Some(call.name.clone()),
+                            tool_ok: Some(ok),
+                            ..Default::default()
+                        },
+                    )?
+                };
+                send(p.on_event, ChatEvent::ToolResult { message })?;
+                crate::trace::record_tool_result(p.state, p.conv, &call.name, ok, &output);
+                prior.push(PriorTool {
+                    name: call.name.clone(),
+                    ok,
+                });
+                if p.cancel.load(Ordering::SeqCst) {
+                    return Ok(PlanOutcome::Cancelled);
+                }
+            }
+        }
+        let Some(proposed) = proposed.filter(|s| !s.is_empty()) else {
+            send(
+                p.on_event,
+                ChatEvent::Notice {
+                    text: format!(
+                        "Plan mode stopped: the model did not reply with a plan within {MAX_STEPS} steps. Nothing was changed."
+                    ),
+                },
+            )?;
+            return Ok(PlanOutcome::Stopped);
+        };
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let decision = if unattended() {
+            PlanDecision::Approve {
+                plan: proposed.clone(),
+            }
+        } else {
+            let (tx, rx) = oneshot::channel();
+            p.state.plans.lock().unwrap().insert(
+                id.clone(),
+                plan::PlanWait {
+                    conversation_id: p.conv.to_string(),
+                    tx,
+                },
+            );
+            send(
+                p.on_event,
+                ChatEvent::PlanReady {
+                    plan: PlanView {
+                        id: id.clone(),
+                        plan: proposed.clone(),
+                        status: PlanStatus::Pending,
+                        round,
+                    },
+                },
+            )?;
+            rx.await.unwrap_or(PlanDecision::Reject)
+        };
+        let cancelled = p.cancel.load(Ordering::SeqCst);
+        let decision = if cancelled {
+            PlanDecision::Reject
+        } else {
+            decision
+        };
+        let status = plan::status_for(&decision, &proposed);
+        let shown = match &decision {
+            PlanDecision::Approve { plan } => plan.trim().to_string(),
+            _ => proposed.clone(),
+        };
+        send(
+            p.on_event,
+            ChatEvent::PlanResolved {
+                plan: PlanView {
+                    id,
+                    plan: shown.clone(),
+                    status,
+                    round,
+                },
+            },
+        )?;
+        if cancelled {
+            return Ok(PlanOutcome::Cancelled);
+        }
+        let approved = matches!(decision, PlanDecision::Approve { .. });
+        let result = plan::decision_message(&decision, &proposed);
+        insert_synthetic(
+            p.state,
+            p.conv,
+            Synthetic {
+                name: plan::PLAN_TOOL,
+                arguments: serde_json::json!({ "action": "approve", "round": round }),
+                note: "Plan approval",
+                ok: approved,
+                result: &result,
+            },
+            p.on_event,
+        )?;
+        crate::trace::record_note(
+            p.state,
+            p.conv,
+            "plan",
+            &format!("Plan {}", status_label(status)),
+            &shown,
+        );
+        match decision {
+            PlanDecision::Approve { .. } => {
+                prior.push(PriorTool {
+                    name: plan::PLAN_TOOL.into(),
+                    ok: true,
+                });
+                return Ok(PlanOutcome::Approved);
+            }
+            PlanDecision::Reject => {
+                send(
+                    p.on_event,
+                    ChatEvent::Notice {
+                        text: "Plan rejected. Nothing was changed.".into(),
+                    },
+                )?;
+                return Ok(PlanOutcome::Stopped);
+            }
+            PlanDecision::Revise { .. } if round > plan::MAX_REVISIONS => {
+                send(
+                    p.on_event,
+                    ChatEvent::Notice {
+                        text: format!(
+                            "Stopped after {} plan revisions. Send a new message to try again.",
+                            plan::MAX_REVISIONS
+                        ),
+                    },
+                )?;
+                return Ok(PlanOutcome::Stopped);
+            }
+            PlanDecision::Revise { .. } => continue,
+        }
+    }
+}
+
+fn status_label(status: PlanStatus) -> &'static str {
+    match status {
+        PlanStatus::Pending => "pending",
+        PlanStatus::Approved => "approved",
+        PlanStatus::Edited => "edited and approved",
+        PlanStatus::Revise => "sent back for revision",
+        PlanStatus::Rejected => "rejected",
+    }
 }
 
 /// Records a rejected changeset for the model's next turn when no agent loop is
@@ -1561,6 +1913,7 @@ mod tests {
             running: std::sync::Mutex::new(HashMap::new()),
             pending: std::sync::Mutex::new(HashMap::new()),
             reviews: std::sync::Mutex::new(HashMap::new()),
+            plans: std::sync::Mutex::new(HashMap::new()),
             mcp: crate::mcp::McpManager::default(),
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(HashMap::new()),
@@ -1920,6 +2273,7 @@ mod tests {
                     verify_command: None,
                     verify_max_retries: None,
                     review_edits: false,
+                    plan_first: false,
                     use_tools: true,
                     allowed_tools: Some(vec!["list_dir".into()]),
                 },
@@ -2162,6 +2516,7 @@ mod tests {
                 verify_command: verify.map(str::to_string),
                 verify_max_retries: retries,
                 review_edits: false,
+                plan_first: false,
                 use_tools: true,
                 allowed_tools: None,
             },
@@ -2668,6 +3023,7 @@ mod tests {
                     verify_command: Some("grep -qx fixed hello.txt".into()),
                     verify_max_retries: Some(2),
                     review_edits: true,
+                    plan_first: false,
                     use_tools: true,
                     allowed_tools: None,
                 },
@@ -2792,5 +3148,235 @@ mod tests {
             m.tool_name.as_deref() == Some("changeset") && m.content.contains("rejected")
         }));
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    /// Waits for the run to post a plan, then answers it.
+    async fn answer_plan(state: &AppState, decision: impl Fn(&str) -> PlanDecision) -> String {
+        for _ in 0..400 {
+            let ready = {
+                let mut plans = state.plans.lock().unwrap();
+                let id = plans.keys().next().cloned();
+                id.and_then(|id| plans.remove(&id))
+            };
+            if let Some(wait) = ready {
+                let conv = wait.conversation_id.clone();
+                let _ = wait.tx.send(decision(&conv));
+                return conv;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the run never asked for a plan");
+    }
+
+    #[tokio::test]
+    async fn plan_mode_locks_writes_until_the_plan_is_approved() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"early\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"1. Write b.txt\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"b.txt\",\"content\":\"planned\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            db::set_plan_first(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, events) = recording_channel();
+        let (result, _) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "copy a.txt to b.txt".into(),
+                    use_tools: true,
+                },
+                &ch,
+            ),
+            answer_plan(&state, |_| PlanDecision::Approve {
+                plan: "1. Write b.txt\n2. Say done".into(),
+            }),
+        );
+        result.unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(std::path::Path::new(&ws).join("b.txt")).unwrap(),
+            "planned"
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let locked = msgs
+            .iter()
+            .find(|m| m.tool_name.as_deref() == Some("write_file"))
+            .unwrap();
+        assert_eq!(locked.tool_ok, Some(false));
+        assert!(locked.content.contains("locked in plan mode"));
+        let approval = msgs
+            .iter()
+            .find(|m| m.tool_name.as_deref() == Some(plan::PLAN_TOOL))
+            .unwrap();
+        assert_eq!(approval.tool_ok, Some(true));
+        assert!(approval.content.contains("edited and approved"));
+        assert!(approval.content.contains("2. Say done"));
+
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 5);
+        let tool_names = |body: &str| -> Vec<String> {
+            let v: Value = serde_json::from_str(body).unwrap();
+            v["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        for planning in &reqs[..3] {
+            assert!(planning.contains("# Plan mode"));
+            let names = tool_names(planning);
+            assert!(
+                names.iter().all(|n| plan::allowed_while_planning(n)),
+                "{names:?}"
+            );
+            assert!(names.contains(&"read_file".to_string()));
+        }
+        assert!(!reqs[3].contains("# Plan mode"));
+        assert!(tool_names(&reqs[3]).contains(&"write_file".to_string()));
+
+        let kinds: Vec<String> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e["event"].as_str().unwrap().to_string())
+            .collect();
+        assert!(kinds.contains(&"planReady".to_string()));
+        assert!(kinds.contains(&"planResolved".to_string()));
+        assert!(state.plans.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_plan_ends_the_turn_without_changes() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"1. Delete everything\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            db::set_plan_first(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, events) = recording_channel();
+        let (result, _) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "clean up".into(),
+                    use_tools: true,
+                },
+                &ch,
+            ),
+            answer_plan(&state, |_| PlanDecision::Reject),
+        );
+        result.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        let notices: Vec<String> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "notice")
+            .map(|e| e["data"]["text"].as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            notices.iter().any(|n| n.contains("Plan rejected")),
+            "{notices:?}"
+        );
+        let resolved = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|e| e["event"] == "planResolved")
+            .cloned()
+            .unwrap();
+        assert_eq!(resolved["data"]["plan"]["status"], "rejected");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn unattended_runs_approve_the_plan_as_written() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"1. Answer\"},\"done\":true}\n"
+                .into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Answered.\"},\"done\":true}\n"
+                .into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, None).unwrap();
+            db::set_plan_first(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, _) = recording_channel();
+        run_unattended(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "hi".into(),
+                use_tools: true,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs.last().unwrap().content, "Answered.");
+        assert!(
+            msgs.iter()
+                .any(|m| m.tool_name.as_deref() == Some(plan::PLAN_TOOL)
+                    && m.content.starts_with("The user approved this plan."))
+        );
+    }
+
+    #[tokio::test]
+    async fn plan_mode_is_skipped_when_tools_are_off() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Hi.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, None).unwrap();
+            db::set_plan_first(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "hi".into(),
+                use_tools: false,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(!seen.lock().unwrap()[0].contains("Plan mode"));
     }
 }

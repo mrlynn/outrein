@@ -152,6 +152,8 @@ export interface Profile {
   verifyMaxRetries: number | null;
   /** Stage file edits for review instead of writing them immediately. */
   reviewEdits: boolean;
+  /** Start each turn in plan mode: read-only tools, then a plan to approve. */
+  planFirst: boolean;
   useTools: boolean;
   /** null allows every tool; `server__*` allows all of an MCP server's tools. */
   allowedTools: string[] | null;
@@ -176,6 +178,8 @@ export interface Conversation {
   compareGroup: string | null;
   /** Null inherits the profile. True or false overrides it for this chat. */
   reviewEdits: boolean | null;
+  /** Null inherits the profile's plan mode. True or false overrides it for this chat. */
+  planFirst: boolean | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -253,7 +257,25 @@ export type ChatEvent =
   | { event: "notice"; data: { text: string } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
   | { event: "changesetResolved"; data: { review: ChangesetView } }
+  | { event: "planReady"; data: { plan: PlanView } }
+  | { event: "planResolved"; data: { plan: PlanView } }
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
+
+export type PlanStatus = "pending" | "approved" | "edited" | "revise" | "rejected";
+
+/** A plan the model proposed in plan mode. */
+export interface PlanView {
+  id: string;
+  plan: string;
+  status: PlanStatus;
+  /** Planning round, from 1. Each revision adds one. */
+  round: number;
+}
+
+export type PlanDecision =
+  | { action: "approve"; plan: string }
+  | { action: "revise"; feedback: string }
+  | { action: "reject" };
 
 export interface DiffHunk {
   index: number;
@@ -878,7 +900,8 @@ export type LabDial =
   | "seed"
   | "numPredict"
   | "numCtx"
-  | "think";
+  | "think"
+  | "planFirst";
 
 export interface LabVariant {
   systemPrompt: string;
@@ -891,6 +914,8 @@ export interface LabVariant {
   numPredict: number | null;
   numCtx: number;
   think: boolean | null;
+  /** Ask for a plan, approve it as written, then run the probe. Missing means off. */
+  planFirst?: boolean;
 }
 
 export interface LabSpec {
@@ -1041,6 +1066,10 @@ export const api = {
     invoke<void>("respond_tool_call", { callId, decision }),
   setConversationReview: (id: string, mode: boolean | null) =>
     invoke<void>("set_conversation_review", { id, mode }),
+  setConversationPlan: (id: string, mode: boolean | null) =>
+    invoke<void>("set_conversation_plan", { id, mode }),
+  respondPlan: (planId: string, decision: PlanDecision) =>
+    invoke<boolean>("respond_plan", { planId, decision }),
   pendingChangeset: (conversationId: string) =>
     invoke<ChangesetView | null>("pending_changeset", { conversationId }),
   respondChangeset: (changesetId: string, decision: ChangesetDecision) =>

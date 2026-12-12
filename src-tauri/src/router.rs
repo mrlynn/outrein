@@ -36,6 +36,8 @@ pub enum RouteReason {
     AfterExploration,
     Edit,
     Retry,
+    /// The user approved a plan. Carrying it out is the heavy model's job.
+    AfterPlan,
 }
 
 impl RouteReason {
@@ -47,6 +49,7 @@ impl RouteReason {
             Self::AfterExploration => "afterExploration",
             Self::Edit => "edit",
             Self::Retry => "retry",
+            Self::AfterPlan => "afterPlan",
         }
     }
 }
@@ -111,12 +114,18 @@ pub fn route_step(
     let last_failed = prior.last().is_some_and(|t| !t.ok);
     let edited = prior.iter().any(|t| is_edit(&t.name));
     let explored = prior.iter().any(|t| t.ok && is_explore(&t.name));
+    let planned = prior
+        .iter()
+        .any(|t| t.ok && t.name == crate::plan::PLAN_TOOL);
 
     if last_failed {
         return heavy_decision(heavy, fallback, fast, RouteReason::Retry);
     }
     if edited {
         return heavy_decision(heavy, fallback, fast, RouteReason::Edit);
+    }
+    if planned {
+        return heavy_decision(heavy, fallback, fast, RouteReason::AfterPlan);
     }
     if explored {
         return heavy_decision(heavy, fallback, fast, RouteReason::AfterExploration);
@@ -127,6 +136,11 @@ pub fn route_step(
         RouteReason::Exploration
     };
     fast_decision(fast, fallback, heavy, reason)
+}
+
+/// Plan mode: every planning step, reads included, stays on the fast model.
+pub fn route_plan(profile: Option<&Profile>, chat_model: &str) -> RouteDecision {
+    route_step(profile, chat_model, &[])
 }
 
 /// After the model answers, switch models when the reply shows the prediction was wrong.
@@ -154,8 +168,10 @@ pub fn reconcile(
             ok: true,
         }];
         route_step(Some(profile), chat_model, &prior)
-    } else if decision.reason == RouteReason::AfterExploration
-        && proposes_only_explore
+    } else if matches!(
+        decision.reason,
+        RouteReason::AfterExploration | RouteReason::AfterPlan
+    ) && proposes_only_explore
         && decision.role == RouteRole::Heavy
     {
         // Keep exploring on the fast model. Drop the "already explored" signal
@@ -248,6 +264,7 @@ mod tests {
             verify_command: None,
             verify_max_retries: None,
             review_edits: false,
+            plan_first: false,
         }
     }
 
@@ -387,5 +404,31 @@ mod tests {
         assert_eq!(edit.model_key, plan.model_key);
         assert_eq!(edit.role, RouteRole::Fast);
         assert!(same_model("m", "ollama::m"));
+    }
+
+    #[test]
+    fn plan_mode_plans_fast_and_executes_heavy() {
+        let p = profile(
+            Some("ollama::base"),
+            Some("ollama::fast"),
+            Some("ollama::heavy"),
+        );
+        let planning = route_plan(Some(&p), "chat");
+        assert_eq!(planning.model_key, "ollama::fast");
+        assert_eq!(planning.reason, RouteReason::Planning);
+
+        let approved = [tool("read_file", true), tool(crate::plan::PLAN_TOOL, true)];
+        let next = route_step(Some(&p), "chat", &approved);
+        assert_eq!(next.model_key, "ollama::heavy");
+        assert_eq!(next.reason, RouteReason::AfterPlan);
+
+        let rejected = [tool(crate::plan::PLAN_TOOL, false)];
+        assert_eq!(
+            route_step(Some(&p), "chat", &rejected).reason,
+            RouteReason::Retry
+        );
+
+        let rerouted = reconcile(&next, Some(&p), "chat", &["grep"]);
+        assert_eq!(rerouted.model_key, "ollama::fast");
     }
 }

@@ -6,6 +6,8 @@ import {
   type ContextUsage,
   type Decision,
   type Message,
+  type PlanDecision,
+  type PlanView,
   type TurnEdit,
 } from "./api";
 
@@ -37,6 +39,8 @@ export function useAgentRun(conversationId: string | null) {
   const [turnEdits, setTurnEdits] = useState<TurnEdit[]>([]);
   const [review, setReview] = useState<ChangesetView | null>(null);
   const [reviewLocked, setReviewLocked] = useState(false);
+  const [plan, setPlan] = useState<PlanView | null>(null);
+  const [planLocked, setPlanLocked] = useState(false);
   const convRef = useRef(conversationId);
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
@@ -55,6 +59,8 @@ export function useAgentRun(conversationId: string | null) {
     setStepLive(false);
     setReview(null);
     setReviewLocked(false);
+    setPlan(null);
+    setPlanLocked(false);
     if (conversationId) {
       api.listMessages(conversationId).then(setMessages);
       api.listTurnEdits(conversationId).then(setTurnEdits);
@@ -87,6 +93,8 @@ export function useAgentRun(conversationId: string | null) {
     setStepLive(false);
     setReview(null);
     setReviewLocked(false);
+    setPlan(null);
+    setPlanLocked(false);
     const started = performance.now();
     let chunks = 0;
     let firstChunk = 0;
@@ -145,6 +153,15 @@ export function useAgentRun(conversationId: string | null) {
             setReview(ev.data.review);
             setReviewLocked(false);
             break;
+          case "planReady":
+            setPlan(ev.data.plan);
+            setPlanLocked(false);
+            break;
+          case "planResolved":
+            // Approved and rejected plans stay in the history as messages; the card goes away.
+            setPlan(null);
+            setPlanLocked(false);
+            break;
           case "changesetResolved":
             setReview(ev.data.review);
             setReviewLocked(false);
@@ -160,6 +177,7 @@ export function useAgentRun(conversationId: string | null) {
             });
             setStreamingText(null);
             setAwaiting(new Set());
+            setPlan(null);
             api.listTurnEdits(id).then(setTurnEdits);
             break;
           default: {
@@ -211,6 +229,26 @@ export function useAgentRun(conversationId: string | null) {
     [review, reviewLocked],
   );
 
+  const decidePlan = useCallback(
+    async (decision: PlanDecision) => {
+      const id = plan?.id;
+      if (!id || planLocked) return;
+      setPlanLocked(true);
+      try {
+        const delivered = await api.respondPlan(id, decision);
+        if (!delivered) {
+          setPlan(null);
+          setPlanLocked(false);
+          setNotices((n) => [...n, "That plan is no longer waiting. Send the message again to plan afresh."]);
+        }
+      } catch (e) {
+        setPlanLocked(false);
+        setError(String(e));
+      }
+    },
+    [plan, planLocked],
+  );
+
   const revert = useCallback(async (messageId: string) => {
     const id = convRef.current;
     if (!id) return;
@@ -240,10 +278,13 @@ export function useAgentRun(conversationId: string | null) {
     turnEdits,
     review,
     reviewLocked,
+    plan,
+    planLocked,
     send,
     stop,
     decide,
     decideReview,
+    decidePlan,
     revert,
     setError,
   };

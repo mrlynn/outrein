@@ -32,6 +32,10 @@ pub struct Profile {
     /// touching the workspace. Chats can override this.
     #[serde(default)]
     pub review_edits: bool,
+    /// When true, each turn starts in plan mode: read-only tools, then a plan
+    /// the user approves before anything runs. Chats can override this.
+    #[serde(default)]
+    pub plan_first: bool,
     pub use_tools: bool,
     /// Tool names the agent may call. `None` allows every tool. An entry
     /// ending in `__*` allows every tool from that MCP server.
@@ -58,7 +62,7 @@ impl Profile {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits FROM profiles ORDER BY name COLLATE NOCASE",
+        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first FROM profiles ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -67,7 +71,7 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
 pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Profile>> {
     Ok(conn
         .query_row(
-            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits FROM profiles WHERE id = ?1",
+            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first FROM profiles WHERE id = ?1",
             params![id],
             row,
         )
@@ -84,6 +88,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
     let allowed: Option<String> = r.get(5)?;
     let retries: Option<i64> = r.get(9)?;
     let review: i64 = r.get(10)?;
+    let plan_first: i64 = r.get(11)?;
     Ok(Profile {
         id: r.get(0)?,
         name: r.get(1)?,
@@ -96,6 +101,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
         verify_command: r.get(8)?,
         verify_max_retries: retries.map(|n| n as u32),
         review_edits: review != 0,
+        plan_first: plan_first != 0,
     })
 }
 
@@ -121,13 +127,13 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
         .map(|a| serde_json::to_string(a).unwrap_or_default());
     conn.execute(
         "INSERT INTO profiles (id, name, system_prompt, model, use_tools, allowed_tools, created_at,
-                               fast_model, heavy_model, verify_command, verify_max_retries, review_edits)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                               fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
            model = excluded.model, use_tools = excluded.use_tools, allowed_tools = excluded.allowed_tools,
            fast_model = excluded.fast_model, heavy_model = excluded.heavy_model,
            verify_command = excluded.verify_command, verify_max_retries = excluded.verify_max_retries,
-           review_edits = excluded.review_edits",
+           review_edits = excluded.review_edits, plan_first = excluded.plan_first",
         params![
             p.id,
             p.name,
@@ -141,6 +147,7 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
             p.verify_command,
             p.verify_max_retries.map(|n| n as i64),
             p.review_edits,
+            p.plan_first,
         ],
     )?;
     Ok(p)
@@ -198,6 +205,7 @@ mod tests {
             verify_command: None,
             verify_max_retries: None,
             review_edits: false,
+            plan_first: false,
             use_tools: true,
             allowed_tools: Some(vec!["read_file".into(), "github__*".into()]),
         }
@@ -290,11 +298,27 @@ mod tests {
             &conn,
             Profile {
                 review_edits: true,
+                plan_first: false,
                 ..sample()
             },
         )
         .unwrap();
         assert!(saved.review_edits);
         assert!(list(&conn).unwrap()[0].review_edits);
+    }
+
+    #[test]
+    fn plan_first_round_trips() {
+        let conn = db::open_in_memory().unwrap();
+        let saved = save(
+            &conn,
+            Profile {
+                plan_first: true,
+                ..sample()
+            },
+        )
+        .unwrap();
+        assert!(saved.plan_first);
+        assert!(get(&conn, &saved.id).unwrap().unwrap().plan_first);
     }
 }

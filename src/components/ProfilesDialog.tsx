@@ -37,6 +37,7 @@ const blank = (): Profile => ({
   verifyCommand: null,
   verifyMaxRetries: 2,
   reviewEdits: false,
+  planFirst: false,
   useTools: true,
   allowedTools: null,
 });
@@ -230,6 +231,18 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
             />
             <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: -1 }}>
               write_file and search_replace stay pending until you apply them. The model still sees the proposed files. Chats can override this.
+            </Typography>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={!!editing.planFirst}
+                  onChange={(e) => setEditing({ ...editing, planFirst: e.target.checked })}
+                />
+              }
+              label="Plan first"
+            />
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: -1 }}>
+              Each turn starts in plan mode. The model may only read until you approve, edit, or reject its plan. Chats can override this.
             </Typography>
             <FormControlLabel
               control={

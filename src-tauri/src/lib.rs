@@ -23,6 +23,7 @@ mod menu;
 mod ollama;
 mod openai;
 mod packs;
+mod plan;
 mod predict;
 mod probes;
 mod profiles;
@@ -60,6 +61,8 @@ pub struct AppState {
     pending: Mutex<HashMap<String, Pending>>,
     /// Changeset reviews the agent loop is waiting on, keyed by changeset id.
     reviews: Mutex<HashMap<String, agent::ReviewWait>>,
+    /// Plans the agent loop is waiting on, keyed by plan id.
+    plans: Mutex<HashMap<String, plan::PlanWait>>,
     mcp: mcp::McpManager,
     /// Application support directory. Probe files the user adds live in `probes/`.
     data_dir: PathBuf,
@@ -572,6 +575,32 @@ fn cancel_generation(state: State<'_, AppState>, conversation_id: String) {
             let _ = r.tx.send(changeset::ChangesetDecision::reject_all());
         }
     }
+    drop(reviews);
+    state
+        .plans
+        .lock()
+        .unwrap()
+        .retain(|_, p| p.conversation_id != conversation_id);
+}
+
+/// Hands the user's plan decision to the waiting agent loop. Returns false when
+/// no run is waiting on this plan (it was cancelled or the app restarted).
+#[tauri::command]
+fn respond_plan(state: State<'_, AppState>, plan_id: String, decision: plan::PlanDecision) -> bool {
+    match state.plans.lock().unwrap().remove(&plan_id) {
+        Some(wait) => wait.tx.send(decision).is_ok(),
+        None => false,
+    }
+}
+
+#[tauri::command]
+fn set_conversation_plan(
+    state: State<'_, AppState>,
+    id: String,
+    mode: Option<bool>,
+) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    db::set_plan_first(&conn, &id, mode)
 }
 
 #[tauri::command]
@@ -2234,6 +2263,7 @@ pub fn run() {
                 running: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
                 reviews: Mutex::new(HashMap::new()),
+                plans: Mutex::new(HashMap::new()),
                 mcp: mcp::McpManager::default(),
                 data_dir: dir,
                 trace_logs: Mutex::new(HashMap::new()),
@@ -2280,6 +2310,8 @@ pub fn run() {
             send_message,
             cancel_generation,
             respond_tool_call,
+            respond_plan,
+            set_conversation_plan,
             set_conversation_review,
             pending_changeset,
             respond_changeset,
