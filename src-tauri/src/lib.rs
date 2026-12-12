@@ -1,6 +1,8 @@
 mod agent;
 mod backend;
 mod bakeoff;
+mod board;
+mod cards;
 mod catalog;
 mod changeset;
 mod checkpoint;
@@ -18,10 +20,13 @@ mod mcp;
 mod menu;
 mod ollama;
 mod openai;
+mod packs;
+mod predict;
 mod probes;
 mod profiles;
 mod prompt_tools;
 mod repo_map;
+mod repro;
 mod router;
 mod think;
 mod tokens;
@@ -30,7 +35,7 @@ mod trace;
 mod verify;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -1082,11 +1087,16 @@ async fn compare_specs(
     Ok(catalog::spec_rows(&profiles))
 }
 
+fn probe_origins(state: &AppState) -> AppResult<Vec<probes::ProbeOrigin>> {
+    let packs_root = state.data_dir.join("packs");
+    let loose = state.data_dir.join("probes");
+    let conn = state.db.lock().unwrap();
+    packs::enabled_probe_origins(&conn, &packs_root, Some(&loose)).map_err(AppError::Other)
+}
+
 #[tauri::command]
 fn list_probes(state: State<'_, AppState>) -> AppResult<Vec<probes::ProbeSummary>> {
-    let dir = state.data_dir.join("probes");
-    let loaded = probes::load_all(Some(&dir)).map_err(AppError::Other)?;
-    Ok(probes::summaries(&loaded))
+    Ok(probes::summaries(&probe_origins(&state)?))
 }
 
 #[tauri::command]
@@ -1110,22 +1120,25 @@ async fn run_probes(
     models: Vec<String>,
     on_event: Channel<probes::ProbeEvent>,
 ) -> AppResult<probes::ProbeSession> {
+    execute_probes(&state, probe_ids, models, &on_event).await
+}
+
+async fn execute_probes(
+    state: &AppState,
+    probe_ids: Vec<String>,
+    models: Vec<String>,
+    on_event: &Channel<probes::ProbeEvent>,
+) -> AppResult<probes::ProbeSession> {
     if models.is_empty() || models.len() > 4 {
         return Err(AppError::Other("pick one to four models".into()));
     }
     if probe_ids.is_empty() {
         return Err(AppError::Other("pick at least one probe".into()));
     }
-    let dir = state.data_dir.join("probes");
-    let loaded = probes::load_all(Some(&dir)).map_err(AppError::Other)?;
+    let loaded = probe_origins(state)?;
     let selected: Vec<_> = probe_ids
         .iter()
-        .filter_map(|id| {
-            loaded
-                .iter()
-                .find(|(p, _)| &p.id == id)
-                .map(|(p, _)| p.clone())
-        })
+        .filter_map(|id| loaded.iter().find(|item| &item.probe.id == id).cloned())
         .collect();
     if selected.is_empty() {
         return Err(AppError::Other("none of those probes are installed".into()));
@@ -1141,12 +1154,23 @@ async fn run_probes(
     let mut results = Vec::new();
     let mut index = 0u32;
     // One model at a time, so a laptop is not asked to load several at once.
+    let machine = repro::current_machine();
     for model_key in &models {
         let (client, model_name) = state.client_for(model_key)?;
-        for probe in &selected {
+        let facts = {
+            let url = {
+                let conn = state.db.lock().unwrap();
+                repro::ollama_base(&conn, model_key)
+            };
+            match url {
+                Some(url) => repro::gather_ollama(&url, &model_name).await,
+                None => repro::OllamaFacts::default(),
+            }
+        };
+        for origin in &selected {
             on_event
                 .send(probes::ProbeEvent::ProbeStarted {
-                    probe_id: probe.id.clone(),
+                    probe_id: origin.probe.id.clone(),
                     model: model_key.clone(),
                     index,
                     total,
@@ -1158,6 +1182,12 @@ async fn run_probes(
                 db::runtime_prefs(&conn)
                     .map(|prefs| db::token_lens_enabled(&prefs.token_lens))
                     .unwrap_or(true)
+            };
+            let probe = &origin.probe;
+            let num_ctx = if matches!(probe.expect, probes::Expect::Needle { .. }) {
+                8192
+            } else {
+                4096
             };
             let outcome = probes::run_probe(&client, &model_name, model_key, probe, logprobs).await;
             let trace_id = {
@@ -1186,6 +1216,19 @@ async fn run_probes(
                 error: outcome.error,
                 trace_id: Some(trace_id),
                 steps: outcome.steps,
+                ttft_ns: outcome.ttft_ns,
+                vram_bytes: facts.vram_bytes,
+                repro: repro::assemble(
+                    &facts,
+                    &machine,
+                    repro::Stamp {
+                        harness_variant: "probe".into(),
+                        harness_options: repro::probe_options(num_ctx),
+                        pack_name: origin.pack_name.clone(),
+                        pack_version: origin.pack_version.clone(),
+                        probe_name: probe.title.clone(),
+                    },
+                ),
             };
             on_event
                 .send(probes::ProbeEvent::ProbeFinished {
@@ -1230,15 +1273,14 @@ fn selected_probes(state: &AppState, probe_ids: &[String]) -> AppResult<Vec<prob
     if probe_ids.is_empty() {
         return Err(AppError::Other("pick at least one probe".into()));
     }
-    let dir = state.data_dir.join("probes");
-    let loaded = probes::load_all(Some(&dir)).map_err(AppError::Other)?;
+    let loaded = probe_origins(state)?;
     let selected: Vec<_> = probe_ids
         .iter()
         .filter_map(|id| {
             loaded
                 .iter()
-                .find(|(probe, _)| &probe.id == id)
-                .map(|(probe, _)| probe.clone())
+                .find(|item| &item.probe.id == id)
+                .map(|item| item.probe.clone())
         })
         .collect();
     if selected.is_empty() {
@@ -1326,6 +1368,42 @@ async fn execute_lab(
             fresh
         }
     };
+    {
+        let facts = {
+            let url = {
+                let conn = state.db.lock().unwrap();
+                repro::ollama_base(&conn, &spec.model)
+            };
+            match url {
+                Some(url) => repro::gather_ollama(&url, &model_name).await,
+                None => repro::OllamaFacts::default(),
+            }
+        };
+        let pack = probes
+            .first()
+            .map(|probe| probe_pack(state, &probe.id))
+            .unwrap_or_else(|| (probes::BUILTIN_PACK.into(), probes::BUILTIN_VERSION.into()));
+        let options = serde_json::json!({
+            "dial": pairing.dial.map(|dial| dial.label()),
+            "repetitions": repetitions,
+            "confounded": pairing.confounded,
+            "a": spec.variant_a,
+            "b": spec.variant_b,
+        });
+        let repro = repro::assemble(
+            &facts,
+            &repro::current_machine(),
+            repro::Stamp {
+                harness_variant: "lab".into(),
+                harness_options: options,
+                pack_name: pack.0,
+                pack_version: pack.1,
+                probe_name: spec.probe_ids.join(", "),
+            },
+        );
+        let conn = state.db.lock().unwrap();
+        lab::set_repro(&conn, &id, &repro)?;
+    }
     let total = (probes.len() as u32)
         .saturating_mul(repetitions)
         .saturating_mul(2);
@@ -1727,6 +1805,285 @@ pub(crate) fn title_from(text: &str) -> String {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+fn probe_pack(state: &AppState, probe_id: &str) -> (String, String) {
+    probe_origins(state)
+        .ok()
+        .and_then(|loaded| {
+            loaded
+                .into_iter()
+                .find(|item| item.probe.id == probe_id)
+                .map(|item| (item.pack_name, item.pack_version))
+        })
+        .unwrap_or_else(|| (probes::BUILTIN_PACK.into(), probes::BUILTIN_VERSION.into()))
+}
+
+fn packs_root(state: &AppState) -> PathBuf {
+    state.data_dir.join("packs")
+}
+
+#[tauri::command]
+fn list_packs(state: State<'_, AppState>) -> AppResult<Vec<packs::PackInfo>> {
+    packs::list_infos(&state.db.lock().unwrap(), &packs_root(&state))
+}
+
+#[tauri::command]
+fn preview_pack(path: String) -> AppResult<packs::PackInfo> {
+    packs::preview_folder(Path::new(&path)).map_err(AppError::Other)
+}
+
+#[tauri::command]
+fn import_pack_folder(state: State<'_, AppState>, path: String) -> AppResult<packs::PackInfo> {
+    let root = packs_root(&state);
+    let conn = state.db.lock().unwrap();
+    packs::import_folder(Path::new(&path), &root, &conn)
+}
+
+#[tauri::command]
+fn import_pack_git(state: State<'_, AppState>, url: String) -> AppResult<packs::PackInfo> {
+    let root = packs_root(&state);
+    let conn = state.db.lock().unwrap();
+    packs::import_git(&url, &root, &conn)
+}
+
+#[tauri::command]
+fn set_pack_enabled(state: State<'_, AppState>, id: String, enabled: bool) -> AppResult<()> {
+    let root = packs_root(&state);
+    let conn = state.db.lock().unwrap();
+    packs::set_enabled(&conn, &root, &id, enabled)
+}
+
+#[tauri::command]
+fn update_pack(state: State<'_, AppState>, id: String) -> AppResult<packs::PackInfo> {
+    let root = packs_root(&state);
+    let conn = state.db.lock().unwrap();
+    packs::update_pack(&conn, &root, &id)
+}
+
+#[tauri::command]
+fn remove_pack(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let root = packs_root(&state);
+    let conn = state.db.lock().unwrap();
+    packs::remove_pack(&conn, &root, &id)
+}
+
+#[tauri::command]
+fn list_cards(state: State<'_, AppState>) -> AppResult<Vec<cards::CardSummary>> {
+    cards::list_cards(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn get_card(state: State<'_, AppState>, id: String) -> AppResult<cards::ExperimentCard> {
+    cards::get_card(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn save_probe_card(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> AppResult<cards::ExperimentCard> {
+    let conn = state.db.lock().unwrap();
+    let session = probes::get_session(&conn, &session_id)?;
+    let card = cards::from_probe_session(&session);
+    cards::insert_card(&conn, &card)?;
+    Ok(card)
+}
+
+#[tauri::command]
+fn save_bakeoff_card(
+    state: State<'_, AppState>,
+    bakeoff_id: String,
+) -> AppResult<cards::ExperimentCard> {
+    let conn = state.db.lock().unwrap();
+    let detail = bakeoff::load(&conn, &bakeoff_id)?;
+    let card = cards::from_bakeoff(&detail);
+    cards::insert_card(&conn, &card)?;
+    Ok(card)
+}
+
+#[tauri::command]
+fn save_lab_card(
+    state: State<'_, AppState>,
+    experiment_id: String,
+) -> AppResult<cards::ExperimentCard> {
+    let conn = state.db.lock().unwrap();
+    let experiment = lab::get_experiment(&conn, &experiment_id)?;
+    let card = cards::from_experiment(&experiment);
+    cards::insert_card(&conn, &card)?;
+    Ok(card)
+}
+
+#[tauri::command]
+fn import_card(state: State<'_, AppState>, json: String) -> AppResult<cards::ExperimentCard> {
+    let mut card = cards::parse_card(&json).map_err(AppError::Other)?;
+    card.id = uuid::Uuid::new_v4().to_string();
+    let conn = state.db.lock().unwrap();
+    cards::insert_card(&conn, &card)?;
+    Ok(card)
+}
+
+#[tauri::command]
+fn export_card(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    let card = cards::get_card(&state.db.lock().unwrap(), &id)?;
+    cards::export_json(&card).map_err(AppError::Other)
+}
+
+#[tauri::command]
+fn delete_card(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    cards::delete_card(&state.db.lock().unwrap(), &id)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RerunReport {
+    card: cards::ExperimentCard,
+    fresh: Vec<cards::ScorePoint>,
+    comparison: cards::Comparison,
+}
+
+#[tauri::command]
+async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<RerunReport> {
+    let card = cards::get_card(&state.db.lock().unwrap(), &id)?;
+    let fresh = match &card.rerun {
+        cards::RerunRecipe::Probes { probe_ids, models } => {
+            let channel = Channel::new(|_| Ok(()));
+            let session =
+                execute_probes(&state, probe_ids.clone(), models.clone(), &channel).await?;
+            session
+                .results
+                .iter()
+                .map(|result| cards::ScorePoint {
+                    probe_id: result.probe_id.clone(),
+                    label: result.title.clone(),
+                    model: result.model.clone(),
+                    score: result.score,
+                    passed: result.passed,
+                })
+                .collect()
+        }
+        cards::RerunRecipe::Lab {
+            model,
+            probe_ids,
+            variant_a,
+            variant_b,
+            repetitions,
+        } => {
+            let variant_a = serde_json::from_value(variant_a.clone())
+                .map_err(|err| AppError::Other(format!("could not read variant A: {err}")))?;
+            let variant_b = serde_json::from_value(variant_b.clone())
+                .map_err(|err| AppError::Other(format!("could not read variant B: {err}")))?;
+            let spec = lab::LabSpec {
+                id: None,
+                model: model.clone(),
+                variant_a,
+                variant_b,
+                allow_confounded: true,
+                repetitions: *repetitions,
+                probe_ids: probe_ids.clone(),
+                title: Some(format!("Re-run · {}", card.title)),
+            };
+            let channel = Channel::new(|_| Ok(()));
+            let experiment = execute_lab(&state, spec, &channel).await?;
+            cards::from_experiment(&experiment).points
+        }
+        cards::RerunRecipe::Bakeoff { .. } => {
+            return Err(AppError::Other(
+                "Re-run a bake-off from the Bake-off tab. This card keeps the prompt, the models, and the settings.".into(),
+            ));
+        }
+    };
+    let comparison = cards::compare_points(&card.points, &fresh);
+    Ok(RerunReport {
+        card,
+        fresh,
+        comparison,
+    })
+}
+
+#[tauri::command]
+fn leaderboard(state: State<'_, AppState>) -> AppResult<Vec<board::BoardRow>> {
+    let conn = state.db.lock().unwrap();
+    let prefs = db::runtime_prefs(&conn)?;
+    let budget = ollama::effective_budget_bytes(&prefs.vram_budget);
+    let samples = board::load_samples(&conn)?;
+    let rows = board::aggregate(&samples, budget);
+    Ok(board::filter_rows(&rows, false, None))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GuessIn {
+    probe_id: String,
+    model: String,
+}
+
+#[tauri::command]
+fn record_predictions(
+    state: State<'_, AppState>,
+    session_id: String,
+    guesses: Vec<GuessIn>,
+) -> AppResult<predict::Intuition> {
+    let conn = state.db.lock().unwrap();
+    let session = probes::get_session(&conn, &session_id)?;
+    let results: Vec<(&str, &str, bool)> = session
+        .results
+        .iter()
+        .map(|result| {
+            (
+                result.probe_id.as_str(),
+                result.model.as_str(),
+                result.passed,
+            )
+        })
+        .collect();
+    let typed: Vec<predict::Guess> = guesses
+        .iter()
+        .map(|guess| predict::Guess {
+            probe_id: guess.probe_id.clone(),
+            model: guess.model.clone(),
+        })
+        .collect();
+    let graded = predict::grade(&typed, &results);
+    predict::record(&conn, Some(&session_id), "probe", &graded)
+}
+
+#[tauri::command]
+fn intuition(state: State<'_, AppState>) -> AppResult<predict::Intuition> {
+    predict::running(&state.db.lock().unwrap(), "probe")
+}
+
+#[tauri::command]
+fn record_token_guess(
+    state: State<'_, AppState>,
+    guess: String,
+    choices: Vec<String>,
+) -> AppResult<predict::TokenGuessReport> {
+    let borrowed: Vec<&str> = choices.iter().map(String::as_str).collect();
+    predict::record_token(&state.db.lock().unwrap(), &guess, &borrowed)
+}
+
+#[tauri::command]
+fn session_guesses(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> AppResult<Vec<predict::GradedGuess>> {
+    predict::for_session(&state.db.lock().unwrap(), &session_id)
+}
+
+#[tauri::command]
+fn write_export(path: String, data: Vec<u8>) -> AppResult<()> {
+    let path = PathBuf::from(path.trim());
+    if path.as_os_str().is_empty() || path.is_dir() {
+        return Err(AppError::Other("choose a file to save".into()));
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|err| AppError::Other(err.to_string()))?;
+    }
+    std::fs::write(&path, data).map_err(|err| AppError::Other(err.to_string()))?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -1832,6 +2189,28 @@ pub fn run() {
             run_recall_map,
             cancel_recall_map,
             latest_recall_map,
+            list_packs,
+            preview_pack,
+            import_pack_folder,
+            import_pack_git,
+            set_pack_enabled,
+            update_pack,
+            remove_pack,
+            list_cards,
+            get_card,
+            save_probe_card,
+            save_bakeoff_card,
+            save_lab_card,
+            import_card,
+            export_card,
+            delete_card,
+            rerun_card,
+            leaderboard,
+            record_predictions,
+            intuition,
+            record_token_guess,
+            session_guesses,
+            write_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

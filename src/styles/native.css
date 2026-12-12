@@ -404,6 +404,24 @@ a:focus-visible,
   border: 0.5px dashed var(--oh-separator);
 }
 
+.oh-experiment-card {
+  background: var(--oh-elevated);
+  color: var(--oh-label);
+  border-radius: var(--oh-radius-lg);
+  box-shadow: var(--oh-shadow-card);
+  padding: 28px 32px 24px;
+  max-width: 760px;
+}
+
+@media (forced-colors: active) {
+  .oh-experiment-card {
+    border: 1px solid CanvasText;
+  }
+  .oh-experiment-card button {
+    forced-color-adjust: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

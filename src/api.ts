@@ -606,6 +606,156 @@ export interface ProbeSession {
   results: ProbeResult[];
 }
 
+/** Facts stored with a result so it can be run again. Missing facts are the word "unknown". */
+export interface Repro {
+  digest: string;
+  quantization: string;
+  harnessVariant: string;
+  harnessOptions: unknown;
+  packName: string;
+  packVersion: string;
+  probeName: string;
+  ollamaVersion: string;
+  chip: string;
+  memoryBytes: number | null;
+  memoryLabel: string;
+  osVersion: string;
+}
+
+export type CardKind = "probe" | "bakeoff" | "lab";
+
+export interface CardDial {
+  name: string;
+  value: string;
+}
+
+export interface ChartBar {
+  label: string;
+  model: string;
+  value: number;
+}
+
+export interface CardModel {
+  model: string;
+  digest: string;
+  quantization: string;
+}
+
+export interface ScorePoint {
+  probeId: string;
+  label: string;
+  model: string;
+  score: number;
+  passed: boolean;
+}
+
+export type RerunRecipe =
+  | { kind: "probes"; probeIds: string[]; models: string[] }
+  | { kind: "bakeoff"; prompt: string; models: string[]; useTools: boolean; workspace: string; profileId: string | null }
+  | { kind: "lab"; model: string; probeIds: string[]; variantA: unknown; variantB: unknown; repetitions: number };
+
+export interface ExperimentCard {
+  schema: number;
+  id: string;
+  kind: CardKind;
+  title: string;
+  question: string;
+  createdAt: string;
+  dials: CardDial[];
+  verdict: string;
+  chart: ChartBar[];
+  repro: Repro;
+  models: CardModel[];
+  points: ScorePoint[];
+  rerun: RerunRecipe;
+  note: string;
+}
+
+export interface CardSummary {
+  id: string;
+  kind: CardKind;
+  title: string;
+  question: string;
+  verdict: string;
+  createdAt: string;
+}
+
+export interface ComparisonRow {
+  label: string;
+  model: string;
+  cardPassed: boolean;
+  localPassed: boolean;
+  cardScore: number;
+  localScore: number;
+  relation: "similar" | "different" | string;
+}
+
+export interface Comparison {
+  rows: ComparisonRow[];
+  summary: string;
+  note: string;
+}
+
+export interface RerunReport {
+  card: ExperimentCard;
+  fresh: ScorePoint[];
+  comparison: Comparison;
+}
+
+export interface PackCategory {
+  id: string;
+  teaches: string;
+}
+
+export interface PackProbeNote {
+  id: string;
+  teaches: string;
+}
+
+export interface PackInfo {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  source: string;
+  path: string | null;
+  gitUrl: string | null;
+  enabled: boolean;
+  probeCount: number;
+  categories: PackCategory[];
+  probes: PackProbeNote[];
+  builtin: boolean;
+}
+
+export interface BoardRow {
+  model: string;
+  quant: string;
+  tokensPerSecond: number | null;
+  ttftMs: number | null;
+  memoryBytes: number | null;
+  probeScore: number;
+  runs: number;
+  lastRun: string;
+  fits: boolean;
+}
+
+export interface Intuition {
+  correct: number;
+  total: number;
+  score: number | null;
+}
+
+export interface GradedGuess {
+  probeId: string;
+  model: string;
+  correct: boolean;
+}
+
+export interface TokenGuessReport {
+  hit: boolean;
+  intuition: Intuition;
+}
+
 export interface RecallCell {
   size: number;
   depth: number;
@@ -909,6 +1059,30 @@ export const api = {
   },
   cancelRecallMap: () => invoke<void>("cancel_recall_map"),
   latestRecallMap: () => invoke<RecallRun | null>("latest_recall_map"),
+  listPacks: () => invoke<PackInfo[]>("list_packs"),
+  previewPack: (path: string) => invoke<PackInfo>("preview_pack", { path }),
+  importPackFolder: (path: string) => invoke<PackInfo>("import_pack_folder", { path }),
+  importPackGit: (url: string) => invoke<PackInfo>("import_pack_git", { url }),
+  setPackEnabled: (id: string, enabled: boolean) => invoke<void>("set_pack_enabled", { id, enabled }),
+  updatePack: (id: string) => invoke<PackInfo>("update_pack", { id }),
+  removePack: (id: string) => invoke<void>("remove_pack", { id }),
+  listCards: () => invoke<CardSummary[]>("list_cards"),
+  getCard: (id: string) => invoke<ExperimentCard>("get_card", { id }),
+  saveProbeCard: (sessionId: string) => invoke<ExperimentCard>("save_probe_card", { sessionId }),
+  saveBakeoffCard: (bakeoffId: string) => invoke<ExperimentCard>("save_bakeoff_card", { bakeoffId }),
+  saveLabCard: (experimentId: string) => invoke<ExperimentCard>("save_lab_card", { experimentId }),
+  importCard: (json: string) => invoke<ExperimentCard>("import_card", { json }),
+  exportCard: (id: string) => invoke<string>("export_card", { id }),
+  deleteCard: (id: string) => invoke<void>("delete_card", { id }),
+  rerunCard: (id: string) => invoke<RerunReport>("rerun_card", { id }),
+  leaderboard: () => invoke<BoardRow[]>("leaderboard"),
+  recordPredictions: (sessionId: string, guesses: { probeId: string; model: string }[]) =>
+    invoke<Intuition>("record_predictions", { sessionId, guesses }),
+  intuition: () => invoke<Intuition>("intuition"),
+  recordTokenGuess: (guess: string, choices: string[]) =>
+    invoke<TokenGuessReport>("record_token_guess", { guess, choices }),
+  sessionGuesses: (sessionId: string) => invoke<GradedGuess[]>("session_guesses", { sessionId }),
+  writeExport: (path: string, data: number[]) => invoke<void>("write_export", { path, data }),
   forkTrace: (traceId: string, stepIndex: number, edits: ForkEdits) =>
     invoke<TraceView>("fork_trace", { traceId, stepIndex, edits }),
   stageFork: (traceId: string) => invoke<ChangesetView>("stage_fork", { traceId }),
