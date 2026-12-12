@@ -8,6 +8,7 @@ import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { PlanReview } from "./components/PlanReview";
+import { HooksSection } from "./components/HooksSection";
 import { ModelPill } from "./components/ModelPill";
 import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
@@ -633,6 +634,16 @@ const PLAN_PREVIEW = {
   round: 1,
 };
 
+const HOOKS_PREVIEW = {
+  enabled: true,
+  hooks: [
+    { id: "h1", event: "turnStart" as const, matcher: "", command: "cat ~/.openharness/house-rules.md", timeoutSecs: 30, enabled: true, createdAt: "" },
+    { id: "h2", event: "preToolUse" as const, matcher: "run_shell", command: "~/.openharness/hooks/no-push-to-main.sh", timeoutSecs: 30, enabled: true, createdAt: "" },
+    { id: "h3", event: "postToolUse" as const, matcher: "write_file|search_replace", command: "npx prettier --check \"$(jq -r .tool.arguments.path)\"", timeoutSecs: 60, enabled: true, createdAt: "" },
+    { id: "h4", event: "turnStop" as const, matcher: "", command: "osascript -e 'display notification \"Turn done\" with title \"OpenHarness\"'", timeoutSecs: 10, enabled: false, createdAt: "" },
+  ],
+};
+
 type Screen =
   | "explore"
   | "detail"
@@ -651,6 +662,7 @@ type Screen =
   | "lesson"
   | "chat"
   | "plan"
+  | "hooks"
   | "tokens"
   | "tokens-popover"
   | "diverge"
@@ -686,6 +698,7 @@ function screenFromHash(): Screen {
     case "lesson":
     case "chat":
     case "plan":
+    case "hooks":
     case "tokens":
     case "tokens-popover":
     case "diverge":
@@ -736,6 +749,7 @@ function sectionFor(screen: Screen): Section {
       return "explore";
     case "chat":
     case "plan":
+    case "hooks":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -995,6 +1009,13 @@ export function PreviewApp() {
         )}
         {(screen === "tokens" || screen === "tokens-popover" || screen === "diverge" || screen === "context" || screen === "recall") && (
           <LensPreview screen={screen} />
+        )}
+        {screen === "hooks" && (
+          <ScreenFrame title="Settings · Hooks" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <HooksSection workspace={null} fixture={HOOKS_PREVIEW} />
+            </Box>
+          </ScreenFrame>
         )}
         {screen === "plan" && (
           <ScreenFrame

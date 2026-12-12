@@ -173,6 +173,7 @@ pub async fn run(
         None => None,
     };
     let work = copy.as_ref().map(|copy| copy.path.clone());
+    let hook_list = crate::hooks::active(&state.db.lock().unwrap())?;
     let shell = shell_policy(state);
     let mut overlay = Overlay::new();
     let mut messages = request.messages.clone();
@@ -252,8 +253,17 @@ pub async fn run(
         assistant.tool_calls = Some(calls.clone());
         messages.push(assistant);
         for call in &calls {
-            let (ok, output) =
-                run_tool(state, call, work.as_deref(), shell, review, &mut overlay).await;
+            let (ok, output) = run_hooked(
+                state,
+                &hook_list,
+                &mut builder,
+                call,
+                work.as_deref(),
+                shell,
+                review,
+                &mut overlay,
+            )
+            .await;
             builder.tool_result(&call.function.name, ok, &output);
             let mut tool_message = ChatMessage::text("tool", output);
             tool_message.tool_name = Some(call.function.name.clone());
@@ -336,6 +346,50 @@ fn shell_policy(state: &AppState) -> tools::ShellPolicy {
             .flatten()
     });
     tools::ShellPolicy::from_setting(raw.as_deref())
+}
+
+/// Runs a call with the same before and after hooks as a chat run, so a fork
+/// cannot get past a hook that would have blocked the call. Hook runs go into
+/// the fork's own trace.
+#[allow(clippy::too_many_arguments)]
+async fn run_hooked(
+    state: &AppState,
+    hook_list: &[crate::hooks::Hook],
+    builder: &mut trace::Builder,
+    call: &ToolCall,
+    workspace: Option<&Path>,
+    shell: tools::ShellPolicy,
+    review: bool,
+    overlay: &mut Overlay,
+) -> (bool, String) {
+    if hook_list.is_empty() || call.parse_error.is_some() {
+        return run_tool(state, call, workspace, shell, review, overlay).await;
+    }
+    let env = crate::hooks::HookEnv {
+        conversation_id: "fork",
+        turn_id: "fork",
+        workspace,
+    };
+    let name = call.function.name.as_str();
+    let pre = crate::hooks::pre_tool(hook_list, &env, name, &call.function.arguments).await;
+    for run in &pre.runs {
+        builder.step("hook", run.title(), run.body(), run.duration());
+    }
+    if pre.decision == Some(Permission::Deny) {
+        let why = pre.reason().unwrap_or_else(|| "no reason given".into());
+        return (false, format!("A hook blocked this call: {why}."));
+    }
+    let mut call = call.clone();
+    if let Some(arguments) = pre.arguments {
+        call.function.arguments = arguments;
+    }
+    let (ok, output) = run_tool(state, &call, workspace, shell, review, overlay).await;
+    let post =
+        crate::hooks::post_tool(hook_list, &env, name, &call.function.arguments, ok, output).await;
+    for run in &post.runs {
+        builder.step("hook", run.title(), run.body(), run.duration());
+    }
+    (post.ok, post.output)
 }
 
 async fn run_tool(

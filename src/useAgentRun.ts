@@ -142,9 +142,9 @@ export function useAgentRun(conversationId: string | null) {
             break;
           case "approvalNeeded":
             setAwaiting((s) => new Set(s).add(ev.data.callId));
-            if (ev.data.suggestedPattern || ev.data.rule) {
-              const { callId, suggestedPattern, rule } = ev.data;
-              setApprovalHints((h) => ({ ...h, [callId]: { suggestedPattern, rule } }));
+            if (ev.data.suggestedPattern || ev.data.rule || ev.data.hook) {
+              const { callId, suggestedPattern, rule, hook } = ev.data;
+              setApprovalHints((h) => ({ ...h, [callId]: { suggestedPattern, rule, hook } }));
             }
             break;
           case "toolResult":

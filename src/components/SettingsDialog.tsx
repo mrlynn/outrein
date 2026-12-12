@@ -23,10 +23,12 @@ import DnsIcon from "@mui/icons-material/DnsOutlined";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
 import BoltIcon from "@mui/icons-material/BoltOutlined";
+import HookIcon from "@mui/icons-material/WebhookOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type PriceTable, type RuntimeSettings, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
 import { CommandRulesSection } from "./CommandRulesSection";
+import { HooksSection } from "./HooksSection";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
@@ -49,6 +51,7 @@ const tabs = [
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Tools", Icon: BuildIcon },
   { id: "mcp", label: "MCP Servers", Icon: ExtensionIcon },
+  { id: "hooks", label: "Hooks", Icon: HookIcon },
   { id: "cost", label: "Cost", Icon: BoltIcon },
 ] as const;
 
@@ -431,6 +434,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
           </>
         )}
         {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}
+        {tab === "hooks" && <HooksSection workspace={workspace} />}
         {tab === "cost" && (
           <Stack spacing={2} sx={{ pt: 2 }}>
             <Typography sx={{ fontSize: 14, lineHeight: 1.5, maxWidth: 640 }}>

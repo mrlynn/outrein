@@ -10,6 +10,7 @@ import SendIcon from "@mui/icons-material/SendRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import CallMadeIcon from "@mui/icons-material/CallMadeRounded";
 import ShieldIcon from "@mui/icons-material/ShieldOutlined";
+import HookIcon from "@mui/icons-material/WebhookOutlined";
 import { BakeoffView } from "./BakeoffView";
 import { LabView, type LabFixture } from "./LabView";
 import {
@@ -721,6 +722,7 @@ const STEP_KIND: Record<string, { tint: string; Icon: typeof SettingsIcon }> = {
   tool_call: { tint: "#ff9f0a", Icon: CallMadeIcon },
   repair: { tint: "#ff453a", Icon: HealingIcon },
   permission: { tint: "#64d2ff", Icon: ShieldIcon },
+  hook: { tint: "#bf5af2", Icon: HookIcon },
 };
 
 function stepStyle(kind: string): { tint: string; Icon: typeof SettingsIcon } {
