@@ -67,6 +67,7 @@ const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
 const SIDEBAR_KEY = "openharness.sidebar";
 const SIDEBAR_W = 252;
+const CONTINUE_PROMPT = "Continue where you left off.";
 /** Built in, so `/goal` is offered even when no skills are installed. */
 const GOAL_COMMAND: SlashCommand = {
   name: "goal",
@@ -754,6 +755,14 @@ export default function App() {
     }
   };
 
+  /** After a turn stops at its tool-step limit: let the agent carry on from there. */
+  const continueRun = () => {
+    if (!model || busy || !selectedId) return;
+    setError(null);
+    scroll.pin();
+    run.send(model, CONTINUE_PROMPT, useTools).catch((e) => setError(String(e))).finally(loadConversations);
+  };
+
   const step = (dir: 1 | -1) => {
     const order = chatOrder(conversations);
     if (!order.length) return;
@@ -1352,6 +1361,8 @@ export default function App() {
                     awaiting={run.awaiting}
                     approvalHints={run.approvalHints}
                     notices={run.notices}
+                    stepLimit={run.stepLimit}
+                    onContinue={continueRun}
                     error={run.error}
                     turnEdits={run.turnEdits}
                     onDismissError={() => run.setError(null)}

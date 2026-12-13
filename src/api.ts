@@ -241,6 +241,11 @@ export interface ScratchPromoted {
   renamed: string[];
 }
 
+export interface StepLimitSettings {
+  /** Tool steps one turn may take before it stops without a final answer (5 to 500). */
+  maxSteps: number;
+}
+
 export interface ScratchSettings {
   /** Remove scratch folders untouched for this many days. 0 keeps them. */
   retentionDays: number;
@@ -480,6 +485,8 @@ export type ChatEvent =
   | { event: "approvalNeeded"; data: { callId: string } & ApprovalHint }
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }
+  /** The turn used its tool-step limit without a final answer. */
+  | { event: "stepLimit"; data: { steps: number } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
   | { event: "changesetResolved"; data: { review: ChangesetView } }
   | { event: "planReady"; data: { plan: PlanView } }
@@ -1636,6 +1643,8 @@ export const api = {
   saveChatFile: (id: string, path: string, dest: string) => invoke<void>("save_chat_file", { id, path, dest }),
   /** Opens a file of the chat with its default app, or shows it in Finder. */
   openChatFile: (id: string, path: string, reveal: boolean) => invoke<void>("open_chat_file", { id, path, reveal }),
+  getStepLimit: () => invoke<StepLimitSettings>("get_step_limit"),
+  setStepLimit: (settings: StepLimitSettings) => invoke<StepLimitSettings>("set_step_limit", { settings }),
   getScratchSettings: () => invoke<ScratchSettings>("get_scratch_settings"),
   setScratchSettings: (settings: ScratchSettings) => invoke<ScratchSettings>("set_scratch_settings", { settings }),
   listTurnEdits: (conversationId: string) =>

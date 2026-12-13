@@ -37,6 +37,7 @@ import SkillIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
 import { ImageGenSection } from "./ImageGenSection";
 import { ScratchSection } from "./ScratchSection";
+import { StepLimitSection } from "./StepLimitSection";
 import { FoldersSection } from "./FoldersSection";
 import { McpServersSection } from "./McpServersSection";
 
@@ -382,6 +383,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
               Allow runs a tool without asking, Ask pauses for your approval each time, and Deny blocks it. Changes save
               immediately.
             </Typography>
+            <StepLimitSection />
             <FormControlLabel
               sx={{ mb: 0.5, alignItems: "flex-start" }}
               control={

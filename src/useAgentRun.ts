@@ -34,6 +34,8 @@ export function useAgentRun(conversationId: string | null) {
   const [awaiting, setAwaiting] = useState<Set<string>>(new Set());
   const [approvalHints, setApprovalHints] = useState<Record<string, ApprovalHint>>({});
   const [notices, setNotices] = useState<string[]>([]);
+  /** Set when the last turn stopped at its tool-step limit, so the chat can offer Continue. */
+  const [stepLimit, setStepLimit] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<RunStats | null>(null);
   /** Streamed chunks per second while a reply is arriving: close to tokens per second. */
@@ -64,6 +66,7 @@ export function useAgentRun(conversationId: string | null) {
   useEffect(() => {
     if (conversationId && conversationId === adopted.current) return;
     setNotices([]);
+    setStepLimit(null);
     setError(null);
     setStats(null);
     setContext(null);
@@ -108,6 +111,7 @@ export function useAgentRun(conversationId: string | null) {
     isGoal: boolean,
   ) => {
     setNotices([]);
+    setStepLimit(null);
     setError(null);
     setStats(null);
     setStreamingText("");
@@ -187,6 +191,10 @@ export function useAgentRun(conversationId: string | null) {
             break;
           case "notice":
             setNotices((n) => [...n, ev.data.text]);
+            break;
+          case "stepLimit":
+            // A goal starts its next turn by itself, so only a plain chat offers Continue.
+            if (!isGoal) setStepLimit(ev.data.steps);
             break;
           case "changesetReady":
             setReview(ev.data.review);
@@ -377,6 +385,7 @@ export function useAgentRun(conversationId: string | null) {
     awaiting,
     approvalHints,
     notices,
+    stepLimit,
     error,
     stats,
     liveRate,

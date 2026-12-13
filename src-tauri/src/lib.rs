@@ -47,6 +47,7 @@ mod router;
 mod rules;
 mod scratch;
 mod skills;
+mod steplimit;
 mod subagent;
 mod think;
 mod tokens;
@@ -718,6 +719,19 @@ fn open_chat_file(
         app.opener().open_path(full.to_string_lossy(), None::<&str>)
     };
     res.map_err(|e| AppError::Other(e.to_string()))
+}
+
+#[tauri::command]
+fn get_step_limit(state: State<'_, AppState>) -> AppResult<steplimit::StepLimitSettings> {
+    steplimit::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_step_limit(
+    state: State<'_, AppState>,
+    settings: steplimit::StepLimitSettings,
+) -> AppResult<steplimit::StepLimitSettings> {
+    steplimit::save(&state.db.lock().unwrap(), settings)
 }
 
 #[tauri::command]
@@ -3345,6 +3359,8 @@ pub fn run() {
             promote_scratch,
             save_chat_file,
             open_chat_file,
+            get_step_limit,
+            set_step_limit,
             get_scratch_settings,
             set_scratch_settings,
             set_workspace,
