@@ -30,8 +30,8 @@ use tokio::sync::Mutex;
 
 use crate::imagemodels::{self, CatalogModel};
 
-/// Bump when server.py, the lock file or the Python version changes, so an
-/// older install is set up again.
+/// Bump when the lock file or the Python version changes, so an older
+/// install is set up again. server.py alone is refreshed on each launch.
 pub const ENGINE_VERSION: u32 = 1;
 pub const PROTOCOL: u32 = 1;
 /// Disk the engine takes while setting up: Python, the venv, and uv's
@@ -378,6 +378,16 @@ pub async fn install(
     Ok(())
 }
 
+/// Rewrites server.py when this build carries a different one, so a fix to
+/// the helper alone doesn't need setup to run again.
+pub fn refresh_server(root: &Path) -> Result<(), String> {
+    let path = root.join("server.py");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(SERVER_PY) {
+        std::fs::write(&path, SERVER_PY).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn imagemodels_cancelled() -> String {
     "cancelled".into()
 }
@@ -600,6 +610,9 @@ impl ImageEngine {
             ));
         }
         std::fs::create_dir_all(self.root.join("out")).map_err(|e| e.to_string())?;
+        if self.launch.lock().unwrap().is_none() {
+            refresh_server(&self.root)?;
+        }
         let log = self.open_log()?;
         let token = uuid::Uuid::new_v4().simple().to_string();
         let mut cmd = tokio::process::Command::new(&launch.program);
@@ -1049,6 +1062,17 @@ pub(crate) mod tests {
         assert!(REQUIREMENTS.contains("mflux==0.24.0"));
         assert!(REQUIREMENTS.contains("--hash=sha256:"));
         assert!(UV_WHEEL.contains(UV_VERSION) && UV_WHEEL_SHA256.len() == 64);
+    }
+
+    #[test]
+    fn refreshes_an_older_server_py() {
+        let tmp = TempDir::new();
+        std::fs::write(tmp.0.join("server.py"), "old").unwrap();
+        refresh_server(&tmp.0).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(tmp.0.join("server.py")).unwrap(),
+            SERVER_PY
+        );
     }
 
     #[cfg(unix)]

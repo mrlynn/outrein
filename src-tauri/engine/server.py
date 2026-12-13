@@ -7,6 +7,9 @@ by PROTOCOL; nothing else should talk to it.
 - Binds 127.0.0.1 on a free port and prints one JSON line with the port.
 - Every request needs the bearer token from OH_ENGINE_TOKEN.
 - One job at a time. /generate streams NDJSON: step events, then done or error.
+- All MLX work (load, generate, unload) runs on one worker thread. MLX keeps
+  its default streams per thread, so a model loaded on one thread can't
+  generate on another ("There is no Stream(cpu, 0) in current thread").
 - Exits when OpenHarness goes away (parent pid check) or on /shutdown.
 
 `--fake` serves solid-colour PNGs without mflux, for OpenHarness's tests.
@@ -16,6 +19,7 @@ Only the standard library is imported at the top, so --fake runs anywhere.
 
 import json
 import os
+import queue
 import struct
 import sys
 import threading
@@ -31,6 +35,42 @@ PARENT = int(os.environ.get("OH_PARENT_PID", "0") or 0)
 _job_lock = threading.Lock()
 _cancel = threading.Event()
 _state = {"model": None, "loaded": None, "busy": False}
+
+
+class _Worker:
+    """One long-lived thread that runs every MLX call, in order."""
+
+    def __init__(self):
+        self.jobs = queue.Queue()
+        self.thread = threading.Thread(target=self._run, name="mlx", daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while True:
+            fn, args, box, done = self.jobs.get()
+            try:
+                box["value"] = fn(*args)
+            except BaseException as err:  # noqa: BLE001
+                box["error"] = err
+            done.set()
+
+    def call(self, fn, *args):
+        box, done = {}, threading.Event()
+        self.jobs.put((fn, args, box, done))
+        done.wait()
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+
+_worker = _Worker()
+
+
+def _mlx_thread_check():
+    """In --fake mode, fail the way MLX does if a model is used off its thread."""
+    owner = _state.get("thread")
+    if owner is not None and owner != threading.get_ident():
+        raise RuntimeError("There is no Stream(cpu, 0) in current thread.")
 
 
 class Cancelled(Exception):
@@ -108,6 +148,7 @@ def load_model(req):
         if os.environ.get("OH_FAKE_FAIL") == "load":
             raise RuntimeError("fake load failure")
         _state["model"] = "fake"
+        _state["thread"] = threading.get_ident()
     else:
         cls, config = _model_class(req["family"], key[1])
         # Pre-quantized weights carry their bit width, so no quantize argument.
@@ -154,6 +195,7 @@ def generate(req, emit):
     out = req["outPath"]
     started = time.monotonic()
     if FAKE:
+        _mlx_thread_check()
         fail = os.environ.get("OH_FAKE_FAIL")
         if fail == "oom":
             raise OutOfMemory("fake out of memory")
@@ -268,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/load":
                 self._load(req)
             elif route == "/unload":
-                unload_model()
+                _worker.call(unload_model)
                 self._send(200, {"ok": True})
             elif route == "/generate":
                 self._generate(req)
@@ -280,9 +322,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _load(self, req):
         try:
-            seconds = load_model(req)
+            seconds = _worker.call(load_model, req)
         except Exception as err:  # noqa: BLE001
-            unload_model()
+            _worker.call(unload_model)
             if looks_like_oom(err):
                 self._send(507, {"error": "oom", "detail": str(err)[:300]})
             else:
@@ -300,7 +342,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            emit(generate(req, emit))
+            # emit runs on the worker thread too; this thread just waits.
+            emit(_worker.call(generate, req, emit))
         except Cancelled:
             emit({"event": "error", "kind": "cancelled", "detail": "stopped"})
         except OutOfMemory as err:
