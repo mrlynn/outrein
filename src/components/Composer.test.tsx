@@ -97,3 +97,63 @@ describe("Composer images", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(MAX_IMAGES);
   });
 });
+
+function SuggestHarness({ onSend }: { onSend: (text: string) => void }) {
+  const [value, setValue] = useState("");
+  const [suggestion, setSuggestion] = useState<string | null>("Run the tests and fix any failures.");
+  return (
+    <Composer
+      value={value}
+      onChange={setValue}
+      onSend={() => onSend(value)}
+      onStop={() => {}}
+      busy={false}
+      placeholder="Message"
+      suggestion={suggestion}
+      suggestionNote="Parser fixed, tests not run."
+      onAcceptSuggestion={() => {
+        if (suggestion) setValue(suggestion);
+        setSuggestion(null);
+      }}
+      onDismissSuggestion={() => setSuggestion(null)}
+    />
+  );
+}
+
+describe("next-step suggestion", () => {
+  it("shows the suggestion as the placeholder and Tab fills it in without sending", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<SuggestHarness onSend={onSend} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+    expect(field.getAttribute("placeholder")).toBe("Run the tests and fix any failures.");
+    expect(screen.getByRole("note", { name: "Suggested next step" })).toBeTruthy();
+    await user.click(field);
+    await user.keyboard("{Tab}");
+    expect((field as HTMLTextAreaElement).value).toBe("Run the tests and fix any failures.");
+    expect(onSend).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledWith("Run the tests and fix any failures.");
+  });
+
+  it("hides while typing and Esc dismisses it", async () => {
+    const user = userEvent.setup();
+    render(<SuggestHarness onSend={() => {}} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+    await user.click(field);
+    await user.keyboard("x");
+    expect(screen.queryByRole("note", { name: "Suggested next step" })).toBeNull();
+    await user.keyboard("{Backspace}");
+    expect(screen.getByRole("note", { name: "Suggested next step" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("note", { name: "Suggested next step" })).toBeNull();
+    expect(field.getAttribute("placeholder")).toBe("Message");
+  });
+
+  it("says it is thinking while the hook runs", () => {
+    render(
+      <Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy suggesting placeholder="Message" />,
+    );
+    expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("placeholder")).toBe("Thinking of a next step…");
+  });
+});

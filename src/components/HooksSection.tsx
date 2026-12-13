@@ -18,7 +18,15 @@ import {
 } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/DeleteOutlineRounded";
 import PlayIcon from "@mui/icons-material/PlayArrowRounded";
-import { api, type Hook, type HookEvent, type HookSettings, type HookTestResult } from "../api";
+import {
+  api,
+  type Hook,
+  type HookEvent,
+  type HookSettings,
+  type HookTestResult,
+  type ModelEntry,
+  type NextStepSettings,
+} from "../api";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
 
@@ -41,7 +49,7 @@ export const HOOK_EVENTS: { value: HookEvent; label: string; help: string }[] = 
   {
     value: "turnStop",
     label: "Turn stop",
-    help: "After the final answer. Gets the answer on stdin; use it to log or notify.",
+    help: "After the final answer. Gets the prompt and answer on stdin; log, notify, or answer {\"suggestion\":\"…\"} to offer a next message in the composer.",
   },
 ];
 
@@ -51,14 +59,18 @@ interface Props {
   workspace: string | null;
   /** Fixed settings for the preview and tests. Skips loading from the backend. */
   fixture?: HookSettings;
+  nextStepFixture?: NextStepSettings;
+  modelsFixture?: ModelEntry[];
 }
 
 /**
  * Lifecycle hooks: shell commands that get each event as JSON on stdin and can
  * allow, deny or change what happens next. Every run shows up in Runs.
  */
-export function HooksSection({ workspace, fixture }: Props) {
+export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixture }: Props) {
   const [settings, setSettings] = useState<HookSettings>(fixture ?? { enabled: true, hooks: [] });
+  const [nextStep, setNextStep] = useState<NextStepSettings>(nextStepFixture ?? { enabled: false, model: "" });
+  const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
   const [event, setEvent] = useState<HookEvent>("preToolUse");
   const [matcher, setMatcher] = useState("run_shell");
   const [command, setCommand] = useState("");
@@ -69,6 +81,29 @@ export function HooksSection({ workspace, fixture }: Props) {
     if (fixture) return;
     api.getHookSettings().then(setSettings).catch(() => undefined);
   }, [fixture]);
+
+  useEffect(() => {
+    if (nextStepFixture) return;
+    api.getNextStepSettings().then(setNextStep).catch(() => undefined);
+  }, [nextStepFixture]);
+
+  useEffect(() => {
+    if (modelsFixture) return;
+    api
+      .listModels()
+      .then((list) => setModels(list.models))
+      .catch(() => setModels([]));
+  }, [modelsFixture]);
+
+  const saveNextStep = async (next: NextStepSettings) => {
+    setNextStep(next);
+    if (nextStepFixture) return;
+    try {
+      setNextStep(await api.saveNextStepSettings(next));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
 
   const replace = (hook: Hook) =>
     setSettings((s) => ({
@@ -137,6 +172,58 @@ export function HooksSection({ workspace, fixture }: Props) {
         }
         label="Run hooks"
       />
+      <Box
+        role="group"
+        aria-label="Built-in hooks"
+        sx={{
+          mb: 1.5,
+          p: 1.5,
+          borderRadius: "10px",
+          border: "0.5px solid var(--oh-separator)",
+          opacity: settings.enabled ? 1 : 0.5,
+        }}
+      >
+        <Typography variant="caption" sx={{ display: "block", fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>
+          BUILT-IN · TURN STOP
+        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+          <FormControlLabel
+            sx={{ mr: 0 }}
+            control={
+              <Switch
+                checked={nextStep.enabled}
+                onChange={(e) => void saveNextStep({ ...nextStep, enabled: e.target.checked })}
+              />
+            }
+            label="Suggest a next step"
+          />
+          <Select
+            size="small"
+            value={nextStep.model}
+            displayEmpty
+            disabled={!nextStep.enabled}
+            onChange={(e) => void saveNextStep({ ...nextStep, model: e.target.value })}
+            inputProps={{ "aria-label": "Model for next-step suggestions" }}
+            sx={{ minWidth: 220 }}
+          >
+            <MenuItem value="">The chat's model</MenuItem>
+            {nextStep.model && !models.some((m) => m.key === nextStep.model) && (
+              <MenuItem value={nextStep.model}>{nextStep.model}</MenuItem>
+            )}
+            {models.map((m) => (
+              <MenuItem key={m.key} value={m.key}>
+                {m.name}
+                {m.backendName ? ` · ${m.backendName}` : ""}
+              </MenuItem>
+            ))}
+          </Select>
+        </Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          When a turn ends, a model reads your prompt and the answer, judges what is still open, and writes the message
+          you would most likely send next. It appears in the message field: press Tab to use it, or just start typing.
+          Nothing is sent on its own. A small model is enough and keeps the wait short. Runs with nobody watching skip it.
+        </Typography>
+      </Box>
       {settings.hooks.length > 0 && (
         <Table size="small" aria-label="Hooks" sx={{ opacity: settings.enabled ? 1 : 0.5 }}>
           <TableHead>

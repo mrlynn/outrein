@@ -9,14 +9,18 @@
 //!   call, ask for approval, allow it, or replace its arguments.
 //! - `postToolUse` runs after a tool call ran. It can replace the output the
 //!   model sees, add a note to it, or mark the call as failed.
-//! - `turnStop` runs when the turn ends with an answer. It only observes.
+//! - `turnStop` runs when the turn ends with an answer, before the turn is
+//!   reported finished. It gets the prompt and the answer, and can answer
+//!   `{"suggestion":"…"}` to put a next message in the composer. The
+//!   built-in next-step hook (nextstep.rs) does that with a model.
 //!
 //! A hook answers with its exit code and stdout:
 //! - Exit 0 with nothing on stdout: no opinion.
 //! - Exit 0 with a JSON object: `decision` (`allow`, `ask` or `deny`; `block`
 //!   is read as deny), `reason`, `arguments` (a new arguments object, before a
 //!   tool call), `output` (a new tool output, after a tool call) and `context`
-//!   (text added to the prompt at turn start, or to the tool output after a call).
+//!   (text added to the prompt at turn start, or to the tool output after a call),
+//!   and `suggestion` (at turn stop, a next message offered in the composer).
 //! - Exit 0 with other text: at turn start, the text is added as context.
 //! - Exit 2: deny or block, with stderr as the reason.
 //! - Any other exit, a timeout or a launch failure is recorded in Runs and
@@ -268,6 +272,8 @@ pub struct HookReply {
     pub arguments: Option<Value>,
     pub output: Option<String>,
     pub context: Option<String>,
+    /// At turn stop: a next message to offer in the composer.
+    pub suggestion: Option<String>,
 }
 
 /// One hook run, for the Runs trace.
@@ -313,6 +319,9 @@ impl HookRun {
             if self.reply.context.is_some() {
                 parts.push("added context");
             }
+            if self.reply.suggestion.is_some() {
+                parts.push("suggested a next step");
+            }
             if parts.is_empty() {
                 "no change".into()
             } else {
@@ -340,6 +349,9 @@ impl HookRun {
         }
         if let Some(context) = &self.reply.context {
             out.push_str(&format!("context: {}\n", clip(context)));
+        }
+        if let Some(suggestion) = &self.reply.suggestion {
+            out.push_str(&format!("suggestion: {}\n", clip(suggestion)));
         }
         if !self.stderr.trim().is_empty() {
             out.push_str(&format!("--- stderr ---\n{}\n", self.stderr.trim_end()));
@@ -420,6 +432,9 @@ pub fn parse_reply(
         reason: string("reason"),
         context: string("context")
             .filter(|_| matches!(event, HookEvent::TurnStart | HookEvent::PostToolUse)),
+        suggestion: string("suggestion")
+            .filter(|_| event == HookEvent::TurnStop)
+            .map(|s| s.trim().to_string()),
         ..Default::default()
     };
     if event == HookEvent::PreToolUse {
@@ -731,24 +746,41 @@ pub async fn turn_start(
     out
 }
 
-/// Runs the matching `turnStop` hooks. They only observe.
+/// What the `turnStop` hooks left behind.
+#[derive(Debug, Clone, Default)]
+pub struct TurnStopOutcome {
+    /// The last suggestion a hook offered for the composer.
+    pub suggestion: Option<String>,
+    pub runs: Vec<HookRun>,
+}
+
+/// Runs the matching `turnStop` hooks. They cannot change the answer; they
+/// can offer a next message for the composer.
 pub async fn turn_stop(
     hooks: &[Hook],
     env: &HookEnv<'_>,
+    prompt: &str,
     answer: &str,
     model: &str,
-) -> Vec<HookRun> {
-    let mut runs = Vec::new();
+) -> TurnStopOutcome {
+    let mut out = TurnStopOutcome::default();
     for hook in hooks
         .iter()
         .filter(|h| h.matches(HookEvent::TurnStop, None))
     {
         let mut input = base_input(HookEvent::TurnStop, env);
+        input.insert("prompt".into(), json!(prompt));
         input.insert("answer".into(), json!(answer));
         input.insert("model".into(), json!(model));
-        runs.push(run_hook(hook, env, None, &Value::Object(input)).await);
+        let run = run_hook(hook, env, None, &Value::Object(input)).await;
+        if run.error.is_none()
+            && let Some(s) = &run.reply.suggestion
+        {
+            out.suggestion = Some(s.clone());
+        }
+        out.runs.push(run);
     }
-    runs
+    out
 }
 
 /// Adds each hook run to the chat's Runs trace as a `hook` step.
@@ -794,6 +826,7 @@ pub fn sample_input(event: HookEvent, env: &HookEnv<'_>) -> (Option<&'static str
             Some("run_shell")
         }
         HookEvent::TurnStop => {
+            input.insert("prompt".into(), json!("Run the tests and fix what fails."));
             input.insert("answer".into(), json!("All 12 tests pass."));
             input.insert("model".into(), json!("ollama:qwen3:8b"));
             None
@@ -1053,8 +1086,23 @@ mod tests {
         assert_eq!(ok.context, vec!["Use pnpm."]);
         let blocked = turn_start(&hooks, &env(), "deploy now", "m", false).await;
         assert_eq!(blocked.blocked.as_deref(), Some("no deploys"));
-        let stop = turn_stop(&hooks, &env(), "done", "m").await;
-        assert_eq!(stop.len(), 1);
-        assert_eq!(stop[0].title(), "Hook · turn stop · no change");
+        let stop = turn_stop(&hooks, &env(), "fix the tests", "done", "m").await;
+        assert_eq!(stop.runs.len(), 1);
+        assert!(stop.suggestion.is_none());
+        assert_eq!(stop.runs[0].title(), "Hook · turn stop · no change");
+        let suggesting = vec![hook(
+            HookEvent::TurnStop,
+            "",
+            r#"grep -q '"prompt":"fix the tests"' && echo '{"suggestion":"Now run the linter."}'"#,
+        )];
+        let stop = turn_stop(&suggesting, &env(), "fix the tests", "done", "m").await;
+        assert_eq!(stop.suggestion.as_deref(), Some("Now run the linter."));
+        assert_eq!(
+            stop.runs[0].title(),
+            "Hook · turn stop · suggested a next step"
+        );
+        // Only turn stop can suggest.
+        let r = parse_reply(HookEvent::PostToolUse, 0, r#"{"suggestion":"x"}"#, "").unwrap();
+        assert!(r.suggestion.is_none());
     }
 }

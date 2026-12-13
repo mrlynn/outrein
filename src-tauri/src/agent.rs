@@ -94,6 +94,12 @@ pub enum ChatEvent {
     PlanReady { plan: PlanView },
     /// The user decided about the plan.
     PlanResolved { plan: PlanView },
+    /// The built-in next-step hook is writing a suggestion for the composer.
+    Suggesting,
+    /// A next message to offer in the composer. Never sent on its own.
+    Suggestion {
+        suggestion: crate::nextstep::Suggestion,
+    },
     #[serde(rename_all = "camelCase")]
     Finished {
         tokens_per_second: Option<f64>,
@@ -942,8 +948,21 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             }
         }
         if let Some(answer) = &final_answer {
-            let runs = crate::hooks::turn_stop(&turn_hooks, &hook_env, answer, &model).await;
-            crate::hooks::record(state, &conv, &runs);
+            let stopped =
+                crate::hooks::turn_stop(&turn_hooks, &hook_env, &content, answer, &model).await;
+            crate::hooks::record(state, &conv, &stopped.runs);
+            suggest_next_step(
+                state,
+                &conv,
+                &model,
+                &content,
+                answer,
+                &prior,
+                stopped.suggestion,
+                on_event,
+                &cancel,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -977,6 +996,62 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             },
         ),
     }
+}
+
+/// Turn stop: offers the composer a next message, from a shell hook's
+/// `suggestion` or else from the built-in next-step hook when it is on.
+/// Runs with nobody watching (headless, bake-offs, goals) skip the built-in.
+#[allow(clippy::too_many_arguments)]
+async fn suggest_next_step(
+    state: &AppState,
+    conv: &str,
+    chat_model: &str,
+    prompt: &str,
+    answer: &str,
+    prior: &[PriorTool],
+    from_hook: Option<String>,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<()> {
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    if let Some(text) = from_hook {
+        return send(
+            on_event,
+            ChatEvent::Suggestion {
+                suggestion: crate::nextstep::Suggestion {
+                    text,
+                    summary: None,
+                    source: "hook".into(),
+                },
+            },
+        );
+    }
+    if unattended().is_some() || goal_guard().is_some() || answer.trim().is_empty() {
+        return Ok(());
+    }
+    let Some(settings) = crate::nextstep::active(&state.db.lock().unwrap())? else {
+        return Ok(());
+    };
+    send(on_event, ChatEvent::Suggesting)?;
+    let model = settings.model_for(chat_model).to_string();
+    let run = crate::nextstep::suggest(state, &model, prompt, answer, prior, cancel).await;
+    crate::trace::record_step(
+        state,
+        conv,
+        "hook",
+        &run.title(),
+        &run.body(),
+        Some(run.elapsed_ms),
+    );
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    if let Ok(Some(suggestion)) = run.result {
+        send(on_event, ChatEvent::Suggestion { suggestion })?;
+    }
+    Ok(())
 }
 
 struct StepEnv<'a> {
@@ -3534,6 +3609,103 @@ mod tests {
                 "Permission rule · allow · echo *",
                 "Permission rule · deny · rm -rf*"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn next_step_hook_offers_a_suggestion_before_the_turn_finishes() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I fixed the parser.\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"SUMMARY: Parser fixed, tests not run.\\nNEXT: Run the tests and fix any failures.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::nextstep::save(
+                &conn,
+                &crate::nextstep::NextStepSettings {
+                    enabled: true,
+                    model: String::new(),
+                },
+            )
+            .unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "fix the parser".into(),
+                use_tools: false,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let events = events.lock().unwrap();
+        let kinds: Vec<&str> = events.iter().filter_map(|e| e["event"].as_str()).collect();
+        let at = |k: &str| kinds.iter().position(|x| *x == k).unwrap();
+        assert!(at("suggesting") < at("suggestion"));
+        assert!(at("suggestion") < at("finished"));
+        let s = &events[at("suggestion")]["data"]["suggestion"];
+        assert_eq!(s["text"], "Run the tests and fix any failures.");
+        assert_eq!(s["summary"], "Parser fixed, tests not run.");
+        assert_eq!(s["source"], "built-in");
+        // The suggestion is not a message in the chat.
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs.len(), 2);
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(view.steps.iter().any(|st| st.kind == "hook"
+            && st.title == "Hook · turn stop · built-in next step · suggested a next step"));
+    }
+
+    #[tokio::test]
+    async fn unattended_runs_skip_the_next_step_hook() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::nextstep::save(
+                &conn,
+                &crate::nextstep::NextStepSettings {
+                    enabled: true,
+                    model: String::new(),
+                },
+            )
+            .unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run_unattended(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "go".into(),
+                use_tools: false,
+                images: Vec::new(),
+            },
+            Unattended {
+                ask: AskPolicy::Deny,
+                edits: EditsPolicy::Reject,
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "suggesting" || e["event"] == "suggestion")
         );
     }
 

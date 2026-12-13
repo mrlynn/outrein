@@ -789,6 +789,7 @@ type Screen =
   | "imagegen-chat"
   | "scratch"
   | "hooks"
+  | "next-step"
   | "websearch"
   | "subagents"
   | "skills"
@@ -898,6 +899,7 @@ function screenFromHash(): Screen {
     case "imagegen-chat":
     case "scratch":
     case "hooks":
+    case "next-step":
     case "websearch":
     case "subagents":
     case "skills":
@@ -965,6 +967,7 @@ function sectionFor(screen: Screen): Section {
     case "imagegen-chat":
     case "scratch":
     case "hooks":
+    case "next-step":
     case "websearch":
     case "subagents":
     case "skills":
@@ -1240,7 +1243,12 @@ export function PreviewApp() {
         {screen === "hooks" && (
           <ScreenFrame title="Settings · Hooks" active width={860}>
             <Box sx={{ p: 2 }}>
-              <HooksSection workspace={null} fixture={HOOKS_PREVIEW} />
+              <HooksSection
+                workspace={null}
+                fixture={HOOKS_PREVIEW}
+                nextStepFixture={{ enabled: true, model: "" }}
+                modelsFixture={[]}
+              />
             </Box>
           </ScreenFrame>
         )}
@@ -1256,6 +1264,39 @@ export function PreviewApp() {
             <Box sx={{ p: 2 }}>
               <SkillsSection fixture={SKILL_SETTINGS} />
             </Box>
+          </ScreenFrame>
+        )}
+        {screen === "next-step" && (
+          <ScreenFrame
+            title="Review the CSV parser"
+            active
+            width={800}
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message qwen2.5-coder:7b"
+                suggestion="Fix both bugs in src/csv.rs, add a test for each case, and run cargo test to confirm they pass."
+                suggestionNote="Found two parser bugs as asked, but fixed neither and wrote no tests."
+                onAcceptSuggestion={() => {}}
+                onDismissSuggestion={() => {}}
+                accessories={<ComposerSummary summary="Tools on · 8.2k context · app">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={SKILL_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+            />
           </ScreenFrame>
         )}
         {screen === "slash" && (

@@ -460,7 +460,24 @@ export type ChatEvent =
   | { event: "changesetResolved"; data: { review: ChangesetView } }
   | { event: "planReady"; data: { plan: PlanView } }
   | { event: "planResolved"; data: { plan: PlanView } }
+  | { event: "suggesting"; data?: undefined }
+  | { event: "suggestion"; data: { suggestion: NextStepSuggestion } }
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
+
+/** A next message offered in the composer when a turn ends. Never sent on its own. */
+export interface NextStepSuggestion {
+  text: string;
+  /** How the answer measured up against the prompt, in a sentence. */
+  summary?: string;
+  /** "built-in" for the next-step hook, "hook" for a shell turn-stop hook. */
+  source: "built-in" | "hook";
+}
+
+/** The built-in next-step hook. `model` is empty for the chat's own model. */
+export interface NextStepSettings {
+  enabled: boolean;
+  model: string;
+}
 
 export type GoalStatus =
   | "ready"
@@ -1641,6 +1658,9 @@ export const api = {
   saveHook: (hook: HookDraft) => invoke<Hook>("save_hook", { hook }),
   removeHook: (id: string) => invoke<void>("remove_hook", { id }),
   setHooksEnabled: (enabled: boolean) => invoke<void>("set_hooks_enabled", { enabled }),
+  getNextStepSettings: () => invoke<NextStepSettings>("get_next_step_settings"),
+  saveNextStepSettings: (settings: NextStepSettings) =>
+    invoke<NextStepSettings>("save_next_step_settings", { settings }),
   getSubagentSettings: () => invoke<SubagentSettings>("get_subagent_settings"),
   saveSubagents: (agents: SubagentDef[]) => invoke<SubagentDef[]>("save_subagents", { agents }),
   setSubagentsEnabled: (enabled: boolean) => invoke<void>("set_subagents_enabled", { enabled }),
