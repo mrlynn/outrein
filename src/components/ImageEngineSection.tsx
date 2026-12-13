@@ -34,6 +34,22 @@ export function timeLeft(done: number, total: number, bytesPerSec: number | null
   return mins < 90 ? `${mins} min left` : `${(mins / 60).toFixed(1)} h left`;
 }
 
+/**
+ * The model the first-run card sets up: the recommended one if the disk has
+ * room, otherwise the largest Apache model that fits this Mac's memory and disk.
+ */
+export function setupPick(status: ImageEngineStatus): { model: EngineModel | null; smaller: boolean } {
+  const recommended = status.models.find((m) => m.recommended) ?? status.models[0] ?? null;
+  const free = status.freeBytes;
+  const fits = (m: EngineModel) => free == null || m.needBytes <= free;
+  if (!recommended || fits(recommended)) return { model: recommended, smaller: false };
+  const ramGb = status.ramBytes ? status.ramBytes / GB : Infinity;
+  const fallback = status.models
+    .filter((m) => m.commercial && m.minRamGb <= ramGb && m.downloadGb < recommended.downloadGb && fits(m))
+    .sort((a, b) => b.downloadGb - a.downloadGb)[0];
+  return fallback ? { model: fallback, smaller: true } : { model: null, smaller: false };
+}
+
 /** The image tools the agent gets from the built-in engine. */
 export function builtinReady(settings: ImageGenSettings, status: ImageEngineStatus | null): boolean {
   if (!status || status.unsupported || !status.installed || !settings.engineModel) return false;
@@ -220,28 +236,48 @@ export function ImageEngineSection({ settings, update, onSaved, onStatus, fixtur
   const ramGb = status.ramBytes ? Math.round(status.ramBytes / GB) : null;
   const installedModels = status.models.filter((m) => m.installed);
   const recommended = status.models.find((m) => m.recommended) ?? status.models[0];
+  const pick = setupPick(status);
   const current = status.models.find((m) => m.id === settings.engineModel && m.installed);
   const working = busyId !== null || testing;
   const needsSetup = !status.installed || installedModels.length === 0;
 
   if (needsSetup && recommended) {
-    const resuming = recommended.partialBytes > 0 || status.installed;
+    const chosen = pick.model;
+    const resuming = (chosen?.partialBytes ?? 0) > 0 || status.installed;
+    const smallest = [...status.models].filter((m) => m.commercial).sort((a, b) => a.needBytes - b.needBytes)[0];
     return (
       <Box sx={{ ...card, mt: 1.5, p: 2, maxWidth: 680 }}>
         <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
           Make images on this Mac
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          A one-time setup downloads the image tools (Python and MLX, about 1 GB on disk) and {recommended.name} {recommended.quant} (
-          {recommended.downloadGb.toFixed(1)} GB){ramGb ? `, which suits a Mac with ${ramGb} GB of memory` : ""}. It comes from PyPI
-          and Hugging Face; after that, images are made on this Mac and nothing leaves it.
-          {status.freeBytes != null && ` ${gb(status.freeBytes)} free on this disk.`}
-        </Typography>
+        {chosen ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            A one-time setup downloads the image tools (Python and MLX, about 1 GB on disk) and {chosen.name} {chosen.quant} (
+            {chosen.downloadGb.toFixed(1)} GB)
+            {pick.smaller
+              ? `, a smaller version than the ${recommended.quant} this Mac's memory suits, so it fits the free disk space`
+              : ramGb
+                ? `, which suits a Mac with ${ramGb} GB of memory`
+                : ""}
+            . It comes from PyPI, Astral (Python builds) and Hugging Face; after that, images are made on this Mac and nothing leaves it.
+            {status.freeBytes != null && ` ${gb(status.freeBytes)} free on this disk.`}
+          </Typography>
+        ) : (
+          <Typography variant="body2" sx={{ mb: 1.5, color: "var(--oh-orange, #c77700)" }} role="alert">
+            Not enough disk space. Setting up needs about {gb(recommended.needBytes)} free
+            {smallest && smallest.id !== recommended.id && ` (${gb(smallest.needBytes)} with the smallest model)`}, and this disk has{" "}
+            {gb(status.freeBytes ?? 0)}. Free some space, then check again.
+          </Typography>
+        )}
         {progress ? (
           <ProgressBar progress={progress} onStop={stop} />
-        ) : (
-          <Button variant="contained" size="small" disabled={working} onClick={() => install(recommended, true)}>
+        ) : chosen ? (
+          <Button variant="contained" size="small" disabled={working} onClick={() => install(chosen, true)}>
             {resuming ? "Resume setup" : "Set up"}
+          </Button>
+        ) : (
+          <Button size="small" variant="outlined" onClick={refresh}>
+            Check again
           </Button>
         )}
         {error && (
@@ -352,6 +388,7 @@ export function ImageEngineSection({ settings, update, onSaved, onStatus, fixtur
               </Typography>
               <Box sx={{ mt: 0.5 }}>
                 <Chip>Create</Chip>
+                {m.edit && <Chip>Edit</Chip>}
                 <Chip>{m.downloadGb.toFixed(1)} GB</Chip>
                 <Chip tone={tooBig ? "warn" : undefined}>
                   {tooBig ? `Needs ${m.minRamGb} GB memory` : `${m.minRamGb} GB memory or more`}

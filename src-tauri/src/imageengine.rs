@@ -34,6 +34,9 @@ use crate::imagemodels::{self, CatalogModel};
 /// older install is set up again.
 pub const ENGINE_VERSION: u32 = 1;
 pub const PROTOCOL: u32 = 1;
+/// Disk the engine takes while setting up: Python, the venv, and uv's
+/// download cache (removed afterwards).
+pub const ENGINE_DISK: u64 = 2_500_000_000;
 const SERVER_PY: &str = include_str!("../engine/server.py");
 const REQUIREMENTS: &str = include_str!("../engine/requirements.lock");
 const PYTHON: &str = "3.12";
@@ -187,15 +190,61 @@ fn uv_env(root: &Path) -> Vec<(&'static str, PathBuf)> {
         ("UV_CACHE_DIR", root.join("cache").join("uv")),
         ("UV_TOOL_DIR", root.join("cache").join("tools")),
         ("UV_NO_CONFIG", PathBuf::from("1")),
-        ("UV_PYTHON_PREFERENCE", PathBuf::from("only-managed")),
+        // No UV_PYTHON_PREFERENCE: uv refuses it together with --managed-python.
     ]
+}
+
+/// Removes Python links in `bin_dir` (normally ~/.local/bin) that an older
+/// setup made and that point into the engine folder. Leaves anything else
+/// alone. Returns the names removed.
+pub fn remove_stray_links(root: &Path, bin_dir: &Path) -> Vec<String> {
+    let mut removed = Vec::new();
+    let Ok(entries) = std::fs::read_dir(bin_dir) else {
+        return removed;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("python") {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(target) = std::fs::read_link(&path) else {
+            continue;
+        };
+        let target = if target.is_absolute() {
+            target
+        } else {
+            bin_dir.join(target)
+        };
+        if target.starts_with(root) && std::fs::remove_file(&path).is_ok() {
+            removed.push(name);
+        }
+    }
+    removed
+}
+
+/// ~/.local/bin, where uv puts Python links by default.
+pub fn user_bin_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("bin"))
 }
 
 /// The uv commands setup runs, in order (after uv itself is in place).
 pub fn uv_commands(root: &Path) -> Vec<Vec<String>> {
     let s = |p: PathBuf| p.to_string_lossy().to_string();
     vec![
-        vec!["python".into(), "install".into(), PYTHON.into()],
+        // --no-bin: without it uv also links python3.12 into ~/.local/bin.
+        vec![
+            "python".into(),
+            "install".into(),
+            "--no-bin".into(),
+            PYTHON.into(),
+        ],
         vec![
             "venv".into(),
             "--python".into(),
@@ -321,6 +370,11 @@ pub async fn install(
         serde_json::to_string(&marker).unwrap_or_default(),
     )
     .map_err(|e| e.to_string())?;
+    // The downloaded wheels are installed now; give their space back.
+    let _ = std::fs::remove_dir_all(root.join("cache").join("uv"));
+    if let Some(bin) = user_bin_dir() {
+        remove_stray_links(root, &bin);
+    }
     Ok(())
 }
 
@@ -978,7 +1032,7 @@ pub(crate) mod tests {
     fn setup_runs_only_pinned_hash_checked_steps() {
         let root = Path::new("/tmp/engine");
         let cmds = uv_commands(root);
-        assert_eq!(cmds[0], ["python", "install", PYTHON]);
+        assert_eq!(cmds[0], ["python", "install", "--no-bin", PYTHON]);
         assert!(cmds[1].contains(&"--managed-python".to_string()));
         let pip = &cmds[2];
         assert!(pip.contains(&"--require-hashes".to_string()));
@@ -988,9 +1042,36 @@ pub(crate) mod tests {
             env.iter()
                 .all(|(_, v)| !v.starts_with(std::env::var("HOME").unwrap_or("/x".into())))
         );
+
+        // uv refuses --managed-python next to a python preference (seen on a real Mac).
+        let flagged = cmds.iter().flatten().any(|a| a == "--managed-python");
+        assert!(!(flagged && env.iter().any(|(k, _)| *k == "UV_PYTHON_PREFERENCE")));
         assert!(REQUIREMENTS.contains("mflux==0.24.0"));
         assert!(REQUIREMENTS.contains("--hash=sha256:"));
         assert!(UV_WHEEL.contains(UV_VERSION) && UV_WHEEL_SHA256.len() == 64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removes_only_links_into_the_engine() {
+        let tmp = TempDir::new();
+        let root = tmp.0.join("engine");
+        let bin = tmp.0.join("bin");
+        let other = tmp.0.join("elsewhere");
+        for d in [&root, &bin, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(root.join("py"), "").unwrap();
+        std::fs::write(other.join("py"), "").unwrap();
+        std::os::unix::fs::symlink(root.join("py"), bin.join("python3.12")).unwrap();
+        std::os::unix::fs::symlink(other.join("py"), bin.join("python3")).unwrap();
+        std::os::unix::fs::symlink(root.join("py"), bin.join("ruff")).unwrap();
+        std::fs::write(bin.join("python"), "").unwrap();
+        assert_eq!(remove_stray_links(&root, &bin), ["python3.12"]);
+        assert!(std::fs::symlink_metadata(bin.join("python3")).is_ok());
+        assert!(std::fs::symlink_metadata(bin.join("ruff")).is_ok());
+        assert!(bin.join("python").exists());
+        assert!(remove_stray_links(&root, &tmp.0.join("missing")).is_empty());
     }
 
     #[test]

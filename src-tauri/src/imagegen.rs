@@ -69,6 +69,9 @@ pub struct ImageGenSettings {
     pub engine_model: String,
     /// Minutes the built-in engine stays loaded with no work; 0 keeps it.
     pub idle_minutes: u32,
+    /// The model for `/v1/images/edits`, for the OpenAI-compatible backend.
+    /// Empty means that backend offers no image_edit.
+    pub edit_model: String,
 }
 
 impl Default for ImageGenSettings {
@@ -88,6 +91,7 @@ impl Default for ImageGenSettings {
             review_retries: 2,
             engine_model: String::new(),
             idle_minutes: 10,
+            edit_model: String::new(),
         }
     }
 }
@@ -119,10 +123,14 @@ impl ImageGenSettings {
     }
 
     pub fn can_edit(&self) -> bool {
+        if self.provider == "builtin" {
+            return crate::imagemodels::find(&self.engine_model).is_some_and(|m| m.edit);
+        }
         if self.url.trim().is_empty() {
             return false;
         }
         match self.provider.as_str() {
+            "openai" => !self.edit_model.trim().is_empty(),
             "drawthings" => true,
             "comfyui" => !self.edit_workflow.trim().is_empty(),
             _ => false,
@@ -161,6 +169,7 @@ pub fn save(conn: &Connection, mut s: ImageGenSettings) -> AppResult<ImageGenSet
     s.provider = s.provider.trim().to_lowercase();
     s.url = s.url.trim().trim_end_matches('/').to_string();
     s.model = s.model.trim().to_string();
+    s.edit_model = s.edit_model.trim().to_string();
     s.api_key = s.api_key.trim().to_string();
     s.width = s.width.clamp(64, MAX_SIDE);
     s.height = s.height.clamp(64, MAX_SIDE);
@@ -207,6 +216,9 @@ pub fn tool_defs(s: &ImageGenSettings, builtin_ready: bool) -> Vec<Value> {
     if s.provider == "builtin" {
         if builtin_ready && s.can_generate() {
             defs.push(builtin_generate_def(s));
+            if s.can_edit() {
+                defs.push(builtin_edit_def(s));
+            }
         }
         return defs;
     }
@@ -235,7 +247,9 @@ pub fn tool_defs(s: &ImageGenSettings, builtin_ready: bool) -> Vec<Value> {
         }));
     }
     if s.can_edit() {
-        defs.push(json!({
+        // Only Draw Things and ComfyUI have a strength dial.
+        let strength = s.provider != "openai";
+        let mut def = json!({
             "type": "function",
             "function": {
                 "name": EDIT_TOOL,
@@ -256,9 +270,43 @@ pub fn tool_defs(s: &ImageGenSettings, builtin_ready: bool) -> Vec<Value> {
                     }
                 }
             }
-        }));
+        });
+        if !strength
+            && let Some(props) = def["function"]["parameters"]["properties"].as_object_mut()
+        {
+            props.remove("strength");
+        }
+        defs.push(def);
     }
     defs
+}
+
+/// image_edit for the built-in engine. FLUX.2 Klein edits by following the
+/// instruction with the source as a reference, so there is no strength dial.
+fn builtin_edit_def(s: &ImageGenSettings) -> Value {
+    let name = crate::imagemodels::find(&s.engine_model)
+        .map(|m| m.label())
+        .unwrap_or_else(|| "the selected model".into());
+    json!({
+        "type": "function",
+        "function": {
+            "name": EDIT_TOOL,
+            "description": format!(
+                "Change an existing image with the built-in image engine ({name}), following an instruction such as `make the fox blue` or `add a hat`. With no path it edits the latest image in this chat, whether the user attached it or a tool made it. The result is saved as a new file and shown to the user; the original is kept."
+            ),
+            "parameters": {
+                "type": "object",
+                "required": ["prompt"],
+                "properties": {
+                    "prompt": { "type": "string", "description": "The change to make, said as an instruction" },
+                    "path": { "type": "string", "description": "An image file in the workspace. Optional." },
+                    "steps": { "type": "integer", "description": "Denoising steps, 1 to 50. Optional." },
+                    "seed": { "type": "integer" },
+                    "file": { "type": "string", "description": "File name to save as. Optional." }
+                }
+            }
+        }
+    })
 }
 
 /// image_generate for the built-in engine: no negative prompt (neither FLUX.2
@@ -476,6 +524,8 @@ struct Request<'a> {
     seed: Option<i64>,
     /// For an edit: the input image and how far to move from it.
     input: Option<(&'a [u8], f64)>,
+    /// The call gave a width or height (an edit otherwise keeps the source's).
+    sized: bool,
 }
 
 fn random_seed() -> i64 {
@@ -539,8 +589,8 @@ fn first_b64(value: Option<&Value>, who: &str) -> Result<Vec<u8>, String> {
 }
 
 async fn openai(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
-    if req.input.is_some() {
-        return Err("the OpenAI-compatible backend can only make new images".into());
+    if let Some((bytes, _)) = req.input {
+        return openai_edit(env, req, bytes).await;
     }
     let s = env.settings;
     let base = if s.url.ends_with("/v1") {
@@ -590,6 +640,59 @@ async fn openai(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
         let body: String = body.chars().take(200).collect();
         return Err(format!(
             "{SETUP}{} answered HTTP {status} for {base}/images/generations: {body}. Check the address and model in Settings → Images.",
+            s.url
+        ));
+    }
+    let value = json_or_error(res, s.label()).await?;
+    first_b64(value["data"][0].get("b64_json"), s.label())
+}
+
+/// `POST /v1/images/edits`, multipart as OpenAI defines it: `image`, `prompt`,
+/// `model`, `n`, `response_format`, and `size` only when the call asked for
+/// one (servers such as mlx-openai-server accept only a few fixed sizes).
+async fn openai_edit(env: &Env<'_>, req: &Request<'_>, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let s = env.settings;
+    let base = if s.url.ends_with("/v1") {
+        s.url.clone()
+    } else {
+        format!("{}/v1", s.url)
+    };
+    let ext = extension(bytes);
+    let mime = crate::vision::sniff_mime(bytes).unwrap_or("image/png");
+    let part = reqwest::multipart::Part::bytes(bytes.to_vec())
+        .file_name(format!("image.{ext}"))
+        .mime_str(mime)
+        .map_err(|e| e.to_string())?;
+    let mut form = reqwest::multipart::Form::new()
+        .part("image", part)
+        .text("prompt", req.prompt.to_string())
+        .text("model", s.edit_model.clone())
+        .text("n", "1")
+        .text("response_format", "b64_json");
+    if req.sized {
+        form = form.text("size", format!("{}x{}", req.width, req.height));
+    }
+    if let Some(seed) = req.seed {
+        form = form.text("seed", seed.to_string());
+    }
+    if !req.negative.is_empty() {
+        form = form.text("negative_prompt", req.negative.to_string());
+    }
+    let mut call = env
+        .http
+        .post(format!("{base}/images/edits"))
+        .timeout(TIMEOUT)
+        .multipart(form);
+    if !s.api_key.is_empty() {
+        call = call.bearer_auth(&s.api_key);
+    }
+    let res = call
+        .send()
+        .await
+        .map_err(|e| format!("{UNREACHABLE}nothing answered at {}: {e}", s.url))?;
+    if res.status().as_u16() == 404 {
+        return Err(format!(
+            "{SETUP}{} has no /v1/images/edits, so it can't edit images. Clear the edit model in Settings → Images, or use a server that has that route, such as mlx-openai-server",
             s.url
         ));
     }
@@ -832,11 +935,27 @@ async fn builtin(
             model.label()
         ));
     }
-    if req.input.is_some() {
+    if req.input.is_some() && !model.edit {
         return Err(format!(
-            "{SETUP}the built-in image engine can't edit images yet"
+            "{SETUP}{} can only create images. Tell the user to choose a model that can edit, such as FLUX.2 Klein 4B, in Settings → Images",
+            model.label()
         ));
     }
+    // The helper reads the source from a file next to its results.
+    let staged = match req.input {
+        Some((bytes, _)) => {
+            let dir = engine.root().join("out");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join(format!(
+                "src-{}.{}",
+                uuid::Uuid::new_v4().simple(),
+                extension(bytes)
+            ));
+            std::fs::write(&path, bytes).map_err(|e| format!("could not stage the image: {e}"))?;
+            Some(path)
+        }
+        None => None,
+    };
     let cap = crate::imagemodels::side_cap(imageengine::ram_bytes());
     let fit = |n: u32| (n.min(cap) / 16 * 16).max(16);
     engine.set_idle_minutes(s.idle_minutes);
@@ -848,10 +967,14 @@ async fn builtin(
         height: fit(req.height),
         seed: req.seed.unwrap_or_else(random_seed),
         prompt: req.prompt.to_string(),
-        image_path: None,
+        image_path: staged.clone(),
         model,
     };
-    let done = engine.generate(&job, |_, _| {}).await?;
+    let done = engine.generate(&job, |_, _| {}).await;
+    if let Some(path) = &staged {
+        let _ = std::fs::remove_file(path);
+    }
+    let done = done?;
     let load = if done.load_seconds >= 0.1 {
         format!(", model load {:.1} s", done.load_seconds)
     } else {
@@ -924,12 +1047,13 @@ pub async fn check(
                 .as_array()
                 .map(|d| d.iter().filter_map(|m| m["id"].as_str()).collect())
                 .unwrap_or_default();
-            if !s.model.is_empty() && !names.is_empty() && !names.contains(&s.model.as_str()) {
-                return Err(format!(
-                    "{url} is up, but has no model `{}`. It has: {}",
-                    s.model,
-                    names.join(", ")
-                ));
+            for wanted in [&s.model, &s.edit_model] {
+                if !wanted.is_empty() && !names.is_empty() && !names.contains(&wanted.as_str()) {
+                    return Err(format!(
+                        "{url} is up, but has no model `{wanted}`. It has: {}",
+                        names.join(", ")
+                    ));
+                }
             }
             Ok(format!("{url} is up."))
         }
@@ -992,7 +1116,7 @@ pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
     };
     if !ready {
         return Outcome::fail(if editing {
-            "image editing is not set up. Choose Draw Things, or ComfyUI with an edit workflow, in Settings → Images."
+            "image editing is not set up. In Settings → Images, choose the built-in engine with a model that can edit, Draw Things, ComfyUI with an edit workflow, or an OpenAI-compatible server with an edit model."
         } else {
             "image generation is not set up. Choose a backend in Settings → Images."
         });
@@ -1031,6 +1155,7 @@ pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
         input: source
             .as_ref()
             .map(|(bytes, _)| (bytes.as_slice(), strength)),
+        sized: num_arg(args, "width").is_some() || num_arg(args, "height").is_some(),
     };
     let started = Instant::now();
     let plain = |r: Result<Vec<u8>, String>| r.map(|b| (b, String::new()));
@@ -1306,10 +1431,28 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(saved.idle_minutes, 240);
-        assert!(saved.can_generate() && !saved.can_edit());
+        assert!(saved.can_generate() && saved.can_edit());
         assert!(tool_defs(&saved, false).is_empty(), "not installed");
         let defs = tool_defs(&saved, true);
-        assert_eq!(defs.len(), 1);
+        assert_eq!(defs.len(), 2);
+        let edit = &defs[1]["function"];
+        assert_eq!(edit["name"], EDIT_TOOL);
+        assert!(edit["parameters"]["properties"].get("strength").is_none());
+        assert!(
+            edit["parameters"]["properties"]
+                .get("negative_prompt")
+                .is_none()
+        );
+        let create_only = ImageGenSettings {
+            engine_model: "z-image-turbo-q4".into(),
+            ..saved.clone()
+        };
+        assert!(!create_only.can_edit());
+        assert_eq!(
+            tool_defs(&create_only, true).len(),
+            1,
+            "no image_edit for a create-only model"
+        );
         let def = &defs[0]["function"];
         assert_eq!(def["name"], GENERATE_TOOL);
         assert!(
@@ -1389,9 +1532,51 @@ pub(crate) mod tests {
         assert!(out.text.contains("peak memory 0.1 GB"), "{}", out.text);
         assert!(tmp.path().join("images/a-red-fox-in-snow.png").is_file());
 
-        let out = run(&e, EDIT_TOOL, &json!({ "prompt": "make it blue" })).await;
-        assert!(!out.ok, "editing is not offered yet");
+        let out = run(
+            &e,
+            EDIT_TOOL,
+            &json!({ "prompt": "make the fox blue", "path": "images/a-red-fox-in-snow.png" }),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text
+                .starts_with("Saved images/make-the-fox-blue.png (96×64, "),
+            "keeps the source size: {}",
+            out.text
+        );
+        assert!(
+            out.text
+                .contains("edited from images/a-red-fox-in-snow.png"),
+            "{}",
+            out.text
+        );
+        assert!(
+            tmp.path().join("images/a-red-fox-in-snow.png").is_file(),
+            "original kept"
+        );
+        let staged: Vec<_> = std::fs::read_dir(engine.root().join("out"))
+            .unwrap()
+            .collect();
+        assert!(staged.is_empty(), "staged source removed");
         engine.stop().await;
+
+        // A create-only model says so instead of failing oddly.
+        crate::imageengine::tests::mark_ready(engine.root(), "z-image-turbo-q4");
+        let create_only = ImageGenSettings {
+            engine_model: "z-image-turbo-q4".into(),
+            ..settings.clone()
+        };
+        let mut e = env(
+            &http,
+            &create_only,
+            tmp.path(),
+            Some(STANDARD.encode(png(32, 32))),
+        );
+        e.engine = Some(&engine);
+        let out = run(&e, EDIT_TOOL, &json!({ "prompt": "x" })).await;
+        assert!(!out.ok);
+        assert!(out.text.contains("not set up"), "{}", out.text);
     }
 
     #[tokio::test]
@@ -1432,6 +1617,101 @@ pub(crate) mod tests {
         )
         .await;
         assert!(!refused.ok && refused.text.contains("not set up"));
+    }
+
+    #[tokio::test]
+    async fn edits_with_an_openai_compatible_server() {
+        let reply = json!({"created": 1, "data": [{"b64_json": STANDARD.encode(png(40, 30))}]});
+        let (url, seen) =
+            fake_server(vec![("application/json", reply.to_string().into_bytes())]).await;
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings {
+            provider: "openai".into(),
+            url,
+            model: "flux2-klein-4b".into(),
+            edit_model: "flux2-klein-edit-4b".into(),
+            ..Default::default()
+        };
+        assert!(s.can_edit());
+        let defs = tool_defs(&s, false);
+        let edit = defs
+            .iter()
+            .find(|d| d["function"]["name"] == EDIT_TOOL)
+            .unwrap();
+        assert!(
+            edit["function"]["parameters"]["properties"]
+                .get("strength")
+                .is_none(),
+            "no strength dial for /images/edits"
+        );
+        let out = run(
+            &env(&http, &s, dir.path(), Some(STANDARD.encode(png(40, 30)))),
+            EDIT_TOOL,
+            &json!({"prompt": "make it blue", "seed": 3}),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text
+                .contains("edited from the latest image in the chat"),
+            "{}",
+            out.text
+        );
+        let req = &seen.await.unwrap()[0];
+        assert!(req.starts_with("POST /v1/images/edits"), "{req}");
+        assert!(
+            req.to_lowercase()
+                .contains("content-type: multipart/form-data; boundary="),
+            "{req}"
+        );
+        assert!(
+            req.contains("name=\"image\"; filename=\"image.png\"")
+                && req.contains("Content-Type: image/png"),
+            "{req}"
+        );
+        for (field, value) in [
+            ("prompt", "make it blue"),
+            ("model", "flux2-klein-edit-4b"),
+            ("n", "1"),
+            ("response_format", "b64_json"),
+            ("seed", "3"),
+        ] {
+            assert!(
+                req.contains(&format!("name=\"{field}\"\r\n\r\n{value}\r\n")),
+                "{field}: {req}"
+            );
+        }
+        assert!(
+            !req.contains("name=\"size\""),
+            "keeps the source size: {req}"
+        );
+    }
+
+    #[tokio::test]
+    async fn says_when_a_server_has_no_edit_route() {
+        let (url, _) = fake_server(vec![("404 text/plain", b"Not Found".to_vec())]).await;
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings {
+            provider: "openai".into(),
+            url,
+            model: "m".into(),
+            edit_model: "e".into(),
+            ..Default::default()
+        };
+        let out = run(
+            &env(&http, &s, dir.path(), Some(STANDARD.encode(png(16, 16)))),
+            EDIT_TOOL,
+            &json!({"prompt": "x", "width": 512, "height": 512}),
+        )
+        .await;
+        assert!(!out.ok);
+        assert!(
+            out.text.contains("has no /v1/images/edits") && out.text.contains("don't retry"),
+            "{}",
+            out.text
+        );
     }
 
     #[tokio::test]
