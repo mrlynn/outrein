@@ -1268,8 +1268,27 @@ export function PreviewApp() {
           <ScreenFrame title="Settings · Images" active width={860}>
             <Box sx={{ p: 2 }}>
               <ImageGenSection
-                fixture={{ ...IMAGE_GEN_DEFAULTS, provider: "drawthings", url: "http://127.0.0.1:7860", steps: 8 }}
+                fixture={{
+                  ...IMAGE_GEN_DEFAULTS,
+                  provider: "drawthings",
+                  url: "http://127.0.0.1:7860",
+                  steps: 8,
+                  review: true,
+                  reviewModel: "ollama::gemma3:4b",
+                }}
                 transformFixture
+                modelsFixture={[
+                  {
+                    key: "ollama::gemma3:4b",
+                    name: "gemma3:4b",
+                    backendId: "ollama",
+                    backendName: "Ollama",
+                    size: 0,
+                    parameterSize: null,
+                    quantization: null,
+                    loaded: false,
+                  } as never,
+                ]}
               />
             </Box>
           </ScreenFrame>

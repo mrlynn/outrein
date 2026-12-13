@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Divider, FormControlLabel, Link, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
-import { api, type ImageBackend, type ImageGenSettings } from "../api";
+import { api, type ImageBackend, type ImageGenSettings, type ModelEntry } from "../api";
 
 export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   provider: "off",
@@ -12,6 +12,9 @@ export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   steps: 0,
   workflow: "",
   editWorkflow: "",
+  review: false,
+  reviewModel: "",
+  reviewRetries: 2,
 };
 
 /** Where each backend usually listens, filled in when the user picks it. */
@@ -29,6 +32,8 @@ interface Props {
   fixture?: ImageGenSettings;
   /** Fixed transform_image switch for the preview and tests. */
   transformFixture?: boolean;
+  /** Fixed model list for the review picker in the preview and tests. */
+  modelsFixture?: ModelEntry[];
 }
 
 /** Status line: which tools the agent gets with these settings. */
@@ -43,7 +48,16 @@ export function offeredTools(s: ImageGenSettings): string[] {
 }
 
 /** Settings → Images: the local backend behind image_generate and image_edit. */
-export function ImageGenSection({ fixture, transformFixture }: Props) {
+export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Props) {
+  const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
+
+  useEffect(() => {
+    if (modelsFixture) return;
+    api
+      .listModels()
+      .then((list) => setModels(list.models))
+      .catch(() => setModels([]));
+  }, [modelsFixture]);
   const [settings, setSettings] = useState<ImageGenSettings>(fixture ?? IMAGE_GEN_DEFAULTS);
   const [transformOn, setTransformOn] = useState(transformFixture ?? true);
 
@@ -258,6 +272,57 @@ export function ImageGenSection({ fixture, transformFixture }: Props) {
               slotProps={{ htmlInput: { style: mono, spellCheck: false } }}
             />
           </Stack>
+        </Box>
+      )}
+      {provider !== "off" && (
+        <Box sx={{ mt: 2.5 }}>
+          <Divider sx={{ mb: 2 }} />
+          <FormControlLabel
+            sx={{ alignItems: "flex-start" }}
+            control={<Switch checked={settings.review} onChange={(e) => update({ review: e.target.checked })} />}
+            label={
+              <Box>
+                <Typography variant="body2">Review each image with a vision model</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 620 }}>
+                  After image_generate or image_edit, a model that can see answers PASS or REDO with fixes. The verdict goes back to the
+                  agent, which can try again with a better prompt. Works even when the chat model can't see.
+                </Typography>
+              </Box>
+            }
+          />
+          {settings.review && (
+            <Stack direction="row" sx={{ gap: 1.5, flexWrap: "wrap", mt: 1.5, ml: 6 }}>
+              <Select
+                size="small"
+                value={settings.reviewModel}
+                displayEmpty
+                onChange={(e) => update({ reviewModel: e.target.value })}
+                inputProps={{ "aria-label": "Review model" }}
+                sx={{ minWidth: 260 }}
+              >
+                <MenuItem value="">The chat's model</MenuItem>
+                {settings.reviewModel && !models.some((m) => m.key === settings.reviewModel) && (
+                  <MenuItem value={settings.reviewModel}>{settings.reviewModel}</MenuItem>
+                )}
+                {models.map((m) => (
+                  <MenuItem key={m.key} value={m.key}>
+                    {m.name}
+                    <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 12 }}>
+                      {m.backendName}
+                    </Box>
+                  </MenuItem>
+                ))}
+              </Select>
+              <TextField
+                size="small"
+                type="number"
+                label="Redos per turn"
+                value={settings.reviewRetries}
+                onChange={(e) => update({ reviewRetries: Math.max(0, Math.min(5, Number(e.target.value) || 0)) })}
+                sx={{ width: 140 }}
+              />
+            </Stack>
+          )}
         </Box>
       )}
       <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, mt: 2 }}>

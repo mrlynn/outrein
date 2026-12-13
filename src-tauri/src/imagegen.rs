@@ -57,6 +57,12 @@ pub struct ImageGenSettings {
     pub workflow: String,
     /// ComfyUI workflow in API format, for editing. Empty means no image_edit.
     pub edit_workflow: String,
+    /// Have a vision model check each image and say whether to try again.
+    pub review: bool,
+    /// The model key that checks images. Empty uses the chat's own model.
+    pub review_model: String,
+    /// How many times in one turn the agent may redo an image the review rejected.
+    pub review_retries: u32,
 }
 
 impl Default for ImageGenSettings {
@@ -71,6 +77,9 @@ impl Default for ImageGenSettings {
             steps: 0,
             workflow: String::new(),
             edit_workflow: String::new(),
+            review: false,
+            review_model: String::new(),
+            review_retries: 2,
         }
     }
 }
@@ -144,6 +153,8 @@ pub fn save(conn: &Connection, mut s: ImageGenSettings) -> AppResult<ImageGenSet
     s.width = s.width.clamp(64, MAX_SIDE);
     s.height = s.height.clamp(64, MAX_SIDE);
     s.steps = s.steps.min(150);
+    s.review_model = s.review_model.trim().to_string();
+    s.review_retries = s.review_retries.min(5);
     if !matches!(
         s.provider.as_str(),
         "off" | "openai" | "drawthings" | "comfyui"

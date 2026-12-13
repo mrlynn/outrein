@@ -21,6 +21,7 @@ mod huggingface;
 mod ignore;
 mod imagegen;
 mod imageops;
+mod imagereview;
 mod index;
 mod lab;
 mod lessons;

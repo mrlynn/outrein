@@ -2203,6 +2203,22 @@ async fn run_one(
         } else {
             crate::imagegen::run(&env, &call.name, &call.arguments).await
         };
+        let mut text = out.text;
+        if out.ok
+            && let Some(first) = out.images.first()
+            && let Some(verdict) = crate::imagereview::review_call(
+                state,
+                ctx.conv,
+                ctx.turn_id,
+                ctx.trace_key,
+                &call.name,
+                &call.arguments,
+                first,
+            )
+            .await
+        {
+            text.push_str(&verdict);
+        }
         if !out.images.is_empty() {
             state
                 .tool_images
@@ -2210,7 +2226,7 @@ async fn run_one(
                 .unwrap()
                 .insert(call.id.clone(), out.images);
         }
-        (out.ok, out.text)
+        (out.ok, text)
     } else {
         execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?
     };
@@ -5508,6 +5524,96 @@ mod tests {
         assert!(msgs.iter().any(|m| m.role == "tool" && m.images.is_some()));
         crate::imageops::set_enabled(&conn, false).unwrap();
         assert!(!crate::imageops::enabled(&conn).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_vision_review_can_send_an_image_back_for_a_redo() {
+        use base64::Engine;
+        let png = crate::imagegen::tests::png(64, 64);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+        let image_reply = serde_json::json!({"images": [b64]}).to_string();
+        let (backend, _) = fake_ollama(vec![image_reply.clone(), image_reply]).await;
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("image_generate", serde_json::json!({"prompt": "a fox"})),
+            text_reply("REDO\n- the fox has no tail; add a bushy tail"),
+            tool_reply(
+                "image_generate",
+                serde_json::json!({"prompt": "a fox with a bushy tail"}),
+            ),
+            text_reply("PASS: a fox with a bushy tail."),
+            text_reply("Here is your fox."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::imagegen::save(
+                &conn,
+                crate::imagegen::ImageGenSettings {
+                    provider: "drawthings".into(),
+                    url: backend,
+                    review: true,
+                    review_model: "ollama::m".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            db::set_setting(&conn, &crate::vision::mode_key("ollama::m"), "on").unwrap();
+            db::set_setting(&conn, &permission_key("image_generate"), "allow").unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "draw a fox".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 5);
+        let review: Value = serde_json::from_str(&reqs[1]).unwrap();
+        assert!(
+            review["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("\"a fox\"")
+        );
+        assert_eq!(review["messages"][0]["images"][0], b64);
+        assert!(review.get("tools").is_none_or(Value::is_null));
+        assert!(
+            reqs[2].contains("Review: REDO (m looked at the image)."),
+            "{}",
+            reqs[2]
+        );
+        assert!(reqs[2].contains("add a bushy tail"));
+        assert!(
+            reqs[2].contains("(2 retries left this turn)"),
+            "{}",
+            reqs[2]
+        );
+        assert!(reqs[4].contains("Review: PASS"), "{}", reqs[4]);
+
+        let conn = state.db.lock().unwrap();
+        let trace = crate::trace::latest_for_conversation(&conn, &conv.id)
+            .unwrap()
+            .unwrap();
+        let reviews: Vec<_> = trace
+            .steps
+            .iter()
+            .filter(|s| s.kind == "image_review")
+            .map(|s| s.title.clone())
+            .collect();
+        assert_eq!(
+            reviews,
+            ["Image review · REDO · m", "Image review · PASS · m"]
+        );
     }
 
     #[tokio::test]
