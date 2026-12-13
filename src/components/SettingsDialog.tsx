@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import TuneIcon from "@mui/icons-material/TuneRounded";
+import { GeneralSection } from "./GeneralSection";
 import {
   Box,
   Button,
@@ -58,6 +60,7 @@ const KEEP_ALIVE = [
 ] as const;
 
 const tabs = [
+  { id: "general", label: "General", Icon: TuneIcon },
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Tools", Icon: BuildIcon },
   { id: "mcp", label: "MCP Servers", Icon: ExtensionIcon },
@@ -72,7 +75,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
-  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("models");
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("general");
   const [powerWatts, setPowerWatts] = useState("");
   const [usdPerKwh, setUsdPerKwh] = useState("0.16");
   const [prices, setPrices] = useState<PriceTable | null>(null);
@@ -248,6 +251,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
         ))}
       </Box>
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
+        {tab === "general" && <GeneralSection />}
         {tab === "models" && (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>

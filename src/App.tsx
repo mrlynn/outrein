@@ -30,7 +30,6 @@ import {
   type GoalSpec,
   type ModelEntry,
   type Profile,
-  type RunSummary,
   type FolderView,
   type ScratchInfo,
   type LessonFeature,
@@ -58,6 +57,7 @@ import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { EmptyState } from "./components/EmptyState";
 import { LessonsView } from "./components/LessonsView";
+import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
 import { useAgentRun } from "./useAgentRun";
@@ -109,7 +109,23 @@ type CommandId =
   | "go-test"
   | "go-lab"
   | "go-runs"
-  | "go-chat";
+  | "go-chat"
+  | "go-learn"
+  | "toggle-lab";
+
+/** Palette entries hidden with Lab and learning. */
+const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-explore", "go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
+
+/** Commands that belong to Lab and learning, and do nothing while it is hidden. */
+const LAB_ONLY: ReadonlySet<string> = new Set([
+  "new-comparison",
+  "go-explore",
+  "go-compare",
+  "go-test",
+  "go-lab",
+  "go-runs",
+  "go-learn",
+]);
 
 /** Shortcuts, matching the menu bar. Used in the browser preview and as a fallback. */
 function shortcutFor(e: KeyboardEvent): CommandId | null {
@@ -148,9 +164,10 @@ export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
-  const [section, setSection] = useState<Section>("explore");
-  const [seen, setSeen] = useState<Section[]>(["explore"]);
-  const [recentRuns, setRecentRuns] = useState<RunSummary[]>([]);
+  const { lab, setLab } = useFeatures();
+  // The app opens on a new chat. Lab sections open when asked for.
+  const [section, setSection] = useState<Section>("chat");
+  const [seen, setSeen] = useState<Section[]>(["chat"]);
   const [runFocus, setRunFocus] = useState<string | null>(null);
   const [runPair, setRunPair] = useState<string | null>(null);
   const [compareSeed, setCompareSeed] = useState<string | null>(null);
@@ -171,6 +188,13 @@ export default function App() {
     setSection(next);
   }, []);
   const chrome = useChromeState();
+  // Hiding Lab and learning while one of its sections is open returns to chat.
+  // Explore stays reachable without it, through Get More Models.
+  useEffect(() => {
+    if (lab) return;
+    setLearning(false);
+    setSection((cur) => (cur === "compare" || cur === "test" || cur === "runs" ? "chat" : cur));
+  }, [lab]);
   const [libraryIds, setLibraryIds] = useState<string[]>([]);
   const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
   const [draftReview, setDraftReview] = useState<boolean | null>(null);
@@ -226,7 +250,6 @@ export default function App() {
     loadModels();
     loadConversations();
     loadProfiles();
-    api.listRuns().then(setRecentRuns).catch(() => {});
   }, [loadModels, loadConversations, loadProfiles]);
 
   useEffect(() => {
@@ -807,7 +830,11 @@ export default function App() {
       go("chat");
       setView("chat");
     },
+    "go-learn": () => setLearning(true),
+    "toggle-lab": () => setLab(!lab),
   };
+  const labRef = useRef(lab);
+  labRef.current = lab;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
 
@@ -817,6 +844,7 @@ export default function App() {
     const now = performance.now();
     if (lastFired.current.id === id && now - lastFired.current.at < 200) return;
     lastFired.current = { id, at: now };
+    if (!labRef.current && LAB_ONLY.has(id)) return;
     actionsRef.current[id as CommandId]?.();
   }, []);
 
@@ -884,6 +912,22 @@ export default function App() {
             },
           ]
         : []),
+      {
+        id: "a-more-models",
+        section: "Actions",
+        title: "Get More Models…",
+        icon: <ExploreIcon />,
+        keywords: "explore library download pull hugging face install",
+        run: () => go("explore"),
+      },
+      {
+        id: "a-toggle-lab",
+        section: "Actions",
+        title: lab ? "Hide Lab and Learning" : "Show Lab and Learning",
+        icon: <ScienceIcon />,
+        keywords: "pro research compare test runs lessons probes bake-off",
+        run: () => setLab(!lab),
+      },
       ...models.map((m) => ({
         id: `m-${m.key}`,
         section: "Models",
@@ -910,8 +954,9 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, sidebarOpen, busy],
+    [models, model, profiles, conversations, useTools, sidebarOpen, busy, lab],
   );
+  const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
   const currentModel = models.find((m) => m.key === model);
   const reviewMode = selectedId ? (current?.reviewEdits ?? null) : draftReview;
@@ -1058,17 +1103,12 @@ export default function App() {
             onSearch={setSearch}
             searchRef={searchRef}
             onSelect={selectChat}
+            onNewChat={newChat}
             onDelete={deleteChat}
             onExport={exportChat}
             onRename={renameChat}
             onOpenSettings={() => setSettingsOpen(true)}
             status={status}
-            recentRuns={recentRuns}
-            onOpenRun={(id) => {
-              setRunFocus(id);
-              setRunPair(null);
-              go("runs");
-            }}
             section={section}
             onLearn={() => setLearning(true)}
             learnActive={learning}
@@ -1370,7 +1410,7 @@ export default function App() {
                     onRevert={run.revert}
                     fileActions={fileActions}
                     onInspect={
-                      selectedId
+                      lab && selectedId
                         ? () => {
                             setRunFocus(selectedId);
                             setRunPair(null);
@@ -1378,10 +1418,14 @@ export default function App() {
                           }
                         : undefined
                     }
-                    onComparePrompt={(prompt) => {
-                      setCompareSeed(prompt);
-                      go("compare");
-                    }}
+                    onComparePrompt={
+                      lab
+                        ? (prompt) => {
+                            setCompareSeed(prompt);
+                            go("compare");
+                          }
+                        : undefined
+                    }
                   />
                 </Box>
               )}
@@ -1397,6 +1441,7 @@ export default function App() {
         onClose={() => setModelAnchor(null)}
         onPick={setModel}
         onRefresh={loadModels}
+        onMore={() => go("explore")}
       />
 
       <Menu
@@ -1660,7 +1705,7 @@ export default function App() {
         onStart={startGoal}
         onChooseWorkspace={chooseWorkspace}
       />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
 
       <ProfilesDialog
         open={profilesOpen}

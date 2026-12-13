@@ -5,7 +5,7 @@
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Runtime};
 
-pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>> {
     let item =
         |id: &str, text: &str, accel: Option<&str>| MenuItem::with_id(app, id, text, true, accel);
     let sep = || PredefinedMenuItem::separator(app);
@@ -37,23 +37,25 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         app,
         "File",
         true,
-        &[
-            &item("new-chat", "New Chat", Some("CmdOrCtrl+N"))?,
-            &item(
-                "new-comparison",
-                "New Comparison",
-                Some("CmdOrCtrl+Shift+N"),
-            )?,
-            &sep()?,
-            &item(
-                "export-chat",
-                "Export Chat as Markdown…",
-                Some("CmdOrCtrl+Shift+E"),
-            )?,
-            &sep()?,
-            &PredefinedMenuItem::close_window(app, None)?,
-        ],
+        &[&item("new-chat", "New Chat", Some("CmdOrCtrl+N"))?],
     )?;
+    if lab {
+        file.append(&item(
+            "new-comparison",
+            "New Comparison",
+            Some("CmdOrCtrl+Shift+N"),
+        )?)?;
+    }
+    file.append_items(&[
+        &sep()?,
+        &item(
+            "export-chat",
+            "Export Chat as Markdown…",
+            Some("CmdOrCtrl+Shift+E"),
+        )?,
+        &sep()?,
+        &PredefinedMenuItem::close_window(app, None)?,
+    ])?;
 
     let edit = Submenu::with_items(
         app,
@@ -80,16 +82,31 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item("toggle-sidebar", "Toggle Sidebar", Some("Ctrl+Cmd+S"))?,
             &item("palette", "Command Palette…", Some("CmdOrCtrl+K"))?,
             &sep()?,
-            &item("go-explore", "Explore", Some("CmdOrCtrl+1"))?,
+            &item("go-chat", "Chat", Some("CmdOrCtrl+5"))?,
+        ],
+    )?;
+    if lab {
+        // The Lab and learning sections only appear when Settings › General
+        // › Show Lab and learning is on.
+        view.append_items(&[
+            &item("go-explore", "Models", Some("CmdOrCtrl+1"))?,
             &item("go-compare", "Compare", Some("CmdOrCtrl+2"))?,
             &item("go-test", "Test", Some("CmdOrCtrl+3"))?,
             &item("go-lab", "Harness Lab", None)?,
             &item("go-runs", "Runs", Some("CmdOrCtrl+4"))?,
-            &item("go-chat", "Chat", Some("CmdOrCtrl+5"))?,
-            &sep()?,
-            &PredefinedMenuItem::fullscreen(app, None)?,
-        ],
-    )?;
+            &item("go-learn", "Lessons", None)?,
+        ])?;
+    }
+    view.append_items(&[
+        &sep()?,
+        &item(
+            "toggle-lab",
+            if lab { "Hide Lab and Learning" } else { "Show Lab and Learning" },
+            None,
+        )?,
+        &sep()?,
+        &PredefinedMenuItem::fullscreen(app, None)?,
+    ])?;
 
     let chat = Submenu::with_items(
         app,
@@ -119,10 +136,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Menu::with_items(app, &[&app_menu, &file, &edit, &view, &chat, &window])
 }
 
-pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    app.set_menu(build(app)?)?;
+pub fn install<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<()> {
+    app.set_menu(build(app, lab)?)?;
     app.on_menu_event(|app, event| {
         let _ = app.emit("menu", event.id().0.as_str());
     });
+    Ok(())
+}
+
+/// Rebuilds the menu bar after the Lab switch changes.
+pub fn refresh<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<()> {
+    app.set_menu(build(app, lab)?)?;
     Ok(())
 }

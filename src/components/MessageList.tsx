@@ -4,6 +4,7 @@ import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit } from "../api";
 import { MessageBubble, ModelLabel } from "./MessageBubble";
 import { ToolCallCard, type FileActions } from "./ToolCallCard";
+import { useFeatures } from "../features";
 
 interface Props {
   messages: Message[];
@@ -206,9 +207,10 @@ function RunBridge({
   onInspect?: () => void;
   onComparePrompt?: (prompt: string) => void;
 }) {
+  const { lab } = useFeatures();
   const last = [...messages].reverse().find((message) => message.role === "assistant" && message.content.trim());
   const prompt = [...messages].reverse().find((message) => message.role === "user")?.content.trim();
-  if (!last) return null;
+  if (!last || !lab) return null;
   return (
     <Box sx={{ display: "flex", gap: 1.5, mb: 2, pl: 0.5 }}>
       {onInspect && (
