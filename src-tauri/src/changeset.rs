@@ -266,6 +266,10 @@ pub struct ChangesetView {
     pub verify_ok: Option<bool>,
     pub verify_output: Option<String>,
     pub feedback: Option<String>,
+    /// Short id of the commit made on apply.
+    pub commit_sha: Option<String>,
+    /// Why the commit on apply failed. The files were still written.
+    pub commit_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -280,11 +284,18 @@ pub struct FileChoice {
 #[serde(rename_all = "camelCase")]
 pub struct ChangesetDecision {
     pub files: Vec<FileChoice>,
+    /// When set and the workspace is a git repository, the applied files are
+    /// committed with this message. Nothing else that is staged is included.
+    #[serde(default)]
+    pub commit_message: Option<String>,
 }
 
 impl ChangesetDecision {
     pub fn reject_all() -> Self {
-        Self { files: Vec::new() }
+        Self {
+            files: Vec::new(),
+            commit_message: None,
+        }
     }
 
     pub fn apply_all(view: &ChangesetView) -> Self {
@@ -297,6 +308,7 @@ impl ChangesetDecision {
                     apply_hunks: f.hunks.iter().map(|h| h.index).collect(),
                 })
                 .collect(),
+            commit_message: None,
         }
     }
 }
@@ -331,6 +343,8 @@ struct Header {
     verify_ok: Option<bool>,
     verify_output: Option<String>,
     feedback: Option<String>,
+    commit_sha: Option<String>,
+    commit_error: Option<String>,
 }
 
 pub struct NewChangeset {
@@ -404,7 +418,8 @@ pub fn pending_for(conn: &Connection, conversation_id: &str) -> AppResult<Option
 
 fn header(conn: &Connection, id: &str) -> AppResult<Header> {
     conn.query_row(
-        "SELECT id, conversation_id, message_id, workspace, source, status, verify_command, verify_ok, verify_output, feedback
+        "SELECT id, conversation_id, message_id, workspace, source, status, verify_command, verify_ok, verify_output, feedback,
+                commit_sha, commit_error
          FROM changesets WHERE id = ?1",
         params![id],
         |r| {
@@ -420,6 +435,8 @@ fn header(conn: &Connection, id: &str) -> AppResult<Header> {
                 verify_ok: verify_ok.map(|n| n != 0),
                 verify_output: r.get(8)?,
                 feedback: r.get(9)?,
+                commit_sha: r.get(10)?,
+                commit_error: r.get(11)?,
             })
         },
     )
@@ -464,6 +481,8 @@ fn assemble(header: Header, files: Vec<RowFile>) -> ChangesetView {
         verify_ok: header.verify_ok,
         verify_output: header.verify_output,
         feedback: header.feedback,
+        commit_sha: header.commit_sha,
+        commit_error: header.commit_error,
     }
 }
 
@@ -627,6 +646,7 @@ pub fn resolve(
     let mut applied_any = false;
     let mut rejected_any = false;
     let mut notes = Vec::new();
+    let mut written: Vec<String> = Vec::new();
     for file in &files {
         let accept = decision
             .files
@@ -644,10 +664,12 @@ pub fn resolve(
             DiskChange::Replace(text) => {
                 snapshot_then_write(conn, &header, &workspace, file, text)?;
                 applied_any = true;
+                written.push(file.path.clone());
             }
             DiskChange::Remove => {
                 snapshot_then_remove(conn, &header, &workspace, file)?;
                 applied_any = true;
+                written.push(file.path.clone());
             }
         }
         let hunks_json = serde_json::to_string(&accept).unwrap_or_else(|_| "[]".into());
@@ -681,6 +703,23 @@ pub fn resolve(
         "UPDATE changesets SET status = ?1, feedback = ?2, resolved_at = ?3 WHERE id = ?4",
         params![status, feedback, chrono::Utc::now().to_rfc3339(), id],
     )?;
+    if let Some(message) = decision
+        .commit_message
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        && !written.is_empty()
+    {
+        // A failed commit leaves the files written: say why, and go on.
+        let (sha, error) = match crate::git::commit_paths(&workspace, &written, message) {
+            Ok(sha) => (Some(sha), None),
+            Err(err) => (None, Some(err)),
+        };
+        conn.execute(
+            "UPDATE changesets SET commit_sha = ?1, commit_error = ?2 WHERE id = ?3",
+            params![sha, error, id],
+        )?;
+    }
     let view = load(conn, id)?;
     Ok(ResolveOutcome {
         view,
@@ -1117,6 +1156,7 @@ mod tests {
                 choice("new.txt", &[]),
                 choice("keep.txt", &[keep.hunks[0].index]),
             ],
+            commit_message: None,
         };
         let outcome = resolve(&conn, &view.id, &decision).unwrap();
         assert!(outcome.applied_any);
@@ -1273,5 +1313,92 @@ mod tests {
         assert!(!failed.0, "{}", failed.1);
         assert!(failed.1.contains("Verify failed"), "{}", failed.1);
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn apply_can_commit_the_applied_files() {
+        let Some(ws) = crate::git::tests::repo() else {
+            return;
+        };
+        let mut overlay = Overlay::new();
+        overlay
+            .stage(
+                &ws,
+                "write_file",
+                &json!({"path": "c.txt", "content": "three\n"}),
+            )
+            .unwrap();
+        overlay
+            .stage(
+                &ws,
+                "search_replace",
+                &json!({"path": "a.txt", "old_string": "one", "new_string": "ONE"}),
+            )
+            .unwrap();
+        let conn = db::open_in_memory().unwrap();
+        let view = insert(
+            &conn,
+            NewChangeset {
+                conversation_id: None,
+                message_id: None,
+                workspace: ws.to_string_lossy().into(),
+                source: "turn".into(),
+                bakeoff_run_id: None,
+                verify_command: None,
+                files: overlay.files().cloned().collect(),
+            },
+        )
+        .unwrap();
+        let mut decision = ChangesetDecision::apply_all(&view);
+        // Reject c.txt: only a.txt is written, so only a.txt is committed.
+        decision.files.retain(|f| f.path == "a.txt");
+        decision.commit_message = Some("Uppercase one".into());
+        let outcome = resolve(&conn, &view.id, &decision).unwrap();
+        let sha = outcome.view.commit_sha.clone().expect("a commit");
+        assert!(outcome.view.commit_error.is_none());
+        let shown = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&ws)
+            .args(["show", "--name-only", "--format=%s", &sha])
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&shown.stdout);
+        assert!(shown.starts_with("Uppercase one"), "{shown}");
+        assert!(
+            shown.contains("a.txt") && !shown.contains("c.txt"),
+            "{shown}"
+        );
+        assert_eq!(load(&conn, &view.id).unwrap().commit_sha, Some(sha));
+
+        // Outside a repository the files are written and the error is kept.
+        let plain = workspace();
+        std::fs::write(plain.join("x.txt"), "x\n").unwrap();
+        let mut overlay = Overlay::new();
+        overlay
+            .stage(
+                &plain,
+                "write_file",
+                &json!({"path": "x.txt", "content": "y\n"}),
+            )
+            .unwrap();
+        let view = insert(
+            &conn,
+            NewChangeset {
+                conversation_id: None,
+                message_id: None,
+                workspace: plain.to_string_lossy().into(),
+                source: "turn".into(),
+                bakeoff_run_id: None,
+                verify_command: None,
+                files: overlay.files().cloned().collect(),
+            },
+        )
+        .unwrap();
+        let mut decision = ChangesetDecision::apply_all(&view);
+        decision.commit_message = Some("x".into());
+        let outcome = resolve(&conn, &view.id, &decision).unwrap();
+        assert_eq!(std::fs::read_to_string(plain.join("x.txt")).unwrap(), "y\n");
+        assert!(outcome.view.commit_sha.is_none());
+        assert!(outcome.view.commit_error.is_some());
     }
 }

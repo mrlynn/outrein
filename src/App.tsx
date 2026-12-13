@@ -26,6 +26,7 @@ import {
   modelStatus,
   normalizeModelKey,
   type Conversation,
+  type GitInfo,
   type ModelEntry,
   type Profile,
   type RunSummary,
@@ -252,6 +253,55 @@ export default function App() {
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+  // Git state of the workspace: offers a worktree, and names the branch.
+  const [gitState, setGitState] = useState<GitInfo | null>(null);
+  const refreshGit = useCallback(() => {
+    if (!workspace) {
+      setGitState(null);
+      return;
+    }
+    api
+      .gitInfo(workspace)
+      .then(setGitState)
+      .catch(() => setGitState(null));
+  }, [workspace]);
+  useEffect(refreshGit, [refreshGit]);
+  const reviewStatus = run.review?.status;
+  useEffect(() => {
+    if (reviewStatus && reviewStatus !== "pending") refreshGit();
+  }, [reviewStatus, refreshGit]);
+
+  const moveWorkspace = async (path: string | null) => {
+    if (selectedId) {
+      await api.setWorkspace(selectedId, path);
+      loadConversations();
+    } else {
+      setDraftWorkspace(path);
+    }
+  };
+
+  const startWorktree = async () => {
+    if (!workspace) return;
+    try {
+      const name = current?.title && current.title !== "New Chat" ? current.title : draft.trim() || "chat";
+      const wt = await api.createWorktree(workspace, name, selectedId);
+      if (selectedId) loadConversations();
+      else setDraftWorkspace(wt.path);
+    } catch (e) {
+      setError(`Couldn't create a worktree: ${e}`);
+    }
+  };
+
+  const endWorktree = async () => {
+    if (!workspace || !gitState?.isWorktree) return;
+    try {
+      await api.removeWorktree(workspace);
+      await moveWorkspace(gitState.mainRoot);
+    } catch (e) {
+      setError(`Couldn't remove the worktree: ${e}`);
+    }
+  };
+
   // Skills from the library and this chat's workspace, offered as /commands.
   const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
   useEffect(() => {
@@ -1004,7 +1054,12 @@ export default function App() {
                     <PlanReview plan={run.plan} disabled={run.planLocked} onDecide={run.decidePlan} />
                   )}
                   {run.review && (
-                    <ChangesetReview review={run.review} disabled={run.reviewLocked} onDecide={run.decideReview} />
+                    <ChangesetReview
+                      review={run.review}
+                      disabled={run.reviewLocked}
+                      onDecide={run.decideReview}
+                      commitTitle={current?.title}
+                    />
                   )}
                   <Composer
                     inputRef={composerRef}
@@ -1121,6 +1176,13 @@ export default function App() {
       >
         {menuAnchor?.kind === "workspace" && [
           <ListSubheader key="h">{workspace}</ListSubheader>,
+          gitState?.isRepo ? (
+            <ListSubheader key="git">
+              {gitState.isWorktree ? "Git worktree" : "Git"}
+              {gitState.branch ? ` · ${gitState.branch}` : ""}
+              {gitState.changed ? ` · ${gitState.changed} changed` : ""}
+            </ListSubheader>
+          ) : null,
           indexNote ? <ListSubheader key="idx">{indexNote}</ListSubheader> : null,
           <MenuItem
             key="index"
@@ -1140,6 +1202,30 @@ export default function App() {
           >
             Choose Another Folder…
           </MenuItem>,
+          gitState?.isRepo && !gitState.isWorktree ? (
+            <MenuItem
+              key="worktree"
+              disabled={busy}
+              onClick={() => {
+                setMenuAnchor(null);
+                void startWorktree();
+              }}
+            >
+              Work in a New Git Worktree
+            </MenuItem>
+          ) : null,
+          gitState?.isWorktree ? (
+            <MenuItem
+              key="end-worktree"
+              disabled={busy}
+              onClick={() => {
+                setMenuAnchor(null);
+                void endWorktree();
+              }}
+            >
+              Remove Worktree, Keep Its Branch
+            </MenuItem>
+          ) : null,
           <MenuItem
             key="clear"
             onClick={() => {

@@ -490,6 +490,10 @@ export interface ChangesetView {
   verifyOk: boolean | null;
   verifyOutput: string | null;
   feedback: string | null;
+  /** Short id of the commit made when the changes were applied. */
+  commitSha?: string | null;
+  /** Why the commit on apply failed. The files were still written. */
+  commitError?: string | null;
 }
 
 export interface FileChoice {
@@ -499,6 +503,24 @@ export interface FileChoice {
 
 export interface ChangesetDecision {
   files: FileChoice[];
+  /** Commit the applied files with this message, when the workspace is a git repository. */
+  commitMessage?: string | null;
+}
+
+export interface GitInfo {
+  isRepo: boolean;
+  root: string | null;
+  branch: string | null;
+  /** True when the folder is a linked worktree, not the main checkout. */
+  isWorktree: boolean;
+  mainRoot: string | null;
+  /** Files with uncommitted changes. */
+  changed: number;
+}
+
+export interface Worktree {
+  path: string;
+  branch: string;
 }
 
 export interface BakeoffRun {
@@ -1511,6 +1533,10 @@ export const api = {
     invoke<TokenGuessReport>("record_token_guess", { guess, choices }),
   sessionGuesses: (sessionId: string) => invoke<GradedGuess[]>("session_guesses", { sessionId }),
   writeExport: (path: string, data: number[]) => invoke<void>("write_export", { path, data }),
+  gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
+  createWorktree: (workspace: string, name: string, conversationId: string | null) =>
+    invoke<Worktree>("create_worktree", { workspace, name, conversationId }),
+  removeWorktree: (workspace: string) => invoke<void>("remove_worktree", { workspace }),
   exportTranscript: (conversationId: string, options?: TranscriptOptions) =>
     invoke<Transcript>("export_transcript", { conversationId, options: options ?? null }),
   forkTrace: (traceId: string, stepIndex: number, edits: ForkEdits) =>
