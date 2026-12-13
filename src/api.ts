@@ -462,6 +462,95 @@ export type ChatEvent =
   | { event: "planResolved"; data: { plan: PlanView } }
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
 
+export type GoalStatus =
+  | "ready"
+  | "running"
+  | "passed"
+  | "stopped"
+  | "budget"
+  | "stuck"
+  | "failed"
+  | "merged"
+  | "discarded";
+
+/** What the person asks for when they start a goal. */
+export interface GoalSpec {
+  objective: string;
+  /** Exits 0 once the goal is met. */
+  checkCommand: string;
+  setupCommand?: string | null;
+  maxTurns: number;
+  maxMinutes: number;
+  maxTokens?: number | null;
+  stuckTurns: number;
+  checkTimeoutSecs: number;
+  planFirst: boolean;
+  /** Tool calls set to Ask run as if approved. */
+  allowAsk: boolean;
+  worktree: boolean;
+}
+
+/** One turn and the check after it. Turn 0 is the baseline check. */
+export interface GoalProgress {
+  turn: number;
+  at: string;
+  checkPassed: boolean;
+  checkCode: string;
+  checkTail: string;
+  checkFingerprint: string;
+  checkSeconds: number;
+  filesChanged: number;
+  commit?: string;
+  note: string;
+  tokens: number;
+  seconds: number;
+  traceId?: string;
+  error?: string;
+}
+
+export interface Goal {
+  id: string;
+  conversationId: string;
+  spec: GoalSpec;
+  status: GoalStatus;
+  reason?: string;
+  /** `setup`, `working` or `checking` while running. */
+  phase?: string;
+  workspace: string;
+  repoRoot?: string;
+  origin?: string;
+  branch?: string;
+  baseBranch?: string;
+  baseSha?: string;
+  commits: boolean;
+  turns: number;
+  turnLimit: number;
+  tokens: number;
+  elapsedSecs: number;
+  setupDone: boolean;
+  plan?: string;
+  progress: GoalProgress[];
+  mergedSha?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalDiff {
+  stat: string;
+  patch: string;
+  truncated: boolean;
+}
+
+export interface GoalSuggestions {
+  isRepo: boolean;
+  branch: string | null;
+  checks: string[];
+  setup: string | null;
+}
+
+/** A goal run streams the chat events of each turn plus goal updates. */
+export type GoalEvent = ChatEvent | { event: "goal"; data: Goal };
+
 export type PlanStatus = "pending" | "approved" | "edited" | "revise" | "rejected";
 
 /** A plan the model proposed in plan mode. */
@@ -1693,6 +1782,19 @@ export const api = {
   forkTrace: (traceId: string, stepIndex: number, edits: ForkEdits) =>
     invoke<TraceView>("fork_trace", { traceId, stepIndex, edits }),
   stageFork: (traceId: string) => invoke<ChangesetView>("stage_fork", { traceId }),
+  goalSuggestions: (workspace: string) => invoke<GoalSuggestions>("goal_suggestions", { workspace }),
+  createGoal: (conversationId: string, spec: GoalSpec) => invoke<Goal>("create_goal", { conversationId, spec }),
+  runGoal: (goalId: string, model: string, onEvent: (e: GoalEvent) => void, moreTurns?: number) => {
+    const channel = new Channel<GoalEvent>();
+    channel.onmessage = onEvent;
+    return invoke<Goal>("run_goal", { goalId, model, moreTurns: moreTurns ?? null, onEvent: channel });
+  },
+  stopGoal: (conversationId: string) => invoke<boolean>("stop_goal", { conversationId }),
+  goalForConversation: (conversationId: string) =>
+    invoke<Goal | null>("goal_for_conversation", { conversationId }),
+  goalDiff: (goalId: string) => invoke<GoalDiff>("goal_diff", { goalId }),
+  mergeGoal: (goalId: string) => invoke<Goal>("merge_goal", { goalId }),
+  discardGoal: (goalId: string) => invoke<Goal>("discard_goal", { goalId }),
   sendMessage: (
     conversationId: string,
     model: string,

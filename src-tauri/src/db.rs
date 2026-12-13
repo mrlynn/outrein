@@ -389,6 +389,17 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE changesets ADD COLUMN commit_sha TEXT;
     ALTER TABLE changesets ADD COLUMN commit_error TEXT;
     "#,
+    // v21: Goal mode. The body is a JSON document (goal::Goal), not a script.
+    r#"
+    CREATE TABLE goals (
+        id               TEXT PRIMARY KEY,
+        conversation_id  TEXT NOT NULL,
+        body             TEXT NOT NULL,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+    );
+    CREATE INDEX idx_goals_conversation ON goals(conversation_id, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

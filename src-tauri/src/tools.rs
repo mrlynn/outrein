@@ -993,6 +993,7 @@ async fn spawn_shell(
     ws: &Path,
     cmd: &str,
     policy: ShellPolicy,
+    timeout: Duration,
 ) -> Result<std::process::Output, String> {
     // Apps launched from Finder get a bare PATH, so on macOS use a login shell
     // to pick up Homebrew, nvm and the like from the user's profile.
@@ -1004,8 +1005,8 @@ async fn spawn_shell(
         // A login shell writes history into $HOME, which the profile denies.
         command.env("HISTFILE", "/dev/null");
     }
-    match tokio::time::timeout(SHELL_TIMEOUT, command.output()).await {
-        Err(_) => Err(format!("timed out after {}s", SHELL_TIMEOUT.as_secs())),
+    match tokio::time::timeout(timeout, command.output()).await {
+        Err(_) => Err(format!("timed out after {}s", timeout.as_secs())),
         Ok(Err(e)) => Err(e.to_string()),
         Ok(Ok(out)) => Ok(out),
     }
@@ -1013,7 +1014,17 @@ async fn spawn_shell(
 
 /// Runs a command and returns the raw streams. Callers bound the text.
 pub async fn shell_raw_with(ws: &Path, cmd: &str, policy: ShellPolicy) -> ShellResult {
-    match spawn_shell(ws, cmd, policy).await {
+    shell_raw_timeout(ws, cmd, policy, SHELL_TIMEOUT).await
+}
+
+/// Same as [`shell_raw_with`] with its own time limit, for long checks such as a test suite.
+pub async fn shell_raw_timeout(
+    ws: &Path,
+    cmd: &str,
+    policy: ShellPolicy,
+    timeout: Duration,
+) -> ShellResult {
+    match spawn_shell(ws, cmd, policy, timeout).await {
         Err(e) => ShellResult {
             ok: false,
             code: "error".into(),

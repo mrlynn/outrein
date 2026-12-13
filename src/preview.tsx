@@ -8,6 +8,9 @@ import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { PlanReview } from "./components/PlanReview";
+import { GoalPanel } from "./components/GoalPanel";
+import { GoalDialog } from "./components/GoalDialog";
+import { GOAL_CHAT, GOAL_PASSED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/fixture";
 import { HooksSection } from "./components/HooksSection";
 import { WebSearchSection } from "./components/WebSearchSection";
 import { IMAGE_GEN_DEFAULTS, ImageGenSection } from "./components/ImageGenSection";
@@ -776,6 +779,9 @@ type Screen =
   | "lesson"
   | "chat"
   | "plan"
+  | "goal"
+  | "goal-passed"
+  | "goal-dialog"
   | "images"
   | "imagegen"
   | "image-engine"
@@ -882,6 +888,9 @@ function screenFromHash(): Screen {
     case "lesson":
     case "chat":
     case "plan":
+    case "goal":
+    case "goal-passed":
+    case "goal-dialog":
     case "images":
     case "imagegen":
     case "image-engine":
@@ -946,6 +955,9 @@ function sectionFor(screen: Screen): Section {
       return "explore";
     case "chat":
     case "plan":
+    case "goal":
+    case "goal-passed":
+    case "goal-dialog":
     case "images":
     case "imagegen":
     case "image-engine":
@@ -1294,6 +1306,60 @@ export function PreviewApp() {
             <Box sx={{ p: 2 }}>
               <RunDebugger steps={SUBAGENT_TRACE_STEPS} replayable={false} initialStep={SUBAGENT_STEP_INDEX} />
             </Box>
+          </ScreenFrame>
+        )}
+        {(screen === "goal" || screen === "goal-passed" || screen === "goal-dialog") && (
+          <ScreenFrame
+            title="Goal: Add a --json flag to openharness list"
+            active
+            width={860}
+            footer={
+              <>
+                <GoalPanel
+                  goal={screen === "goal-passed" ? GOAL_PASSED : GOAL_RUNNING}
+                  onStop={() => {}}
+                  onContinue={() => {}}
+                  onDiff={async () => ({ stat: "", patch: "", truncated: false })}
+                  onMerge={() => {}}
+                  onDiscard={() => {}}
+                  onOpenTrace={() => {}}
+                />
+                <Composer
+                  value=""
+                  onChange={() => {}}
+                  onSend={() => {}}
+                  onStop={() => {}}
+                  busy={screen !== "goal-passed"}
+                  placeholder="Message qwen3-coder:30b"
+                  accessories={
+                    <ComposerSummary summary="Tools on · 32k context · openharness-goal-add-a-json-flag-to-openharness">
+                      {null}
+                    </ComposerSummary>
+                  }
+                />
+              </>
+            }
+          >
+            <MessageList
+              messages={GOAL_CHAT}
+              streamingText={screen === "goal" ? "Both suites should pass now. Progress note: fixed the api test fixture" : null}
+              streamingModel="ollama::qwen3-coder:30b"
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+            />
+            <GoalDialog
+              open={screen === "goal-dialog"}
+              workspace="/Users/me/code/openharness"
+              initialObjective="Add a --json flag to `openharness list` that prints compact JSON, with tests"
+              modelLabel="qwen3-coder:30b"
+              onClose={() => {}}
+              onStart={() => {}}
+              onChooseWorkspace={() => {}}
+              suggestionsFixture={GOAL_SUGGESTIONS}
+            />
           </ScreenFrame>
         )}
         {screen === "plan" && (

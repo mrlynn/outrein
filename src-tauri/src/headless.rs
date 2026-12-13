@@ -39,6 +39,7 @@ const APP_IDENTIFIER: &str = "dev.openharness.app";
 /// First arguments that start the headless runner instead of the window.
 const COMMANDS: &[&str] = &[
     "run",
+    "goal",
     "probes",
     "lab",
     "card",
@@ -105,6 +106,9 @@ struct Cli {
 enum Command {
     /// Send one prompt through the agent loop, with tools.
     Run(RunCmd),
+    /// Work toward a goal, turn after turn, until a check command passes.
+    /// In a git repository the work lands on its own branch in a new worktree.
+    Goal(GoalCmd),
     /// Run probes against one to four models.
     Probes(ProbesCmd),
     /// Run a Lab A/B experiment from a spec, or re-run a saved one.
@@ -226,6 +230,56 @@ struct RunCmd {
 }
 
 #[derive(Args, Debug)]
+struct GoalCmd {
+    /// The goal. Omit it, or pass -, to read it from stdin. Not needed with --resume.
+    objective: Option<String>,
+    /// A command that exits 0 once the goal is met, such as "cargo test".
+    #[arg(long, value_name = "COMMAND")]
+    check: Option<String>,
+    /// Run once in the new worktree before the first turn, such as "npm ci".
+    #[arg(long, value_name = "COMMAND")]
+    setup: Option<String>,
+    /// backend::model key. Defaults to the profile's model.
+    #[arg(long, short)]
+    model: Option<String>,
+    /// Project folder. A git repository gets a new worktree and branch.
+    #[arg(long, short)]
+    workspace: Option<PathBuf>,
+    /// Profile id or name.
+    #[arg(long)]
+    profile: Option<String>,
+    #[arg(long, default_value_t = crate::goal::DEFAULT_MAX_TURNS)]
+    max_turns: u32,
+    #[arg(long, default_value_t = crate::goal::DEFAULT_MAX_MINUTES)]
+    max_minutes: u32,
+    /// Stop once the turns have used this many prompt and reply tokens.
+    #[arg(long)]
+    max_tokens: Option<u64>,
+    /// Turns in a row without progress before the goal counts as stuck.
+    #[arg(long, default_value_t = crate::goal::DEFAULT_STUCK_TURNS)]
+    stuck_turns: u32,
+    /// Seconds the check (and setup) command may run.
+    #[arg(long, default_value_t = crate::goal::DEFAULT_CHECK_TIMEOUT_SECS)]
+    check_timeout: u64,
+    /// Plan with read-only tools first. Headless goals approve the plan as proposed.
+    #[arg(long, value_enum, default_value = "on")]
+    plan: Toggle,
+    /// What other tool calls set to Ask become. File edits in the worktree,
+    /// cargo, npm and git add/commit run either way; pushes never do.
+    #[arg(long, value_enum, default_value = "deny")]
+    ask: AskArg,
+    /// Work in the folder itself instead of a new worktree. Nothing is committed.
+    #[arg(long)]
+    in_place: bool,
+    /// Continue a goal that stopped, by id, with a fresh budget of --max-turns.
+    #[arg(long, value_name = "ID")]
+    resume: Option<String>,
+    /// Do not start MCP servers.
+    #[arg(long)]
+    no_mcp: bool,
+}
+
+#[derive(Args, Debug)]
 struct ProbesCmd {
     /// backend::model key. Repeat for up to four models.
     #[arg(long = "model", short = 'm', required = true)]
@@ -293,6 +347,7 @@ enum ListWhat {
     Sessions,
     Rules,
     Chats,
+    Goals,
 }
 
 /// How results and events are printed.
@@ -412,6 +467,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
     };
     let command = match &cli.command {
         Command::Run(_) => "run",
+        Command::Goal(_) => "goal",
         Command::Probes(_) => "probes",
         Command::Lab(_) => "lab",
         Command::Card(_) => "card",
@@ -460,6 +516,7 @@ fn default_data_dir() -> Option<PathBuf> {
 async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
     match command {
         Command::Run(cmd) => run_prompt(state, cmd, out).await,
+        Command::Goal(cmd) => run_goal(state, cmd, out).await,
         Command::Probes(cmd) => run_probes(state, cmd, out).await,
         Command::Lab(cmd) => run_lab(state, cmd, out).await,
         Command::Card(cmd) => run_card(state, cmd, out).await,
@@ -729,6 +786,108 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GoalResult {
+    goal: crate::goal::Goal,
+    /// `git diff --stat` from where the goal started, when it has a branch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_stat: Option<String>,
+}
+
+async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome> {
+    let (goal_id, model) = {
+        let conn = state.db.lock().unwrap();
+        let profile = cmd
+            .profile
+            .as_deref()
+            .map(|p| find_profile(&conn, p))
+            .transpose()?;
+        let model = cmd
+            .model
+            .clone()
+            .or_else(|| profile.as_ref().and_then(|p| p.model.clone()))
+            .ok_or_else(|| AppError::Other("pass --model, or a --profile that names one".into()))?;
+        match &cmd.resume {
+            Some(id) => (crate::goal::get(&conn, id)?.id, model),
+            None => {
+                let objective = match cmd.objective.as_deref() {
+                    None | Some("-") => read_text("-")?,
+                    Some(text) => text.to_string(),
+                };
+                let check = cmd.check.clone().ok_or_else(|| {
+                    AppError::Other(
+                        "pass --check with a command that exits 0 once the goal is met".into(),
+                    )
+                })?;
+                let workspace = cmd.workspace.as_ref().ok_or_else(|| {
+                    AppError::Other("pass --workspace with the project folder".into())
+                })?;
+                let full = std::fs::canonicalize(workspace).map_err(|e| {
+                    AppError::Other(format!("workspace {}: {e}", workspace.display()))
+                })?;
+                let conv = db::create_conversation(
+                    &conn,
+                    Some(model.clone()),
+                    Some(full.to_string_lossy().into_owned()),
+                )?;
+                if let Some(p) = &profile {
+                    profiles::set_for_conversation(&conn, &conv.id, Some(&p.id))?;
+                }
+                db::rename_conversation(
+                    &conn,
+                    &conv.id,
+                    &crate::title_from(&format!("Goal: {objective}")),
+                )?;
+                drop(conn);
+                let spec = crate::goal::GoalSpec {
+                    objective,
+                    check_command: check,
+                    setup_command: cmd.setup.clone(),
+                    max_turns: cmd.max_turns,
+                    max_minutes: cmd.max_minutes,
+                    max_tokens: cmd.max_tokens,
+                    stuck_turns: cmd.stuck_turns,
+                    check_timeout_secs: cmd.check_timeout,
+                    plan_first: cmd.plan.on(),
+                    allow_ask: cmd.ask == AskArg::Allow,
+                    worktree: !cmd.in_place,
+                };
+                (crate::goal::create(state, &conv.id, spec)?.id, model)
+            }
+        }
+    };
+    if !cmd.no_mcp {
+        start_mcp(state).await;
+    }
+    let jsonl = out.jsonl;
+    let command = out.command;
+    let emit: crate::goal::Emit = Arc::new(move |value: Value| {
+        if jsonl {
+            print_line(&event_line(command, &value.to_string()));
+        }
+    });
+    let more = cmd.resume.is_some().then_some(cmd.max_turns);
+    let goal = crate::goal::run(
+        state,
+        &goal_id,
+        crate::goal::RunOptions {
+            model,
+            plan_by_person: false,
+            more_turns: more,
+        },
+        emit,
+    )
+    .await?;
+    let diff_stat = crate::goal::diff(&goal).ok().map(|d| d.stat);
+    let passed = goal.status == crate::goal::GoalStatus::Passed;
+    let reason = goal.reason.clone().unwrap_or_default();
+    Ok(Outcome {
+        result: to_value(GoalResult { goal, diff_stat })?,
+        gate: Some(Gate { passed, reason }),
+    })
+}
+
 /// Reads `tokensPerSecond` from a `finished` chat event, if `raw` is one.
 fn finished_rate(raw: &str) -> Option<Option<f64>> {
     if !raw.contains("\"finished\"") {
@@ -925,6 +1084,7 @@ async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {
         ListWhat::Sessions => Outcome::plain(probes::list_sessions(&state.db.lock().unwrap())?),
         ListWhat::Rules => Outcome::plain(crate::rules::list(&state.db.lock().unwrap())?),
         ListWhat::Chats => Outcome::plain(db::list_conversations(&state.db.lock().unwrap())?),
+        ListWhat::Goals => Outcome::plain(crate::goal::list(&state.db.lock().unwrap())?),
     }
 }
 

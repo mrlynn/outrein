@@ -192,6 +192,86 @@ pub fn remove_worktree(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The full commit id of HEAD.
+pub fn head_sha(dir: &Path) -> Result<String, String> {
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+/// Stages everything (respecting .gitignore) and commits it. `Ok(None)` when
+/// there was nothing to commit. Returns the short commit id.
+pub fn commit_all(dir: &Path, message: &str) -> Result<Option<String>, String> {
+    git(dir, &["add", "-A"])?;
+    if git(dir, &["diff", "--cached", "--quiet"]).is_ok() {
+        return Ok(None);
+    }
+    git(dir, &["commit", "-q", "--no-verify", "-m", message.trim()])?;
+    git(dir, &["rev-parse", "--short", "HEAD"]).map(Some)
+}
+
+/// Files that differ between `base` and the working tree, tracked or new.
+pub fn changed_files(dir: &Path, base: &str) -> Result<Vec<String>, String> {
+    let mut files: Vec<String> = git(dir, &["diff", "--name-only", base])?
+        .lines()
+        .map(str::to_string)
+        .collect();
+    for f in git(dir, &["ls-files", "--others", "--exclude-standard"])?.lines() {
+        if !files.iter().any(|x| x == f) {
+            files.push(f.to_string());
+        }
+    }
+    files.retain(|f| !f.trim().is_empty());
+    Ok(files)
+}
+
+/// `git diff --stat` and the full diff from `base` to the working tree.
+pub fn diff_since(dir: &Path, base: &str) -> Result<(String, String), String> {
+    let stat = git(dir, &["diff", "--stat", base])?;
+    let patch = git(dir, &["diff", base])?;
+    Ok((stat, patch))
+}
+
+/// Merges `branch` into whatever `main_root` has checked out, with a merge
+/// commit. Refuses when that checkout has uncommitted changes, and aborts
+/// a merge that conflicts so the checkout is left as it was.
+pub fn merge_branch(main_root: &Path, branch: &str, message: &str) -> Result<String, String> {
+    let dirty = git(
+        main_root,
+        &["status", "--porcelain", "--untracked-files=no"],
+    )?;
+    if !dirty.trim().is_empty() {
+        return Err(
+            "the main checkout has uncommitted changes; commit or stash them, then merge again"
+                .into(),
+        );
+    }
+    if let Err(e) = git(main_root, &["merge", "--no-ff", "-m", message, branch]) {
+        let _ = git(main_root, &["merge", "--abort"]);
+        return Err(format!(
+            "the merge did not go through, so it was undone: {e}"
+        ));
+    }
+    git(main_root, &["rev-parse", "--short", "HEAD"])
+}
+
+/// Removes a linked worktree even with uncommitted changes, then deletes its
+/// branch. Only for branches the app made.
+pub fn discard_worktree(main_root: &Path, path: &Path, branch: &str) -> Result<(), String> {
+    if !branch.starts_with(BRANCH_PREFIX) {
+        return Err(format!(
+            "{branch} was not made by OpenHarness, so it was left alone"
+        ));
+    }
+    if path.exists() {
+        git(
+            main_root,
+            &["worktree", "remove", "--force", &path.display().to_string()],
+        )?;
+    }
+    let _ = git(main_root, &["worktree", "prune"]);
+    git(main_root, &["branch", "-D", branch])?;
+    Ok(())
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -271,6 +351,52 @@ pub(crate) mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn commits_everything_diffs_and_merges_a_goal_branch() {
+        let Some(dir) = repo() else { return };
+        let parent = dir.with_extension("wt");
+        let base = head_sha(&dir).unwrap();
+        let wt = add_worktree(&dir, &parent, "goal: fix it").unwrap();
+        let wt_path = PathBuf::from(&wt.path);
+        assert_eq!(commit_all(&wt_path, "nothing").unwrap(), None);
+        std::fs::write(wt_path.join("a.txt"), "fixed\n").unwrap();
+        std::fs::write(wt_path.join("c.txt"), "new\n").unwrap();
+        let mut files = changed_files(&wt_path, &base).unwrap();
+        files.sort();
+        assert_eq!(files, vec!["a.txt".to_string(), "c.txt".to_string()]);
+        assert!(commit_all(&wt_path, "Goal turn 1").unwrap().is_some());
+        assert!(changed_files(&wt_path, "HEAD").unwrap().is_empty());
+        let (stat, patch) = diff_since(&wt_path, &base).unwrap();
+        assert!(stat.contains("2 files changed"), "{stat}");
+        assert!(patch.contains("+fixed"), "{patch}");
+
+        // A dirty main checkout refuses the merge.
+        std::fs::write(dir.join("b.txt"), "dirty\n").unwrap();
+        assert!(merge_branch(&dir, &wt.branch, "Merge goal").is_err());
+        git(&dir, &["checkout", "--", "b.txt"]).unwrap();
+        merge_branch(&dir, &wt.branch, "Merge goal").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+            "fixed\n"
+        );
+        discard_worktree(&dir, &wt_path, &wt.branch).unwrap();
+        assert!(git(&dir, &["rev-parse", "--verify", "--quiet", &wt.branch]).is_err());
+    }
+
+    #[test]
+    fn discards_a_dirty_goal_worktree_and_its_branch() {
+        let Some(dir) = repo() else { return };
+        let parent = dir.with_extension("wt");
+        let wt = add_worktree(&dir, &parent, "goal: throw away").unwrap();
+        let wt_path = PathBuf::from(&wt.path);
+        std::fs::write(wt_path.join("a.txt"), "half done\n").unwrap();
+        assert!(discard_worktree(&dir, &wt_path, "main").is_err());
+        discard_worktree(&dir, &wt_path, &wt.branch).unwrap();
+        assert!(!wt_path.exists());
+        assert!(git(&dir, &["rev-parse", "--verify", "--quiet", &wt.branch]).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
     }
 
     #[test]

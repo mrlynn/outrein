@@ -4,8 +4,11 @@ import {
   type ApprovalHint,
   type ChangesetDecision,
   type ChangesetView,
+  type ChatEvent,
   type ContextUsage,
   type Decision,
+  type Goal,
+  type GoalEvent,
   type Message,
   type PlanDecision,
   type PlanView,
@@ -43,6 +46,8 @@ export function useAgentRun(conversationId: string | null) {
   const [reviewLocked, setReviewLocked] = useState(false);
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [planLocked, setPlanLocked] = useState(false);
+  /** The chat's latest goal, if it has one. Updated live while the goal runs. */
+  const [goal, setGoal] = useState<Goal | null>(null);
   const convRef = useRef(conversationId);
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
@@ -63,8 +68,15 @@ export function useAgentRun(conversationId: string | null) {
     setReviewLocked(false);
     setPlan(null);
     setPlanLocked(false);
+    setGoal(null);
     if (conversationId) {
       api.listMessages(conversationId).then(setMessages);
+      api
+        .goalForConversation(conversationId)
+        .then((g) => {
+          if (convRef.current === conversationId) setGoal(g);
+        })
+        .catch(() => {});
       api.listTurnEdits(conversationId).then(setTurnEdits);
       api.pendingChangeset(conversationId).then((view) => {
         if (convRef.current === conversationId) setReview(view);
@@ -75,16 +87,17 @@ export function useAgentRun(conversationId: string | null) {
     }
   }, [conversationId]);
 
-  const busy = streamingText !== null;
+  const busy = streamingText !== null || goal?.status === "running";
 
-  const send = useCallback(async (model: string, content: string, useTools: boolean, newId?: string, images: string[] = []) => {
-    const id = newId ?? convRef.current;
-    if (!id) return;
-    if (newId) {
-      adopted.current = newId;
-      convRef.current = newId;
-      setMessages([]);
-    }
+  /**
+   * Streams one run's events into state. A goal runs many turns in one go, so
+   * a turn's `finished` keeps the chat busy until the goal itself returns.
+   */
+  const drive = useCallback(async (
+    id: string,
+    start: (onEvent: (ev: GoalEvent) => void) => Promise<unknown>,
+    isGoal: boolean,
+  ) => {
     setNotices([]);
     setError(null);
     setStats(null);
@@ -105,8 +118,14 @@ export function useAgentRun(conversationId: string | null) {
     let toolCalls = 0;
     let failed = 0;
     try {
-      await api.sendMessage(id, model, content, useTools, (ev) => {
+      await start((ev) => {
+        // A goal keeps running after the person switches chats; its events
+        // belong to its own chat, which reloads from the database on return.
+        if (convRef.current !== id) return;
         switch (ev.event) {
+          case "goal":
+            setGoal(ev.data);
+            break;
           case "started":
             setMessages((m) => [...m, ev.data.userMessage]);
             break;
@@ -181,7 +200,7 @@ export function useAgentRun(conversationId: string | null) {
               failedToolCalls: failed,
               cancelled: ev.data.cancelled,
             });
-            setStreamingText(null);
+            setStreamingText(isGoal ? "" : null);
             setAwaiting(new Set());
             setPlan(null);
             setApprovalHints({});
@@ -192,7 +211,7 @@ export function useAgentRun(conversationId: string | null) {
             void unexpected;
           }
         }
-      }, images);
+      });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -201,6 +220,61 @@ export function useAgentRun(conversationId: string | null) {
       setLiveRate(null);
     }
   }, []);
+
+  // A goal started before the person left this chat and came back: it is
+  // still running in the background, so follow it from the database.
+  const following = goal?.status === "running" && streamingText === null;
+  useEffect(() => {
+    if (!following || !conversationId) return;
+    const id = conversationId;
+    const timer = window.setInterval(() => {
+      api
+        .goalForConversation(id)
+        .then((g) => {
+          if (convRef.current !== id) return;
+          setGoal(g);
+          api.listMessages(id).then(setMessages);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [following, conversationId]);
+
+  /** Takes over a chat that was just created, so its first events aren't reloaded over. */
+  const adopt = (newId?: string) => {
+    if (!newId) return;
+    adopted.current = newId;
+    convRef.current = newId;
+    setMessages([]);
+  };
+
+  const send = useCallback(
+    async (model: string, content: string, useTools: boolean, newId?: string, images: string[] = []) => {
+      const id = newId ?? convRef.current;
+      if (!id) return;
+      adopt(newId);
+      await drive(id, (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images), false);
+    },
+    [drive],
+  );
+
+  /** Runs (or continues) a goal in this chat until it passes or stops. */
+  const runGoal = useCallback(
+    async (goalId: string, model: string, moreTurns?: number, newId?: string) => {
+      const id = newId ?? convRef.current;
+      if (!id) return;
+      adopt(newId);
+      await drive(id, (on) => api.runGoal(goalId, model, on, moreTurns), true);
+      const latest = await api.goalForConversation(id).catch(() => null);
+      if (convRef.current === id) {
+        setGoal(latest);
+        api.listMessages(id).then(setMessages);
+      }
+    },
+    [drive],
+  );
+
+
 
   const stop = useCallback(() => {
     if (convRef.current) api.cancelGeneration(convRef.current);
@@ -288,7 +362,10 @@ export function useAgentRun(conversationId: string | null) {
     reviewLocked,
     plan,
     planLocked,
+    goal,
+    setGoal,
     send,
+    runGoal,
     stop,
     decide,
     decideReview,
