@@ -18,6 +18,7 @@ export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   reviewRetries: 2,
   engineModel: "",
   idleMinutes: 10,
+  editModel: "",
 };
 
 /** Where each backend usually listens, filled in when the user picks it. */
@@ -46,13 +47,22 @@ interface Props {
 
 /** Status line: which tools the agent gets with these settings. */
 export function offeredTools(s: ImageGenSettings, engine: ImageEngineStatus | null = null): string[] {
-  if (s.provider === "builtin") return builtinReady(s, engine) ? ["image_generate"] : [];
+  if (s.provider === "builtin") {
+    if (!builtinReady(s, engine)) return [];
+    const canEdit = engine?.models.some((m) => m.id === s.engineModel && m.edit);
+    return canEdit ? ["image_generate", "image_edit"] : ["image_generate"];
+  }
   if (s.provider === "off" || !s.url.trim()) return [];
   const tools: string[] = [];
   const generate =
     s.provider === "drawthings" || (s.provider === "openai" && !!s.model.trim()) || (s.provider === "comfyui" && !!s.workflow.trim());
   if (generate) tools.push("image_generate");
-  if (s.provider === "drawthings" || (s.provider === "comfyui" && !!s.editWorkflow.trim())) tools.push("image_edit");
+  if (
+    s.provider === "drawthings" ||
+    (s.provider === "comfyui" && !!s.editWorkflow.trim()) ||
+    (s.provider === "openai" && !!s.editModel.trim())
+  )
+    tools.push("image_edit");
   return tools;
 }
 
@@ -238,6 +248,14 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture, engi
         <>
           <TextField
             size="small"
+            label="Edit model (optional)"
+            placeholder="flux2-klein-edit-4b"
+            value={settings.editModel}
+            onChange={(e) => update({ editModel: e.target.value })}
+            sx={{ mt: 1.5, mr: 1.5, minWidth: 220 }}
+          />
+          <TextField
+            size="small"
             type="password"
             label="API key (optional)"
             value={settings.apiKey}
@@ -252,7 +270,8 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture, engi
           )}
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 680 }}>
             Any server with <Box component="code" sx={mono}>/v1/images/generations</Box>, such as LocalAI or stable-diffusion.cpp's
-            sd-server. This backend makes new images only; for editing, use Draw Things or ComfyUI.
+            sd-server. With an edit model, image_edit uses{" "}
+            <Box component="code" sx={mono}>/v1/images/edits</Box> on the same server, as mlx-openai-server offers.
           </Typography>
         </>
       )}

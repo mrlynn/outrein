@@ -141,8 +141,12 @@ describe("Built-in image engine", () => {
     expect(onSaved).toHaveBeenCalledWith({ ...builtin, engineModel: "" });
   });
 
-  it("offers image_generate only once the model is installed", () => {
-    expect(offeredTools(builtin, status())).toEqual(["image_generate"]);
+  it("offers image_generate only once the model is installed, and image_edit when it can edit", () => {
+    expect(offeredTools(builtin, status())).toEqual(["image_generate", "image_edit"]);
+    const createOnly = status({
+      models: [model("z-image-turbo-q4", { installed: true, edit: false, family: "z-image-turbo" })],
+    });
+    expect(offeredTools({ ...builtin, engineModel: "z-image-turbo-q4" }, createOnly)).toEqual(["image_generate"]);
     expect(offeredTools(builtin, status({ installed: false }))).toEqual([]);
     expect(offeredTools({ ...builtin, engineModel: "flux2-klein-9b-q4" }, status())).toEqual([]);
     expect(offeredTools(builtin, null)).toEqual([]);

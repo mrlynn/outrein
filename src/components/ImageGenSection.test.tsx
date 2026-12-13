@@ -123,4 +123,21 @@ describe("Image backend settings", () => {
     expect(screen.getByText("Transform image")).toBeTruthy();
     expect(screen.getByText("shot.png · crop, box, to jpeg")).toBeTruthy();
   });
+
+  it("offers image_edit on an OpenAI-compatible server once an edit model is set", async () => {
+    const user = userEvent.setup();
+    render(
+      <ImageGenSection
+        fixture={{ ...IMAGE_GEN_DEFAULTS, provider: "openai", url: "http://localhost:8000", model: "flux2-klein-4b" }}
+        transformFixture
+        modelsFixture={[]}
+      />,
+    );
+    expect(screen.getByText("Offers image_generate.")).toBeTruthy();
+    await user.type(screen.getByRole("textbox", { name: "Edit model (optional)" }), "flux2-klein-edit-4b");
+    expect(screen.getByText("Offers image_generate and image_edit.")).toBeTruthy();
+    expect(offeredTools({ ...IMAGE_GEN_DEFAULTS, provider: "openai", url: "http://x", model: "m", editModel: "" })).toEqual([
+      "image_generate",
+    ]);
+  });
 });

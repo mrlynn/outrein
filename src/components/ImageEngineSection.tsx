@@ -352,6 +352,7 @@ export function ImageEngineSection({ settings, update, onSaved, onStatus, fixtur
               </Typography>
               <Box sx={{ mt: 0.5 }}>
                 <Chip>Create</Chip>
+                {m.edit && <Chip>Edit</Chip>}
                 <Chip>{m.downloadGb.toFixed(1)} GB</Chip>
                 <Chip tone={tooBig ? "warn" : undefined}>
                   {tooBig ? `Needs ${m.minRamGb} GB memory` : `${m.minRamGb} GB memory or more`}

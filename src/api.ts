@@ -1366,6 +1366,8 @@ export interface ImageGenSettings {
   engineModel: string;
   /** Minutes the built-in engine stays loaded with no work; 0 keeps it. */
   idleMinutes: number;
+  /** Model for /v1/images/edits on the OpenAI-compatible backend. Empty means no image_edit there. */
+  editModel: string;
 }
 
 /** A model the built-in image engine can download (src-tauri/imagemodels/catalog.json). */
