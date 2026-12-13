@@ -273,6 +273,10 @@ pub struct Goal {
     /// The checkout the branch merges back into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo_root: Option<String>,
+    /// The chat's folder before the goal moved it into a worktree. It goes
+    /// back there after a merge or discard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -772,6 +776,7 @@ pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppRes
         phase: None,
         workspace: folder.clone(),
         repo_root: None,
+        origin: Some(folder.clone()),
         branch: None,
         base_branch: None,
         base_sha: None,
@@ -1354,11 +1359,11 @@ pub fn merge(state: &AppState, goal_id: &str) -> AppResult<Goal> {
         eprintln!("goal worktree cleanup: {e}");
     }
     let conn = state.db.lock().unwrap();
-    db::set_workspace(
-        &conn,
-        &goal.conversation_id,
-        Some(&root.display().to_string()),
-    )?;
+    let back = goal
+        .origin
+        .clone()
+        .unwrap_or_else(|| root.display().to_string());
+    db::set_workspace(&conn, &goal.conversation_id, Some(&back))?;
     goal.status = GoalStatus::Merged;
     goal.merged_sha = Some(sha.clone());
     goal.reason = Some(format!(
@@ -1376,11 +1381,11 @@ pub fn discard(state: &AppState, goal_id: &str) -> AppResult<Goal> {
     let (root, branch) = settle_checks(&goal)?;
     git::discard_worktree(&root, Path::new(&goal.workspace), &branch).map_err(AppError::Other)?;
     let conn = state.db.lock().unwrap();
-    db::set_workspace(
-        &conn,
-        &goal.conversation_id,
-        Some(&root.display().to_string()),
-    )?;
+    let back = goal
+        .origin
+        .clone()
+        .unwrap_or_else(|| root.display().to_string());
+    db::set_workspace(&conn, &goal.conversation_id, Some(&back))?;
     goal.status = GoalStatus::Discarded;
     goal.reason = Some(format!("Discarded {branch} and its worktree."));
     goal.updated_at = now();
@@ -1439,6 +1444,7 @@ mod tests {
             phase: None,
             workspace: "/tmp/wt".into(),
             repo_root: Some("/tmp/repo".into()),
+            origin: Some("/tmp/repo".into()),
             branch: Some("openharness/goal-make-the-tests-pass".into()),
             base_branch: Some("main".into()),
             base_sha: Some("abc".into()),

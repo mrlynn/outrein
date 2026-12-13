@@ -518,6 +518,7 @@ export interface Goal {
   phase?: string;
   workspace: string;
   repoRoot?: string;
+  origin?: string;
   branch?: string;
   baseBranch?: string;
   baseSha?: string;
