@@ -212,8 +212,11 @@ pub fn refusal(path: &Path, places: &Places) -> Option<String> {
         if h.starts_with(&path) {
             return Some("that would open your whole home folder".into());
         }
+        // A folder that merely holds one of these (such as `~/.local`, which
+        // holds `~/.local/bin`) can be allowed: the sandbox and the file
+        // tools still keep the sensitive part closed.
         for s in HOME_SENSITIVE {
-            if overlaps(&path, &h.join(s)) {
+            if path.starts_with(h.join(s)) {
                 return Some(format!(
                     "`~/{s}` holds credentials, settings or startup files"
                 ));
@@ -244,35 +247,51 @@ pub fn refusal(path: &Path, places: &Places) -> Option<String> {
     None
 }
 
-/// Paths the Seatbelt profile denies writes to, even inside an allowed folder.
-/// Each is `(is_folder, path)`.
-pub fn seatbelt_denies(home: &Path) -> Vec<(bool, String)> {
+/// Paths the Seatbelt profile denies writes to, even inside an allowed folder
+/// (`~/.local` may be allowed, `~/.local/bin` never). `subpath` matches a file too.
+pub fn seatbelt_denies(home: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for h in spellings(home) {
-        for d in [
-            ".ssh",
-            ".gnupg",
-            ".aws",
-            "Library/Keychains",
-            "Library/LaunchAgents",
-        ] {
-            out.push((true, h.join(d).to_string_lossy().into_owned()));
-        }
-        for f in [
-            ".zshrc",
-            ".zprofile",
-            ".zshenv",
-            ".zlogin",
-            ".bashrc",
-            ".bash_profile",
-            ".profile",
-        ] {
-            out.push((false, h.join(f).to_string_lossy().into_owned()));
+        for d in HOME_SENSITIVE
+            .iter()
+            .chain(["Library/Keychains", "Library/LaunchAgents"].iter())
+        {
+            out.push(h.join(d).to_string_lossy().into_owned());
         }
     }
     out.sort();
     out.dedup();
     out
+}
+
+/// Why a file tool may not touch `target` even inside an allowed folder:
+/// it is one of the sensitive places under the home folder.
+pub fn protected_target(target: &Path, places: &Places) -> Option<String> {
+    let target = normalize(target);
+    for h in spellings(&places.home) {
+        for s in HOME_SENSITIVE {
+            if target.starts_with(h.join(s)) {
+                return Some(format!(
+                    "`~/{s}` holds credentials, settings or startup files"
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Whether a name looks like a file rather than a folder: a short extension
+/// of letters and digits, as in `node.tar.gz` but not `node-v22.14.0-darwin-arm64`.
+fn looks_like_file_name(name: &str) -> bool {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) => {
+            !stem.is_empty()
+                && (1..=6).contains(&ext.len())
+                && ext.chars().all(|c| c.is_ascii_alphanumeric())
+                && ext.chars().any(|c| c.is_ascii_alphabetic())
+        }
+        None => false,
+    }
 }
 
 /// `~/code` for a folder in the home folder, the full path otherwise.
@@ -302,10 +321,11 @@ pub fn folder_for(target: &Path) -> PathBuf {
         return target;
     }
     let looks_like_file = target.is_file()
-        || target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.contains('.') && !n.starts_with('.'));
+        || (!target.exists()
+            && target
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(looks_like_file_name));
     let mut dir = if looks_like_file {
         target.parent().map(Path::to_path_buf).unwrap_or(target)
     } else {
@@ -324,9 +344,11 @@ pub fn folder_for(target: &Path) -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderAsk {
-    /// The folder, absolute.
+    /// The first folder, absolute.
     pub path: String,
-    /// The folder as the person reads it, such as `~/code/breakout`.
+    /// Every folder this ask opens, absolute. A shell command can need several.
+    pub paths: Vec<String>,
+    /// The folders as the person reads them, such as `~/code/breakout`.
     pub display: String,
     /// `write` when the sandbox blocked a write, `use` for a file tool's path.
     pub reason: String,
@@ -348,7 +370,16 @@ pub fn tool_path_ask(
         workspace.join(expanded)
     };
     let target = normalize(&target);
-    if within(std::slice::from_ref(&workspace.to_path_buf()), &target) || within(extra, &target) {
+    if within(std::slice::from_ref(&workspace.to_path_buf()), &target) {
+        return None;
+    }
+    if let Some(why) = protected_target(&target, places) {
+        return Some(Err(format!(
+            "`{}` can't be opened from a chat: {why}.",
+            display(&target, home)
+        )));
+    }
+    if within(extra, &target) {
         return None;
     }
     let folder = folder_for(&target);
@@ -357,6 +388,7 @@ pub fn tool_path_ask(
         Some(why) => Err(format!("`{shown}` can't be opened from a chat: {why}.")),
         None => Ok(FolderAsk {
             path: folder.to_string_lossy().into_owned(),
+            paths: vec![folder.to_string_lossy().into_owned()],
             display: shown,
             reason: "use".into(),
         }),
@@ -368,18 +400,50 @@ pub fn sandbox_denied(output: &str) -> bool {
     output.contains("Operation not permitted")
 }
 
-/// Paths in a shell command that may be where a denied write went: tokens
-/// that start at `/`, `~` or `$HOME`, or climb out with `..`, and land
+/// The folders a shell command whose write was denied may need: every token
+/// that starts at `/`, `~` or `$HOME`, or climbs out with `..`, and lands
 /// outside the chat's folder, the allowed folders and the temp folders.
-/// Returns grantable folders first, then the reasons any were refused.
+/// Nested folders collapse into the outer one, so one ask covers the whole
+/// command. Returns the ask, if any folder can be granted, and the reasons
+/// any were refused.
 pub fn shell_candidates(
     command: &str,
     workspace: &Path,
     extra: &[PathBuf],
     places: &Places,
-) -> (Vec<FolderAsk>, Vec<String>) {
+) -> (Option<FolderAsk>, Vec<String>) {
+    let (folders, refused) = shell_folders(command, workspace, extra, places);
+    if folders.is_empty() {
+        return (None, refused);
+    }
+    let paths: Vec<String> = folders
+        .iter()
+        .map(|f| f.to_string_lossy().into_owned())
+        .collect();
+    let shown = folders
+        .iter()
+        .map(|f| display(f, &places.home))
+        .collect::<Vec<_>>()
+        .join(", ");
+    (
+        Some(FolderAsk {
+            path: paths[0].clone(),
+            paths,
+            display: shown,
+            reason: "write".into(),
+        }),
+        refused,
+    )
+}
+
+fn shell_folders(
+    command: &str,
+    workspace: &Path,
+    extra: &[PathBuf],
+    places: &Places,
+) -> (Vec<PathBuf>, Vec<String>) {
     let home = &places.home;
-    let mut asks: Vec<FolderAsk> = Vec::new();
+    let mut asks: Vec<PathBuf> = Vec::new();
     let mut refused = Vec::new();
     let separators = |c: char| c.is_whitespace() || ";&|<>()`".contains(c);
     for raw in command.split(separators) {
@@ -409,17 +473,16 @@ pub fn shell_candidates(
         match refusal(&folder, places) {
             Some(why) => refused.push(format!("`{shown}`: {why}")),
             None => {
-                let path = folder.to_string_lossy().into_owned();
-                if !asks.iter().any(|a| a.path == path) {
-                    asks.push(FolderAsk {
-                        path,
-                        display: shown,
-                        reason: "write".into(),
-                    });
+                if !asks.contains(&folder) {
+                    asks.push(folder);
                 }
             }
         }
     }
+    // Keep only the outermost folders: `~/.local` covers `~/.local/node`.
+    let all = asks.clone();
+    asks.retain(|a| !all.iter().any(|b| b != a && a.starts_with(b)));
+    refused.sort();
     refused.dedup();
     (asks, refused)
 }
@@ -621,7 +684,11 @@ mod tests {
         assert!(refused(h.join(".ssh/keys")).is_some());
         assert!(refused(h.join(".zshrc")).is_some());
         assert!(refused(h.join("Library/Preferences")).is_some());
-        assert!(refused(h.join(".local")).is_some(), "holds .local/bin");
+        assert!(
+            refused(h.join(".local")).is_none(),
+            "the sandbox keeps .local/bin closed"
+        );
+        assert!(refused(h.join(".local/bin")).is_some());
         assert!(refused(h.parent().unwrap().join("other/code")).is_some());
         assert!(refused("/System/Library".into()).is_some());
         assert!(refused("/usr/local/bin".into()).is_some());
@@ -665,37 +732,76 @@ mod tests {
         let h = pl.home.clone();
         let ws = pl.data_dir.join("scratch/c1");
         std::fs::create_dir_all(&ws).unwrap();
-        let (asks, refused) = shell_candidates("mkdir -p ~/code/breakout", &ws, &[], &pl);
+        let (ask, refused) = shell_candidates("mkdir -p ~/code/breakout", &ws, &[], &pl);
         assert!(refused.is_empty(), "{refused:?}");
-        assert_eq!(asks.len(), 1);
-        assert_eq!(asks[0].display, "~/code/breakout");
-        assert_eq!(asks[0].reason, "write");
+        let ask = ask.unwrap();
+        assert_eq!(ask.display, "~/code/breakout");
+        assert_eq!(ask.paths.len(), 1);
+        assert_eq!(ask.reason, "write");
 
-        let (asks, _) = shell_candidates(
-            "cd ~/code/breakout && echo hi > \"$HOME/code/breakout/a.txt\"; ls /tmp/x /dev/null",
+        let (ask, _) = shell_candidates(
+            "cd ~/code/breakout && echo hi > \"$HOME/code/breakout/a.txt\"; cp a ~/notes/x /dev/null",
             &ws,
             &[],
             &pl,
         );
-        assert_eq!(
-            asks.len(),
-            2,
-            "/tmp/x counts when temp is not allowed: {asks:?}"
-        );
-        assert_eq!(asks[0].display, "~/code/breakout");
+        let ask = ask.unwrap();
+        assert_eq!(ask.paths.len(), 2, "{ask:?}");
+        assert_eq!(ask.display, "~/code/breakout, ~/notes");
 
-        let (asks, refused) = shell_candidates("echo x >> ~/.zshrc", &ws, &[], &pl);
-        assert!(asks.is_empty());
+        let (ask, refused) = shell_candidates("echo x >> ~/.zshrc", &ws, &[], &pl);
+        assert!(ask.is_none());
         assert_eq!(refused.len(), 1);
 
         let extra = vec![h.join("code/breakout")];
-        let (asks, _) = shell_candidates("touch ~/code/breakout/x", &ws, &extra, &pl);
-        assert!(asks.is_empty(), "already allowed");
+        let (ask, _) = shell_candidates("touch ~/code/breakout/x", &ws, &extra, &pl);
+        assert!(ask.is_none(), "already allowed");
 
-        let (asks, _) = shell_candidates("curl -o out.html https://example.com/a/b", &ws, &[], &pl);
-        assert!(asks.is_empty());
-        let (asks, _) = shell_candidates("cp a.txt ../../elsewhere/", &ws, &[], &pl);
-        assert_eq!(asks.len(), 0, "lands in the data folder, which is refused");
+        let (ask, _) = shell_candidates("curl -o out.html https://example.com/a/b", &ws, &[], &pl);
+        assert!(ask.is_none());
+        let (ask, _) = shell_candidates("cp a.txt ../../elsewhere/", &ws, &[], &pl);
+        assert!(ask.is_none(), "lands in the data folder, which is refused");
+    }
+
+    #[test]
+    fn one_ask_covers_every_folder_an_install_writes() {
+        // The command from the first try on a Mac: tar extracts a versioned
+        // folder into ~/.local, then mv renames it. The old rule asked only
+        // for ~/.local/node, so tar was still blocked.
+        let pl = places();
+        let ws = pl.data_dir.join("scratch/c2");
+        std::fs::create_dir_all(&ws).unwrap();
+        let cmd = "curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-darwin-arm64.tar.gz -o /oh-tmp/node.tar.gz && mkdir -p ~/.local && tar -xzf /oh-tmp/node.tar.gz -C ~/.local && mv ~/.local/node-v22.14.0-darwin-arm64 ~/.local/node && ~/.local/node/bin/node --version";
+        let with_temp = Places {
+            // The test's home is under the real /tmp, so stand in another temp folder.
+            temps: vec![PathBuf::from("/oh-tmp")],
+            ..pl.clone()
+        };
+        let (ask, refused) = shell_candidates(cmd, &ws, &[], &with_temp);
+        assert!(refused.is_empty(), "{refused:?}");
+        let ask = ask.unwrap();
+        assert_eq!(ask.display, "~/.local");
+        assert_eq!(
+            ask.paths,
+            vec![pl.home.join(".local").to_string_lossy().into_owned()]
+        );
+        // ~/.local can be allowed, but ~/.local/bin stays closed.
+        assert!(refusal(&pl.home.join(".local"), &pl).is_none());
+        assert!(refusal(&pl.home.join(".local/bin"), &pl).is_some());
+        assert!(protected_target(&pl.home.join(".local/bin/node"), &pl).is_some());
+        assert!(protected_target(&pl.home.join(".local/node/bin/node"), &pl).is_none());
+    }
+
+    #[test]
+    fn versioned_folder_names_are_folders_not_files() {
+        let base = tmp();
+        assert_eq!(
+            folder_for(&base.join("node-v22.14.0-darwin-arm64")),
+            base.join("node-v22.14.0-darwin-arm64")
+        );
+        assert_eq!(folder_for(&base.join("x/node.tar.gz")), base.join("x"));
+        assert_eq!(folder_for(&base.join("lib.d")), base);
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]

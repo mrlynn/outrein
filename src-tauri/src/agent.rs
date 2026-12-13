@@ -780,7 +780,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                                 &c.function.arguments,
                             )
                         },
-                        note: (c.function.name == "run_shell").then(|| shell.card_note()),
+                        note: (c.function.name == "run_shell").then(|| {
+                            shell.card_note_with(&extra_folders(state, &conv).unwrap_or_default())
+                        }),
                     })
                     .collect();
                 let message = {
@@ -2332,7 +2334,7 @@ async fn run_one(
             None => {}
             Some(Err(why)) => return Ok((false, format!("Error: {why} Do not retry it."))),
             Some(Ok(ask)) => match ask_folder(state, ctx, call, &ask, on_event, cancel).await? {
-                Some(granted) => once.push(granted),
+                Some(granted) => once.extend(granted),
                 None => return Ok((false, folder_refusal(&ask))),
             },
         }
@@ -2625,7 +2627,10 @@ fn run_subagent<'a>(
                         } else {
                             diff::preview(ctx.workspace, &c.function.name, &c.function.arguments)
                         },
-                        note: (c.function.name == "run_shell").then(|| ctx.shell.card_note()),
+                        note: (c.function.name == "run_shell").then(|| {
+                            ctx.shell
+                                .card_note_with(&extra_folders(state, ctx.conv).unwrap_or_default())
+                        }),
                     })
                     .collect();
                 history.push(ChatMessage {
@@ -2837,7 +2842,7 @@ async fn ask_folder(
     ask: &crate::folders::FolderAsk,
     on_event: &Channel<ChatEvent>,
     cancel: &std::sync::atomic::AtomicBool,
-) -> AppResult<Option<std::path::PathBuf>> {
+) -> AppResult<Option<Vec<std::path::PathBuf>>> {
     if !folder_asks_possible() {
         crate::trace::record_note(
             state,
@@ -2874,17 +2879,23 @@ async fn ask_folder(
         },
     )?;
     let decision = rx.await.unwrap_or(Decision::Deny);
-    let path = std::path::PathBuf::from(&ask.path);
+    let paths: Vec<std::path::PathBuf> = ask.paths.iter().map(std::path::PathBuf::from).collect();
     let (title, granted) = match decision {
         Decision::Deny => ("Folder denied", None),
-        Decision::Approve | Decision::AlwaysAllow => ("Folder allowed once", Some(path)),
+        Decision::Approve | Decision::AlwaysAllow => ("Folder allowed once", Some(paths)),
         Decision::AllowFolder => {
-            crate::folders::add_chat(&state.db.lock().unwrap(), ctx.conv, &path)?;
-            ("Folder allowed for this chat", Some(path))
+            let conn = state.db.lock().unwrap();
+            for p in &paths {
+                crate::folders::add_chat(&conn, ctx.conv, p)?;
+            }
+            ("Folder allowed for this chat", Some(paths))
         }
         Decision::AlwaysFolder => {
-            crate::folders::add_always(&state.db.lock().unwrap(), &path)?;
-            ("Folder always allowed", Some(path))
+            let conn = state.db.lock().unwrap();
+            for p in &paths {
+                crate::folders::add_always(&conn, p)?;
+            }
+            ("Folder always allowed", Some(paths))
         }
     };
     crate::trace::record_note(state, ctx.trace_key, "permission", title, &ask.display);
@@ -2917,32 +2928,50 @@ async fn retry_blocked_shell(
     {
         return Ok(first);
     }
-    let extra = extra_folders(state, ctx.conv)?;
     let places = crate::folders::Places::current(&state.data_dir);
-    let (asks, refused) = crate::folders::shell_candidates(command, ws, &extra, &places);
-    let Some(ask) = asks.first() else {
-        let why = if refused.is_empty() {
-            "The sandbox blocked a write outside the folders this chat may use. Name the target folder with an absolute or `~/` path so the user can be asked to allow it.".to_string()
-        } else {
-            format!(
-                "The sandbox blocked a write to a protected place, which can't be allowed from a chat: {}.",
-                refused.join("; ")
-            )
+    let mut output = output.clone();
+    let mut granted: Vec<std::path::PathBuf> = Vec::new();
+    let mut opened: Vec<String> = Vec::new();
+    // A command can reach a new folder only after the first is open, so ask
+    // up to three times, each time for the folders still blocked.
+    for _ in 0..3 {
+        let mut extra = extra_folders(state, ctx.conv)?;
+        extra.extend(granted.iter().cloned());
+        let (ask, refused) = crate::folders::shell_candidates(command, ws, &extra, &places);
+        let Some(ask) = ask else {
+            let why = if !refused.is_empty() {
+                format!(
+                    "The sandbox blocked a write to a protected place, which can't be allowed from a chat: {}.",
+                    refused.join("; ")
+                )
+            } else if granted.is_empty() {
+                "The sandbox blocked a write outside the folders this chat may use. Name the target folder with an absolute or `~/` path so the user can be asked to allow it.".to_string()
+            } else {
+                "The sandbox still blocked a write, to a folder the command does not name. Name it with an absolute or `~/` path so the user can be asked to allow it.".to_string()
+            };
+            return Ok((false, format!("{output}\n\n{why}")));
         };
-        return Ok((false, format!("{output}\n\n{why}")));
-    };
-    let Some(granted) = ask_folder(state, ctx, call, ask, on_event, cancel).await? else {
-        return Ok((false, format!("{output}\n\n{}", folder_refusal(ask))));
-    };
-    let (ok, again) =
-        execute_call(state, ctx, call, None, overlay, review, false, &[granted]).await?;
-    Ok((
-        ok,
-        format!(
-            "The sandbox blocked a write to `{}`. The user allowed that folder, so the command ran again:\n{again}",
-            ask.display
-        ),
-    ))
+        let Some(more) = ask_folder(state, ctx, call, &ask, on_event, cancel).await? else {
+            return Ok((false, format!("{output}\n\n{}", folder_refusal(&ask))));
+        };
+        granted.extend(more);
+        opened.push(ask.display.clone());
+        let (ok, again) =
+            execute_call(state, ctx, call, None, overlay, review, false, &granted).await?;
+        let note = format!(
+            "The sandbox blocked a write. The user allowed {}, so the command ran again from the start:\n{again}",
+            opened
+                .iter()
+                .map(|d| format!("`{d}`"))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        );
+        if ok || !crate::folders::sandbox_denied(&again) {
+            return Ok((ok, note));
+        }
+        output = note;
+    }
+    Ok((false, output))
 }
 
 async fn run_verify_command(
@@ -3864,6 +3893,89 @@ mod tests {
         );
         crate::scratch::remove(&state.data_dir, &conv.id);
         let _ = std::fs::remove_dir_all(other);
+    }
+
+    /// The real thing on a Mac: Seatbelt blocks an install-style command,
+    /// one card opens the folder, and the rerun succeeds.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn seatbelt_block_asks_once_then_the_command_works() {
+        if !tools::sandbox_exec_available() {
+            return;
+        }
+        let name = format!("oh-folder-e2e-{}", uuid::Uuid::new_v4());
+        let root = crate::folders::home().join(&name);
+        let cmd = format!(
+            "mkdir -p ~/{name} && mkdir -p ~/{name}/pkg-v1.2.3-darwin-arm64 && mv ~/{name}/pkg-v1.2.3-darwin-arm64 ~/{name}/pkg && echo done > ~/{name}/pkg/ok.txt"
+        );
+        let (url, _) = fake_ollama(vec![
+            format!("{{\"message\":{{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"run_shell\",\"arguments\":{{\"command\":\"{cmd}\"}}}}}}]}},\"done\":true}}\n"),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Installed.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["run_shell"]);
+        db::set_setting(&state.db.lock().unwrap(), db::SETTING_SHELL_SANDBOX, "on").unwrap();
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let ask = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find_map(|e| (e["event"] == "approvalNeeded").then(|| e["data"].clone()));
+                if let Some(ask) = ask {
+                    let id = ask["callId"].as_str().unwrap().to_string();
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(Decision::AllowFolder).unwrap();
+                    break ask;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ask) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "install it".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        let ok = std::fs::read_to_string(root.join("pkg/ok.txt")).unwrap_or_default();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(ask["folder"]["display"], format!("~/{name}"));
+        assert_eq!(
+            ok.trim(),
+            "done",
+            "{:?}",
+            msgs.iter().map(|m| &m.content).collect::<Vec<_>>()
+        );
+        assert_eq!(msgs[2].tool_ok, Some(true), "{}", msgs[2].content);
+        assert!(msgs[2].content.contains("ran again"), "{}", msgs[2].content);
+        assert!(
+            msgs[2]
+                .content
+                .contains(&format!("writes only in the workspace, ~/{name}")),
+            "{}",
+            msgs[2].content
+        );
+        let asks = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "approvalNeeded")
+            .count();
+        assert_eq!(asks, 1);
+        crate::scratch::remove(&state.data_dir, &conv.id);
     }
 
     #[tokio::test]

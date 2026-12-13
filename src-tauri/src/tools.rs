@@ -227,6 +227,24 @@ impl ShellPolicy {
         )
     }
 
+    /// The card's note, naming the folders the user allowed besides the workspace.
+    pub fn card_note_with(self, extra: &[PathBuf]) -> String {
+        match self.resolve() {
+            SandboxStatus::Active if !extra.is_empty() => {
+                let home = crate::folders::home();
+                let list = extra
+                    .iter()
+                    .map(|p| crate::folders::display(p, &home))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "Sandboxed with Seatbelt: writes only in the workspace, {list}, /tmp, and /dev/null."
+                )
+            }
+            _ => self.card_note(),
+        }
+    }
+
     pub fn card_note(self) -> String {
         match self.resolve() {
             SandboxStatus::Active => {
@@ -342,13 +360,7 @@ pub fn seatbelt_profile_in(workspace: &Path, extra: &[PathBuf]) -> String {
         .join("\n  ");
     let denies = crate::folders::seatbelt_denies(&crate::folders::home())
         .iter()
-        .map(|(dir, p)| {
-            if *dir {
-                format!("(subpath {})", sb_quote(p))
-            } else {
-                format!("(literal {})", sb_quote(p))
-            }
-        })
+        .map(|p| format!("(subpath {})", sb_quote(p)))
         .collect::<Vec<_>>()
         .join("\n  ");
     format!(
@@ -1159,7 +1171,7 @@ async fn run_shell(ws: &Path, extra: &[PathBuf], cmd: &str, policy: ShellPolicy)
     }
     let text = format!(
         "{}\nexit code: {}\n--- stdout ---\n{}\n--- stderr ---\n{}",
-        policy.card_note(),
+        policy.card_note_with(extra),
         result.code,
         result.stdout,
         result.stderr

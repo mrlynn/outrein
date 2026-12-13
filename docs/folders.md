@@ -23,9 +23,11 @@ When a tool call is allowed but needs a folder outside the chat's own, the call 
 It asks in two cases:
 
 1. **A file tool names a path outside the chat's folder**, such as `write_file` with `~/code/breakout/index.html`. The card asks before the call runs.
-2. **The sandbox blocks a shell command's write.** The harness looks for paths in the command (tokens that start with `/`, `~` or `$HOME`, or climb out with `..`), asks for the first folder outside the allowed ones, and if you allow it, **runs the command again** with that folder writable. The model sees both results.
+2. **The sandbox blocks a shell command's write.** The harness looks for every path in the command (tokens that start with `/`, `~` or `$HOME`, or climb out with `..`), and one card asks for all the folders outside the allowed ones. Nested folders collapse into the outer one. If you allow them, **the command runs again from the start** with those folders writable. If the rerun is blocked again on a folder the command names, you are asked again (at most three times in all). The model sees every result.
 
-The folder asked for is the one the work is about: an existing folder itself, a file's folder, or, for a path that doesn't exist yet, the first missing folder on the way to it. So `mkdir -p ~/code/breakout/src` asks for `~/code/breakout`, not all of `~/code`.
+The folder asked for is the one the work is about: an existing folder itself, a file's folder, or, for a path that doesn't exist yet, the first missing folder on the way to it. So `mkdir -p ~/code/breakout/src` asks for `~/code/breakout`, not all of `~/code`. A node install that runs `tar -xzf node.tar.gz -C ~/.local && mv ~/.local/node-v22.14.0-darwin-arm64 ~/.local/node` asks once, for `~/.local`.
+
+The command card's banner names the extra folders the sandbox lets it write, such as "writes only in the workspace, ~/.local, /tmp, and /dev/null".
 
 The model's system prompt lists the chat's extra folders and says that trying a path in another folder is fine, because you will be asked. It should no longer answer "my sandbox prevents that" without trying.
 
@@ -38,7 +40,7 @@ The model's system prompt lists the chat's extra folders and says that trying a 
 
 ## What can never be allowed
 
-Asking for these fails straight away, with no card, and the model is told why:
+Asking for these, or for anything inside them, fails straight away, with no card, and the model is told why. A folder that only *holds* one of them can be allowed: `~/.local` can be, and `~/.local/bin` inside it stays closed.
 
 - `/` and your home folder itself (and its parents, and other users' home folders)
 - System folders: `/System`, `/usr`, `/bin`, `/sbin`, `/etc`, `/var`, `/private` (except the temp folders), `/Library`, `/Applications`, `/opt`
@@ -46,7 +48,7 @@ Asking for these fails straight away, with no card, and the model is told why:
 - Shell startup files: `~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.zlogin`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`
 - OpenHarness's own data folder, where its settings and permissions live
 
-The Seatbelt profile also denies writes to `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/Library/Keychains`, `~/Library/LaunchAgents` and the shell startup files, even when the chat's own folder contains them (for example, if you chose your home folder as a workspace).
+The Seatbelt profile ends with a deny for every home-folder entry in that list (plus `~/Library/Keychains` and `~/Library/LaunchAgents`), so they stay closed inside an allowed folder, and even when the chat's own folder contains them (for example, if you chose your home folder as a workspace). File tools refuse them the same way.
 
 ## Edits outside the chat's folder
 

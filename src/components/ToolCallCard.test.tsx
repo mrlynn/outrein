@@ -68,7 +68,7 @@ describe("Approval card rules", () => {
 
 describe("Folder ask", () => {
   const MKDIR: ToolCall = { id: "c3", name: "run_shell", arguments: { command: "mkdir -p ~/code/breakout" } };
-  const folder = { path: "/Users/me/code/breakout", display: "~/code/breakout", reason: "write" as const };
+  const folder = { path: "/Users/me/code/breakout", paths: ["/Users/me/code/breakout"], display: "~/code/breakout", reason: "write" as const };
 
   it("offers once, this chat, always and deny, with this chat as the default", async () => {
     const user = userEvent.setup();
