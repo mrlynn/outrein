@@ -5,7 +5,7 @@
 //! workspace, the same way a bake-off does. The original folder changes only
 //! when the user applies the resulting changeset.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
@@ -166,8 +166,11 @@ pub async fn run(
         let workspace = parent
             .conversation_id
             .as_deref()
-            .and_then(|id| db::get_workspace(&conn, id).ok().flatten())
-            .map(PathBuf::from)
+            .and_then(|id| {
+                crate::scratch::existing(&conn, &state.data_dir, id)
+                    .ok()
+                    .flatten()
+            })
             .filter(|path| path.is_dir());
         let review = parent
             .conversation_id

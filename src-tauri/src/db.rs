@@ -640,6 +640,17 @@ pub fn touch_conversation(conn: &Connection, id: &str, model: &str) -> AppResult
     Ok(())
 }
 
+pub fn conversation_exists(conn: &Connection, id: &str) -> AppResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM conversations WHERE id = ?1",
+            params![id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
     Ok(())

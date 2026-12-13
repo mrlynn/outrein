@@ -296,8 +296,9 @@ const MAX_INSTRUCTIONS: usize = 6_000;
 
 const REVIEW_NOTE: &str = "\n\nEdits from write_file and search_replace are staged for the user to review and are not written until the user accepts them. read_file, grep, glob, and list_dir in this turn see the staged files. The user may apply or reject the whole changeset, individual files, or individual hunks. If they reject something, you will be told and should revise it.";
 
-fn system_prompt(workspace: Option<&str>, num_ctx: u32) -> String {
+fn system_prompt(workspace: Option<&str>, scratch: bool, num_ctx: u32) -> String {
     let ws = match workspace {
+        Some(w) if scratch => crate::scratch::prompt_note(w),
         Some(w) => format!("The user's workspace folder is `{w}`. File paths in tool calls are relative to it."),
         None => "No workspace folder is set, so file and shell tools will fail. If the user wants file work, ask them to choose a workspace folder.".into(),
     };
@@ -324,6 +325,19 @@ fn system_prompt(workspace: Option<&str>, num_ctx: u32) -> String {
         prompt.push_str(&extra);
     }
     prompt
+}
+
+/// Tells the model whether it can make pictures, so it neither claims it
+/// can't when image_generate is on offer, nor invents a tool that isn't.
+fn image_note(tool_defs: &[Value]) -> String {
+    let offered = tool_defs
+        .iter()
+        .any(|d| d["function"]["name"] == crate::imagegen::GENERATE_TOOL);
+    if offered {
+        "When the user asks for a picture, illustration or photo, call image_generate: it saves the image to the folder and shows it in the chat. Don't say you can't make images. For a logo, icon or diagram, an SVG file written with write_file also works.".into()
+    } else {
+        "Image generation isn't set up in OpenHarness, so there is no image_generate tool. If the user asks for a picture, tell them they can turn it on in Settings › Images, and offer to draw it as an SVG file with write_file in the meantime.".into()
+    }
 }
 
 /// OPENHARNESS.md and AGENTS.md from the workspace, capped so they cannot fill the window.
@@ -460,7 +474,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         }
     }
 
-    let (user_message, workspace, profile, is_first) = {
+    let (user_message, (workspace, scratch), profile, is_first) = {
         let conn = state.db.lock().unwrap();
         let is_first = db::list_messages(&conn, &conv)?.is_empty();
         let m = db::insert_message_with(
@@ -480,7 +494,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         }
         (
             m,
-            db::get_workspace(&conn, &conv)?,
+            // No folder chosen: the chat's scratch folder, so tools can always write.
+            {
+                let (ws, scratch) = crate::scratch::effective(&conn, &state.data_dir, &conv)?;
+                (Some(ws), scratch)
+            },
             crate::profiles::for_conversation(&conn, &conv)?,
             is_first,
         )
@@ -550,6 +568,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         Vec::new()
     };
     let skills_note = skills::catalog_note(&offered_skills);
+    let image_note = use_tools.then(|| image_note(&tool_defs));
     if !offered_skills.is_empty() {
         tool_defs.push(skills::tool_def(&offered_skills));
     }
@@ -619,6 +638,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             let mut parts: Vec<String> = profile_prompt.iter().cloned().collect();
             parts.extend(started.context);
             parts.extend(skills_note.clone());
+            parts.extend(image_note.clone());
             (!parts.is_empty()).then(|| parts.join("\n\n"))
         };
         if let Some((name, args)) = skills::parse_slash(&content)
@@ -634,6 +654,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     turn_id: &turn_id,
                     chat_model: &model,
                     workspace: workspace.as_deref(),
+                    scratch,
                     ws_path: ws_path.as_deref(),
                     profile_prompt: profile_prompt.as_deref(),
                     profile: profile.as_ref(),
@@ -662,6 +683,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     chat_model: &model,
                     use_tools,
                     workspace: workspace.as_deref(),
+                    scratch,
                     profile_prompt: profile_prompt.as_deref(),
                     verify_note: verify_note.as_deref(),
                     review_note,
@@ -930,6 +952,8 @@ struct StepEnv<'a> {
     chat_model: &'a str,
     use_tools: bool,
     workspace: Option<&'a str>,
+    /// The workspace is the chat's scratch folder, not one the user chose.
+    scratch: bool,
     profile_prompt: Option<&'a str>,
     verify_note: Option<&'a str>,
     review_note: Option<&'a str>,
@@ -1060,7 +1084,7 @@ async fn stream_once(
     };
     let mut wire = Vec::with_capacity(history.len() + 1);
     if env.use_tools {
-        let mut sys = system_prompt(env.workspace, prefs.num_ctx);
+        let mut sys = system_prompt(env.workspace, env.scratch, prefs.num_ctx);
         if let Some(pp) = env.profile_prompt {
             sys.push_str("\n\n");
             sys.push_str(pp);
@@ -1593,6 +1617,7 @@ struct PlanPhase<'a> {
     turn_id: &'a str,
     chat_model: &'a str,
     workspace: Option<&'a str>,
+    scratch: bool,
     ws_path: Option<&'a std::path::Path>,
     profile_prompt: Option<&'a str>,
     profile: Option<&'a crate::profiles::Profile>,
@@ -1645,6 +1670,7 @@ async fn plan_phase(
                 chat_model: p.chat_model,
                 use_tools: true,
                 workspace: p.workspace,
+                scratch: p.scratch,
                 profile_prompt: p.profile_prompt,
                 verify_note: None,
                 review_note: None,
@@ -2666,13 +2692,29 @@ mod tests {
 
     #[test]
     fn prompt_mentions_workspace_and_edit_tools() {
-        let prompt = system_prompt(Some("/Users/me/proj"), 8192);
+        let prompt = system_prompt(Some("/Users/me/proj"), false, 8192);
         assert!(prompt.contains("/Users/me/proj"));
         assert!(prompt.contains("search_replace"));
         assert!(prompt.contains("grep"));
         assert!(prompt.contains("search_code"));
         assert!(!prompt.contains("# Repository map"));
-        assert!(system_prompt(None, 8192).contains("No workspace"));
+        assert!(system_prompt(None, false, 8192).contains("No workspace"));
+    }
+
+    #[test]
+    fn scratch_prompt_says_where_files_go() {
+        let prompt = system_prompt(Some("/Data/scratch/abc"), true, 8192);
+        assert!(prompt.contains("scratch folder at `/Data/scratch/abc`"));
+        assert!(prompt.contains("Do not ask the user to choose a folder"));
+        assert!(!prompt.contains("The user's workspace folder"));
+    }
+
+    #[test]
+    fn image_note_follows_the_offered_tools() {
+        let none = image_note(&[]);
+        assert!(none.contains("Settings › Images"));
+        let offered = serde_json::json!({"type":"function","function":{"name":"image_generate"}});
+        assert!(image_note(&[offered]).contains("call image_generate"));
     }
 
     #[test]
@@ -2686,7 +2728,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("secret.rs"), "pub fn hidden() {}\n").unwrap();
-        let prompt = system_prompt(Some(dir.to_str().unwrap()), 8192);
+        let prompt = system_prompt(Some(dir.to_str().unwrap()), false, 8192);
         assert!(prompt.contains("# Repository map"), "{prompt}");
         assert!(prompt.contains("pub struct Widget"), "{prompt}");
         assert!(prompt.contains("src/"), "{prompt}");
@@ -2700,13 +2742,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "Always run the tests.").unwrap();
         std::fs::write(dir.join("OPENHARNESS.md"), "Prefer small patches.").unwrap();
-        let prompt = system_prompt(Some(dir.to_str().unwrap()), 8192);
+        let prompt = system_prompt(Some(dir.to_str().unwrap()), false, 8192);
         assert!(prompt.contains("Always run the tests."));
         assert!(prompt.contains("Prefer small patches."));
         assert!(prompt.contains("# Project instructions"));
         let huge = "word ".repeat(5_000);
         std::fs::write(dir.join("AGENTS.md"), &huge).unwrap();
-        let capped = system_prompt(Some(dir.to_str().unwrap()), 8192);
+        let capped = system_prompt(Some(dir.to_str().unwrap()), false, 8192);
         assert!(capped.contains("[instructions truncated]"));
         assert!(capped.chars().count() < huge.chars().count());
         let _ = std::fs::remove_dir_all(&dir);
@@ -3890,6 +3932,47 @@ mod tests {
             "original"
         );
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn a_chat_without_a_folder_writes_to_its_scratch_folder() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"robot.svg\",\"content\":\"<svg/>\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Saved robot.svg.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "make me an svg".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        let scratch = crate::scratch::dir(&state.data_dir, &conv.id).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(scratch.join("robot.svg")).unwrap(),
+            "<svg/>"
+        );
+        let first = &seen.lock().unwrap()[0];
+        assert!(first.contains("private scratch folder"), "{first}");
+        assert!(first.contains("Settings › Images"), "{first}");
+        // The chat still has no folder of its own.
+        assert_eq!(
+            db::get_workspace(&state.db.lock().unwrap(), &conv.id).unwrap(),
+            None
+        );
+        crate::scratch::remove(&state.data_dir, &conv.id);
     }
 
     #[tokio::test]

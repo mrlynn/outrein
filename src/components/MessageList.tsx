@@ -3,7 +3,7 @@ import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit } from "../api";
 import { MessageBubble, ModelLabel } from "./MessageBubble";
-import { ToolCallCard } from "./ToolCallCard";
+import { ToolCallCard, type FileActions } from "./ToolCallCard";
 
 interface Props {
   messages: Message[];
@@ -26,6 +26,8 @@ interface Props {
   onComparePrompt?: (prompt: string) => void;
   /** Marks the first differing token on one saved assistant reply. */
   divergence?: { messageId: string; index: number; label: string } | null;
+  /** Buttons for files the agent saved: open, show in Finder, save a copy. */
+  fileActions?: FileActions;
 }
 
 export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"; children: React.ReactNode; onClose?: () => void }) {
@@ -72,6 +74,7 @@ export function MessageList({
   onInspect,
   onComparePrompt,
   divergence,
+  fileActions,
 }: Props) {
   const busy = streamingText !== null;
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
@@ -127,6 +130,7 @@ export function MessageList({
                     approvalHint={approvalHints?.[call.id]}
                     running={busy}
                     onDecide={(d) => onDecide(call.id, d)}
+                    fileActions={fileActions}
                   />
                 ))}
               </Box>

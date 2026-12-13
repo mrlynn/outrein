@@ -12,6 +12,7 @@ import CheckIcon from "@mui/icons-material/CheckRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import PanToolIcon from "@mui/icons-material/PanToolOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
+import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { toDataUrl } from "../ui/images";
 import { api, type ApprovalHint, type Decision, type Message, type Permission, type ToolCall } from "../api";
 
@@ -24,6 +25,67 @@ interface Props {
   running: boolean;
   model?: string | null;
   onDecide: (decision: Decision) => void;
+  /** Open, show in Finder, and save a copy of a file this call saved. */
+  fileActions?: FileActions;
+}
+
+export interface FileActions {
+  /** The chat's folder is its scratch folder, not one the user chose. */
+  scratch: boolean;
+  open: (path: string) => void;
+  reveal: (path: string) => void;
+  saveAs: (path: string) => void;
+}
+
+/**
+ * The file a finished call saved, if any: write_file's path, or the image an
+ * image tool saved. Staged (review) writes say something else, so they have none.
+ */
+export function savedFile(call: ToolCall, result: Message | undefined): string | null {
+  if (!result?.toolOk) return null;
+  const a = call.arguments as Arg;
+  if (call.name === "write_file" && a.path && result.content.startsWith("Wrote ")) return a.path;
+  if (call.name === "image_generate" || call.name === "image_edit" || call.name === "transform_image") {
+    const m = /^Saved (\S+?\.(?:png|jpe?g|webp|gif))\b/i.exec(result.content);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** An SVG the model wrote, as an image URL: shown inline, where scripts in it can't run. */
+export function svgPreview(call: ToolCall, file: string | null): string | null {
+  const content = (call.arguments as Arg).content;
+  if (!file || !/\.svg$/i.test(file) || typeof content !== "string" || !content.includes("<svg")) return null;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`;
+}
+
+function FileRow({ file, actions }: { file: string; actions: FileActions }) {
+  const name = file.split("/").pop() || file;
+  return (
+    <Box
+      sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 0.25, pb: 0.75, flexWrap: "wrap" }}
+      aria-label={`Saved file ${name}`}
+      role="group"
+    >
+      <InsertDriveFileIcon sx={{ fontSize: 14, color: "var(--oh-label-2)" }} />
+      <Typography noWrap sx={{ ...mono, maxWidth: 260 }} title={file}>
+        {name}
+      </Typography>
+      {actions.scratch && (
+        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>in scratch</Typography>
+      )}
+      <Box sx={{ flex: 1 }} />
+      <Button size="small" sx={{ minWidth: 0, py: 0 }} onClick={() => actions.open(file)}>
+        Open
+      </Button>
+      <Button size="small" sx={{ minWidth: 0, py: 0 }} onClick={() => actions.reveal(file)}>
+        Show in Finder
+      </Button>
+      <Button size="small" sx={{ minWidth: 0, py: 0 }} onClick={() => actions.saveAs(file)}>
+        Save As…
+      </Button>
+    </Box>
+  );
 }
 
 const mono = { fontFamily: "var(--oh-mono)", fontSize: 12 };
@@ -205,7 +267,7 @@ function StatusGlyph({ state }: { state: "ask" | "ok" | "fail" | "running" | "id
  * One step of the agent's trace: what it did, whether it worked, and, while the
  * agent waits, the approval prompt. ↩ allows, ⎋ denies.
  */
-export function ToolCallCard({ call, result, awaitingApproval, approvalHint, running, model, onDecide }: Props) {
+export function ToolCallCard({ call, result, awaitingApproval, approvalHint, running, model, onDecide, fileActions }: Props) {
   const [open, setOpen] = useState(false);
   const allowRef = useRef<HTMLButtonElement>(null);
   const { verb, object, Icon } = describeCall(call);
@@ -216,6 +278,8 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
   }, [awaitingApproval]);
 
   const expanded = open || awaitingApproval;
+  const file = savedFile(call, result);
+  const svg = svgPreview(call, file);
 
   return (
     <Box
@@ -312,6 +376,24 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             ))}
           </Box>
         )}
+
+        {svg && (
+          <Box sx={{ px: 1.25, pt: 0.5, pb: 0.5 }}>
+            <Box
+              component="img"
+              src={svg}
+              alt={`Preview of ${file}`}
+              sx={{
+                maxWidth: 320,
+                maxHeight: 320,
+                borderRadius: "8px",
+                bgcolor: "var(--oh-content)",
+                boxShadow: "0 0 0 0.5px var(--oh-separator), 0 2px 10px rgba(0,0,0,0.08)",
+              }}
+            />
+          </Box>
+        )}
+        {file && fileActions && <FileRow file={file} actions={fileActions} />}
 
         <Collapse in={expanded} timeout={180}>
           <Box sx={{ px: 1.25, pb: 1.25 }}>

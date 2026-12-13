@@ -224,6 +224,28 @@ export function modelName(key: string): string {
   return i >= 0 ? key.slice(i + 2) : key;
 }
 
+/** A chat's scratch folder: where tools work when no workspace folder is chosen. */
+export interface ScratchInfo {
+  path: string;
+  exists: boolean;
+  /** Newest first, at most 50. Paths are relative to the scratch folder. */
+  files: { path: string; bytes: number }[];
+  fileCount: number;
+  bytes: number;
+}
+
+export interface ScratchPromoted {
+  workspace: string;
+  moved: number;
+  /** Names already taken in the folder, as "old → new". */
+  renamed: string[];
+}
+
+export interface ScratchSettings {
+  /** Remove scratch folders untouched for this many days. 0 keeps them. */
+  retentionDays: number;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -1412,6 +1434,14 @@ export const api = {
     invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),
   setWorkspace: (id: string, workspace: string | null) =>
     invoke<void>("set_workspace", { id, workspace }),
+  scratchInfo: (id: string) => invoke<ScratchInfo>("scratch_info", { id }),
+  promoteScratch: (id: string, dest: string) => invoke<ScratchPromoted>("promote_scratch", { id, dest }),
+  /** Copies a file of the chat (relative to its folder, or absolute inside it) to `dest`. */
+  saveChatFile: (id: string, path: string, dest: string) => invoke<void>("save_chat_file", { id, path, dest }),
+  /** Opens a file of the chat with its default app, or shows it in Finder. */
+  openChatFile: (id: string, path: string, reveal: boolean) => invoke<void>("open_chat_file", { id, path, reveal }),
+  getScratchSettings: () => invoke<ScratchSettings>("get_scratch_settings"),
+  setScratchSettings: (settings: ScratchSettings) => invoke<ScratchSettings>("set_scratch_settings", { settings }),
   listTurnEdits: (conversationId: string) =>
     invoke<TurnEdit[]>("list_turn_edits", { conversationId }),
   revertTurn: (conversationId: string, messageId: string) =>

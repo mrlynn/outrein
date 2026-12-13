@@ -168,7 +168,8 @@ struct RunCmd {
     /// backend::model key, as `list models` shows it. Defaults to the profile's model.
     #[arg(long, short)]
     model: Option<String>,
-    /// Workspace folder the tools work in.
+    /// Workspace folder the tools work in. Without one, the chat's scratch
+    /// folder under the app's data directory.
     #[arg(long, short)]
     workspace: Option<PathBuf>,
     /// Profile id or name.

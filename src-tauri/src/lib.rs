@@ -39,6 +39,7 @@ mod repo_map;
 mod repro;
 mod router;
 mod rules;
+mod scratch;
 mod skills;
 mod subagent;
 mod think;
@@ -644,7 +645,83 @@ fn rename_conversation(state: State<'_, AppState>, id: String, title: String) ->
 
 #[tauri::command]
 fn delete_conversation(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    db::delete_conversation(&state.db.lock().unwrap(), &id)
+    db::delete_conversation(&state.db.lock().unwrap(), &id)?;
+    scratch::remove(&state.data_dir, &id);
+    Ok(())
+}
+
+/// The chat's scratch folder and the files in it.
+#[tauri::command]
+fn scratch_info(state: State<'_, AppState>, id: String) -> AppResult<scratch::ScratchInfo> {
+    scratch::info(&state.data_dir, &id)
+}
+
+/// Moves the chat's scratch files into `dest`, which becomes its workspace.
+#[tauri::command]
+fn promote_scratch(
+    state: State<'_, AppState>,
+    id: String,
+    dest: String,
+) -> AppResult<scratch::Promoted> {
+    scratch::promote(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &id,
+        std::path::Path::new(&dest),
+    )
+}
+
+/// Copies one of the chat's files to where a Save dialog pointed.
+#[tauri::command]
+fn save_chat_file(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    dest: String,
+) -> AppResult<()> {
+    scratch::save_copy(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &id,
+        &path,
+        std::path::Path::new(&dest),
+    )
+}
+
+/// Opens one of the chat's files (in its workspace or scratch folder) with
+/// its default app, or shows it in Finder.
+#[tauri::command]
+fn open_chat_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    reveal: bool,
+) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let full = scratch::resolve_file(&state.db.lock().unwrap(), &state.data_dir, &id, &path)?;
+    let res = if reveal {
+        app.opener().reveal_item_in_dir(&full)
+    } else {
+        app.opener().open_path(full.to_string_lossy(), None::<&str>)
+    };
+    res.map_err(|e| AppError::Other(e.to_string()))
+}
+
+#[tauri::command]
+fn get_scratch_settings(state: State<'_, AppState>) -> AppResult<scratch::ScratchSettings> {
+    scratch::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_scratch_settings(
+    state: State<'_, AppState>,
+    settings: scratch::ScratchSettings,
+) -> AppResult<scratch::ScratchSettings> {
+    let conn = state.db.lock().unwrap();
+    let saved = scratch::save(&conn, settings)?;
+    scratch::prune(&conn, &state.data_dir, std::time::SystemTime::now())?;
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -2724,9 +2801,11 @@ pub fn run() {
             menu::install(app.handle())?;
             let dir = app.path().app_data_dir()?;
             let db_path = dir.join("openharness.db");
+            let data_dir = dir.clone();
             app.manage(AppState::open(dir)?);
             std::thread::spawn(move || {
                 if let Ok(conn) = db::open(&db_path) {
+                    let _ = scratch::prune(&conn, &data_dir, std::time::SystemTime::now());
                     let _ = cost::refresh_power(&conn);
                 }
             });
@@ -2771,6 +2850,12 @@ pub fn run() {
             create_comparison,
             rename_conversation,
             delete_conversation,
+            scratch_info,
+            promote_scratch,
+            save_chat_file,
+            open_chat_file,
+            get_scratch_settings,
+            set_scratch_settings,
             set_workspace,
             list_turn_edits,
             revert_turn,

@@ -639,6 +639,34 @@ const IMAGEGEN_CHAT: Message[] = [
   { ...IMAGE_CHAT[1], id: "ga2", content: "Done. It is saved as `images/triangle.png` in the workspace." },
 ];
 
+const ROBOT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 400 400"><rect width="400" height="400" rx="24" fill="#16213e"/><line x1="200" y1="70" x2="200" y2="105" stroke="#e0e0e0" stroke-width="5" stroke-linecap="round"/><circle cx="200" cy="60" r="10" fill="#ff6b6b"/><rect x="130" y="105" width="140" height="110" rx="28" fill="#4ecca3"/><rect x="150" y="125" width="100" height="70" rx="16" fill="#0f1626"/><circle cx="180" cy="158" r="9" fill="#4ecca3"/><circle cx="220" cy="158" r="9" fill="#4ecca3"/><path d="M 182 178 Q 200 190 218 178" stroke="#4ecca3" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="145" y="225" width="110" height="90" rx="20" fill="#4ecca3"/><rect x="165" y="245" width="70" height="45" rx="10" fill="#0f1626"/><rect x="112" y="235" width="24" height="60" rx="12" fill="#3aafa9"/><rect x="264" y="235" width="24" height="60" rx="12" fill="#3aafa9"/><rect x="165" y="320" width="24" height="30" rx="10" fill="#3aafa9"/><rect x="211" y="320" width="24" height="30" rx="10" fill="#3aafa9"/></svg>`;
+
+/** A chat with no workspace folder: the SVG lands in the scratch folder. */
+const SCRATCH_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "su1", images: null, content: "Yes, make an SVG of yourself." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "sa1",
+    content: "",
+    toolCalls: [{ id: "sc1", name: "write_file", arguments: { path: "openharness.svg", content: ROBOT_SVG } }],
+  },
+  {
+    ...IMAGE_CHAT[1],
+    id: "st1",
+    role: "tool",
+    content: `Wrote ${ROBOT_SVG.length} bytes to openharness.svg`,
+    toolCallId: "sc1",
+    toolName: "write_file",
+    toolOk: true,
+    images: null,
+  },
+  {
+    ...IMAGE_CHAT[1],
+    id: "sa2",
+    content: "Here's a little green robot with a face-screen and an antenna. It's saved as `openharness.svg` in this chat's scratch folder.",
+  },
+];
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -751,6 +779,7 @@ type Screen =
   | "images"
   | "imagegen"
   | "imagegen-chat"
+  | "scratch"
   | "hooks"
   | "websearch"
   | "subagents"
@@ -796,6 +825,7 @@ function screenFromHash(): Screen {
     case "images":
     case "imagegen":
     case "imagegen-chat":
+    case "scratch":
     case "hooks":
     case "websearch":
     case "subagents":
@@ -857,6 +887,7 @@ function sectionFor(screen: Screen): Section {
     case "images":
     case "imagegen":
     case "imagegen-chat":
+    case "scratch":
     case "hooks":
     case "websearch":
     case "subagents":
@@ -1241,6 +1272,36 @@ export function PreviewApp() {
                 transformFixture
               />
             </Box>
+          </ScreenFrame>
+        )}
+        {screen === "scratch" && (
+          <ScreenFrame
+            title="What do you look like?"
+            active
+            width={800}
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message qwen3:8b"
+                accessories={<ComposerSummary summary="Tools on · 8.2k context · scratch folder">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={SCRATCH_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+              fileActions={{ scratch: true, open: () => {}, reveal: () => {}, saveAs: () => {} }}
+            />
           </ScreenFrame>
         )}
         {screen === "imagegen-chat" && (
