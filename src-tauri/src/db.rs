@@ -422,6 +422,39 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN branch_id TEXT;
     CREATE INDEX idx_messages_branch ON messages(branch_id);
     "#,
+    // v24: pin and archive chats, where a chat's title came from, and a
+    // full-text index over what people and models wrote (search.rs).
+    r#"
+    ALTER TABLE conversations ADD COLUMN pinned_at TEXT;
+    ALTER TABLE conversations ADD COLUMN archived_at TEXT;
+    ALTER TABLE conversations ADD COLUMN title_source TEXT;
+    CREATE VIRTUAL TABLE messages_fts USING fts5(
+        content,
+        conversation_id UNINDEXED,
+        message_id UNINDEXED,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    INSERT INTO messages_fts (content, conversation_id, message_id)
+        SELECT content, conversation_id, id FROM messages
+        WHERE role IN ('user', 'assistant') AND content <> '';
+    CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages
+        WHEN new.role IN ('user', 'assistant') AND new.content <> ''
+    BEGIN
+        INSERT INTO messages_fts (content, conversation_id, message_id)
+        VALUES (new.content, new.conversation_id, new.id);
+    END;
+    CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages
+    BEGIN
+        DELETE FROM messages_fts WHERE message_id = old.id;
+    END;
+    CREATE TRIGGER messages_fts_update AFTER UPDATE OF content ON messages
+    BEGIN
+        DELETE FROM messages_fts WHERE message_id = old.id;
+        INSERT INTO messages_fts (content, conversation_id, message_id)
+        SELECT new.content, new.conversation_id, new.id
+        WHERE new.role IN ('user', 'assistant') AND new.content <> '';
+    END;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -472,6 +505,12 @@ fn now() -> String {
 pub struct Conversation {
     pub id: String,
     pub title: String,
+    /// When the chat was pinned to the top of the sidebar.
+    #[serde(default)]
+    pub pinned_at: Option<String>,
+    /// When the chat was archived out of the main list.
+    #[serde(default)]
+    pub archived_at: Option<String>,
     pub model: Option<String>,
     pub workspace: Option<String>,
     pub profile_id: Option<String>,
@@ -542,7 +581,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
@@ -550,6 +589,8 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
         Ok(Conversation {
             id: r.get(0)?,
             title: r.get(1)?,
+            pinned_at: r.get(10)?,
+            archived_at: r.get(11)?,
             model: r.get(2)?,
             workspace: r.get(3)?,
             created_at: r.get(4)?,
@@ -572,6 +613,8 @@ pub fn create_conversation(
     let c = Conversation {
         id: uuid::Uuid::new_v4().to_string(),
         title: "New chat".into(),
+        pinned_at: None,
+        archived_at: None,
         model,
         workspace,
         profile_id: None,

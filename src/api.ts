@@ -262,8 +262,21 @@ export interface Conversation {
   reviewEdits: boolean | null;
   /** Null inherits the profile's plan mode. True or false overrides it for this chat. */
   planFirst: boolean | null;
+  /** When the chat was pinned to the top of the sidebar, or null. */
+  pinnedAt?: string | null;
+  /** When the chat was archived out of the sidebar, or null. */
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The best match for a search in one chat. */
+export interface SearchHit {
+  conversationId: string;
+  messageId: string;
+  role: string;
+  /** Words around the match. Matches sit between U+0002 and U+0003. */
+  snippet: string;
 }
 
 export interface ToolCall {
@@ -1773,6 +1786,12 @@ export const api = {
   renameConversation: (id: string, title: string) =>
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
+  searchChats: (query: string) => invoke<SearchHit[]>("search_chats", { query }),
+  setChatPinned: (id: string, pinned: boolean) => invoke<void>("set_chat_pinned", { id, pinned }),
+  setChatArchived: (id: string, archived: boolean) => invoke<void>("set_chat_archived", { id, archived }),
+  writeChatTitle: (id: string) => invoke<string | null>("write_chat_title", { id }),
+  getAutoTitles: () => invoke<boolean>("get_auto_titles"),
+  setAutoTitles: (on: boolean) => invoke<void>("set_auto_titles", { on }),
   listMessages: (conversationId: string) =>
     invoke<Message[]>("list_messages", { conversationId }),
   /** Stores the turn that starts at this user message so it can be sent again. */

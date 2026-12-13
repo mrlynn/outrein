@@ -229,7 +229,13 @@ pub fn copy_to_new_chat(
         .filter(|c| {
             !matches!(
                 c.as_str(),
-                "id" | "title" | "created_at" | "updated_at" | "compare_group"
+                "id" | "title"
+                    | "created_at"
+                    | "updated_at"
+                    | "compare_group"
+                    | "pinned_at"
+                    | "archived_at"
+                    | "title_source"
             )
         })
         .collect();

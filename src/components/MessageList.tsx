@@ -140,7 +140,7 @@ export function MessageList({
         const name = m.role === "assistant" && m.model ? modelName(m.model) : null;
         const edit = m.role === "user" ? edits.get(m.id) : undefined;
         return (
-          <Box key={m.id}>
+          <Box key={m.id} data-message-id={m.id}>
             {(m.content || !m.toolCalls?.length || m.tokens) && (
               <MessageBubble
                 role={m.role}
