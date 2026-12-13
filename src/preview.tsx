@@ -1372,7 +1372,14 @@ export function PreviewApp() {
               streamingModel="ollama::qwen4:latest"
               awaiting={new Set([FOLDER_ASK_ID])}
               approvalHints={{
-                [FOLDER_ASK_ID]: { folder: { path: "/Users/michael/code/breakout", display: "~/code/breakout", reason: "write" } },
+                [FOLDER_ASK_ID]: {
+                  folder: {
+                    path: "/Users/michael/code/breakout",
+                    paths: ["/Users/michael/code/breakout"],
+                    display: "~/code/breakout",
+                    reason: "write",
+                  },
+                },
               }}
               notices={[]}
               onDecide={() => {}}

@@ -311,8 +311,11 @@ export type Decision = "approve" | "alwaysAllow" | "allowFolder" | "alwaysFolder
 
 /** A folder outside the chat's own that an allowed tool call needs. */
 export interface FolderAsk {
+  /** The first folder. */
   path: string;
-  /** Such as `~/code/breakout`. */
+  /** Every folder the ask opens: a shell command can need several. */
+  paths: string[];
+  /** Such as `~/code/breakout`, or several joined with commas. */
   display: string;
   /** `write`: the sandbox blocked a write. `use`: a file tool named a path there. */
   reason: "write" | "use";
