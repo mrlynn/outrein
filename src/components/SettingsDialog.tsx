@@ -32,6 +32,7 @@ import { CommandRulesSection } from "./CommandRulesSection";
 import { HooksSection } from "./HooksSection";
 import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
+import { WebSearchSection } from "./WebSearchSection";
 import SkillIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { McpServersSection } from "./McpServersSection";
 
@@ -437,6 +438,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
               </TableBody>
             </Table>
             <CommandRulesSection />
+            <WebSearchSection onSaved={reloadTools} />
           </>
         )}
         {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}

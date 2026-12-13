@@ -473,7 +473,8 @@ async fn run_tool(
         return (false, failures::invalid_json_sent_back(err));
     }
     let name = call.function.name.as_str();
-    let builtin = name == "verify" || tools::specs().iter().any(|spec| spec.name == name);
+    let web = name == crate::websearch::WEB_SEARCH_TOOL;
+    let builtin = name == "verify" || web || tools::specs().iter().any(|spec| spec.name == name);
     if !builtin {
         return (false, failures::unknown_tool_sent_back(name));
     }
@@ -511,6 +512,13 @@ async fn run_tool(
         }
         Ok(_) => {}
         Err(err) => return (false, err.to_string()),
+    }
+    if web {
+        let settings = match crate::websearch::load(&state.db.lock().unwrap()) {
+            Ok(s) => s,
+            Err(err) => return (false, err.to_string()),
+        };
+        return crate::websearch::run(&state.http, &settings, &call.function.arguments).await;
     }
     if review && router::is_edit(name) {
         let Some(workspace) = workspace else {

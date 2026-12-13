@@ -9,6 +9,7 @@ import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { PlanReview } from "./components/PlanReview";
 import { HooksSection } from "./components/HooksSection";
+import { WebSearchSection } from "./components/WebSearchSection";
 import { SubagentsSection } from "./components/SubagentsSection";
 import { SkillsSection } from "./components/SkillsSection";
 import { SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
@@ -721,6 +722,7 @@ type Screen =
   | "plan"
   | "images"
   | "hooks"
+  | "websearch"
   | "subagents"
   | "skills"
   | "slash"
@@ -763,6 +765,7 @@ function screenFromHash(): Screen {
     case "plan":
     case "images":
     case "hooks":
+    case "websearch":
     case "subagents":
     case "skills":
     case "slash":
@@ -821,6 +824,7 @@ function sectionFor(screen: Screen): Section {
     case "plan":
     case "images":
     case "hooks":
+    case "websearch":
     case "subagents":
     case "skills":
     case "slash":
@@ -1084,6 +1088,13 @@ export function PreviewApp() {
         )}
         {(screen === "tokens" || screen === "tokens-popover" || screen === "diverge" || screen === "context" || screen === "recall") && (
           <LensPreview screen={screen} />
+        )}
+        {screen === "websearch" && (
+          <ScreenFrame title="Settings · Tools" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <WebSearchSection fixture={{ provider: "searxng", url: "http://localhost:8080", apiKey: "", results: 5 }} />
+            </Box>
+          </ScreenFrame>
         )}
         {screen === "hooks" && (
           <ScreenFrame title="Settings · Hooks" active width={860}>
