@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { runState } from "./runState";
 import {
   api,
   type ApprovalHint,
@@ -146,6 +147,9 @@ export function useAgentRun(conversationId: string | null) {
     setSuggesting(false);
     const seq = ++runSeq.current;
     const started = performance.now();
+    runState.start(id);
+    let cancelled = false;
+    let failedRun = false;
     let chunks = 0;
     let firstChunk = 0;
     let lastPaint = 0;
@@ -275,6 +279,7 @@ export function useAgentRun(conversationId: string | null) {
             api.listTurnEdits(id).then(setTurnEdits);
             break;
           case "finished":
+            cancelled = ev.data.cancelled;
             drop();
             setStats({
               tokensPerSecond: ev.data.tokensPerSecond,
@@ -297,8 +302,15 @@ export function useAgentRun(conversationId: string | null) {
         }
       });
     } catch (e) {
+      failedRun = true;
       setError(String(e));
     } finally {
+      runState.finish({
+        conversationId: id,
+        background: convRef.current !== id || document.visibilityState === "hidden" || !document.hasFocus(),
+        cancelled,
+        failed: failedRun,
+      });
       drop();
       setStreamingText(null);
       setStreamingThink("");

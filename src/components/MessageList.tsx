@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
+import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
+import WorkIcon from "@mui/icons-material/HandymanOutlined";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit, type TurnVersions } from "../api";
@@ -6,6 +9,7 @@ import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel } from "./MessageBubble";
 import { ToolCallCard, type FileActions } from "./ToolCallCard";
 import { useFeatures } from "../features";
+import { formatDuration, summarizeWork } from "../ui/work";
 
 interface Props {
   messages: Message[];
@@ -48,6 +52,106 @@ interface Props {
   currentModel?: string;
   /** Time and speed of the newest run, shown under its reply. */
   lastRunStats?: string | null;
+  /** Starts finished turns' tool work folded into one line. Default true. */
+  foldWork?: boolean;
+}
+
+/** A turn's tool work, for folding it into one line. */
+export interface TurnWork {
+  /** The user message that started the turn. */
+  userId: string;
+  /** Index of the first assistant message that called a tool. */
+  first: number;
+  /** Index of the turn's final assistant message, which stays visible. */
+  final: number;
+  /** Indexes of the turn's messages, from the user message on. */
+  start: number;
+  end: number;
+}
+
+/** Turns that called tools, keyed by the index of every message in them. */
+export function workTurns(messages: Message[]): Map<number, TurnWork> {
+  const out = new Map<number, TurnWork>();
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    let first = -1;
+    let final = -1;
+    for (let i = start + 1; i <= end; i++) {
+      const m = messages[i];
+      if (m.role === "assistant") {
+        final = i;
+        if (first < 0 && m.toolCalls?.length) first = i;
+      }
+    }
+    if (first < 0) return;
+    const work: TurnWork = { userId: messages[start].id, first, final, start, end };
+    for (let i = start; i <= end; i++) out.set(i, work);
+  };
+  messages.forEach((m, i) => {
+    if (m.role === "user") {
+      close(i - 1);
+      start = i;
+    }
+  });
+  close(messages.length - 1);
+  return out;
+}
+
+function WorkLine({
+  messages,
+  open,
+  onToggle,
+  live,
+}: {
+  messages: Message[];
+  open: boolean;
+  onToggle: () => void;
+  live: boolean;
+}) {
+  const work = summarizeWork(messages);
+  const first = messages[0];
+  const last = messages[messages.length - 1];
+  const seconds = (Date.parse(last.createdAt) - Date.parse(first.createdAt)) / 1000;
+  const time = Number.isFinite(seconds) && seconds >= 1 ? `${live ? "Working" : "Worked"} for ${formatDuration(seconds)}` : live ? "Working" : "Worked";
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 0.75,
+        mb: open ? 1 : 2,
+        px: 1,
+        py: 0.5,
+        ml: -1,
+        border: 0,
+        borderRadius: "7px",
+        bgcolor: "transparent",
+        color: "var(--oh-label-2)",
+        font: "inherit",
+        fontSize: 12.5,
+        cursor: "pointer",
+        textAlign: "left",
+        "&:hover": { bgcolor: "var(--oh-fill)", color: "var(--oh-label)" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      <WorkIcon sx={{ fontSize: 15, opacity: 0.8 }} />
+      <span>
+        {`${time} · ${work.text}${work.failed > 0 ? " · " : ""}`}
+        {work.failed > 0 && (
+          <Box component="span" sx={{ color: "var(--oh-orange)" }}>
+            {work.failed} failed
+          </Box>
+        )}
+      </span>
+      <ChevronIcon sx={{ fontSize: 16, transition: "transform 160ms", transform: open ? "rotate(90deg)" : "none" }} />
+    </Box>
+  );
 }
 
 /** For each message index that ends a turn, the user message that started it. */
@@ -123,8 +227,13 @@ export function MessageList({
   retryModels,
   currentModel,
   lastRunStats,
+  foldWork = true,
 }: Props) {
   const busy = streamingText !== null;
+  const works = workTurns(messages);
+  // Turns the person opened or closed by hand, against the default.
+  const [flipped, setFlipped] = useState<Set<string>>(new Set());
+  const lastUser = messages.reduce((n, m, i) => (m.role === "user" ? i : n), -1);
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
   const ends = turnEnds(messages);
   const versionOf = new Map(versions.map((v) => [v.turnId, v]));
@@ -134,6 +243,34 @@ export function MessageList({
     <>
       {messages.map((m, i) => {
         if (m.role === "tool") return null;
+        const work = works.get(i);
+        // A running turn, or one waiting on an approval, shows every step.
+        const live = !!work && busy && work.start === lastUser;
+        const asking = !!work && messages.slice(work.start, work.end + 1).some((x) => x.toolCalls?.some((c) => awaiting.has(c.id)));
+        const folded = !!work && !live && !asking && foldWork !== flipped.has(work.userId);
+        const toggle = work
+          ? () =>
+              setFlipped((f) => {
+                const next = new Set(f);
+                if (next.has(work.userId)) next.delete(work.userId);
+                else next.add(work.userId);
+                return next;
+              })
+          : undefined;
+        const workLine =
+          work && i === work.first && (folded || (!live && !asking)) ? (
+            <WorkLine
+              messages={messages.slice(work.start, work.end + 1)}
+              open={!folded}
+              onToggle={toggle!}
+              live={live}
+            />
+          ) : null;
+        // Folded: the steps between the question and the answer are hidden.
+        if (folded && work && m.role === "assistant" && i !== work.final) {
+          return workLine ? <Box key={m.id}>{workLine}</Box> : null;
+        }
+        const hideCalls = folded && !!work;
         const turn = ends.get(i);
         // The newest turn's actions wait until its reply has finished.
         const showActions = !!turn && (onRetry || onBranch || versionOf.has(turn)) && !(busy && i === lastEnd);
@@ -141,6 +278,7 @@ export function MessageList({
         const edit = m.role === "user" ? edits.get(m.id) : undefined;
         return (
           <Box key={m.id} data-message-id={m.id}>
+            {workLine}
             {(m.content || !m.toolCalls?.length || m.tokens) && (
               <MessageBubble
                 role={m.role}
@@ -159,7 +297,7 @@ export function MessageList({
                 editDisabled={busy}
               />
             )}
-            {!!m.toolCalls?.length && (
+            {!!m.toolCalls?.length && !hideCalls && (
               <Box
                 sx={{
                   position: "relative",
