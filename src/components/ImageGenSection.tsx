@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Divider, FormControlLabel, Link, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
-import { api, type ImageBackend, type ImageGenSettings, type ModelEntry } from "../api";
+import { api, type ImageBackend, type ImageEngineStatus, type ImageGenSettings, type ModelEntry } from "../api";
+import { builtinReady, ImageEngineSection } from "./ImageEngineSection";
 
 export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   provider: "off",
@@ -15,11 +16,14 @@ export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   review: false,
   reviewModel: "",
   reviewRetries: 2,
+  engineModel: "",
+  idleMinutes: 10,
 };
 
 /** Where each backend usually listens, filled in when the user picks it. */
 const DEFAULT_URL: Record<ImageBackend, string> = {
   off: "",
+  builtin: "",
   openai: "http://localhost:8080",
   drawthings: "http://127.0.0.1:7860",
   comfyui: "http://127.0.0.1:8188",
@@ -34,10 +38,15 @@ interface Props {
   transformFixture?: boolean;
   /** Fixed model list for the review picker in the preview and tests. */
   modelsFixture?: ModelEntry[];
+  /** Fixed built-in engine status for the preview and tests. */
+  engineFixture?: ImageEngineStatus;
+  /** Fixed setup progress for the preview. */
+  engineProgressFixture?: { label: string; done: number | null; total: number | null; bytesPerSec: number | null };
 }
 
 /** Status line: which tools the agent gets with these settings. */
-export function offeredTools(s: ImageGenSettings): string[] {
+export function offeredTools(s: ImageGenSettings, engine: ImageEngineStatus | null = null): string[] {
+  if (s.provider === "builtin") return builtinReady(s, engine) ? ["image_generate"] : [];
   if (s.provider === "off" || !s.url.trim()) return [];
   const tools: string[] = [];
   const generate =
@@ -48,7 +57,9 @@ export function offeredTools(s: ImageGenSettings): string[] {
 }
 
 /** Settings → Images: the local backend behind image_generate and image_edit. */
-export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Props) {
+export function ImageGenSection({ fixture, transformFixture, modelsFixture, engineFixture, engineProgressFixture }: Props) {
+  const [engine, setEngine] = useState<ImageEngineStatus | null>(engineFixture ?? null);
+  const onEngineStatus = useCallback((status: ImageEngineStatus) => setEngine(status), []);
   const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
 
   useEffect(() => {
@@ -107,7 +118,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
       const saved = await api.setImageGen(settings);
       setSettings(saved);
       setDirty(false);
-      const tools = offeredTools(saved);
+      const tools = offeredTools(saved, engine);
       setSavedNote(tools.length ? `Saved. The agent gets ${tools.join(" and ")}.` : "Saved. The agent gets no image tools.");
     } catch (err) {
       setError(String(err));
@@ -115,7 +126,8 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
   };
 
   const { provider } = settings;
-  const tools = offeredTools(settings);
+  const tools = offeredTools(settings, engine);
+  const builtin = provider === "builtin";
 
   return (
     <Box sx={{ pt: 1 }}>
@@ -166,11 +178,12 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
           sx={{ minWidth: 220 }}
         >
           <MenuItem value="off">Off</MenuItem>
+          <MenuItem value="builtin">Built-in (this Mac)</MenuItem>
           <MenuItem value="openai">OpenAI-compatible server</MenuItem>
           <MenuItem value="drawthings">Draw Things</MenuItem>
           <MenuItem value="comfyui">ComfyUI</MenuItem>
         </Select>
-        {provider !== "off" && (
+        {provider !== "off" && !builtin && (
           <TextField
             size="small"
             label="Address"
@@ -242,6 +255,19 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
             sd-server. This backend makes new images only; for editing, use Draw Things or ComfyUI.
           </Typography>
         </>
+      )}
+      {builtin && (
+        <ImageEngineSection
+          settings={settings}
+          update={update}
+          onSaved={(saved) => {
+            setSettings((s) => ({ ...saved, idleMinutes: dirty ? s.idleMinutes : saved.idleMinutes }));
+            setSavedNote(null);
+          }}
+          onStatus={onEngineStatus}
+          fixture={engineFixture}
+          progressFixture={engineProgressFixture}
+        />
       )}
       {provider === "drawthings" && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 680 }}>
@@ -344,12 +370,19 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
           Save
         </Button>
         {provider !== "off" && (
-          <Button size="small" onClick={runCheck} disabled={checking || !settings.url.trim()}>
+          <Button size="small" onClick={runCheck} disabled={checking || (!builtin && !settings.url.trim())}>
             {checking ? "Checking…" : "Check"}
           </Button>
         )}
         <Typography variant="body2" color="text.secondary">
-          {savedNote ?? (provider === "off" ? "" : tools.length ? `Offers ${tools.join(" and ")}.` : "Fill in the fields above to offer image tools.")}
+          {savedNote ??
+            (provider === "off"
+              ? ""
+              : tools.length
+                ? `Offers ${tools.join(" and ")}.`
+                : builtin
+                  ? "Offers image tools once setup finishes."
+                  : "Fill in the fields above to offer image tools.")}
         </Typography>
       </Stack>
       {checkResult && (

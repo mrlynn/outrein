@@ -19,7 +19,9 @@ pub mod headless;
 mod hooks;
 mod huggingface;
 mod ignore;
+mod imageengine;
 mod imagegen;
+mod imagemodels;
 mod imageops;
 mod imagereview;
 mod index;
@@ -88,6 +90,10 @@ pub struct AppState {
     /// Images an image tool made, keyed by tool call id, until the call's
     /// result message is saved.
     tool_images: Mutex<HashMap<String, Vec<String>>>,
+    /// The built-in image engine's helper process, started on demand.
+    image_engine: imageengine::ImageEngine,
+    /// Stops a running engine setup or model download.
+    engine_cancel: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -107,6 +113,8 @@ impl AppState {
             reviews: Mutex::new(HashMap::new()),
             plans: Mutex::new(HashMap::new()),
             mcp: mcp::McpManager::default(),
+            image_engine: imageengine::ImageEngine::new(&dir),
+            engine_cancel: Arc::new(AtomicBool::new(false)),
             data_dir: dir,
             trace_logs: Mutex::new(HashMap::new()),
             vision_caps: Mutex::new(HashMap::new()),
@@ -1164,9 +1172,276 @@ async fn check_image_gen(
     state: State<'_, AppState>,
     settings: imagegen::ImageGenSettings,
 ) -> AppResult<String> {
-    imagegen::check(&state.http, &settings)
+    imagegen::check(&state.http, &settings, Some(state.image_engine.root()))
         .await
         .map_err(AppError::Other)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EngineModelStatus {
+    #[serde(flatten)]
+    model: imagemodels::CatalogModel,
+    installed: bool,
+    /// Bytes from an unfinished download, for "Resume".
+    partial_bytes: u64,
+    recommended: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageEngineStatus {
+    /// Why this Mac can't run it; None when it can.
+    unsupported: Option<String>,
+    installed: bool,
+    ram_bytes: Option<u64>,
+    free_bytes: Option<u64>,
+    /// Largest image side this Mac is given.
+    side_cap: u32,
+    models: Vec<EngineModelStatus>,
+    process: imageengine::ProcessStatus,
+    root: String,
+    log_path: String,
+}
+
+/// Settings → Images: everything about the built-in engine in one answer.
+#[tauri::command]
+fn image_engine_status(state: State<'_, AppState>) -> ImageEngineStatus {
+    let engine = &state.image_engine;
+    let root = engine.root();
+    let ram = imageengine::ram_bytes();
+    let recommended = imagemodels::recommended(ram);
+    ImageEngineStatus {
+        unsupported: imageengine::this_mac_unsupported(),
+        installed: imageengine::is_installed(root),
+        ram_bytes: ram,
+        free_bytes: imagemodels::free_bytes(root),
+        side_cap: imagemodels::side_cap(ram),
+        models: imagemodels::catalog()
+            .into_iter()
+            .map(|m| EngineModelStatus {
+                installed: imagemodels::is_installed(root, &m.id),
+                partial_bytes: imagemodels::partial_bytes(root, &m.id),
+                recommended: m.id == recommended,
+                model: m,
+            })
+            .collect(),
+        process: engine.status(),
+        root: root.display().to_string(),
+        log_path: engine.log_path().display().to_string(),
+    }
+}
+
+fn send_setup(on_event: &Channel<imageengine::SetupEvent>, event: imageengine::SetupEvent) {
+    let _ = on_event.send(event);
+}
+
+/// Sets up the engine if needed and downloads a model. With `make_default`,
+/// the model becomes the one image_generate uses and Built-in is selected.
+#[tauri::command]
+async fn install_image_model(
+    state: State<'_, AppState>,
+    model_id: String,
+    make_default: bool,
+    on_event: Channel<imageengine::SetupEvent>,
+) -> AppResult<imagegen::ImageGenSettings> {
+    let model = imagemodels::find(&model_id)
+        .ok_or_else(|| AppError::Other(format!("`{model_id}` is not a built-in image model")))?;
+    if let Some(reason) = imageengine::this_mac_unsupported() {
+        return Err(AppError::Other(reason));
+    }
+    state.engine_cancel.store(false, Ordering::Relaxed);
+    let root = state.image_engine.root().to_path_buf();
+    if !imageengine::is_installed(&root) {
+        imageengine::install(&state.http, &root, &state.engine_cancel, |e| {
+            send_setup(&on_event, e)
+        })
+        .await
+        .map_err(AppError::Other)?;
+    }
+    let label = format!("Downloading {}", model.label());
+    send_setup(
+        &on_event,
+        imageengine::SetupEvent::Step {
+            label: label.clone(),
+            done: None,
+            total: None,
+            bytes_per_sec: None,
+        },
+    );
+    let download = imagemodels::Download {
+        http: &state.http,
+        hub: imagemodels::HUB,
+        engine_root: &root,
+        cancel: &state.engine_cancel,
+        free: imagemodels::free_bytes(&root),
+    };
+    download
+        .run(&model, |p| {
+            send_setup(
+                &on_event,
+                imageengine::SetupEvent::Step {
+                    label: label.clone(),
+                    done: Some(p.done),
+                    total: Some(p.total),
+                    bytes_per_sec: Some(p.bytes_per_sec),
+                },
+            )
+        })
+        .await
+        .map_err(|e| {
+            if imagemodels::is_cancelled(&e) {
+                AppError::Other("Stopped. Press Resume to carry on where it left off.".into())
+            } else {
+                AppError::Other(e)
+            }
+        })?;
+    let conn = state.db.lock().unwrap();
+    let mut settings = imagegen::load(&conn)?;
+    if make_default || settings.engine_model.is_empty() {
+        settings.engine_model = model.id.clone();
+    }
+    if make_default {
+        settings.provider = "builtin".into();
+    }
+    let saved = imagegen::save(&conn, settings)?;
+    send_setup(&on_event, imageengine::SetupEvent::Finished);
+    Ok(saved)
+}
+
+/// Stops a setup, a download or a test image.
+#[tauri::command]
+async fn cancel_image_setup(state: State<'_, AppState>) -> AppResult<()> {
+    state.engine_cancel.store(true, Ordering::Relaxed);
+    state.image_engine.cancel().await;
+    Ok(())
+}
+
+/// Deletes a downloaded model. If it was the default, the next installed one
+/// takes over.
+#[tauri::command]
+async fn delete_image_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> AppResult<imagegen::ImageGenSettings> {
+    state.image_engine.stop().await;
+    let root = state.image_engine.root();
+    imagemodels::delete(root, &model_id).map_err(AppError::Other)?;
+    let conn = state.db.lock().unwrap();
+    let mut settings = imagegen::load(&conn)?;
+    if settings.engine_model == model_id {
+        settings.engine_model = imagemodels::catalog()
+            .into_iter()
+            .find(|m| imagemodels::is_installed(root, &m.id))
+            .map(|m| m.id)
+            .unwrap_or_default();
+    }
+    imagegen::save(&conn, settings)
+}
+
+/// Stops the helper now, freeing its memory. It starts again when needed.
+#[tauri::command]
+async fn stop_image_engine(state: State<'_, AppState>) -> AppResult<()> {
+    state.image_engine.stop().await;
+    Ok(())
+}
+
+/// Deletes the whole engine folder: Python, libraries and models.
+#[tauri::command]
+async fn remove_image_engine(state: State<'_, AppState>) -> AppResult<imagegen::ImageGenSettings> {
+    state.image_engine.stop().await;
+    let root = state.image_engine.root().to_path_buf();
+    if root.exists() {
+        std::fs::remove_dir_all(&root)
+            .map_err(|e| AppError::Other(format!("could not remove {}: {e}", root.display())))?;
+    }
+    let conn = state.db.lock().unwrap();
+    let mut settings = imagegen::load(&conn)?;
+    settings.engine_model.clear();
+    if settings.provider == "builtin" {
+        settings.provider = "off".into();
+    }
+    imagegen::save(&conn, settings)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EngineTestResult {
+    /// Base64 PNG.
+    image: String,
+    text: String,
+}
+
+/// Makes one small image with the chosen model, for Settings' test button.
+#[tauri::command]
+async fn test_image_engine(
+    state: State<'_, AppState>,
+    on_event: Channel<imageengine::SetupEvent>,
+) -> AppResult<EngineTestResult> {
+    use base64::Engine as _;
+    let settings = imagegen::load(&state.db.lock().unwrap())?;
+    let model = imagemodels::find(&settings.engine_model)
+        .ok_or_else(|| AppError::Other("choose a model first".into()))?;
+    if !imageengine::model_ready(&state.data_dir, &model.id) {
+        return Err(AppError::Other(format!(
+            "{} isn't set up yet",
+            model.label()
+        )));
+    }
+    state.image_engine.set_idle_minutes(settings.idle_minutes);
+    send_setup(
+        &on_event,
+        imageengine::SetupEvent::Step {
+            label: format!("Loading {}", model.label()),
+            done: None,
+            total: None,
+            bytes_per_sec: None,
+        },
+    );
+    let job = imageengine::Job {
+        prompt: "A red fox sitting in fresh snow at sunrise, soft light, photograph".into(),
+        width: 512,
+        height: 512,
+        steps: model.steps,
+        seed: 42,
+        image_path: None,
+        model,
+    };
+    let done = state
+        .image_engine
+        .generate(&job, |i, n| {
+            send_setup(
+                &on_event,
+                imageengine::SetupEvent::Step {
+                    label: format!("Step {i} of {n}"),
+                    done: Some(u64::from(i)),
+                    total: Some(u64::from(n)),
+                    bytes_per_sec: None,
+                },
+            )
+        })
+        .await
+        .map_err(|e| AppError::Other(imagegen::explain(&e)))?;
+    send_setup(&on_event, imageengine::SetupEvent::Finished);
+    Ok(EngineTestResult {
+        image: base64::engine::general_purpose::STANDARD.encode(&done.bytes),
+        text: format!(
+            "{} made a 512×512 image in {:.1} s ({} steps{}{}).",
+            job.model.label(),
+            done.seconds,
+            done.steps,
+            if done.load_seconds >= 0.1 {
+                format!(", {:.1} s of it loading the model", done.load_seconds)
+            } else {
+                String::new()
+            },
+            if done.peak_bytes > 0 {
+                format!(", peak memory {:.1} GB", done.peak_bytes as f64 / 1e9)
+            } else {
+                String::new()
+            }
+        ),
+    })
 }
 
 #[tauri::command]
@@ -2971,9 +3246,24 @@ pub fn run() {
             record_token_guess,
             session_guesses,
             write_export,
+            image_engine_status,
+            install_image_model,
+            cancel_image_setup,
+            delete_image_model,
+            stop_image_engine,
+            remove_image_engine,
+            test_image_engine,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Never leave the image engine running after the app quits.
+            if let tauri::RunEvent::Exit = event
+                && let Some(state) = app.try_state::<AppState>()
+            {
+                state.image_engine.kill_now();
+            }
+        });
 }
 
 #[cfg(test)]

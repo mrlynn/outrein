@@ -1,0 +1,81 @@
+{
+  "note": "Models the built-in image engine offers. Sizes and licenses read from the Hugging Face API on 2026-12-13; minRamGb is an estimate. Downloads are pinned to the revision the Hub lists when the download starts.",
+  "models": [
+    {
+      "id": "flux2-klein-4b-q4",
+      "name": "FLUX.2 Klein 4B",
+      "quant": "q4",
+      "repo": "mflux-community/flux2-klein-4b-mflux-q4",
+      "family": "flux2-klein-4b",
+      "create": true,
+      "edit": true,
+      "downloadGb": 4.62,
+      "minRamGb": 16,
+      "license": "apache-2.0",
+      "commercial": true,
+      "steps": 4,
+      "blurb": "Fast, small, and can also edit images. The best start on most Macs."
+    },
+    {
+      "id": "flux2-klein-4b-q8",
+      "name": "FLUX.2 Klein 4B",
+      "quant": "q8",
+      "repo": "mflux-community/flux2-klein-4b-mflux-q8",
+      "family": "flux2-klein-4b",
+      "create": true,
+      "edit": true,
+      "downloadGb": 8.57,
+      "minRamGb": 36,
+      "license": "apache-2.0",
+      "commercial": true,
+      "steps": 4,
+      "blurb": "The same model at higher precision: a little sharper, twice the size."
+    },
+    {
+      "id": "flux2-klein-4b-q3",
+      "name": "FLUX.2 Klein 4B",
+      "quant": "q3",
+      "repo": "mflux-community/flux2-klein-4b-mflux-q3",
+      "family": "flux2-klein-4b",
+      "create": true,
+      "edit": true,
+      "downloadGb": 3.63,
+      "minRamGb": 8,
+      "license": "apache-2.0",
+      "commercial": true,
+      "steps": 4,
+      "blurb": "The smallest version, for Macs with less than 16 GB. Softer detail."
+    },
+    {
+      "id": "z-image-turbo-q4",
+      "name": "Z-Image Turbo",
+      "quant": "q4",
+      "repo": "mflux-community/z-image-turbo-mflux-q4",
+      "family": "z-image-turbo",
+      "create": true,
+      "edit": false,
+      "downloadGb": 5.90,
+      "minRamGb": 16,
+      "license": "apache-2.0",
+      "commercial": true,
+      "steps": 9,
+      "blurb": "Strong photo realism. Creates only, and takes more steps than Klein."
+    },
+    {
+      "id": "flux2-klein-9b-q4",
+      "name": "FLUX.2 Klein 9B",
+      "quant": "q4",
+      "repo": "mflux-community/flux2-klein-9b-mflux-q4",
+      "family": "flux2-klein-9b",
+      "create": true,
+      "edit": true,
+      "downloadGb": 9.54,
+      "minRamGb": 24,
+      "license": "other",
+      "commercial": false,
+      "licenseUrl": "https://huggingface.co/black-forest-labs/FLUX.2-klein-9B",
+      "steps": 4,
+      "blurb": "Better detail than 4B. Its license does not allow commercial use."
+    }
+  ]
+}

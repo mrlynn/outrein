@@ -1340,7 +1340,7 @@ export interface RevertReport {
   summary: string;
 }
 
-export type ImageBackend = "off" | "openai" | "drawthings" | "comfyui";
+export type ImageBackend = "off" | "builtin" | "openai" | "drawthings" | "comfyui";
 
 export interface ImageGenSettings {
   provider: ImageBackend;
@@ -1362,6 +1362,55 @@ export interface ImageGenSettings {
   reviewModel: string;
   /** Redos the agent may make in one turn after a REDO verdict. */
   reviewRetries: number;
+  /** Catalog id of the built-in engine's model. */
+  engineModel: string;
+  /** Minutes the built-in engine stays loaded with no work; 0 keeps it. */
+  idleMinutes: number;
+}
+
+/** A model the built-in image engine can download (src-tauri/imagemodels/catalog.json). */
+export interface EngineModel {
+  id: string;
+  name: string;
+  quant: string;
+  repo: string;
+  family: string;
+  create: boolean;
+  edit: boolean;
+  downloadGb: number;
+  minRamGb: number;
+  license: string;
+  commercial: boolean;
+  licenseUrl?: string | null;
+  steps: number;
+  blurb: string;
+  installed: boolean;
+  /** Bytes from an unfinished download. */
+  partialBytes: number;
+  recommended: boolean;
+}
+
+export interface ImageEngineStatus {
+  /** Why this Mac can't run the engine; null when it can. */
+  unsupported: string | null;
+  installed: boolean;
+  ramBytes: number | null;
+  freeBytes: number | null;
+  sideCap: number;
+  models: EngineModel[];
+  process: { running: boolean; busy: boolean; loaded: string | null; lastError: string | null };
+  root: string;
+  logPath: string;
+}
+
+export type SetupEvent =
+  | { event: "step"; data: { label: string; done: number | null; total: number | null; bytesPerSec: number | null } }
+  | { event: "finished"; data?: undefined };
+
+export interface EngineTestResult {
+  /** Base64 PNG. */
+  image: string;
+  text: string;
 }
 
 export type WebSearchProvider = "off" | "searxng" | "brave";
@@ -1507,6 +1556,21 @@ export const api = {
   getImageGen: () => invoke<ImageGenSettings>("get_image_gen"),
   checkImageGen: (settings: ImageGenSettings) => invoke<string>("check_image_gen", { settings }),
   setImageGen: (settings: ImageGenSettings) => invoke<ImageGenSettings>("set_image_gen", { settings }),
+  imageEngineStatus: () => invoke<ImageEngineStatus>("image_engine_status"),
+  installImageModel: (modelId: string, makeDefault: boolean, onEvent: (e: SetupEvent) => void) => {
+    const channel = new Channel<SetupEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ImageGenSettings>("install_image_model", { modelId, makeDefault, onEvent: channel });
+  },
+  cancelImageSetup: () => invoke<void>("cancel_image_setup"),
+  deleteImageModel: (modelId: string) => invoke<ImageGenSettings>("delete_image_model", { modelId }),
+  stopImageEngine: () => invoke<void>("stop_image_engine"),
+  removeImageEngine: () => invoke<ImageGenSettings>("remove_image_engine"),
+  testImageEngine: (onEvent: (e: SetupEvent) => void) => {
+    const channel = new Channel<SetupEvent>();
+    channel.onmessage = onEvent;
+    return invoke<EngineTestResult>("test_image_engine", { onEvent: channel });
+  },
   getWebSearch: () => invoke<WebSearchSettings>("get_web_search"),
   setWebSearch: (settings: WebSearchSettings) => invoke<WebSearchSettings>("set_web_search", { settings }),
   testWebSearch: (settings: WebSearchSettings, query: string) =>
