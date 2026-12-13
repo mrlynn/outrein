@@ -351,6 +351,27 @@ pub fn latest_for_conversation(
     body.map(parse).transpose()
 }
 
+/// The chat's latest goal for the app. A goal saved as running that no task
+/// in this process runs was cut off (the app quit), so it reads as stopped.
+/// A headless run in another process saves its own state again at its next step.
+pub fn current_for_conversation(
+    conn: &Connection,
+    conversation_id: &str,
+) -> AppResult<Option<Goal>> {
+    let Some(mut goal) = latest_for_conversation(conn, conversation_id)? else {
+        return Ok(None);
+    };
+    if goal.status == GoalStatus::Running && !is_running(conversation_id) {
+        goal.status = GoalStatus::Stopped;
+        goal.phase = None;
+        goal.reason =
+            Some("It was cut off when the app quit. Continue to pick it up again.".into());
+        goal.updated_at = now();
+        save(conn, &goal)?;
+    }
+    Ok(Some(goal))
+}
+
 pub fn list(conn: &Connection) -> AppResult<Vec<Goal>> {
     let mut stmt = conn.prepare("SELECT body FROM goals ORDER BY created_at DESC")?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
@@ -1586,5 +1607,11 @@ mod tests {
         assert_eq!(back.progress.len(), 1);
         assert_eq!(list(&conn).unwrap().len(), 1);
         assert!(latest_for_conversation(&conn, "nope").unwrap().is_none());
+        // A goal left running by a run that is gone reads as stopped.
+        g.status = GoalStatus::Running;
+        save(&conn, &g).unwrap();
+        let back = current_for_conversation(&conn, &conv.id).unwrap().unwrap();
+        assert_eq!(back.status, GoalStatus::Stopped);
+        assert!(back.status.can_run());
     }
 }

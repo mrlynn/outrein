@@ -27,6 +27,7 @@ import {
   normalizeModelKey,
   type Conversation,
   type GitInfo,
+  type GoalSpec,
   type ModelEntry,
   type Profile,
   type RunSummary,
@@ -47,6 +48,9 @@ import { Sidebar, type BackendStatus, type Section } from "./components/Sidebar"
 import { SettingsDialog } from "./components/SettingsDialog";
 import { copyTranscript, saveTranscript } from "./transcript/save";
 import DownloadIcon from "@mui/icons-material/FileDownloadOutlined";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
+import { GoalDialog } from "./components/GoalDialog";
+import { GoalPanel } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
@@ -62,6 +66,12 @@ const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
 const SIDEBAR_KEY = "openharness.sidebar";
 const SIDEBAR_W = 252;
+/** Built in, so `/goal` is offered even when no skills are installed. */
+const GOAL_COMMAND: SlashCommand = {
+  name: "goal",
+  description: "Keep working until a check command passes",
+  source: "built-in",
+};
 
 function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
@@ -359,10 +369,10 @@ export default function App() {
     api
       .getSkillSettings(workspace)
       .then((settings) => {
-        if (live) setSlashCommands(settings.skills.filter((skill) => skill.enabled));
+        if (live) setSlashCommands([GOAL_COMMAND, ...settings.skills.filter((skill) => skill.enabled && skill.name !== "goal")]);
       })
       .catch(() => {
-        if (live) setSlashCommands([]);
+        if (live) setSlashCommands([GOAL_COMMAND]);
       });
     return () => {
       live = false;
@@ -588,9 +598,75 @@ export default function App() {
 
   const imagesBlocked = draftImages.length > 0 && vision?.supported === false;
 
+  // Goal mode: `/goal …` opens the Goal dialog instead of sending.
+  const [goalDialog, setGoalDialog] = useState<{ open: boolean; objective: string }>({ open: false, objective: "" });
+  const openGoal = (objective = "") => setGoalDialog({ open: true, objective });
+
+  const startGoal = async (spec: GoalSpec) => {
+    if (!model || busy) return;
+    setGoalDialog((g) => ({ ...g, open: false }));
+    setError(null);
+    setDraft("");
+    try {
+      let convId = selectedId;
+      let fresh: string | undefined;
+      if (!convId) {
+        const conv = await api.createConversation(model, draftWorkspace);
+        if (draftProfileId) await api.setConversationProfile(conv.id, draftProfileId);
+        await api.renameConversation(conv.id, `Goal: ${spec.objective}`.slice(0, 60));
+        setConversations((cs) => [conv, ...cs]);
+        setSelectedId(conv.id);
+        convId = conv.id;
+        fresh = conv.id;
+      }
+      const goal = await api.createGoal(convId, spec);
+      run.setGoal(goal);
+      loadConversations();
+      scroll.pin();
+      await run.runGoal(goal.id, model, undefined, fresh);
+    } catch (e) {
+      setError(`Couldn't run the goal: ${e}`);
+    } finally {
+      loadConversations();
+      refreshGit();
+    }
+  };
+
+  const continueGoal = async () => {
+    const goal = run.goal;
+    if (!goal || !model || busy) return;
+    try {
+      scroll.pin();
+      await run.runGoal(goal.id, model);
+    } catch (e) {
+      setError(`Couldn't continue the goal: ${e}`);
+    } finally {
+      refreshGit();
+    }
+  };
+
+  const settleGoal = async (how: "merge" | "discard") => {
+    const goal = run.goal;
+    if (!goal) return;
+    try {
+      const done = how === "merge" ? await api.mergeGoal(goal.id) : await api.discardGoal(goal.id);
+      run.setGoal(done);
+      if (done.reason) setError(null);
+      loadConversations();
+      refreshGit();
+    } catch (e) {
+      setError(how === "merge" ? `Couldn't merge the goal's branch: ${e}` : `Couldn't discard the goal's branch: ${e}`);
+    }
+  };
+
   const send = async () => {
     const content = draft.trim();
     const images = draftImages;
+    const goalCommand = /^\/goal(?:\s+([\s\S]*))?$/i.exec(content);
+    if (goalCommand) {
+      openGoal(goalCommand[1]?.trim() ?? "");
+      return;
+    }
     if ((!content && !images.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
     setError(null);
     setDraft("");
@@ -727,6 +803,7 @@ export default function App() {
         keywords: "agent",
         run: () => setUseTools((t) => !t),
       },
+      { id: "a-goal", section: "Actions", title: "Start a Goal…", icon: <FlagIcon />, keywords: "goal autonomous loop check tests agentic /goal", run: () => openGoal(draft.trim()) },
       { id: "a-ws", section: "Actions", title: "Choose Workspace Folder…", icon: <FolderIcon />, keywords: "directory", run: chooseWorkspace },
       { id: "a-prof", section: "Actions", title: "Manage Profiles…", icon: <PersonIcon />, run: () => setProfilesOpen(true) },
       { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
@@ -1108,6 +1185,22 @@ export default function App() {
               scrollRef={scroll.ref}
               footer={
                 <>
+                  {run.goal && run.goal.status !== "discarded" && !(run.goal.status === "merged" && !run.goal.reason) && (
+                    <GoalPanel
+                      goal={run.goal}
+                      busy={busy}
+                      onStop={run.stop}
+                      onContinue={continueGoal}
+                      onDiff={() => api.goalDiff(run.goal!.id)}
+                      onMerge={() => settleGoal("merge")}
+                      onDiscard={() => settleGoal("discard")}
+                      onOpenTrace={(id) => {
+                        setRunFocus(id);
+                        setRunPair(null);
+                        go("runs");
+                      }}
+                    />
+                  )}
                   {run.plan && (
                     <PlanReview plan={run.plan} disabled={run.planLocked} onDecide={run.decidePlan} />
                   )}
@@ -1423,6 +1516,15 @@ export default function App() {
           ))}
       </Menu>
 
+      <GoalDialog
+        open={goalDialog.open}
+        workspace={workspace}
+        initialObjective={goalDialog.objective}
+        modelLabel={model ? modelName(model) : "The model"}
+        onClose={() => setGoalDialog((g) => ({ ...g, open: false }))}
+        onStart={startGoal}
+        onChooseWorkspace={chooseWorkspace}
+      />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
 
       <ProfilesDialog

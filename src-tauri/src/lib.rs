@@ -3158,7 +3158,7 @@ fn goal_for_conversation(
     state: State<'_, AppState>,
     conversation_id: String,
 ) -> AppResult<Option<goal::Goal>> {
-    goal::latest_for_conversation(&state.db.lock().unwrap(), &conversation_id)
+    goal::current_for_conversation(&state.db.lock().unwrap(), &conversation_id)
 }
 
 #[tauri::command]
