@@ -322,7 +322,11 @@ fn get_ui_lab(state: State<'_, AppState>) -> AppResult<bool> {
 fn set_ui_lab(app: tauri::AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<bool> {
     {
         let conn = state.db.lock().unwrap();
-        db::set_setting(&conn, db::SETTING_UI_LAB, if enabled { "on" } else { "off" })?;
+        db::set_setting(
+            &conn,
+            db::SETTING_UI_LAB,
+            if enabled { "on" } else { "off" },
+        )?;
     }
     menu::refresh(&app, enabled).map_err(|err| AppError::Other(err.to_string()))?;
     Ok(enabled)

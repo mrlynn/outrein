@@ -101,7 +101,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
         &sep()?,
         &item(
             "toggle-lab",
-            if lab { "Hide Lab and Learning" } else { "Show Lab and Learning" },
+            if lab {
+                "Hide Lab and Learning"
+            } else {
+                "Show Lab and Learning"
+            },
             None,
         )?,
         &sep()?,
