@@ -152,6 +152,7 @@ export function MessageList({
                 revertFiles={edit?.files}
                 tokens={m.role === "assistant" ? m.tokens : undefined}
                 images={m.role === "user" ? m.images : undefined}
+                attachments={m.role === "user" ? m.attachments : undefined}
                 divergeAt={divergence?.messageId === m.id ? divergence.index : undefined}
                 divergeLabel={divergence?.messageId === m.id ? divergence.label : undefined}
                 onEdit={m.role === "user" && onEdit ? (text) => onEdit(m.id, text) : undefined}

@@ -434,6 +434,7 @@ async fn run_one(
             content: spec.prompt.clone(),
             use_tools: spec.use_tools,
             images: Vec::new(),
+            attachments: Vec::new(),
         },
         agent::Unattended::BAKEOFF,
         &ch,
@@ -728,6 +729,7 @@ mod tests {
         calls: Option<Vec<StoredToolCall>>,
     ) -> Message {
         Message {
+            attachments: None,
             id: "m".into(),
             conversation_id: "c".into(),
             role: role.into(),

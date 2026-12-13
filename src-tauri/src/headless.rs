@@ -235,6 +235,9 @@ struct RunCmd {
     /// Attach an image (PNG, JPEG, GIF or WebP). Repeatable. The model must support vision.
     #[arg(long = "image", short = 'i', value_name = "PATH")]
     images: Vec<PathBuf>,
+    /// Attach a PDF, text or code file; the model reads its text. Repeatable.
+    #[arg(long = "file", short = 'f', value_name = "PATH")]
+    files: Vec<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -628,6 +631,20 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             crate::vision::MAX_IMAGES
         )));
     }
+    let attachments = cmd
+        .files
+        .iter()
+        .map(|path| {
+            let bytes = std::fs::read(path)
+                .map_err(|e| AppError::Other(format!("couldn't read {}: {e}", path.display())))?;
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            crate::attach::read(&name, &bytes)
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    crate::attach::check(&attachments)?;
     let (conversation_id, model, before) = {
         let conn = state.db.lock().unwrap();
         let profile = cmd
@@ -708,6 +725,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         content: prompt,
         use_tools: !cmd.no_tools,
         images,
+        attachments,
     };
     let subagents = cmd.subagents.map(Toggle::on);
     let skills = cmd.skills.map(Toggle::on);
@@ -1205,6 +1223,29 @@ mod tests {
         assert_eq!(
             cmd.images,
             vec![PathBuf::from("a.png"), PathBuf::from("b.jpg")]
+        );
+    }
+
+    #[test]
+    fn parses_repeated_files() {
+        let cli = Cli::try_parse_from(os(&[
+            "openharness",
+            "run",
+            "-m",
+            "ollama::qwen3:8b",
+            "--file",
+            "report.pdf",
+            "-f",
+            "notes.md",
+            "compare these",
+        ]))
+        .unwrap();
+        let Command::Run(cmd) = cli.command else {
+            panic!("expected run");
+        };
+        assert_eq!(
+            cmd.files,
+            vec![PathBuf::from("report.pdf"), PathBuf::from("notes.md")]
         );
     }
 

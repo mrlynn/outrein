@@ -328,12 +328,11 @@ mod tests {
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         db::migrate_to(&conn, 23).unwrap();
         let a = chat(&conn, "Old");
-        db::insert_message(
-            &conn,
-            &a,
-            "assistant",
-            "an older answer about walruses",
-            None,
+        // Written as the app wrote messages then, before later columns existed.
+        conn.execute(
+            "INSERT INTO messages (id, conversation_id, role, content, created_at)
+             VALUES ('m1', ?1, 'assistant', 'an older answer about walruses', '2026-01-01')",
+            params![a],
         )
         .unwrap();
         db::migrate(&conn).unwrap();

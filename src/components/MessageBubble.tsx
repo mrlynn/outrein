@@ -15,6 +15,8 @@ import type { TokenLens } from "../tokens/lens";
 import { TokenToggle, TokenView } from "./TokenView";
 import { useFeatures } from "../features";
 import { toDataUrl } from "../ui/images";
+import { FileChip } from "./FileChip";
+import type { Attachment } from "../api";
 
 interface Props {
   role: "user" | "assistant" | "system";
@@ -37,6 +39,8 @@ interface Props {
   pinnedPopover?: number | null;
   /** Images on a user message, as bare base64 or data URLs. */
   images?: string[] | null;
+  /** Files on a user message. */
+  attachments?: Attachment[] | null;
   /** On a user message: send it again with new text, as a new version of the turn. */
   onEdit?: (text: string) => void;
   /** Disables Edit while a reply is running. */
@@ -226,6 +230,7 @@ export function MessageBubble({
   tokensOpen = false,
   pinnedPopover = null,
   images,
+  attachments,
   onEdit,
   editDisabled = false,
 }: Props) {
@@ -235,7 +240,7 @@ export function MessageBubble({
   if (role === "user" && editing !== null && onEdit) {
     const done = () => {
       const text = editing.trim();
-      if (!text && !images?.length) return;
+      if (!text && !images?.length && !attachments?.length) return;
       setEditing(null);
       if (text !== content.trim()) onEdit(text);
     };
@@ -283,7 +288,7 @@ export function MessageBubble({
             <Button size="small" onClick={() => setEditing(null)}>
               Cancel
             </Button>
-            <Button size="small" variant="contained" disableElevation onClick={done} disabled={!editing.trim() && !images?.length}>
+            <Button size="small" variant="contained" disableElevation onClick={done} disabled={!editing.trim() && !images?.length && !attachments?.length}>
               Send
             </Button>
           </Box>
@@ -305,6 +310,17 @@ export function MessageBubble({
           "&:hover .oh-user-actions, &:focus-within .oh-user-actions": { opacity: 1 },
         }}
       >
+        {!!attachments?.length && (
+          <Box
+            role="list"
+            aria-label="Files sent with this message"
+            sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 0.75, mb: content || images?.length ? 0.75 : 0, maxWidth: "78%" }}
+          >
+            {attachments.map((file, i) => (
+              <FileChip key={`${file.name}-${i}`} file={file} />
+            ))}
+          </Box>
+        )}
         {!!images?.length && (
           <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 0.75, mb: content ? 0.75 : 0, maxWidth: "78%" }}>
             {images.map((img, i) => (

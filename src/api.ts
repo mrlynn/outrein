@@ -479,6 +479,20 @@ export interface Message {
   tokens?: TokenLens | null;
   /** Images the user attached, as bare base64. */
   images?: string[] | null;
+  /** Files the user attached, with the text read from them. */
+  attachments?: Attachment[] | null;
+}
+
+/** A PDF, text or code file attached to a message. The model reads `text`. */
+export interface Attachment {
+  name: string;
+  kind: "pdf" | "text";
+  /** The file's size in bytes. */
+  size: number;
+  text: string;
+  pages?: number | null;
+  /** True when the text was cut because the file is very long. */
+  truncated?: boolean;
 }
 
 export type VisionMode = "auto" | "on" | "off";
@@ -1786,6 +1800,7 @@ export const api = {
   renameConversation: (id: string, title: string) =>
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
+  readAttachment: (name: string, data: string) => invoke<Attachment>("read_attachment", { name, data }),
   searchChats: (query: string) => invoke<SearchHit[]>("search_chats", { query }),
   setChatPinned: (id: string, pinned: boolean) => invoke<void>("set_chat_pinned", { id, pinned }),
   setChatArchived: (id: string, archived: boolean) => invoke<void>("set_chat_archived", { id, archived }),
@@ -1911,6 +1926,7 @@ export const api = {
     useTools: boolean,
     onEvent: (e: ChatEvent) => void,
     images: string[] = [],
+    attachments: Attachment[] = [],
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -1920,6 +1936,7 @@ export const api = {
       content,
       useTools,
       images,
+      attachments,
       onEvent: channel,
     });
   },
