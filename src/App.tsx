@@ -31,6 +31,7 @@ import {
   type ModelEntry,
   type Profile,
   type RunSummary,
+  type FolderView,
   type ScratchInfo,
   type LessonFeature,
   type LessonPreset,
@@ -185,7 +186,10 @@ export default function App() {
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "scratch" | "profile" | "mode" | "review" | "plan" } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    el: HTMLElement;
+    kind: "workspace" | "scratch" | "folders" | "profile" | "mode" | "review" | "plan";
+  } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -298,6 +302,53 @@ export default function App() {
   useEffect(() => {
     if (!busy) refreshScratch();
   }, [busy, refreshScratch]);
+
+  // Folders this chat may use besides its own: its own list, then the always-allowed ones.
+  const [folders, setFolders] = useState<FolderView[]>([]);
+  const refreshFolders = useCallback(() => {
+    if (!selectedId) {
+      setFolders([]);
+      return;
+    }
+    api
+      .listFolders(selectedId)
+      .then(setFolders)
+      .catch(() => setFolders([]));
+  }, [selectedId]);
+  useEffect(() => {
+    if (!busy) refreshFolders();
+  }, [busy, refreshFolders]);
+
+  const allowAnotherFolder = async () => {
+    if (!selectedId) return;
+    const picked = await openDialog({ directory: true, multiple: false, title: "Allow this chat to use a folder" });
+    if (typeof picked !== "string") return;
+    try {
+      setFolders(await api.allowFolder(selectedId, picked));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const removeFolder = async (f: FolderView) => {
+    try {
+      setFolders(await api.removeFolder(f.scope === "chat" ? selectedId : null, f.path));
+      if (f.scope === "always") refreshFolders();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const useFolderForChat = async (f: FolderView) => {
+    if (!selectedId) return;
+    try {
+      await api.useFolderForChat(selectedId, f.path);
+      loadConversations();
+      refreshFolders();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   const fileActions = useMemo<FileActions | undefined>(() => {
     if (!selectedId) return undefined;
@@ -919,6 +970,17 @@ export default function App() {
               : chooseWorkspace()
         }
       />
+      {folders.length > 0 && (
+        <ComposerChip
+          icon={null}
+          label={`+${folders.length} folder${folders.length === 1 ? "" : "s"}`}
+          active
+          disabled={busy}
+          ariaLabel="Other folders this chat may use"
+          tooltip={`Also allowed: ${folders.map((f) => f.display).join(", ")}`}
+          onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "folders" })}
+        />
+      )}
       <ComposerChip
         icon={null}
         label="Review"
@@ -1395,6 +1457,15 @@ export default function App() {
           >
             Remove Workspace
           </MenuItem>,
+          <MenuItem
+            key="allow-folder"
+            onClick={() => {
+              setMenuAnchor(null);
+              void allowAnotherFolder();
+            }}
+          >
+            Allow Another Folder…
+          </MenuItem>,
         ]}
         {menuAnchor?.kind === "scratch" && [
           <ListSubheader key="h">
@@ -1441,6 +1512,51 @@ export default function App() {
             }}
           >
             Choose Workspace Folder…
+          </MenuItem>,
+          <MenuItem
+            key="allow-folder"
+            onClick={() => {
+              setMenuAnchor(null);
+              void allowAnotherFolder();
+            }}
+          >
+            Allow Another Folder…
+          </MenuItem>,
+        ]}
+        {menuAnchor?.kind === "folders" && [
+          ...folders.flatMap((f) => [
+            <ListSubheader key={`h-${f.path}`} sx={{ fontFamily: "var(--oh-mono)", fontSize: 12 }}>
+              {f.display}
+              {f.scope === "always" ? " · every chat" : ""}
+              {f.exists ? "" : " · not created yet"}
+            </ListSubheader>,
+            <MenuItem
+              key={`use-${f.path}`}
+              onClick={() => {
+                setMenuAnchor(null);
+                void useFolderForChat(f);
+              }}
+            >
+              Make It This Chat's Folder
+            </MenuItem>,
+            <MenuItem
+              key={`rm-${f.path}`}
+              onClick={() => {
+                setMenuAnchor(null);
+                void removeFolder(f);
+              }}
+            >
+              {f.scope === "always" ? "Stop Allowing in Every Chat" : "Stop Allowing"}
+            </MenuItem>,
+          ]),
+          <MenuItem
+            key="allow-folder"
+            onClick={() => {
+              setMenuAnchor(null);
+              void allowAnotherFolder();
+            }}
+          >
+            Allow Another Folder…
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "review" && [

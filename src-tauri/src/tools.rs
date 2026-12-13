@@ -254,7 +254,7 @@ impl ShellPolicy {
     pub fn model_description(self) -> String {
         match self.resolve() {
             SandboxStatus::Active => {
-                "Run a shell command with the workspace as the working directory. Seatbelt confines writes to the workspace, /tmp, $TMPDIR, and /dev/null. Reads of system binaries and toolchains are allowed. Returns exit code, stdout and stderr. Times out after 60 seconds.".into()
+                "Run a shell command with the workspace as the working directory. Seatbelt confines writes to the workspace, folders the user allowed, /tmp, $TMPDIR, and /dev/null. If a command needs to write somewhere else, the user is asked to allow that folder and the command runs again. Reads of system binaries and toolchains are allowed. Returns exit code, stdout and stderr. Times out after 60 seconds.".into()
             }
             SandboxStatus::Off => {
                 "Run a shell command with the workspace as the working directory. The command is unsandboxed and can write outside the workspace. Returns exit code, stdout and stderr. Times out after 60 seconds.".into()
@@ -301,7 +301,15 @@ fn sb_quote(s: &str) -> String {
 }
 
 /// Seatbelt profile: read the system, write only inside the workspace, temp, and `/dev/null`.
+#[cfg(test)]
 pub fn seatbelt_profile(workspace: &Path) -> String {
+    seatbelt_profile_in(workspace, &[])
+}
+
+/// Seatbelt profile that also lets commands write in `extra`, the folders the
+/// user allowed for this chat. Credential and shell startup files are denied
+/// last, so they stay closed even inside an allowed folder.
+pub fn seatbelt_profile_in(workspace: &Path, extra: &[PathBuf]) -> String {
     let mut paths = Vec::new();
     let mut add = |p: &Path| {
         if let Some(s) = p.to_str()
@@ -316,6 +324,9 @@ pub fn seatbelt_profile(workspace: &Path) -> String {
         }
     };
     add(workspace);
+    for dir in extra {
+        add(dir);
+    }
     add(Path::new("/tmp"));
     add(Path::new("/private/tmp"));
     if let Some(tmp) = std::env::var_os("TMPDIR") {
@@ -329,13 +340,29 @@ pub fn seatbelt_profile(workspace: &Path) -> String {
         .map(|p| format!("(subpath {})", sb_quote(p)))
         .collect::<Vec<_>>()
         .join("\n  ");
+    let denies = crate::folders::seatbelt_denies(&crate::folders::home())
+        .iter()
+        .map(|(dir, p)| {
+            if *dir {
+                format!("(subpath {})", sb_quote(p))
+            } else {
+                format!("(literal {})", sb_quote(p))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n  ");
     format!(
-        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n"
+        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n(deny file-write*\n  {denies}\n)\n"
     )
 }
 
 /// Program and arguments for a shell command, wrapping with `sandbox-exec` when active.
-pub fn shell_argv(workspace: &Path, command: &str, status: SandboxStatus) -> (String, Vec<String>) {
+pub fn shell_argv(
+    workspace: &Path,
+    extra: &[PathBuf],
+    command: &str,
+    status: SandboxStatus,
+) -> (String, Vec<String>) {
     let (shell, flag) = if cfg!(target_os = "macos") {
         ("/bin/zsh", "-lc")
     } else {
@@ -346,7 +373,7 @@ pub fn shell_argv(workspace: &Path, command: &str, status: SandboxStatus) -> (St
             "/usr/bin/sandbox-exec".into(),
             vec![
                 "-p".into(),
-                seatbelt_profile(workspace),
+                seatbelt_profile_in(workspace, extra),
                 shell.into(),
                 flag.into(),
                 command.into(),
@@ -450,7 +477,46 @@ pub async fn execute_staged(
     shell: ShellPolicy,
     staged: Option<&dyn ReadThrough>,
 ) -> ToolOutput {
+    execute_in(name, args, workspace, &[], http, shell, staged).await
+}
+
+/// Same as [`execute_staged`], where `extra` are folders the user allowed this
+/// chat to use besides its own. A file tool given an absolute or `~/` path in
+/// one of them works there, without the staged read-through, which only knows
+/// the chat's own folder.
+pub async fn execute_in(
+    name: &str,
+    args: &Value,
+    workspace: Option<&Path>,
+    extra: &[PathBuf],
+    http: &reqwest::Client,
+    shell: ShellPolicy,
+    staged: Option<&dyn ReadThrough>,
+) -> ToolOutput {
+    // `~/x` and `$HOME/x` become absolute, so they resolve like `/Users/me/x`.
+    let expanded;
+    let args = match arg_str(args, "path") {
+        Some(raw)
+            if raw.starts_with('~') || raw.starts_with("$HOME") || raw.starts_with("${HOME}") =>
+        {
+            let mut a = args.clone();
+            a["path"] = Value::String(
+                crate::folders::expand(raw, &crate::folders::home())
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            expanded = a;
+            &expanded
+        }
+        _ => args,
+    };
     let str_arg = |k: &str| arg_str(args, k);
+    let picked = workspace.map(|ws| pick_root(ws, extra, str_arg("path")));
+    let (workspace, staged) = match &picked {
+        Some((root, true)) => (Some(root.as_path()), None),
+        Some((root, false)) => (Some(root.as_path()), staged),
+        None => (None, staged),
+    };
     let needs_ws = || workspace.ok_or("no workspace folder is set for this chat");
 
     match name {
@@ -536,7 +602,7 @@ pub async fn execute_staged(
             let (Ok(ws), Some(cmd)) = (needs_ws(), str_arg("command")) else {
                 return ToolOutput::err("needs a workspace and a `command`");
             };
-            run_shell(ws, cmd, shell).await
+            run_shell(ws, extra, cmd, shell).await
         }
         "search_code" => ToolOutput::ok(
             "search_code needs the workspace index. Index the folder from the workspace menu, and pick an embedding model in Settings. Use grep for an exact search meanwhile.",
@@ -549,6 +615,35 @@ pub async fn execute_staged(
         },
         other => ToolOutput::err(format!("unknown tool `{other}`")),
     }
+}
+
+/// The folder a file tool works in: the chat's own, or the allowed folder that
+/// holds an absolute or `~/` path. True when it is not the chat's own.
+fn pick_root(workspace: &Path, extra: &[PathBuf], path: Option<&str>) -> (PathBuf, bool) {
+    if let Some(raw) = path
+        && crate::folders::is_rooted(raw)
+    {
+        let target =
+            crate::folders::normalize(&crate::folders::expand(raw, &crate::folders::home()));
+        let in_ws = crate::folders::within(std::slice::from_ref(&workspace.to_path_buf()), &target);
+        if !in_ws
+            && let Some(root) = extra
+                .iter()
+                .find(|r| crate::folders::within(std::slice::from_ref(*r), &target))
+        {
+            // A folder allowed before it exists (`mkdir` hasn't run yet): work
+            // from its nearest existing parent. The target was checked above.
+            let mut base = root.clone();
+            while !base.exists() {
+                match base.parent() {
+                    Some(p) => base = p.to_path_buf(),
+                    None => break,
+                }
+            }
+            return (base, true);
+        }
+    }
+    (workspace.to_path_buf(), false)
 }
 
 /// Resolves `rel` against `workspace`, refusing anything that would land outside it,
@@ -991,6 +1086,7 @@ pub struct ShellResult {
 
 async fn spawn_shell(
     ws: &Path,
+    extra: &[PathBuf],
     cmd: &str,
     policy: ShellPolicy,
     timeout: Duration,
@@ -998,7 +1094,7 @@ async fn spawn_shell(
     // Apps launched from Finder get a bare PATH, so on macOS use a login shell
     // to pick up Homebrew, nvm and the like from the user's profile.
     let status = policy.resolve();
-    let (program, args) = shell_argv(ws, cmd, status);
+    let (program, args) = shell_argv(ws, extra, cmd, status);
     let mut command = tokio::process::Command::new(&program);
     command.args(&args).current_dir(ws).kill_on_drop(true);
     if matches!(status, SandboxStatus::Active) {
@@ -1024,7 +1120,18 @@ pub async fn shell_raw_timeout(
     policy: ShellPolicy,
     timeout: Duration,
 ) -> ShellResult {
-    match spawn_shell(ws, cmd, policy, timeout).await {
+    shell_raw_in(ws, &[], cmd, policy, timeout).await
+}
+
+/// Same as [`shell_raw_timeout`], with extra folders the sandbox lets the command write.
+pub async fn shell_raw_in(
+    ws: &Path,
+    extra: &[PathBuf],
+    cmd: &str,
+    policy: ShellPolicy,
+    timeout: Duration,
+) -> ShellResult {
+    match spawn_shell(ws, extra, cmd, policy, timeout).await {
         Err(e) => ShellResult {
             ok: false,
             code: "error".into(),
@@ -1045,8 +1152,8 @@ pub async fn shell_raw_timeout(
     }
 }
 
-async fn run_shell(ws: &Path, cmd: &str, policy: ShellPolicy) -> ToolOutput {
-    let result = shell_raw_with(ws, cmd, policy).await;
+async fn run_shell(ws: &Path, extra: &[PathBuf], cmd: &str, policy: ShellPolicy) -> ToolOutput {
+    let result = shell_raw_in(ws, extra, cmd, policy, SHELL_TIMEOUT).await;
     if let Some(e) = result.error {
         return ToolOutput::err(e);
     }
@@ -1396,6 +1503,80 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn file_tools_work_in_an_allowed_folder_by_absolute_path() {
+        let ws = tmp();
+        let other = tmp();
+        let http = reqwest::Client::new();
+        let target = other.join("notes/a.md");
+        let args = json!({"path": target.to_string_lossy(), "content": "hello"});
+        let refused = execute_in(
+            "write_file",
+            &args,
+            Some(&ws),
+            &[],
+            &http,
+            ShellPolicy { enabled: false },
+            None,
+        )
+        .await;
+        assert!(!refused.ok, "{}", refused.content);
+        let wrote = execute_in(
+            "write_file",
+            &args,
+            Some(&ws),
+            std::slice::from_ref(&other),
+            &http,
+            ShellPolicy { enabled: false },
+            None,
+        )
+        .await;
+        assert!(wrote.ok, "{}", wrote.content);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "hello");
+        let listed = execute_in(
+            "list_dir",
+            &json!({"path": other.to_string_lossy()}),
+            Some(&ws),
+            std::slice::from_ref(&other),
+            &http,
+            ShellPolicy { enabled: false },
+            None,
+        )
+        .await;
+        assert!(
+            listed.ok && listed.content.contains("notes"),
+            "{}",
+            listed.content
+        );
+        // Relative paths still mean the chat's own folder.
+        let rel = execute_in(
+            "read_file",
+            &json!({"path": "notes/a.md"}),
+            Some(&ws),
+            std::slice::from_ref(&other),
+            &http,
+            ShellPolicy { enabled: false },
+            None,
+        )
+        .await;
+        assert!(!rel.ok);
+    }
+
+    #[test]
+    fn seatbelt_profile_adds_allowed_folders_and_denies_credentials() {
+        let ws = tmp();
+        let extra = tmp().join("project");
+        let profile = seatbelt_profile_in(&ws, std::slice::from_ref(&extra));
+        assert!(profile.contains(&format!("(subpath {})", sb_quote(&extra.to_string_lossy()))));
+        let home = crate::folders::home();
+        let ssh = home.join(".ssh");
+        let deny_at = profile.rfind("(deny file-write*").unwrap();
+        let allow_at = profile.find("(allow file-write*").unwrap();
+        assert!(deny_at > allow_at, "the deny comes last so it wins");
+        assert!(profile[deny_at..].contains(&*ssh.to_string_lossy()));
+        assert!(profile[deny_at..].contains(".zshrc"));
+    }
+
     #[test]
     fn strips_html() {
         let t = html_to_text(
@@ -1452,16 +1633,17 @@ mod tests {
         let canon = nested.canonicalize().unwrap();
         let shown = canon.to_str().unwrap();
         assert!(profile.contains(shown), "{profile}");
-        let (program, args) = shell_argv(&nested, "echo hi", SandboxStatus::Active);
+        let (program, args) = shell_argv(&nested, &[], "echo hi", SandboxStatus::Active);
         assert_eq!(program, "/usr/bin/sandbox-exec");
         assert_eq!(args[0], "-p");
         assert!(args[1].contains(shown));
         assert_eq!(*args.last().unwrap(), "echo hi");
-        let (plain, plain_args) = shell_argv(&nested, "echo hi", SandboxStatus::Off);
+        let (plain, plain_args) = shell_argv(&nested, &[], "echo hi", SandboxStatus::Off);
         assert_ne!(plain, "/usr/bin/sandbox-exec");
         assert_eq!(plain_args.last().unwrap(), "echo hi");
         let (fallback, _) = shell_argv(
             &nested,
+            &[],
             "echo hi",
             SandboxStatus::Unsupported(
                 "Seatbelt sandboxing is macOS-only, so this command runs unsandboxed.",

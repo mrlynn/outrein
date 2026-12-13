@@ -37,6 +37,7 @@ import SkillIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
 import { ImageGenSection } from "./ImageGenSection";
 import { ScratchSection } from "./ScratchSection";
+import { FoldersSection } from "./FoldersSection";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
@@ -444,6 +445,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
             <CommandRulesSection />
             <WebSearchSection onSaved={reloadTools} />
             <ScratchSection />
+            <FoldersSection />
           </>
         )}
         {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}

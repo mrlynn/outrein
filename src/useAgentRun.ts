@@ -173,9 +173,11 @@ export function useAgentRun(conversationId: string | null) {
             break;
           case "approvalNeeded":
             setAwaiting((s) => new Set(s).add(ev.data.callId));
-            if (ev.data.suggestedPattern || ev.data.rule || ev.data.hook || ev.data.subagent) {
-              const { callId, suggestedPattern, rule, hook, subagent } = ev.data;
-              setApprovalHints((h) => ({ ...h, [callId]: { suggestedPattern, rule, hook, subagent } }));
+            {
+              // A call can be asked about twice (the tool, then a folder), so
+              // each ask replaces the last hint for that call.
+              const { callId, suggestedPattern, rule, hook, subagent, folder } = ev.data;
+              setApprovalHints((h) => ({ ...h, [callId]: { suggestedPattern, rule, hook, subagent, folder } }));
             }
             break;
           case "toolResult":

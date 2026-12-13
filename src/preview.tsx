@@ -12,6 +12,7 @@ import { GoalPanel } from "./components/GoalPanel";
 import { GoalDialog } from "./components/GoalDialog";
 import { GOAL_CHAT, GOAL_PASSED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/fixture";
 import { HooksSection } from "./components/HooksSection";
+import { FoldersSection } from "./components/FoldersSection";
 import { WebSearchSection } from "./components/WebSearchSection";
 import { IMAGE_GEN_DEFAULTS, ImageGenSection } from "./components/ImageGenSection";
 import { SubagentsSection } from "./components/SubagentsSection";
@@ -670,6 +671,19 @@ const SCRATCH_CHAT: Message[] = [
   },
 ];
 
+/** A chat with no folder asks to write in ~/code/breakout. */
+const FOLDER_ASK_ID = "fc1";
+const FOLDER_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "fu1", images: null, content: 'let\'s make a directory under ~/code with the directory name "breakout"' },
+  {
+    ...IMAGE_CHAT[1],
+    id: "fa1",
+    model: "ollama::qwen4:latest",
+    content: "",
+    toolCalls: [{ id: FOLDER_ASK_ID, name: "run_shell", arguments: { command: "mkdir -p ~/code/breakout" } }],
+  },
+];
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -795,6 +809,8 @@ type Screen =
   | "skills"
   | "slash"
   | "subagent-ask"
+  | "folder-ask"
+  | "folders"
   | "runs-subagent"
   | "tokens"
   | "tokens-popover"
@@ -905,6 +921,8 @@ function screenFromHash(): Screen {
     case "skills":
     case "slash":
     case "subagent-ask":
+    case "folder-ask":
+    case "folders":
     case "runs-subagent":
     case "tokens":
     case "tokens-popover":
@@ -973,6 +991,8 @@ function sectionFor(screen: Screen): Section {
     case "skills":
     case "slash":
     case "subagent-ask":
+    case "folder-ask":
+    case "folders":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -1327,6 +1347,48 @@ export function PreviewApp() {
               onInspect={() => {}}
               onComparePrompt={() => {}}
             />
+          </ScreenFrame>
+        )}
+        {screen === "folder-ask" && (
+          <ScreenFrame
+            title="Make a breakout folder"
+            active
+            width={800}
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy
+                placeholder="Message qwen4:latest"
+                accessories={<ComposerSummary summary="Tools on · 8.2k context · scratch folder · +1 folder">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={FOLDER_CHAT}
+              streamingText=""
+              streamingModel="ollama::qwen4:latest"
+              awaiting={new Set([FOLDER_ASK_ID])}
+              approvalHints={{
+                [FOLDER_ASK_ID]: { folder: { path: "/Users/michael/code/breakout", display: "~/code/breakout", reason: "write" } },
+              }}
+              notices={[]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "folders" && (
+          <ScreenFrame title="Settings · Tools" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <FoldersSection
+                fixture={[
+                  { path: "/Users/michael/code/breakout", display: "~/code/breakout", scope: "always", exists: true },
+                  { path: "/Volumes/Work/site", display: "/Volumes/Work/site", scope: "always", exists: false },
+                ]}
+              />
+            </Box>
           </ScreenFrame>
         )}
         {screen === "subagent-ask" && (

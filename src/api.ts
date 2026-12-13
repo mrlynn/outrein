@@ -303,7 +303,29 @@ export interface McpServer {
   status: McpStatus;
 }
 
-export type Decision = "approve" | "alwaysAllow" | "deny";
+/**
+ * `approve` allows once. `alwaysAllow` sets the tool to Allow. For a folder
+ * ask, `allowFolder` keeps the folder open for the chat and `alwaysFolder` for every chat.
+ */
+export type Decision = "approve" | "alwaysAllow" | "allowFolder" | "alwaysFolder" | "deny";
+
+/** A folder outside the chat's own that an allowed tool call needs. */
+export interface FolderAsk {
+  path: string;
+  /** Such as `~/code/breakout`. */
+  display: string;
+  /** `write`: the sandbox blocked a write. `use`: a file tool named a path there. */
+  reason: "write" | "use";
+}
+
+/** A folder a chat may use besides its own. */
+export interface FolderView {
+  path: string;
+  display: string;
+  /** `chat` for one chat, `always` for every chat. */
+  scope: "chat" | "always";
+  exists: boolean;
+}
 
 /** A saved rule for shell commands, checked before the run_shell permission. */
 export interface CommandRule {
@@ -324,6 +346,8 @@ export interface ApprovalHint {
   hook?: string;
   /** Set when a subagent made the call. Its calls are not in the chat, so the card is drawn from this. */
   subagent?: SubagentAsk;
+  /** Set when the call is allowed but needs a folder outside the chat's own. */
+  folder?: FolderAsk;
 }
 
 export interface SubagentAsk {
@@ -1600,6 +1624,13 @@ export const api = {
   setWorkspace: (id: string, workspace: string | null) =>
     invoke<void>("set_workspace", { id, workspace }),
   scratchInfo: (id: string) => invoke<ScratchInfo>("scratch_info", { id }),
+  /** The chat's other folders, then the always-allowed ones. Without an id, only those. */
+  listFolders: (id: string | null) => invoke<FolderView[]>("list_folders", { id }),
+  /** Allows a folder for the chat, or for every chat without an id. */
+  allowFolder: (id: string | null, path: string) => invoke<FolderView[]>("allow_folder", { id, path }),
+  removeFolder: (id: string | null, path: string) => invoke<FolderView[]>("remove_folder", { id, path }),
+  /** Makes an allowed folder the chat's own folder, creating it if needed. */
+  useFolderForChat: (id: string, path: string) => invoke<void>("use_folder_for_chat", { id, path }),
   promoteScratch: (id: string, dest: string) => invoke<ScratchPromoted>("promote_scratch", { id, dest }),
   /** Copies a file of the chat (relative to its folder, or absolute inside it) to `dest`. */
   saveChatFile: (id: string, path: string, dest: string) => invoke<void>("save_chat_file", { id, path, dest }),

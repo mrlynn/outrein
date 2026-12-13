@@ -400,6 +400,15 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_goals_conversation ON goals(conversation_id, created_at);
     "#,
+    // v22: folders a chat may use besides its own (folders.rs).
+    r#"
+    CREATE TABLE chat_folders (
+        conversation_id  TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        path             TEXT NOT NULL,
+        created_at       TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, path)
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

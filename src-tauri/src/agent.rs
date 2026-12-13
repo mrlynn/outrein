@@ -78,6 +78,10 @@ pub enum ChatEvent {
         /// so the card is drawn from this.
         #[serde(skip_serializing_if = "Option::is_none")]
         subagent: Option<SubagentAsk>,
+        /// Set when the call is already allowed but needs a folder outside the
+        /// chat's own. The card then offers once, for this chat, or always.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        folder: Option<crate::folders::FolderAsk>,
     },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
@@ -121,6 +125,10 @@ pub enum Decision {
     Approve,
     /// Approve and set this tool to Allow from now on.
     AlwaysAllow,
+    /// For a folder ask: allow the folder for the rest of this chat.
+    AllowFolder,
+    /// For a folder ask: allow the folder in every chat.
+    AlwaysFolder,
     Deny,
 }
 
@@ -281,6 +289,22 @@ tokio::task_local! {
 /// Runs `fut` as one turn of a goal, under `guard`.
 pub async fn with_goal_guard<F: std::future::Future>(guard: GoalGuard, fut: F) -> F::Output {
     GOAL_GUARD.scope(Arc::new(guard), fut).await
+}
+
+/// Folders the chat may use besides its own. A goal keeps to its worktree,
+/// so it gets none.
+fn extra_folders(state: &AppState, conv: &str) -> AppResult<Vec<std::path::PathBuf>> {
+    if goal_guard().is_some() {
+        return Ok(Vec::new());
+    }
+    let conn = state.db.lock().unwrap();
+    crate::folders::effective(&conn, conv, &state.data_dir)
+}
+
+/// Whether a person may be asked to open a folder: never in a goal or a run
+/// with nobody watching.
+fn folder_asks_possible() -> bool {
+    unattended().is_none() && goal_guard().is_none()
 }
 
 fn goal_guard() -> Option<Arc<GoalGuard>> {
@@ -1193,6 +1217,12 @@ async fn stream_once(
     let mut wire = Vec::with_capacity(history.len() + 1);
     if env.use_tools {
         let mut sys = system_prompt(env.workspace, env.scratch, prefs.num_ctx);
+        let extra = extra_folders(env.state, env.conv)?;
+        let folder_note = crate::folders::prompt_note(&extra, folder_asks_possible());
+        if !folder_note.is_empty() {
+            sys.push_str("\n\n");
+            sys.push_str(&folder_note);
+        }
         if let Some(pp) = env.profile_prompt {
             sys.push_str("\n\n");
             sys.push_str(pp);
@@ -2269,6 +2299,7 @@ async fn run_one(
                         agent: agent.to_string(),
                         call: call.clone(),
                     }),
+                    folder: None,
                 },
             )?;
             let decision = rx.await.unwrap_or(Decision::Deny);
@@ -2285,8 +2316,25 @@ async fn run_one(
                     let conn = state.db.lock().unwrap();
                     db::set_setting(&conn, &permission_key(perm_name), "allow")?;
                 }
-                Decision::Approve => {}
+                Decision::Approve | Decision::AllowFolder | Decision::AlwaysFolder => {}
             }
+        }
+    }
+    // A file tool naming a path outside the chat's folders asks for that folder first.
+    let mut once: Vec<std::path::PathBuf> = Vec::new();
+    if crate::folders::PATH_TOOLS.contains(&call.name.as_str())
+        && let Some(ws) = ctx.workspace
+        && let Some(raw) = call.arguments.get("path").and_then(Value::as_str)
+    {
+        let extra = extra_folders(state, ctx.conv)?;
+        let places = crate::folders::Places::current(&state.data_dir);
+        match crate::folders::tool_path_ask(raw, ws, &extra, &places) {
+            None => {}
+            Some(Err(why)) => return Ok((false, format!("Error: {why} Do not retry it."))),
+            Some(Ok(ask)) => match ask_folder(state, ctx, call, &ask, on_event, cancel).await? {
+                Some(granted) => once.push(granted),
+                None => return Ok((false, folder_refusal(&ask))),
+            },
         }
     }
     let (ok, output) = if delegate {
@@ -2351,7 +2399,9 @@ async fn run_one(
         }
         (out.ok, text)
     } else {
-        execute_call(state, ctx, call, mcp_tool, overlay, review, verify).await?
+        let first =
+            execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once).await?;
+        retry_blocked_shell(state, ctx, call, first, overlay, review, on_event, cancel).await?
     };
     let post = crate::hooks::post_tool(
         &tool_hooks,
@@ -2659,6 +2709,7 @@ fn run_subagent<'a>(
 }
 
 /// Runs a call that has passed its permission checks.
+#[allow(clippy::too_many_arguments)]
 async fn execute_call(
     state: &AppState,
     ctx: &ToolCtx<'_>,
@@ -2667,6 +2718,7 @@ async fn execute_call(
     overlay: &mut Overlay,
     review: bool,
     verify: bool,
+    once: &[std::path::PathBuf],
 ) -> AppResult<(bool, String)> {
     if let Some(t) = mcp_tool {
         return Ok(state.mcp.call(&t, &call.arguments).await);
@@ -2687,6 +2739,23 @@ async fn execute_call(
     if verify {
         return Ok(run_verify_command(ctx.workspace, call, ctx.shell).await);
     }
+    let mut extra = extra_folders(state, ctx.conv)?;
+    extra.extend(once.iter().cloned());
+    // An edit in an allowed folder other than the chat's own is written
+    // straight away: review and Rewind only know the chat's own folder.
+    let elsewhere = router::is_edit(&call.name)
+        && ctx.workspace.is_some_and(|ws| {
+            call.arguments
+                .get("path")
+                .and_then(Value::as_str)
+                .is_some_and(|raw| outside_workspace(ws, raw))
+        });
+    if review && elsewhere {
+        return Ok((
+            false,
+            "Error: edits are reviewed in this chat, and review covers only the chat's own folder. Use run_shell for a file in another folder, or ask the user to make that folder the chat's folder.".into(),
+        ));
+    }
     if review && router::is_edit(&call.name) {
         let Some(ws) = ctx.workspace else {
             return Ok((
@@ -2700,6 +2769,7 @@ async fn execute_call(
         };
     }
     if router::is_edit(&call.name)
+        && !elsewhere
         && let Some(ws) = ctx.workspace
     {
         match crate::checkpoint::capture(ws, &call.name, &call.arguments) {
@@ -2712,16 +2782,167 @@ async fn execute_call(
         }
     }
     let staged = review.then_some(overlay as &dyn tools::ReadThrough);
-    let out = tools::execute_staged(
+    let out = tools::execute_in(
         &call.name,
         &call.arguments,
         ctx.workspace,
+        &extra,
         &state.http,
         ctx.shell,
         staged,
     )
     .await;
+    if out.ok && elsewhere {
+        return Ok((
+            true,
+            format!(
+                "{} (outside the chat's folder, so Rewind can't undo it)",
+                out.content
+            ),
+        ));
+    }
     Ok((out.ok, out.content))
+}
+
+/// Whether a tool path lands outside the chat's own folder.
+fn outside_workspace(ws: &std::path::Path, raw: &str) -> bool {
+    let home = crate::folders::home();
+    let p = crate::folders::expand(raw, &home);
+    let target = if p.is_absolute() { p } else { ws.join(p) };
+    !crate::folders::within(&[ws.to_path_buf()], &target)
+}
+
+/// What the model is told when a folder stays closed.
+fn folder_refusal(ask: &crate::folders::FolderAsk) -> String {
+    if folder_asks_possible() {
+        format!(
+            "The user did not allow this chat to use `{}`. Do not retry; work in the chat's folder or ask the user.",
+            ask.display
+        )
+    } else {
+        format!(
+            "`{}` is outside the folders this run may use, and nobody is here to allow it. Do not retry; finish another way.",
+            ask.display
+        )
+    }
+}
+
+/// Asks the person to open a folder for a call that is otherwise allowed.
+/// Returns the folder when they allow it (and saves it for the chat or for
+/// every chat when they chose that), or `None` when it stays closed.
+async fn ask_folder(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    ask: &crate::folders::FolderAsk,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<Option<std::path::PathBuf>> {
+    if !folder_asks_possible() {
+        crate::trace::record_note(
+            state,
+            ctx.trace_key,
+            "permission",
+            "Folder refused (nobody to ask)",
+            &ask.display,
+        );
+        return Ok(None);
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let (tx, rx) = oneshot::channel();
+    state.pending.lock().unwrap().insert(
+        call.id.clone(),
+        Pending {
+            conversation_id: ctx.conv.into(),
+            tx,
+        },
+    );
+    send(
+        on_event,
+        ChatEvent::ApprovalNeeded {
+            call_id: call.id.clone(),
+            suggested_pattern: None,
+            rule: None,
+            hook: None,
+            subagent: ctx.subagent.map(|agent| SubagentAsk {
+                agent: agent.to_string(),
+                call: call.clone(),
+            }),
+            folder: Some(ask.clone()),
+        },
+    )?;
+    let decision = rx.await.unwrap_or(Decision::Deny);
+    let path = std::path::PathBuf::from(&ask.path);
+    let (title, granted) = match decision {
+        Decision::Deny => ("Folder denied", None),
+        Decision::Approve | Decision::AlwaysAllow => ("Folder allowed once", Some(path)),
+        Decision::AllowFolder => {
+            crate::folders::add_chat(&state.db.lock().unwrap(), ctx.conv, &path)?;
+            ("Folder allowed for this chat", Some(path))
+        }
+        Decision::AlwaysFolder => {
+            crate::folders::add_always(&state.db.lock().unwrap(), &path)?;
+            ("Folder always allowed", Some(path))
+        }
+    };
+    crate::trace::record_note(state, ctx.trace_key, "permission", title, &ask.display);
+    Ok(granted)
+}
+
+/// When Seatbelt denied a write in a shell command, asks for the folder the
+/// command named and, if the person allows it, runs the command once more.
+#[allow(clippy::too_many_arguments)]
+async fn retry_blocked_shell(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    first: (bool, String),
+    overlay: &mut Overlay,
+    review: bool,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<(bool, String)> {
+    let (ok, output) = &first;
+    let command = (call.name == "run_shell")
+        .then(|| call.arguments.get("command").and_then(Value::as_str))
+        .flatten();
+    let (Some(command), Some(ws)) = (command, ctx.workspace) else {
+        return Ok(first);
+    };
+    if *ok
+        || !matches!(ctx.shell.resolve(), tools::SandboxStatus::Active)
+        || !crate::folders::sandbox_denied(output)
+    {
+        return Ok(first);
+    }
+    let extra = extra_folders(state, ctx.conv)?;
+    let places = crate::folders::Places::current(&state.data_dir);
+    let (asks, refused) = crate::folders::shell_candidates(command, ws, &extra, &places);
+    let Some(ask) = asks.first() else {
+        let why = if refused.is_empty() {
+            "The sandbox blocked a write outside the folders this chat may use. Name the target folder with an absolute or `~/` path so the user can be asked to allow it.".to_string()
+        } else {
+            format!(
+                "The sandbox blocked a write to a protected place, which can't be allowed from a chat: {}.",
+                refused.join("; ")
+            )
+        };
+        return Ok((false, format!("{output}\n\n{why}")));
+    };
+    let Some(granted) = ask_folder(state, ctx, call, ask, on_event, cancel).await? else {
+        return Ok((false, format!("{output}\n\n{}", folder_refusal(ask))));
+    };
+    let (ok, again) =
+        execute_call(state, ctx, call, None, overlay, review, false, &[granted]).await?;
+    Ok((
+        ok,
+        format!(
+            "The sandbox blocked a write to `{}`. The user allowed that folder, so the command ran again:\n{again}",
+            ask.display
+        ),
+    ))
 }
 
 async fn run_verify_command(
@@ -3548,6 +3769,239 @@ mod tests {
         assert_eq!(msgs[2].tool_ok, Some(false));
         assert!(msgs[2].content.contains("denied"));
         assert_eq!(msgs[3].content, "OK, I won't.");
+    }
+
+    fn other_folder() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("oh-other-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d.canonicalize().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_path_outside_the_chat_folder_asks_for_that_folder_once() {
+        let other = other_folder();
+        let target = other.join("breakout/index.html");
+        let t = target.to_string_lossy();
+        let (url, seen) = fake_ollama(vec![
+            format!("{{\"message\":{{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"write_file\",\"arguments\":{{\"path\":\"{t}\",\"content\":\"<h1>hi</h1>\"}}}}}}]}},\"done\":true}}\n"),
+            format!("{{\"message\":{{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"read_file\",\"arguments\":{{\"path\":\"{t}\"}}}}}}]}},\"done\":true}}\n"),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Made it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file", "read_file"]);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let ask = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find_map(|e| (e["event"] == "approvalNeeded").then(|| e["data"].clone()));
+                if let Some(ask) = ask {
+                    let id = ask["callId"].as_str().unwrap().to_string();
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(Decision::AllowFolder).unwrap();
+                    break ask;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ask) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "make breakout in the other folder".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        assert_eq!(
+            ask["folder"]["path"].as_str().unwrap(),
+            other.join("breakout").to_string_lossy()
+        );
+        assert_eq!(ask["folder"]["reason"], "use");
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap_or_default(),
+            "<h1>hi</h1>",
+            "{:?}",
+            msgs.iter().map(|m| &m.content).collect::<Vec<_>>()
+        );
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true), "{}", tools[0].content);
+        assert!(
+            tools[0].content.contains("Rewind can't undo"),
+            "{}",
+            tools[0].content
+        );
+        assert_eq!(tools[1].tool_ok, Some(true), "{}", tools[1].content);
+        assert!(tools[1].content.contains("hi"));
+        // Asked once; the folder is saved on the chat and named in the prompt.
+        let asks = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "approvalNeeded")
+            .count();
+        assert_eq!(asks, 1);
+        let saved = crate::folders::list_chat(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(
+            saved,
+            vec![other.join("breakout").to_string_lossy().into_owned()]
+        );
+        let last = seen.lock().unwrap().last().unwrap().clone();
+        assert!(
+            last.contains("You may also read and write in these folders"),
+            "{last}"
+        );
+        crate::scratch::remove(&state.data_dir, &conv.id);
+        let _ = std::fs::remove_dir_all(other);
+    }
+
+    #[tokio::test]
+    async fn a_denied_folder_stays_closed_and_unattended_runs_never_ask() {
+        let other = other_folder();
+        let t = other.join("x.txt");
+        let t = t.to_string_lossy();
+        let reply = format!(
+            "{{\"message\":{{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"write_file\",\"arguments\":{{\"path\":\"{t}\",\"content\":\"x\"}}}}}}]}},\"done\":true}}\n"
+        );
+        let done = "{\"message\":{\"role\":\"assistant\",\"content\":\"OK.\"},\"done\":true}\n"
+            .to_string();
+        let (url, _) = fake_ollama(vec![reply.clone(), done.clone(), reply, done]).await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ask_policy = Unattended {
+            ask: AskPolicy::Allow,
+            edits: EditsPolicy::Apply,
+        };
+
+        // Nobody watching: even with Ask allowed, the folder stays closed.
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        run_unattended(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "go".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            ask_policy,
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "approvalNeeded")
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            msgs[2].content.contains("nobody is here"),
+            "{}",
+            msgs[2].content
+        );
+        assert!(!other.join("x.txt").exists());
+
+        // A person denies it.
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let id = events.lock().unwrap().iter().find_map(|e| {
+                    (e["event"] == "approvalNeeded")
+                        .then(|| e["data"]["callId"].as_str().unwrap().to_string())
+                });
+                if let Some(id) = id {
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(Decision::Deny).unwrap();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "go".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            msgs[2].content.contains("did not allow"),
+            "{}",
+            msgs[2].content
+        );
+        assert!(!other.join("x.txt").exists());
+        assert!(
+            crate::folders::list_chat(&state.db.lock().unwrap(), &conv.id)
+                .unwrap()
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(other);
+    }
+
+    #[tokio::test]
+    async fn protected_places_are_refused_without_asking() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"~/.ssh/id_ed25519\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"OK.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["read_file"]);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "read my key".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "approvalNeeded")
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[2].tool_ok, Some(false));
+        assert!(
+            msgs[2].content.contains("can't be opened from a chat"),
+            "{}",
+            msgs[2].content
+        );
+        crate::scratch::remove(&state.data_dir, &conv.id);
     }
 
     #[tokio::test]

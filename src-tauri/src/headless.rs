@@ -176,6 +176,10 @@ struct RunCmd {
     /// folder under the app's data directory.
     #[arg(long, short)]
     workspace: Option<PathBuf>,
+    /// Another folder the tools may use, saved on the chat. Repeat for more.
+    /// Nobody is asked in a headless run, so other folders stay closed.
+    #[arg(long = "add-dir", value_name = "DIR")]
+    add_dirs: Vec<PathBuf>,
     /// Profile id or name.
     #[arg(long)]
     profile: Option<String>,
@@ -643,6 +647,17 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         };
         if let Some(p) = &profile {
             profiles::set_for_conversation(&conn, &id, Some(&p.id))?;
+        }
+        let places = crate::folders::Places::current(&state.data_dir);
+        for dir in &cmd.add_dirs {
+            let checked = crate::folders::checked(&dir.to_string_lossy(), &places)?;
+            if !checked.is_dir() {
+                return Err(AppError::Other(format!(
+                    "--add-dir {} is not a folder",
+                    dir.display()
+                )));
+            }
+            crate::folders::add_chat(&conn, &id, &checked)?;
         }
         if let Some(plan) = cmd.plan {
             db::set_plan_first(&conn, &id, Some(plan.on()))?;

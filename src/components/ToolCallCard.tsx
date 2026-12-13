@@ -143,6 +143,13 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
   }
 }
 
+function folderAskLine(folder: { display: string; reason: string }, model?: string | null): string {
+  const who = model ?? "The model";
+  return folder.reason === "write"
+    ? `${who} wants to write in ${folder.display}`
+    : `${who} wants to use ${folder.display}`;
+}
+
 function askLine(call: ToolCall, model?: string | null): string {
   const who = model ?? "The model";
   switch (call.name) {
@@ -313,7 +320,9 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
         {awaitingApproval && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
             <Icon sx={{ fontSize: 15, color: "var(--oh-label-2)" }} />
-            <Typography sx={{ fontWeight: 600, fontSize: 13 }}>{askLine(call, model)}</Typography>
+            <Typography sx={{ fontWeight: 600, fontSize: 13 }}>
+              {approvalHint?.folder ? folderAskLine(approvalHint.folder, model) : askLine(call, model)}
+            </Typography>
           </Box>
         )}
         {!awaitingApproval && (
@@ -458,10 +467,43 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 A hook asks before this call runs: {approvalHint.hook}
               </Typography>
             )}
-            {awaitingApproval && approvalHint?.suggestedPattern != null && (
+            {awaitingApproval && approvalHint?.folder && (
+              <Typography sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+                {approvalHint.folder.reason === "write"
+                  ? "The sandbox stopped this command from writing outside the chat's folder. Allow the folder and the command runs again."
+                  : "This path is outside the chat's folder."}{" "}
+                Allowing it lets tools read and write in{" "}
+                <Box component="code" sx={mono}>
+                  {approvalHint.folder.display}
+                </Box>{" "}
+                and everything inside it.
+              </Typography>
+            )}
+            {awaitingApproval && !approvalHint?.folder && approvalHint?.suggestedPattern != null && (
               <SaveRuleRow suggested={approvalHint.suggestedPattern} onDecide={onDecide} />
             )}
-            {awaitingApproval && (
+            {awaitingApproval && approvalHint?.folder && (
+              <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center", justifyContent: "flex-end" }}>
+                <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1, lineHeight: 1.3 }}>
+                  Return: this chat
+                  <br />
+                  Esc: deny
+                </Typography>
+                <Button variant="outlined" onClick={() => onDecide("deny")}>
+                  Deny
+                </Button>
+                <Button variant="outlined" onClick={() => onDecide("approve")}>
+                  Allow once
+                </Button>
+                <Button variant="outlined" onClick={() => onDecide("alwaysFolder")}>
+                  Always allow
+                </Button>
+                <Button ref={allowRef} variant="contained" onClick={() => onDecide("allowFolder")}>
+                  Allow for this chat
+                </Button>
+              </Box>
+            )}
+            {awaitingApproval && !approvalHint?.folder && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
                   Return to allow, Esc to deny

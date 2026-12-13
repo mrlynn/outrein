@@ -65,3 +65,26 @@ describe("Approval card rules", () => {
     expect(screen.queryByRole("button", { name: /save a rule/i })).toBeNull();
   });
 });
+
+describe("Folder ask", () => {
+  const MKDIR: ToolCall = { id: "c3", name: "run_shell", arguments: { command: "mkdir -p ~/code/breakout" } };
+  const folder = { path: "/Users/me/code/breakout", display: "~/code/breakout", reason: "write" as const };
+
+  it("offers once, this chat, always and deny, with this chat as the default", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    render(<ToolCallCard call={MKDIR} result={undefined} awaitingApproval approvalHint={{ folder }} running model="qwen4" onDecide={onDecide} />);
+    expect(screen.getByText("qwen4 wants to write in ~/code/breakout")).toBeTruthy();
+    expect(screen.getByText(/sandbox stopped this command/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /save a rule/i })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Allow for this chat" }));
+    await user.click(screen.getByRole("button", { name: "Always allow" }));
+    expect(onDecide).toHaveBeenLastCalledWith("alwaysFolder");
+    await user.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(onDecide).toHaveBeenLastCalledWith("approve");
+    await user.click(screen.getByRole("button", { name: "Allow for this chat" }));
+    expect(onDecide).toHaveBeenLastCalledWith("allowFolder");
+    await user.click(screen.getByRole("button", { name: "Deny" }));
+    expect(onDecide).toHaveBeenLastCalledWith("deny");
+  });
+});
