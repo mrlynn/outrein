@@ -13,6 +13,7 @@ mod diff;
 mod error;
 mod failures;
 mod fingerprint;
+mod folders;
 mod fork;
 mod git;
 mod goal;
@@ -742,6 +743,68 @@ fn set_workspace(
     workspace: Option<String>,
 ) -> AppResult<()> {
     db::set_workspace(&state.db.lock().unwrap(), &id, workspace.as_deref())
+}
+
+/// The folders a chat may use besides its own, then the always-allowed ones.
+#[tauri::command]
+fn list_folders(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> AppResult<Vec<folders::FolderView>> {
+    folders::views(&state.db.lock().unwrap(), id.as_deref())
+}
+
+/// Allows a folder for one chat, or for every chat when `id` is `None`.
+#[tauri::command]
+fn allow_folder(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    path: String,
+) -> AppResult<Vec<folders::FolderView>> {
+    let places = folders::Places::current(&state.data_dir);
+    let dir = folders::checked(&path, &places)?;
+    let conn = state.db.lock().unwrap();
+    match id.as_deref() {
+        Some(conv) => folders::add_chat(&conn, conv, &dir)?,
+        None => folders::add_always(&conn, &dir)?,
+    }
+    folders::views(&conn, id.as_deref())
+}
+
+/// Removes a folder from one chat, or from every chat when `id` is `None`.
+#[tauri::command]
+fn remove_folder(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    path: String,
+) -> AppResult<Vec<folders::FolderView>> {
+    let conn = state.db.lock().unwrap();
+    match id.as_deref() {
+        Some(conv) => folders::remove_chat(&conn, conv, &path)?,
+        None => folders::remove_always(&conn, &path)?,
+    }
+    folders::views(&conn, id.as_deref())
+}
+
+/// Makes an allowed folder the chat's own folder, creating it if needed.
+#[tauri::command]
+async fn use_folder_for_chat(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> AppResult<()> {
+    let places = folders::Places::current(&state.data_dir);
+    let dir = folders::checked(&path, &places)?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| AppError::Other(format!("could not create {}: {e}", dir.display())))?;
+    let ws = dir.to_string_lossy().into_owned();
+    {
+        let conn = state.db.lock().unwrap();
+        db::set_workspace(&conn, &id, Some(&ws))?;
+        folders::remove_chat(&conn, &id, &ws)?;
+    }
+    state.mcp.set_workspace_root(Some(ws)).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -3285,6 +3348,10 @@ pub fn run() {
             get_scratch_settings,
             set_scratch_settings,
             set_workspace,
+            list_folders,
+            allow_folder,
+            remove_folder,
+            use_folder_for_chat,
             list_turn_edits,
             revert_turn,
             list_messages,
