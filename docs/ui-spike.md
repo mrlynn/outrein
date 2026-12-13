@@ -1,8 +1,8 @@
 # UI spike: OpenHarness as a daily driver
 
 Status: approved 2026-12-13 as "day-one list, one PR at a time". Item 1 (chat-first
-shell and the Lab switch) shipped in PR #51. Item 2 (edit, retry, branch) is
-built; the rest are not yet. Mockups are static HTML
+shell and the Lab switch) shipped in PR #51. Item 2 (edit, retry, branch)
+shipped in PR #52. Item 3 (rendering) is built; the rest are not yet. Mockups are static HTML
 in [`docs/ui-spike/mockups.html`](ui-spike/mockups.html) (open with `?s=chat`,
 `?s=chat&pro=1`, `?s=artifact`, `?s=quick`, `?s=settings`, `?s=onboard`).
 

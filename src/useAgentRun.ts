@@ -151,6 +151,34 @@ export function useAgentRun(conversationId: string | null) {
     setLiveRate(null);
     let toolCalls = 0;
     let failed = 0;
+    // Streamed text is painted at most once per frame: a fast model sends
+    // more chunks than the screen can show, and each paint re-renders the
+    // reply's Markdown.
+    let pendingText = "";
+    let pendingThink = "";
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      if (pendingText) {
+        const text = pendingText;
+        pendingText = "";
+        setStreamingText((t) => (t ?? "") + text);
+      }
+      if (pendingThink) {
+        const text = pendingThink;
+        pendingThink = "";
+        setStreamingThink((t) => t + text);
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    const drop = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      pendingText = "";
+      pendingThink = "";
+    };
     try {
       await start((ev) => {
         // A goal keeps running after the person switches chats; its events
@@ -164,12 +192,14 @@ export function useAgentRun(conversationId: string | null) {
             setMessages((m) => [...m, ev.data.userMessage]);
             break;
           case "thinkDelta":
-            setStreamingThink((t) => t + ev.data.text);
+            pendingThink += ev.data.text;
+            schedule();
             break;
           case "context":
             setContext(ev.data);
             break;
           case "step":
+            drop();
             setStepModel(ev.data.model);
             setStepRoute(ev.data.route);
             setStepLive(true);
@@ -177,7 +207,8 @@ export function useAgentRun(conversationId: string | null) {
             setStreamingThink("");
             break;
           case "delta": {
-            setStreamingText((t) => (t ?? "") + ev.data.text);
+            pendingText += ev.data.text;
+            schedule();
             const now = performance.now();
             if (!firstChunk) firstChunk = now;
             chunks += 1;
@@ -188,6 +219,7 @@ export function useAgentRun(conversationId: string | null) {
             break;
           }
           case "assistant":
+            drop();
             setMessages((m) => [...m, ev.data.message]);
             setStreamingText("");
             setStreamingThink("");
@@ -242,6 +274,7 @@ export function useAgentRun(conversationId: string | null) {
             api.listTurnEdits(id).then(setTurnEdits);
             break;
           case "finished":
+            drop();
             setStats({
               tokensPerSecond: ev.data.tokensPerSecond,
               seconds: (performance.now() - started) / 1000,
@@ -265,6 +298,7 @@ export function useAgentRun(conversationId: string | null) {
     } catch (e) {
       setError(String(e));
     } finally {
+      drop();
       setStreamingText(null);
       setStreamingThink("");
       setLiveRate(null);

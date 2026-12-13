@@ -6,6 +6,11 @@ import CheckIcon from "@mui/icons-material/Check";
 import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
+import { CodeBlock, StreamingContext } from "../render/CodeBlock";
+import { prepareMath } from "../render/math";
 import type { TokenLens } from "../tokens/lens";
 import { TokenToggle, TokenView } from "./TokenView";
 import { useFeatures } from "../features";
@@ -93,45 +98,23 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-/** Code blocks get a header with their language and a copy button. */
+/** Code blocks get a header with their language and a copy button, then highlighting. */
 const markdownComponents: Components = {
   pre({ children }) {
     const child = Array.isArray(children) ? children[0] : children;
     const className = (child as { props?: { className?: string } })?.props?.className ?? "";
-    const lang = /language-([\w+-]+)/.exec(className)?.[1];
+    const lang = /language-([\w+#-]+)/.exec(className)?.[1];
     const code = textOf(children).replace(/\n$/, "");
     return (
-      <Box
-        sx={{
-          my: 1.5,
-          borderRadius: "8px",
-          bgcolor: "var(--oh-code)",
-          boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
-          overflow: "hidden",
-        }}
-      >
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            pl: 1.5,
-            pr: 0.5,
-            height: 28,
-            borderBottom: "0.5px solid var(--oh-separator)",
-          }}
-        >
-          <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
-            {lang ?? "Code"}
-          </Typography>
-          <CopyButton text={code} label="Copy code" />
-        </Box>
-        <Box component="pre" sx={{ m: 0, p: 1.5, overflowX: "auto", fontSize: 12, lineHeight: 1.55 }}>
-          {children}
-        </Box>
-      </Box>
+      <CodeBlock code={code} lang={lang} copy={<CopyButton text={code} label="Copy code" />}>
+        {children}
+      </CodeBlock>
     );
   },
 };
+
+const remarkPlugins = [remarkGfm, remarkMath];
+const rehypePlugins = [[rehypeKatex, { throwOnError: false, strict: "ignore" }]] as Parameters<typeof Markdown>[0]["rehypePlugins"];
 
 function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -472,9 +455,11 @@ export function MessageBubble({
             }),
           }}
         >
-          <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-            {visible}
-          </Markdown>
+          <StreamingContext.Provider value={!!streaming}>
+            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
+              {prepareMath(visible)}
+            </Markdown>
+          </StreamingContext.Provider>
         </Box>
       )}
     </Box>
