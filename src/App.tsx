@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
@@ -30,6 +30,7 @@ import {
   type ModelEntry,
   type Profile,
   type RunSummary,
+  type ScratchInfo,
   type LessonFeature,
   type LessonPreset,
   type ToolMode,
@@ -53,6 +54,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { EmptyState } from "./components/EmptyState";
 import { LessonsView } from "./components/LessonsView";
 import { InlineNote, MessageList } from "./components/MessageList";
+import type { FileActions } from "./components/ToolCallCard";
 import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
 
@@ -173,7 +175,7 @@ export default function App() {
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "profile" | "mode" | "review" | "plan" } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; kind: "workspace" | "scratch" | "profile" | "mode" | "review" | "plan" } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -270,6 +272,53 @@ export default function App() {
   useEffect(() => {
     if (reviewStatus && reviewStatus !== "pending") refreshGit();
   }, [reviewStatus, refreshGit]);
+
+  // With no folder chosen, the chat's tools work in its scratch folder.
+  const [scratch, setScratch] = useState<ScratchInfo | null>(null);
+  const refreshScratch = useCallback(() => {
+    if (!selectedId || workspace) {
+      setScratch(null);
+      return;
+    }
+    api
+      .scratchInfo(selectedId)
+      .then(setScratch)
+      .catch(() => setScratch(null));
+  }, [selectedId, workspace]);
+  useEffect(() => {
+    if (!busy) refreshScratch();
+  }, [busy, refreshScratch]);
+
+  const fileActions = useMemo<FileActions | undefined>(() => {
+    if (!selectedId) return undefined;
+    return {
+      scratch: !workspace,
+      open: (path) => void api.openChatFile(selectedId, path, false).catch((e: unknown) => setError(String(e))),
+      reveal: (path) => void api.openChatFile(selectedId, path, true).catch((e: unknown) => setError(String(e))),
+      saveAs: async (path) => {
+        try {
+          const dest = await saveDialog({ defaultPath: path.split("/").pop() || path, title: "Save a copy" });
+          if (typeof dest === "string") await api.saveChatFile(selectedId, path, dest);
+        } catch (e) {
+          setError(`Couldn't save the file: ${e}`);
+        }
+      },
+    };
+  }, [selectedId, workspace]);
+
+  /** Moves the scratch files into a folder the user picks, which becomes the workspace. */
+  const promoteScratch = async () => {
+    if (!selectedId) return;
+    const picked = await openDialog({ directory: true, multiple: false, title: "Move this chat's files to a folder" });
+    if (typeof picked !== "string") return;
+    try {
+      const out = await api.promoteScratch(selectedId, picked);
+      loadConversations();
+      if (out.renamed.length) setError(`Moved ${out.moved} items. Renamed because the name was taken: ${out.renamed.join(", ")}`);
+    } catch (e) {
+      setError(`Couldn't move the files: ${e}`);
+    }
+  };
 
   const moveWorkspace = async (path: string | null) => {
     if (selectedId) {
@@ -777,12 +826,21 @@ export default function App() {
       <SamplingChip model={model} disabled={busy} />
       <ComposerChip
         icon={<FolderIcon />}
-        label={workspace ? basename(workspace) : "Workspace"}
+        label={workspace ? basename(workspace) : scratch?.fileCount ? `Scratch · ${scratch.fileCount}` : "Scratch"}
         active={!!workspace}
         disabled={busy}
         ariaLabel="Workspace folder"
-        tooltip={workspace ?? "Choose the folder the agent may work in"}
-        onClick={(e) => (workspace ? setMenuAnchor({ el: e.currentTarget, kind: "workspace" }) : chooseWorkspace())}
+        tooltip={
+          workspace ??
+          "No folder chosen, so the agent saves files to this chat's scratch folder. Click to open it or choose a folder."
+        }
+        onClick={(e) =>
+          workspace
+            ? setMenuAnchor({ el: e.currentTarget, kind: "workspace" })
+            : selectedId
+              ? setMenuAnchor({ el: e.currentTarget, kind: "scratch" })
+              : chooseWorkspace()
+        }
       />
       <ComposerChip
         icon={null}
@@ -1094,7 +1152,7 @@ export default function App() {
                         summary={[
                           useTools ? "Tools on" : "Tools off",
                           contextLabel,
-                          workspace ? basename(workspace) : "no workspace",
+                          workspace ? basename(workspace) : "scratch folder",
                         ].join(" · ")}
                       >
                         {accessories}
@@ -1136,6 +1194,7 @@ export default function App() {
                     onDismissError={() => run.setError(null)}
                     onDecide={run.decide}
                     onRevert={run.revert}
+                    fileActions={fileActions}
                     onInspect={
                       selectedId
                         ? () => {
@@ -1234,6 +1293,53 @@ export default function App() {
             }}
           >
             Remove Workspace
+          </MenuItem>,
+        ]}
+        {menuAnchor?.kind === "scratch" && [
+          <ListSubheader key="h">
+            Scratch folder
+            {scratch?.fileCount ? ` · ${scratch.fileCount} file${scratch.fileCount === 1 ? "" : "s"}` : " · empty"}
+          </ListSubheader>,
+          ...(scratch?.files ?? []).slice(0, 6).map((f) => (
+            <MenuItem
+              key={`f-${f.path}`}
+              onClick={() => {
+                setMenuAnchor(null);
+                fileActions?.open(f.path);
+              }}
+              sx={{ fontFamily: "var(--oh-mono)", fontSize: 12 }}
+            >
+              {f.path}
+            </MenuItem>
+          )),
+          <MenuItem
+            key="reveal"
+            disabled={!scratch?.exists}
+            onClick={() => {
+              setMenuAnchor(null);
+              if (scratch) fileActions?.reveal(scratch.path);
+            }}
+          >
+            Show in Finder
+          </MenuItem>,
+          <MenuItem
+            key="promote"
+            disabled={busy || !scratch?.fileCount}
+            onClick={() => {
+              setMenuAnchor(null);
+              void promoteScratch();
+            }}
+          >
+            Move Files to a Folder…
+          </MenuItem>,
+          <MenuItem
+            key="choose"
+            onClick={() => {
+              setMenuAnchor(null);
+              chooseWorkspace();
+            }}
+          >
+            Choose Workspace Folder…
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "review" && [

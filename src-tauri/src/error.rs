@@ -9,6 +9,8 @@ pub enum AppError {
     #[error("could not reach the model backend: {0}")]
     Http(#[from] reqwest::Error),
     #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
     Other(String),
 }
 
