@@ -532,3 +532,29 @@ a:focus-visible,
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Highlighted code (src/render/highlight.ts). Shiki writes light colours inline
+   and dark ones as --shiki-dark; the block keeps the app's own background. */
+.oh-shiki .shiki {
+  background-color: transparent !important;
+}
+.oh-shiki .shiki code {
+  font-family: var(--oh-mono);
+}
+html[data-oh-scheme="dark"] .oh-shiki .shiki,
+html[data-oh-scheme="dark"] .oh-shiki .shiki span {
+  color: var(--shiki-dark) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-oh-scheme="light"]) .oh-shiki .shiki,
+  html:not([data-oh-scheme="light"]) .oh-shiki .shiki span {
+    color: var(--shiki-dark) !important;
+  }
+}
+
+/* Math (KaTeX): display equations scroll sideways instead of overflowing. */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}

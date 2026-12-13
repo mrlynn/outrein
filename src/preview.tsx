@@ -740,6 +740,40 @@ const VERSIONS_CHAT: Message[] = [
   ),
 ];
 
+const RENDER_REPLY = [
+  "Here's the matcher split out, with the math behind the timeout and the flow.",
+  "",
+  "```ts",
+  "export function match(table: RouteTable, path: string): Match | null {",
+  "  for (const route of table) {",
+  "    const m = route.pattern.exec(path);",
+  "    if (m) return { route, params: m.groups ?? {} };",
+  "  }",
+  "  return null; // callers already handle null",
+  "}",
+  "```",
+  "",
+  "Retries back off as \\(t_n = t_0 \\cdot 2^n\\), so the total wait after \\(N\\) tries is",
+  "",
+  "$$",
+  "T = t_0 \\sum_{n=0}^{N-1} 2^n = t_0 (2^N - 1)",
+  "$$",
+  "",
+  "At $0.002 per request that stays under $5 a month.",
+  "",
+  "```mermaid",
+  "flowchart LR",
+  "  A[Request] --> B{Match?}",
+  "  B -- yes --> C[Handler]",
+  "  B -- no --> D[404]",
+  "```",
+].join("\n");
+
+const RENDER_CHAT: Message[] = [
+  previewMessage("ru1", "user", "Split the router and explain the retry math."),
+  previewMessage("ra1", "assistant", RENDER_REPLY, "ollama::qwen3-coder:30b"),
+];
+
 const PLAN_CHAT: Message[] = [
   {
     ...CHAT[0],
@@ -857,7 +891,8 @@ type Screen =
   | "weights"
   | "pull-error"
   | "settings"
-  | "versions";
+  | "versions"
+  | "rendering";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -972,6 +1007,7 @@ function screenFromHash(): Screen {
     case "pull-error":
     case "settings":
     case "versions":
+    case "rendering":
     case "explore":
       return hash;
     default:
@@ -1031,6 +1067,7 @@ function sectionFor(screen: Screen): Section {
     case "context":
     case "settings":
     case "versions":
+    case "rendering":
       return "chat";
     case "diverge":
       return "compare";
@@ -1698,6 +1735,18 @@ function PreviewScreens() {
               onDecide={() => {}}
               onInspect={() => {}}
               onComparePrompt={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "rendering" && (
+          <ScreenFrame title="Split the router" active width={800}>
+            <MessageList
+              messages={RENDER_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
             />
           </ScreenFrame>
         )}
