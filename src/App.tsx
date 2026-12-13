@@ -55,6 +55,8 @@ import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashComma
 import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
+import { SearchDialog } from "./components/SearchDialog";
+import SearchIcon from "@mui/icons-material/SearchRounded";
 import { EmptyState } from "./components/EmptyState";
 import { LessonsView } from "./components/LessonsView";
 import { useFeatures } from "./features";
@@ -100,6 +102,7 @@ type CommandId =
   | "stop"
   | "focus-composer"
   | "find"
+  | "search-all"
   | "choose-model"
   | "prev-chat"
   | "next-chat"
@@ -140,6 +143,7 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (k === "m" && e.shiftKey) return "choose-model";
   if (k === "e" && e.shiftKey) return "export-chat";
   if (k === "t" && e.shiftKey) return "toggle-tools";
+  if (k === "f" && e.shiftKey) return "search-all";
   if (e.shiftKey) return null;
   if (k === "k") return "palette";
   if (k === ",") return "settings";
@@ -208,6 +212,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // A message to scroll to once its chat has loaded, from a search result.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(localStorage.getItem(SIDEBAR_KEY) !== "false");
   const [search, setSearch] = useState("");
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
@@ -223,6 +230,33 @@ export default function App() {
 
   const run = useAgentRun(view === "chat" ? selectedId : null);
   const busy = run.busy;
+
+  // After a reply, the model may name the chat. The core decides whether it
+  // still needs a title, so this costs nothing once the chat has one.
+  const wasBusy = useRef<{ id: string | null; busy: boolean }>({ id: null, busy: false });
+  useEffect(() => {
+    const before = wasBusy.current;
+    wasBusy.current = { id: selectedId, busy };
+    if (!before.busy || busy || before.id !== selectedId || !selectedId) return;
+    const id = selectedId;
+    api
+      .writeChatTitle(id)
+      .then((title) => {
+        if (title) setConversations((cs) => cs.map((c) => (c.id === id ? { ...c, title } : c)));
+      })
+      .catch(() => {});
+  }, [busy, selectedId]);
+
+  useEffect(() => {
+    if (!jumpTo) return;
+    const el = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(jumpTo)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("oh-flash");
+    void el.offsetWidth;
+    el.classList.add("oh-flash");
+    setJumpTo(null);
+  }, [jumpTo, run.messages]);
   const scroll = useStickToBottom<HTMLDivElement>([run.messages, run.streamingText, run.awaiting, run.notices]);
 
   const loadModels = useCallback(async () => {
@@ -647,7 +681,8 @@ export default function App() {
     setCompareKey((k) => k + 1);
   };
 
-  const selectChat = (id: string) => {
+  const selectChat = (id: string, messageId?: string) => {
+    setJumpTo(messageId ?? null);
     setRunPair(null);
     setSelectedId(id);
     const c = conversations.find((x) => x.id === id);
@@ -663,6 +698,29 @@ export default function App() {
     const ids = group ? conversations.filter((c) => c.compareGroup === group).map((c) => c.id) : [id];
     for (const x of ids) await api.deleteConversation(x);
     if (selectedId && ids.includes(selectedId)) newChat();
+    loadConversations();
+  };
+
+  const groupIds = (id: string) => {
+    const group = conversations.find((c) => c.id === id)?.compareGroup;
+    return group ? conversations.filter((c) => c.compareGroup === group).map((c) => c.id) : [id];
+  };
+
+  const pinChat = async (id: string, pinned: boolean) => {
+    try {
+      for (const x of groupIds(id)) await api.setChatPinned(x, pinned);
+    } catch (e) {
+      setError(`Couldn't ${pinned ? "pin" : "unpin"} the chat: ${e}`);
+    }
+    loadConversations();
+  };
+
+  const archiveChat = async (id: string, archived: boolean) => {
+    try {
+      for (const x of groupIds(id)) await api.setChatArchived(x, archived);
+    } catch (e) {
+      setError(`Couldn't ${archived ? "archive" : "restore"} the chat: ${e}`);
+    }
     loadConversations();
   };
 
@@ -844,6 +902,7 @@ export default function App() {
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
     stop: () => run.stop(),
     "focus-composer": focusComposer,
+    "search-all": () => setSearchOpen(true),
     find: () => {
       setSidebarOpen(true);
       setTimeout(() => searchRef.current?.focus(), 50);
@@ -916,6 +975,7 @@ export default function App() {
       { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { go("chat"); setView("chat"); } },
       { id: "go-learn", section: "Go", title: "Lessons", icon: <SchoolIcon />, keywords: "learn temperature tokens quantization context tools fingerprint", run: () => setLearning(true) },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
+      { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
       { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <EmojiEventsIcon />, keywords: "compare models benchmark", run: newBakeoff },
       {
@@ -1139,6 +1199,8 @@ export default function App() {
             onSearch={setSearch}
             searchRef={searchRef}
             onSelect={selectChat}
+            onPin={pinChat}
+            onArchive={archiveChat}
             onNewChat={newChat}
             onDelete={deleteChat}
             onExport={exportChat}
@@ -1761,6 +1823,7 @@ export default function App() {
         onChooseWorkspace={chooseWorkspace}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
+      <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
 
       <ProfilesDialog
         open={profilesOpen}

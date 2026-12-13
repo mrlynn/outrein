@@ -265,6 +265,8 @@ mod tests {
         Conversation {
             id: "c".into(),
             title: "Fix the parser".into(),
+            pinned_at: None,
+            archived_at: None,
             model: Some("ollama::qwen3:8b".into()),
             workspace: Some("/tmp/app".into()),
             profile_id: None,

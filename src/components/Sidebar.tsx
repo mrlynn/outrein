@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
@@ -10,7 +10,11 @@ import ScienceIcon from "@mui/icons-material/ScienceOutlined";
 import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
 import SchoolIcon from "@mui/icons-material/SchoolOutlined";
 import NewChatIcon from "@mui/icons-material/EditOutlined";
-import { modelName, type Conversation } from "../api";
+import PinIcon from "@mui/icons-material/PushPinRounded";
+import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
+import BackIcon from "@mui/icons-material/ChevronLeftRounded";
+import { api, modelName, type Conversation, type SearchHit } from "../api";
+import { Snippet } from "./Snippet";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
 
@@ -84,7 +88,14 @@ interface Props {
   search: string;
   onSearch: (s: string) => void;
   searchRef?: Ref<HTMLInputElement>;
-  onSelect: (id: string) => void;
+  /** Opens a chat, and the message to scroll to when a search found it there. */
+  onSelect: (id: string, messageId?: string) => void;
+  /** Pins a chat to the top, or unpins it. */
+  onPin?: (id: string, pinned: boolean) => void;
+  /** Moves a chat out of the list, or back. */
+  onArchive?: (id: string, archived: boolean) => void;
+  /** Searches what was written in chats. The app's search by default. */
+  searchMessages?: (query: string) => Promise<SearchHit[]>;
   /** Starts a new chat. */
   onNewChat?: () => void;
   onDelete: (id: string) => void;
@@ -104,6 +115,9 @@ interface Row {
   conv: Conversation;
   secondary: string | undefined;
   compare: boolean;
+  /** A search snippet, for a match inside the chat. */
+  snippet?: string;
+  messageId?: string;
 }
 
 /** Shows each comparison once, labelled with the models it compares. */
@@ -153,7 +167,7 @@ function SidebarRow({
   renaming: boolean;
   onRenameDone: (title: string | null) => void;
 }) {
-  const Icon = row.compare ? CompareArrowsIcon : ChatIcon;
+  const Icon = row.compare ? CompareArrowsIcon : row.conv.archivedAt ? ArchiveIcon : ChatIcon;
   return (
     <Box
       role="button"
@@ -216,13 +230,26 @@ function SidebarRow({
             {row.conv.title}
           </Typography>
         )}
-        {row.secondary && (
+        {row.snippet ? (
           <Typography
-            noWrap
-            sx={{ fontSize: 11, lineHeight: 1.3, color: "var(--oh-label-2)" }}
+            sx={{
+              fontSize: 11,
+              lineHeight: 1.35,
+              color: "var(--oh-label-2)",
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
           >
-            {row.secondary}
+            <Snippet snippet={row.snippet} />
           </Typography>
+        ) : (
+          row.secondary && (
+            <Typography noWrap sx={{ fontSize: 11, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
+              {row.secondary}
+            </Typography>
+          )
         )}
       </Box>
     </Box>
@@ -236,6 +263,9 @@ export function Sidebar({
   onSearch,
   searchRef,
   onSelect,
+  onPin,
+  onArchive,
+  searchMessages = api.searchChats,
   onNewChat,
   onDelete,
   onRename,
@@ -254,17 +284,67 @@ export function Sidebar({
   const [renaming, setRenaming] = useState<string | null>(null);
   const inChat = section === "chat" && !learnActive;
 
+  const [showArchived, setShowArchived] = useState(false);
+  const [hits, setHits] = useState<SearchHit[]>([]);
+
   const q = search.trim().toLowerCase();
-  const rows = collapseGroups(conversations).filter(
-    (r) => !q || r.conv.title.toLowerCase().includes(q) || (r.secondary ?? "").toLowerCase().includes(q),
-  );
+  useEffect(() => {
+    const query = search.trim();
+    if (!query) {
+      setHits([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      searchMessages(query)
+        .then((h) => live && setHits(h))
+        .catch(() => live && setHits([]));
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [search, searchMessages]);
+
+  const all = collapseGroups(conversations);
+  const archivedCount = all.filter((r) => r.conv.archivedAt).length;
+  const archivedView = showArchived && !q;
   const groups: { label: string; rows: Row[] }[] = [];
-  for (const r of rows) {
-    const label = bucket(r.conv.updatedAt);
+  const add = (label: string, r: Row) => {
     const g = groups.find((x) => x.label === label);
     if (g) g.rows.push(r);
     else groups.push({ label, rows: [r] });
+  };
+  if (q) {
+    // Searching covers every chat, archived ones too: titles first, then words inside chats.
+    const titled = all.filter(
+      (r) => r.conv.title.toLowerCase().includes(q) || (r.secondary ?? "").toLowerCase().includes(q),
+    );
+    titled.forEach((r) => add("Chats", r));
+    const shown = new Set(titled.map((r) => r.conv.id));
+    for (const h of hits) {
+      const row = all.find(
+        (r) =>
+          r.conv.id === h.conversationId ||
+          (!!r.conv.compareGroup &&
+            conversations.find((c) => c.id === h.conversationId)?.compareGroup === r.conv.compareGroup),
+      );
+      if (!row || shown.has(row.conv.id)) continue;
+      shown.add(row.conv.id);
+      add("In messages", { ...row, snippet: h.snippet, messageId: h.messageId });
+    }
+  } else if (archivedView) {
+    all.filter((r) => r.conv.archivedAt).forEach((r) => add("Archived", r));
+  } else {
+    const live = all.filter((r) => !r.conv.archivedAt);
+    live
+      .filter((r) => r.conv.pinnedAt)
+      .sort((a, b) => (b.conv.pinnedAt ?? "").localeCompare(a.conv.pinnedAt ?? ""))
+      .forEach((r) => add("Pinned", r));
+    live.filter((r) => !r.conv.pinnedAt).forEach((r) => add(bucket(r.conv.updatedAt), r));
   }
+  const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
+  const menuConv = menu ? conversations.find((c) => c.id === menu.id) : undefined;
 
   const ok = status.modelCount > 0;
   const statusText = status.loading
@@ -358,7 +438,40 @@ export function Sidebar({
             Your chats appear here. Press ⌘N to start one.
           </Typography>
         )}
-        {conversations.length > 0 && rows.length === 0 && (
+        {archivedView && (
+          <Box
+            component="button"
+            type="button"
+            onClick={() => setShowArchived(false)}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 0.5,
+              mx: 1,
+              mb: 0.5,
+              px: 0.75,
+              py: 0.25,
+              border: 0,
+              borderRadius: "6px",
+              bgcolor: "transparent",
+              color: "var(--oh-accent)",
+              font: "inherit",
+              fontSize: 12,
+              cursor: "pointer",
+              "&:hover": { bgcolor: "var(--oh-fill)" },
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+            }}
+          >
+            <BackIcon sx={{ fontSize: 16 }} />
+            All chats
+          </Box>
+        )}
+        {archivedView && rowCount === 0 && (
+          <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
+            No archived chats.
+          </Typography>
+        )}
+        {q && rowCount === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
             No chats match “{search}”.
           </Typography>
@@ -366,18 +479,31 @@ export function Sidebar({
         <Box component="nav" aria-label="Chats">
           {groups.map((g) => (
             <Box key={g.label} sx={{ mb: 1 }}>
-              <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
+              <Typography
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  px: 2.25,
+                  pt: 1,
+                  pb: 0.5,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "var(--oh-label-2)",
+                }}
+              >
+                {g.label === "Pinned" && <PinIcon sx={{ fontSize: 11, transform: "rotate(30deg)" }} />}
                 {g.label}
               </Typography>
               {g.rows.map((r) => (
                 <SidebarRow
-                  key={r.conv.id}
+                  key={`${g.label}:${r.conv.id}`}
                   row={r}
                   selected={
                     (inChat || section === "compare") &&
                     (r.conv.id === selectedId || (!!r.conv.compareGroup && r.conv.compareGroup === selected?.compareGroup))
                   }
-                  onSelect={() => onSelect(r.conv.id)}
+                  onSelect={() => onSelect(r.conv.id, r.messageId)}
                   onContext={(e) => setMenu({ x: e.clientX, y: e.clientY, id: r.conv.id })}
                   onRenameStart={() => setRenaming(r.conv.id)}
                   renaming={renaming === r.conv.id}
@@ -390,6 +516,40 @@ export function Sidebar({
             </Box>
           ))}
         </Box>
+        {!q && !archivedView && archivedCount > 0 && onArchive && (
+          <Box
+            component="button"
+            type="button"
+            onClick={() => setShowArchived(true)}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              mx: 1,
+              px: 1,
+              py: 0.5,
+              width: "calc(100% - 16px)",
+              border: 0,
+              borderRadius: "6px",
+              bgcolor: "transparent",
+              color: "var(--oh-label-2)",
+              font: "inherit",
+              fontSize: 12,
+              textAlign: "left",
+              cursor: "pointer",
+              "&:hover": { bgcolor: "var(--oh-fill)" },
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+            }}
+          >
+            <ArchiveIcon sx={{ fontSize: 15, opacity: 0.7 }} />
+            <Box component="span" sx={{ flex: 1 }}>
+              Archived
+            </Box>
+            <Box component="span" sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+              {archivedCount}
+            </Box>
+          </Box>
+        )}
       </Box>
 
       {lab && (
@@ -474,6 +634,16 @@ export function Sidebar({
         anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}
         slotProps={{ paper: { sx: { minWidth: 160 } } }}
       >
+        {onPin && !menuConv?.archivedAt && (
+          <MenuItem
+            onClick={() => {
+              onPin(menu!.id, !menuConv?.pinnedAt);
+              setMenu(null);
+            }}
+          >
+            {menuConv?.pinnedAt ? "Unpin" : "Pin"}
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             setRenaming(menu!.id);
@@ -490,6 +660,16 @@ export function Sidebar({
             }}
           >
             Export as Markdown…
+          </MenuItem>
+        )}
+        {onArchive && (
+          <MenuItem
+            onClick={() => {
+              onArchive(menu!.id, !menuConv?.archivedAt);
+              setMenu(null);
+            }}
+          >
+            {menuConv?.archivedAt ? "Move Back to Chats" : "Archive"}
           </MenuItem>
         )}
         <Box sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
+import type { Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
 import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
+import { SearchDialog } from "./components/SearchDialog";
 import { PlanReview } from "./components/PlanReview";
 import { GoalPanel } from "./components/GoalPanel";
 import { GoalDialog } from "./components/GoalDialog";
@@ -892,7 +893,9 @@ type Screen =
   | "pull-error"
   | "settings"
   | "versions"
-  | "rendering";
+  | "rendering"
+  | "find"
+  | "search";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1008,6 +1011,8 @@ function screenFromHash(): Screen {
     case "settings":
     case "versions":
     case "rendering":
+    case "find":
+    case "search":
     case "explore":
       return hash;
     default:
@@ -1068,6 +1073,8 @@ function sectionFor(screen: Screen): Section {
     case "settings":
     case "versions":
     case "rendering":
+    case "find":
+    case "search":
       return "chat";
     case "diverge":
       return "compare";
@@ -1110,7 +1117,21 @@ const SIDEBAR_CHATS: Conversation[] = [
   previewChat("pc4", "Draft a reply to the landlord", 26, "ollama::llama3.1:8b"),
   previewChat("pc5", "Explain Rust lifetimes", 30),
   previewChat("pc6", "Plan the garden beds", 24 * 4, "ollama::gemma3:12b"),
+  previewChat("pc7", "Compost ratios for raised beds", 24 * 40),
+  { ...previewChat("pc8", "Tax checklist 2025", 24 * 200), archivedAt: new Date(PREVIEW_NOW).toISOString() },
 ];
+SIDEBAR_CHATS[4] = { ...SIDEBAR_CHATS[4], pinnedAt: new Date(PREVIEW_NOW).toISOString() };
+
+/** Search results for the preview, as the core would return them. */
+async function previewSearch(query: string): Promise<SearchHit[]> {
+  const q = query.toLowerCase();
+  if (!"tomatoes".startsWith(q.slice(0, 3)) && !q.startsWith("bed") && !q.startsWith("gard")) return [];
+  return [
+    { conversationId: "pc6", messageId: "m6", role: "assistant", snippet: "…put the \u0002tomatoes\u0003 in the sunniest bed and keep basil beside them. Water deeply twice a week…" },
+    { conversationId: "pc7", messageId: "m7", role: "user", snippet: "is coffee grounds ok for \u0002tomatoes\u0003 or only for the blueberries…" },
+    { conversationId: "pc8", messageId: "m8", role: "assistant", snippet: "…deduct the greenhouse and \u0002tomato\u0003 starts only if the garden is part of a business…" },
+  ];
+}
 const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "imagegen-chat", "next-step", "slash", "skills"]);
 
 /** The preview shows Lab and learning unless the URL says `lab=0`. */
@@ -1133,10 +1154,13 @@ function PreviewScreens() {
         <Sidebar
           conversations={SIDEBAR_CHATS}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
-          search=""
+          search={screen === "find" ? "tomato" : ""}
+          searchMessages={previewSearch}
           onSearch={() => {}}
           searchRef={searchRef}
           onSelect={() => {}}
+          onPin={() => {}}
+          onArchive={() => {}}
           onDelete={() => {}}
           onRename={() => {}}
           onOpenSettings={() => {}}
@@ -1738,6 +1762,25 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {(screen === "find" || screen === "search") && (
+          <ScreenFrame title="Split the router" active width={800}>
+            <MessageList
+              messages={RENDER_CHAT.slice(0, 2)}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        <SearchDialog
+          open={screen === "search"}
+          onClose={() => setScreen("chat")}
+          conversations={SIDEBAR_CHATS}
+          onOpen={() => setScreen("chat")}
+          searchMessages={previewSearch}
+        />
         {screen === "rendering" && (
           <ScreenFrame title="Split the router" active width={800}>
             <MessageList

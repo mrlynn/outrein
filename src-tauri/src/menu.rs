@@ -71,6 +71,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
             &PredefinedMenuItem::select_all(app, None)?,
             &sep()?,
             &item("find", "Find Chats…", Some("CmdOrCtrl+F"))?,
+            &item("search-all", "Search All Chats…", Some("CmdOrCtrl+Shift+F"))?,
         ],
     )?;
 

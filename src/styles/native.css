@@ -558,3 +558,25 @@ html[data-oh-scheme="dark"] .oh-shiki .shiki span {
   overflow-y: hidden;
   padding: 2px 0;
 }
+
+/* A message reached from a search result glows briefly. */
+.oh-flash {
+  animation: oh-flash 1.6s ease-out;
+  border-radius: 10px;
+}
+@keyframes oh-flash {
+  0%,
+  30% {
+    box-shadow: 0 0 0 4px var(--oh-accent-ring);
+    background: color-mix(in srgb, var(--oh-accent) 8%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 4px transparent;
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oh-flash {
+    animation-duration: 0.01s;
+  }
+}

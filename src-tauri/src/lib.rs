@@ -47,6 +47,7 @@ mod repro;
 mod router;
 mod rules;
 mod scratch;
+mod search;
 mod skills;
 mod steplimit;
 mod subagent;
@@ -727,7 +728,43 @@ fn create_comparison(
 
 #[tauri::command]
 fn rename_conversation(state: State<'_, AppState>, id: String, title: String) -> AppResult<()> {
-    db::rename_conversation(&state.db.lock().unwrap(), &id, &title)
+    search::rename_by_person(&state.db.lock().unwrap(), &id, &title)
+}
+
+/// The best match in each chat for what was typed, best first.
+#[tauri::command]
+fn search_chats(state: State<'_, AppState>, query: String) -> AppResult<Vec<search::SearchHit>> {
+    search::search(&state.db.lock().unwrap(), &query, 50)
+}
+
+#[tauri::command]
+fn set_chat_pinned(state: State<'_, AppState>, id: String, pinned: bool) -> AppResult<()> {
+    search::set_pinned(&state.db.lock().unwrap(), &id, pinned)
+}
+
+#[tauri::command]
+fn set_chat_archived(state: State<'_, AppState>, id: String, archived: bool) -> AppResult<()> {
+    search::set_archived(&state.db.lock().unwrap(), &id, archived)
+}
+
+/// Asks the chat's model for a short title after its first reply.
+#[tauri::command]
+async fn write_chat_title(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
+    search::write_title(&state, &id).await
+}
+
+#[tauri::command]
+fn get_auto_titles(state: State<'_, AppState>) -> AppResult<bool> {
+    search::auto_titles_on(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_auto_titles(state: State<'_, AppState>, on: bool) -> AppResult<()> {
+    db::set_setting(
+        &state.db.lock().unwrap(),
+        search::SETTING_AUTO_TITLES,
+        if on { "on" } else { "off" },
+    )
 }
 
 #[tauri::command]
@@ -3436,6 +3473,12 @@ pub fn run() {
             create_conversation,
             create_comparison,
             rename_conversation,
+            search_chats,
+            set_chat_pinned,
+            set_chat_archived,
+            write_chat_title,
+            get_auto_titles,
+            set_auto_titles,
             delete_conversation,
             scratch_info,
             promote_scratch,
