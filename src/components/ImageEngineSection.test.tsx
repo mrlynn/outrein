@@ -40,6 +40,7 @@ function model(id: string, extra: Partial<EngineModel> = {}): EngineModel {
     blurb: "Fast.",
     installed: false,
     partialBytes: 0,
+    needBytes: 8e9,
     recommended: false,
     ...extra,
   };
@@ -151,5 +152,33 @@ describe("Built-in image engine", () => {
     expect(offeredTools({ ...builtin, engineModel: "flux2-klein-9b-q4" }, status())).toEqual([]);
     expect(offeredTools(builtin, null)).toEqual([]);
     expect(builtinReady(builtin, status({ unsupported: "Intel" }))).toBe(false);
+  });
+
+  it("falls back to a smaller model when the disk is short, and refuses when nothing fits", async () => {
+    const user = userEvent.setup();
+    installImageModel.mockResolvedValue(builtin);
+    imageEngineStatus.mockResolvedValue(status());
+    const disk = (free: number) =>
+      status({
+        installed: false,
+        ramBytes: 52e9,
+        freeBytes: free,
+        models: [
+          model("flux2-klein-4b-q8", { recommended: true, downloadGb: 8.57, minRamGb: 36, needBytes: 12.6e9 }),
+          model("flux2-klein-4b-q4", { downloadGb: 4.62, needBytes: 8.1e9 }),
+          model("flux2-klein-4b-q3", { downloadGb: 3.63, minRamGb: 8, needBytes: 7e9 }),
+        ],
+      });
+    const { unmount } = render(<ImageEngineSection settings={builtin} update={() => {}} onSaved={() => {}} fixture={disk(9e9)} />);
+    expect(screen.getByText(/FLUX.2 Klein 4B q4 \(4.6 GB\), a smaller version than the q8/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Set up" }));
+    expect(installImageModel).toHaveBeenLastCalledWith("flux2-klein-4b-q4", true, expect.any(Function));
+    unmount();
+
+    render(<ImageEngineSection settings={builtin} update={() => {}} onSaved={() => {}} fixture={disk(4.9e9)} />);
+    expect(screen.getByRole("alert").textContent).toContain("needs about 12.6 GB free (7.0 GB with the smallest model)");
+    expect(screen.getByRole("alert").textContent).toContain("this disk has 4.9 GB");
+    expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
   });
 });

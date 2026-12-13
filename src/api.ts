@@ -1389,6 +1389,8 @@ export interface EngineModel {
   installed: boolean;
   /** Bytes from an unfinished download. */
   partialBytes: number;
+  /** Free disk needed to set it up, engine included when it isn't installed yet. */
+  needBytes: number;
   recommended: boolean;
 }
 

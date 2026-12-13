@@ -190,7 +190,18 @@ pub fn parse_df(text: &str) -> Option<u64> {
 
 /// Whether `free` is enough to fetch `remaining` more bytes, with headroom.
 pub fn space_needed(remaining: u64) -> u64 {
-    remaining + remaining / 10 + 2 * GB
+    remaining + remaining / 10 + GB
+}
+
+/// Free disk a model's download needs, plus the engine when it isn't set up.
+pub fn setup_need(engine_installed: bool, model: &CatalogModel, partial: u64) -> u64 {
+    let model_bytes = (model.download_gb * GB as f64) as u64;
+    let engine = if engine_installed {
+        0
+    } else {
+        crate::imageengine::ENGINE_DISK
+    };
+    space_needed(model_bytes.saturating_sub(partial) + engine)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -462,6 +473,13 @@ mod tests {
         }
         assert_eq!(recommended(None), "flux2-klein-4b-q4");
         assert!(side_cap(Some(8 * GB)) < side_cap(Some(64 * GB)));
+        let q4 = find("flux2-klein-4b-q4").unwrap();
+        let fresh = setup_need(false, &q4, 0);
+        assert!(fresh > 7 * GB && fresh < 9 * GB, "{fresh}");
+        assert!(
+            setup_need(true, &q4, 4 * GB) < 2 * GB,
+            "engine there, mostly downloaded"
+        );
     }
 
     fn listing() -> Value {
@@ -637,7 +655,7 @@ mod tests {
 
         dl.free = Some(GB);
         let err = dl.run(&test_model(), |_| {}).await.unwrap_err();
-        assert!(err.contains("needs 2.0 GB free"), "{err}");
+        assert!(err.contains("needs 1.0 GB free"), "{err}");
 
         dl.free = Some(100 * GB);
         cancel.store(true, Ordering::Relaxed);

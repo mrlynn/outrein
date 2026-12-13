@@ -1185,6 +1185,8 @@ struct EngineModelStatus {
     installed: bool,
     /// Bytes from an unfinished download, for "Resume".
     partial_bytes: u64,
+    /// Free disk needed to set it up (and the engine, if not yet there).
+    need_bytes: u64,
     recommended: bool,
 }
 
@@ -1222,6 +1224,11 @@ fn image_engine_status(state: State<'_, AppState>) -> ImageEngineStatus {
             .map(|m| EngineModelStatus {
                 installed: imagemodels::is_installed(root, &m.id),
                 partial_bytes: imagemodels::partial_bytes(root, &m.id),
+                need_bytes: imagemodels::setup_need(
+                    imageengine::is_installed(root),
+                    &m,
+                    imagemodels::partial_bytes(root, &m.id),
+                ),
                 recommended: m.id == recommended,
                 model: m,
             })
@@ -1252,6 +1259,24 @@ async fn install_image_model(
     }
     state.engine_cancel.store(false, Ordering::Relaxed);
     let root = state.image_engine.root().to_path_buf();
+    // Check the disk before downloading anything, engine included.
+    if !imagemodels::is_installed(&root, &model.id)
+        && let Some(free) = imagemodels::free_bytes(&root)
+    {
+        let need = imagemodels::setup_need(
+            imageengine::is_installed(&root),
+            &model,
+            imagemodels::partial_bytes(&root, &model.id),
+        );
+        if free < need {
+            return Err(AppError::Other(format!(
+                "{} needs about {:.1} GB free to set up; this disk has {:.1} GB. Free some space, or choose a smaller model.",
+                model.label(),
+                need as f64 / 1e9,
+                free as f64 / 1e9
+            )));
+        }
+    }
     if !imageengine::is_installed(&root) {
         imageengine::install(&state.http, &root, &state.engine_cancel, |e| {
             send_setup(&on_event, e)

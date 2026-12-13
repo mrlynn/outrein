@@ -34,6 +34,9 @@ use crate::imagemodels::{self, CatalogModel};
 /// older install is set up again.
 pub const ENGINE_VERSION: u32 = 1;
 pub const PROTOCOL: u32 = 1;
+/// Disk the engine takes while setting up: Python, the venv, and uv's
+/// download cache (removed afterwards).
+pub const ENGINE_DISK: u64 = 2_000_000_000;
 const SERVER_PY: &str = include_str!("../engine/server.py");
 const REQUIREMENTS: &str = include_str!("../engine/requirements.lock");
 const PYTHON: &str = "3.12";
@@ -187,7 +190,7 @@ fn uv_env(root: &Path) -> Vec<(&'static str, PathBuf)> {
         ("UV_CACHE_DIR", root.join("cache").join("uv")),
         ("UV_TOOL_DIR", root.join("cache").join("tools")),
         ("UV_NO_CONFIG", PathBuf::from("1")),
-        ("UV_PYTHON_PREFERENCE", PathBuf::from("only-managed")),
+        // No UV_PYTHON_PREFERENCE: uv refuses it together with --managed-python.
     ]
 }
 
@@ -321,6 +324,8 @@ pub async fn install(
         serde_json::to_string(&marker).unwrap_or_default(),
     )
     .map_err(|e| e.to_string())?;
+    // The downloaded wheels are installed now; give their space back.
+    let _ = std::fs::remove_dir_all(root.join("cache").join("uv"));
     Ok(())
 }
 
@@ -988,6 +993,10 @@ pub(crate) mod tests {
             env.iter()
                 .all(|(_, v)| !v.starts_with(std::env::var("HOME").unwrap_or("/x".into())))
         );
+
+        // uv refuses --managed-python next to a python preference (seen on a real Mac).
+        let flagged = cmds.iter().flatten().any(|a| a == "--managed-python");
+        assert!(!(flagged && env.iter().any(|(k, _)| *k == "UV_PYTHON_PREFERENCE")));
         assert!(REQUIREMENTS.contains("mflux==0.24.0"));
         assert!(REQUIREMENTS.contains("--hash=sha256:"));
         assert!(UV_WHEEL.contains(UV_VERSION) && UV_WHEEL_SHA256.len() == 64);
