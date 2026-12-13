@@ -57,6 +57,9 @@ import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { SearchDialog } from "./components/SearchDialog";
+import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
+import { runState } from "./runState";
+import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { EmptyState } from "./components/EmptyState";
 import { LessonsView } from "./components/LessonsView";
@@ -207,9 +210,12 @@ export default function App() {
   const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
   const [draftReview, setDraftReview] = useState<boolean | null>(null);
   const [draftPlan, setDraftPlan] = useState<boolean | null>(null);
+  const [goalMode, setGoalMode] = useState(false);
   const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -224,7 +230,7 @@ export default function App() {
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{
     el: HTMLElement;
-    kind: "workspace" | "scratch" | "folders" | "profile" | "mode" | "review" | "plan";
+    kind: "workspace" | "scratch" | "folders" | "profile" | "mode" | "review";
   } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -278,6 +284,40 @@ export default function App() {
 
   const loadConversations = useCallback(async () => {
     setConversations(await api.listConversations());
+  }, []);
+
+  // A reply that finishes while the person is in another chat or another app
+  // marks its chat in the sidebar and, unless turned off, sends a notification.
+  const conversationsRef = useRef<Conversation[]>([]);
+  conversationsRef.current = conversations;
+  useEffect(
+    () =>
+      runState.onFinish((f) => {
+        if (!f.background || f.cancelled) return;
+        void loadConversations();
+        if (!notifyEnabled()) return;
+        const title = conversationsRef.current.find((c) => c.id === f.conversationId)?.title ?? "Chat";
+        if (f.failed) {
+          void notify(title, "The reply stopped with an error.");
+          return;
+        }
+        api
+          .listMessages(f.conversationId)
+          .then((ms) => {
+            const last = [...ms].reverse().find((m) => m.role === "assistant" && m.content.trim());
+            void notify(title, last ? notificationBody(last.content) : "The reply is ready.");
+          })
+          .catch(() => void notify(title, "The reply is ready."));
+      }),
+    [loadConversations],
+  );
+  // Coming back to the app clears the mark on the chat that is open.
+  useEffect(() => {
+    const onFocus = () => {
+      if (selectedIdRef.current) runState.seen(selectedIdRef.current);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   const loadProfiles = useCallback(async () => {
@@ -684,6 +724,7 @@ export default function App() {
   };
 
   const selectChat = (id: string, messageId?: string) => {
+    runState.seen(id);
     setJumpTo(messageId ?? null);
     setRunPair(null);
     setSelectedId(id);
@@ -805,6 +846,10 @@ export default function App() {
       openGoal(goalCommand[1]?.trim() ?? "");
       return;
     }
+    if (goalMode && content) {
+      openGoal(content);
+      return;
+    }
     if ((!content && !images.length && !files.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
     setError(null);
     setDraft("");
@@ -895,6 +940,32 @@ export default function App() {
     saveTranscript(id).catch((e: unknown) => setError(`Couldn't export the chat: ${e}`));
   };
 
+  const planMode = selectedId ? (current?.planFirst ?? null) : draftPlan;
+  const planOn = planMode === null ? !!profile?.planFirst : planMode;
+  const setPlanMode = async (mode: boolean | null) => {
+    setMenuAnchor(null);
+    if (selectedId) {
+      await api.setConversationPlan(selectedId, mode);
+      setConversations((cs) => cs.map((c) => (c.id === selectedId ? { ...c, planFirst: mode } : c)));
+    } else {
+      setDraftPlan(mode);
+    }
+  };
+  const chatMode: ChatMode = goalMode ? "goal" : useTools && planOn ? "plan" : "chat";
+  /**
+   * Chat and Plan set this chat's plan-first switch; Plan also makes sure
+   * tools are on. Goal makes Send open the Goal dialog with the message.
+   */
+  const setChatMode = (next: ChatMode) => {
+    if (busy) return;
+    setGoalMode(next === "goal");
+    if (next === "goal") return;
+    if (next === "plan") setUseTools(true);
+    const wantPlan = next === "plan";
+    // Follow the profile when it already agrees, so the chat keeps no override it doesn't need.
+    const mode = !!profile?.planFirst === wantPlan ? null : wantPlan;
+    if (mode !== planMode) void setPlanMode(mode);
+  };
   const actions: Record<CommandId, () => void> = {
     "new-chat": newChat,
     "new-comparison": newComparison,
@@ -916,7 +987,7 @@ export default function App() {
     },
     "prev-chat": () => step(-1),
     "next-chat": () => step(1),
-    "toggle-tools": () => !busy && setUseTools((t) => !t),
+    "toggle-tools": () => setChatMode(nextMode(chatMode)),
     "go-explore": () => go("explore"),
     "go-compare": () => go("compare"),
     "go-test": () => go("test"),
@@ -991,6 +1062,7 @@ export default function App() {
         keywords: "agent",
         run: () => setUseTools((t) => !t),
       },
+      { id: "a-mode", section: "Actions", title: "Next Mode (Chat, Plan, Goal)", hint: "⇧⌘T", icon: <FlagIcon />, keywords: "plan goal chat mode", run: () => setChatMode(nextMode(chatMode)) },
       { id: "a-goal", section: "Actions", title: "Start a Goal…", icon: <FlagIcon />, keywords: "goal autonomous loop check tests agentic /goal", run: () => openGoal(draft.trim()) },
       { id: "a-ws", section: "Actions", title: "Choose Workspace Folder…", icon: <FolderIcon />, keywords: "directory", run: chooseWorkspace },
       { id: "a-prof", section: "Actions", title: "Manage Profiles…", icon: <PersonIcon />, run: () => setProfilesOpen(true) },
@@ -1054,7 +1126,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, sidebarOpen, busy, lab],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -1070,17 +1142,6 @@ export default function App() {
       setDraftReview(mode);
     }
   };
-  const planMode = selectedId ? (current?.planFirst ?? null) : draftPlan;
-  const planOn = planMode === null ? !!profile?.planFirst : planMode;
-  const setPlanMode = async (mode: boolean | null) => {
-    setMenuAnchor(null);
-    if (selectedId) {
-      await api.setConversationPlan(selectedId, mode);
-      setConversations((cs) => cs.map((c) => (c.id === selectedId ? { ...c, planFirst: mode } : c)));
-    } else {
-      setDraftPlan(mode);
-    }
-  };
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
 
@@ -1092,10 +1153,14 @@ export default function App() {
         active={useTools}
         disabled={busy}
         ariaLabel="Use tools"
-        tooltip={useTools ? "The model can call tools in an agent loop (⇧⌘T)" : "Tools are off: the model can only talk (⇧⌘T)"}
+        tooltip={
+          useTools
+            ? "The model can call tools when the task needs them. Turn off for models that can't call tools."
+            : "Tools are off: the model can only talk. Plan turns them back on."
+        }
         onClick={() => setUseTools((t) => !t)}
       />
-          {useTools && (
+      {useTools && lab && (
         <ComposerChip
           icon={null}
           label={{ auto: "Auto", native: "Native", prompt: "Prompt" }[toolMode]}
@@ -1106,6 +1171,7 @@ export default function App() {
         />
       )}
       <SamplingChip model={model} disabled={busy} />
+      {useTools && (
       <ComposerChip
         icon={<FolderIcon />}
         label={workspace ? basename(workspace) : scratch?.fileCount ? `Scratch · ${scratch.fileCount}` : "Scratch"}
@@ -1124,7 +1190,8 @@ export default function App() {
               : chooseWorkspace()
         }
       />
-      {folders.length > 0 && (
+      )}
+      {useTools && folders.length > 0 && (
         <ComposerChip
           icon={null}
           label={`+${folders.length} folder${folders.length === 1 ? "" : "s"}`}
@@ -1135,6 +1202,7 @@ export default function App() {
           onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "folders" })}
         />
       )}
+      {useTools && (
       <ComposerChip
         icon={null}
         label="Review"
@@ -1152,24 +1220,6 @@ export default function App() {
         }
         onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "review" })}
       />
-      {useTools && (
-        <ComposerChip
-          icon={null}
-          label="Plan"
-          active={planOn}
-          disabled={busy}
-          ariaLabel="Plan before acting"
-          tooltip={
-            planMode === null
-              ? planOn
-                ? "Plan mode is on because the profile plans first: the model reads, proposes a plan, and waits for you"
-                : "The model acts right away. The profile does not plan first."
-              : planOn
-                ? "This chat plans first: the model reads, proposes a plan, and waits for you"
-                : "This chat acts right away, without a plan"
-          }
-          onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "plan" })}
-        />
       )}
       <ComposerChip
         icon={<PersonIcon />}
@@ -1433,7 +1483,13 @@ export default function App() {
                     onStop={run.stop}
                     busy={busy}
                     disabled={!model}
-                    placeholder={model ? `Message ${modelName(model)}` : "Choose a model to start"}
+                    placeholder={
+                      !model
+                        ? "Choose a model to start"
+                        : goalMode
+                          ? "Describe the goal and how to check it's done. Send opens the Goal dialog."
+                          : `Message ${modelName(model)}`
+                    }
                     images={draftImages}
                     onImagesChange={setDraftImages}
                     files={draftFiles}
@@ -1465,15 +1521,17 @@ export default function App() {
                       ) : null
                     }
                     accessories={
-                      <ComposerSummary
-                        summary={[
-                          useTools ? "Tools on" : "Tools off",
-                          contextLabel,
-                          workspace ? basename(workspace) : "scratch folder",
-                        ].join(" · ")}
-                      >
-                        {accessories}
-                      </ComposerSummary>
+                      <>
+                        <ModeSwitch mode={chatMode} onChange={setChatMode} disabled={busy} />
+                        <ComposerSummary
+                          summary={(useTools
+                            ? [contextLabel, workspace ? basename(workspace) : "scratch folder"]
+                            : [contextLabel]
+                          ).join(" · ")}
+                        >
+                          {accessories}
+                        </ComposerSummary>
+                      </>
                     }
                   />
                 </>
@@ -1751,20 +1809,6 @@ export default function App() {
           <MenuItem key="off" onClick={() => setReviewMode(false)}>
             <Box sx={{ width: 14, display: "grid" }}>{reviewMode === false && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
             Write immediately
-          </MenuItem>,
-        ]}
-        {menuAnchor?.kind === "plan" && [
-          <MenuItem key="inherit" onClick={() => setPlanMode(null)}>
-            <Box sx={{ width: 14, display: "grid" }}>{planMode === null && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
-            Inherit from profile
-          </MenuItem>,
-          <MenuItem key="on" onClick={() => setPlanMode(true)}>
-            <Box sx={{ width: 14, display: "grid" }}>{planMode === true && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
-            Plan first
-          </MenuItem>,
-          <MenuItem key="off" onClick={() => setPlanMode(false)}>
-            <Box sx={{ width: 14, display: "grid" }}>{planMode === false && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
-            Act right away
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "profile" && [

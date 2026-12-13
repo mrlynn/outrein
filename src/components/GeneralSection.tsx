@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Box, FormControlLabel, Switch, Typography } from "@mui/material";
 import { api } from "../api";
 import { useFeatures } from "../features";
+import { notifyEnabled, setNotifyEnabled } from "../notify";
 
 function Setting({
   id,
@@ -42,6 +43,7 @@ function Setting({
 export function GeneralSection() {
   const { lab, setLab } = useFeatures();
   const [autoTitles, setAutoTitles] = useState(true);
+  const [notifyOn, setNotifyOn] = useState(notifyEnabled);
   useEffect(() => {
     api
       .getAutoTitles()
@@ -64,6 +66,18 @@ export function GeneralSection() {
         title="Name chats after the first reply"
       >
         The chat's model writes a short title once it has answered. Chats you rename keep your title.
+      </Setting>
+      <Setting
+        id="notify-switch-help"
+        checked={notifyOn}
+        onChange={(on) => {
+          setNotifyOn(on);
+          setNotifyEnabled(on);
+        }}
+        title="Notify me when a reply finishes in the background"
+      >
+        Sends a macOS notification when a reply or agent run finishes while you are in another chat or another app.
+        The chat also gets a dot in the sidebar.
       </Setting>
     </Box>
   );

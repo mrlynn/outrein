@@ -1,5 +1,5 @@
 import { useEffect, useState, type Ref } from "react";
-import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Box, CircularProgress, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
@@ -15,6 +15,7 @@ import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import BackIcon from "@mui/icons-material/ChevronLeftRounded";
 import { api, modelName, type Conversation, type SearchHit } from "../api";
 import { Snippet } from "./Snippet";
+import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
 
@@ -158,7 +159,10 @@ function SidebarRow({
   onRenameStart,
   renaming,
   onRenameDone,
+  mark,
 }: {
+  /** A reply is running, or finished while the person was elsewhere. */
+  mark?: "running" | "done";
   row: Row;
   selected: boolean;
   onSelect: () => void;
@@ -252,6 +256,20 @@ function SidebarRow({
           )
         )}
       </Box>
+      {mark === "running" && (
+        <Tooltip title="Working…">
+          <CircularProgress size={11} thickness={6} aria-label="Working" sx={{ color: "var(--oh-label-2)", flexShrink: 0 }} />
+        </Tooltip>
+      )}
+      {mark === "done" && (
+        <Tooltip title="New reply">
+          <Box
+            role="img"
+            aria-label="New reply"
+            sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "var(--oh-accent)", flexShrink: 0 }}
+          />
+        </Tooltip>
+      )}
     </Box>
   );
 }
@@ -279,6 +297,15 @@ export function Sidebar({
   learnProgress,
 }: Props) {
   const { lab } = useFeatures();
+  const marks = useRunMarks();
+  const markFor = (conv: Conversation): "running" | "done" | undefined => {
+    const ids = conv.compareGroup
+      ? conversations.filter((c) => c.compareGroup === conv.compareGroup).map((c) => c.id)
+      : [conv.id];
+    if (ids.some((id) => marks.running.has(id))) return "running";
+    if (ids.some((id) => marks.unseen.has(id))) return "done";
+    return undefined;
+  };
   const selected = conversations.find((c) => c.id === selectedId);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -499,6 +526,7 @@ export function Sidebar({
                 <SidebarRow
                   key={`${g.label}:${r.conv.id}`}
                   row={r}
+                  mark={markFor(r.conv)}
                   selected={
                     (inChat || section === "compare") &&
                     (r.conv.id === selectedId || (!!r.conv.compareGroup && r.conv.compareGroup === selected?.compareGroup))

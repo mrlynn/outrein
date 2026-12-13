@@ -8,6 +8,8 @@ import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { SearchDialog } from "./components/SearchDialog";
+import { ModeSwitch, type ChatMode } from "./components/ModeSwitch";
+import { runState } from "./runState";
 import { PlanReview } from "./components/PlanReview";
 import { GoalPanel } from "./components/GoalPanel";
 import { GoalDialog } from "./components/GoalDialog";
@@ -896,7 +898,8 @@ type Screen =
   | "rendering"
   | "find"
   | "search"
-  | "attach";
+  | "attach"
+  | "modes";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1015,6 +1018,7 @@ function screenFromHash(): Screen {
     case "find":
     case "search":
     case "attach":
+    case "modes":
     case "explore":
       return hash;
     default:
@@ -1078,6 +1082,7 @@ function sectionFor(screen: Screen): Section {
     case "find":
     case "search":
     case "attach":
+    case "modes":
       return "chat";
     case "diverge":
       return "compare";
@@ -1204,6 +1209,100 @@ function AttachScreen() {
     >
       <MessageList
         messages={ATTACH_CHAT}
+        streamingText={null}
+        streamingModel=""
+        awaiting={new Set()}
+        notices={[]}
+        onDecide={() => {}}
+      />
+    </ScreenFrame>
+  );
+}
+
+const MODES_T0 = PREVIEW_NOW - 5 * 60_000;
+function modesMsg(id: string, role: Message["role"], secs: number, extra: Partial<Message> = {}): Message {
+  return {
+    id,
+    conversationId: "pc1",
+    role,
+    content: "",
+    model: role === "assistant" ? "ollama::qwen3-coder:30b" : null,
+    createdAt: new Date(MODES_T0 + secs * 1000).toISOString(),
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+    ...extra,
+  };
+}
+const MODES_CHAT: Message[] = [
+  modesMsg("mo1", "user", 0, { content: "The upload test fails about one run in five. Find out why and fix it." }),
+  modesMsg("mo2", "assistant", 3, {
+    content: "I'll read the test and the uploader first.",
+    toolCalls: [
+      { id: "c1", name: "read_file", arguments: { path: "tests/upload.rs" } },
+      { id: "c2", name: "read_file", arguments: { path: "src/upload.rs" } },
+      { id: "c3", name: "grep", arguments: { pattern: "sleep" } },
+    ],
+  }),
+  modesMsg("mo3", "tool", 4, { toolCallId: "c1", toolName: "read_file", toolOk: true, content: "…" }),
+  modesMsg("mo4", "tool", 4, { toolCallId: "c2", toolName: "read_file", toolOk: true, content: "…" }),
+  modesMsg("mo5", "tool", 5, { toolCallId: "c3", toolName: "grep", toolOk: true, content: "…" }),
+  modesMsg("mo6", "assistant", 22, {
+    toolCalls: [
+      { id: "c4", name: "search_replace", arguments: { path: "tests/upload.rs" } },
+      { id: "c5", name: "search_replace", arguments: { path: "src/upload.rs" } },
+      { id: "c6", name: "run_shell", arguments: { command: "cargo test upload -- --test-threads=1" } },
+      { id: "c7", name: "run_shell", arguments: { command: "for i in $(seq 20); do cargo test upload -q; done" } },
+    ],
+  }),
+  modesMsg("mo7", "tool", 23, { toolCallId: "c4", toolName: "search_replace", toolOk: true, content: "ok" }),
+  modesMsg("mo8", "tool", 23, { toolCallId: "c5", toolName: "search_replace", toolOk: true, content: "ok" }),
+  modesMsg("mo9", "tool", 30, { toolCallId: "c6", toolName: "run_shell", toolOk: true, content: "ok" }),
+  modesMsg("mo10", "tool", 96, { toolCallId: "c7", toolName: "run_shell", toolOk: true, content: "20 passed" }),
+  modesMsg("mo11", "assistant", 101, {
+    content:
+      "Found it. The test waited a fixed **200 ms** for the upload to finish, and on a busy machine the background flush takes longer.\n\n- `src/upload.rs` now returns a handle you can await.\n- `tests/upload.rs` awaits it instead of sleeping.\n\nThe test passed 20 runs in a row.",
+  }),
+];
+
+/** Chat · Plan · Goal in the composer, a folded agent turn, and sidebar marks. */
+function ModesScreen() {
+  const [mode, setMode] = useState<ChatMode>("chat");
+  useEffect(() => {
+    runState.start("pc3");
+    runState.start("pc2");
+    runState.finish({ conversationId: "pc2", background: true, cancelled: false, failed: false });
+    return () => runState.reset();
+  }, []);
+  return (
+    <ScreenFrame
+      title="Fix the flaky upload test"
+      active
+      width={800}
+      footer={
+        <Composer
+          value=""
+          onChange={() => {}}
+          onSend={() => {}}
+          onStop={() => {}}
+          busy={false}
+          placeholder={mode === "goal" ? "Describe the goal and how to check it's done. Send opens the Goal dialog." : "Message qwen3-coder:30b"}
+          images={[]}
+          onImagesChange={() => {}}
+          files={[]}
+          onFilesChange={() => {}}
+          accessories={
+            <>
+              <ModeSwitch mode={mode} onChange={setMode} />
+              <ComposerSummary summary="32k context · app">{null}</ComposerSummary>
+            </>
+          }
+        />
+      }
+    >
+      <MessageList
+        messages={MODES_CHAT}
         streamingText={null}
         streamingModel=""
         awaiting={new Set()}
@@ -1498,6 +1597,7 @@ function PreviewScreens() {
           </ScreenFrame>
         )}
         {screen === "attach" && <AttachScreen />}
+        {screen === "modes" && <ModesScreen />}
         {screen === "next-step" && (
           <ScreenFrame
             title="Review the CSV parser"
