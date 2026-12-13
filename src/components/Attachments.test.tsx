@@ -60,8 +60,10 @@ describe("Composer files", () => {
       new File(["fn main() {}"], "main.rs", { type: "" }),
     ]);
     const list = await screen.findByRole("list", { name: "Attached files" });
-    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
-    expect(within(list).getByText("PDF, 3 pages · ~6 tokens")).toBeTruthy();
+    // While files are read, placeholders stand in their place; wait for the chips.
+    expect(await within(list).findByText("PDF, 3 pages · ~6 tokens")).toBeTruthy();
+    await waitFor(() => expect(list.querySelector("[aria-busy]")).toBeNull());
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend.mock.calls[0][0].map((f: Attachment) => f.name)).toEqual(["q3.pdf", "main.rs"]);
   });
