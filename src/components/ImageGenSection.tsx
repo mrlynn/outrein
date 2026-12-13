@@ -20,7 +20,7 @@ export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
 /** Where each backend usually listens, filled in when the user picks it. */
 const DEFAULT_URL: Record<ImageBackend, string> = {
   off: "",
-  openai: "http://localhost:11434",
+  openai: "http://localhost:8080",
   drawthings: "http://127.0.0.1:7860",
   comfyui: "http://127.0.0.1:8188",
 };
@@ -68,6 +68,20 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const runCheck = async () => {
+    setChecking(true);
+    setCheckResult(null);
+    try {
+      setCheckResult({ ok: true, text: await api.checkImageGen(settings) });
+    } catch (err) {
+      setCheckResult({ ok: false, text: String(err) });
+    } finally {
+      setChecking(false);
+    }
+  };
 
   useEffect(() => {
     if (fixture) return;
@@ -79,6 +93,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
     setDirty(true);
     setError(null);
     setSavedNote(null);
+    setCheckResult(null);
   };
 
   const pick = (provider: ImageBackend) => {
@@ -151,7 +166,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
           sx={{ minWidth: 220 }}
         >
           <MenuItem value="off">Off</MenuItem>
-          <MenuItem value="openai">Ollama or OpenAI-compatible</MenuItem>
+          <MenuItem value="openai">OpenAI-compatible server</MenuItem>
           <MenuItem value="drawthings">Draw Things</MenuItem>
           <MenuItem value="comfyui">ComfyUI</MenuItem>
         </Select>
@@ -168,7 +183,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
           <TextField
             size="small"
             label="Model"
-            placeholder="x/z-image-turbo"
+            placeholder="sd-turbo"
             value={settings.model}
             onChange={(e) => update({ model: e.target.value })}
             sx={{ minWidth: 200 }}
@@ -216,16 +231,15 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
             onChange={(e) => update({ apiKey: e.target.value })}
             sx={{ mt: 1.5, minWidth: 260 }}
           />
+          {/:11434\b/.test(settings.url) && (
+            <Typography variant="body2" sx={{ mt: 1, maxWidth: 680, color: "var(--oh-orange, #c77700)" }}>
+              That looks like Ollama. Ollama removed its experimental image generation in 0.32.6, so it can't make images here. Use
+              Draw Things or ComfyUI instead.
+            </Typography>
+          )}
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 680 }}>
-            Ollama serves image models on macOS: run{" "}
-            <Box component="code" sx={mono}>
-              ollama pull x/z-image-turbo
-            </Box>{" "}
-            or{" "}
-            <Box component="code" sx={mono}>
-              x/flux2-klein
-            </Box>
-            . This backend makes new images only; for editing, use Draw Things or ComfyUI.
+            Any server with <Box component="code" sx={mono}>/v1/images/generations</Box>, such as LocalAI or stable-diffusion.cpp's
+            sd-server. This backend makes new images only; for editing, use Draw Things or ComfyUI.
           </Typography>
         </>
       )}
@@ -329,10 +343,24 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture }: Pr
         <Button variant="contained" size="small" onClick={save} disabled={!dirty}>
           Save
         </Button>
+        {provider !== "off" && (
+          <Button size="small" onClick={runCheck} disabled={checking || !settings.url.trim()}>
+            {checking ? "Checking…" : "Check"}
+          </Button>
+        )}
         <Typography variant="body2" color="text.secondary">
           {savedNote ?? (provider === "off" ? "" : tools.length ? `Offers ${tools.join(" and ")}.` : "Fill in the fields above to offer image tools.")}
         </Typography>
       </Stack>
+      {checkResult && (
+        <Typography
+          variant="body2"
+          role="status"
+          sx={{ mt: 1, maxWidth: 680, whiteSpace: "pre-wrap", color: checkResult.ok ? "var(--oh-green, #2e7d32)" : "error.main" }}
+        >
+          {checkResult.text}
+        </Typography>
+      )}
       {error && (
         <Typography color="error" variant="body2" sx={{ mt: 1 }}>
           {error}

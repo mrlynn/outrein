@@ -1505,6 +1505,7 @@ export const api = {
   getTransformEnabled: () => invoke<boolean>("get_transform_enabled"),
   setTransformEnabled: (enabled: boolean) => invoke<void>("set_transform_enabled", { enabled }),
   getImageGen: () => invoke<ImageGenSettings>("get_image_gen"),
+  checkImageGen: (settings: ImageGenSettings) => invoke<string>("check_image_gen", { settings }),
   setImageGen: (settings: ImageGenSettings) => invoke<ImageGenSettings>("set_image_gen", { settings }),
   getWebSearch: () => invoke<WebSearchSettings>("get_web_search"),
   setWebSearch: (settings: WebSearchSettings) => invoke<WebSearchSettings>("set_web_search", { settings }),
