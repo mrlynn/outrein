@@ -10,6 +10,7 @@ import { MessageList } from "./components/MessageList";
 import { PlanReview } from "./components/PlanReview";
 import { HooksSection } from "./components/HooksSection";
 import { WebSearchSection } from "./components/WebSearchSection";
+import { IMAGE_GEN_DEFAULTS, ImageGenSection } from "./components/ImageGenSection";
 import { SubagentsSection } from "./components/SubagentsSection";
 import { SkillsSection } from "./components/SkillsSection";
 import { SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
@@ -611,6 +612,33 @@ const IMAGE_CHAT: Message[] = [
   },
 ];
 
+const IMAGEGEN_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "gu1", images: null, content: "Make a simple green triangle icon for the docs." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "ga1",
+    content: "",
+    toolCalls: [
+      {
+        id: "gc1",
+        name: "image_generate",
+        arguments: { prompt: "flat green triangle icon on a white background, minimal", file: "triangle.png" },
+      },
+    ],
+  },
+  {
+    ...IMAGE_CHAT[1],
+    id: "gt1",
+    role: "tool",
+    content: "Saved images/triangle.png (320×320, 2 KB) with Draw Things in 6.4 s. The user can see it in the chat.",
+    toolCallId: "gc1",
+    toolName: "image_generate",
+    toolOk: true,
+    images: [GREEN_TRIANGLE.replace("data:image/png;base64,", "")],
+  },
+  { ...IMAGE_CHAT[1], id: "ga2", content: "Done. It is saved as `images/triangle.png` in the workspace." },
+];
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -721,6 +749,8 @@ type Screen =
   | "chat"
   | "plan"
   | "images"
+  | "imagegen"
+  | "imagegen-chat"
   | "hooks"
   | "websearch"
   | "subagents"
@@ -764,6 +794,8 @@ function screenFromHash(): Screen {
     case "chat":
     case "plan":
     case "images":
+    case "imagegen":
+    case "imagegen-chat":
     case "hooks":
     case "websearch":
     case "subagents":
@@ -823,6 +855,8 @@ function sectionFor(screen: Screen): Section {
     case "chat":
     case "plan":
     case "images":
+    case "imagegen":
+    case "imagegen-chat":
     case "hooks":
     case "websearch":
     case "subagents":
@@ -1193,6 +1227,29 @@ export function PreviewApp() {
               streamingModel=""
               awaiting={new Set()}
               notices={["Plan mode: the model can only read until you approve its plan."]}
+              onDecide={() => {}}
+              onInspect={() => {}}
+              onComparePrompt={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "imagegen" && (
+          <ScreenFrame title="Settings · Images" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <ImageGenSection
+                fixture={{ ...IMAGE_GEN_DEFAULTS, provider: "drawthings", url: "http://127.0.0.1:7860", steps: 8 }}
+              />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "imagegen-chat" && (
+          <ScreenFrame title="Make a triangle icon" active width={800}>
+            <MessageList
+              messages={IMAGEGEN_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
               onDecide={() => {}}
               onInspect={() => {}}
               onComparePrompt={() => {}}

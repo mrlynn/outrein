@@ -1,0 +1,239 @@
+import { useEffect, useState } from "react";
+import { Box, Button, Link, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
+import { api, type ImageBackend, type ImageGenSettings } from "../api";
+
+export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
+  provider: "off",
+  url: "",
+  model: "",
+  apiKey: "",
+  width: 1024,
+  height: 1024,
+  steps: 0,
+  workflow: "",
+  editWorkflow: "",
+};
+
+/** Where each backend usually listens, filled in when the user picks it. */
+const DEFAULT_URL: Record<ImageBackend, string> = {
+  off: "",
+  openai: "http://localhost:11434",
+  drawthings: "http://127.0.0.1:7860",
+  comfyui: "http://127.0.0.1:8188",
+};
+
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+
+interface Props {
+  /** Fixed settings for the preview and tests. Skips loading from the backend. */
+  fixture?: ImageGenSettings;
+}
+
+/** Status line: which tools the agent gets with these settings. */
+export function offeredTools(s: ImageGenSettings): string[] {
+  if (s.provider === "off" || !s.url.trim()) return [];
+  const tools: string[] = [];
+  const generate =
+    s.provider === "drawthings" || (s.provider === "openai" && !!s.model.trim()) || (s.provider === "comfyui" && !!s.workflow.trim());
+  if (generate) tools.push("image_generate");
+  if (s.provider === "drawthings" || (s.provider === "comfyui" && !!s.editWorkflow.trim())) tools.push("image_edit");
+  return tools;
+}
+
+/** Settings → Images: the local backend behind image_generate and image_edit. */
+export function ImageGenSection({ fixture }: Props) {
+  const [settings, setSettings] = useState<ImageGenSettings>(fixture ?? IMAGE_GEN_DEFAULTS);
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (fixture) return;
+    api.getImageGen().then(setSettings).catch(() => setSettings(IMAGE_GEN_DEFAULTS));
+  }, [fixture]);
+
+  const update = (patch: Partial<ImageGenSettings>) => {
+    setSettings((s) => ({ ...s, ...patch }));
+    setDirty(true);
+    setError(null);
+    setSavedNote(null);
+  };
+
+  const pick = (provider: ImageBackend) => {
+    const keepUrl = settings.url.trim() && settings.url !== DEFAULT_URL[settings.provider];
+    update({ provider, url: keepUrl ? settings.url : DEFAULT_URL[provider] });
+  };
+
+  const save = async () => {
+    setError(null);
+    try {
+      const saved = await api.setImageGen(settings);
+      setSettings(saved);
+      setDirty(false);
+      const tools = offeredTools(saved);
+      setSavedNote(tools.length ? `Saved. The agent gets ${tools.join(" and ")}.` : "Saved. The agent gets no image tools.");
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const { provider } = settings;
+  const tools = offeredTools(settings);
+
+  return (
+    <Box sx={{ pt: 1 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, maxWidth: 680 }}>
+        Gives the agent image_generate and, where the backend can edit, image_edit. Images are saved under{" "}
+        <Box component="code" sx={mono}>
+          images/
+        </Box>{" "}
+        in the chat's workspace and shown in the chat. Both tools start at Ask; change that under Tools.
+      </Typography>
+      <Stack direction="row" sx={{ alignItems: "flex-start", flexWrap: "wrap", gap: 1.5 }}>
+        <Select
+          size="small"
+          value={provider}
+          onChange={(e) => pick(e.target.value as ImageBackend)}
+          inputProps={{ "aria-label": "Image backend" }}
+          sx={{ minWidth: 220 }}
+        >
+          <MenuItem value="off">Off</MenuItem>
+          <MenuItem value="openai">Ollama or OpenAI-compatible</MenuItem>
+          <MenuItem value="drawthings">Draw Things</MenuItem>
+          <MenuItem value="comfyui">ComfyUI</MenuItem>
+        </Select>
+        {provider !== "off" && (
+          <TextField
+            size="small"
+            label="Address"
+            value={settings.url}
+            onChange={(e) => update({ url: e.target.value })}
+            sx={{ minWidth: 240 }}
+          />
+        )}
+        {provider === "openai" && (
+          <TextField
+            size="small"
+            label="Model"
+            placeholder="x/z-image-turbo"
+            value={settings.model}
+            onChange={(e) => update({ model: e.target.value })}
+            sx={{ minWidth: 200 }}
+          />
+        )}
+        {provider === "drawthings" && (
+          <TextField
+            size="small"
+            type="number"
+            label="Steps"
+            helperText="0 uses Draw Things' own"
+            value={settings.steps}
+            onChange={(e) => update({ steps: Number(e.target.value) || 0 })}
+            sx={{ width: 150 }}
+          />
+        )}
+        {provider !== "off" && (
+          <>
+            <TextField
+              size="small"
+              type="number"
+              label="Width"
+              value={settings.width}
+              onChange={(e) => update({ width: Number(e.target.value) || 1024 })}
+              sx={{ width: 100 }}
+            />
+            <TextField
+              size="small"
+              type="number"
+              label="Height"
+              value={settings.height}
+              onChange={(e) => update({ height: Number(e.target.value) || 1024 })}
+              sx={{ width: 100 }}
+            />
+          </>
+        )}
+      </Stack>
+      {provider === "openai" && (
+        <>
+          <TextField
+            size="small"
+            type="password"
+            label="API key (optional)"
+            value={settings.apiKey}
+            onChange={(e) => update({ apiKey: e.target.value })}
+            sx={{ mt: 1.5, minWidth: 260 }}
+          />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 680 }}>
+            Ollama serves image models on macOS: run{" "}
+            <Box component="code" sx={mono}>
+              ollama pull x/z-image-turbo
+            </Box>{" "}
+            or{" "}
+            <Box component="code" sx={mono}>
+              x/flux2-klein
+            </Box>
+            . This backend makes new images only; for editing, use Draw Things or ComfyUI.
+          </Typography>
+        </>
+      )}
+      {provider === "drawthings" && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 680 }}>
+          In Draw Things, turn on the HTTP API server (Settings → API Server). It uses whatever model is loaded there, so pick an edit
+          model such as Qwen-Image-Edit or FLUX Kontext when you want image_edit to follow instructions closely.
+        </Typography>
+      )}
+      {provider === "comfyui" && (
+        <Box sx={{ mt: 1.5 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1, maxWidth: 680 }}>
+            Paste workflows exported with Workflow → Export (API). Put{" "}
+            <Box component="code" sx={mono}>{"{{prompt}}"}</Box>,{" "}
+            <Box component="code" sx={mono}>{"{{negative}}"}</Box>,{" "}
+            <Box component="code" sx={mono}>{"{{seed}}"}</Box>,{" "}
+            <Box component="code" sx={mono}>{"{{width}}"}</Box> and{" "}
+            <Box component="code" sx={mono}>{"{{height}}"}</Box> where those values go. The edit workflow also needs{" "}
+            <Box component="code" sx={mono}>{"{{image}}"}</Box> in its LoadImage node, and can use{" "}
+            <Box component="code" sx={mono}>{"{{strength}}"}</Box>.{" "}
+            <Link href="https://docs.comfy.org" target="_blank" rel="noreferrer">
+              ComfyUI docs
+            </Link>
+          </Typography>
+          <Stack direction="row" sx={{ gap: 1.5, flexWrap: "wrap" }}>
+            <TextField
+              label="Generate workflow (API JSON)"
+              multiline
+              minRows={5}
+              maxRows={12}
+              value={settings.workflow}
+              onChange={(e) => update({ workflow: e.target.value })}
+              sx={{ flex: 1, minWidth: 280 }}
+              slotProps={{ htmlInput: { style: mono, spellCheck: false } }}
+            />
+            <TextField
+              label="Edit workflow (optional)"
+              multiline
+              minRows={5}
+              maxRows={12}
+              value={settings.editWorkflow}
+              onChange={(e) => update({ editWorkflow: e.target.value })}
+              sx={{ flex: 1, minWidth: 280 }}
+              slotProps={{ htmlInput: { style: mono, spellCheck: false } }}
+            />
+          </Stack>
+        </Box>
+      )}
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, mt: 2 }}>
+        <Button variant="contained" size="small" onClick={save} disabled={!dirty}>
+          Save
+        </Button>
+        <Typography variant="body2" color="text.secondary">
+          {savedNote ?? (provider === "off" ? "" : tools.length ? `Offers ${tools.join(" and ")}.` : "Fill in the fields above to offer image tools.")}
+        </Typography>
+      </Stack>
+      {error && (
+        <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+          {error}
+        </Typography>
+      )}
+    </Box>
+  );
+}

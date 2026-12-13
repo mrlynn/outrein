@@ -1,0 +1,61 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+const setImageGen = vi.fn();
+vi.mock("../api", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../api")>();
+  return { ...mod, api: { ...mod.api, setImageGen: (...args: unknown[]) => setImageGen(...args) } };
+});
+
+const { ImageGenSection, IMAGE_GEN_DEFAULTS, offeredTools } = await import("./ImageGenSection");
+const { ToolCallCard } = await import("./ToolCallCard");
+
+describe("Image backend settings", () => {
+  it("fills the usual address and says which tools the agent gets", async () => {
+    const user = userEvent.setup();
+    setImageGen.mockImplementation(async (s) => s);
+    render(<ImageGenSection fixture={IMAGE_GEN_DEFAULTS} />);
+    await user.click(screen.getByRole("combobox", { name: "Image backend" }));
+    await user.click(screen.getByRole("option", { name: "Draw Things" }));
+    expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).value).toBe("http://127.0.0.1:7860");
+    expect(screen.getByText("Offers image_generate and image_edit.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(setImageGen).toHaveBeenCalledWith(expect.objectContaining({ provider: "drawthings", url: "http://127.0.0.1:7860" }));
+    expect(screen.getByText("Saved. The agent gets image_generate and image_edit.")).toBeTruthy();
+  });
+
+  it("offers editing only where the backend can edit", () => {
+    const base = { ...IMAGE_GEN_DEFAULTS, url: "http://x" };
+    expect(offeredTools({ ...base, provider: "openai", model: "x/z-image-turbo" })).toEqual(["image_generate"]);
+    expect(offeredTools({ ...base, provider: "openai" })).toEqual([]);
+    expect(offeredTools({ ...base, provider: "comfyui", workflow: "{}", editWorkflow: "{}" })).toEqual(["image_generate", "image_edit"]);
+  });
+
+  it("shows a generated image under its tool call", () => {
+    render(
+      <ToolCallCard
+        call={{ id: "c1", name: "image_generate", arguments: { prompt: "a fox" } }}
+        result={{
+          id: "t1",
+          conversationId: "x",
+          role: "tool",
+          content: "Saved images/a-fox.png",
+          model: null,
+          createdAt: "",
+          toolCalls: null,
+          toolCallId: "c1",
+          toolName: "image_generate",
+          toolOk: true,
+          images: ["iVBORw0KGgo="],
+        }}
+        awaitingApproval={false}
+        running={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(screen.getByText("Make image")).toBeTruthy();
+    const img = screen.getByRole("img", { name: "Image from image_generate" }) as HTMLImageElement;
+    expect(img.src.startsWith("data:image/png;base64,")).toBe(true);
+  });
+});

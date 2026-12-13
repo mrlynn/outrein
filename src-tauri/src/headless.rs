@@ -194,6 +194,10 @@ struct RunCmd {
     /// provider is set up in Settings (it is an Ask tool, so pair with --ask allow).
     #[arg(long, value_enum)]
     web_search: Option<Toggle>,
+    /// `off` hides image_generate and image_edit; `on` offers them when an
+    /// image backend is set up in Settings (they are Ask tools).
+    #[arg(long, value_enum)]
+    image_gen: Option<Toggle>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -628,6 +632,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let subagents = cmd.subagents.map(Toggle::on);
     let skills = cmd.skills.map(Toggle::on);
     let web_search = cmd.web_search.map(Toggle::on);
+    let image_gen = cmd.image_gen.map(Toggle::on);
     let commit = cmd.commit.clone();
     let run = async {
         let inner = async {
@@ -648,6 +653,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = async {
             match web_search {
                 Some(on) => agent::with_web_search(on, inner).await,
+                None => inner.await,
+            }
+        };
+        let inner = async {
+            match image_gen {
+                Some(on) => agent::with_image_gen(on, inner).await,
                 None => inner.await,
             }
         };

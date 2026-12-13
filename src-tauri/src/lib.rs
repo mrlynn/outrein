@@ -19,6 +19,7 @@ pub mod headless;
 mod hooks;
 mod huggingface;
 mod ignore;
+mod imagegen;
 mod index;
 mod lab;
 mod lessons;
@@ -81,6 +82,9 @@ pub struct AppState {
     trace_logs: Mutex<HashMap<String, trace::Builder>>,
     /// Ollama capabilities per model key, so vision checks ask `/api/show` once.
     vision_caps: Mutex<HashMap<String, Vec<String>>>,
+    /// Images an image tool made, keyed by tool call id, until the call's
+    /// result message is saved.
+    tool_images: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl AppState {
@@ -103,6 +107,7 @@ impl AppState {
             data_dir: dir,
             trace_logs: Mutex::new(HashMap::new()),
             vision_caps: Mutex::new(HashMap::new()),
+            tool_images: Mutex::new(HashMap::new()),
         })
     }
 
@@ -795,6 +800,23 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, websearch::WEB_SEARCH_TOOL)?,
     });
+    out.push(ToolSetting {
+        name: imagegen::GENERATE_TOOL.into(),
+        description: "Make an image from a description. Offered when an image backend is set up in Settings → Images.".into(),
+        risk: "Runs the image backend and saves a new file under images/ in the workspace.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, imagegen::GENERATE_TOOL)?,
+    });
+    out.push(ToolSetting {
+        name: imagegen::EDIT_TOOL.into(),
+        description:
+            "Change an image following an instruction. Offered when the image backend can edit."
+                .into(),
+        risk: "Reads an image from the chat or workspace and saves the result as a new file."
+            .into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, imagegen::EDIT_TOOL)?,
+    });
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
             permission: agent::permission_for(&state, &t.exposed_name)?,
@@ -1023,6 +1045,19 @@ fn get_skill_settings(
         .filter(|w| !w.trim().is_empty())
         .map(PathBuf::from);
     skills::settings(&state.db.lock().unwrap(), &state.data_dir, ws.as_deref())
+}
+
+#[tauri::command]
+fn get_image_gen(state: State<'_, AppState>) -> AppResult<imagegen::ImageGenSettings> {
+    imagegen::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_image_gen(
+    state: State<'_, AppState>,
+    settings: imagegen::ImageGenSettings,
+) -> AppResult<imagegen::ImageGenSettings> {
+    imagegen::save(&state.db.lock().unwrap(), settings)
 }
 
 #[tauri::command]
@@ -2748,6 +2783,8 @@ pub fn run() {
             get_skill_settings,
             set_skills_enabled,
             get_web_search,
+            get_image_gen,
+            set_image_gen,
             set_web_search,
             test_web_search,
             set_skill_enabled,

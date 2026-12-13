@@ -770,6 +770,8 @@ export interface TraceStep {
   raw?: string | null;
   /** A subagent's own run, nested under the step that started it. */
   children?: TraceStep[];
+  /** JPEG thumbnails (base64) of images a tool made in this step. */
+  images?: string[];
 }
 
 export interface BranchLink {
@@ -1316,6 +1318,24 @@ export interface RevertReport {
   summary: string;
 }
 
+export type ImageBackend = "off" | "openai" | "drawthings" | "comfyui";
+
+export interface ImageGenSettings {
+  provider: ImageBackend;
+  url: string;
+  /** Model name, for the OpenAI-compatible backend (such as Ollama's x/z-image-turbo). */
+  model: string;
+  apiKey: string;
+  width: number;
+  height: number;
+  /** Draw Things sampler steps; 0 uses the app's own setting. */
+  steps: number;
+  /** ComfyUI workflow in API format, for generating. */
+  workflow: string;
+  /** ComfyUI workflow in API format, for editing. Empty means no image_edit. */
+  editWorkflow: string;
+}
+
 export type WebSearchProvider = "off" | "searxng" | "brave";
 
 export interface WebSearchSettings {
@@ -1446,6 +1466,8 @@ export const api = {
   getSubagentSettings: () => invoke<SubagentSettings>("get_subagent_settings"),
   saveSubagents: (agents: SubagentDef[]) => invoke<SubagentDef[]>("save_subagents", { agents }),
   setSubagentsEnabled: (enabled: boolean) => invoke<void>("set_subagents_enabled", { enabled }),
+  getImageGen: () => invoke<ImageGenSettings>("get_image_gen"),
+  setImageGen: (settings: ImageGenSettings) => invoke<ImageGenSettings>("set_image_gen", { settings }),
   getWebSearch: () => invoke<WebSearchSettings>("get_web_search"),
   setWebSearch: (settings: WebSearchSettings) => invoke<WebSearchSettings>("set_web_search", { settings }),
   testWebSearch: (settings: WebSearchSettings, query: string) =>

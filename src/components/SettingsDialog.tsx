@@ -34,6 +34,8 @@ import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
 import { WebSearchSection } from "./WebSearchSection";
 import SkillIcon from "@mui/icons-material/AutoStoriesOutlined";
+import ImageIcon from "@mui/icons-material/ImageOutlined";
+import { ImageGenSection } from "./ImageGenSection";
 import { McpServersSection } from "./McpServersSection";
 
 interface Props {
@@ -59,6 +61,7 @@ const tabs = [
   { id: "hooks", label: "Hooks", Icon: HookIcon },
   { id: "subagents", label: "Subagents", Icon: SubagentIcon },
   { id: "skills", label: "Skills", Icon: SkillIcon },
+  { id: "images", label: "Images", Icon: ImageIcon },
   { id: "cost", label: "Cost", Icon: BoltIcon },
 ] as const;
 
@@ -447,6 +450,7 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
           <SubagentsSection toolNames={tools.length ? tools.map((t) => t.name).filter((name) => name !== "delegate" && name !== "load_skill") : undefined} />
         )}
         {tab === "skills" && <SkillsSection workspace={workspace} />}
+        {tab === "images" && <ImageGenSection />}
         {tab === "cost" && (
           <Stack spacing={2} sx={{ pt: 2 }}>
             <Typography sx={{ fontSize: 14, lineHeight: 1.5, maxWidth: 640 }}>

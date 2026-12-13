@@ -40,6 +40,9 @@ pub struct TraceStep {
     /// A subagent's own run, nested under the step that started it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<TraceStep>,
+    /// Small JPEG thumbnails (base64) of images a tool made in this step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 /// Messages, tool schemas, and options sent for one model turn.
@@ -556,6 +559,21 @@ impl Builder {
         if !ok {
             confirm_sent_back(&mut self.steps, name, output);
         }
+    }
+}
+
+/// Adds thumbnails of a tool's images to the latest step, which is its result.
+pub fn attach_images(state: &crate::AppState, conv: &str, images: &[String]) {
+    let thumbs: Vec<String> = images
+        .iter()
+        .filter_map(|b64| crate::imagegen::thumbnail(b64))
+        .collect();
+    if thumbs.is_empty() {
+        return;
+    }
+    let mut logs = state.trace_logs.lock().unwrap();
+    if let Some(step) = logs.get_mut(conv).and_then(|b| b.steps.last_mut()) {
+        step.images.extend(thumbs);
     }
 }
 
@@ -1109,6 +1127,7 @@ fn blank_step(
         failure: None,
         raw: None,
         children: Vec::new(),
+        images: Vec::new(),
     }
 }
 
