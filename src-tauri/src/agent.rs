@@ -552,7 +552,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             },
         )?;
         db::touch_conversation(&conn, &conv, &model)?;
-        if is_first {
+        // A first turn sent again after an edit or retry keeps the chat's title.
+        if is_first && !crate::branches::has_branches(&conn, &conv)? {
             db::rename_conversation(&conn, &conv, &crate::title_from(&content))?;
         }
         (
