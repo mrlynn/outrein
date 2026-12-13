@@ -1,0 +1,61 @@
+# Goal mode
+
+Give the agent one objective and a command that proves it is done. It keeps taking turns until that command passes, then hands you a branch to review.
+
+```
+/goal Make the CSV importer accept quoted newlines
+check: cargo test --manifest-path src-tauri/Cargo.toml && npm test
+```
+
+"Done" is never the model's say-so. After every turn OpenHarness runs the check itself. The goal counts as met only when the check exits 0.
+
+## How a goal runs
+
+1. **Setup.** In a git repository the goal gets its own worktree on a new `openharness/goal-…` branch, under the app's data folder (`worktrees/`). The chat moves into it. The checkout you started from is not touched until you merge. An optional setup command (such as `npm ci`, since a fresh worktree has no `node_modules`) runs once.
+2. **Baseline.** The check runs before any work. If it already passes, the goal ends there. Otherwise the first turn sees how it fails.
+3. **Plan.** With "Plan first" on, the first turn plans with read-only tools and waits for you to approve, edit or reject the plan, once. Rejecting it stops the goal. Headless goals approve the plan as proposed.
+4. **Turns.** Each turn is an ordinary agent turn in the chat, so it shows up in Runs with its full trace. After it ends, OpenHarness commits what changed (`Goal turn 3: …`), runs the check, and writes a progress entry: check result, files changed, commit, tokens, time, and the model's own progress note. The next turn's message carries the check's output and the last few progress entries.
+5. **Stop.** The goal stops when:
+   - the check passes (**passed**),
+   - it runs out of turns, minutes or tokens (**out of budget**),
+   - several turns in a row (3 by default) change no files or leave the check failing exactly the same way (**stuck**),
+   - you press Stop or reject the plan (**stopped**),
+   - the model errors twice in a row, or setup fails (**failed**).
+6. **Review.** You get the diff from where the goal started, the progress log, and each turn's trace. **Merge** merges the branch into the checkout it came from (with a merge commit; it refuses if that checkout has uncommitted changes or is on another branch, and undoes a merge that conflicts), then removes the worktree and branch. **Discard** deletes both. A goal that stopped can **Continue** with a fresh budget.
+
+## Guard rails
+
+Every goal turn runs unattended under extra command rules, on top of yours:
+
+- **Denied:** `git push`, `git reset --hard`, `git clean`, `git switch`, `git checkout -b`, `git rebase`, `git merge`, `git worktree`, `git branch -d/-D`, `git remote`, `rm -rf`, `sudo`.
+- **Allowed without asking:** `cargo`, `npm`, `npx`, `git status/diff/log/show/add/commit`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, and the goal's own check and setup commands.
+- **File edits** (`write_file`, `search_replace`) run without asking, since they stay inside the worktree. A tool you set to Deny stays denied.
+- **Everything else set to Ask** is refused by default, and the model is told to find another way. Turn on "Run other Ask tools" (`--ask allow`) to let them run.
+
+Your own command rules and hooks still apply, and a deny from any of them wins. These are tripwires, not a sandbox: a shell command could still reach outside the worktree, so keep the macOS shell sandbox on unless the check needs it off. The check and setup commands run with the same sandbox setting as the agent's shell.
+
+Per-turn commits use `--no-verify`, so your git hooks don't block a checkpoint. The check command is the gate.
+
+## Working on OpenHarness itself
+
+Open a chat on your OpenHarness checkout, then:
+
+```
+/goal Add a --json flag to `openharness list` that prints compact JSON
+```
+
+with the check `cargo test --manifest-path src-tauri/Cargo.toml && npm test` and the setup `npm ci`. The app you are using is never edited live: the work happens in the goal's worktree, and you merge it when you are happy, then rebuild.
+
+The first `cargo test` in a new worktree compiles everything from scratch, which can take several minutes. The check timeout defaults to 20 minutes.
+
+## Headless
+
+```sh
+openharness goal "Make the CSV importer accept quoted newlines" \
+  --check "cargo test" --workspace ~/code/project --model ollama::qwen3-coder:30b \
+  --max-turns 20 --max-minutes 60 --jsonl
+```
+
+Options: `--setup CMD`, `--max-tokens N`, `--stuck-turns N`, `--check-timeout SECS`, `--plan on|off`, `--ask deny|allow`, `--in-place` (work in the folder itself, no branch, nothing committed), `--resume ID` (continue a goal that stopped), `--profile NAME`, `--no-mcp`.
+
+The result is the goal (status, reason, branch, progress log) plus `diffStat`. The exit code is 0 when the check passed and 3 when it didn't. The branch is left for you; merge it with git, or open the chat in the app and use Merge. `openharness list goals` prints every goal.

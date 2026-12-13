@@ -1,0 +1,1590 @@
+//! Goal mode: give the agent one objective and a command that proves it is
+//! done, and it keeps taking turns until that command passes.
+//!
+//! "Done" is never the model's say-so. After every turn the harness runs the
+//! check command itself, records a progress entry, and stops only when:
+//! - the check passes (`passed`),
+//! - a turn, time or token budget runs out (`budget`),
+//! - several turns in a row change nothing or leave the check failing the
+//!   same way (`stuck`),
+//! - the person stops it, or rejects the plan (`stopped`),
+//! - the model or the setup command keeps failing (`failed`).
+//!
+//! In a git repository each goal works in its own worktree on an
+//! `openharness/goal-…` branch, and every turn is committed there, so the
+//! checkout the app was built from is never edited live. When the goal ends
+//! the person reviews the diff and merges or discards the branch.
+//!
+//! Each turn runs as an unattended agent turn under a [`GoalGuard`]: extra
+//! command rules (no pushes, no branch switching, no `rm -rf`), with file
+//! edits inside the worktree allowed and other Ask tools following the goal's
+//! ask policy. The user's own rules and hooks still apply, and a deny in
+//! either wins. These are tripwires, not a sandbox: a shell command can still
+//! reach outside the worktree, so the macOS shell sandbox stays worth having.
+//!
+//! Goals are stored as JSON documents in the `goals` table (migration v21).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tauri::ipc::{Channel, InvokeResponseBody};
+
+use crate::agent::{self, AskPolicy, EditsPolicy, GoalGuard, Unattended};
+use crate::error::{AppError, AppResult};
+use crate::rules::CommandRule;
+use crate::tools::Permission;
+use crate::{AppState, db, git};
+
+pub const DEFAULT_MAX_TURNS: u32 = 20;
+pub const DEFAULT_MAX_MINUTES: u32 = 60;
+pub const DEFAULT_STUCK_TURNS: u32 = 3;
+pub const DEFAULT_CHECK_TIMEOUT_SECS: u64 = 20 * 60;
+const MAX_TURNS_CAP: u32 = 200;
+/// Model errors in a row before the goal gives up.
+const MAX_ERRORS_IN_A_ROW: u32 = 2;
+/// Check output kept on a progress entry.
+const ENTRY_OUTPUT: usize = 2 * 1024;
+/// Check output handed to the model in the next turn's prompt.
+const PROMPT_OUTPUT: usize = 6 * 1024;
+const NOTE_CHARS: usize = 600;
+/// Progress entries repeated in each prompt; older ones are summarised by count.
+const PROMPT_HISTORY: usize = 8;
+
+/// Commands a goal may never run, on top of the user's own deny rules.
+pub const GUARD_DENY: &[&str] = &[
+    "git push*",
+    "git reset --hard*",
+    "git clean*",
+    "git switch*",
+    "git checkout -b*",
+    "git rebase*",
+    "git merge*",
+    "git worktree*",
+    "git branch -D*",
+    "git branch -d*",
+    "git remote*",
+    "rm -rf*",
+    "rm -fr*",
+    "sudo *",
+];
+
+/// Commands a goal may run without asking, so a goal with the ask policy set
+/// to deny can still build, test and commit.
+pub const GUARD_ALLOW: &[&str] = &[
+    "cargo *",
+    "npm *",
+    "npx *",
+    "git status*",
+    "git diff*",
+    "git log*",
+    "git show*",
+    "git add *",
+    "git commit *",
+    "ls*",
+    "pwd",
+    "cat *",
+    "head *",
+    "tail *",
+    "wc *",
+    "grep *",
+    "rg *",
+];
+
+fn d_turns() -> u32 {
+    DEFAULT_MAX_TURNS
+}
+fn d_minutes() -> u32 {
+    DEFAULT_MAX_MINUTES
+}
+fn d_stuck() -> u32 {
+    DEFAULT_STUCK_TURNS
+}
+fn d_check_timeout() -> u64 {
+    DEFAULT_CHECK_TIMEOUT_SECS
+}
+fn yes() -> bool {
+    true
+}
+
+/// What the person asks for when they start a goal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalSpec {
+    pub objective: String,
+    /// Exits 0 when the goal is met, such as `cargo test && npm test`.
+    pub check_command: String,
+    /// Run once in the new worktree before the first turn, such as `npm ci`.
+    #[serde(default)]
+    pub setup_command: Option<String>,
+    #[serde(default = "d_turns")]
+    pub max_turns: u32,
+    #[serde(default = "d_minutes")]
+    pub max_minutes: u32,
+    /// Prompt plus reply tokens across all turns. None means no limit.
+    #[serde(default)]
+    pub max_tokens: Option<u64>,
+    /// Turns in a row without progress before the goal counts as stuck.
+    #[serde(default = "d_stuck")]
+    pub stuck_turns: u32,
+    #[serde(default = "d_check_timeout")]
+    pub check_timeout_secs: u64,
+    /// Plan with read-only tools first; the plan is approved once.
+    #[serde(default = "yes")]
+    pub plan_first: bool,
+    /// Tool calls set to Ask run as if approved. Off refuses them, except file
+    /// edits in the worktree and the commands in [`GUARD_ALLOW`].
+    #[serde(default)]
+    pub allow_ask: bool,
+    /// Work in a new worktree on its own branch. Only off when the person
+    /// asks to work in place; a folder that is not a repository always is.
+    #[serde(default = "yes")]
+    pub worktree: bool,
+}
+
+impl GoalSpec {
+    pub fn normalized(mut self) -> AppResult<Self> {
+        self.objective = self.objective.trim().to_string();
+        self.check_command = self.check_command.trim().to_string();
+        self.setup_command = self
+            .setup_command
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if self.objective.is_empty() {
+            return Err(AppError::Other("Describe the goal.".into()));
+        }
+        if self.check_command.is_empty() {
+            return Err(AppError::Other(
+                "Give a check command that exits 0 when the goal is met, such as `cargo test`."
+                    .into(),
+            ));
+        }
+        if self.max_turns == 0 || self.max_turns > MAX_TURNS_CAP {
+            return Err(AppError::Other(format!(
+                "Turns must be between 1 and {MAX_TURNS_CAP}."
+            )));
+        }
+        if self.max_minutes == 0 || self.max_minutes > 24 * 60 {
+            return Err(AppError::Other(
+                "Minutes must be between 1 and 1440.".into(),
+            ));
+        }
+        self.stuck_turns = self.stuck_turns.max(2);
+        self.check_timeout_secs = self.check_timeout_secs.clamp(10, 4 * 60 * 60);
+        self.max_tokens = self.max_tokens.filter(|t| *t > 0);
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GoalStatus {
+    /// Created; no turn has run yet.
+    Ready,
+    Running,
+    /// The check passed. The branch waits for review.
+    Passed,
+    Stopped,
+    Budget,
+    Stuck,
+    Failed,
+    Merged,
+    Discarded,
+}
+
+impl GoalStatus {
+    /// Statuses `run` can continue from.
+    pub fn can_run(self) -> bool {
+        matches!(
+            self,
+            Self::Ready | Self::Stopped | Self::Budget | Self::Stuck | Self::Failed
+        )
+    }
+
+    /// Statuses where the branch can be merged or discarded.
+    pub fn can_settle(self) -> bool {
+        !matches!(self, Self::Running | Self::Merged | Self::Discarded)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Running => "running",
+            Self::Passed => "passed",
+            Self::Stopped => "stopped",
+            Self::Budget => "out of budget",
+            Self::Stuck => "stuck",
+            Self::Failed => "failed",
+            Self::Merged => "merged",
+            Self::Discarded => "discarded",
+        }
+    }
+}
+
+/// One line of the progress log: a turn and the check that followed it.
+/// Turn 0 is the baseline check before any work.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressEntry {
+    pub turn: u32,
+    pub at: String,
+    pub check_passed: bool,
+    /// Exit code, `timeout` or `error`.
+    pub check_code: String,
+    /// The end of the check's output.
+    pub check_tail: String,
+    /// Output with numbers taken out, hashed, to spot the same failure twice.
+    pub check_fingerprint: String,
+    pub check_seconds: f64,
+    pub files_changed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The model's last reply of the turn, shortened.
+    pub note: String,
+    pub tokens: u64,
+    pub seconds: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+    /// Set when the turn ended with an error instead of a reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Goal {
+    pub id: String,
+    pub conversation_id: String,
+    pub spec: GoalSpec,
+    pub status: GoalStatus,
+    /// Why the goal stopped, in a sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// `setup`, `working` or `checking` while running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// Where the turns work: the worktree, or the folder itself.
+    pub workspace: String,
+    /// The checkout the branch merges back into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+    /// True when each turn is committed to the goal's own branch.
+    pub commits: bool,
+    pub turns: u32,
+    /// The turn count this run stops at. Continuing a goal raises it.
+    pub turn_limit: u32,
+    pub tokens: u64,
+    pub elapsed_secs: u64,
+    pub setup_done: bool,
+    /// The plan the person approved, if the goal planned first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    pub progress: Vec<ProgressEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged_sha: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Goal {
+    pub fn last_check(&self) -> Option<&ProgressEntry> {
+        self.progress.last()
+    }
+}
+
+// ---------------------------------------------------------------- storage
+
+pub fn save(conn: &Connection, goal: &Goal) -> AppResult<()> {
+    let body = serde_json::to_string(goal).map_err(|e| AppError::Other(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO goals (id, conversation_id, body, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
+        params![
+            goal.id,
+            goal.conversation_id,
+            body,
+            goal.created_at,
+            goal.updated_at
+        ],
+    )?;
+    Ok(())
+}
+
+fn parse(body: String) -> AppResult<Goal> {
+    serde_json::from_str(&body)
+        .map_err(|e| AppError::Other(format!("a saved goal is unreadable: {e}")))
+}
+
+pub fn get(conn: &Connection, id: &str) -> AppResult<Goal> {
+    let body: Option<String> = conn
+        .query_row("SELECT body FROM goals WHERE id = ?1", params![id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    parse(body.ok_or_else(|| AppError::Other("that goal is gone".into()))?)
+}
+
+/// The chat's most recent goal.
+pub fn latest_for_conversation(
+    conn: &Connection,
+    conversation_id: &str,
+) -> AppResult<Option<Goal>> {
+    let body: Option<String> = conn
+        .query_row(
+            "SELECT body FROM goals WHERE conversation_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            params![conversation_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    body.map(parse).transpose()
+}
+
+pub fn list(conn: &Connection) -> AppResult<Vec<Goal>> {
+    let mut stmt = conn.prepare("SELECT body FROM goals ORDER BY created_at DESC")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for body in rows {
+        if let Ok(goal) = parse(body?) {
+            out.push(goal);
+        }
+    }
+    Ok(out)
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+// ---------------------------------------------------------------- stopping
+
+fn stops() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
+    static STOPS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+    STOPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Asks the goal running in this chat to stop after its current step.
+/// Returns false when no goal is running there.
+pub fn request_stop(conversation_id: &str) -> bool {
+    match stops().lock().unwrap().get(conversation_id) {
+        Some(flag) => {
+            flag.store(true, Ordering::SeqCst);
+            true
+        }
+        None => false,
+    }
+}
+
+pub fn is_running(conversation_id: &str) -> bool {
+    stops().lock().unwrap().contains_key(conversation_id)
+}
+
+/// Holds a chat's stop flag while its goal runs.
+struct StopSlot {
+    conv: String,
+    flag: Arc<AtomicBool>,
+}
+
+impl StopSlot {
+    fn claim(conv: &str) -> AppResult<Self> {
+        let mut map = stops().lock().unwrap();
+        if map.contains_key(conv) {
+            return Err(AppError::Other(
+                "A goal is already running in this chat.".into(),
+            ));
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        map.insert(conv.to_string(), flag.clone());
+        Ok(Self {
+            conv: conv.to_string(),
+            flag,
+        })
+    }
+
+    fn stopped(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for StopSlot {
+    fn drop(&mut self) {
+        stops().lock().unwrap().remove(&self.conv);
+    }
+}
+
+// ---------------------------------------------------------------- pure parts
+
+/// Check commands that fit the folder, best first.
+pub fn suggest_checks(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let has = |p: &str| dir.join(p).exists();
+    let cargo = if has("Cargo.toml") {
+        Some("cargo test")
+    } else if has("src-tauri/Cargo.toml") {
+        Some("cargo test --manifest-path src-tauri/Cargo.toml")
+    } else {
+        None
+    };
+    let npm = has("package.json").then_some("npm test");
+    match (cargo, npm) {
+        (Some(c), Some(n)) => {
+            out.push(format!("{c} && {n}"));
+            out.push(c.to_string());
+            out.push(n.to_string());
+        }
+        (Some(c), None) => out.push(c.to_string()),
+        (None, Some(n)) => out.push(n.to_string()),
+        (None, None) => {}
+    }
+    if has("pyproject.toml") || has("pytest.ini") || has("setup.py") {
+        out.push("pytest -q".into());
+    }
+    if has("go.mod") {
+        out.push("go test ./...".into());
+    }
+    if has("Makefile") {
+        out.push("make test".into());
+    }
+    out
+}
+
+/// A setup command for a fresh worktree, which has no installed packages.
+pub fn suggest_setup(dir: &Path) -> Option<String> {
+    if dir.join("package-lock.json").exists() {
+        Some("npm ci".into())
+    } else if dir.join("package.json").exists() {
+        Some("npm install".into())
+    } else {
+        None
+    }
+}
+
+/// The goal's command rules: [`GUARD_DENY`], [`GUARD_ALLOW`], and the goal's
+/// own check and setup commands as allowed.
+pub fn guard_rules(spec: &GoalSpec) -> Vec<CommandRule> {
+    let created = now();
+    let rule = |i: usize, pattern: &str, action: Permission| CommandRule {
+        id: format!("goal-guard-{i}"),
+        pattern: pattern.split_whitespace().collect::<Vec<_>>().join(" "),
+        action,
+        created_at: created.clone(),
+    };
+    let mut rules: Vec<CommandRule> = GUARD_DENY
+        .iter()
+        .map(|p| (*p, Permission::Deny))
+        .chain(GUARD_ALLOW.iter().map(|p| (*p, Permission::Allow)))
+        .enumerate()
+        .map(|(i, (p, a))| rule(i, p, a))
+        .collect();
+    let n = rules.len();
+    for (i, cmd) in std::iter::once(&spec.check_command)
+        .chain(spec.setup_command.as_ref())
+        .enumerate()
+    {
+        // Each part of a compound command is checked on its own.
+        rules.push(rule(n + i, cmd, Permission::Allow));
+        for (j, part) in cmd.split("&&").enumerate() {
+            let part = part.trim();
+            if !part.is_empty() {
+                rules.push(rule(n + 10 + i * 10 + j, part, Permission::Allow));
+            }
+        }
+    }
+    rules
+}
+
+/// FNV-1a over the output with digit runs and whitespace folded, so timings
+/// and counts that drift between runs don't hide the same failure.
+pub fn fingerprint(output: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut last_was_digit = false;
+    let mut last_was_space = false;
+    for c in output.chars() {
+        let folded = if c.is_ascii_digit() {
+            if last_was_digit {
+                continue;
+            }
+            last_was_digit = true;
+            last_was_space = false;
+            '#'
+        } else if c.is_whitespace() {
+            if last_was_space {
+                continue;
+            }
+            last_was_space = true;
+            last_was_digit = false;
+            ' '
+        } else {
+            last_was_digit = false;
+            last_was_space = false;
+            c
+        };
+        let mut buf = [0u8; 4];
+        for b in folded.encode_utf8(&mut buf).bytes() {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
+}
+
+fn tail(s: &str, max: usize) -> String {
+    let s = s.trim_end();
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut start = s.len() - max;
+    while !s.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("… {}", &s[start..])
+}
+
+fn shorten(s: &str, max: usize) -> String {
+    let s = s.trim();
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+/// Trailing turns that made no progress: no files changed, or the check
+/// failed exactly as it did after the turn before.
+pub fn no_progress_streak(progress: &[ProgressEntry]) -> u32 {
+    let mut streak = 0;
+    for (i, entry) in progress.iter().enumerate().rev() {
+        if entry.turn == 0 {
+            break;
+        }
+        let same_failure = i > 0
+            && !entry.check_passed
+            && progress[i - 1].check_fingerprint == entry.check_fingerprint;
+        if entry.error.is_some() || entry.files_changed == 0 || same_failure {
+            streak += 1;
+        } else {
+            break;
+        }
+    }
+    streak
+}
+
+/// Why the goal must stop before another turn, if it must.
+pub fn budget_stop(
+    goal: &Goal,
+    run_elapsed: Duration,
+    run_tokens: u64,
+) -> Option<(GoalStatus, String)> {
+    let spec = &goal.spec;
+    if goal.turns >= goal.turn_limit {
+        return Some((
+            GoalStatus::Budget,
+            format!(
+                "Used its {} turns without the check passing.",
+                spec.max_turns
+            ),
+        ));
+    }
+    if run_elapsed >= Duration::from_secs(spec.max_minutes as u64 * 60) {
+        return Some((
+            GoalStatus::Budget,
+            format!(
+                "Ran for its {} minutes without the check passing.",
+                spec.max_minutes
+            ),
+        ));
+    }
+    if let Some(max) = spec.max_tokens
+        && run_tokens >= max
+    {
+        return Some((
+            GoalStatus::Budget,
+            format!("Used its {max} tokens without the check passing."),
+        ));
+    }
+    let streak = no_progress_streak(&goal.progress);
+    if streak >= spec.stuck_turns {
+        return Some((
+            GoalStatus::Stuck,
+            format!(
+                "{streak} turns in a row changed nothing or left the check failing the same way."
+            ),
+        ));
+    }
+    None
+}
+
+fn where_note(goal: &Goal) -> String {
+    match &goal.branch {
+        Some(branch) if goal.commits => format!(
+            "You work in `{}`, a git worktree on branch `{branch}`. The harness commits your changes after every turn. Do not push, switch branches, merge, or change files outside this folder.",
+            goal.workspace
+        ),
+        _ => format!(
+            "You work in `{}`. Do not change files outside this folder.",
+            goal.workspace
+        ),
+    }
+}
+
+fn check_block(entry: &ProgressEntry, full_output: Option<&str>) -> String {
+    let output = full_output
+        .map(|o| tail(o, PROMPT_OUTPUT))
+        .unwrap_or_else(|| entry.check_tail.clone());
+    format!(
+        "The check failed (exit {}). The end of its output:\n```\n{}\n```",
+        entry.check_code, output
+    )
+}
+
+/// The first turn's message.
+pub fn first_prompt(goal: &Goal, baseline: Option<(&ProgressEntry, &str)>) -> String {
+    let spec = &goal.spec;
+    let mut out = format!(
+        "Goal: {}\n\nYou are in Goal mode. You will work over several turns until this check command passes:\n\n    {}\n\nThe harness runs the check after each of your turns and shows you the result. The goal counts as done only when the check exits 0, not when you say so.\n\n{}\n\nEach turn: make focused progress, run the check or a faster part of it yourself when that helps, and end your reply with a short progress note: what you changed and what is left. Budget: up to {} turns and {} minutes.",
+        spec.objective,
+        spec.check_command,
+        where_note(goal),
+        spec.max_turns,
+        spec.max_minutes,
+    );
+    if let Some((entry, output)) = baseline {
+        out.push_str("\n\nBefore you start: ");
+        out.push_str(&check_block(entry, Some(output)));
+    }
+    out
+}
+
+/// The message for every turn after the first.
+pub fn continue_prompt(goal: &Goal, last_output: Option<&str>) -> String {
+    let spec = &goal.spec;
+    let n = goal.turns + 1;
+    let mut out = format!(
+        "Goal turn {n} of {}. Goal: {}\n\n",
+        goal.turn_limit, spec.objective
+    );
+    if let Some(last) = goal.last_check() {
+        if let Some(err) = &last.error {
+            out.push_str(&format!("Your last turn ended with an error: {err}\n\n"));
+        }
+        out.push_str(&check_block(last, last_output));
+        out.push_str("\n\n");
+        if last.turn > 0 && last.files_changed == 0 {
+            out.push_str("Your last turn changed no files. Try a different approach.\n\n");
+        } else if no_progress_streak(&goal.progress) > 0 {
+            out.push_str(
+                "The check failed the same way as before. Look at the failure again and try a different fix.\n\n",
+            );
+        }
+    }
+    let turns: Vec<&ProgressEntry> = goal.progress.iter().filter(|e| e.turn > 0).collect();
+    if !turns.is_empty() {
+        out.push_str("Progress so far:\n");
+        let skip = turns.len().saturating_sub(PROMPT_HISTORY);
+        if skip > 0 {
+            out.push_str(&format!("- ({skip} earlier turns)\n"));
+        }
+        for e in &turns[skip..] {
+            let note = if e.note.is_empty() {
+                "(no note)".to_string()
+            } else {
+                shorten(&e.note.replace('\n', " "), 240)
+            };
+            out.push_str(&format!(
+                "- Turn {}: {} files changed, check {}. {}\n",
+                e.turn,
+                e.files_changed,
+                if e.check_passed { "passed" } else { "failed" },
+                note
+            ));
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "Keep going: fix what the check reports. {} End with a short progress note.",
+        where_note(goal)
+    ));
+    out
+}
+
+// ---------------------------------------------------------------- create
+
+/// Starts a goal in a chat: makes its worktree, points the chat at it, and
+/// saves the goal as `ready`. [`run`] does the work.
+pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppResult<Goal> {
+    let spec = spec.normalized()?;
+    if is_running(conversation_id) {
+        return Err(AppError::Other(
+            "A goal is already running in this chat.".into(),
+        ));
+    }
+    let conn = state.db.lock().unwrap();
+    if !db::conversation_exists(&conn, conversation_id)? {
+        return Err(AppError::Other("that chat is gone".into()));
+    }
+    let folder = db::get_workspace(&conn, conversation_id)?.ok_or_else(|| {
+        AppError::Other(
+            "Choose a folder for this chat first. Goal mode works on a project folder, ideally a git repository."
+                .into(),
+        )
+    })?;
+    let info = git::info(Path::new(&folder));
+    let created = now();
+    let mut goal = Goal {
+        id: uuid::Uuid::new_v4().to_string(),
+        conversation_id: conversation_id.to_string(),
+        spec: spec.clone(),
+        status: GoalStatus::Ready,
+        reason: None,
+        phase: None,
+        workspace: folder.clone(),
+        repo_root: None,
+        branch: None,
+        base_branch: None,
+        base_sha: None,
+        commits: false,
+        turns: 0,
+        turn_limit: spec.max_turns,
+        tokens: 0,
+        elapsed_secs: 0,
+        setup_done: false,
+        plan: None,
+        progress: Vec::new(),
+        merged_sha: None,
+        created_at: created.clone(),
+        updated_at: created,
+    };
+    if info.is_repo {
+        let root = info.root.clone().unwrap_or(folder.clone());
+        goal.repo_root = Some(root.clone());
+        goal.base_branch = info.branch.clone();
+        goal.base_sha = git::head_sha(Path::new(&root)).ok();
+        if spec.worktree {
+            let wt = git::add_worktree(
+                Path::new(&root),
+                &state.data_dir.join("worktrees"),
+                &format!("goal {}", spec.objective),
+            )
+            .map_err(|e| AppError::Other(format!("could not make the goal's worktree: {e}")))?;
+            db::set_workspace(&conn, conversation_id, Some(&wt.path))?;
+            goal.workspace = wt.path;
+            goal.branch = Some(wt.branch);
+            goal.commits = true;
+        } else {
+            goal.branch = info.branch;
+        }
+    }
+    save(&conn, &goal)?;
+    Ok(goal)
+}
+
+// ---------------------------------------------------------------- run
+
+/// How [`run`] reports progress: chat events from the turns, plus
+/// `{"event":"goal","data":Goal}` whenever the goal changes.
+pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
+
+pub struct RunOptions {
+    pub model: String,
+    /// The person approves the plan in the app. Headless goals approve it as proposed.
+    pub plan_by_person: bool,
+    /// When continuing a goal that stopped: how many more turns it gets.
+    /// Defaults to the goal's own `max_turns`.
+    pub more_turns: Option<u32>,
+}
+
+fn emit_goal(emit: &Emit, goal: &Goal) {
+    emit(json!({ "event": "goal", "data": goal }));
+}
+
+fn emit_notice(emit: &Emit, text: &str) {
+    emit(json!({ "event": "notice", "data": { "text": text } }));
+}
+
+/// What a turn's events said, for the parts the goal loop cares about.
+#[derive(Default)]
+struct Tap {
+    plan_status: Option<String>,
+    plan_text: Option<String>,
+    cancelled: bool,
+}
+
+fn tap_channel(emit: Emit, tap: Arc<Mutex<Tap>>) -> Channel<agent::ChatEvent> {
+    Channel::new(move |body| {
+        if let InvokeResponseBody::Json(raw) = body
+            && let Ok(value) = serde_json::from_str::<Value>(&raw)
+        {
+            match value["event"].as_str() {
+                Some("planResolved") => {
+                    let mut t = tap.lock().unwrap();
+                    t.plan_status = value["data"]["plan"]["status"].as_str().map(str::to_string);
+                    t.plan_text = value["data"]["plan"]["plan"].as_str().map(str::to_string);
+                }
+                Some("finished") => {
+                    tap.lock().unwrap().cancelled = value["data"]["cancelled"] == true;
+                }
+                _ => {}
+            }
+            emit(value);
+        }
+        Ok(())
+    })
+}
+
+struct CheckRun {
+    passed: bool,
+    code: String,
+    output: String,
+    seconds: f64,
+}
+
+async fn run_command(state: &AppState, ws: &Path, cmd: &str, timeout_secs: u64) -> CheckRun {
+    let shell = agent::shell_policy(state);
+    let started = Instant::now();
+    let raw =
+        crate::tools::shell_raw_timeout(ws, cmd, shell, Duration::from_secs(timeout_secs)).await;
+    let seconds = started.elapsed().as_secs_f64();
+    match raw.error {
+        Some(err) => CheckRun {
+            passed: false,
+            code: if err.starts_with("timed out") {
+                "timeout".into()
+            } else {
+                "error".into()
+            },
+            output: err,
+            seconds,
+        },
+        None => CheckRun {
+            passed: raw.ok,
+            code: raw.code,
+            output: format!("{}\n{}", raw.stdout.trim_end(), raw.stderr.trim_end())
+                .trim()
+                .to_string(),
+            seconds,
+        },
+    }
+}
+
+/// Prompt and reply tokens over every model step of a trace, subagents included.
+fn trace_tokens(steps: &[crate::trace::TraceStep]) -> u64 {
+    steps
+        .iter()
+        .map(|s| {
+            let own = s
+                .response
+                .as_ref()
+                .map(|r| r.prompt_eval_count.unwrap_or(0) + r.eval_count.unwrap_or(0))
+                .unwrap_or(0);
+            own + trace_tokens(&s.children)
+        })
+        .sum()
+}
+
+/// The turn's last non-empty assistant reply, without reasoning.
+fn turn_note(messages: &[db::Message]) -> String {
+    messages
+        .iter()
+        .rev()
+        .filter(|m| m.role == "assistant")
+        .map(|m| crate::think::strip(&m.content).trim().to_string())
+        .find(|t| !t.is_empty())
+        .map(|t| shorten(&t, NOTE_CHARS))
+        .unwrap_or_default()
+}
+
+fn persist(state: &AppState, goal: &mut Goal, emit: &Emit) -> AppResult<()> {
+    goal.updated_at = now();
+    save(&state.db.lock().unwrap(), goal)?;
+    emit_goal(emit, goal);
+    Ok(())
+}
+
+fn finish(
+    state: &AppState,
+    goal: &mut Goal,
+    emit: &Emit,
+    status: GoalStatus,
+    reason: String,
+) -> AppResult<()> {
+    goal.status = status;
+    goal.reason = Some(reason.clone());
+    goal.phase = None;
+    persist(state, goal, emit)?;
+    emit_notice(emit, &format!("Goal {}: {reason}", status.label()));
+    Ok(())
+}
+
+/// Runs a goal until its check passes or something stops it. Returns the goal
+/// as it ended. Continuing a goal that stopped gives it a fresh budget.
+pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) -> AppResult<Goal> {
+    let mut goal = get(&state.db.lock().unwrap(), goal_id)?;
+    if !goal.status.can_run() {
+        return Err(AppError::Other(format!(
+            "This goal is {}, so there is nothing to run.",
+            goal.status.label()
+        )));
+    }
+    let slot = StopSlot::claim(&goal.conversation_id)?;
+    let ws = PathBuf::from(&goal.workspace);
+    if !ws.is_dir() {
+        let reason = format!("Its folder {} is gone.", goal.workspace);
+        finish(state, &mut goal, &emit, GoalStatus::Failed, reason)?;
+        return Ok(goal);
+    }
+    if goal.status != GoalStatus::Ready {
+        goal.turn_limit = goal.turns + opts.more_turns.unwrap_or(goal.spec.max_turns).max(1);
+    }
+    goal.status = GoalStatus::Running;
+    goal.reason = None;
+    persist(state, &mut goal, &emit)?;
+
+    let run_started = Instant::now();
+    let base_elapsed = goal.elapsed_secs;
+    let tokens_at_start = goal.tokens;
+    let policy = Unattended {
+        ask: if goal.spec.allow_ask {
+            AskPolicy::Allow
+        } else {
+            AskPolicy::Deny
+        },
+        edits: EditsPolicy::Apply,
+    };
+    let guard = GoalGuard {
+        rules: guard_rules(&goal.spec),
+        plan_by_person: opts.plan_by_person,
+    };
+
+    if !goal.setup_done {
+        if let Some(cmd) = goal.spec.setup_command.clone() {
+            goal.phase = Some("setup".into());
+            persist(state, &mut goal, &emit)?;
+            emit_notice(&emit, &format!("Goal setup: running `{cmd}`…"));
+            let setup = run_command(state, &ws, &cmd, goal.spec.check_timeout_secs).await;
+            if !setup.passed {
+                let reason = format!(
+                    "The setup command `{cmd}` failed (exit {}): {}",
+                    setup.code,
+                    tail(&setup.output, 600)
+                );
+                finish(state, &mut goal, &emit, GoalStatus::Failed, reason)?;
+                return Ok(goal);
+            }
+        }
+        goal.setup_done = true;
+    }
+
+    // The check before any work: the first turn sees how it fails, and a goal
+    // that is already met stops here.
+    let mut last_output: Option<String> = None;
+    if goal.progress.is_empty() {
+        goal.phase = Some("checking".into());
+        persist(state, &mut goal, &emit)?;
+        let check = run_command(
+            state,
+            &ws,
+            &goal.spec.check_command,
+            goal.spec.check_timeout_secs,
+        )
+        .await;
+        goal.progress.push(ProgressEntry {
+            turn: 0,
+            at: now(),
+            check_passed: check.passed,
+            check_code: check.code.clone(),
+            check_tail: tail(&check.output, ENTRY_OUTPUT),
+            check_fingerprint: fingerprint(&check.output),
+            check_seconds: check.seconds,
+            files_changed: 0,
+            commit: None,
+            note: "Baseline check before any work.".into(),
+            tokens: 0,
+            seconds: 0.0,
+            trace_id: None,
+            error: None,
+        });
+        if check.passed {
+            finish(
+                state,
+                &mut goal,
+                &emit,
+                GoalStatus::Passed,
+                "The check already passes, so there was nothing to do.".into(),
+            )?;
+            return Ok(goal);
+        }
+        last_output = Some(check.output);
+    }
+
+    let mut errors_in_a_row = 0u32;
+    loop {
+        goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
+        if slot.stopped() {
+            finish(
+                state,
+                &mut goal,
+                &emit,
+                GoalStatus::Stopped,
+                "You stopped it.".into(),
+            )?;
+            break;
+        }
+        if let Some((status, reason)) =
+            budget_stop(&goal, run_started.elapsed(), goal.tokens - tokens_at_start)
+        {
+            finish(state, &mut goal, &emit, status, reason)?;
+            break;
+        }
+
+        let n = goal.turns + 1;
+        let planning = n == 1 && goal.spec.plan_first && goal.plan.is_none();
+        let prompt = if goal.turns == 0 {
+            let baseline = goal.progress.last().cloned();
+            first_prompt(&goal, baseline.as_ref().zip(last_output.as_deref()))
+        } else {
+            continue_prompt(&goal, last_output.as_deref())
+        };
+        goal.phase = Some("working".into());
+        persist(state, &mut goal, &emit)?;
+
+        let plan_before = {
+            let conn = state.db.lock().unwrap();
+            let before = db::plan_first(&conn, &goal.conversation_id)?;
+            db::set_plan_first(&conn, &goal.conversation_id, Some(planning))?;
+            before
+        };
+        let tap = Arc::new(Mutex::new(Tap::default()));
+        let channel = tap_channel(emit.clone(), tap.clone());
+        let before = db::list_messages(&state.db.lock().unwrap(), &goal.conversation_id)?.len();
+        let turn_started = Instant::now();
+        let result = agent::with_goal_guard(
+            guard.clone(),
+            agent::run_unattended(
+                state,
+                agent::RunArgs {
+                    conversation_id: goal.conversation_id.clone(),
+                    model: opts.model.clone(),
+                    content: prompt,
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                policy,
+                &channel,
+            ),
+        )
+        .await;
+        db::set_plan_first(
+            &state.db.lock().unwrap(),
+            &goal.conversation_id,
+            plan_before,
+        )?;
+        let seconds = turn_started.elapsed().as_secs_f64();
+        goal.turns = n;
+        goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
+
+        let (messages, trace) = {
+            let conn = state.db.lock().unwrap();
+            let all = db::list_messages(&conn, &goal.conversation_id)?;
+            let turn: Vec<db::Message> = all.into_iter().skip(before).collect();
+            let trace = crate::trace::latest_for_conversation(&conn, &goal.conversation_id)?;
+            (turn, trace)
+        };
+        let tokens = trace.as_ref().map(|t| trace_tokens(&t.steps)).unwrap_or(0);
+        goal.tokens += tokens;
+        let note = turn_note(&messages);
+        let tap = std::mem::take(&mut *tap.lock().unwrap());
+
+        if planning {
+            match tap.plan_status.as_deref() {
+                Some("approved") | Some("edited") => {
+                    goal.plan = tap.plan_text.clone().or(Some(String::new()));
+                }
+                Some("rejected") => {
+                    finish(
+                        state,
+                        &mut goal,
+                        &emit,
+                        GoalStatus::Stopped,
+                        "The plan was rejected, so nothing was changed.".into(),
+                    )?;
+                    break;
+                }
+                _ if result.is_ok() && !tap.cancelled && !slot.stopped() => {
+                    // No plan came back; carry on without one rather than stall.
+                    goal.plan = Some(String::new());
+                }
+                _ => {}
+            }
+        }
+
+        let error = match &result {
+            Err(e) => {
+                errors_in_a_row += 1;
+                Some(e.to_string())
+            }
+            Ok(()) => {
+                errors_in_a_row = 0;
+                None
+            }
+        };
+
+        // Commit what the turn changed, even when it was stopped part way.
+        let (files_changed, commit) = if goal.commits {
+            let files = git::changed_files(&ws, "HEAD")
+                .map(|f| f.len() as u32)
+                .unwrap_or(0);
+            let mut commit = None;
+            if files > 0 {
+                let first = note.lines().next().unwrap_or("").trim();
+                let message = if first.is_empty() {
+                    format!("Goal turn {n}")
+                } else {
+                    format!("Goal turn {n}: {}", shorten(first, 60))
+                };
+                match git::commit_all(&ws, &message) {
+                    Ok(sha) => commit = sha,
+                    Err(e) => emit_notice(&emit, &format!("Could not commit turn {n}: {e}")),
+                }
+            }
+            (files, commit)
+        } else {
+            // Without a branch, count the tool calls that wrote files.
+            let files = messages
+                .iter()
+                .filter(|m| {
+                    m.role == "tool"
+                        && m.tool_ok == Some(true)
+                        && m.tool_name
+                            .as_deref()
+                            .is_some_and(|t| agent::GOAL_EDIT_TOOLS.contains(&t))
+                })
+                .count() as u32;
+            (files, None)
+        };
+
+        if tap.cancelled || slot.stopped() {
+            goal.progress.push(ProgressEntry {
+                turn: n,
+                at: now(),
+                check_passed: false,
+                check_code: "skipped".into(),
+                check_tail: String::new(),
+                check_fingerprint: String::new(),
+                check_seconds: 0.0,
+                files_changed,
+                commit,
+                note,
+                tokens,
+                seconds,
+                trace_id: trace.map(|t| t.id),
+                error,
+            });
+            finish(
+                state,
+                &mut goal,
+                &emit,
+                GoalStatus::Stopped,
+                "You stopped it.".into(),
+            )?;
+            break;
+        }
+
+        goal.phase = Some("checking".into());
+        persist(state, &mut goal, &emit)?;
+        let check = run_command(
+            state,
+            &ws,
+            &goal.spec.check_command,
+            goal.spec.check_timeout_secs,
+        )
+        .await;
+        goal.progress.push(ProgressEntry {
+            turn: n,
+            at: now(),
+            check_passed: check.passed,
+            check_code: check.code.clone(),
+            check_tail: tail(&check.output, ENTRY_OUTPUT),
+            check_fingerprint: fingerprint(&check.output),
+            check_seconds: check.seconds,
+            files_changed,
+            commit,
+            note,
+            tokens,
+            seconds,
+            trace_id: trace.map(|t| t.id),
+            error: error.clone(),
+        });
+        goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
+        if check.passed {
+            finish(
+                state,
+                &mut goal,
+                &emit,
+                GoalStatus::Passed,
+                format!("The check passed after {n} turns."),
+            )?;
+            break;
+        }
+        if errors_in_a_row >= MAX_ERRORS_IN_A_ROW {
+            let reason = format!(
+                "The model failed {errors_in_a_row} turns in a row: {}",
+                error.unwrap_or_default()
+            );
+            finish(state, &mut goal, &emit, GoalStatus::Failed, reason)?;
+            break;
+        }
+        last_output = Some(check.output);
+        persist(state, &mut goal, &emit)?;
+    }
+    drop(slot);
+    Ok(goal)
+}
+
+// ---------------------------------------------------------------- review
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDiff {
+    pub stat: String,
+    pub patch: String,
+    /// True when the patch was cut to keep the view responsive.
+    pub truncated: bool,
+}
+
+const MAX_PATCH: usize = 400 * 1024;
+
+pub fn diff(goal: &Goal) -> AppResult<GoalDiff> {
+    let base = goal.base_sha.as_deref().ok_or_else(|| {
+        AppError::Other("This goal is not in a git repository, so there is no diff.".into())
+    })?;
+    let ws = Path::new(&goal.workspace);
+    if !ws.is_dir() {
+        return Err(AppError::Other("The goal's folder is gone.".into()));
+    }
+    let (stat, mut patch) = git::diff_since(ws, base).map_err(AppError::Other)?;
+    let truncated = patch.len() > MAX_PATCH;
+    if truncated {
+        let mut cut = MAX_PATCH;
+        while !patch.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        patch.truncate(cut);
+    }
+    Ok(GoalDiff {
+        stat,
+        patch,
+        truncated,
+    })
+}
+
+fn settle_checks(goal: &Goal) -> AppResult<(PathBuf, String)> {
+    if !goal.status.can_settle() {
+        return Err(AppError::Other(format!(
+            "This goal is {}.",
+            goal.status.label()
+        )));
+    }
+    if is_running(&goal.conversation_id) {
+        return Err(AppError::Other("Stop the goal first.".into()));
+    }
+    let (Some(root), Some(branch), true) = (&goal.repo_root, &goal.branch, goal.commits) else {
+        return Err(AppError::Other(
+            "This goal worked in place, so there is no branch to merge or discard.".into(),
+        ));
+    };
+    Ok((PathBuf::from(root), branch.clone()))
+}
+
+/// Merges the goal's branch into the checkout it came from, removes the
+/// worktree, and points the chat back at that checkout.
+pub fn merge(state: &AppState, goal_id: &str) -> AppResult<Goal> {
+    let mut goal = get(&state.db.lock().unwrap(), goal_id)?;
+    let (root, branch) = settle_checks(&goal)?;
+    let current = git::info(&root).branch;
+    if let Some(base) = &goal.base_branch
+        && current.as_deref() != Some(base.as_str())
+    {
+        return Err(AppError::Other(format!(
+            "{} is on {}, not {base}. Switch it back to {base}, then merge.",
+            root.display(),
+            current.as_deref().unwrap_or("a detached HEAD")
+        )));
+    }
+    let ws = PathBuf::from(&goal.workspace);
+    if ws.is_dir() {
+        git::commit_all(&ws, "Goal: last changes").map_err(AppError::Other)?;
+    }
+    let message = format!("Merge goal: {}", shorten(&goal.spec.objective, 60));
+    let sha = git::merge_branch(&root, &branch, &message).map_err(AppError::Other)?;
+    // The branch is merged, so its worktree and the branch itself can go.
+    if let Err(e) = git::discard_worktree(&root, &ws, &branch) {
+        eprintln!("goal worktree cleanup: {e}");
+    }
+    let conn = state.db.lock().unwrap();
+    db::set_workspace(
+        &conn,
+        &goal.conversation_id,
+        Some(&root.display().to_string()),
+    )?;
+    goal.status = GoalStatus::Merged;
+    goal.merged_sha = Some(sha.clone());
+    goal.reason = Some(format!(
+        "Merged into {} as {sha}.",
+        goal.base_branch.as_deref().unwrap_or("the checkout")
+    ));
+    goal.updated_at = now();
+    save(&conn, &goal)?;
+    Ok(goal)
+}
+
+/// Deletes the goal's worktree and branch, and points the chat back at the checkout.
+pub fn discard(state: &AppState, goal_id: &str) -> AppResult<Goal> {
+    let mut goal = get(&state.db.lock().unwrap(), goal_id)?;
+    let (root, branch) = settle_checks(&goal)?;
+    git::discard_worktree(&root, Path::new(&goal.workspace), &branch).map_err(AppError::Other)?;
+    let conn = state.db.lock().unwrap();
+    db::set_workspace(
+        &conn,
+        &goal.conversation_id,
+        Some(&root.display().to_string()),
+    )?;
+    goal.status = GoalStatus::Discarded;
+    goal.reason = Some(format!("Discarded {branch} and its worktree."));
+    goal.updated_at = now();
+    save(&conn, &goal)?;
+    Ok(goal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec() -> GoalSpec {
+        GoalSpec {
+            objective: "Make the tests pass".into(),
+            check_command: "cargo test && npm test".into(),
+            setup_command: Some("npm ci".into()),
+            max_turns: 5,
+            max_minutes: 30,
+            max_tokens: None,
+            stuck_turns: 3,
+            check_timeout_secs: 60,
+            plan_first: true,
+            allow_ask: false,
+            worktree: true,
+        }
+    }
+
+    fn entry(turn: u32, files: u32, fp: &str) -> ProgressEntry {
+        ProgressEntry {
+            turn,
+            at: now(),
+            check_passed: false,
+            check_code: "1".into(),
+            check_tail: "test failed".into(),
+            check_fingerprint: fp.into(),
+            check_seconds: 1.0,
+            files_changed: files,
+            commit: None,
+            note: format!("note {turn}"),
+            tokens: 10,
+            seconds: 1.0,
+            trace_id: None,
+            error: None,
+        }
+    }
+
+    fn goal_with(progress: Vec<ProgressEntry>) -> Goal {
+        let s = spec();
+        Goal {
+            id: "g".into(),
+            conversation_id: "c".into(),
+            turn_limit: s.max_turns,
+            spec: s,
+            status: GoalStatus::Running,
+            reason: None,
+            phase: None,
+            workspace: "/tmp/wt".into(),
+            repo_root: Some("/tmp/repo".into()),
+            branch: Some("openharness/goal-make-the-tests-pass".into()),
+            base_branch: Some("main".into()),
+            base_sha: Some("abc".into()),
+            commits: true,
+            turns: progress.iter().map(|e| e.turn).max().unwrap_or(0),
+            tokens: 0,
+            elapsed_secs: 0,
+            setup_done: true,
+            plan: None,
+            progress,
+            merged_sha: None,
+            created_at: now(),
+            updated_at: now(),
+        }
+    }
+
+    #[test]
+    fn spec_needs_an_objective_and_a_check() {
+        let mut s = spec();
+        s.objective = "  ".into();
+        assert!(s.normalized().is_err());
+        let mut s = spec();
+        s.check_command = "".into();
+        assert!(s.normalized().is_err());
+        let mut s = spec();
+        s.max_turns = 0;
+        assert!(s.normalized().is_err());
+        let mut s = spec();
+        s.stuck_turns = 0;
+        s.setup_command = Some("  ".into());
+        let s = s.normalized().unwrap();
+        assert_eq!(s.stuck_turns, 2);
+        assert_eq!(s.setup_command, None);
+        // Defaults fill in from JSON the app sends.
+        let parsed: GoalSpec =
+            serde_json::from_value(json!({"objective": "x", "checkCommand": "true"})).unwrap();
+        assert_eq!(parsed.max_turns, DEFAULT_MAX_TURNS);
+        assert!(parsed.plan_first && parsed.worktree && !parsed.allow_ask);
+    }
+
+    #[test]
+    fn fingerprint_ignores_timings_and_spacing() {
+        let a = "test result: FAILED. 3 passed; 1 failed; finished in 0.42s";
+        let b = "test result: FAILED. 3 passed; 1 failed;   finished in 12.07s";
+        let c = "test result: FAILED. 3 passed; 1 failed; error in parse_csv";
+        assert_eq!(fingerprint(a), fingerprint(b));
+        assert_ne!(fingerprint(a), fingerprint(c));
+    }
+
+    #[test]
+    fn streak_counts_turns_without_progress() {
+        let g = goal_with(vec![
+            entry(0, 0, "a"),
+            entry(1, 2, "b"),
+            entry(2, 0, "c"),
+            entry(3, 1, "c"),
+        ]);
+        // Turn 3 changed a file but failed exactly like turn 2; turn 2 changed nothing.
+        assert_eq!(no_progress_streak(&g.progress), 2);
+        let g = goal_with(vec![entry(0, 0, "a"), entry(1, 2, "b")]);
+        assert_eq!(no_progress_streak(&g.progress), 0);
+        // The baseline never counts.
+        let g = goal_with(vec![entry(0, 0, "a"), entry(1, 0, "a")]);
+        assert_eq!(no_progress_streak(&g.progress), 1);
+    }
+
+    #[test]
+    fn budgets_and_stuck_stop_the_loop() {
+        let g = goal_with(vec![entry(0, 0, "a"), entry(1, 1, "b")]);
+        assert_eq!(budget_stop(&g, Duration::from_secs(5), 0), None);
+        let mut g2 = g.clone();
+        g2.turns = 5;
+        assert_eq!(
+            budget_stop(&g2, Duration::ZERO, 0).unwrap().0,
+            GoalStatus::Budget
+        );
+        assert_eq!(
+            budget_stop(&g, Duration::from_secs(30 * 60), 0).unwrap().0,
+            GoalStatus::Budget
+        );
+        let mut g3 = g.clone();
+        g3.spec.max_tokens = Some(100);
+        assert!(budget_stop(&g3, Duration::ZERO, 99).is_none());
+        assert_eq!(
+            budget_stop(&g3, Duration::ZERO, 100).unwrap().0,
+            GoalStatus::Budget
+        );
+        let stuck = goal_with(vec![
+            entry(0, 0, "a"),
+            entry(1, 0, "a"),
+            entry(2, 3, "a"),
+            entry(3, 0, "b"),
+        ]);
+        let (status, reason) = budget_stop(&stuck, Duration::ZERO, 0).unwrap();
+        assert_eq!(status, GoalStatus::Stuck);
+        assert!(reason.starts_with("3 turns"), "{reason}");
+    }
+
+    #[test]
+    fn guard_denies_pushes_and_allows_the_check() {
+        let rules = guard_rules(&spec());
+        let eval = |cmd: &str| crate::rules::evaluate_rules(&rules, cmd).map(|m| m.action);
+        assert_eq!(eval("git push origin main"), Some(Permission::Deny));
+        assert_eq!(eval("sudo git push"), Some(Permission::Deny));
+        assert_eq!(eval("rm -rf /"), Some(Permission::Deny));
+        assert_eq!(
+            eval("cargo build && git checkout -b x"),
+            Some(Permission::Deny)
+        );
+        assert_eq!(eval("cargo test && npm test"), Some(Permission::Allow));
+        assert_eq!(eval("npm ci"), Some(Permission::Allow));
+        assert_eq!(eval("git commit -m 'wip'"), Some(Permission::Allow));
+        assert_eq!(eval("curl https://example.com"), None);
+        // Deny wins over allow inside one line.
+        assert_eq!(eval("git add . && git push"), Some(Permission::Deny));
+    }
+
+    #[test]
+    fn prompts_carry_the_check_and_the_progress_log() {
+        let g = goal_with(vec![entry(0, 0, "a")]);
+        let first = first_prompt(
+            &g,
+            Some((&g.progress[0], "assertion failed: left == right")),
+        );
+        assert!(first.contains("cargo test && npm test"));
+        assert!(first.contains("openharness/goal-make-the-tests-pass"));
+        assert!(first.contains("assertion failed"));
+        assert!(first.contains("not when you say so"));
+
+        let g = goal_with(vec![entry(0, 0, "a"), entry(1, 2, "b"), entry(2, 0, "c")]);
+        let next = continue_prompt(&g, Some("expected 3, got 4"));
+        assert!(next.starts_with("Goal turn 3 of 5."), "{next}");
+        assert!(next.contains("expected 3, got 4"));
+        assert!(next.contains("- Turn 1: 2 files changed"));
+        assert!(next.contains("changed no files"));
+        assert!(!next.contains("Turn 0"));
+    }
+
+    #[test]
+    fn suggests_checks_from_the_folder() {
+        let dir = std::env::temp_dir().join(format!("oh-goal-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("src-tauri")).unwrap();
+        std::fs::write(dir.join("src-tauri/Cargo.toml"), "").unwrap();
+        std::fs::write(dir.join("package.json"), "{}").unwrap();
+        std::fs::write(dir.join("package-lock.json"), "{}").unwrap();
+        let checks = suggest_checks(&dir);
+        assert_eq!(
+            checks[0],
+            "cargo test --manifest-path src-tauri/Cargo.toml && npm test"
+        );
+        assert_eq!(suggest_setup(&dir).as_deref(), Some("npm ci"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stores_and_reads_back_goals() {
+        let conn = db::open_in_memory().unwrap();
+        let conv = db::create_conversation(&conn, None, None).unwrap();
+        let mut g = goal_with(vec![entry(0, 0, "a")]);
+        g.conversation_id = conv.id.clone();
+        save(&conn, &g).unwrap();
+        g.status = GoalStatus::Passed;
+        save(&conn, &g).unwrap();
+        let back = latest_for_conversation(&conn, &conv.id).unwrap().unwrap();
+        assert_eq!(back.status, GoalStatus::Passed);
+        assert_eq!(back.progress.len(), 1);
+        assert_eq!(list(&conn).unwrap().len(), 1);
+        assert!(latest_for_conversation(&conn, "nope").unwrap().is_none());
+    }
+}

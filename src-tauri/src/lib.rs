@@ -15,6 +15,7 @@ mod failures;
 mod fingerprint;
 mod fork;
 mod git;
+mod goal;
 pub mod headless;
 mod hooks;
 mod huggingface;
@@ -767,6 +768,8 @@ fn list_messages(state: State<'_, AppState>, conversation_id: String) -> AppResu
 
 #[tauri::command]
 fn cancel_generation(state: State<'_, AppState>, conversation_id: String) {
+    // Stopping a chat that runs a goal stops the goal, not only its current turn.
+    goal::request_stop(&conversation_id);
     if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
         flag.store(true, Ordering::SeqCst);
     }
@@ -3078,6 +3081,102 @@ fn create_worktree(
     Ok(wt)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GoalSuggestions {
+    is_repo: bool,
+    branch: Option<String>,
+    checks: Vec<String>,
+    setup: Option<String>,
+}
+
+/// Check and setup commands that fit a folder, for the Goal dialog.
+#[tauri::command]
+fn goal_suggestions(workspace: String) -> GoalSuggestions {
+    let dir = std::path::Path::new(&workspace);
+    let info = git::info(dir);
+    let root = info
+        .root
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| dir.to_path_buf());
+    GoalSuggestions {
+        is_repo: info.is_repo,
+        branch: info.branch,
+        checks: goal::suggest_checks(&root),
+        setup: goal::suggest_setup(&root),
+    }
+}
+
+#[tauri::command]
+fn create_goal(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    spec: goal::GoalSpec,
+) -> AppResult<goal::Goal> {
+    goal::create(&state, &conversation_id, spec)
+}
+
+/// Runs a goal's turns until its check passes or something stops it,
+/// streaming chat events and `goal` updates over `on_event`.
+#[tauri::command]
+async fn run_goal(
+    state: State<'_, AppState>,
+    goal_id: String,
+    model: String,
+    more_turns: Option<u32>,
+    on_event: Channel<serde_json::Value>,
+) -> AppResult<goal::Goal> {
+    let emit: goal::Emit = std::sync::Arc::new(move |value| {
+        let _ = on_event.send(value);
+    });
+    goal::run(
+        &state,
+        &goal_id,
+        goal::RunOptions {
+            model,
+            plan_by_person: true,
+            more_turns,
+        },
+        emit,
+    )
+    .await
+}
+
+/// Stops the goal running in a chat after its current step.
+#[tauri::command]
+fn stop_goal(state: State<'_, AppState>, conversation_id: String) -> bool {
+    let stopping = goal::request_stop(&conversation_id);
+    if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
+        flag.store(true, Ordering::SeqCst);
+    }
+    stopping
+}
+
+#[tauri::command]
+fn goal_for_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Option<goal::Goal>> {
+    goal::latest_for_conversation(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[tauri::command]
+fn goal_diff(state: State<'_, AppState>, goal_id: String) -> AppResult<goal::GoalDiff> {
+    let g = goal::get(&state.db.lock().unwrap(), &goal_id)?;
+    goal::diff(&g)
+}
+
+#[tauri::command]
+fn merge_goal(state: State<'_, AppState>, goal_id: String) -> AppResult<goal::Goal> {
+    goal::merge(&state, &goal_id)
+}
+
+#[tauri::command]
+fn discard_goal(state: State<'_, AppState>, goal_id: String) -> AppResult<goal::Goal> {
+    goal::discard(&state, &goal_id)
+}
+
 /// Removes a worktree the app made. Its branch and commits stay.
 #[tauri::command]
 fn remove_worktree(workspace: String) -> AppResult<()> {
@@ -3217,6 +3316,14 @@ pub fn run() {
             git_info,
             create_worktree,
             remove_worktree,
+            goal_suggestions,
+            create_goal,
+            run_goal,
+            stop_goal,
+            goal_for_conversation,
+            goal_diff,
+            merge_goal,
+            discard_goal,
             test_hook,
             list_mcp_servers,
             add_mcp_server,

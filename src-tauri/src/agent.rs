@@ -254,6 +254,33 @@ fn commit_message() -> Option<String> {
         .filter(|m| !m.trim().is_empty())
 }
 
+/// What Goal mode adds to every turn it runs: its own command rules on top of
+/// the user's, and file edits inside the goal's worktree without asking.
+#[derive(Debug, Clone, Default)]
+pub struct GoalGuard {
+    /// Checked together with the saved rules, so a deny in either wins.
+    pub rules: Vec<crate::rules::CommandRule>,
+    /// The person approves the plan in the app; a headless goal approves it as proposed.
+    pub plan_by_person: bool,
+}
+
+/// Tools Goal mode runs without asking when they are set to Ask, because they
+/// only write inside the goal's own worktree. Deny still refuses.
+pub const GOAL_EDIT_TOOLS: &[&str] = &["write_file", "search_replace"];
+
+tokio::task_local! {
+    static GOAL_GUARD: Arc<GoalGuard>;
+}
+
+/// Runs `fut` as one turn of a goal, under `guard`.
+pub async fn with_goal_guard<F: std::future::Future>(guard: GoalGuard, fut: F) -> F::Output {
+    GOAL_GUARD.scope(Arc::new(guard), fut).await
+}
+
+fn goal_guard() -> Option<Arc<GoalGuard>> {
+    GOAL_GUARD.try_with(|g| g.clone()).ok()
+}
+
 /// How a model is asked to call tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -363,6 +390,11 @@ fn project_instructions(workspace: &str) -> Option<String> {
         joined.push_str("\n… [instructions truncated]");
     }
     Some(joined)
+}
+
+/// The shell sandbox setting, for commands the harness runs itself, such as a goal's check.
+pub fn shell_policy(state: &AppState) -> tools::ShellPolicy {
+    load_shell_policy(state)
 }
 
 fn load_shell_policy(state: &AppState) -> tools::ShellPolicy {
@@ -1768,7 +1800,8 @@ async fn plan_phase(
         };
 
         let id = uuid::Uuid::new_v4().to_string();
-        let decision = if unattended().is_some() {
+        let person_decides = goal_guard().is_some_and(|g| g.plan_by_person);
+        let decision = if unattended().is_some() && !person_decides {
             PlanDecision::Approve {
                 plan: proposed.clone(),
             }
@@ -2059,7 +2092,13 @@ async fn run_one(
         .then(|| call.arguments.get("command").and_then(Value::as_str))
         .flatten();
     let rule_match = match shell_command {
-        Some(cmd) => crate::rules::evaluate(&state.db.lock().unwrap(), cmd)?,
+        Some(cmd) => {
+            let mut rules = crate::rules::list(&state.db.lock().unwrap())?;
+            if let Some(guard) = goal_guard() {
+                rules.extend(guard.rules.iter().cloned());
+            }
+            crate::rules::evaluate_rules(&rules, cmd)
+        }
         None => None,
     };
     if let Some(m) = &rule_match {
@@ -2075,7 +2114,14 @@ async fn run_one(
     let permission =
         match crate::hooks::combine(pre.decision, rule_match.as_ref().map(|m| m.action)) {
             Some(p) => p,
-            None => permission_for(state, perm_name)?,
+            None => match permission_for(state, perm_name)? {
+                Permission::Ask
+                    if goal_guard().is_some() && GOAL_EDIT_TOOLS.contains(&perm_name) =>
+                {
+                    Permission::Allow
+                }
+                p => p,
+            },
         };
     match permission {
         Permission::Deny if rule_match.is_some() => {
@@ -2870,6 +2916,231 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(file), text).unwrap();
         d.to_string_lossy().into_owned()
+    }
+
+    fn goal_spec(check: &str, stuck: u32) -> crate::goal::GoalSpec {
+        crate::goal::GoalSpec {
+            objective: "Fix a.txt".into(),
+            check_command: check.into(),
+            setup_command: None,
+            max_turns: 5,
+            max_minutes: 5,
+            max_tokens: None,
+            stuck_turns: stuck,
+            check_timeout_secs: 30,
+            plan_first: false,
+            allow_ask: false,
+            worktree: true,
+        }
+    }
+
+    fn goal_emit() -> (crate::goal::Emit, Arc<Mutex<Vec<Value>>>) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let ev2 = events.clone();
+        let emit: crate::goal::Emit = Arc::new(move |v| ev2.lock().unwrap().push(v));
+        (emit, events)
+    }
+
+    #[tokio::test]
+    async fn goal_runs_until_its_check_passes_on_its_own_branch() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"git push origin main\"}}},{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"fixed\\n\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Wrote fixed into a.txt. Nothing left.\"},\"done\":false}\n{\"done\":true,\"prompt_eval_count\":30,\"eval_count\":7}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let goal =
+            crate::goal::create(&state, &conv.id, goal_spec("grep -q fixed a.txt", 3)).unwrap();
+        let branch = goal.branch.clone().unwrap();
+        assert!(branch.starts_with("openharness/goal-fix-a-txt"), "{branch}");
+        assert_ne!(goal.workspace, repo.display().to_string());
+        let (emit, events) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            done.status,
+            crate::goal::GoalStatus::Passed,
+            "{:?}",
+            done.reason
+        );
+        assert_eq!(done.turns, 1);
+        assert_eq!(done.progress.len(), 2);
+        assert!(!done.progress[0].check_passed);
+        let turn = &done.progress[1];
+        assert!(turn.check_passed);
+        assert_eq!(turn.files_changed, 1);
+        assert!(turn.commit.is_some());
+        assert_eq!(turn.tokens, 37);
+        assert!(turn.note.starts_with("Wrote fixed"));
+        // The push was refused by the goal's guard, and the edit ran without asking.
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(false));
+        assert!(
+            tools[0].content.contains("git push*"),
+            "{}",
+            tools[0].content
+        );
+        assert_eq!(tools[1].tool_ok, Some(true));
+        // The first prompt told the model the check and how it failed.
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(first.contains("grep -q fixed a.txt"));
+        // The main checkout is untouched until the branch is merged.
+        assert_eq!(
+            std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+            "one\n"
+        );
+        let diff = crate::goal::diff(&done).unwrap();
+        assert!(diff.patch.contains("+fixed"), "{}", diff.patch);
+        let events = events.lock().unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|e| e["event"] == "goal" && e["data"]["phase"] == "checking")
+        );
+        assert!(events.iter().any(|e| e["event"] == "toolResult"));
+        drop(events);
+
+        let merged = crate::goal::merge(&state, &done.id).unwrap();
+        assert_eq!(merged.status, crate::goal::GoalStatus::Merged);
+        assert_eq!(
+            std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+            "fixed\n"
+        );
+        assert!(!std::path::Path::new(&done.workspace).exists());
+        assert_eq!(
+            db::get_workspace(&state.db.lock().unwrap(), &conv.id).unwrap(),
+            Some(repo.display().to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn goal_in_the_app_waits_for_the_person_to_approve_its_plan() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"1. Write fixed into a.txt.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let mut spec = goal_spec("grep -q fixed a.txt", 3);
+        spec.plan_first = true;
+        let goal = crate::goal::create(&state, &conv.id, spec).unwrap();
+        let (emit, events) = goal_emit();
+        let run = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: true,
+                more_turns: None,
+            },
+            emit,
+        );
+        let person = async {
+            loop {
+                let waiting = state.plans.lock().unwrap().keys().next().cloned();
+                if let Some(id) = waiting {
+                    let wait = state.plans.lock().unwrap().remove(&id).unwrap();
+                    wait.tx.send(PlanDecision::Reject).ok();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (done, ()) = tokio::join!(run, person);
+        let done = done.unwrap();
+        assert_eq!(done.status, crate::goal::GoalStatus::Stopped);
+        assert!(done.reason.unwrap().contains("plan was rejected"));
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "planReady")
+        );
+        // Plan mode was only for the goal's first turn.
+        assert_eq!(
+            db::plan_first(&state.db.lock().unwrap(), &conv.id).unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn goal_that_changes_nothing_ends_stuck_and_can_be_discarded() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I am not sure what to do.\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Still not sure.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let goal = crate::goal::create(&state, &conv.id, goal_spec("false", 2)).unwrap();
+        let (emit, _) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            done.status,
+            crate::goal::GoalStatus::Stuck,
+            "{:?}",
+            done.reason
+        );
+        assert_eq!(done.turns, 2);
+        // The second turn heard that the first changed nothing.
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let prompts: Vec<_> = msgs.iter().filter(|m| m.role == "user").collect();
+        assert!(
+            prompts[1].content.contains("changed no files"),
+            "{}",
+            prompts[1].content
+        );
+        let gone = crate::goal::discard(&state, &done.id).unwrap();
+        assert_eq!(gone.status, crate::goal::GoalStatus::Discarded);
+        assert!(!std::path::Path::new(&done.workspace).exists());
     }
 
     #[tokio::test]
