@@ -740,18 +740,14 @@ mod tests {
         assert_eq!(ask.reason, "write");
 
         let (ask, _) = shell_candidates(
-            "cd ~/code/breakout && echo hi > \"$HOME/code/breakout/a.txt\"; ls /tmp/x /dev/null",
+            "cd ~/code/breakout && echo hi > \"$HOME/code/breakout/a.txt\"; cp a ~/notes/x /dev/null",
             &ws,
             &[],
             &pl,
         );
         let ask = ask.unwrap();
-        assert_eq!(
-            ask.paths.len(),
-            2,
-            "/tmp/x counts when temp is not allowed: {ask:?}"
-        );
-        assert_eq!(ask.display, "~/code/breakout, /tmp/x");
+        assert_eq!(ask.paths.len(), 2, "{ask:?}");
+        assert_eq!(ask.display, "~/code/breakout, ~/notes");
 
         let (ask, refused) = shell_candidates("echo x >> ~/.zshrc", &ws, &[], &pl);
         assert!(ask.is_none());
