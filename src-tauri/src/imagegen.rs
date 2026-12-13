@@ -65,6 +65,10 @@ pub struct ImageGenSettings {
     pub review_model: String,
     /// How many times in one turn the agent may redo an image the review rejected.
     pub review_retries: u32,
+    /// Catalog id of the built-in engine's model (imagemodels.rs).
+    pub engine_model: String,
+    /// Minutes the built-in engine stays loaded with no work; 0 keeps it.
+    pub idle_minutes: u32,
 }
 
 impl Default for ImageGenSettings {
@@ -82,6 +86,8 @@ impl Default for ImageGenSettings {
             review: false,
             review_model: String::new(),
             review_retries: 2,
+            engine_model: String::new(),
+            idle_minutes: 10,
         }
     }
 }
@@ -89,6 +95,7 @@ impl Default for ImageGenSettings {
 impl ImageGenSettings {
     pub fn label(&self) -> &'static str {
         match self.provider.as_str() {
+            "builtin" => "the built-in image engine",
             "openai" => "the OpenAI-compatible image server",
             "drawthings" => "Draw Things",
             "comfyui" => "ComfyUI",
@@ -97,6 +104,9 @@ impl ImageGenSettings {
     }
 
     pub fn can_generate(&self) -> bool {
+        if self.provider == "builtin" {
+            return !self.engine_model.is_empty();
+        }
         if self.url.trim().is_empty() {
             return false;
         }
@@ -157,13 +167,21 @@ pub fn save(conn: &Connection, mut s: ImageGenSettings) -> AppResult<ImageGenSet
     s.steps = s.steps.min(150);
     s.review_model = s.review_model.trim().to_string();
     s.review_retries = s.review_retries.min(5);
+    s.idle_minutes = s.idle_minutes.min(240);
+    s.engine_model = s.engine_model.trim().to_string();
     if !matches!(
         s.provider.as_str(),
-        "off" | "openai" | "drawthings" | "comfyui"
+        "off" | "builtin" | "openai" | "drawthings" | "comfyui"
     ) {
         return Err(AppError::Other(format!(
-            "`{}` is not an image backend: use off, openai, drawthings or comfyui",
+            "`{}` is not an image backend: use off, builtin, openai, drawthings or comfyui",
             s.provider
+        )));
+    }
+    if !s.engine_model.is_empty() && crate::imagemodels::find(&s.engine_model).is_none() {
+        return Err(AppError::Other(format!(
+            "`{}` is not a built-in image model",
+            s.engine_model
         )));
     }
     if !s.url.is_empty() && !(s.url.starts_with("http://") || s.url.starts_with("https://")) {
@@ -181,8 +199,17 @@ pub fn save(conn: &Connection, mut s: ImageGenSettings) -> AppResult<ImageGenSet
     Ok(s)
 }
 
-pub fn tool_defs(s: &ImageGenSettings) -> Vec<Value> {
+/// The image tools to offer. `builtin_ready` says whether the built-in
+/// engine and its model are installed (see `imageengine::model_ready`); the
+/// tools are only offered when they can work.
+pub fn tool_defs(s: &ImageGenSettings, builtin_ready: bool) -> Vec<Value> {
     let mut defs = Vec::new();
+    if s.provider == "builtin" {
+        if builtin_ready && s.can_generate() {
+            defs.push(builtin_generate_def(s));
+        }
+        return defs;
+    }
     if s.can_generate() {
         defs.push(json!({
             "type": "function",
@@ -234,6 +261,37 @@ pub fn tool_defs(s: &ImageGenSettings) -> Vec<Value> {
     defs
 }
 
+/// image_generate for the built-in engine: no negative prompt (neither FLUX.2
+/// Klein nor Z-Image Turbo uses one), and a steps dial.
+fn builtin_generate_def(s: &ImageGenSettings) -> Value {
+    let model = crate::imagemodels::find(&s.engine_model);
+    let (name, steps) = model
+        .as_ref()
+        .map(|m| (m.label(), m.steps))
+        .unwrap_or_else(|| ("the selected model".into(), 4));
+    json!({
+        "type": "function",
+        "function": {
+            "name": GENERATE_TOOL,
+            "description": format!(
+                "Make an image from a text description with the built-in image engine ({name}), on this Mac. The image is saved as a file and shown to the user. Describe the subject, style, lighting and composition in the prompt; say what to leave out in words, since there is no negative prompt. The first image after a pause takes longer while the model loads."
+            ),
+            "parameters": {
+                "type": "object",
+                "required": ["prompt"],
+                "properties": {
+                    "prompt": { "type": "string", "description": "What the image shows" },
+                    "width": { "type": "integer", "description": format!("Pixels, rounded to a multiple of 16. Default {}.", s.width) },
+                    "height": { "type": "integer", "description": format!("Pixels, rounded to a multiple of 16. Default {}.", s.height) },
+                    "steps": { "type": "integer", "description": format!("Denoising steps, 1 to 50. Default {steps}; more is slower, not always better.") },
+                    "seed": { "type": "integer", "description": "Repeat a seed to repeat an image" },
+                    "file": { "type": "string", "description": "File name to save as, such as logo.png. Optional." }
+                }
+            }
+        }
+    })
+}
+
 /// A finished tool call: text for the model, and the image for the chat.
 pub struct Outcome {
     pub ok: bool,
@@ -259,6 +317,8 @@ pub struct Env<'a> {
     pub data_dir: &'a Path,
     /// The latest image in the chat, for an edit with no path.
     pub latest_image: Option<String>,
+    /// The built-in engine, when the caller has one.
+    pub engine: Option<&'a crate::imageengine::ImageEngine>,
 }
 
 /// Width and height of encoded image bytes.
@@ -738,6 +798,81 @@ async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("could not download the image from ComfyUI: {e}"))
 }
 
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+/// The built-in engine. Returns the image and a note for the result text:
+/// model, seed, steps, load time and peak memory, so runs can be compared.
+async fn builtin(
+    env: &Env<'_>,
+    req: &Request<'_>,
+    steps: Option<f64>,
+) -> Result<(Vec<u8>, String), String> {
+    use crate::imageengine::{self, SETUP};
+    let s = env.settings;
+    let Some(engine) = env.engine else {
+        return Err(format!(
+            "{SETUP}the built-in image engine is not available here"
+        ));
+    };
+    if let Some(reason) = engine.unsupported() {
+        return Err(format!("{SETUP}{reason}"));
+    }
+    let Some(model) = crate::imagemodels::find(&s.engine_model) else {
+        return Err(format!(
+            "{SETUP}no built-in image model is chosen. Tell the user to pick one in Settings → Images"
+        ));
+    };
+    if !imageengine::is_installed(engine.root())
+        || !crate::imagemodels::is_installed(engine.root(), &model.id)
+    {
+        return Err(format!(
+            "{SETUP}the built-in image engine or {} isn't set up yet. Tell the user to open Settings → Images and press Set up",
+            model.label()
+        ));
+    }
+    if req.input.is_some() {
+        return Err(format!(
+            "{SETUP}the built-in image engine can't edit images yet"
+        ));
+    }
+    let cap = crate::imagemodels::side_cap(imageengine::ram_bytes());
+    let fit = |n: u32| (n.min(cap) / 16 * 16).max(16);
+    engine.set_idle_minutes(s.idle_minutes);
+    let job = imageengine::Job {
+        steps: steps
+            .map(|n| (n as u32).clamp(1, 50))
+            .unwrap_or(if s.steps > 0 { s.steps } else { model.steps }),
+        width: fit(req.width),
+        height: fit(req.height),
+        seed: req.seed.unwrap_or_else(random_seed),
+        prompt: req.prompt.to_string(),
+        image_path: None,
+        model,
+    };
+    let done = engine.generate(&job, |_, _| {}).await?;
+    let load = if done.load_seconds >= 0.1 {
+        format!(", model load {:.1} s", done.load_seconds)
+    } else {
+        String::new()
+    };
+    let peak = if done.peak_bytes > 0 {
+        format!(", peak memory {}", gb(done.peak_bytes))
+    } else {
+        String::new()
+    };
+    Ok((
+        done.bytes,
+        format!(
+            " ({}; seed {}, {} steps{load}{peak})",
+            job.model.label(),
+            done.seed,
+            done.steps
+        ),
+    ))
+}
+
 /// Turns a backend error into text the agent can act on: a setup problem
 /// says not to retry, so the agent tells the user instead of calling it an outage.
 pub fn explain(err: &str) -> String {
@@ -755,7 +890,14 @@ pub fn explain(err: &str) -> String {
 }
 
 /// A quick look at the backend for Settings: reachable, and able to make images.
-pub async fn check(http: &reqwest::Client, s: &ImageGenSettings) -> Result<String, String> {
+pub async fn check(
+    http: &reqwest::Client,
+    s: &ImageGenSettings,
+    engine_root: Option<&Path>,
+) -> Result<String, String> {
+    if s.provider == "builtin" {
+        return check_builtin(s, engine_root);
+    }
     let url = s.url.trim_end_matches('/');
     if url.is_empty() {
         return Err("enter the backend's address first".into());
@@ -816,6 +958,29 @@ pub async fn check(http: &reqwest::Client, s: &ImageGenSettings) -> Result<Strin
     }
 }
 
+fn check_builtin(s: &ImageGenSettings, engine_root: Option<&Path>) -> Result<String, String> {
+    use crate::imageengine;
+    if let Some(reason) = imageengine::this_mac_unsupported() {
+        return Err(reason);
+    }
+    let Some(root) = engine_root else {
+        return Err("the built-in engine is not available here".into());
+    };
+    if !imageengine::is_installed(root) {
+        return Err("The built-in engine isn't set up yet. Press Set up.".into());
+    }
+    let Some(model) = crate::imagemodels::find(&s.engine_model) else {
+        return Err("Choose a model below.".into());
+    };
+    if !crate::imagemodels::is_installed(root, &model.id) {
+        return Err(format!("{} isn't downloaded yet.", model.label()));
+    }
+    Ok(format!(
+        "The built-in engine is set up with {}. It starts when the agent asks for an image; use Make a test image to try it now.",
+        model.label()
+    ))
+}
+
 /// Runs an `image_generate` or `image_edit` call.
 pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
     let s = env.settings;
@@ -855,25 +1020,29 @@ pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
         .map(|(w, h)| (w.min(MAX_SIDE), h.min(MAX_SIDE)))
         .unwrap_or((s.width, s.height));
     let strength = num_arg(args, "strength").unwrap_or(0.6).clamp(0.0, 1.0);
+    // mflux works in multiples of 16; the others in multiples of 8.
+    let multiple = if s.provider == "builtin" { 16 } else { 8 };
     let req = Request {
         prompt,
         negative: str_arg(args, "negative_prompt").unwrap_or_default(),
-        width: side("width", default_w) / 8 * 8,
-        height: side("height", default_h) / 8 * 8,
+        width: (side("width", default_w) / multiple * multiple).max(multiple),
+        height: (side("height", default_h) / multiple * multiple).max(multiple),
         seed: num_arg(args, "seed").map(|n| n as i64),
         input: source
             .as_ref()
             .map(|(bytes, _)| (bytes.as_slice(), strength)),
     };
     let started = Instant::now();
+    let plain = |r: Result<Vec<u8>, String>| r.map(|b| (b, String::new()));
     let made = match s.provider.as_str() {
-        "openai" => openai(env, &req).await,
-        "drawthings" => drawthings(env, &req).await,
-        "comfyui" => comfyui(env, &req).await,
+        "builtin" => builtin(env, &req, num_arg(args, "steps")).await,
+        "openai" => plain(openai(env, &req).await),
+        "drawthings" => plain(drawthings(env, &req).await),
+        "comfyui" => plain(comfyui(env, &req).await),
         other => Err(format!("`{other}` is not an image backend")),
     };
-    let bytes = match made {
-        Ok(bytes) => bytes,
+    let (bytes, detail) = match made {
+        Ok(found) => found,
         Err(err) => return Outcome::fail(explain(&err)),
     };
     if crate::vision::sniff_mime(&bytes).is_none() {
@@ -899,7 +1068,7 @@ pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
     Outcome {
         ok: true,
         text: format!(
-            "Saved {shown} ({size}{kb} KB) with {} in {secs:.1} s{from}. The user can see it in the chat.",
+            "Saved {shown} ({size}{kb} KB) with {}{detail} in {secs:.1} s{from}. The user can see it in the chat.",
             s.label()
         ),
         images: vec![STANDARD.encode(&bytes)],
@@ -999,6 +1168,7 @@ pub(crate) mod tests {
             workspace: Some(ws),
             data_dir: ws,
             latest_image: latest,
+            engine: None,
         }
     }
 
@@ -1006,7 +1176,7 @@ pub(crate) mod tests {
     fn settings_validate_and_say_which_tools_are_offered() {
         let conn = db::open_in_memory().unwrap();
         assert_eq!(load(&conn).unwrap().provider, "off");
-        assert!(tool_defs(&load(&conn).unwrap()).is_empty());
+        assert!(tool_defs(&load(&conn).unwrap(), false).is_empty());
         let saved = save(
             &conn,
             ImageGenSettings {
@@ -1019,7 +1189,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(saved.url, "http://127.0.0.1:7860");
         assert_eq!(saved.width, MAX_SIDE);
-        let names: Vec<_> = tool_defs(&saved)
+        let names: Vec<_> = tool_defs(&saved, false)
             .iter()
             .map(|d| d["function"]["name"].as_str().unwrap().to_string())
             .collect();
@@ -1110,6 +1280,118 @@ pub(crate) mod tests {
         let thumb = thumbnail(&b64).unwrap();
         let bytes = STANDARD.decode(thumb).unwrap();
         assert_eq!(dimensions(&bytes), Some((320, 160)));
+    }
+
+    #[test]
+    fn builtin_needs_no_address_and_is_offered_only_when_ready() {
+        let conn = db::open_in_memory().unwrap();
+        // Settings saved before the built-in engine existed still load.
+        db::set_setting(
+            &conn,
+            SETTING_IMAGE_GEN,
+            r#"{"provider":"drawthings","url":"http://127.0.0.1:7860"}"#,
+        )
+        .unwrap();
+        let old = load(&conn).unwrap();
+        assert_eq!((old.idle_minutes, old.engine_model.as_str()), (10, ""));
+
+        let saved = save(
+            &conn,
+            ImageGenSettings {
+                provider: "builtin".into(),
+                engine_model: "flux2-klein-4b-q4".into(),
+                idle_minutes: 9999,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.idle_minutes, 240);
+        assert!(saved.can_generate() && !saved.can_edit());
+        assert!(tool_defs(&saved, false).is_empty(), "not installed");
+        let defs = tool_defs(&saved, true);
+        assert_eq!(defs.len(), 1);
+        let def = &defs[0]["function"];
+        assert_eq!(def["name"], GENERATE_TOOL);
+        assert!(
+            def["description"]
+                .as_str()
+                .unwrap()
+                .contains("FLUX.2 Klein 4B q4")
+        );
+        let props = &def["parameters"]["properties"];
+        assert!(props.get("steps").is_some());
+        assert!(
+            props.get("negative_prompt").is_none(),
+            "no dial that does nothing"
+        );
+
+        let unknown = ImageGenSettings {
+            provider: "builtin".into(),
+            engine_model: "sdxl".into(),
+            ..Default::default()
+        };
+        assert!(
+            save(&conn, unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("built-in image model")
+        );
+        let none = ImageGenSettings {
+            provider: "builtin".into(),
+            ..Default::default()
+        };
+        assert!(tool_defs(&none, true).is_empty(), "no model chosen");
+    }
+
+    #[tokio::test]
+    async fn generates_with_the_builtin_engine() {
+        let tmp = TempDir::new();
+        let engine = crate::imageengine::ImageEngine::new(tmp.path());
+        let http = reqwest::Client::new();
+        let settings = ImageGenSettings {
+            provider: "builtin".into(),
+            engine_model: "flux2-klein-4b-q4".into(),
+            ..Default::default()
+        };
+        let mut e = env(&http, &settings, tmp.path(), None);
+        e.engine = Some(&engine);
+        engine.set_launch(crate::imageengine::tests::fake_launch(engine.root(), &[]));
+
+        // Not set up yet: a setup error, not an outage.
+        let out = run(&e, GENERATE_TOOL, &json!({ "prompt": "a fox" })).await;
+        assert!(!out.ok);
+        assert!(
+            out.text.contains("Set up") && out.text.contains("don't retry"),
+            "{}",
+            out.text
+        );
+
+        crate::imageengine::tests::mark_ready(engine.root(), "flux2-klein-4b-q4");
+        let out = run(
+            &e,
+            GENERATE_TOOL,
+            &json!({ "prompt": "a red fox in snow", "width": 100, "height": 70, "seed": 7, "steps": 2 }),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text
+                .starts_with("Saved images/a-red-fox-in-snow.png (96×64, "),
+            "{}",
+            out.text
+        );
+        assert!(
+            out.text
+                .contains("with the built-in image engine (FLUX.2 Klein 4B q4; seed 7, 2 steps"),
+            "{}",
+            out.text
+        );
+        assert!(out.text.contains("peak memory 0.1 GB"), "{}", out.text);
+        assert!(tmp.path().join("images/a-red-fox-in-snow.png").is_file());
+
+        let out = run(&e, EDIT_TOOL, &json!({ "prompt": "make it blue" })).await;
+        assert!(!out.ok, "editing is not offered yet");
+        engine.stop().await;
     }
 
     #[tokio::test]
@@ -1242,7 +1524,7 @@ pub(crate) mod tests {
             model: "x/z-image-turbo".into(),
             ..Default::default()
         };
-        let err = check(&http, &s).await.unwrap_err();
+        let err = check(&http, &s, None).await.unwrap_err();
         assert!(
             err.contains("Ollama 0.40.19") && err.contains("0.32.6"),
             "{err}"
@@ -1257,7 +1539,7 @@ pub(crate) mod tests {
         ])
         .await;
         let s = ImageGenSettings { url, ..s };
-        let err = check(&http, &s).await.unwrap_err();
+        let err = check(&http, &s, None).await.unwrap_err();
         assert!(
             err.contains("no model `x/z-image-turbo`. It has: sd-turbo"),
             "{err}"

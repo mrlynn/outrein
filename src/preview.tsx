@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { CostEstimate, ExplorePage, FailureRecord, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
+import type { CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -778,6 +778,8 @@ type Screen =
   | "plan"
   | "images"
   | "imagegen"
+  | "image-engine"
+  | "image-engine-setup"
   | "imagegen-chat"
   | "scratch"
   | "hooks"
@@ -803,6 +805,63 @@ type Screen =
   | "weights"
   | "pull-error";
 
+/** Built-in image engine status for the preview: set up, or first run. */
+function engineStatusFixture(ready: boolean): ImageEngineStatus {
+  const model = (
+    id: string,
+    name: string,
+    quant: string,
+    downloadGb: number,
+    minRamGb: number,
+    blurb: string,
+    extra: Partial<EngineModel> = {},
+  ): EngineModel => ({
+    id,
+    name,
+    quant,
+    repo: `mflux-community/${id}`,
+    family: "flux2-klein-4b",
+    create: true,
+    edit: true,
+    downloadGb,
+    minRamGb,
+    license: "apache-2.0",
+    commercial: true,
+    steps: 4,
+    blurb,
+    installed: false,
+    partialBytes: 0,
+    recommended: false,
+    ...extra,
+  });
+  return {
+    unsupported: null,
+    installed: ready,
+    ramBytes: 32e9,
+    freeBytes: 412e9,
+    sideCap: 1024,
+    models: [
+      model("flux2-klein-4b-q4", "FLUX.2 Klein 4B", "q4", 4.62, 16, "Fast, small, and can also edit images. The best start on most Macs.", {
+        installed: ready,
+        recommended: true,
+      }),
+      model("flux2-klein-4b-q8", "FLUX.2 Klein 4B", "q8", 8.57, 36, "The same model at higher precision: a little sharper, twice the size."),
+      model("flux2-klein-4b-q3", "FLUX.2 Klein 4B", "q3", 3.63, 8, "The smallest version, for Macs with less than 16 GB. Softer detail."),
+      model("z-image-turbo-q4", "Z-Image Turbo", "q4", 5.9, 16, "Strong photo realism. Creates only, and takes more steps than Klein.", {
+        edit: false,
+        partialBytes: ready ? 2.4e9 : 0,
+      }),
+      model("flux2-klein-9b-q4", "FLUX.2 Klein 9B", "q4", 9.54, 24, "Better detail than 4B. Its license does not allow commercial use.", {
+        license: "other",
+        commercial: false,
+      }),
+    ],
+    process: { running: ready, busy: false, loaded: ready ? "FLUX.2 Klein 4B q4" : null, lastError: null },
+    root: "~/Library/Application Support/dev.openharness.app/engine",
+    logPath: "~/Library/Application Support/dev.openharness.app/engine/logs/engine.log",
+  };
+}
+
 function screenFromHash(): Screen {
   const hash = window.location.hash.replace("#", "");
   switch (hash) {
@@ -824,6 +883,8 @@ function screenFromHash(): Screen {
     case "plan":
     case "images":
     case "imagegen":
+    case "image-engine":
+    case "image-engine-setup":
     case "imagegen-chat":
     case "scratch":
     case "hooks":
@@ -886,6 +947,8 @@ function sectionFor(screen: Screen): Section {
     case "plan":
     case "images":
     case "imagegen":
+    case "image-engine":
+    case "image-engine-setup":
     case "imagegen-chat":
     case "scratch":
     case "hooks":
@@ -1289,6 +1352,27 @@ export function PreviewApp() {
                     loaded: false,
                   } as never,
                 ]}
+              />
+            </Box>
+          </ScreenFrame>
+        )}
+        {(screen === "image-engine" || screen === "image-engine-setup") && (
+          <ScreenFrame title="Settings · Images" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <ImageGenSection
+                fixture={{
+                  ...IMAGE_GEN_DEFAULTS,
+                  provider: "builtin",
+                  engineModel: screen === "image-engine" ? "flux2-klein-4b-q4" : "",
+                }}
+                transformFixture
+                modelsFixture={[]}
+                engineFixture={engineStatusFixture(screen === "image-engine")}
+                engineProgressFixture={
+                  screen === "image-engine-setup"
+                    ? { label: "Downloading FLUX.2 Klein 4B q4", done: 3.1e9, total: 4.62e9, bytesPerSec: 6.2e6 }
+                    : undefined
+                }
               />
             </Box>
           </ScreenFrame>

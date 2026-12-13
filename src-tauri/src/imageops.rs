@@ -442,6 +442,7 @@ mod tests {
             workspace: Some(&dir),
             data_dir: &dir,
             latest_image: latest.map(|b| STANDARD.encode(b)),
+            engine: None,
         };
         let out = f(&env, &dir);
         let _ = std::fs::remove_dir_all(&dir);

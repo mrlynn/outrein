@@ -527,7 +527,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     }
     if use_tools && IMAGE_GEN.try_with(|v| *v).unwrap_or(true) {
         let gen_settings = crate::imagegen::load(&state.db.lock().unwrap())?;
-        tool_defs.extend(crate::imagegen::tool_defs(&gen_settings));
+        let ready = crate::imageengine::model_ready(&state.data_dir, &gen_settings.engine_model);
+        tool_defs.extend(crate::imagegen::tool_defs(&gen_settings, ready));
     }
     if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
         tool_defs.push(crate::imageops::tool_def());
@@ -2197,6 +2198,7 @@ async fn run_one(
             workspace: ctx.workspace,
             data_dir: &state.data_dir,
             latest_image,
+            engine: Some(&state.image_engine),
         };
         let out = if transform_call {
             crate::imageops::run(&env, &call.arguments)
@@ -2846,6 +2848,8 @@ mod tests {
             trace_logs: std::sync::Mutex::new(HashMap::new()),
             vision_caps: std::sync::Mutex::new(HashMap::new()),
             tool_images: std::sync::Mutex::new(HashMap::new()),
+            image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
+            engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 

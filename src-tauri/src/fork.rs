@@ -537,6 +537,7 @@ async fn run_tool(
             workspace,
             data_dir: &state.data_dir,
             latest_image: None,
+            engine: Some(&state.image_engine),
         };
         let out = if name == crate::imageops::TRANSFORM_TOOL {
             crate::imageops::run(&env, &call.function.arguments)
@@ -751,6 +752,8 @@ mod tests {
             trace_logs: std::sync::Mutex::new(std::collections::HashMap::new()),
             vision_caps: std::sync::Mutex::new(std::collections::HashMap::new()),
             tool_images: std::sync::Mutex::new(std::collections::HashMap::new()),
+            image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
+            engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
