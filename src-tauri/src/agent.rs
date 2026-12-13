@@ -29,9 +29,6 @@ use crate::think;
 use crate::tools::{self, Permission};
 use crate::verify::{self, VerifyAction, VerifyState};
 
-/// Stops a model that keeps calling tools without ever answering.
-const MAX_STEPS: usize = 12;
-
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase", tag = "event", content = "data")]
 pub enum ChatEvent {
@@ -87,6 +84,10 @@ pub enum ChatEvent {
     ToolResult { message: Message },
     /// Something the user should know that isn't an error.
     Notice { text: String },
+    /// The turn used its tool-step limit without a final answer. The UI offers
+    /// Continue, which sends a short message so the agent picks up from here.
+    #[serde(rename_all = "camelCase")]
+    StepLimit { steps: usize },
     /// File edits are staged. The run waits until the user applies or rejects them.
     #[serde(rename_all = "camelCase")]
     ChangesetReady { review: changeset::ChangesetView },
@@ -682,6 +683,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         workspace: ws_path.as_deref(),
     };
     let mut final_answer: Option<String> = None;
+    // Stops a model that keeps calling tools without ever answering.
+    let max_steps = crate::steplimit::current(&state.db.lock().unwrap())?;
 
     let result: AppResult<()> = async {
         let started =
@@ -739,7 +742,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         }
         loop {
             let mut answered = false;
-            for _step in 0..MAX_STEPS {
+            for _step in 0..max_steps {
                 let step = complete_step(&mut StepEnv {
                     state,
                     conv: &conv,
@@ -870,10 +873,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     on_event,
                     ChatEvent::Notice {
                         text: format!(
-                            "Stopped after {MAX_STEPS} tool steps without a final answer."
+                            "Stopped after {max_steps} tool steps without a final answer."
                         ),
                     },
                 )?;
+                send(on_event, ChatEvent::StepLimit { steps: max_steps })?;
                 if !(review_on && !overlay.is_empty()) {
                     break;
                 }
@@ -1776,6 +1780,7 @@ async fn plan_phase(
     overlay: &mut Overlay,
 ) -> AppResult<PlanOutcome> {
     let defs = plan::planning_tools(p.tool_defs);
+    let max_steps = crate::steplimit::current(&p.state.db.lock().unwrap())?;
     let ctx = ToolCtx {
         conv: p.conv,
         turn_id: p.turn_id,
@@ -1803,7 +1808,7 @@ async fn plan_phase(
     loop {
         round += 1;
         let mut proposed: Option<String> = None;
-        for _step in 0..MAX_STEPS {
+        for _step in 0..max_steps {
             let step = complete_step(&mut StepEnv {
                 state: p.state,
                 conv: p.conv,
@@ -1899,7 +1904,7 @@ async fn plan_phase(
                 p.on_event,
                 ChatEvent::Notice {
                     text: format!(
-                        "Plan mode stopped: the model did not reply with a plan within {MAX_STEPS} steps. Nothing was changed."
+                        "Plan mode stopped: the model did not reply with a plan within {max_steps} steps. Nothing was changed."
                     ),
                 },
             )?;

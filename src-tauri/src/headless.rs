@@ -210,6 +210,10 @@ struct RunCmd {
     /// Have a vision model check generated images and ask for a redo, whatever Settings say.
     #[arg(long, value_enum)]
     image_review: Option<Toggle>,
+    /// Tool steps the turn may take before it stops without an answer
+    /// (5 to 500). Defaults to the Settings value, 50 unless changed.
+    #[arg(long, value_name = "N")]
+    max_steps: Option<u32>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -711,6 +715,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let image_gen = cmd.image_gen.map(Toggle::on);
     let image_review = cmd.image_review.map(Toggle::on);
     let commit = cmd.commit.clone();
+    let max_steps = cmd.max_steps;
     let run = async {
         let inner = async {
             match subagents {
@@ -742,6 +747,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = async {
             match image_review {
                 Some(on) => crate::imagereview::with_review(on, inner).await,
+                None => inner.await,
+            }
+        };
+        let inner = async {
+            match max_steps {
+                Some(n) => crate::steplimit::with_max_steps(n, inner).await,
                 None => inner.await,
             }
         };

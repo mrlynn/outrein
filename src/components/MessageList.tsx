@@ -1,4 +1,4 @@
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit } from "../api";
@@ -16,6 +16,10 @@ interface Props {
   /** Suggested rule patterns for shell commands waiting on approval. */
   approvalHints?: Record<string, ApprovalHint>;
   notices: string[];
+  /** Set when the last turn stopped at its tool-step limit. Shows Continue. */
+  stepLimit?: number | null;
+  /** Sends a short message so the agent picks up where it stopped. */
+  onContinue?: () => void;
   error?: string | null;
   turnEdits?: TurnEdit[];
   onDismissError?: () => void;
@@ -66,6 +70,8 @@ export function MessageList({
   awaiting,
   approvalHints,
   notices,
+  stepLimit,
+  onContinue,
   error,
   turnEdits = [],
   onDismissError,
@@ -161,6 +167,16 @@ export function MessageList({
           {n}
         </InlineNote>
       ))}
+      {!busy && stepLimit != null && onContinue && (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: -1, mb: 2 }}>
+          <Button size="small" variant="contained" disableElevation onClick={onContinue}>
+            Continue
+          </Button>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+            Gives the agent another {stepLimit} steps. Change the limit in Settings › Tools.
+          </Typography>
+        </Box>
+      )}
       {busy && awaiting.size === 0 && (
         <MessageBubble
           role="assistant"
