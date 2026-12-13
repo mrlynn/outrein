@@ -3,8 +3,10 @@
 //! backend is set up in Settings → Images.
 //!
 //! Backends:
-//! - `openai`: an OpenAI-compatible `/v1/images/generations` endpoint, which
-//!   Ollama serves for its image models (such as `x/z-image-turbo`).
+//! - `openai`: an OpenAI-compatible `/v1/images/generations` endpoint, such as
+//!   LocalAI or stable-diffusion.cpp's sd-server. Ollama had one while its
+//!   experimental image generation lasted, and removed it in 0.32.6; a 404
+//!   from Ollama is reported as that, not as an outage.
 //! - `drawthings`: Draw Things' HTTP API server (Automatic1111-style
 //!   `/sdapi/v1/txt2img` and `/img2img`).
 //! - `comfyui`: a ComfyUI workflow exported in API format, with `{{prompt}}`,
@@ -87,7 +89,7 @@ impl Default for ImageGenSettings {
 impl ImageGenSettings {
     pub fn label(&self) -> &'static str {
         match self.provider.as_str() {
-            "openai" => "the OpenAI-compatible server",
+            "openai" => "the OpenAI-compatible image server",
             "drawthings" => "Draw Things",
             "comfyui" => "ComfyUI",
             _ => "no backend",
@@ -421,12 +423,45 @@ fn random_seed() -> i64 {
     i64::from(u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap_or([7; 4])) >> 1)
 }
 
+/// Marks an error the user has to fix in setup. Retrying the call cannot help.
+const SETUP: &str = "[setup] ";
+/// Marks an error where the backend could not be reached at all.
+const UNREACHABLE: &str = "[unreachable] ";
+
+/// Ollama removed its experimental image generation in 0.32.6 (August 2026).
+fn ollama_note(version: Option<&str>, url: &str) -> String {
+    let which = version
+        .map(|v| format!("Ollama {v}"))
+        .unwrap_or_else(|| "Ollama".into());
+    format!(
+        "{SETUP}{which} at {url} cannot make images: Ollama removed its experimental image generation in 0.32.6. \
+         Choose Draw Things or ComfyUI in Settings → Images, or point this backend at a server that has /v1/images/generations, such as LocalAI or stable-diffusion.cpp's sd-server."
+    )
+}
+
+/// Asks `/api/version`, which only Ollama answers. Returns its version.
+async fn ollama_version(http: &reqwest::Client, root: &str) -> Option<String> {
+    let res = http
+        .get(format!("{root}/api/version"))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    let value: Value = res.json().await.ok()?;
+    value["version"].as_str().map(str::to_string)
+}
+
 async fn json_or_error(res: reqwest::Response, who: &str) -> Result<Value, String> {
     let status = res.status();
     if !status.is_success() {
         let body = res.text().await.unwrap_or_default();
         let body: String = body.chars().take(300).collect();
-        return Err(format!("{who} answered HTTP {status}: {body}"));
+        let kind = if status.is_client_error() && status.as_u16() != 408 && status.as_u16() != 429 {
+            SETUP
+        } else {
+            ""
+        };
+        return Err(format!("{kind}{who} answered HTTP {status}: {body}"));
     }
     res.json()
         .await
@@ -474,7 +509,30 @@ async fn openai(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
     let res = call
         .send()
         .await
-        .map_err(|e| format!("{} did not answer: {e}", s.label()))?;
+        .map_err(|e| format!("{UNREACHABLE}nothing answered at {}: {e}", s.url))?;
+    let status = res.status();
+    if status.as_u16() == 404 || status.as_u16() == 400 {
+        let body = res.text().await.unwrap_or_default();
+        let lower = body.to_lowercase();
+        let root = base.trim_end_matches("/v1");
+        if lower.contains("image generation models are not currently supported") {
+            return Err(ollama_note(None, &s.url));
+        }
+        if let Some(version) = ollama_version(env.http, root).await {
+            return Err(ollama_note(Some(&version), &s.url));
+        }
+        if lower.contains("model") && lower.contains("not found") {
+            return Err(format!(
+                "{SETUP}the server at {} has no model named `{}`. Check the model name in Settings → Images, or install it on that server.",
+                s.url, s.model
+            ));
+        }
+        let body: String = body.chars().take(200).collect();
+        return Err(format!(
+            "{SETUP}{} answered HTTP {status} for {base}/images/generations: {body}. Check the address and model in Settings → Images.",
+            s.url
+        ));
+    }
     let value = json_or_error(res, s.label()).await?;
     first_b64(value["data"][0].get("b64_json"), s.label())
 }
@@ -509,7 +567,7 @@ async fn drawthings(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String>
         .await
         .map_err(|e| {
             format!(
-                "Draw Things did not answer at {}: {e}. Turn on its HTTP API server in Settings → API Server.",
+                "{UNREACHABLE}Draw Things did not answer at {}: {e}. In Draw Things, turn on Settings → API Server (HTTP)",
                 s.url
             )
         })?;
@@ -575,7 +633,8 @@ pub fn comfy_output(history: &Value, prompt_id: &str) -> Option<(String, String,
 async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
     let s = env.settings;
     let base = &s.url;
-    let not_reached = |e: reqwest::Error| format!("ComfyUI did not answer at {base}: {e}");
+    let not_reached =
+        |e: reqwest::Error| format!("{UNREACHABLE}ComfyUI did not answer at {base}: {e}");
     let mut vars: Vec<(&str, Value)> = vec![
         ("prompt", json!(req.prompt)),
         ("negative", json!(req.negative)),
@@ -679,6 +738,84 @@ async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("could not download the image from ComfyUI: {e}"))
 }
 
+/// Turns a backend error into text the agent can act on: a setup problem
+/// says not to retry, so the agent tells the user instead of calling it an outage.
+pub fn explain(err: &str) -> String {
+    if let Some(rest) = err.strip_prefix(SETUP) {
+        format!(
+            "{rest}\nThis is a setup problem, not an outage: calling the tool again will fail the same way. Tell the user what to change, and don't retry."
+        )
+    } else if let Some(rest) = err.strip_prefix(UNREACHABLE) {
+        format!(
+            "the image backend is not running or the address is wrong ({rest}). Ask the user to start it or fix the address in Settings → Images, and don't retry until they have."
+        )
+    } else {
+        err.to_string()
+    }
+}
+
+/// A quick look at the backend for Settings: reachable, and able to make images.
+pub async fn check(http: &reqwest::Client, s: &ImageGenSettings) -> Result<String, String> {
+    let url = s.url.trim_end_matches('/');
+    if url.is_empty() {
+        return Err("enter the backend's address first".into());
+    }
+    let get = |path: String| http.get(path).timeout(Duration::from_secs(8)).send();
+    let unreachable = |e: reqwest::Error| format!("nothing answered at {url}: {e}");
+    match s.provider.as_str() {
+        "openai" => {
+            let root = url.trim_end_matches("/v1");
+            if let Some(version) = ollama_version(http, root).await {
+                return Err(explain(&ollama_note(Some(&version), url)));
+            }
+            let res = get(format!("{root}/v1/models"))
+                .await
+                .map_err(unreachable)?;
+            if !res.status().is_success() {
+                return Err(format!(
+                    "{url} answered HTTP {} for /v1/models",
+                    res.status()
+                ));
+            }
+            let models: Value = res.json().await.unwrap_or_default();
+            let names: Vec<&str> = models["data"]
+                .as_array()
+                .map(|d| d.iter().filter_map(|m| m["id"].as_str()).collect())
+                .unwrap_or_default();
+            if !s.model.is_empty() && !names.is_empty() && !names.contains(&s.model.as_str()) {
+                return Err(format!(
+                    "{url} is up, but has no model `{}`. It has: {}",
+                    s.model,
+                    names.join(", ")
+                ));
+            }
+            Ok(format!("{url} is up."))
+        }
+        "drawthings" => {
+            get(format!("{url}/")).await.map_err(|e| {
+                format!(
+                    "{}. In Draw Things, turn on Settings → API Server (HTTP).",
+                    unreachable(e)
+                )
+            })?;
+            Ok(format!("Draw Things answered at {url}."))
+        }
+        "comfyui" => {
+            let res = get(format!("{url}/system_stats"))
+                .await
+                .map_err(unreachable)?;
+            if !res.status().is_success() {
+                return Err(format!(
+                    "{url} answered HTTP {}; is this ComfyUI?",
+                    res.status()
+                ));
+            }
+            Ok(format!("ComfyUI answered at {url}."))
+        }
+        _ => Err("choose a backend first".into()),
+    }
+}
+
 /// Runs an `image_generate` or `image_edit` call.
 pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
     let s = env.settings;
@@ -737,7 +874,7 @@ pub async fn run(env: &Env<'_>, name: &str, args: &Value) -> Outcome {
     };
     let bytes = match made {
         Ok(bytes) => bytes,
-        Err(err) => return Outcome::fail(err),
+        Err(err) => return Outcome::fail(explain(&err)),
     };
     if crate::vision::sniff_mime(&bytes).is_none() {
         return Outcome::fail(format!("{} sent something that is not an image", s.label()));
@@ -833,8 +970,13 @@ pub(crate) mod tests {
                     }
                 }
                 seen.push(String::from_utf8_lossy(&buf).to_string());
+                // A kind such as "404 text/plain" sends that status.
+                let (status, kind) = match kind.split_once(' ') {
+                    Some((code, rest)) if code.parse::<u16>().is_ok() => (code, rest),
+                    _ => ("200", kind),
+                };
                 let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
                 sock.write_all(head.as_bytes()).await.unwrap();
@@ -1008,6 +1150,118 @@ pub(crate) mod tests {
         )
         .await;
         assert!(!refused.ok && refused.text.contains("not set up"));
+    }
+
+    #[tokio::test]
+    async fn says_ollama_removed_image_generation_instead_of_calling_it_an_outage() {
+        let (url, seen) = fake_server(vec![
+            ("404 text/plain", b"404 page not found".to_vec()),
+            ("application/json", br#"{"version":"0.40.19"}"#.to_vec()),
+        ])
+        .await;
+        let dir = TempDir::new();
+        let http = reqwest::Client::new();
+        let s = ImageGenSettings {
+            provider: "openai".into(),
+            url: url.clone(),
+            model: "x/z-image-turbo".into(),
+            ..Default::default()
+        };
+        let out = run(
+            &env(&http, &s, dir.path(), None),
+            GENERATE_TOOL,
+            &json!({"prompt": "a portrait"}),
+        )
+        .await;
+        assert!(!out.ok);
+        assert!(out.text.contains("Ollama 0.40.19"), "{}", out.text);
+        assert!(
+            out.text
+                .contains("removed its experimental image generation in 0.32.6")
+        );
+        assert!(out.text.contains("not an outage") && out.text.contains("don't retry"));
+        let seen = seen.await.unwrap();
+        assert!(seen[1].starts_with("GET /api/version"), "{}", seen[1]);
+
+        // Another server: a missing model is named, and also marked as setup.
+        let (url, _) = fake_server(vec![
+            (
+                "404 application/json",
+                br#"{"error":{"message":"model 'sdxl' not found"}}"#.to_vec(),
+            ),
+            ("404 text/plain", b"404 page not found".to_vec()),
+        ])
+        .await;
+        let s = ImageGenSettings {
+            url,
+            model: "sdxl".into(),
+            ..s
+        };
+        let out = run(
+            &env(&http, &s, dir.path(), None),
+            GENERATE_TOOL,
+            &json!({"prompt": "x"}),
+        )
+        .await;
+        assert!(
+            out.text.contains("has no model named `sdxl`"),
+            "{}",
+            out.text
+        );
+        assert!(out.text.contains("don't retry"));
+
+        // Nothing listening: ask the user to start it.
+        let s = ImageGenSettings {
+            url: "http://127.0.0.1:9".into(),
+            ..s
+        };
+        let out = run(
+            &env(&http, &s, dir.path(), None),
+            GENERATE_TOOL,
+            &json!({"prompt": "x"}),
+        )
+        .await;
+        assert!(
+            out.text.contains("not running or the address is wrong"),
+            "{}",
+            out.text
+        );
+    }
+
+    #[tokio::test]
+    async fn check_spots_ollama_and_a_missing_model() {
+        let http = reqwest::Client::new();
+        let (url, _) = fake_server(vec![(
+            "application/json",
+            br#"{"version":"0.40.19"}"#.to_vec(),
+        )])
+        .await;
+        let s = ImageGenSettings {
+            provider: "openai".into(),
+            url,
+            model: "x/z-image-turbo".into(),
+            ..Default::default()
+        };
+        let err = check(&http, &s).await.unwrap_err();
+        assert!(
+            err.contains("Ollama 0.40.19") && err.contains("0.32.6"),
+            "{err}"
+        );
+
+        let (url, _) = fake_server(vec![
+            ("404 text/plain", b"404 page not found".to_vec()),
+            (
+                "application/json",
+                br#"{"data":[{"id":"sd-turbo"}]}"#.to_vec(),
+            ),
+        ])
+        .await;
+        let s = ImageGenSettings { url, ..s };
+        let err = check(&http, &s).await.unwrap_err();
+        assert!(
+            err.contains("no model `x/z-image-turbo`. It has: sd-turbo"),
+            "{err}"
+        );
     }
 
     #[tokio::test]

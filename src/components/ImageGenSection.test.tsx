@@ -3,9 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 const setImageGen = vi.fn();
+const checkImageGen = vi.fn();
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
-  return { ...mod, api: { ...mod.api, setImageGen: (...args: unknown[]) => setImageGen(...args) } };
+  return {
+    ...mod,
+    api: {
+      ...mod.api,
+      setImageGen: (...args: unknown[]) => setImageGen(...args),
+      checkImageGen: (...args: unknown[]) => checkImageGen(...args),
+    },
+  };
 });
 
 const { ImageGenSection, IMAGE_GEN_DEFAULTS, offeredTools } = await import("./ImageGenSection");
@@ -52,6 +60,21 @@ describe("Image backend settings", () => {
     await user.click(screen.getByRole("option", { name: /gemma3:4b/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(setImageGen).toHaveBeenCalledWith(expect.objectContaining({ review: true, reviewModel: "ollama::gemma3:4b", reviewRetries: 2 }));
+  });
+
+  it("warns about Ollama and shows what Check finds", async () => {
+    const user = userEvent.setup();
+    checkImageGen.mockRejectedValue("Ollama 0.40.19 at http://localhost:11434 cannot make images");
+    render(
+      <ImageGenSection
+        fixture={{ ...IMAGE_GEN_DEFAULTS, provider: "openai", url: "http://localhost:11434", model: "x/z-image-turbo" }}
+        transformFixture
+        modelsFixture={[]}
+      />,
+    );
+    expect(screen.getByText(/That looks like Ollama/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(screen.getByRole("status").textContent).toContain("cannot make images");
   });
 
   it("offers editing only where the backend can edit", () => {

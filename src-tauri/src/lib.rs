@@ -1158,6 +1158,17 @@ fn set_transform_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult
     imageops::set_enabled(&state.db.lock().unwrap(), enabled)
 }
 
+/// Checks that the image backend answers, before the agent relies on it.
+#[tauri::command]
+async fn check_image_gen(
+    state: State<'_, AppState>,
+    settings: imagegen::ImageGenSettings,
+) -> AppResult<String> {
+    imagegen::check(&state.http, &settings)
+        .await
+        .map_err(AppError::Other)
+}
+
 #[tauri::command]
 fn get_web_search(state: State<'_, AppState>) -> AppResult<websearch::WebSearchSettings> {
     websearch::load(&state.db.lock().unwrap())
@@ -2891,6 +2902,7 @@ pub fn run() {
             get_web_search,
             get_image_gen,
             set_image_gen,
+            check_image_gen,
             get_transform_enabled,
             set_transform_enabled,
             set_web_search,
