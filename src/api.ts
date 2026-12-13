@@ -1592,6 +1592,8 @@ export const api = {
       shellSandbox,
       tokenLens,
     }),
+  getUiLab: () => invoke<boolean>("get_ui_lab"),
+  setUiLab: (enabled: boolean) => invoke<boolean>("set_ui_lab", { enabled }),
   setShellSandbox: (enabled: boolean) =>
     invoke<RuntimeSettings>("set_shell_sandbox", { enabled }),
   setCostSettings: (watts: string, usdPerKwh: string, pricesJson: string) =>

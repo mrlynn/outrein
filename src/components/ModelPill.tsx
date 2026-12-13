@@ -182,10 +182,12 @@ interface MenuProps {
   onClose: () => void;
   onPick: (key: string) => void;
   onRefresh: () => void;
+  /** Opens the model library, where new models are found and pulled. */
+  onMore?: () => void;
 }
 
 /** Models grouped by where they run, with size details, like a native pop-up menu. */
-export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh }: MenuProps) {
+export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, onMore }: MenuProps) {
   const backends = [...new Set(models.map((m) => m.backendName))];
   return (
     <Menu
@@ -235,6 +237,17 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh }:
       >
         Refresh models
       </MenuItem>
+      {onMore && (
+        <MenuItem
+          onClick={() => {
+            onMore();
+            onClose();
+          }}
+          sx={{ pl: 4.25 }}
+        >
+          Get more models…
+        </MenuItem>
+      )}
     </Menu>
   );
 }

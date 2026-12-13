@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
+import type { Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -26,6 +26,8 @@ import { TokenView, divergenceFrom } from "./components/TokenView";
 import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
+import { StaticFeatures } from "./features";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { TestView } from "./components/TestView";
 import { PredictionFlow } from "./components/PredictionFlow";
 import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/fixture";
@@ -826,7 +828,8 @@ type Screen =
   | "fingerprint"
   | "lineage"
   | "weights"
-  | "pull-error";
+  | "pull-error"
+  | "settings";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -939,6 +942,7 @@ function screenFromHash(): Screen {
     case "lineage":
     case "weights":
     case "pull-error":
+    case "settings":
     case "explore":
       return hash;
     default:
@@ -996,6 +1000,7 @@ function sectionFor(screen: Screen): Section {
     case "tokens":
     case "tokens-popover":
     case "context":
+    case "settings":
       return "chat";
     case "diverge":
       return "compare";
@@ -1015,7 +1020,43 @@ function sectionFor(screen: Screen): Section {
 }
 
 /** Browser preview of the learning screens, used for screenshots. It does not talk to a model server. */
+const PREVIEW_NOW = Date.now();
+function previewChat(id: string, title: string, hoursAgo: number, model = "ollama::qwen3:8b"): Conversation {
+  const at = new Date(PREVIEW_NOW - hoursAgo * 3_600_000).toISOString();
+  return {
+    id,
+    title,
+    model,
+    workspace: null,
+    profileId: null,
+    compareGroup: null,
+    reviewEdits: null,
+    planFirst: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+const SIDEBAR_CHATS: Conversation[] = [
+  previewChat("pc1", "What is 17 × 23?", 0.2, "ollama::qwen2.5:7b"),
+  previewChat("pc2", "Summarize the Q3 report", 1.5),
+  previewChat("pc3", "Fix the flaky upload test", 3, "ollama::qwen3-coder:30b"),
+  previewChat("pc4", "Draft a reply to the landlord", 26, "ollama::llama3.1:8b"),
+  previewChat("pc5", "Explain Rust lifetimes", 30),
+  previewChat("pc6", "Plan the garden beds", 24 * 4, "ollama::gemma3:12b"),
+];
+const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "imagegen-chat", "next-step", "slash", "skills"]);
+
+/** The preview shows Lab and learning unless the URL says `lab=0`. */
 export function PreviewApp() {
+  const lab = new URLSearchParams(window.location.search).get("lab") !== "0";
+  return (
+    <StaticFeatures lab={lab}>
+      <PreviewScreens />
+    </StaticFeatures>
+  );
+}
+
+function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
@@ -1023,8 +1064,8 @@ export function PreviewApp() {
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: 252, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)" }}>
         <Sidebar
-          conversations={[]}
-          selectedId={null}
+          conversations={SIDEBAR_CHATS}
+          selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
           search=""
           onSearch={() => {}}
           searchRef={searchRef}
@@ -1033,8 +1074,7 @@ export function PreviewApp() {
           onRename={() => {}}
           onOpenSettings={() => {}}
           status={{ modelCount: 2, reachable: ["Ollama"], unreachable: [], loading: false }}
-          recentRuns={RUNS}
-          onOpenRun={() => setScreen("runs")}
+          onNewChat={() => setScreen("chat")}
           section={sectionFor(screen)}
           onLearn={() => setScreen("lessons")}
           learnActive={screen === "lessons" || screen === "lesson"}
@@ -1631,7 +1671,8 @@ export function PreviewApp() {
             />
           </ScreenFrame>
         )}
-        {screen === "chat" && (
+        {screen === "settings" && <SettingsDialog open onClose={() => {}} workspace={null} />}
+        {(screen === "chat" || screen === "settings") && (
           <ScreenFrame
             title="What is 17 × 23?"
             active

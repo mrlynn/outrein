@@ -7,6 +7,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { TokenLens } from "../tokens/lens";
 import { TokenToggle, TokenView } from "./TokenView";
+import { useFeatures } from "../features";
 import { toDataUrl } from "../ui/images";
 
 interface Props {
@@ -239,6 +240,7 @@ export function MessageBubble({
   images,
 }: Props) {
   const [tokensOn, setTokensOn] = useState(tokensOpen);
+  const { lab } = useFeatures();
   if (role === "user") {
     const files = revertFiles?.length ? revertFiles.join(", ") : "files changed after this message";
     return (
@@ -313,7 +315,7 @@ export function MessageBubble({
         </Box>
       )}
       <ThinkBlock text={thought} streaming={streaming} />
-      {!streaming && (
+      {!streaming && lab && (
         <TokenToggle pressed={tokensOn} onToggle={() => setTokensOn((value) => !value)} />
       )}
       {empty && streaming && !thought && (
@@ -334,10 +336,10 @@ export function MessageBubble({
           Thinking
         </Typography>
       )}
-      {tokensOn && (
+      {lab && tokensOn && (
         <TokenView lens={tokens ?? null} divergeAt={divergeAt} divergeLabel={divergeLabel} pinnedPopover={pinnedPopover} />
       )}
-      {!empty && !tokensOn && (
+      {!empty && !(lab && tokensOn) && (
         <Box
           className="selectable"
           sx={{

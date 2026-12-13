@@ -313,6 +313,26 @@ fn save_lesson_progress(
 }
 
 #[tauri::command]
+fn get_ui_lab(state: State<'_, AppState>) -> AppResult<bool> {
+    let conn = state.db.lock().unwrap();
+    db::ui_lab(&conn)
+}
+
+#[tauri::command]
+fn set_ui_lab(app: tauri::AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<bool> {
+    {
+        let conn = state.db.lock().unwrap();
+        db::set_setting(
+            &conn,
+            db::SETTING_UI_LAB,
+            if enabled { "on" } else { "off" },
+        )?;
+    }
+    menu::refresh(&app, enabled).map_err(|err| AppError::Other(err.to_string()))?;
+    Ok(enabled)
+}
+
+#[tauri::command]
 fn set_shell_sandbox(state: State<'_, AppState>, enabled: bool) -> AppResult<RuntimeSettings> {
     let conn = state.db.lock().unwrap();
     db::set_setting(
@@ -3303,11 +3323,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            menu::install(app.handle())?;
             let dir = app.path().app_data_dir()?;
             let db_path = dir.join("openharness.db");
             let data_dir = dir.clone();
-            app.manage(AppState::open(dir)?);
+            let state = AppState::open(dir)?;
+            let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
+            app.manage(state);
+            menu::install(app.handle(), lab)?;
             std::thread::spawn(move || {
                 if let Ok(conn) = db::open(&db_path) {
                     let _ = scratch::prune(&conn, &data_dir, std::time::SystemTime::now());
@@ -3334,6 +3356,8 @@ pub fn run() {
             list_lessons,
             save_lesson_progress,
             set_shell_sandbox,
+            get_ui_lab,
+            set_ui_lab,
             list_embedding_models,
             index_status,
             index_workspace,

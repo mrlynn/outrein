@@ -8,18 +8,68 @@ import CloseIcon from "@mui/icons-material/CancelRounded";
 import ExploreIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import ScienceIcon from "@mui/icons-material/ScienceOutlined";
 import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
-import { modelName, type Conversation, type RunSummary } from "../api";
+import SchoolIcon from "@mui/icons-material/SchoolOutlined";
+import NewChatIcon from "@mui/icons-material/EditOutlined";
+import { modelName, type Conversation } from "../api";
+import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
 
 export type Section = "explore" | "compare" | "test" | "runs" | "chat";
 
-const NAV: { id: Section; label: string; hint: string }[] = [
-  { id: "explore", label: "Explore", hint: "⌘1" },
-  { id: "compare", label: "Compare", hint: "⌘2" },
-  { id: "test", label: "Test", hint: "⌘3" },
-  { id: "runs", label: "Runs", hint: "⌘4" },
-  { id: "chat", label: "Chat", hint: "⌘5" },
+/** Lab and learning sections, shown when Settings › General › Show Lab and learning is on. */
+const LAB_NAV: { id: Section; label: string; hint: string; Icon: typeof ChatIcon }[] = [
+  { id: "explore", label: "Models", hint: "⌘1", Icon: ExploreIcon },
+  { id: "compare", label: "Compare", hint: "⌘2", Icon: CompareArrowsIcon },
+  { id: "test", label: "Test", hint: "⌘3", Icon: ScienceIcon },
+  { id: "runs", label: "Runs", hint: "⌘4", Icon: TimelineIcon },
 ];
+
+function LabItem({
+  label,
+  ariaLabel,
+  hint,
+  Icon,
+  active,
+  onClick,
+}: {
+  label: string;
+  ariaLabel?: string;
+  hint?: string;
+  Icon: typeof ChatIcon;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-current={active ? "page" : undefined}
+      aria-label={ariaLabel ?? label}
+      onClick={onClick}
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 1,
+        mx: 0.5,
+        px: 0.75,
+        py: 0.5,
+        border: 0,
+        borderRadius: "var(--oh-radius-xs)",
+        bgcolor: active ? "var(--oh-fill-2)" : "transparent",
+        color: "var(--oh-label)",
+        font: "inherit",
+        textAlign: "left",
+        cursor: "pointer",
+        "&:hover": { bgcolor: active ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      <Icon sx={{ fontSize: 15, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+      <Typography sx={{ fontSize: 13, fontWeight: active ? 600 : 400, flex: 1 }}>{label}</Typography>
+      {hint && <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{hint}</Typography>}
+    </Box>
+  );
+}
 
 export interface BackendStatus {
   modelCount: number;
@@ -35,6 +85,8 @@ interface Props {
   onSearch: (s: string) => void;
   searchRef?: Ref<HTMLInputElement>;
   onSelect: (id: string) => void;
+  /** Starts a new chat. */
+  onNewChat?: () => void;
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
   /** Save the chat as Markdown. */
@@ -43,8 +95,6 @@ interface Props {
   status: BackendStatus;
   section: Section;
   onSection: (section: Section) => void;
-  recentRuns?: RunSummary[];
-  onOpenRun?: (id: string) => void;
   onLearn?: () => void;
   learnActive?: boolean;
   learnProgress?: string;
@@ -186,6 +236,7 @@ export function Sidebar({
   onSearch,
   searchRef,
   onSelect,
+  onNewChat,
   onDelete,
   onRename,
   onExport,
@@ -193,15 +244,15 @@ export function Sidebar({
   status,
   section,
   onSection,
-  recentRuns = [],
-  onOpenRun,
   onLearn,
   learnActive = false,
   learnProgress,
 }: Props) {
+  const { lab } = useFeatures();
   const selected = conversations.find((c) => c.id === selectedId);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const inChat = section === "chat" && !learnActive;
 
   const q = search.trim().toLowerCase();
   const rows = collapseGroups(conversations).filter(
@@ -234,87 +285,41 @@ export function Sidebar({
     >
       <Box data-tauri-drag-region sx={{ height: "var(--oh-toolbar-h)", flexShrink: 0 }} />
 
-      <Box component="nav" aria-label="Sections" sx={{ px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 0.25 }}>
-        {NAV.map((item) => {
-          const active = !learnActive && section === item.id;
-          const Icon =
-            item.id === "explore"
-              ? ExploreIcon
-              : item.id === "compare"
-                ? CompareArrowsIcon
-                : item.id === "test"
-                  ? ScienceIcon
-                  : item.id === "runs"
-                    ? TimelineIcon
-                    : ChatIcon;
-          return (
-            <Box
-              key={item.id}
-              role="button"
-              tabIndex={0}
-              aria-current={active ? "page" : undefined}
-              aria-label={item.label}
-              onClick={() => onSection(item.id)}
-              onKeyDown={(e) => {
-                if (isActivateKey(e.key)) {
-                  e.preventDefault();
-                  onSection(item.id);
-                }
-              }}
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1,
-                mx: 0.5,
-                px: 1,
-                py: 0.6,
-                borderRadius: "var(--oh-radius-xs)",
-                bgcolor: active ? "var(--oh-fill-2)" : "transparent",
-                color: "var(--oh-label)",
-                "&:hover": { bgcolor: active ? "var(--oh-fill-2)" : "var(--oh-fill)" },
-              }}
-            >
-              <Icon sx={{ fontSize: 16, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
-              <Typography sx={{ fontSize: 13, fontWeight: active ? 600 : 500, flex: 1 }}>{item.label}</Typography>
-              <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{item.hint}</Typography>
-            </Box>
-          );
-        })}
-        {onLearn && (
+      <Box sx={{ px: 1.25, pb: 1, display: "flex", flexDirection: "column", gap: 1 }}>
+        {onNewChat && (
           <Box
             component="button"
             type="button"
-            aria-current={learnActive ? "page" : undefined}
-            aria-label={learnProgress ? `Learn, ${learnProgress}` : "Learn"}
-            onClick={onLearn}
+            onClick={onNewChat}
+            aria-label="New chat"
             sx={{
               display: "flex",
               alignItems: "center",
               gap: 1,
-              mx: 0.5,
-              mt: 0.5,
+              height: 30,
               px: 1,
-              py: 0.6,
-              border: 0,
-              bgcolor: learnActive ? "var(--oh-fill-2)" : "transparent",
+              border: "0.5px solid var(--oh-separator)",
+              borderRadius: "8px",
+              bgcolor: "var(--oh-content)",
+              boxShadow: "0 1px 1px rgba(0,0,0,0.04)",
               color: "var(--oh-label)",
-              borderRadius: "var(--oh-radius-xs)",
               font: "inherit",
-              textAlign: "left",
+              fontSize: 13,
+              fontWeight: 500,
               cursor: "pointer",
-              "&:hover": { bgcolor: learnActive ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+              "&:hover": { bgcolor: "var(--oh-fill)" },
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <Typography sx={{ fontSize: 13, fontWeight: learnActive ? 600 : 500, flex: 1, color: "var(--oh-label-2)" }}>Learn</Typography>
-            {learnProgress && (
-              <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{learnProgress}</Typography>
-            )}
+            <NewChatIcon sx={{ fontSize: 16, color: "var(--oh-label-2)" }} />
+            <Box component="span" sx={{ flex: 1, textAlign: "left" }}>
+              New chat
+            </Box>
+            <Box component="span" sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+              ⌘N
+            </Box>
           </Box>
         )}
-      </Box>
-
-      {section === "chat" && (
-      <Box sx={{ px: 1.25, pb: 1 }}>
         <Box
           sx={{
             display: "flex",
@@ -335,7 +340,7 @@ export function Sidebar({
             onKeyDown={(e) => {
               if (e.key === "Escape") onSearch("");
             }}
-            placeholder="Search"
+            placeholder="Search chats"
             inputProps={{ "aria-label": "Search chats" }}
             sx={{ flex: 1, fontSize: 13, "& input": { p: 0 } }}
           />
@@ -346,92 +351,88 @@ export function Sidebar({
           )}
         </Box>
       </Box>
-      )}
 
       <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
-        {section !== "chat" && (
-          <Box component="nav" aria-label="Recent runs" sx={{ px: 0.5 }}>
-            <Typography sx={{ px: 1.75, pt: 0.5, pb: 0.5, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
-              Recent
-            </Typography>
-            {recentRuns.length === 0 && (
-              <Typography sx={{ px: 1.75, py: 1, fontSize: 12, color: "var(--oh-label-2)" }}>
-                Chats, probes, and bake-offs show up here.
-              </Typography>
-            )}
-            {recentRuns.slice(0, 8).map((run) => (
-              <Box
-                key={`${run.kind}-${run.id}`}
-                component="button"
-                type="button"
-                onClick={() => onOpenRun?.(run.id)}
-                onKeyDown={(event) => {
-                  if (isActivateKey(event.key)) {
-                    event.preventDefault();
-                    onOpenRun?.(run.id);
-                  }
-                }}
-                sx={{
-                  display: "block",
-                  width: "calc(100% - 16px)",
-                  mx: 1,
-                  textAlign: "left",
-                  border: 0,
-                  cursor: "pointer",
-                  font: "inherit",
-                  color: "inherit",
-                  bgcolor: "transparent",
-                  px: 1,
-                  py: 0.6,
-                  borderRadius: "6px",
-                  "&:hover": { bgcolor: "var(--oh-fill)" },
-                }}
-              >
-                <Typography noWrap sx={{ fontSize: 13 }}>{run.title}</Typography>
-                <Typography noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
-                  {run.kind} · {run.subtitle}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        )}
-        {section === "chat" && conversations.length === 0 && (
+        {conversations.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
             Your chats appear here. Press ⌘N to start one.
           </Typography>
         )}
-        {section === "chat" && conversations.length > 0 && rows.length === 0 && (
+        {conversations.length > 0 && rows.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
             No chats match “{search}”.
           </Typography>
         )}
-        {section === "chat" && (
-          <Box component="nav" aria-label="Chats">
-            {groups.map((g) => (
-          <Box key={g.label} sx={{ mb: 1 }}>
-            <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
-              {g.label}
-            </Typography>
-            {g.rows.map((r) => (
-              <SidebarRow
-                key={r.conv.id}
-                row={r}
-                selected={r.conv.id === selectedId || (!!r.conv.compareGroup && r.conv.compareGroup === selected?.compareGroup)}
-                onSelect={() => onSelect(r.conv.id)}
-                onContext={(e) => setMenu({ x: e.clientX, y: e.clientY, id: r.conv.id })}
-                onRenameStart={() => setRenaming(r.conv.id)}
-                renaming={renaming === r.conv.id}
-                onRenameDone={(title) => {
-                  setRenaming(null);
-                  if (title && title.trim() && title.trim() !== r.conv.title) onRename(r.conv.id, title.trim());
-                }}
-              />
-            ))}
-          </Box>
-            ))}
-          </Box>
-        )}
+        <Box component="nav" aria-label="Chats">
+          {groups.map((g) => (
+            <Box key={g.label} sx={{ mb: 1 }}>
+              <Typography sx={{ px: 2.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
+                {g.label}
+              </Typography>
+              {g.rows.map((r) => (
+                <SidebarRow
+                  key={r.conv.id}
+                  row={r}
+                  selected={
+                    (inChat || section === "compare") &&
+                    (r.conv.id === selectedId || (!!r.conv.compareGroup && r.conv.compareGroup === selected?.compareGroup))
+                  }
+                  onSelect={() => onSelect(r.conv.id)}
+                  onContext={(e) => setMenu({ x: e.clientX, y: e.clientY, id: r.conv.id })}
+                  onRenameStart={() => setRenaming(r.conv.id)}
+                  renaming={renaming === r.conv.id}
+                  onRenameDone={(title) => {
+                    setRenaming(null);
+                    if (title && title.trim() && title.trim() !== r.conv.title) onRename(r.conv.id, title.trim());
+                  }}
+                />
+              ))}
+            </Box>
+          ))}
+        </Box>
       </Box>
+
+      {lab && (
+        <Box
+          component="nav"
+          aria-label="Lab"
+          sx={{
+            mx: 1,
+            mb: 1,
+            py: 0.5,
+            flexShrink: 0,
+            borderRadius: "9px",
+            bgcolor: "var(--oh-fill)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 0.125,
+          }}
+        >
+          <Typography sx={{ px: 1.25, pt: 0.25, pb: 0.25, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
+            Lab
+          </Typography>
+          {LAB_NAV.map((item) => (
+            <LabItem
+              key={item.id}
+              label={item.label}
+              hint={item.hint}
+              Icon={item.Icon}
+              active={!learnActive && section === item.id}
+              onClick={() => onSection(item.id)}
+            />
+          ))}
+          {onLearn && (
+            <LabItem
+              label="Lessons"
+              ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
+              hint={learnProgress}
+              Icon={SchoolIcon}
+              active={learnActive}
+              onClick={onLearn}
+            />
+          )}
+        </Box>
+      )}
 
       <Box
         sx={{

@@ -7,6 +7,7 @@ import { NotInTauri } from "./components/NotInTauri";
 import { PreviewApp } from "./preview";
 import { initialScheme, makeTheme, systemAccent } from "./theme";
 import { ChromeProvider } from "./components/frame";
+import { FeaturesProvider } from "./features";
 import "./styles/native.css";
 
 if (isTauri()) document.documentElement.classList.add("native");
@@ -25,7 +26,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
         {new URLSearchParams(window.location.search).get("preview") === "1" ? (
           <PreviewApp />
         ) : isTauri() ? (
-          <App />
+          <FeaturesProvider>
+            <App />
+          </FeaturesProvider>
         ) : (
           <NotInTauri />
         )}

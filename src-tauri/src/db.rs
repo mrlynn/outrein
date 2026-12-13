@@ -850,6 +850,14 @@ pub fn delete_mcp_server(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// "on" shows the Lab and learning sections (Explore, Compare, Test, Runs,
+/// Lessons) and their links on replies. Missing means off.
+pub const SETTING_UI_LAB: &str = "ui_lab";
+
+pub fn ui_lab(conn: &Connection) -> AppResult<bool> {
+    Ok(get_setting(conn, SETTING_UI_LAB)?.as_deref() == Some("on"))
+}
+
 pub fn get_setting(conn: &Connection, key: &str) -> AppResult<Option<String>> {
     Ok(conn
         .query_row(

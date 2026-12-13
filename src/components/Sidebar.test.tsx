@@ -2,12 +2,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Sidebar, type Section } from "./Sidebar";
+import { StaticFeatures } from "../features";
 
 const status = { modelCount: 2, reachable: ["Ollama"], unreachable: [], loading: false };
 
-function renderSidebar(section: Section, onSection = vi.fn()) {
+function renderSidebar(section: Section, onSection = vi.fn(), lab = true, onNewChat = vi.fn()) {
   const searchRef = { current: null };
   render(
+    <StaticFeatures lab={lab}>
     <Sidebar
       conversations={[]}
       selectedId={null}
@@ -15,34 +17,53 @@ function renderSidebar(section: Section, onSection = vi.fn()) {
       onSearch={() => {}}
       searchRef={searchRef}
       onSelect={() => {}}
+      onNewChat={onNewChat}
       onDelete={() => {}}
       onRename={() => {}}
       onOpenSettings={() => {}}
+      onLearn={() => {}}
       status={status}
       section={section}
       onSection={onSection}
-    />,
+    />
+    </StaticFeatures>,
   );
   return onSection;
 }
 
 describe("Sidebar", () => {
-  it("activates a section with Space and does not nest the section nav", async () => {
+  it("activates a Lab section with Space and does not nest the Lab nav", async () => {
     const user = userEvent.setup();
     const onSection = renderSidebar("explore");
-    const sections = screen.getByRole("navigation", { name: "Sections" });
-    expect(sections.parentElement?.closest("nav")).toBeNull();
+    const lab = screen.getByRole("navigation", { name: "Lab" });
+    expect(lab.parentElement?.closest("nav")).toBeNull();
     screen.getByRole("button", { name: "Compare" }).focus();
     await user.keyboard(" ");
     expect(onSection).toHaveBeenCalledWith("compare");
   });
 
-  it("keeps Chats as a sibling landmark, not a wrapper around Sections", () => {
+  it("keeps Chats as a sibling landmark, not a wrapper around Lab", () => {
     renderSidebar("chat");
-    const sections = screen.getByRole("navigation", { name: "Sections" });
+    const lab = screen.getByRole("navigation", { name: "Lab" });
     const chats = screen.getByRole("navigation", { name: "Chats" });
-    expect(sections.contains(chats)).toBe(false);
-    expect(chats.contains(sections)).toBe(false);
+    expect(lab.contains(chats)).toBe(false);
+    expect(chats.contains(lab)).toBe(false);
+  });
+
+  it("hides the Lab sections when Lab and learning is off", () => {
+    renderSidebar("chat", vi.fn(), false);
+    expect(screen.queryByRole("navigation", { name: "Lab" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
+  });
+
+  it("starts a new chat from the button", async () => {
+    const user = userEvent.setup();
+    const onNewChat = vi.fn();
+    renderSidebar("chat", vi.fn(), false, onNewChat);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    expect(onNewChat).toHaveBeenCalled();
   });
 
   it("exports a chat as Markdown from its context menu", async () => {
