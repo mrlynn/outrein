@@ -1398,6 +1398,21 @@ export interface RunSummary {
   createdAt: string;
 }
 
+/** The versions of one chat turn, after an edit or retry (branches.rs). */
+export interface TurnVersions {
+  /** The message before the turn, or "" for the chat's first turn. */
+  anchorId: string;
+  /** The user message that starts the visible version. */
+  turnId: string;
+  /** 1-based position of the visible version, oldest first. */
+  current: number;
+  total: number;
+  /** Stored version to show for ‹, if any. */
+  prev: string | null;
+  /** Stored version to show for ›, if any. */
+  next: string | null;
+}
+
 export interface TurnEdit {
   messageId: string;
   files: string[];
@@ -1760,6 +1775,16 @@ export const api = {
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   listMessages: (conversationId: string) =>
     invoke<Message[]>("list_messages", { conversationId }),
+  /** Stores the turn that starts at this user message so it can be sent again. */
+  branchTurn: (conversationId: string, messageId: string) =>
+    invoke<string>("branch_turn", { conversationId, messageId }),
+  switchVersion: (conversationId: string, branchId: string) =>
+    invoke<Message[]>("switch_version", { conversationId, branchId }),
+  turnVersions: (conversationId: string) =>
+    invoke<TurnVersions[]>("turn_versions", { conversationId }),
+  /** A new chat holding this one up to and including a message. */
+  branchChat: (conversationId: string, messageId: string) =>
+    invoke<Conversation>("branch_chat", { conversationId, messageId }),
   cancelGeneration: (conversationId: string) =>
     invoke<void>("cancel_generation", { conversationId }),
   exploreLibrary: (query: string) => invoke<ExplorePage>("explore_library", { query }),

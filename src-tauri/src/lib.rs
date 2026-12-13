@@ -2,6 +2,7 @@ mod agent;
 mod backend;
 mod bakeoff;
 mod board;
+mod branches;
 mod cards;
 mod catalog;
 mod changeset;
@@ -310,6 +311,59 @@ fn save_lesson_progress(
         completed,
         answers,
     )
+}
+
+/// Stores the turn that starts at this user message, so it can be sent again
+/// (edit or retry). Returns the anchor the versions hang off.
+#[tauri::command]
+fn branch_turn(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    message_id: String,
+) -> AppResult<String> {
+    if state.running.lock().unwrap().contains_key(&conversation_id) {
+        return Err(AppError::Other(
+            "Stop the reply before editing or retrying.".into(),
+        ));
+    }
+    let conn = state.db.lock().unwrap();
+    branches::branch_at(&conn, &conversation_id, &message_id)
+}
+
+#[tauri::command]
+fn switch_version(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    branch_id: String,
+) -> AppResult<Vec<db::Message>> {
+    if state.running.lock().unwrap().contains_key(&conversation_id) {
+        return Err(AppError::Other(
+            "Stop the reply before switching versions.".into(),
+        ));
+    }
+    let conn = state.db.lock().unwrap();
+    branches::switch_to(&conn, &conversation_id, &branch_id)?;
+    db::list_messages(&conn, &conversation_id)
+}
+
+#[tauri::command]
+fn turn_versions(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Vec<branches::TurnVersions>> {
+    let conn = state.db.lock().unwrap();
+    branches::versions(&conn, &conversation_id)
+}
+
+/// A new chat holding this chat up to and including one message.
+#[tauri::command]
+fn branch_chat(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    message_id: String,
+) -> AppResult<Conversation> {
+    let conn = state.db.lock().unwrap();
+    branches::copy_to_new_chat(&conn, &conversation_id, &message_id)
 }
 
 #[tauri::command]
@@ -3358,6 +3412,10 @@ pub fn run() {
             set_shell_sandbox,
             get_ui_lab,
             set_ui_lab,
+            branch_turn,
+            switch_version,
+            turn_versions,
+            branch_chat,
             list_embedding_models,
             index_status,
             index_workspace,

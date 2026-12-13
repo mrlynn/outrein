@@ -14,6 +14,7 @@ import {
   type PlanDecision,
   type PlanView,
   type TurnEdit,
+  type TurnVersions,
 } from "./api";
 
 export interface RunStats {
@@ -45,6 +46,8 @@ export function useAgentRun(conversationId: string | null) {
   /** True from a routed step event until that step's message is saved. */
   const [stepLive, setStepLive] = useState(false);
   const [turnEdits, setTurnEdits] = useState<TurnEdit[]>([]);
+  /** Turns with more than one version, for the ‹ n / m › navigator. */
+  const [versions, setVersions] = useState<TurnVersions[]>([]);
   const [review, setReview] = useState<ChangesetView | null>(null);
   const [reviewLocked, setReviewLocked] = useState(false);
   const [plan, setPlan] = useState<PlanView | null>(null);
@@ -96,10 +99,25 @@ export function useAgentRun(conversationId: string | null) {
     } else {
       setMessages([]);
       setTurnEdits([]);
+      setVersions([]);
     }
   }, [conversationId]);
 
   const busy = streamingText !== null || goal?.status === "running";
+
+  // The navigator follows the messages on screen once a run has finished.
+  useEffect(() => {
+    const id = conversationId;
+    if (!id || busy) return;
+    let live = true;
+    api
+      .turnVersions(id)
+      .then((v) => live && convRef.current === id && setVersions(v))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [conversationId, busy, messages.length]);
 
   /**
    * Streams one run's events into state. A goal runs many turns in one go, so
@@ -290,6 +308,46 @@ export function useAgentRun(conversationId: string | null) {
     [drive],
   );
 
+  /**
+   * Sends a turn again from one of the user's messages: the turn and
+   * everything after it become a stored version. Retry sends the same text,
+   * edit sends new text.
+   */
+  const resend = useCallback(
+    async (messageId: string, model: string, content: string, useTools: boolean, images: string[] = []) => {
+      const id = convRef.current;
+      if (!id) return;
+      try {
+        await api.branchTurn(id, messageId);
+      } catch (e) {
+        setError(String(e));
+        return;
+      }
+      const rest = await api.listMessages(id);
+      if (convRef.current !== id) return;
+      setMessages(rest);
+      setSuggestion(null);
+      await send(model, content, useTools, undefined, images);
+    },
+    [send],
+  );
+
+  /** Shows another version of a turn. */
+  const switchVersion = useCallback(async (branchId: string) => {
+    const id = convRef.current;
+    if (!id) return;
+    try {
+      const shown = await api.switchVersion(id, branchId);
+      if (convRef.current !== id) return;
+      setMessages(shown);
+      setStats(null);
+      setSuggestion(null);
+      setVersions(await api.turnVersions(id));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
   /** Runs (or continues) a goal in this chat until it passes or stops. */
   const runGoal = useCallback(
     async (goalId: string, model: string, moreTurns?: number, newId?: string) => {
@@ -393,6 +451,9 @@ export function useAgentRun(conversationId: string | null) {
     stepRoute,
     stepLive,
     turnEdits,
+    versions,
+    resend,
+    switchVersion,
     review,
     reviewLocked,
     plan,

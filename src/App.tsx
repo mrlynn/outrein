@@ -111,7 +111,8 @@ type CommandId =
   | "go-runs"
   | "go-chat"
   | "go-learn"
-  | "toggle-lab";
+  | "toggle-lab"
+  | "retry";
 
 /** Palette entries hidden with Lab and learning. */
 const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-explore", "go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
@@ -144,6 +145,7 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (k === ",") return "settings";
   if (k === ".") return "stop";
   if (k === "l") return "focus-composer";
+  if (k === "r") return "retry";
   if (k === "f") return "find";
   if (k === "1") return "go-explore";
   if (k === "2") return "go-compare";
@@ -786,6 +788,37 @@ export default function App() {
     run.send(model, CONTINUE_PROMPT, useTools).catch((e) => setError(String(e))).finally(loadConversations);
   };
 
+  /** Sends a turn again from one of the user's messages, as a new version. */
+  const resendTurn = (userMessageId: string, text?: string, withModel?: string) => {
+    const msg = run.messages.find((m) => m.id === userMessageId);
+    const useModel = withModel ?? model;
+    if (!msg || !useModel || busy || !selectedId) return;
+    if (withModel && withModel !== model) setModel(withModel);
+    setError(null);
+    scroll.pin();
+    run
+      .resend(userMessageId, useModel, text ?? msg.content, useTools, msg.images ?? [])
+      .catch((e) => setError(String(e)))
+      .finally(loadConversations);
+  };
+
+  /** Retries the newest turn (⌘R). */
+  const retryLatest = () => {
+    const last = [...run.messages].reverse().find((m) => m.role === "user");
+    if (last) resendTurn(last.id);
+  };
+
+  const branchToNewChat = async (messageId: string) => {
+    if (!selectedId) return;
+    try {
+      const conv = await api.branchChat(selectedId, messageId);
+      setConversations((cs) => [conv, ...cs]);
+      selectChat(conv.id);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   const step = (dir: 1 | -1) => {
     const order = chatOrder(conversations);
     if (!order.length) return;
@@ -831,6 +864,9 @@ export default function App() {
       setView("chat");
     },
     "go-learn": () => setLearning(true),
+    retry: () => {
+      if (section === "chat" && view === "chat") retryLatest();
+    },
     "toggle-lab": () => setLab(!lab),
   };
   const labRef = useRef(lab);
@@ -1409,6 +1445,25 @@ export default function App() {
                     onDecide={run.decide}
                     onRevert={run.revert}
                     fileActions={fileActions}
+                    onRetry={(id, withModel) => resendTurn(id, undefined, withModel)}
+                    onEdit={(id, text) => resendTurn(id, text)}
+                    onBranch={branchToNewChat}
+                    versions={run.versions}
+                    onSwitchVersion={(branchId) => {
+                      run.switchVersion(branchId).finally(loadConversations);
+                    }}
+                    retryModels={models.map((m) => ({ key: m.key, name: m.name }))}
+                    currentModel={model}
+                    lastRunStats={
+                      run.stats && !run.stats.cancelled
+                        ? [
+                            `${run.stats.seconds < 10 ? run.stats.seconds.toFixed(1) : Math.round(run.stats.seconds)}s`,
+                            run.stats.tokensPerSecond ? `${Math.round(run.stats.tokensPerSecond)} tok/s` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : null
+                    }
                     onInspect={
                       lab && selectedId
                         ? () => {

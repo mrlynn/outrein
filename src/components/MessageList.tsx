@@ -1,7 +1,8 @@
 import { Box, Button, Typography } from "@mui/material";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit } from "../api";
+import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit, type TurnVersions } from "../api";
+import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel } from "./MessageBubble";
 import { ToolCallCard, type FileActions } from "./ToolCallCard";
 import { useFeatures } from "../features";
@@ -33,6 +34,38 @@ interface Props {
   divergence?: { messageId: string; index: number; label: string } | null;
   /** Buttons for files the agent saved: open, show in Finder, save a copy. */
   fileActions?: FileActions;
+  /** Sends a turn again from its user message, with another model when given. */
+  onRetry?: (userMessageId: string, model?: string) => void;
+  /** Sends a turn again with new text. */
+  onEdit?: (userMessageId: string, text: string) => void;
+  /** Copies the chat through this message into a new chat. */
+  onBranch?: (messageId: string) => void;
+  /** Turns with more than one version. */
+  versions?: TurnVersions[];
+  onSwitchVersion?: (branchId: string) => void;
+  /** Models offered under Retry. */
+  retryModels?: RetryModel[];
+  currentModel?: string;
+  /** Time and speed of the newest run, shown under its reply. */
+  lastRunStats?: string | null;
+}
+
+/** For each message index that ends a turn, the user message that started it. */
+export function turnEnds(messages: Message[]): Map<number, string> {
+  const ends = new Map<number, string>();
+  let start: string | null = null;
+  let last = -1;
+  messages.forEach((m, i) => {
+    if (m.role === "user") {
+      if (start && last >= 0) ends.set(last, start);
+      start = m.id;
+      last = -1;
+    } else if (m.role === "assistant" && start) {
+      last = i;
+    }
+  });
+  if (start && last >= 0) ends.set(last, start);
+  return ends;
 }
 
 export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"; children: React.ReactNode; onClose?: () => void }) {
@@ -82,14 +115,28 @@ export function MessageList({
   onComparePrompt,
   divergence,
   fileActions,
+  onRetry,
+  onEdit,
+  onBranch,
+  versions = [],
+  onSwitchVersion,
+  retryModels,
+  currentModel,
+  lastRunStats,
 }: Props) {
   const busy = streamingText !== null;
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
+  const ends = turnEnds(messages);
+  const versionOf = new Map(versions.map((v) => [v.turnId, v]));
+  const lastEnd = Math.max(-1, ...ends.keys());
 
   return (
     <>
-      {messages.map((m) => {
+      {messages.map((m, i) => {
         if (m.role === "tool") return null;
+        const turn = ends.get(i);
+        // The newest turn's actions wait until its reply has finished.
+        const showActions = !!turn && (onRetry || onBranch || versionOf.has(turn)) && !(busy && i === lastEnd);
         const name = m.role === "assistant" && m.model ? modelName(m.model) : null;
         const edit = m.role === "user" ? edits.get(m.id) : undefined;
         return (
@@ -107,6 +154,8 @@ export function MessageList({
                 images={m.role === "user" ? m.images : undefined}
                 divergeAt={divergence?.messageId === m.id ? divergence.index : undefined}
                 divergeLabel={divergence?.messageId === m.id ? divergence.label : undefined}
+                onEdit={m.role === "user" && onEdit ? (text) => onEdit(m.id, text) : undefined}
+                editDisabled={busy}
               />
             )}
             {!!m.toolCalls?.length && (
@@ -141,6 +190,27 @@ export function MessageList({
                   />
                 ))}
               </Box>
+            )}
+            {showActions && turn && (
+              <TurnActions
+                models={retryModels}
+                currentModel={currentModel}
+                onRetry={onRetry ? (model) => onRetry(turn, model) : undefined}
+                onBranch={
+                  onBranch
+                    ? () => {
+                        // Through the turn's last message, tool results included.
+                        const next = messages.findIndex((x, j) => j > i && x.role === "user");
+                        onBranch(messages[(next < 0 ? messages.length : next) - 1].id);
+                      }
+                    : undefined
+                }
+                versions={versionOf.get(turn)}
+                onSwitch={onSwitchVersion}
+                disabled={busy}
+                latest={i === lastEnd}
+                stats={i === lastEnd ? lastRunStats : null}
+              />
             )}
           </Box>
         );

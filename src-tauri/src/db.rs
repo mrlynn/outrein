@@ -409,6 +409,19 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation_id, path)
     );
     "#,
+    // v23: versions of a turn (branches.rs). A message with a branch_id is a
+    // stored version, hidden from the chat until it is switched back in.
+    r#"
+    CREATE TABLE message_branches (
+        id               TEXT PRIMARY KEY,
+        conversation_id  TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        anchor_id        TEXT NOT NULL,
+        created_at       TEXT NOT NULL
+    );
+    CREATE INDEX idx_branches_conversation ON message_branches(conversation_id, anchor_id);
+    ALTER TABLE messages ADD COLUMN branch_id TEXT;
+    CREATE INDEX idx_messages_branch ON messages(branch_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -680,7 +693,7 @@ pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at,
                 tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images
-         FROM messages WHERE conversation_id = ?1 ORDER BY rowid ASC",
+         FROM messages WHERE conversation_id = ?1 AND branch_id IS NULL ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id], |r| {
         let calls: Option<String> = r.get(6)?;

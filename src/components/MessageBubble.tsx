@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Box, Button, Collapse, IconButton, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Collapse, IconButton, InputBase, Tooltip, Typography } from "@mui/material";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import ContentCopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import CheckIcon from "@mui/icons-material/Check";
 import ChevronRightIcon from "@mui/icons-material/ChevronRightRounded";
@@ -31,6 +32,10 @@ interface Props {
   pinnedPopover?: number | null;
   /** Images on a user message, as bare base64 or data URLs. */
   images?: string[] | null;
+  /** On a user message: send it again with new text, as a new version of the turn. */
+  onEdit?: (text: string) => void;
+  /** Disables Edit while a reply is running. */
+  editDisabled?: boolean;
 }
 
 const THINK_OPEN = "<think>";
@@ -238,13 +243,85 @@ export function MessageBubble({
   tokensOpen = false,
   pinnedPopover = null,
   images,
+  onEdit,
+  editDisabled = false,
 }: Props) {
   const [tokensOn, setTokensOn] = useState(tokensOpen);
+  const [editing, setEditing] = useState<string | null>(null);
   const { lab } = useFeatures();
+  if (role === "user" && editing !== null && onEdit) {
+    const done = () => {
+      const text = editing.trim();
+      if (!text && !images?.length) return;
+      setEditing(null);
+      if (text !== content.trim()) onEdit(text);
+    };
+    return (
+      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2.5 }}>
+        <Box
+          sx={{
+            width: "78%",
+            border: "0.5px solid var(--oh-separator)",
+            borderRadius: "14px",
+            bgcolor: "var(--oh-content)",
+            boxShadow: "0 0 0 3px var(--oh-accent-ring)",
+            px: 1.5,
+            pt: 1,
+            pb: 0.75,
+          }}
+        >
+          <InputBase
+            autoFocus
+            multiline
+            fullWidth
+            value={editing}
+            onChange={(e) => setEditing(e.target.value)}
+            onFocus={(e) => {
+              const el = e.target as HTMLTextAreaElement;
+              el.setSelectionRange(el.value.length, el.value.length);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setEditing(null);
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                done();
+              }
+            }}
+            inputProps={{ "aria-label": "Edit message" }}
+            sx={{ fontSize: 14, lineHeight: 1.5 }}
+          />
+          <Box sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 1, mt: 0.75 }}>
+            <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)", mr: "auto" }}>
+              Sends again from here. The old version stays one click away.
+            </Typography>
+            <Button size="small" onClick={() => setEditing(null)}>
+              Cancel
+            </Button>
+            <Button size="small" variant="contained" disableElevation onClick={done} disabled={!editing.trim() && !images?.length}>
+              Send
+            </Button>
+          </Box>
+        </Box>
+      </Box>
+    );
+  }
   if (role === "user") {
     const files = revertFiles?.length ? revertFiles.join(", ") : "files changed after this message";
     return (
-      <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", mb: 2.5, animation: "oh-rise 180ms ease-out" }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-end",
+          mb: 2.5,
+          position: "relative",
+          animation: "oh-rise 180ms ease-out",
+          "&:hover .oh-user-actions, &:focus-within .oh-user-actions": { opacity: 1 },
+        }}
+      >
         {!!images?.length && (
           <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 0.75, mb: content ? 0.75 : 0, maxWidth: "78%" }}>
             {images.map((img, i) => (
@@ -282,6 +359,27 @@ export function MessageBubble({
         >
           {content}
         </Box>
+        )}
+        {onEdit && content && (
+          <Box
+            className="oh-user-actions"
+            sx={{ position: onRevert ? "static" : "absolute", right: 0, top: "100%", display: "flex", gap: 0.25, opacity: 0, transition: "opacity 120ms" }}
+          >
+            <CopyButton text={content} label="Copy message" />
+            <Tooltip title="Edit and send again">
+              <span>
+                <IconButton
+                  size="small"
+                  disabled={editDisabled}
+                  onClick={() => setEditing(content)}
+                  aria-label="Edit message"
+                  sx={{ p: 0.5, color: "var(--oh-label-2)" }}
+                >
+                  <EditIcon sx={{ fontSize: 14 }} />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Box>
         )}
         {onRevert && (
           <Tooltip title={`Restores ${files}`}>

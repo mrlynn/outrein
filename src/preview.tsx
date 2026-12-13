@@ -713,6 +713,33 @@ const CHAT: Message[] = [
   },
 ];
 
+function previewMessage(id: string, role: Message["role"], content: string, model: string | null = null): Message {
+  return {
+    id,
+    conversationId: "chat-v",
+    role,
+    content,
+    model,
+    createdAt: "2026-12-13T08:00:00Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  };
+}
+
+const VERSIONS_CHAT: Message[] = [
+  previewMessage("vu1", "user", "Give me a name for a Mac app that runs open-weight models."),
+  previewMessage("va1", "assistant", "**Hearth.** Warm, local, and it suggests the models live at home on your Mac.", "ollama::qwen3:8b"),
+  previewMessage("vu2", "user", "Shorter, and say why in one line."),
+  previewMessage(
+    "va2",
+    "assistant",
+    "**Tack.** It is what you put on a horse to ride it, and this app is what you put on a model to use it.",
+    "ollama::llama3.1:8b",
+  ),
+];
+
 const PLAN_CHAT: Message[] = [
   {
     ...CHAT[0],
@@ -829,7 +856,8 @@ type Screen =
   | "lineage"
   | "weights"
   | "pull-error"
-  | "settings";
+  | "settings"
+  | "versions";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -943,6 +971,7 @@ function screenFromHash(): Screen {
     case "weights":
     case "pull-error":
     case "settings":
+    case "versions":
     case "explore":
       return hash;
     default:
@@ -1001,6 +1030,7 @@ function sectionFor(screen: Screen): Section {
     case "tokens-popover":
     case "context":
     case "settings":
+    case "versions":
       return "chat";
     case "diverge":
       return "compare";
@@ -1668,6 +1698,41 @@ function PreviewScreens() {
               onDecide={() => {}}
               onInspect={() => {}}
               onComparePrompt={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "versions" && (
+          <ScreenFrame
+            title="Name the app"
+            active
+            width={800}
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message llama3.1:8b"
+                accessories={<ComposerSummary summary="Tools on · 8.2k context · scratch folder">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={VERSIONS_CHAT}
+              streamingText={null}
+              streamingModel=""
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+              onRetry={() => {}}
+              onEdit={() => {}}
+              onBranch={() => {}}
+              onSwitchVersion={() => {}}
+              versions={[{ anchorId: "va1", turnId: "vu2", current: 3, total: 3, prev: "b2", next: null }]}
+              retryModels={MODELS.map((m) => ({ key: m.key, name: m.name }))}
+              currentModel="ollama::llama3.1:8b"
+              lastRunStats="6.2s · 41 tok/s"
             />
           </ScreenFrame>
         )}

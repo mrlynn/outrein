@@ -120,6 +120,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
             &item("focus-composer", "Write a Message", Some("CmdOrCtrl+L"))?,
             &item("choose-model", "Choose Model…", Some("CmdOrCtrl+Shift+M"))?,
             &item("toggle-tools", "Toggle Tools", Some("CmdOrCtrl+Shift+T"))?,
+            &item("retry", "Retry Reply", Some("CmdOrCtrl+R"))?,
             &item("stop", "Stop Generating", Some("CmdOrCtrl+."))?,
             &sep()?,
             &item("prev-chat", "Previous Chat", Some("Alt+CmdOrCtrl+Up"))?,
