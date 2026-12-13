@@ -1225,6 +1225,14 @@ export default function App() {
                     onImagesChange={setDraftImages}
                     imagesAllowed={!imagesBlocked}
                     commands={slashCommands}
+                    suggestion={run.suggestion?.text}
+                    suggestionNote={run.suggestion?.summary}
+                    suggesting={run.suggesting}
+                    onAcceptSuggestion={() => {
+                      if (run.suggestion) setDraft(run.suggestion.text);
+                      run.dismissSuggestion();
+                    }}
+                    onDismissSuggestion={run.dismissSuggestion}
                     imageNote={
                       imagesBlocked && vision ? (
                         <VisionWarning

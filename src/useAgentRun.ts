@@ -10,6 +10,7 @@ import {
   type Goal,
   type GoalEvent,
   type Message,
+  type NextStepSuggestion,
   type PlanDecision,
   type PlanView,
   type TurnEdit,
@@ -48,6 +49,12 @@ export function useAgentRun(conversationId: string | null) {
   const [planLocked, setPlanLocked] = useState(false);
   /** The chat's latest goal, if it has one. Updated live while the goal runs. */
   const [goal, setGoal] = useState<Goal | null>(null);
+  /** A next message offered for the composer when the last turn ended. */
+  const [suggestion, setSuggestion] = useState<NextStepSuggestion | null>(null);
+  /** True while the next-step hook is writing that suggestion. */
+  const [suggesting, setSuggesting] = useState(false);
+  /** Counts runs, so a late suggestion from an earlier run is dropped. */
+  const runSeq = useRef(0);
   const convRef = useRef(conversationId);
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
@@ -69,6 +76,8 @@ export function useAgentRun(conversationId: string | null) {
     setPlan(null);
     setPlanLocked(false);
     setGoal(null);
+    setSuggestion(null);
+    setSuggesting(false);
     if (conversationId) {
       api.listMessages(conversationId).then(setMessages);
       api
@@ -110,6 +119,9 @@ export function useAgentRun(conversationId: string | null) {
     setReviewLocked(false);
     setPlan(null);
     setPlanLocked(false);
+    setSuggestion(null);
+    setSuggesting(false);
+    const seq = ++runSeq.current;
     const started = performance.now();
     let chunks = 0;
     let firstChunk = 0;
@@ -187,6 +199,15 @@ export function useAgentRun(conversationId: string | null) {
             setPlan(null);
             setPlanLocked(false);
             break;
+          case "suggesting":
+            if (seq === runSeq.current) setSuggesting(true);
+            break;
+          case "suggestion":
+            if (seq === runSeq.current) {
+              setSuggesting(false);
+              setSuggestion(ev.data.suggestion);
+            }
+            break;
           case "changesetResolved":
             setReview(ev.data.review);
             setReviewLocked(false);
@@ -201,6 +222,7 @@ export function useAgentRun(conversationId: string | null) {
               cancelled: ev.data.cancelled,
             });
             setStreamingText(isGoal ? "" : null);
+            setSuggesting(false);
             setAwaiting(new Set());
             setPlan(null);
             setApprovalHints({});
@@ -275,6 +297,8 @@ export function useAgentRun(conversationId: string | null) {
   );
 
 
+
+  const dismissSuggestion = useCallback(() => setSuggestion(null), []);
 
   const stop = useCallback(() => {
     if (convRef.current) api.cancelGeneration(convRef.current);
@@ -364,6 +388,9 @@ export function useAgentRun(conversationId: string | null) {
     planLocked,
     goal,
     setGoal,
+    suggestion,
+    suggesting,
+    dismissSuggestion,
     send,
     runGoal,
     stop,

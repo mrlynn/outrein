@@ -4,6 +4,7 @@ import ArrowUpIcon from "@mui/icons-material/ArrowUpwardRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
 import CloseIcon from "@mui/icons-material/CloseRounded";
+import SuggestIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import { addImages, imageFiles, IMAGE_TYPES, MAX_IMAGES } from "../ui/images";
 import type { Vision } from "../api";
 
@@ -44,6 +45,14 @@ interface Props {
   imagesAllowed?: boolean;
   /** Skills that can be run by typing `/name`. */
   commands?: SlashCommand[];
+  /** A next message offered when the last turn ended. Shown while the field is empty. */
+  suggestion?: string | null;
+  /** Why the suggestion was made: the model's read of the last answer. */
+  suggestionNote?: string;
+  /** True while the next-step hook is still writing a suggestion. */
+  suggesting?: boolean;
+  onAcceptSuggestion?: () => void;
+  onDismissSuggestion?: () => void;
 }
 
 /** The floating message field at the bottom of a chat. */
@@ -62,7 +71,13 @@ export function Composer({
   imageNote,
   imagesAllowed = true,
   commands = [],
+  suggestion,
+  suggestionNote,
+  suggesting,
+  onAcceptSuggestion,
+  onDismissSuggestion,
 }: Props) {
+  const offering = !!suggestion && !value && !busy && !disabled;
   const [dragging, setDragging] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -218,13 +233,30 @@ export function Composer({
             ))}
           </Box>
         )}
+        {offering && (
+          <Box
+            role="note"
+            aria-label="Suggested next step"
+            sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 2, pt: 1, mb: -0.75 }}
+          >
+            <Tooltip title={suggestionNote ?? "Suggested from your prompt and the last answer"}>
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, color: "var(--oh-accent)" }}>
+                <SuggestIcon sx={{ fontSize: 14 }} />
+                <Typography sx={{ fontSize: 11.5, fontWeight: 600 }}>Suggested next step</Typography>
+              </Box>
+            </Tooltip>
+            <Box sx={{ flex: 1 }} />
+            <SuggestionAction label="Use" keyHint="Tab" onClick={() => onAcceptSuggestion?.()} />
+            <SuggestionAction label="Dismiss" keyHint="Esc" onClick={() => onDismissSuggestion?.()} />
+          </Box>
+        )}
         <InputBase
           inputRef={inputRef}
           fullWidth
           multiline
           maxRows={12}
           minRows={1}
-          placeholder={placeholder}
+          placeholder={offering ? suggestion! : busy && suggesting ? "Thinking of a next step…" : placeholder}
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
@@ -252,6 +284,19 @@ export function Composer({
                 e.preventDefault();
                 e.stopPropagation();
                 setDismissed(value);
+                return;
+              }
+            }
+            if (offering && !e.nativeEvent.isComposing) {
+              if (e.key === "Tab" && !e.shiftKey) {
+                e.preventDefault();
+                onAcceptSuggestion?.();
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                onDismissSuggestion?.();
                 return;
               }
             }
@@ -341,6 +386,46 @@ export function Composer({
             </IconButton>
           )}
         </Box>
+      </Box>
+    </Box>
+  );
+}
+
+/** A small text button beside a suggestion, with its key. */
+function SuggestionAction({ label, keyHint, onClick }: { label: string; keyHint: string; onClick: () => void }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+      onClick={onClick}
+      sx={{
+        all: "unset",
+        cursor: "pointer",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.5,
+        fontSize: 11.5,
+        color: "var(--oh-label-2)",
+        borderRadius: "5px",
+        px: 0.5,
+        "&:hover": { color: "var(--oh-label)" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      {label}
+      <Box
+        component="kbd"
+        sx={{
+          fontFamily: "inherit",
+          fontSize: 10.5,
+          px: 0.5,
+          borderRadius: "4px",
+          border: "0.5px solid var(--oh-separator)",
+          color: "var(--oh-label-3)",
+        }}
+      >
+        {keyHint}
       </Box>
     </Box>
   );

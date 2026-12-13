@@ -31,6 +31,7 @@ mod lessons;
 mod lineage;
 mod mcp;
 mod menu;
+mod nextstep;
 mod ollama;
 mod openai;
 mod packs;
@@ -1120,6 +1121,19 @@ fn remove_hook(state: State<'_, AppState>, id: String) -> AppResult<()> {
 #[tauri::command]
 fn set_hooks_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<()> {
     hooks::set_enabled(&state.db.lock().unwrap(), enabled)
+}
+
+#[tauri::command]
+fn get_next_step_settings(state: State<'_, AppState>) -> AppResult<nextstep::NextStepSettings> {
+    nextstep::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_next_step_settings(
+    state: State<'_, AppState>,
+    settings: nextstep::NextStepSettings,
+) -> AppResult<nextstep::NextStepSettings> {
+    nextstep::save(&state.db.lock().unwrap(), &settings)
 }
 
 #[tauri::command]
@@ -3296,6 +3310,8 @@ pub fn run() {
             save_hook,
             remove_hook,
             set_hooks_enabled,
+            get_next_step_settings,
+            save_next_step_settings,
             get_subagent_settings,
             save_subagents,
             set_subagents_enabled,
