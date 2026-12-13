@@ -1356,6 +1356,12 @@ export interface ImageGenSettings {
   workflow: string;
   /** ComfyUI workflow in API format, for editing. Empty means no image_edit. */
   editWorkflow: string;
+  /** Have a vision model check each image and say whether to try again. */
+  review: boolean;
+  /** Model key that checks images. Empty uses the chat's own model. */
+  reviewModel: string;
+  /** Redos the agent may make in one turn after a REDO verdict. */
+  reviewRetries: number;
 }
 
 export type WebSearchProvider = "off" | "searxng" | "brave";

@@ -25,6 +25,35 @@ describe("Image backend settings", () => {
     expect(screen.getByText("Saved. The agent gets image_generate and image_edit.")).toBeTruthy();
   });
 
+  it("turns on review and picks a vision model", async () => {
+    const user = userEvent.setup();
+    setImageGen.mockImplementation(async (s) => s);
+    render(
+      <ImageGenSection
+        fixture={{ ...IMAGE_GEN_DEFAULTS, provider: "drawthings", url: "http://127.0.0.1:7860" }}
+        transformFixture
+        modelsFixture={[
+          {
+            key: "ollama::gemma3:4b",
+            name: "gemma3:4b",
+            backendId: "ollama",
+            backendName: "Ollama",
+            size: 0,
+            parameterSize: null,
+            quantization: null,
+            loaded: false,
+          } as never,
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("combobox", { name: "Review model" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: /Review each image/ }));
+    await user.click(screen.getByRole("combobox", { name: "Review model" }));
+    await user.click(screen.getByRole("option", { name: /gemma3:4b/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(setImageGen).toHaveBeenCalledWith(expect.objectContaining({ review: true, reviewModel: "ollama::gemma3:4b", reviewRetries: 2 }));
+  });
+
   it("offers editing only where the backend can edit", () => {
     const base = { ...IMAGE_GEN_DEFAULTS, url: "http://x" };
     expect(offeredTools({ ...base, provider: "openai", model: "x/z-image-turbo" })).toEqual(["image_generate"]);

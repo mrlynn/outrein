@@ -199,6 +199,9 @@ struct RunCmd {
     /// image backend is set up in Settings (they are Ask tools).
     #[arg(long, value_enum)]
     image_gen: Option<Toggle>,
+    /// Have a vision model check generated images and ask for a redo, whatever Settings say.
+    #[arg(long, value_enum)]
+    image_review: Option<Toggle>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -634,6 +637,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let skills = cmd.skills.map(Toggle::on);
     let web_search = cmd.web_search.map(Toggle::on);
     let image_gen = cmd.image_gen.map(Toggle::on);
+    let image_review = cmd.image_review.map(Toggle::on);
     let commit = cmd.commit.clone();
     let run = async {
         let inner = async {
@@ -660,6 +664,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = async {
             match image_gen {
                 Some(on) => agent::with_image_gen(on, inner).await,
+                None => inner.await,
+            }
+        };
+        let inner = async {
+            match image_review {
+                Some(on) => crate::imagereview::with_review(on, inner).await,
                 None => inner.await,
             }
         };
