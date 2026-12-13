@@ -4016,6 +4016,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "install it".into(),
