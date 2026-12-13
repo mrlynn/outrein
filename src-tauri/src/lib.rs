@@ -1376,6 +1376,9 @@ async fn stop_image_engine(state: State<'_, AppState>) -> AppResult<()> {
 async fn remove_image_engine(state: State<'_, AppState>) -> AppResult<imagegen::ImageGenSettings> {
     state.image_engine.stop().await;
     let root = state.image_engine.root().to_path_buf();
+    if let Some(bin) = imageengine::user_bin_dir() {
+        imageengine::remove_stray_links(&root, &bin);
+    }
     if root.exists() {
         std::fs::remove_dir_all(&root)
             .map_err(|e| AppError::Other(format!("could not remove {}: {e}", root.display())))?;

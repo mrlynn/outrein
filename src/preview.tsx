@@ -831,7 +831,7 @@ function engineStatusFixture(ready: boolean): ImageEngineStatus {
     blurb,
     installed: false,
     partialBytes: 0,
-    needBytes: downloadGb * 1.1e9 + 3e9,
+    needBytes: downloadGb * 1.1e9 + 3.5e9,
     recommended: false,
     ...extra,
   });
