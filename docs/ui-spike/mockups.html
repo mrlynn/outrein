@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>OpenHarness UI spike mockups</title>
+<!-- Static mockups for docs/ui-spike.md. Render one screen with ?s=<id>, e.g. ?s=chat, ?s=chat&pro=1, ?s=artifact, ?s=quick, ?s=settings, ?s=onboard. -->
+<style>
+  :root {
+    --accent: #0a7aff; --accent-soft: #e5f0ff; --sep: rgba(0,0,0,.1); --side: #f0f0f2; --content: #fff;
+    --fill: rgba(0,0,0,.05); --fill2: rgba(0,0,0,.08); --text: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
+    --code: #f6f7f9; --green: #28c840; --mono: "SF Mono", ui-monospace, Menlo, monospace;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", sans-serif; font-size: 13px; color: var(--text);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9dde3; }
+  .win { width: 1280px; height: 800px; display: flex; background: var(--content); overflow: hidden; position: relative; }
+  .lights { position: absolute; left: 18px; top: 18px; display: flex; gap: 8px; z-index: 5; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  /* Sidebar */
+  .side { width: 260px; background: var(--side); border-right: .5px solid var(--sep); display: flex; flex-direction: column; padding: 52px 10px 10px; }
+  .side .top { display: flex; gap: 6px; margin-bottom: 10px; }
+  .btn-new { flex: 1; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: #fff; border: .5px solid var(--sep); box-shadow: 0 1px 1px rgba(0,0,0,.04); font-weight: 500; }
+  .kbd { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .search { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 8px; background: var(--fill); color: var(--faint); margin-bottom: 12px; }
+  .grp { font-size: 11px; font-weight: 600; color: var(--muted); padding: 10px 8px 4px; display: flex; align-items: center; }
+  .grp .chev { margin-left: auto; color: var(--faint); }
+  .row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; white-space: nowrap; overflow: hidden; }
+  .row span.t { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .row.sel { background: var(--fill2); font-weight: 500; }
+  .row .meta { color: var(--faint); font-size: 11px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+  .spin { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--accent); border-right-color: transparent; flex-shrink: 0; }
+  .ico { width: 15px; height: 15px; flex-shrink: 0; color: var(--muted); }
+  .side .foot { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 8px; color: var(--muted); font-size: 11.5px; border-top: .5px solid var(--sep); }
+  .lab { background: rgba(0,0,0,.025); border-radius: 9px; padding-bottom: 4px; margin-top: 6px; }
+  /* Main */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .bar { height: 52px; border-bottom: .5px solid var(--sep); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 14px; }
+  .bar .title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 8px; font-weight: 600; }
+  .pill:hover, .pill.on { background: var(--fill); }
+  .caps { display: inline-flex; gap: 3px; }
+  .cap { font-size: 10px; font-weight: 600; color: var(--muted); background: var(--fill); border-radius: 4px; padding: 1px 4px; }
+  .tb { justify-self: end; display: flex; gap: 4px; color: var(--muted); }
+  .tb b { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; font-weight: 400; }
+  .tb b.on { background: var(--fill); color: var(--text); }
+  .scroll { flex: 1; overflow: hidden; display: flex; justify-content: center; }
+  .col { width: 720px; padding: 26px 0 0; }
+  .u { display: flex; justify-content: flex-end; margin: 6px 0 18px; position: relative; }
+  .u .b { background: #eef0f3; border-radius: 16px; padding: 9px 14px; max-width: 520px; line-height: 1.45; }
+  .u .acts { position: absolute; right: 0; bottom: -20px; display: flex; gap: 2px; color: var(--faint); font-size: 11px; }
+  .att { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border: .5px solid var(--sep); border-radius: 9px; padding: 6px 9px; background: #fff; font-size: 12px; }
+  .chip small { color: var(--faint); }
+  .fileic { width: 22px; height: 26px; border-radius: 4px; background: #ff3b30; color: #fff; font-size: 8px; font-weight: 700; display: grid; place-items: center; }
+  .fileic.img { background: linear-gradient(135deg,#7bc6ff,#5e5ce6); }
+  .fileic.code { background: #34c759; }
+  .a { line-height: 1.55; font-size: 13.5px; margin-bottom: 8px; }
+  .a p { margin: 0 0 10px; }
+  .a h4 { margin: 14px 0 6px; font-size: 14px; }
+  .who { font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 6px; display: flex; gap: 6px; align-items: center; }
+  .trace { border: .5px solid var(--sep); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; color: var(--muted); background: #fbfbfc; }
+  .trace b { color: var(--text); font-weight: 500; }
+  .trace .steps { display: flex; gap: 5px; margin-left: 4px; }
+  .trace .steps i { font-style: normal; font-size: 11px; background: var(--fill); border-radius: 5px; padding: 1px 6px; font-family: var(--mono); }
+  pre { background: var(--code); border: .5px solid var(--sep); border-radius: 10px; margin: 8px 0 12px; overflow: hidden; font-family: var(--mono); font-size: 12px; }
+  pre .h { display: flex; padding: 6px 12px; border-bottom: .5px solid var(--sep); color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; gap: 14px; }
+  pre .h span:first-child { margin-right: auto; }
+  pre code { display: block; padding: 10px 12px; line-height: 1.55; white-space: pre; }
+  .k { color: #ad3da4; } .s { color: #c41a16; } .f { color: #326d74; } .c { color: #8a8a8e; } .n { color: #1c00cf; } .ty { color: #3900a0; }
+  .acts2 { display: flex; align-items: center; gap: 2px; color: var(--muted); margin: 2px 0 22px -6px; }
+  .acts2 b { font-weight: 400; padding: 4px 7px; border-radius: 6px; display: inline-flex; gap: 5px; align-items: center; font-size: 12px; }
+  .acts2 b.on { background: var(--fill); color: var(--text); }
+  .acts2 .sepv { width: 1px; height: 14px; background: var(--sep); margin: 0 6px; }
+  .acts2 .stat { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .menu { position: absolute; background: rgba(255,255,255,.97); border: .5px solid var(--sep); border-radius: 10px; box-shadow: 0 12px 34px rgba(0,0,0,.18); padding: 5px; width: 240px; z-index: 9; font-size: 12.5px; }
+  .menu .mi { padding: 6px 9px; border-radius: 6px; display: flex; gap: 8px; align-items: center; }
+  .menu .mi.hi { background: var(--accent); color: #fff; }
+  .menu .mi.hi .kbd, .menu .mi.hi .cap { color: #fff; background: rgba(255,255,255,.25); }
+  .menu .hd { font-size: 10.5px; color: var(--faint); font-weight: 600; padding: 6px 9px 2px; }
+  .menu hr { border: 0; border-top: .5px solid var(--sep); margin: 4px 0; }
+  /* Composer */
+  .comp-wrap { display: flex; justify-content: center; padding: 10px 0 18px; }
+  .comp { width: 760px; border: .5px solid rgba(0,0,0,.14); border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,.06); padding: 10px 12px 9px; background: #fff; }
+  .comp .chips { display: flex; gap: 6px; margin-bottom: 8px; }
+  .comp .ph { color: var(--faint); font-size: 13.5px; padding: 2px 4px 12px; }
+  .comp .ph.typed { color: var(--text); }
+  .comp .row2 { display: flex; align-items: center; gap: 6px; }
+  .ib { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); border: .5px solid var(--sep); }
+  .seg { display: inline-flex; background: var(--fill); border-radius: 8px; padding: 2px; }
+  .seg span { padding: 4px 10px; border-radius: 6px; color: var(--muted); font-weight: 500; font-size: 12px; }
+  .seg span.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .ctl { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px; color: var(--muted); font-size: 12px; }
+  .ctl:hover { background: var(--fill); }
+  .send { flex-shrink: 0; margin-left: auto; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; }
+  .ctxbar { width: 46px; height: 4px; border-radius: 2px; background: var(--fill2); overflow: hidden; display: inline-block; }
+  .ctxbar i { display: block; height: 100%; width: 22%; background: var(--muted); }
+  /* Artifact panel */
+  .panel { width: 520px; border-left: .5px solid var(--sep); display: flex; flex-direction: column; background: #fafafb; }
+  .panel .ph2 { height: 52px; border-bottom: .5px solid var(--sep); display: flex; align-items: center; padding: 0 12px; gap: 8px; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs span { padding: 5px 10px; border-radius: 7px; color: var(--muted); font-size: 12px; }
+  .tabs span.on { background: var(--fill2); color: var(--text); font-weight: 500; }
+  .panel .body { flex: 1; padding: 16px; }
+  .frame { background: #fff; border: .5px solid var(--sep); border-radius: 10px; height: 100%; box-shadow: 0 1px 3px rgba(0,0,0,.05); overflow: hidden; }
+  .card-mini { border: .5px solid var(--sep); border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; margin: 4px 0 14px; width: 380px; background: #fff; }
+  .card-mini.on { outline: 2px solid var(--accent); outline-offset: -1px; }
+  /* Settings */
+  .sheet { position: absolute; inset: 60px 150px; background: #fff; border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,.3); display: flex; overflow: hidden; }
+  .sheet .nav { width: 200px; background: var(--side); padding: 18px 10px; }
+  .sheet .pane { flex: 1; padding: 22px 30px; overflow: hidden; }
+  .sheet h2 { font-size: 20px; margin: 0 0 16px; }
+  .form { border: .5px solid var(--sep); border-radius: 10px; margin-bottom: 18px; }
+  .fr { display: flex; align-items: center; padding: 10px 14px; border-bottom: .5px solid var(--sep); gap: 12px; }
+  .fr:last-child { border-bottom: 0; }
+  .fr .l { flex: 1; }
+  .fr .l small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; line-height: 1.4; }
+  .sel { border: .5px solid var(--sep); border-radius: 6px; padding: 3px 8px; background: #fff; box-shadow: 0 1px 1px rgba(0,0,0,.05); }
+  .sw { width: 34px; height: 20px; border-radius: 10px; background: #d1d1d6; position: relative; flex-shrink: 0; }
+  .sw::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sw.on { background: var(--green); } .sw.on::after { left: 16px; }
+  .sec-h { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px 4px; }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.18); }
+  /* Quick ask */
+  .desk { width: 1280px; height: 800px; background: linear-gradient(160deg,#3a6186 0%,#89253e 100%); position: relative; overflow: hidden; }
+  .menubar { height: 26px; background: rgba(255,255,255,.35); backdrop-filter: blur(20px); display: flex; align-items: center; padding: 0 14px; gap: 18px; font-size: 13px; font-weight: 500; color: #111; }
+  .menubar .r { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+  .qa { position: absolute; left: 340px; top: 170px; width: 600px; border-radius: 16px; background: rgba(250,250,252,.94); box-shadow: 0 30px 80px rgba(0,0,0,.45), 0 0 0 .5px rgba(0,0,0,.2); overflow: hidden; }
+  .qa .in { display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 17px; border-bottom: .5px solid var(--sep); }
+  .qa .ans { padding: 14px 18px; line-height: 1.55; font-size: 13.5px; }
+  .qa .ft { display: flex; gap: 14px; padding: 9px 16px; border-top: .5px solid var(--sep); color: var(--muted); font-size: 11.5px; background: rgba(0,0,0,.02); }
+  /* Onboarding */
+  .ob { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .ob h1 { font-size: 28px; margin: 0 0 6px; }
+  .ob .sub { color: var(--muted); margin-bottom: 26px; font-size: 14px; }
+  .obc { width: 560px; border: .5px solid var(--sep); border-radius: 14px; padding: 6px; }
+  .obr { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px; }
+  .obr.on { background: var(--accent-soft); }
+  .obr small { display: block; color: var(--muted); margin-top: 2px; }
+  .cta { background: var(--accent); color: #fff; border-radius: 9px; padding: 8px 18px; font-weight: 600; }
+  .prog { height: 5px; border-radius: 3px; background: var(--fill2); width: 160px; overflow: hidden; }
+  .prog i { display: block; height: 100%; width: 64%; background: var(--accent); }
+  .steps-ob { display: flex; gap: 8px; margin-bottom: 22px; }
+  .steps-ob i { width: 26px; height: 4px; border-radius: 2px; background: var(--fill2); }
+  .steps-ob i.on { background: var(--accent); }
+  .prompts { display: flex; gap: 8px; margin-top: 22px; flex-wrap: wrap; width: 560px; justify-content: center; }
+  .prompts span { border: .5px solid var(--sep); border-radius: 18px; padding: 6px 12px; color: var(--muted); }
+  .anno { position: absolute; background: #ffd60a; color: #1d1d1f; font-size: 11px; font-weight: 700; border-radius: 10px; width: 20px; height: 20px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,.25); z-index: 20; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const s = q.get("s") || "chat";
+const pro = q.get("pro") === "1";
+const I = {
+  plus: '<svg class="ico" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  pen: '<svg class="ico" viewBox="0 0 16 16"><path d="M3 13l1-3 7-7 2 2-7 7-3 1z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  pin: '<svg class="ico" viewBox="0 0 16 16"><path d="M6 2h4l-.5 4 2.5 2H4l2.5-2zM8 8v6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  fold: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  chat: '<svg class="ico" viewBox="0 0 16 16"><path d="M3 3h10v7H7l-3 3v-3H3z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  mag: '<svg class="ico" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2L13.5 13.5" stroke="currentColor" stroke-width="1.4"/></svg>',
+  gear: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.6"/></svg>',
+  flask: '<svg class="ico" viewBox="0 0 16 16"><path d="M6 2h4M7 2v4l-4 7h10l-4-7V2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  clip: '<svg class="ico" viewBox="0 0 16 16"><path d="M10.5 5L6 9.5a1.5 1.5 0 002 2L13 6.5a3 3 0 00-4-4L3.5 8a4.5 4.5 0 006.5 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  copy: '<svg class="ico" viewBox="0 0 16 16"><rect x="5" y="5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 10V3h7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  retry: '<svg class="ico" viewBox="0 0 16 16"><path d="M13 8a5 5 0 11-1.5-3.5M12 2v3H9" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  branch: '<svg class="ico" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="4" cy="12.5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="5.5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5v6M12 7c0 3-8 2-8 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
+  up: '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  panel: '<svg class="ico" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.3"/></svg>',
+  share: '<svg class="ico" viewBox="0 0 16 16"><path d="M8 2v8M5 5l3-3 3 3M3 9v4h10V9" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  check: '<svg class="ico" viewBox="0 0 16 16" style="color:#28c840"><circle cx="8" cy="8" r="6" fill="currentColor"/><path d="M5.5 8l2 2 3-3.5" stroke="#fff" stroke-width="1.5" fill="none"/></svg>',
+  person: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 13.5c.8-2.6 2.7-3.8 5-3.8s4.2 1.2 5 3.8" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  globe: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>',
+  mic: '<svg class="ico" viewBox="0 0 16 16"><rect x="6" y="2" width="4" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 8a4 4 0 008 0M8 12v2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+};
+
+function sidebar(sel = "Refactor the router") {
+  const row = (t, o = {}) => `<div class="row ${t === sel ? "sel" : ""}">${o.ic || ""}<span class="t">${t}</span>${o.spin ? '<i class="spin"></i>' : ""}${o.unread ? '<i class="dot"></i>' : ""}${o.meta ? `<span class="meta">${o.meta}</span>` : ""}</div>`;
+  return `<div class="side">
+    <div class="top"><div class="btn-new">${I.pen} New chat <span class="kbd">⌘N</span></div></div>
+    <div class="search">${I.mag} Search everything <span class="kbd" style="margin-left:auto">⇧⌘F</span></div>
+    <div class="grp">Pinned</div>
+    ${row("Weekly planning", { ic: I.pin })}
+    ${row("Swift concurrency notes", { ic: I.pin })}
+    <div class="grp">Projects <span class="chev">＋</span></div>
+    ${row("openharness", { ic: I.fold, meta: "12" })}
+    ${row("Home renovation", { ic: I.fold, meta: "4" })}
+    <div class="grp">Today</div>
+    ${row("Refactor the router", { ic: I.chat, spin: s !== "chat" })}
+    ${row("Summarize the Q3 PDF", { ic: I.chat, unread: true })}
+    ${row("Fix flaky upload test", { ic: I.chat })}
+    <div class="grp">Yesterday</div>
+    ${row("Draft reply to landlord", { ic: I.chat })}
+    ${row("Explain Rust lifetimes", { ic: I.chat })}
+    ${pro ? `<div class="lab"><div class="grp">${I.flask}&nbsp;Lab <span class="chev">Pro</span></div>
+      ${row("Models", { meta: "⌘1" })}${row("Compare", { meta: "⌘2" })}${row("Test &amp; probes", { meta: "⌘3" })}${row("Runs", { meta: "⌘4" })}${row("Lessons", { meta: "1 of 6" })}</div>` : ""}
+    <div class="foot"><i class="dot" style="background:var(--green)"></i> Ollama · 6 models <span style="margin-left:auto">${I.gear}</span></div>
+  </div>`;
+}
+
+function toolbar(title, panelOn) {
+  return `<div class="bar"><div class="title">${title}</div>
+    <div class="pill on">qwen3-coder:30b <span class="caps"><span class="cap">tools</span><span class="cap">32k</span></span> <span style="color:var(--faint)">▾</span></div>
+    <div class="tb"><b>${I.share}</b><b class="${panelOn ? "on" : ""}">${I.panel}</b></div></div>`;
+}
+
+function composer(typed, w) {
+  return `<div class="comp-wrap"><div class="comp" style="${w ? `width:${w}px` : ""}">
+    ${typed ? `<div class="chips"><span class="chip"><span class="fileic">PDF</span>Q3-report.pdf <small>12 pages</small></span><span class="chip"><span class="fileic img"></span>chart.png</span></div>` : ""}
+    <div class="ph ${typed ? "typed" : ""}">${typed ? "Pull the three biggest risks out of this report and check them against the chart" : "Message qwen3-coder · type / for skills, @ for files"}</div>
+    <div class="row2">
+      <span class="ib">${I.clip}</span>
+      <span class="seg"><span>Chat</span><span class="on">Agent</span><span>Plan</span></span>
+      <span class="ctl" style="white-space:nowrap">${I.fold} openharness ▾</span>
+      ${w ? "" : `<span class="ctl">${I.person} Senior engineer ▾</span><span class="ctl">${I.globe} Web</span>`}
+      <span style="margin-left:auto" class="ctl"><span class="ctxbar"><i></i></span> <span style="white-space:nowrap">7k / 32k</span></span>
+      <span class="ctl">${I.mic}</span>
+      <span class="send" style="margin-left:0">${I.up}</span>
+    </div></div></div>`;
+}
+
+function chatBody(withMenu) {
+  return `<div class="scroll"><div class="col">
+    <div class="u"><div class="b">Split <code>router.ts</code> into a route table and a matcher, keep the public API the same, and run the tests.</div></div>
+    <div class="who">qwen3-coder:30b</div>
+    <div class="trace">${I.check}<b>Worked for 41s</b> · read 3 files, edited 2, ran tests <span class="steps"><i>read router.ts</i><i>edit ×2</i><i>npm test ✓</i></span><span style="margin-left:auto">›</span></div>
+    <div class="a"><p>Done. The router is now two modules and all <b>48 tests pass</b>.</p>
+    <h4>What changed</h4>
+    <pre><div class="h"><span>src/routes/match.ts</span><span>${I.copy.replace('class="ico"','class="ico" style="width:12px;height:12px"')} Copy</span><span>Open in panel</span></div><code><span class="k">export function</span> <span class="f">match</span>(table: <span class="ty">RouteTable</span>, path: <span class="ty">string</span>) {
+  <span class="k">for</span> (<span class="k">const</span> route <span class="k">of</span> table) {
+    <span class="k">const</span> m = route.pattern.<span class="f">exec</span>(path);
+    <span class="k">if</span> (m) <span class="k">return</span> { route, params: m.groups ?? {} };
+  }
+  <span class="k">return</span> <span class="n">null</span>; <span class="c">// callers already handle null</span>
+}</code></pre>
+    <p>The old <code>resolve()</code> is kept as a thin wrapper, so nothing outside the folder needed to change.</p></div>
+    <div class="acts2"><b>${I.copy}</b><b class="${withMenu ? "on" : ""}">${I.retry} Retry ▾</b><b>${I.branch} Branch</b><span class="sepv"></span><b>‹</b><span style="font-size:12px">2 / 2</span><b>›</b><span class="stat">41s · 38 tok/s · 1,204 tokens</span></div>
+  </div></div>
+  ${withMenu ? `<div class="menu" style="left:436px;top:542px">
+    <div class="hd">Retry with</div>
+    <div class="mi hi">qwen3-coder:30b <span class="kbd" style="margin-left:auto">⌘R</span></div>
+    <div class="mi">gemma3:12b <span class="caps" style="margin-left:auto"><span class="cap">vision</span></span></div>
+    <div class="mi">llama3.1:8b</div>
+    <hr><div class="mi">Retry with more detail</div>
+  </div>` : ""}`;
+}
+
+const screens = {
+  chat: () => `<div class="win"><div class="lights"><i></i><i></i><i></i></div>${sidebar()}<div class="main">${toolbar("Refactor the router")}${chatBody(true)}${composer(false)}</div>
+    <div class="anno" style="left:236px;top:30px">1</div><div class="anno" style="left:700px;top:4px">2</div><div class="anno" style="left:575px;top:156px">3</div><div class="anno" style="left:414px;top:540px">4</div><div class="anno" style="left:470px;top:782px">5</div>${pro ? '<div class="anno" style="left:232px;top:510px">6</div>' : ""}</div>`,
+  artifact: () => `<div class="win"><div class="lights"><i></i><i></i><i></i></div>${sidebar("Summarize the Q3 PDF")}<div class="main">${toolbar("Summarize the Q3 PDF", true)}
+    <div class="scroll"><div class="col" style="width:520px">
+      <div class="att"><span class="chip"><span class="fileic">PDF</span>Q3-report.pdf <small>12 pages</small></span><span class="chip"><span class="fileic img"></span>chart.png</span></div>
+      <div class="u"><div class="b">Turn the three biggest risks into a one-page dashboard I can show the team.</div></div>
+      <div class="who">qwen3-coder:30b</div>
+      <div class="a"><p>Here's a one-page dashboard. Supplier concentration is the largest risk by far; the chart backs that up.</p></div>
+      <div class="card-mini on"><span class="fileic code">HTML</span><div><b>q3-risks.html</b><div style="color:var(--muted);font-size:11.5px">Dashboard · 3 sections · saved in scratch</div></div><span style="margin-left:auto;color:var(--accent)">Open ›</span></div>
+      <div class="acts2"><b>${I.copy}</b><b>${I.retry} Retry ▾</b><b>${I.branch} Branch</b></div>
+    </div></div>${composer(false, 500)}</div>
+    <div class="panel"><div class="ph2"><div class="tabs"><span class="on">Preview</span><span>Code</span></div><span style="margin-left:auto;color:var(--muted)">q3-risks.html · v2 ‹ ›</span><span class="ctl">Save as…</span></div>
+      <div class="body"><div class="frame"><div style="padding:20px">
+        <div style="font-size:18px;font-weight:700;margin-bottom:4px">Q3 risk dashboard</div><div style="color:var(--muted);margin-bottom:16px">From Q3-report.pdf, pages 3-9</div>
+        ${[["Supplier concentration", "62% of parts from two vendors", 86, "#ff3b30"], ["FX exposure", "EUR revenue up to 41%", 58, "#ff9500"], ["Hiring lag", "14 open roles over 90 days", 37, "#ffcc00"]].map(([t, d, v, c]) => `<div style="border:.5px solid var(--sep);border-radius:10px;padding:12px;margin-bottom:10px"><div style="display:flex"><b>${t}</b><span style="margin-left:auto;font-weight:700;color:${c}">${v}</span></div><div style="color:var(--muted);font-size:12px;margin:3px 0 8px">${d}</div><div style="height:6px;background:var(--fill2);border-radius:3px"><div style="width:${v}%;height:100%;background:${c};border-radius:3px"></div></div></div>`).join("")}
+      </div></div></div></div></div>`,
+  quick: () => `<div class="desk"><div class="menubar"><b></b><span>Finder</span><span>File</span><span>Edit</span><span>View</span><div class="r"><span style="background:rgba(0,0,0,.15);border-radius:5px;padding:1px 6px">◆</span><span>Sun 13 Dec 4:22 PM</span></div></div>
+    <div class="qa"><div class="in">${I.chat.replace('class="ico"','class="ico" style="width:20px;height:20px"')} <span>What's the zsh flag to keep history across sessions?</span></div>
+      <div class="ans"><div class="who">llama3.1:8b · fast</div>Add these to <code>~/.zshrc</code>:<pre><code><span class="k">setopt</span> SHARE_HISTORY INC_APPEND_HISTORY
+HISTSIZE=<span class="n">50000</span>; SAVEHIST=<span class="n">50000</span></code></pre></div>
+      <div class="ft"><span>↩ Ask</span><span>⌘↩ Continue in app</span><span>⌘C Copy answer</span><span style="margin-left:auto">⌥Space to toggle</span></div></div>
+    <div style="position:absolute;right:120px;top:34px;width:220px;background:rgba(250,250,252,.95);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.3);padding:6px;font-size:12.5px">
+      <div class="mi" style="padding:6px 9px">New Quick Ask <span class="kbd" style="margin-left:auto">⌥Space</span></div><div class="mi" style="padding:6px 9px">Open OpenHarness</div><hr style="border:0;border-top:.5px solid var(--sep)"><div style="padding:4px 9px;color:var(--muted);font-size:11px">Running</div><div style="padding:6px 9px;display:flex;gap:6px;align-items:center"><i class="spin"></i>Refactor the router</div><div style="padding:6px 9px;display:flex;gap:6px;align-items:center"><i class="dot"></i>Summarize the Q3 PDF · done</div></div></div>`,
+  settings: () => `<div class="win"><div class="lights"><i></i><i></i><i></i></div>${sidebar()}<div class="main">${toolbar("Refactor the router")}${chatBody(false)}</div><div class="dim"></div>
+    <div class="sheet"><div class="nav">
+      ${["General", "Models", "Assistants", "Memory", "Agent &amp; tools", "Connections", "Images", "Shortcuts", "Advanced"].map((t, i) => `<div class="row ${i === 0 ? "sel" : ""}">${t}</div>`).join("")}
+    </div><div class="pane"><h2>General</h2>
+      <div class="sec-h">Chat</div>
+      <div class="form">
+        <div class="fr"><div class="l">Default model<small>New chats start with this. Each chat remembers its own.</small></div><span class="sel">qwen3-coder:30b ▾</span></div>
+        <div class="fr"><div class="l">Quick Ask model<small>A small fast model for the ⌥Space panel.</small></div><span class="sel">llama3.1:8b ▾</span></div>
+        <div class="fr"><div class="l">Send with<small></small></div><span class="sel">Return ▾</span></div>
+        <div class="fr"><div class="l">Name chats automatically<small>The model writes a short title after the first reply.</small></div><span class="sw on"></span></div>
+      </div>
+      <div class="sec-h">App</div>
+      <div class="form">
+        <div class="fr"><div class="l">Appearance</div><span class="sel">System ▾</span></div>
+        <div class="fr"><div class="l">Quick Ask shortcut</div><span class="sel">⌥ Space</span></div>
+        <div class="fr"><div class="l">Show in menu bar</div><span class="sw on"></span></div>
+        <div class="fr" style="background:var(--accent-soft)"><div class="l"><b>Show Lab and learning</b><small>Adds Models, Compare, Test, Runs and Lessons to the sidebar, plus token views and run inspectors on replies. Nothing is deleted when it is off.</small></div><span class="sw"></span></div>
+      </div></div></div></div>`,
+  onboard: () => `<div class="win"><div class="lights"><i></i><i></i><i></i></div><div class="main"><div class="ob">
+    <div class="steps-ob"><i class="on"></i><i class="on"></i><i></i></div>
+    <h1>Pick a model to start with</h1><div class="sub">Found Ollama with 3 models. This Mac has 36 GB of memory.</div>
+    <div class="obc">
+      <div class="obr on">${I.check}<div><b>qwen3-coder:30b</b> <span class="cap">tools</span> <span class="cap">recommended</span><small>Best all-rounder that fits. Good at code and agent work. 18 GB download.</small></div><div style="margin-left:auto;text-align:right"><div class="prog"><i></i></div><small style="color:var(--muted)">11.5 of 18 GB · 2 min</small></div></div>
+      <div class="obr"><span style="width:15px"></span><div><b>gemma3:12b</b> <span class="cap">vision</span><small>Reads images. Installed.</small></div></div>
+      <div class="obr"><span style="width:15px"></span><div><b>llama3.1:8b</b> <span class="cap">fast</span><small>Quick answers. Installed. Used for Quick Ask.</small></div></div>
+    </div>
+    <div class="prompts"><span>Summarize a PDF</span><span>Clean up a folder of photos</span><span>Explain this error</span><span>Plan a refactor</span></div>
+    <div style="margin-top:26px;display:flex;gap:14px;align-items:center"><span style="color:var(--muted)">Skip</span><span class="cta">Start chatting</span></div>
+  </div></div></div>`,
+};
+document.getElementById("root").innerHTML = screens[s]();
+</script>
+</body>
+</html>
