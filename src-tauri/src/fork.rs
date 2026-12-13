@@ -474,7 +474,7 @@ async fn run_tool(
     }
     let name = call.function.name.as_str();
     let web = name == crate::websearch::WEB_SEARCH_TOOL;
-    let image = crate::imagegen::is_image_tool(name);
+    let image = crate::imagegen::is_image_tool(name) || name == crate::imageops::TRANSFORM_TOOL;
     let builtin =
         name == "verify" || web || image || tools::specs().iter().any(|spec| spec.name == name);
     if !builtin {
@@ -535,7 +535,11 @@ async fn run_tool(
             data_dir: &state.data_dir,
             latest_image: None,
         };
-        let out = crate::imagegen::run(&env, name, &call.function.arguments).await;
+        let out = if name == crate::imageops::TRANSFORM_TOOL {
+            crate::imageops::run(&env, &call.function.arguments)
+        } else {
+            crate::imagegen::run(&env, name, &call.function.arguments).await
+        };
         return (out.ok, out.text);
     }
     if review && router::is_edit(name) {

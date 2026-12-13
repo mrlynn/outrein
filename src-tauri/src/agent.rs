@@ -511,6 +511,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         let gen_settings = crate::imagegen::load(&state.db.lock().unwrap())?;
         tool_defs.extend(crate::imagegen::tool_defs(&gen_settings));
     }
+    if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
+        tool_defs.push(crate::imageops::tool_def());
+    }
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
@@ -1960,7 +1963,8 @@ async fn run_one(
     }
     let skill_call = call.name == skills::LOAD_SKILL_TOOL;
     let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
-    let image_call = crate::imagegen::is_image_tool(&call.name);
+    let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
+    let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let builtin = verify
         || delegate
         || skill_call
@@ -2168,7 +2172,11 @@ async fn run_one(
             data_dir: &state.data_dir,
             latest_image,
         };
-        let out = crate::imagegen::run(&env, &call.name, &call.arguments).await;
+        let out = if transform_call {
+            crate::imageops::run(&env, &call.arguments)
+        } else {
+            crate::imagegen::run(&env, &call.name, &call.arguments).await
+        };
         if !out.images.is_empty() {
             state
                 .tool_images
@@ -5365,6 +5373,58 @@ mod tests {
             .find(|s| s.kind == "tool_result")
             .unwrap();
         assert_eq!(step.images.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn transform_image_resizes_a_workspace_image_without_a_backend() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply(
+                "transform_image",
+                serde_json::json!({"path": "shot.png", "steps": [{"op": "resize", "width": 32}]}),
+            ),
+            text_reply("Smaller now."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        std::fs::write(
+            std::path::Path::new(&ws).join("shot.png"),
+            crate::imagegen::tests::png(64, 48),
+        )
+        .unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &permission_key("transform_image"), "allow").unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "make shot.png half size".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        let names = request_tool_names(&reqs[0]);
+        assert!(names.contains(&"transform_image".to_string()));
+        assert!(!names.contains(&"image_generate".to_string()));
+        assert!(
+            reqs[1].contains("Saved images/shot-edited.png (32×24"),
+            "{}",
+            reqs[1]
+        );
+        let conn = state.db.lock().unwrap();
+        let msgs = db::list_messages(&conn, &conv.id).unwrap();
+        assert!(msgs.iter().any(|m| m.role == "tool" && m.images.is_some()));
+        crate::imageops::set_enabled(&conn, false).unwrap();
+        assert!(!crate::imageops::enabled(&conn).unwrap());
     }
 
     #[tokio::test]

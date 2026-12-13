@@ -64,6 +64,12 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Make image", object: a.prompt ?? "", Icon: ImageIcon };
     case "image_edit":
       return { verb: "Edit image", object: a.prompt ?? "", Icon: ImageIcon };
+    case "transform_image": {
+      const steps = Array.isArray(call.arguments.steps) ? (call.arguments.steps as { op?: string }[]) : [];
+      const ops = steps.map((s) => s.op).filter(Boolean);
+      if (typeof call.arguments.format === "string") ops.push(`to ${call.arguments.format}`);
+      return { verb: "Transform image", object: [a.path, ops.join(", ")].filter(Boolean).join(" · "), Icon: ImageIcon };
+    }
     default: {
       const [server, tool] = call.name.includes("__") ? call.name.split("__", 2) : [null, call.name];
       return {

@@ -15,7 +15,7 @@ describe("Image backend settings", () => {
   it("fills the usual address and says which tools the agent gets", async () => {
     const user = userEvent.setup();
     setImageGen.mockImplementation(async (s) => s);
-    render(<ImageGenSection fixture={IMAGE_GEN_DEFAULTS} />);
+    render(<ImageGenSection fixture={IMAGE_GEN_DEFAULTS} transformFixture />);
     await user.click(screen.getByRole("combobox", { name: "Image backend" }));
     await user.click(screen.getByRole("option", { name: "Draw Things" }));
     expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).value).toBe("http://127.0.0.1:7860");
@@ -57,5 +57,18 @@ describe("Image backend settings", () => {
     expect(screen.getByText("Make image")).toBeTruthy();
     const img = screen.getByRole("img", { name: "Image from image_generate" }) as HTMLImageElement;
     expect(img.src.startsWith("data:image/png;base64,")).toBe(true);
+  });
+
+  it("names a transform by its steps", () => {
+    render(
+      <ToolCallCard
+        call={{ id: "c2", name: "transform_image", arguments: { path: "shot.png", steps: [{ op: "crop" }, { op: "box" }], format: "jpeg" } }}
+        awaitingApproval={false}
+        running={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(screen.getByText("Transform image")).toBeTruthy();
+    expect(screen.getByText("shot.png · crop, box, to jpeg")).toBeTruthy();
   });
 });

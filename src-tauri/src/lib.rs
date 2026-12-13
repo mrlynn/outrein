@@ -20,6 +20,7 @@ mod hooks;
 mod huggingface;
 mod ignore;
 mod imagegen;
+mod imageops;
 mod index;
 mod lab;
 mod lessons;
@@ -817,6 +818,15 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, imagegen::EDIT_TOOL)?,
     });
+    out.push(ToolSetting {
+        name: imageops::TRANSFORM_TOOL.into(),
+        description: "Resize, crop, rotate, flip, convert or annotate an image. Needs no model."
+            .into(),
+        risk: "Reads an image from the chat or workspace and saves the result as a new file."
+            .into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, imageops::TRANSFORM_TOOL)?,
+    });
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
             permission: agent::permission_for(&state, &t.exposed_name)?,
@@ -1058,6 +1068,16 @@ fn set_image_gen(
     settings: imagegen::ImageGenSettings,
 ) -> AppResult<imagegen::ImageGenSettings> {
     imagegen::save(&state.db.lock().unwrap(), settings)
+}
+
+#[tauri::command]
+fn get_transform_enabled(state: State<'_, AppState>) -> AppResult<bool> {
+    imageops::enabled(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_transform_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<()> {
+    imageops::set_enabled(&state.db.lock().unwrap(), enabled)
 }
 
 #[tauri::command]
@@ -2785,6 +2805,8 @@ pub fn run() {
             get_web_search,
             get_image_gen,
             set_image_gen,
+            get_transform_enabled,
+            set_transform_enabled,
             set_web_search,
             test_web_search,
             set_skill_enabled,
