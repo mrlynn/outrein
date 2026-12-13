@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -895,7 +895,8 @@ type Screen =
   | "versions"
   | "rendering"
   | "find"
-  | "search";
+  | "search"
+  | "attach";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1013,6 +1014,7 @@ function screenFromHash(): Screen {
     case "rendering":
     case "find":
     case "search":
+    case "attach":
     case "explore":
       return hash;
     default:
@@ -1075,6 +1077,7 @@ function sectionFor(screen: Screen): Section {
     case "rendering":
     case "find":
     case "search":
+    case "attach":
       return "chat";
     case "diverge":
       return "compare";
@@ -1133,6 +1136,83 @@ async function previewSearch(query: string): Promise<SearchHit[]> {
   ];
 }
 const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "imagegen-chat", "next-step", "slash", "skills"]);
+
+const ATTACH_REPORT: Attachment = {
+  name: "Q3 board report.pdf",
+  kind: "pdf",
+  size: 1_284_000,
+  pages: 14,
+  text: "[Page 1]\nQ3 board report\n\nRevenue grew 12% quarter on quarter to $4.2M. Gross margin held at 71%.\n\n[Page 2]\nHiring: 6 of 9 planned roles filled. Two senior engineering roles moved to Q4.\n".repeat(40),
+};
+const ATTACH_CHAT: Message[] = [
+  {
+    id: "at1",
+    conversationId: "pa",
+    role: "user",
+    content: "Pull out the three numbers the board will ask about.",
+    model: null,
+    createdAt: new Date(PREVIEW_NOW).toISOString(),
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+    attachments: [ATTACH_REPORT],
+  },
+  {
+    id: "at2",
+    conversationId: "pa",
+    role: "assistant",
+    content:
+      "1. **Revenue: $4.2M**, up 12% on Q2 (page 1).\n2. **Gross margin: 71%**, flat, so growth didn't cost margin (page 1).\n3. **Hiring: 6 of 9 roles filled**; the two senior engineering roles slipped to Q4 (page 2).",
+    model: "ollama::qwen3:8b",
+    createdAt: new Date(PREVIEW_NOW).toISOString(),
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  },
+];
+const ATTACH_DRAFT: Attachment[] = [
+  { name: "router.ts", kind: "text", size: 6_200, text: "x".repeat(6_100) },
+  { name: "retry-notes.md", kind: "text", size: 1_900, text: "x".repeat(1_850) },
+];
+
+/** A chat with a PDF sent and two files waiting in the composer. `#attach&drop` shows the drop target. */
+function AttachScreen() {
+  const [files, setFiles] = useState<Attachment[]>(ATTACH_DRAFT);
+  return (
+    <ScreenFrame
+      title="Q3 board report"
+      active
+      width={800}
+      footer={
+        <Composer
+          value="Why does the retry loop give up after three tries?"
+          onChange={() => {}}
+          onSend={() => {}}
+          onStop={() => {}}
+          busy={false}
+          placeholder="Message qwen3:8b"
+          images={[]}
+          onImagesChange={() => {}}
+          files={files}
+          onFilesChange={setFiles}
+          dropAnywhere
+          accessories={<ComposerSummary summary="Tools on · 32k context · no workspace">{null}</ComposerSummary>}
+        />
+      }
+    >
+      <MessageList
+        messages={ATTACH_CHAT}
+        streamingText={null}
+        streamingModel=""
+        awaiting={new Set()}
+        notices={[]}
+        onDecide={() => {}}
+      />
+    </ScreenFrame>
+  );
+}
 
 /** The preview shows Lab and learning unless the URL says `lab=0`. */
 export function PreviewApp() {
@@ -1417,6 +1497,7 @@ function PreviewScreens() {
             </Box>
           </ScreenFrame>
         )}
+        {screen === "attach" && <AttachScreen />}
         {screen === "next-step" && (
           <ScreenFrame
             title="Review the CSV parser"

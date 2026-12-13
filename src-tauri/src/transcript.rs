@@ -157,6 +157,16 @@ pub fn render(
                         images.len()
                     ));
                 }
+                if let Some(files) = message.attachments.as_ref().filter(|f| !f.is_empty()) {
+                    let list = files
+                        .iter()
+                        .map(|f| format!("`{}`", f.name.replace('`', "'")))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    out.push_str(&format!(
+                        "\n_Attached: {list}. File contents are not included in the export._\n"
+                    ));
+                }
             }
             "assistant" => {
                 let calls = message.tool_calls.as_deref().unwrap_or_default();
@@ -280,6 +290,7 @@ mod tests {
 
     fn msg(id: &str, role: &str, content: &str) -> Message {
         Message {
+            attachments: None,
             id: id.into(),
             conversation_id: "c".into(),
             role: role.into(),

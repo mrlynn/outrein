@@ -1,12 +1,16 @@
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Box, IconButton, InputBase, Popover, Tooltip, Typography } from "@mui/material";
 import ArrowUpIcon from "@mui/icons-material/ArrowUpwardRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
+import AttachIcon from "@mui/icons-material/AttachFileRounded";
+import UploadIcon from "@mui/icons-material/FileUploadOutlined";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import SuggestIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import { addImages, imageFiles, IMAGE_TYPES, MAX_IMAGES } from "../ui/images";
-import type { Vision } from "../api";
+import type { Attachment, Vision } from "../api";
+import { addFiles, droppedFiles, isImage, MAX_FILES, type ReadFile } from "../ui/files";
+import { FileChip } from "./FileChip";
 
 /** A skill offered as a slash command in the composer. */
 export interface SlashCommand {
@@ -43,6 +47,13 @@ interface Props {
   imageNote?: ReactNode;
   /** False blocks sending while images are attached. */
   imagesAllowed?: boolean;
+  /** Attached PDFs, text and code files. Leave out to take images only. */
+  files?: Attachment[];
+  onFilesChange?: (files: Attachment[]) => void;
+  /** Reads a file. The app's reader by default; tests and the preview pass their own. */
+  readFile?: ReadFile;
+  /** Takes files dropped anywhere in the window, not only on the field. */
+  dropAnywhere?: boolean;
   /** Skills that can be run by typing `/name`. */
   commands?: SlashCommand[];
   /** A next message offered when the last turn ended. Shown while the field is empty. */
@@ -70,6 +81,10 @@ export function Composer({
   onImagesChange,
   imageNote,
   imagesAllowed = true,
+  files,
+  onFilesChange,
+  readFile,
+  dropAnywhere = false,
   commands = [],
   suggestion,
   suggestionNote,
@@ -90,19 +105,124 @@ export function Composer({
   const [problem, setProblem] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const attached = images ?? [];
-  const canAttach = !!onImagesChange && !disabled && !busy;
+  const attachedFiles = files ?? [];
+  const [reading, setReading] = useState<string[]>([]);
+  const [windowDrag, setWindowDrag] = useState(false);
+  const takesFiles = !!onFilesChange;
+  const canAttach = (!!onImagesChange || takesFiles) && !disabled && !busy;
   const canSend =
-    (!!value.trim() || attached.length > 0) && !disabled && !busy && (attached.length === 0 || imagesAllowed);
+    (!!value.trim() || attached.length > 0 || attachedFiles.length > 0) &&
+    !disabled &&
+    !busy &&
+    reading.length === 0 &&
+    (attached.length === 0 || imagesAllowed);
 
-  const take = async (files: File[]) => {
-    if (!onImagesChange || !files.length) return;
-    const { images: next, problems } = await addImages(attached, files);
+  // The latest lists, for reads that finish after another change.
+  const latest = useRef({ attached, attachedFiles });
+  latest.current = { attached, attachedFiles };
+
+  const take = async (picked: File[]) => {
+    if (!picked.length) return;
+    const pictures = takesFiles ? picked.filter(isImage) : picked;
+    const others = takesFiles ? picked.filter((f) => !isImage(f)) : [];
+    const problems: string[] = [];
+    if (pictures.length) {
+      if (onImagesChange) {
+        const out = await addImages(latest.current.attached, pictures);
+        problems.push(...out.problems);
+        if (out.images.length !== latest.current.attached.length) onImagesChange(out.images);
+      } else {
+        problems.push("This chat can't take images.");
+      }
+    }
+    if (others.length && onFilesChange) {
+      setReading((r) => [...r, ...others.map((f) => f.name)]);
+      try {
+        const out = await addFiles(latest.current.attachedFiles, others, readFile);
+        problems.push(...out.problems);
+        if (out.files.length !== latest.current.attachedFiles.length) onFilesChange(out.files);
+      } finally {
+        setReading((r) => r.filter((name) => !others.some((f) => f.name === name)));
+      }
+    }
     setProblem(problems[0] ?? null);
-    if (next.length !== attached.length) onImagesChange(next);
   };
+  const takeRef = useRef(take);
+  takeRef.current = take;
+
+  // Drop anywhere: a file dragged over the window shows a target over the
+  // whole chat, and a drop outside the field still attaches it.
+  useEffect(() => {
+    if (!dropAnywhere || !canAttach) {
+      setWindowDrag(false);
+      return;
+    }
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      setWindowDrag(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) setWindowDrag(false);
+    };
+    const drop = (e: DragEvent) => {
+      setWindowDrag(false);
+      if (e.defaultPrevented || !hasFiles(e)) return;
+      e.preventDefault();
+      void takeRef.current(droppedFiles(e.dataTransfer));
+    };
+    const end = () => setWindowDrag(false);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    window.addEventListener("dragend", end);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+      window.removeEventListener("dragend", end);
+    };
+  }, [dropAnywhere, canAttach]);
 
   return (
     <Box sx={{ px: 3, pb: 2.5, pt: 1, flexShrink: 0 }}>
+      {windowDrag && (
+        <Box
+          aria-hidden
+          sx={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1300,
+            pointerEvents: "none",
+            display: "grid",
+            placeItems: "center",
+            bgcolor: "color-mix(in srgb, var(--oh-content) 55%, transparent)",
+            backdropFilter: "blur(2px)",
+            animation: "oh-rise 120ms ease-out",
+          }}
+        >
+          <Box
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 1,
+              px: 6,
+              py: 4,
+              borderRadius: "18px",
+              border: "2px dashed var(--oh-accent)",
+              bgcolor: "var(--oh-elevated)",
+              boxShadow: "var(--oh-shadow-card)",
+            }}
+          >
+            <UploadIcon sx={{ fontSize: 36, color: "var(--oh-accent)" }} />
+            <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Drop to attach</Typography>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>PDFs, text, code and images</Typography>
+          </Box>
+        </Box>
+      )}
       <Box
         onDragOver={(e) => {
           if (!canAttach || !Array.from(e.dataTransfer.types).includes("Files")) return;
@@ -117,7 +237,8 @@ export function Composer({
           if (!canAttach) return;
           e.preventDefault();
           setDragging(false);
-          void take(imageFiles(e.dataTransfer));
+          setWindowDrag(false);
+          void take(takesFiles ? droppedFiles(e.dataTransfer) : imageFiles(e.dataTransfer));
         }}
         sx={{
           maxWidth: 800,
@@ -133,8 +254,45 @@ export function Composer({
           },
         }}
       >
-        {(attached.length > 0 || problem) && (
+        {(attached.length > 0 || attachedFiles.length > 0 || reading.length > 0 || problem) && (
           <Box sx={{ px: 1.5, pt: 1.25 }}>
+            {(attachedFiles.length > 0 || reading.length > 0) && (
+              <Box
+                role="list"
+                aria-label="Attached files"
+                sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: attached.length ? 1 : 0 }}
+              >
+                {attachedFiles.map((file, i) => (
+                  <FileChip
+                    key={`${file.name}-${file.size}`}
+                    file={file}
+                    onRemove={() => {
+                      setProblem(null);
+                      onFilesChange?.(attachedFiles.filter((_, j) => j !== i));
+                    }}
+                  />
+                ))}
+                {reading.map((name, i) => (
+                  <Box
+                    key={`reading-${i}`}
+                    role="listitem"
+                    aria-busy="true"
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      height: 44,
+                      px: 1.5,
+                      borderRadius: "10px",
+                      border: "0.5px dashed var(--oh-separator)",
+                      fontSize: 12,
+                      color: "var(--oh-label-2)",
+                    }}
+                  >
+                    Reading {name}…
+                  </Box>
+                ))}
+              </Box>
+            )}
             {attached.length > 0 && (
               <Box role="list" aria-label="Attached images" sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                 {attached.map((src, i) => (
@@ -262,7 +420,7 @@ export function Composer({
           onChange={(e) => onChange(e.target.value)}
           onPaste={(e) => {
             if (!canAttach) return;
-            const files = imageFiles(e.clipboardData);
+            const files = takesFiles ? droppedFiles(e.clipboardData) : imageFiles(e.clipboardData);
             if (!files.length) return;
             e.preventDefault();
             void take(files);
@@ -316,21 +474,33 @@ export function Composer({
           }}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 1, pb: 1, minHeight: 36 }}>
-          {onImagesChange && (
+          {(onImagesChange || takesFiles) && (
             <>
-              <ComposerChip
-                icon={<ImageIcon />}
-                label={attached.length ? `${attached.length}` : "Image"}
-                active={attached.length > 0}
-                disabled={!canAttach || attached.length >= MAX_IMAGES}
-                ariaLabel="Attach images"
-                tooltip="Attach images. You can also paste or drop them here."
-                onClick={() => fileRef.current?.click()}
-              />
+              {takesFiles ? (
+                <ComposerChip
+                  icon={<AttachIcon />}
+                  label={attached.length + attachedFiles.length ? `${attached.length + attachedFiles.length}` : "Attach"}
+                  active={attached.length + attachedFiles.length > 0}
+                  disabled={!canAttach || attachedFiles.length >= MAX_FILES}
+                  ariaLabel="Attach files"
+                  tooltip="Attach PDFs, text, code or images. You can also paste them or drop them anywhere."
+                  onClick={() => fileRef.current?.click()}
+                />
+              ) : (
+                <ComposerChip
+                  icon={<ImageIcon />}
+                  label={attached.length ? `${attached.length}` : "Image"}
+                  active={attached.length > 0}
+                  disabled={!canAttach || attached.length >= MAX_IMAGES}
+                  ariaLabel="Attach images"
+                  tooltip="Attach images. You can also paste or drop them here."
+                  onClick={() => fileRef.current?.click()}
+                />
+              )}
               <input
                 ref={fileRef}
                 type="file"
-                accept={IMAGE_TYPES.join(",")}
+                accept={takesFiles ? undefined : IMAGE_TYPES.join(",")}
                 multiple
                 hidden
                 data-testid="image-input"

@@ -15,6 +15,7 @@ import {
   type PlanView,
   type TurnEdit,
   type TurnVersions,
+  type Attachment,
 } from "./api";
 
 export interface RunStats {
@@ -333,11 +334,22 @@ export function useAgentRun(conversationId: string | null) {
   };
 
   const send = useCallback(
-    async (model: string, content: string, useTools: boolean, newId?: string, images: string[] = []) => {
+    async (
+      model: string,
+      content: string,
+      useTools: boolean,
+      newId?: string,
+      images: string[] = [],
+      attachments: Attachment[] = [],
+    ) => {
       const id = newId ?? convRef.current;
       if (!id) return;
       adopt(newId);
-      await drive(id, (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images), false);
+      await drive(
+        id,
+        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments),
+        false,
+      );
     },
     [drive],
   );
@@ -348,7 +360,14 @@ export function useAgentRun(conversationId: string | null) {
    * edit sends new text.
    */
   const resend = useCallback(
-    async (messageId: string, model: string, content: string, useTools: boolean, images: string[] = []) => {
+    async (
+      messageId: string,
+      model: string,
+      content: string,
+      useTools: boolean,
+      images: string[] = [],
+      attachments: Attachment[] = [],
+    ) => {
       const id = convRef.current;
       if (!id) return;
       try {
@@ -361,7 +380,7 @@ export function useAgentRun(conversationId: string | null) {
       if (convRef.current !== id) return;
       setMessages(rest);
       setSuggestion(null);
-      await send(model, content, useTools, undefined, images);
+      await send(model, content, useTools, undefined, images, attachments);
     },
     [send],
   );

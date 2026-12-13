@@ -1105,6 +1105,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
                     content: prompt,
                     use_tools: true,
                     images: Vec::new(),
+                    attachments: Vec::new(),
                 },
                 policy,
                 &channel,

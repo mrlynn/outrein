@@ -1,4 +1,5 @@
 mod agent;
+mod attach;
 mod backend;
 mod bakeoff;
 mod board;
@@ -1871,8 +1872,17 @@ fn stage_bakeoff_winner(
     bakeoff::stage_winner(&conn, &run_id)
 }
 
+/// Reads a file the person attached: a PDF, text or code, sent as base64.
+#[tauri::command]
+async fn read_attachment(name: String, data: String) -> AppResult<attach::Attachment> {
+    tauri::async_runtime::spawn_blocking(move || attach::read_base64(&name, &data))
+        .await
+        .map_err(|e| error::AppError::Other(e.to_string()))?
+}
+
 /// Saves the user's message and runs the agent loop, streaming progress over `on_event`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn send_message(
     state: State<'_, AppState>,
     conversation_id: String,
@@ -1880,6 +1890,7 @@ async fn send_message(
     content: String,
     use_tools: bool,
     images: Option<Vec<String>>,
+    attachments: Option<Vec<attach::Attachment>>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     agent::run(
@@ -1890,6 +1901,7 @@ async fn send_message(
             content,
             use_tools,
             images: images.unwrap_or_default(),
+            attachments: attachments.unwrap_or_default(),
         },
         &on_event,
     )
@@ -3474,6 +3486,7 @@ pub fn run() {
             create_comparison,
             rename_conversation,
             search_chats,
+            read_attachment,
             set_chat_pinned,
             set_chat_archived,
             write_chat_title,

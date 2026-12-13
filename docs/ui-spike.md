@@ -2,7 +2,8 @@
 
 Status: approved 2026-12-13 as "day-one list, one PR at a time". Item 1 (chat-first
 shell and the Lab switch) shipped in PR #51. Item 2 (edit, retry, branch)
-shipped in PR #52. Item 3 (rendering) shipped in PR #53. Item 4 (find anything) is
+shipped in PR #52. Item 3 (rendering) shipped in PR #53. Item 4 (find anything)
+shipped in PR #54. Item 5 (attachments) is
 built; the rest are not yet. Mockups are static HTML
 in [`docs/ui-spike/mockups.html`](ui-spike/mockups.html) (open with `?s=chat`,
 `?s=chat&pro=1`, `?s=artifact`, `?s=quick`, `?s=settings`, `?s=onboard`).

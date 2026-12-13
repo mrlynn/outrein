@@ -22,6 +22,7 @@ import EmojiEventsIcon from "@mui/icons-material/EmojiEventsOutlined";
 import SchoolIcon from "@mui/icons-material/SchoolOutlined";
 import {
   api,
+  type Attachment,
   modelName,
   modelStatus,
   normalizeModelKey,
@@ -166,6 +167,7 @@ export default function App() {
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
   const [draftImages, setDraftImages] = useState<string[]>([]);
+  const [draftFiles, setDraftFiles] = useState<Attachment[]>([]);
   const [vision, setVision] = useState<Vision | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
@@ -797,19 +799,21 @@ export default function App() {
   const send = async () => {
     const content = draft.trim();
     const images = draftImages;
+    const files = draftFiles;
     const goalCommand = /^\/goal(?:\s+([\s\S]*))?$/i.exec(content);
     if (goalCommand) {
       openGoal(goalCommand[1]?.trim() ?? "");
       return;
     }
-    if ((!content && !images.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
+    if ((!content && !images.length && !files.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
     setError(null);
     setDraft("");
     setDraftImages([]);
+    setDraftFiles([]);
     scroll.pin();
     try {
       if (selectedId) {
-        await run.send(model, content, useTools, undefined, images);
+        await run.send(model, content, useTools, undefined, images, files);
       } else {
         const conv = await api.createConversation(model, draftWorkspace);
         if (draftProfileId) {
@@ -826,7 +830,7 @@ export default function App() {
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
-        const pending = run.send(model, content, useTools, conv.id, images);
+        const pending = run.send(model, content, useTools, conv.id, images, files);
         // The first message gives the chat its title.
         setTimeout(loadConversations, 600);
         await pending;
@@ -855,7 +859,7 @@ export default function App() {
     setError(null);
     scroll.pin();
     run
-      .resend(userMessageId, useModel, text ?? msg.content, useTools, msg.images ?? [])
+      .resend(userMessageId, useModel, text ?? msg.content, useTools, msg.images ?? [], msg.attachments ?? [])
       .catch((e) => setError(String(e)))
       .finally(loadConversations);
   };
@@ -1432,6 +1436,9 @@ export default function App() {
                     placeholder={model ? `Message ${modelName(model)}` : "Choose a model to start"}
                     images={draftImages}
                     onImagesChange={setDraftImages}
+                    files={draftFiles}
+                    onFilesChange={setDraftFiles}
+                    dropAnywhere
                     imagesAllowed={!imagesBlocked}
                     commands={slashCommands}
                     suggestion={run.suggestion?.text}

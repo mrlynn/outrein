@@ -483,7 +483,11 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
         .iter()
         .map(|m| ChatMessage {
             role: m.role.clone(),
-            content: m.content.clone(),
+            // Attached files reach the model as text ahead of the message.
+            content: match &m.attachments {
+                Some(files) if m.role == "user" => crate::attach::render(files, &m.content),
+                _ => m.content.clone(),
+            },
             tool_calls: m.tool_calls.as_ref().map(|calls| {
                 calls
                     .iter()
@@ -517,6 +521,8 @@ pub struct RunArgs {
     pub use_tools: bool,
     /// Images attached to this message: data URLs or bare base64.
     pub images: Vec<String>,
+    /// Files attached to this message, already read.
+    pub attachments: Vec<crate::attach::Attachment>,
 }
 
 pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>) -> AppResult<()> {
@@ -526,7 +532,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         content,
         use_tools,
         images,
+        attachments,
     } = args;
+    crate::attach::check(&attachments)?;
 
     // Images are checked before anything is saved, so a refused message leaves no trace.
     let images = crate::vision::normalize_all(&images)?;
@@ -548,13 +556,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             None,
             MessageExtras {
                 images: (!images.is_empty()).then(|| images.clone()),
+                attachments: (!attachments.is_empty()).then(|| attachments.clone()),
                 ..Default::default()
             },
         )?;
         db::touch_conversation(&conn, &conv, &model)?;
         // A first turn sent again after an edit or retry keeps the chat's title.
         if is_first && !crate::branches::has_branches(&conn, &conv)? {
-            db::rename_conversation(&conn, &conv, &crate::title_from(&content))?;
+            let first = if content.trim().is_empty() {
+                attachments.first().map(|a| a.name.as_str()).unwrap_or("")
+            } else {
+                content.as_str()
+            };
+            db::rename_conversation(&conn, &conv, &crate::title_from(first))?;
         }
         (
             m,
@@ -3052,6 +3066,7 @@ mod tests {
     #[test]
     fn wire_format_keeps_tool_fields() {
         let m = Message {
+            attachments: None,
             id: "1".into(),
             conversation_id: "c".into(),
             role: "assistant".into(),
@@ -3491,6 +3506,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "what's in a.txt?".into(),
@@ -3548,6 +3564,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "ollama::seer".into(),
                 content: "What is this?".into(),
@@ -3575,6 +3592,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sends_attached_files_as_text_and_keeps_the_message_as_typed() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Revenue grew.\"},\"done\":true}\n"
+                .into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let file = crate::attach::read("q3.md", b"Revenue grew 12%.").unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: vec![file],
+                conversation_id: conv.id.clone(),
+                model: "ollama::qwen3:8b".into(),
+                content: "Sum this up".into(),
+                use_tools: false,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs[0].content, "Sum this up");
+        assert_eq!(msgs[0].attachments.as_ref().unwrap()[0].name, "q3.md");
+        let reqs = seen.lock().unwrap();
+        let chat: Value = serde_json::from_str(reqs.last().unwrap()).unwrap();
+        let sent = chat["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["role"] == "user")
+            .unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            sent.starts_with("<file name=\"q3.md\">\nRevenue grew 12%."),
+            "{sent}"
+        );
+        assert!(sent.ends_with("Sum this up"), "{sent}");
+    }
+
+    #[tokio::test]
     async fn refuses_images_for_a_model_without_vision_and_saves_nothing() {
         let (url, seen) =
             fake_ollama(vec![r#"{"capabilities":["completion","tools"]}"#.into()]).await;
@@ -3587,6 +3654,7 @@ mod tests {
         let err = run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "ollama::qwen3:8b".into(),
                 content: "What is this?".into(),
@@ -3638,6 +3706,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "ollama::plain".into(),
                 content: "and now?".into(),
@@ -3681,6 +3750,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "Reply with exactly \"teal\" and do not use tools.".into(),
@@ -3788,6 +3858,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "write b".into(),
@@ -3847,6 +3918,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "make breakout in the other folder".into(),
@@ -4008,6 +4080,7 @@ mod tests {
         run_unattended(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "go".into(),
@@ -4055,6 +4128,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "go".into(),
@@ -4095,6 +4169,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "read my key".into(),
@@ -4144,6 +4219,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "go".into(),
@@ -4208,6 +4284,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "fix the parser".into(),
@@ -4258,6 +4335,7 @@ mod tests {
         run_unattended(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "go".into(),
@@ -4343,6 +4421,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "go".into(),
@@ -4431,6 +4510,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "hi".into(),
@@ -4490,6 +4570,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "push".into(),
@@ -4541,6 +4622,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "echo ping".into(),
@@ -4575,6 +4657,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "tiny:1b".into(),
                 content: "read a.txt".into(),
@@ -4654,6 +4737,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "read a.txt".into(),
@@ -4702,6 +4786,7 @@ mod tests {
         let (ch_a, _) = recording_channel();
         let (ch_b, _) = recording_channel();
         let args = |id: &str| RunArgs {
+            attachments: Vec::new(),
             conversation_id: id.into(),
             model: "m".into(),
             content: "same prompt".into(),
@@ -4739,6 +4824,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "qwen".into(),
                 content: "read a.txt".into(),
@@ -4790,6 +4876,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "rewrite a.txt".into(),
@@ -4831,6 +4918,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "read both".into(),
@@ -4925,6 +5013,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "ollama::base".into(),
                 content: "update a.txt".into(),
@@ -4983,6 +5072,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "make me an svg".into(),
@@ -5038,6 +5128,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "rewrite a.txt".into(),
@@ -5104,6 +5195,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "read both".into(),
@@ -5149,6 +5241,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "change it".into(),
@@ -5192,6 +5285,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "create hello.txt".into(),
@@ -5243,6 +5337,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "make hello.txt".into(),
@@ -5307,6 +5402,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "try".into(),
@@ -5363,6 +5459,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "look".into(),
@@ -5481,6 +5578,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "create hello.txt".into(),
@@ -5550,6 +5648,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "write b.txt".into(),
@@ -5618,6 +5717,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "copy a.txt to b.txt".into(),
@@ -5705,6 +5805,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "clean up".into(),
@@ -5764,6 +5865,7 @@ mod tests {
         run_unattended(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "go".into(),
@@ -5826,6 +5928,7 @@ mod tests {
         run_unattended(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "go".into(),
@@ -5864,6 +5967,7 @@ mod tests {
         run_unattended(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "write b".into(),
@@ -5925,6 +6029,7 @@ mod tests {
         run_unattended(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "hi".into(),
@@ -5963,6 +6068,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "hi".into(),
@@ -6026,6 +6132,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "PARENT-ONLY: what code is in a.txt?".into(),
@@ -6140,6 +6247,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "make b".into(),
@@ -6199,6 +6307,7 @@ mod tests {
             run_unattended(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: "go".into(),
@@ -6250,6 +6359,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "hi".into(),
@@ -6286,6 +6396,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "ollama::seer".into(),
                 content: "What is this?".into(),
@@ -6353,6 +6464,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "check my change".into(),
@@ -6398,6 +6510,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "hi".into(),
@@ -6448,6 +6561,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "draw a red square".into(),
@@ -6519,6 +6633,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "make shot.png half size".into(),
@@ -6585,6 +6700,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "draw a fox".into(),
@@ -6646,6 +6762,7 @@ mod tests {
             run(
                 &state,
                 RunArgs {
+                    attachments: Vec::new(),
                     conversation_id: conv.id.clone(),
                     model: "m".into(),
                     content: content.into(),
@@ -6712,6 +6829,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "/review the parser".into(),
@@ -6754,6 +6872,7 @@ mod tests {
         run(
             &state,
             RunArgs {
+                attachments: Vec::new(),
                 conversation_id: conv.id.clone(),
                 model: "m".into(),
                 content: "/nothing here".into(),
