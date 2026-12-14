@@ -47,6 +47,29 @@ const PHASE: Record<string, string> = {
   checking: "running the check",
 };
 
+/**
+ * A short title for a goal, the same way the app names its branch: the first
+ * prose line, without Markdown heading marks, with a short line joined to the
+ * next ("Runtime ReferenceError: LEVELS is not defined"), cut near 80 characters.
+ */
+export function goalTitle(objective: string): string {
+  const lines = objective
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const prose = lines.filter((l) => !l.startsWith("#"));
+  const picked = prose.length ? prose : lines;
+  const bare = (l: string) => l.replace(/^#+/, "").trim();
+  let line = picked[0] ? bare(picked[0]) : "";
+  if ([...line].length < 30 && picked[1]) line = `${line.replace(/:$/, "")}: ${bare(picked[1])}`;
+  const MAX = 80;
+  if ([...line].length <= MAX) return line;
+  let cut = [...line].slice(0, MAX).join("");
+  const space = cut.lastIndexOf(" ");
+  if (space > MAX / 2) cut = cut.slice(0, space);
+  return `${cut.replace(/[,;:. ]+$/, "")}…`;
+}
+
 export function goalStatusLabel(goal: Goal): string {
   const base = STATUS[goal.status].label;
   if (goal.status === "running" && goal.phase) return `Turn ${Math.max(goal.turns, 1)}: ${PHASE[goal.phase] ?? goal.phase}`;
@@ -218,6 +241,7 @@ function DiffDialog({ diff, onClose }: { diff: GoalDiff | null; onClose: () => v
 export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onDiscard, onOpenTrace }: Props) {
   const [logOpen, setLogOpen] = useState(true);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [diff, setDiff] = useState<GoalDiff | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
   const status = STATUS[goal.status];
@@ -263,6 +287,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
             </Typography>
           </Box>
           <Typography
+            title={goal.spec.objective}
             sx={{
               fontSize: 13,
               fontWeight: 500,
@@ -272,7 +297,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
               overflow: "hidden",
             }}
           >
-            {goal.spec.objective}
+            {goalTitle(goal.spec.objective)}
           </Typography>
           <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.25 }}>
             Check <Box component="code" sx={mono}>{goal.spec.checkCommand}</Box>
@@ -284,6 +309,38 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
           </Typography>
           {goal.reason && (
             <Typography sx={{ fontSize: 12, mt: 0.5 }}>{goal.reason}</Typography>
+          )}
+          {goal.setupOutput && (
+            <>
+              <Button
+                size="small"
+                aria-expanded={setupOpen}
+                onClick={() => setSetupOpen((o) => !o)}
+                sx={{ px: 0, minWidth: 0, fontSize: 11.5, mt: 0.25 }}
+              >
+                {setupOpen ? "Hide output" : "Show output"}
+              </Button>
+              {setupOpen && (
+                <Box
+                  component="pre"
+                  sx={{
+                    ...mono,
+                    fontSize: 11,
+                    m: 0,
+                    mt: 0.5,
+                    p: 1,
+                    maxHeight: 240,
+                    overflow: "auto",
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
+                    borderRadius: "6px",
+                    bgcolor: "var(--oh-fill-2, rgba(127,127,127,0.08))",
+                  }}
+                >
+                  {goal.setupOutput}
+                </Box>
+              )}
+            </>
           )}
           {diffError && <Typography sx={{ fontSize: 12, mt: 0.5, color: "#dc3545" }}>{diffError}</Typography>}
         </Box>

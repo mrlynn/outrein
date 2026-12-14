@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { formatDuration, formatTokens, GoalPanel, goalStatusLabel } from "./GoalPanel";
+import { formatDuration, formatTokens, GoalPanel, goalStatusLabel, goalTitle } from "./GoalPanel";
 import { GOAL_PASSED, GOAL_RUNNING } from "../goal/fixture";
 
 const handlers = () => ({
@@ -66,5 +66,44 @@ describe("GoalPanel", () => {
     expect(formatTokens(1234)).toBe("1.2k");
     expect(formatTokens(2_500_000)).toBe("2.5M");
     expect(goalStatusLabel({ ...GOAL_RUNNING, phase: "checking" })).toBe("Turn 3: running the check");
+  });
+});
+
+describe("goalTitle", () => {
+  it("names a pasted error report by its message, not its headings", () => {
+    const pasted =
+      "## Error Type\nRuntime ReferenceError\n\n## Error Message\nLEVELS is not defined\n\n    at launchBall (lib/game.js:76:17)";
+    expect(goalTitle(pasted)).toBe("Runtime ReferenceError: LEVELS is not defined");
+    expect(goalTitle("Make the tests pass")).toBe("Make the tests pass");
+    const long = goalTitle(
+      "Refactor the importer so that every CSV dialect we have seen in the wild parses cleanly and quickly",
+    );
+    expect(long.endsWith("…")).toBe(true);
+    expect(long).not.toContain("quickly");
+  });
+});
+
+describe("GoalPanel setup output", () => {
+  it("keeps a failed setup's log behind Show output", async () => {
+    const failed = {
+      ...GOAL_RUNNING,
+      status: "failed" as const,
+      reason: "The setup command `npm ci` failed (exit 255). It was not allowed to write `~/.npm/_cacache`.",
+      setupOutput: "npm error code EPERM\nnpm error path /Users/me/.npm/_cacache",
+    };
+    render(
+      <GoalPanel
+        goal={failed}
+        onStop={() => {}}
+        onContinue={() => {}}
+        onDiff={async () => ({ stat: "", patch: "", truncated: false })}
+        onMerge={() => {}}
+        onDiscard={() => {}}
+        onOpenTrace={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/npm error code EPERM/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show output" }));
+    expect(screen.getByText(/npm error code EPERM/)).toBeTruthy();
   });
 });

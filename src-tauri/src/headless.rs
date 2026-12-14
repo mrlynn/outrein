@@ -892,7 +892,7 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
                 db::rename_conversation(
                     &conn,
                     &conv.id,
-                    &crate::title_from(&format!("Goal: {objective}")),
+                    &crate::title_from(&format!("Goal: {}", crate::goal::short_title(&objective))),
                 )?;
                 drop(conn);
                 let spec = crate::goal::GoalSpec {
@@ -907,6 +907,7 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
                     plan_first: cmd.plan.on(),
                     allow_ask: cmd.ask == AskArg::Allow,
                     worktree: !cmd.in_place,
+                    folder: None,
                 };
                 (crate::goal::create(state, &conv.id, spec)?.id, model)
             }

@@ -52,7 +52,7 @@ import { copyTranscript, saveTranscript } from "./transcript/save";
 import DownloadIcon from "@mui/icons-material/FileDownloadOutlined";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import { GoalDialog } from "./components/GoalDialog";
-import { GoalPanel } from "./components/GoalPanel";
+import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
@@ -915,7 +915,7 @@ export default function App() {
       if (!convId) {
         const conv = await createChat();
         if (draftProfileId) await api.setConversationProfile(conv.id, draftProfileId);
-        await api.renameConversation(conv.id, `Goal: ${spec.objective}`.slice(0, 60));
+        await api.renameConversation(conv.id, `Goal: ${goalTitle(spec.objective)}`.slice(0, 60));
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
         convId = conv.id;
@@ -2085,6 +2085,7 @@ export default function App() {
       <GoalDialog
         open={goalDialog.open}
         workspace={workspace}
+        conversationId={selectedId}
         initialObjective={goalDialog.objective}
         modelLabel={model ? modelName(model) : "The model"}
         onClose={() => setGoalDialog((g) => ({ ...g, open: false }))}

@@ -3316,6 +3316,7 @@ mod tests {
             plan_first: false,
             allow_ask: false,
             worktree: true,
+            folder: None,
         }
     }
 

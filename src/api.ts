@@ -570,6 +570,8 @@ export interface GoalSpec {
   /** Tool calls set to Ask run as if approved. */
   allowAsk: boolean;
   worktree: boolean;
+  /** Work on this folder instead of the chat's; the chat moves to it. */
+  folder?: string | null;
 }
 
 /** One turn and the check after it. Turn 0 is the baseline check. */
@@ -612,6 +614,8 @@ export interface Goal {
   setupDone: boolean;
   plan?: string;
   progress: GoalProgress[];
+  /** The end of a failed setup command's output. */
+  setupOutput?: string;
   mergedSha?: string;
   createdAt: string;
   updatedAt: string;
@@ -626,6 +630,10 @@ export interface GoalDiff {
 export interface GoalSuggestions {
   isRepo: boolean;
   branch: string | null;
+  /** The folder the checks and setup come from. */
+  folder?: string;
+  /** The repository the goal branches, when the folder sits inside a bigger one. */
+  repoRoot?: string | null;
   checks: string[];
   setup: string | null;
 }

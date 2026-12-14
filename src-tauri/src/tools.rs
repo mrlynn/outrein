@@ -358,13 +358,40 @@ pub fn seatbelt_profile_in(workspace: &Path, extra: &[PathBuf]) -> String {
         .map(|p| format!("(subpath {})", sb_quote(p)))
         .collect::<Vec<_>>()
         .join("\n  ");
-    let denies = crate::folders::seatbelt_denies(&crate::folders::home())
+    let home = crate::folders::home();
+    let denies = crate::folders::seatbelt_denies(&home)
+        .iter()
+        .map(|p| format!("(subpath {})", sb_quote(p)))
+        .collect::<Vec<_>>()
+        .join("\n  ");
+    // Opened again after the denies, which cover all of `~/Library`: package
+    // caches, and the workspace when it is the app's own worktree or scratch
+    // folder (both live in the app's data folder under `~/Library`).
+    let app_roots = crate::folders::app_workspace_roots();
+    let mut reopen: Vec<String> = Vec::new();
+    let mut add_again = |p: &Path| {
+        reopen.push(p.to_string_lossy().into_owned());
+        if let Ok(canon) = p.canonicalize() {
+            reopen.push(canon.to_string_lossy().into_owned());
+        }
+    };
+    for dir in std::iter::once(&workspace.to_path_buf()).chain(extra.iter()) {
+        if crate::folders::inside_any(dir, &app_roots) {
+            add_again(dir);
+        }
+    }
+    for cache in crate::folders::package_caches(&home) {
+        add_again(&cache);
+    }
+    reopen.sort();
+    reopen.dedup();
+    let reopen = reopen
         .iter()
         .map(|p| format!("(subpath {})", sb_quote(p)))
         .collect::<Vec<_>>()
         .join("\n  ");
     format!(
-        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n(deny file-write*\n  {denies}\n)\n"
+        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n(deny file-write*\n  {denies}\n)\n(allow file-write*\n  {reopen}\n)\n"
     )
 }
 
@@ -1590,6 +1617,53 @@ mod tests {
     }
 
     #[test]
+    fn seatbelt_profile_reopens_caches_and_app_worktrees_only() {
+        let data = tmp().join("Library/Application Support/openharness");
+        crate::folders::set_app_data_dir(&data);
+        let roots = crate::folders::app_workspace_roots();
+        let wt = roots[0].join("app-goal-x");
+        std::fs::create_dir_all(&wt).unwrap();
+        let profile = seatbelt_profile_in(&wt, &[]);
+        let last = &profile[profile.rfind("(allow file-write*").unwrap()..];
+        let deny_at = profile.rfind("(deny file-write*").unwrap();
+        assert!(
+            profile.rfind("(allow file-write*").unwrap() > deny_at,
+            "the reopen comes after the denies"
+        );
+        let home = crate::folders::home();
+        assert!(
+            last.contains(&*home.join(".npm").to_string_lossy()),
+            "{last}"
+        );
+        assert!(
+            last.contains(&*home.join(".cargo/registry").to_string_lossy()),
+            "{last}"
+        );
+        assert!(
+            last.contains(&*wt.canonicalize().unwrap().to_string_lossy()),
+            "{last}"
+        );
+        for closed in [
+            ".ssh",
+            ".cargo/bin",
+            ".npmrc",
+            ".config",
+            "Library/Keychains",
+        ] {
+            let p = home.join(closed).to_string_lossy().into_owned();
+            assert!(
+                !last.contains(&format!("{p}\"")),
+                "{closed} must stay closed: {last}"
+            );
+        }
+        // A workspace of the person's own is not reopened past the denies.
+        let own = tmp();
+        let profile = seatbelt_profile_in(&own, &[]);
+        let last = &profile[profile.rfind("(allow file-write*").unwrap()..];
+        assert!(!last.contains(&*own.to_string_lossy()), "{last}");
+    }
+
+    #[test]
     fn strips_html() {
         let t = html_to_text(
             "<html><head><style>p{}</style><script>var a='<b>';</script></head><body><p>Hi &amp; bye</p>\n<p>two</p></body></html>",
@@ -1688,6 +1762,52 @@ mod tests {
                 assert!(out.content.contains("Unsandboxed"), "{}", out.content);
             }
         }
+    }
+
+    /// The goal that failed on a real Mac: `npm ci` in a worktree under
+    /// `~/Library/Application Support`, writing npm's cache in `~/.npm`.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn seatbelt_lets_an_app_worktree_and_the_npm_cache_be_written() {
+        if !sandbox_exec_available() {
+            return;
+        }
+        let home = crate::folders::home();
+        let data = home.join(format!(
+            "Library/Application Support/oh-sandbox-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        crate::folders::set_app_data_dir(&data);
+        let wt = crate::folders::app_workspace_roots()[0].join("goal-x");
+        std::fs::create_dir_all(&wt).unwrap();
+        let probe = format!(".npm/_oh-sandbox-probe-{}", uuid::Uuid::new_v4());
+        let policy = ShellPolicy { enabled: true };
+        let out = execute_with(
+            "run_shell",
+            &json!({"command": format!("mkdir -p node_modules/x && printf ok > node_modules/x/a && mkdir -p ~/.npm && printf ok > ~/{probe}")}),
+            Some(&wt),
+            &reqwest::Client::new(),
+            policy,
+        )
+        .await;
+        let wrote_cache = home.join(&probe).exists();
+        let _ = std::fs::remove_file(home.join(&probe));
+        assert!(out.ok, "{}", out.content);
+        assert!(wt.join("node_modules/x/a").exists());
+        assert!(wrote_cache);
+        // The rest of ~/Library stays closed.
+        let denied = execute_with(
+            "run_shell",
+            &json!({"command": "printf no > ~/Library/oh-sandbox-escape"}),
+            Some(&wt),
+            &reqwest::Client::new(),
+            policy,
+        )
+        .await;
+        let escaped = home.join("Library/oh-sandbox-escape").exists();
+        let _ = std::fs::remove_file(home.join("Library/oh-sandbox-escape"));
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(!denied.ok && !escaped, "{}", denied.content);
     }
 
     #[cfg(target_os = "macos")]

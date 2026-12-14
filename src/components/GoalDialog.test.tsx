@@ -62,4 +62,43 @@ describe("GoalDialog", () => {
     await userEvent.type(turns, "0");
     expect((screen.getByRole("button", { name: "Start Goal" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("works on another folder the chat may use, with that folder's own checks", async () => {
+    const onStart = vi.fn();
+    const byFolder = (folder: string) =>
+      folder === "/Users/me/code/breakout"
+        ? { isRepo: false, branch: null, folder, checks: ["npm run lint", "npm run build"], setup: "npm ci" }
+        : GOAL_SUGGESTIONS;
+    render(
+      <GoalDialog
+        {...props}
+        onStart={onStart}
+        suggestionsFixture={byFolder}
+        foldersFixture={[{ path: "/Users/me/code/breakout", display: "~/code/breakout", scope: "always", exists: true }]}
+      />,
+    );
+    const check = screen.getByLabelText("Check command") as HTMLInputElement;
+    await waitFor(() => expect(check.value).toBe(GOAL_SUGGESTIONS.checks[0]));
+    await userEvent.click(await screen.findByRole("button", { name: "~/code/breakout" }));
+    // The other folder's checks replace the first folder's, never mix with them.
+    await waitFor(() => expect(check.value).toBe("npm run lint"));
+    expect(screen.queryByRole("button", { name: "npm test" })).toBeNull();
+    expect(screen.getByText(/The chat moves to ~\/code\/breakout/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Start Goal" }));
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: "/Users/me/code/breakout", checkCommand: "npm run lint", worktree: false }),
+    );
+  });
+
+  it("says when the folder has no test or build script", async () => {
+    render(
+      <GoalDialog
+        {...props}
+        onStart={() => {}}
+        suggestionsFixture={{ isRepo: false, branch: null, checks: [], setup: null }}
+      />,
+    );
+    expect(await screen.findByText(/No test or build script found in \/code\/app/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Start Goal" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
