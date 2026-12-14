@@ -606,9 +606,13 @@ struct RunResult {
     usage: crate::trace::Usage,
     /// Wall-clock seconds from the first model call to the end of the turn.
     seconds: f64,
-    /// Set when the turn used its tool-step limit without a final answer.
+    /// Set when the turn stopped without a final answer, after this many tool steps.
     #[serde(skip_serializing_if = "Option::is_none")]
     step_limit: Option<usize>,
+    /// True when that stop was the loop guard (the same call and result
+    /// over and over), not the step limit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    looping: bool,
 }
 
 async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcome> {
@@ -717,9 +721,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     };
     let tps = Arc::new(std::sync::Mutex::new(None::<f64>));
     let limit = Arc::new(std::sync::Mutex::new(None::<usize>));
+    let looping = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let channel: Channel<agent::ChatEvent> = {
         let tps = tps.clone();
         let limit = limit.clone();
+        let looping = looping.clone();
+        let loop_text = serde_json::to_string(&crate::steplimit::loop_notice()).unwrap_or_default();
         let jsonl = out.jsonl;
         let command = out.command;
         Channel::new(move |body| {
@@ -729,6 +736,9 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
                 }
                 if let Some(steps) = step_limit_hit(raw) {
                     *limit.lock().unwrap() = Some(steps);
+                }
+                if raw.contains("\"notice\"") && raw.contains(&loop_text) {
+                    looping.store(true, Ordering::SeqCst);
                 }
                 if jsonl {
                     print_line(&event_line(command, raw));
@@ -864,6 +874,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         usage,
         seconds: (seconds * 10.0).round() / 10.0,
         step_limit: *limit.lock().unwrap(),
+        looping: looping.load(Ordering::SeqCst),
     })
 }
 

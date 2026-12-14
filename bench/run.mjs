@@ -194,6 +194,7 @@ function outcome(r) {
   if (r.pass) return "pass";
   if (r.error) return "error";
   if (r.timedOut) return "timeout";
+  if (r.looping) return "loop stop";
   if (r.stepLimit) return "step limit";
   return "fail";
 }
@@ -291,6 +292,7 @@ async function main() {
           toolCalls: calls.length,
           failedToolCalls: calls.filter((c) => !c.ok).length,
           stepLimit: res.stepLimit ?? null,
+          looping: res.looping ?? false,
           timedOut: res.timedOut ?? false,
           tokensPerSecond: res.tokensPerSecond ?? null,
           conversationId: res.conversationId,
