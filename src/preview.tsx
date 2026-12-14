@@ -32,6 +32,7 @@ import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
+import { SleepSection } from "./components/SleepSection";
 import { RunDebugger } from "./components/RunDebugger";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
@@ -999,6 +1000,7 @@ type Screen =
   | "journal"
   | "journal-empty"
   | "go-to-sleep"
+  | "sleep-settings"
   | "memory"
   | "remember"
   | "artifact";
@@ -1138,6 +1140,7 @@ function screenFromHash(): Screen {
     case "journal":
     case "journal-empty":
     case "go-to-sleep":
+    case "sleep-settings":
     case "explore":
       return hash;
     default:
@@ -1219,6 +1222,7 @@ function sectionFor(screen: Screen): Section {
     case "journal":
     case "journal-empty":
     case "go-to-sleep":
+    case "sleep-settings":
       return "chat";
     case "diverge":
       return "compare";
@@ -1895,6 +1899,19 @@ function PreviewScreens() {
         {screen === "modes" && <ModesScreen />}
         {screen === "agent-run" && <AgentRunScreen live />}
         {screen === "agent-summary" && <AgentRunScreen live={false} />}
+        {screen === "sleep-settings" && (
+          <ScreenFrame title="Settings · Sleep" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <SleepSection
+                fixture={{
+                  settings: { ...SLEEP_SETTINGS, idle: true, excludedChats: ["pc4"], excludedProjects: ["pp2"] },
+                  models: MODELS.map((m, i) => (i === 0 ? { ...m, key: SLEEP_SETTINGS.model, name: "qwen4:latest" } : m)),
+                  projects: PREVIEW_PROJECTS,
+                }}
+              />
+            </Box>
+          </ScreenFrame>
+        )}
         {screen === "memory" && (
           <ScreenFrame title="Settings · Memory" active width={860}>
             <Box sx={{ p: 2 }}>

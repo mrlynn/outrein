@@ -47,6 +47,11 @@ export const SLEEP_SETTINGS: SleepSettings = {
   excludedChats: [],
   excludedProjects: [],
   includeScratch: true,
+  schedule: true,
+  scheduleTime: "02:00",
+  scheduleDays: [0, 1, 2, 3, 4, 5, 6],
+  idle: false,
+  idleMinutes: 60,
 };
 
 export const NIGHTS: NightSummary[] = [

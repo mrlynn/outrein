@@ -36,6 +36,8 @@ import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
 import { WebSearchSection } from "./WebSearchSection";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
+import SleepTabIcon from "@mui/icons-material/BedtimeOutlined";
+import { SleepSection } from "./SleepSection";
 import { ImageGenSection } from "./ImageGenSection";
 import { ScratchSection } from "./ScratchSection";
 import { StepLimitSection } from "./StepLimitSection";
@@ -67,6 +69,7 @@ const tabs = [
   { id: "tools", label: "Agent & Tools", Icon: BuildIcon },
   { id: "mcp", label: "Connections", Icon: ExtensionIcon },
   { id: "images", label: "Images", Icon: ImageIcon },
+  { id: "sleep", label: "Sleep", Icon: SleepTabIcon },
   { id: "advanced", label: "Advanced", Icon: HookIcon },
 ] as const;
 
@@ -480,6 +483,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
           </>
         )}
         {tab === "images" && <ImageGenSection />}
+        {tab === "sleep" && <SleepSection />}
         {tab === "advanced" && (
           <>
             <SectionHeading id="settings-hooks" first>

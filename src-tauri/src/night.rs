@@ -60,6 +60,15 @@ pub struct SleepSettings {
     pub excluded_projects: Vec<String>,
     /// Include chats with no project and no folder.
     pub include_scratch: bool,
+    /// Sleep at `schedule_time` on `schedule_days`.
+    pub schedule: bool,
+    /// Local time, `HH:MM`.
+    pub schedule_time: String,
+    /// Days of the week, 0 = Sunday.
+    pub schedule_days: Vec<u8>,
+    /// Sleep after `idle_minutes` with no use of the app.
+    pub idle: bool,
+    pub idle_minutes: u64,
 }
 
 impl Default for SleepSettings {
@@ -75,6 +84,11 @@ impl Default for SleepSettings {
             excluded_chats: Vec::new(),
             excluded_projects: Vec::new(),
             include_scratch: true,
+            schedule: false,
+            schedule_time: "02:00".into(),
+            schedule_days: (0..7).collect(),
+            idle: false,
+            idle_minutes: 60,
         }
     }
 }
@@ -96,6 +110,15 @@ pub fn save_settings(conn: &Connection, s: &SleepSettings) -> AppResult<SleepSet
     s.excluded_chats.dedup();
     s.excluded_projects.sort();
     s.excluded_projects.dedup();
+    if crate::sleepwhen::parse_time(&s.schedule_time).is_none() {
+        return Err(AppError::Other(
+            "Write the sleep time as HH:MM, such as 02:00.".into(),
+        ));
+    }
+    s.schedule_days.retain(|d| *d < 7);
+    s.schedule_days.sort();
+    s.schedule_days.dedup();
+    s.idle_minutes = s.idle_minutes.clamp(5, 24 * 60);
     let raw = serde_json::to_string(&s).map_err(|e| AppError::Other(e.to_string()))?;
     db::set_setting(conn, SETTING, &raw)?;
     Ok(s)

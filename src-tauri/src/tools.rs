@@ -450,6 +450,10 @@ pub fn default_permission(name: &str) -> Permission {
     if name == crate::skills::LOAD_SKILL_TOOL {
         return Permission::Allow;
     }
+    // The Dream Journal is the app's own record, read only.
+    if name == crate::dreams::DREAM_TOOL {
+        return Permission::Allow;
+    }
     // The project wiki is the agent's own notebook in the app's data folder.
     if crate::wiki::TOOLS.contains(&name) {
         return Permission::Allow;

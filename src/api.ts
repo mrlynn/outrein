@@ -500,6 +500,15 @@ export interface SleepSettings {
   excludedChats: string[];
   excludedProjects: string[];
   includeScratch: boolean;
+  /** Sleep at scheduleTime on scheduleDays. */
+  schedule: boolean;
+  /** Local time, HH:MM. */
+  scheduleTime: string;
+  /** 0 = Sunday. */
+  scheduleDays: number[];
+  /** Sleep after idleMinutes with no use of the app. */
+  idle: boolean;
+  idleMinutes: number;
 }
 
 export type SleepState = "awake" | "drowsy" | "asleep" | "waking";
@@ -2127,6 +2136,7 @@ export const api = {
   deleteNight: (id: string) => invoke<void>("delete_night", { id }),
   getSleepSettings: () => invoke<SleepSettings>("get_sleep_settings"),
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
+  sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
   setWikiEnabled: (project: string, enabled: boolean) => invoke<WikiInfo>("set_wiki_enabled", { project, enabled }),

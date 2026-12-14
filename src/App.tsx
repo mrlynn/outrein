@@ -405,6 +405,20 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     void api.getSleepSettings().then(setSleepSettings).catch(() => {});
+    // Typing and clicking reset Sleep's idle clock, at most twice a minute.
+    let last = 0;
+    const used = () => {
+      const now = Date.now();
+      if (now - last < 30_000) return;
+      last = now;
+      void api.sleepActivity().catch(() => {});
+    };
+    window.addEventListener("keydown", used, true);
+    window.addEventListener("pointerdown", used, true);
+    return () => {
+      window.removeEventListener("keydown", used, true);
+      window.removeEventListener("pointerdown", used, true);
+    };
   }, []);
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
   const loadProjects = useCallback(async () => {
@@ -1243,6 +1257,17 @@ export default function App() {
         icon: <MoonIcon />,
         keywords: "sleep dream night consolidate memory wiki",
         run: () => void openSleepDialog(),
+      },
+      {
+        id: "a-sleep-settings",
+        section: "Actions",
+        title: "Sleep Settings…",
+        icon: <MoonIcon />,
+        keywords: "sleep schedule idle away night dream",
+        run: () => {
+          setSettingsTab("sleep");
+          setSettingsOpen(true);
+        },
       },
       {
         id: "go-journal",
@@ -2230,6 +2255,7 @@ export default function App() {
         onClose={(changed) => {
           setSettingsOpen(false);
           if (changed) loadModels();
+          void api.getSleepSettings().then(setSleepSettings).catch(() => {});
         }}
       />
     </Box>

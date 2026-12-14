@@ -632,6 +632,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
         tool_defs.push(crate::imageops::tool_def());
     }
+    if use_tools {
+        tool_defs.push(crate::dreams::tool_def());
+    }
     // A project's wiki: its tools, and its index in the system prompt.
     let wiki_dir = {
         let conn = state.db.lock().unwrap();
@@ -731,8 +734,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .filter(|p| !p.is_empty());
     // What the person told every model about themselves comes first, then
     // the project's instructions and files, then the profile's prompt.
-    let (memory_prompt, project_prompt) = {
+    let dream_tool = tool_defs
+        .iter()
+        .any(|d| d["function"]["name"] == crate::dreams::DREAM_TOOL);
+    let (memory_prompt, sleep_prompt, project_prompt) = {
         let conn = state.db.lock().unwrap();
+        let sleep = Some(crate::dreams::prompt_note(&conn, dream_tool)?);
         let memory = if memory_on() {
             crate::memory::prompt_from(&conn)?
         } else {
@@ -740,16 +747,22 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         };
         let project =
             crate::projects::for_chat(&conn, &conv)?.and_then(|p| crate::projects::prompt(&p));
-        (memory, project)
+        (memory, sleep, project)
     };
     let wiki_prompt = wiki_dir
         .as_deref()
         .filter(|_| use_tools)
         .map(crate::wiki::prompt_note);
-    let profile_prompt = [memory_prompt, project_prompt, wiki_prompt, profile_prompt]
-        .into_iter()
-        .flatten()
-        .reduce(|a, b| format!("{a}\n\n{b}"));
+    let profile_prompt = [
+        memory_prompt,
+        sleep_prompt,
+        project_prompt,
+        wiki_prompt,
+        profile_prompt,
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|a, b| format!("{a}\n\n{b}"));
     let verify_note = profile.as_ref().and_then(|p| {
         let cmd = p.verify_command.as_deref()?.trim();
         if cmd.is_empty() {
@@ -2400,6 +2413,7 @@ async fn run_one(
     let skill_call = call.name == skills::LOAD_SKILL_TOOL;
     let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
     let memory_call = call.name == crate::memory::REMEMBER_TOOL;
+    let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
@@ -2408,6 +2422,7 @@ async fn run_one(
         || skill_call
         || web_call
         || memory_call
+        || dream_call
         || wiki_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
@@ -2626,6 +2641,8 @@ async fn run_one(
         }
     } else if memory_call {
         crate::memory::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
+    } else if dream_call {
+        crate::dreams::run(&state.db.lock().unwrap(), &call.arguments)
     } else if wiki_call {
         let dir = {
             let conn = state.db.lock().unwrap();
@@ -3893,6 +3910,15 @@ mod tests {
 
     const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
+    /// The first user message in a chat request, after any system prompt.
+    fn user_turn(req: &Value) -> Value {
+        req["messages"]
+            .as_array()
+            .and_then(|m| m.iter().find(|m| m["role"] == "user"))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
     #[tokio::test]
     async fn sends_images_to_a_vision_model_and_keeps_them_out_of_the_trace() {
         let (url, seen) = fake_ollama(vec![
@@ -3927,7 +3953,8 @@ mod tests {
         let reqs = seen.lock().unwrap();
         assert!(reqs[0].contains("\"model\":\"seer\""), "{}", reqs[0]);
         let chat: Value = serde_json::from_str(&reqs[1]).unwrap();
-        assert_eq!(chat["messages"][0]["images"][0], PNG_1X1);
+        let chat = user_turn(&chat);
+        assert_eq!(chat["images"][0], PNG_1X1);
 
         let conn = state.db.lock().unwrap();
         let stored: String = conn
@@ -4065,9 +4092,10 @@ mod tests {
         .unwrap();
         let reqs = seen.lock().unwrap();
         let chat: Value = serde_json::from_str(&reqs[0]).unwrap();
-        assert!(chat["messages"][0].get("images").is_none());
+        let chat = user_turn(&chat);
+        assert!(chat.get("images").is_none());
         assert!(
-            chat["messages"][0]["content"]
+            chat["content"]
                 .as_str()
                 .unwrap()
                 .contains("image(s) omitted")
