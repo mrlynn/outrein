@@ -522,6 +522,23 @@ fn read_file(skill: &Skill, file: &str) -> Result<String, String> {
     }
 }
 
+/// A file of a skill loaded earlier in the chat, asked for by a path relative
+/// to the skill's folder. The latest loaded skill that has it wins.
+pub fn file_of_loaded(skills: &[Skill], loaded: &[String], path: &str) -> Option<String> {
+    let rel = path.trim().trim_start_matches("./").replace('\\', "/");
+    if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p == "..") {
+        return None;
+    }
+    loaded.iter().rev().find_map(|name| {
+        let skill = skills.iter().find(|s| s.enabled && &s.name == name)?;
+        let text = read_file(skill, &rel).ok()?;
+        Some(format!(
+            "(`{rel}` is a file of the `{}` skill, not of the workspace.)\n\n{text}",
+            skill.name
+        ))
+    })
+}
+
 /// A message such as `/review the parser` names a skill and passes the rest.
 pub fn parse_slash(content: &str) -> Option<(String, String)> {
     let rest = content.trim_start().strip_prefix('/')?;
@@ -704,6 +721,13 @@ mod tests {
             )
             .is_err()
         );
+        assert!(
+            file_of_loaded(&skills, &["review".into()], "./ref/style.md")
+                .unwrap()
+                .ends_with("Use tabs.")
+        );
+        assert!(file_of_loaded(&skills, &[], "ref/style.md").is_none());
+        assert!(file_of_loaded(&skills, &["review".into()], "../secret.txt").is_none());
         let missing = load(&skills, &json!({"name": "nope"})).unwrap_err();
         assert!(missing.contains("`review`"), "{missing}");
         let _ = std::fs::remove_dir_all(&data);

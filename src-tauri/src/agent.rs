@@ -2659,7 +2659,15 @@ async fn run_one(
     } else {
         let first =
             execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once).await?;
-        retry_blocked_shell(state, ctx, call, first, overlay, review, on_event, cancel).await?
+        let (ok, output) =
+            retry_blocked_shell(state, ctx, call, first, overlay, review, on_event, cancel).await?;
+        match (!ok && call.name == "read_file")
+            .then(|| skill_file_fallback(state, ctx, call))
+            .flatten()
+        {
+            Some(text) => (true, text),
+            None => (ok, output),
+        }
     };
     let post = crate::hooks::post_tool(
         &tool_hooks,
@@ -2672,6 +2680,38 @@ async fn run_one(
     .await;
     crate::hooks::record(state, ctx.trace_key, &post.runs);
     Ok((post.ok, post.output))
+}
+
+/// Skills written for other agents name their own files by relative path
+/// (`sections/preamble.md`), and models often reach for `read_file`. When that
+/// path isn't in the workspace but is a file of a skill loaded in this chat,
+/// hand back the skill's file instead of an error.
+fn skill_file_fallback(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+) -> Option<String> {
+    let path = call.arguments.get("path")?.as_str()?;
+    let conn = state.db.lock().unwrap();
+    let loaded: Vec<String> = db::list_messages(&conn, ctx.conv)
+        .ok()?
+        .iter()
+        .filter_map(|m| m.tool_calls.as_ref())
+        .flatten()
+        .filter(|c| c.name == skills::LOAD_SKILL_TOOL)
+        .filter_map(|c| {
+            c.arguments
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .collect();
+    if loaded.is_empty() {
+        return None;
+    }
+    let found = skills::discover(&conn, &state.data_dir, ctx.workspace).ok()?;
+    drop(conn);
+    skills::file_of_loaded(&found, &loaded, path)
 }
 
 type BoxedToolRun<'a> =
