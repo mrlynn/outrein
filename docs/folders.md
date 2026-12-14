@@ -3,7 +3,9 @@
 Every chat works in one folder: the workspace folder you chose, or, with none chosen, the chat's own scratch folder. Two guards keep the agent inside it:
 
 - **File tools** (`read_file`, `write_file`, `search_replace`, `list_dir`, `glob`, `grep`) refuse any path that lands outside the folder, whether through `..`, an absolute path, `~/`, or a symlink.
-- **Shell commands** (`run_shell`) run under macOS Seatbelt when the shell sandbox is on, which is the default on macOS. A command can read anything, but can write only in the chat's folder, `/tmp`, `$TMPDIR` and `/dev/null`. A blocked write fails with "Operation not permitted".
+- **Shell commands** (`run_shell`) run under macOS Seatbelt when the shell sandbox is on, which is the default on macOS. A command can read anything, but can write only in the chat's folder, `/tmp`, `$TMPDIR`, `/dev/null` and package-manager caches. A blocked write fails with "Operation not permitted".
+
+  The caches are `~/.npm`, `~/.node-gyp`, `~/.cache`, `~/.pnpm-store`, `~/.yarn/berry/cache`, `~/.bun/install/cache`, `~/.cargo/registry`, `~/.cargo/git`, `~/go/pkg/mod`, `~/.gradle/caches`, `~/.m2/repository`, `~/Library/pnpm`, and the pnpm, Yarn, node-gyp, Playwright, Cypress, pip, Poetry, Go build, Deno and TypeScript folders in `~/Library/Caches`. Without them `npm ci` or `cargo build` fails in any sandboxed folder. None holds credentials: `~/.npmrc`, `~/.cargo/bin` and `~/.config` stay closed.
 
 Those guards stay. What changed is what happens when a tool hits them.
 
@@ -48,7 +50,7 @@ Asking for these, or for anything inside them, fails straight away, with no card
 - Shell startup files: `~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.zlogin`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`
 - OpenHarness's own data folder, where its settings and permissions live
 
-The Seatbelt profile ends with a deny for every home-folder entry in that list (plus `~/Library/Keychains` and `~/Library/LaunchAgents`), so they stay closed inside an allowed folder, and even when the chat's own folder contains them (for example, if you chose your home folder as a workspace). File tools refuse them the same way.
+The Seatbelt profile ends with a deny for every home-folder entry in that list (plus `~/Library/Keychains` and `~/Library/LaunchAgents`), so they stay closed inside an allowed folder, and even when the chat's own folder contains them (for example, if you chose your home folder as a workspace). File tools refuse them the same way. Two kinds of folder are opened again after that deny: the package caches above, and a chat folder that is the app's own goal worktree or scratch folder, which live in the app's data folder under `~/Library/Application Support`.
 
 ## Edits outside the chat's folder
 

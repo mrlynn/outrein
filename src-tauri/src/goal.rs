@@ -145,6 +145,10 @@ pub struct GoalSpec {
     /// asks to work in place; a folder that is not a repository always is.
     #[serde(default = "yes")]
     pub worktree: bool,
+    /// The folder to work on, when it is not the chat's own folder, such as
+    /// one the chat was allowed to use. The chat moves to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 impl GoalSpec {
@@ -153,6 +157,10 @@ impl GoalSpec {
         self.check_command = self.check_command.trim().to_string();
         self.setup_command = self
             .setup_command
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.folder = self
+            .folder
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         if self.objective.is_empty() {
@@ -295,6 +303,9 @@ pub struct Goal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
     pub progress: Vec<ProgressEntry>,
+    /// The end of the setup command's output when it failed, for "Show output".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_output: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_sha: Option<String>,
     pub created_at: String,
@@ -450,7 +461,66 @@ impl Drop for StopSlot {
 
 // ---------------------------------------------------------------- pure parts
 
-/// Check commands that fit the folder, best first.
+/// The JavaScript package manager a folder uses, from its lockfile.
+fn js_manager(dir: &Path) -> &'static str {
+    let has = |p: &str| dir.join(p).exists();
+    if has("pnpm-lock.yaml") {
+        "pnpm"
+    } else if has("yarn.lock") {
+        "yarn"
+    } else if has("bun.lockb") || has("bun.lock") {
+        "bun"
+    } else {
+        "npm"
+    }
+}
+
+/// `package.json`'s scripts, without the placeholder `npm init` writes for `test`.
+fn package_scripts(dir: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else {
+        return Vec::new();
+    };
+    let Ok(Value::Object(pkg)) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    let Some(Value::Object(scripts)) = pkg.get("scripts") else {
+        return Vec::new();
+    };
+    scripts
+        .iter()
+        .filter(|(name, body)| {
+            let body = body.as_str().unwrap_or_default();
+            !(name.as_str() == "test" && body.contains("no test specified"))
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Check commands for a JavaScript project: its test script first, then
+/// scripts that at least prove the code builds. Dev servers never finish, so
+/// `dev` and `start` are left out.
+fn js_checks(dir: &Path) -> Vec<String> {
+    if !dir.join("package.json").exists() {
+        return Vec::new();
+    }
+    let pm = js_manager(dir);
+    let scripts = package_scripts(dir);
+    let run = |name: &str| match (pm, name) {
+        ("npm", "test") => "npm test".to_string(),
+        ("npm", _) => format!("npm run {name}"),
+        (pm, _) => format!("{pm} run {name}"),
+    };
+    let mut out = Vec::new();
+    for name in ["test", "test:unit", "typecheck", "lint", "build"] {
+        if scripts.iter().any(|s| s == name) {
+            out.push(run(name));
+        }
+    }
+    out
+}
+
+/// Check commands that fit the folder, best first. They come from the
+/// folder itself, never from a repository it happens to sit in.
 pub fn suggest_checks(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let has = |p: &str| dir.join(p).exists();
@@ -461,17 +531,16 @@ pub fn suggest_checks(dir: &Path) -> Vec<String> {
     } else {
         None
     };
-    let npm = has("package.json").then_some("npm test");
-    match (cargo, npm) {
-        (Some(c), Some(n)) => {
-            out.push(format!("{c} && {n}"));
+    let js = js_checks(dir);
+    match (cargo, js.first()) {
+        (Some(c), Some(j)) => {
+            out.push(format!("{c} && {j}"));
             out.push(c.to_string());
-            out.push(n.to_string());
         }
         (Some(c), None) => out.push(c.to_string()),
-        (None, Some(n)) => out.push(n.to_string()),
-        (None, None) => {}
+        (None, _) => {}
     }
+    out.extend(js);
     if has("pyproject.toml") || has("pytest.ini") || has("setup.py") {
         out.push("pytest -q".into());
     }
@@ -481,17 +550,130 @@ pub fn suggest_checks(dir: &Path) -> Vec<String> {
     if has("Makefile") {
         out.push("make test".into());
     }
+    out.dedup();
     out
 }
 
 /// A setup command for a fresh worktree, which has no installed packages.
 pub fn suggest_setup(dir: &Path) -> Option<String> {
-    if dir.join("package-lock.json").exists() {
-        Some("npm ci".into())
-    } else if dir.join("package.json").exists() {
-        Some("npm install".into())
+    if !dir.join("package.json").exists() {
+        return None;
+    }
+    let locked = [
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "bun.lockb",
+        "bun.lock",
+    ]
+    .iter()
+    .any(|f| dir.join(f).exists());
+    Some(
+        match (js_manager(dir), locked) {
+            ("npm", true) => "npm ci",
+            ("npm", false) => "npm install",
+            ("pnpm", _) => "pnpm install --frozen-lockfile",
+            ("yarn", _) => "yarn install --frozen-lockfile",
+            _ => "bun install --frozen-lockfile",
+        }
+        .into(),
+    )
+}
+
+/// The folder the suggestions come from: the chat's folder, or, when it holds
+/// no project file, the nearest folder above it (up to `stop`, the repository
+/// root) that does. A folder inside a big repository gets its own checks.
+pub fn project_dir(folder: &Path, stop: Option<&Path>) -> PathBuf {
+    const MARKERS: &[&str] = &[
+        "package.json",
+        "Cargo.toml",
+        "src-tauri/Cargo.toml",
+        "pyproject.toml",
+        "pytest.ini",
+        "setup.py",
+        "go.mod",
+        "Makefile",
+    ];
+    let mut dir = folder;
+    loop {
+        if MARKERS.iter().any(|m| dir.join(m).exists()) {
+            return dir.to_path_buf();
+        }
+        if stop.is_some_and(|s| dir == s) {
+            break;
+        }
+        match dir.parent() {
+            Some(p) if stop.is_some_and(|s| p.starts_with(s)) => dir = p,
+            _ => break,
+        }
+    }
+    folder.to_path_buf()
+}
+
+/// A short title for a goal: the objective's first line, without Markdown
+/// heading marks, cut at a word near 80 characters. A pasted error report
+/// becomes its first line rather than the whole report.
+pub fn short_title(objective: &str) -> String {
+    let lines: Vec<&str> = objective
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    // Prose lines first: a pasted report's headings ("## Error Type") say little.
+    let prose: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.starts_with('#'))
+        .collect();
+    let picked = if prose.is_empty() { &lines } else { &prose };
+    let mut line = picked
+        .first()
+        .map(|l| l.trim_start_matches('#').trim().to_string())
+        .unwrap_or_default();
+    // A short first line such as "Runtime ReferenceError" takes the next one along.
+    if line.chars().count() < 30
+        && let Some(next) = picked.get(1)
+    {
+        line = format!(
+            "{}: {}",
+            line.trim_end_matches(':'),
+            next.trim_start_matches('#').trim()
+        );
+    }
+    let line = line.as_str();
+    const MAX: usize = 80;
+    if line.chars().count() <= MAX {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(MAX).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > MAX / 2 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end_matches([',', ';', ':', '.', ' ']))
+}
+
+/// Where `folder` sits in a worktree of the repository at `root`. Both
+/// spellings of a path (`/tmp` and `/private/tmp` on macOS) are tried.
+fn worktree_folder(worktree: &Path, root: &Path, folder: &Path) -> String {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let rel = folder
+        .strip_prefix(root)
+        .ok()
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            canon(folder)
+                .strip_prefix(canon(root))
+                .ok()
+                .map(Path::to_path_buf)
+        })
+        .unwrap_or_default();
+    let inner = worktree.join(&rel);
+    if rel.as_os_str().is_empty() || !inner.is_dir() {
+        worktree.display().to_string()
     } else {
-        None
+        inner.display().to_string()
     }
 }
 
@@ -562,6 +744,82 @@ pub fn fingerprint(output: &str) -> String {
         }
     }
     format!("{hash:016x}")
+}
+
+/// How much of a failed setup's output the goal keeps.
+const SETUP_OUTPUT_CHARS: usize = 8000;
+
+/// One line, without the tool's prefix: `npm error `, `npm ERR! `.
+fn clean_line(line: &str) -> Option<&str> {
+    let mut l = line.trim();
+    for prefix in ["npm error", "npm ERR!", "pnpm:", "error:", "ERROR:"] {
+        if let Some(rest) = l.strip_prefix(prefix) {
+            l = rest.trim();
+        }
+    }
+    let lower = l.to_ascii_lowercase();
+    let noise = l.is_empty()
+        || l.chars().all(|c| "{}[](),".contains(c))
+        || lower.starts_with("npm warn")
+        || lower.starts_with("npm notice")
+        || lower.starts_with("warn ")
+        || lower.starts_with("a complete log of this run")
+        || lower.starts_with("log files were not written")
+        || lower.starts_with("you can rerun the command");
+    (!noise).then_some(l)
+}
+
+/// The first absolute path quoted in `text`, as in `mkdir '/Users/me/.npm/_logs'`.
+fn quoted_path(text: &str) -> Option<String> {
+    for quote in ['\'', '"', '`'] {
+        let mut rest = text;
+        while let Some(i) = rest.find(quote) {
+            let after = &rest[i + 1..];
+            let Some(j) = after.find(quote) else { break };
+            let inner = &after[..j];
+            if inner.starts_with('/') && !inner.contains('\n') {
+                return Some(inner.to_string());
+            }
+            rest = &after[j + 1..];
+        }
+    }
+    None
+}
+
+/// A failed setup or check command, said in a sentence or two instead of the
+/// tool's whole log. Writes the sandbox refused get a plain explanation.
+pub fn failure_summary(what: &str, cmd: &str, code: &str, output: &str) -> String {
+    let lower = output.to_ascii_lowercase();
+    let head = match code {
+        "timeout" => format!("The {what} `{cmd}` timed out."),
+        "error" => format!("The {what} `{cmd}` could not start."),
+        code => format!("The {what} `{cmd}` failed (exit {code})."),
+    };
+    let denied = lower.contains("operation not permitted")
+        || lower.contains("eperm")
+        || lower.contains("eacces")
+        || lower.contains("rejected by your operating system");
+    if denied {
+        let place = quoted_path(output)
+            .map(|p| crate::folders::display(Path::new(&p), &crate::folders::home()))
+            .map(|p| format!("`{p}`"))
+            .unwrap_or_else(|| "a file outside the goal's folder".into());
+        return format!(
+            "{head} It was not allowed to write {place}. Goal commands may write only in the goal's folder, temp folders and package caches. Show the output for the full log."
+        );
+    }
+    if lower.contains("command not found") {
+        let tool = cmd.split_whitespace().next().unwrap_or(cmd);
+        return format!(
+            "{head} `{tool}` is not installed, or a login shell can't find it on its PATH."
+        );
+    }
+    let lines: Vec<&str> = output.lines().filter_map(clean_line).collect();
+    if lines.is_empty() {
+        return head;
+    }
+    let start = lines.len().saturating_sub(4);
+    format!("{head} {}", shorten(&lines[start..].join(" · "), 320))
 }
 
 fn tail(s: &str, max: usize) -> String {
@@ -759,12 +1017,24 @@ pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppRes
     if !db::conversation_exists(&conn, conversation_id)? {
         return Err(AppError::Other("that chat is gone".into()));
     }
-    let folder = db::get_workspace(&conn, conversation_id)?.ok_or_else(|| {
-        AppError::Other(
-            "Choose a folder for this chat first. Goal mode works on a project folder, ideally a git repository."
-                .into(),
-        )
-    })?;
+    let folder = match &spec.folder {
+        Some(f) => {
+            let places = crate::folders::Places::current(&state.data_dir);
+            let dir = crate::folders::checked(f, &places)?;
+            if !dir.is_dir() {
+                return Err(AppError::Other(format!("{f} is not a folder.")));
+            }
+            let dir = dir.display().to_string();
+            db::set_workspace(&conn, conversation_id, Some(&dir))?;
+            dir
+        }
+        None => db::get_workspace(&conn, conversation_id)?.ok_or_else(|| {
+            AppError::Other(
+                "Choose a folder for this chat first. Goal mode works on a project folder, ideally a git repository."
+                    .into(),
+            )
+        })?,
+    };
     let info = git::info(Path::new(&folder));
     let created = now();
     let mut goal = Goal {
@@ -788,6 +1058,7 @@ pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppRes
         setup_done: false,
         plan: None,
         progress: Vec::new(),
+        setup_output: None,
         merged_sha: None,
         created_at: created.clone(),
         updated_at: created,
@@ -801,11 +1072,14 @@ pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppRes
             let wt = git::add_worktree(
                 Path::new(&root),
                 &state.data_dir.join("worktrees"),
-                &format!("goal {}", spec.objective),
+                &format!("goal {}", short_title(&spec.objective)),
             )
             .map_err(|e| AppError::Other(format!("could not make the goal's worktree: {e}")))?;
-            db::set_workspace(&conn, conversation_id, Some(&wt.path))?;
-            goal.workspace = wt.path;
+            // A folder inside a bigger repository keeps its place in the
+            // worktree, so the turns, setup and check run in the same project.
+            let inner = worktree_folder(Path::new(&wt.path), Path::new(&root), Path::new(&folder));
+            db::set_workspace(&conn, conversation_id, Some(&inner))?;
+            goal.workspace = inner;
             goal.branch = Some(wt.branch);
             goal.commits = true;
         } else {
@@ -1000,11 +1274,8 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             emit_notice(&emit, &format!("Goal setup: running `{cmd}`…"));
             let setup = run_command(state, &ws, &cmd, goal.spec.check_timeout_secs).await;
             if !setup.passed {
-                let reason = format!(
-                    "The setup command `{cmd}` failed (exit {}): {}",
-                    setup.code,
-                    tail(&setup.output, 600)
-                );
+                let reason = failure_summary("setup command", &cmd, &setup.code, &setup.output);
+                goal.setup_output = Some(tail(&setup.output, SETUP_OUTPUT_CHARS));
                 finish(state, &mut goal, &emit, GoalStatus::Failed, reason)?;
                 return Ok(goal);
             }
@@ -1411,6 +1682,7 @@ mod tests {
             plan_first: true,
             allow_ask: false,
             worktree: true,
+            folder: None,
         }
     }
 
@@ -1456,6 +1728,7 @@ mod tests {
             setup_done: true,
             plan: None,
             progress,
+            setup_output: None,
             merged_sha: None,
             created_at: now(),
             updated_at: now(),
@@ -1584,12 +1857,153 @@ mod tests {
         assert!(!next.contains("Turn 0"));
     }
 
+    fn temp_project(files: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("oh-goal-{}", uuid::Uuid::new_v4()));
+        for (name, body) in files {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn suggests_package_scripts_and_skips_the_npm_init_placeholder() {
+        // A Next.js app with no tests: build and lint still prove something.
+        let dir = temp_project(&[
+            (
+                "package.json",
+                r#"{"scripts":{"dev":"next dev","build":"next build","start":"next start","lint":"next lint","test":"echo \"Error: no test specified\" && exit 1"}}"#,
+            ),
+            ("package-lock.json", "{}"),
+        ]);
+        assert_eq!(suggest_checks(&dir), vec!["npm run lint", "npm run build"]);
+        assert_eq!(suggest_setup(&dir).as_deref(), Some("npm ci"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let dir = temp_project(&[
+            (
+                "package.json",
+                r#"{"scripts":{"test":"vitest run","typecheck":"tsc"}}"#,
+            ),
+            ("pnpm-lock.yaml", ""),
+        ]);
+        assert_eq!(
+            suggest_checks(&dir),
+            vec!["pnpm run test", "pnpm run typecheck"]
+        );
+        assert_eq!(
+            suggest_setup(&dir).as_deref(),
+            Some("pnpm install --frozen-lockfile")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_dir_prefers_the_chat_folder_over_the_repository() {
+        let root = temp_project(&[
+            ("src-tauri/Cargo.toml", ""),
+            ("package.json", "{}"),
+            (
+                "games/breakout/package.json",
+                r#"{"scripts":{"build":"next build"}}"#,
+            ),
+            ("games/breakout/lib/.keep", ""),
+        ]);
+        let inner = root.join("games/breakout");
+        assert_eq!(project_dir(&inner, Some(&root)), inner);
+        // A folder with no project file of its own climbs to the nearest one.
+        assert_eq!(project_dir(&inner.join("lib"), Some(&root)), inner);
+        // It never climbs past the repository.
+        let loose = temp_project(&[("notes/a.txt", "")]);
+        assert_eq!(
+            project_dir(&loose.join("notes"), Some(&loose.join("notes"))),
+            loose.join("notes")
+        );
+        assert_eq!(project_dir(&loose.join("notes"), None), loose.join("notes"));
+        assert_eq!(suggest_checks(&inner), vec!["npm run build"]);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&loose);
+    }
+
+    #[test]
+    fn worktree_folder_keeps_the_subfolder() {
+        let wt = temp_project(&[("games/breakout/package.json", "{}")]);
+        let root = Path::new("/repo");
+        assert_eq!(
+            worktree_folder(&wt, root, Path::new("/repo/games/breakout")),
+            wt.join("games/breakout").display().to_string()
+        );
+        assert_eq!(worktree_folder(&wt, root, root), wt.display().to_string());
+        // A folder the branch does not have falls back to the worktree root.
+        assert_eq!(
+            worktree_folder(&wt, root, Path::new("/repo/untracked")),
+            wt.display().to_string()
+        );
+        let _ = std::fs::remove_dir_all(&wt);
+    }
+
+    #[test]
+    fn short_titles_from_pasted_reports() {
+        let pasted = "## Error Type\nRuntime ReferenceError\n\n## Error Message\nLEVELS is not defined\n\n    at launchBall (lib/game.js:76:17)\n    at Game.tsx:12";
+        assert_eq!(
+            short_title(pasted),
+            "Runtime ReferenceError: LEVELS is not defined"
+        );
+        assert_eq!(short_title("Make the tests pass"), "Make the tests pass");
+        let long = "Refactor the importer so that every CSV dialect we have seen in the wild parses cleanly and quickly";
+        let t = short_title(long);
+        assert!(t.ends_with('…') && t.chars().count() <= 81, "{t}");
+        assert!(!t.contains("quickly"));
+    }
+
+    #[test]
+    fn setup_failures_read_as_a_sentence() {
+        let npm = "npm error code EPERM\nnpm error syscall mkdir\nnpm error path /Users/me/code/x/node_modules\nnpm error errno -1\nnpm error Error: EPERM: operation not permitted, mkdir '/Users/me/.npm/_cacache'\nnpm error  {\nnpm error }\nnpm error\nnpm error The operation was rejected by your operating system.\nnpm error Log files were not written due to an error writing to the directory: /Users/me/.npm/_logs";
+        let s = failure_summary("setup command", "npm ci", "255", npm);
+        assert!(
+            s.starts_with("The setup command `npm ci` failed (exit 255)."),
+            "{s}"
+        );
+        assert!(s.contains("/.npm/_cacache"), "{s}");
+        assert!(s.contains("package caches"), "{s}");
+        assert!(s.len() < 400, "{s}");
+
+        let missing = failure_summary(
+            "setup command",
+            "pnpm install",
+            "127",
+            "zsh:1: command not found: pnpm",
+        );
+        assert!(missing.contains("`pnpm` is not installed"), "{missing}");
+
+        let plain = failure_summary(
+            "setup command",
+            "npm ci",
+            "1",
+            "npm warn deprecated x\nnpm error code ETARGET\nnpm error notarget No matching version found for left-pad@9.\nnpm error A complete log of this run can be found in: /x",
+        );
+        assert!(
+            plain.contains("ETARGET") && plain.contains("No matching version"),
+            "{plain}"
+        );
+        assert!(
+            !plain.contains("deprecated") && !plain.contains("complete log"),
+            "{plain}"
+        );
+    }
+
     #[test]
     fn suggests_checks_from_the_folder() {
         let dir = std::env::temp_dir().join(format!("oh-goal-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("src-tauri")).unwrap();
         std::fs::write(dir.join("src-tauri/Cargo.toml"), "").unwrap();
-        std::fs::write(dir.join("package.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("package.json"),
+            r#"{"scripts":{"test":"vitest run"}}"#,
+        )
+        .unwrap();
         std::fs::write(dir.join("package-lock.json"), "{}").unwrap();
         let checks = suggest_checks(&dir);
         assert_eq!(

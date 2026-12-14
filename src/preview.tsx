@@ -2053,6 +2053,7 @@ function PreviewScreens() {
               onStart={() => {}}
               onChooseWorkspace={() => {}}
               suggestionsFixture={GOAL_SUGGESTIONS}
+              foldersFixture={[{ path: "/Users/me/code/breakout", display: "~/code/breakout", scope: "always", exists: true }]}
             />
           </ScreenFrame>
         )}

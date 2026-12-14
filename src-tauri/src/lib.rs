@@ -111,6 +111,7 @@ impl AppState {
     /// and the headless runner both start here, so they share one store.
     pub(crate) fn open(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&dir)?;
+        folders::set_app_data_dir(&dir);
         let conn = db::open(&dir.join("openharness.db"))?;
         let _ = std::fs::create_dir_all(dir.join("probes"));
         Ok(AppState {
@@ -3551,6 +3552,10 @@ fn create_worktree(
 struct GoalSuggestions {
     is_repo: bool,
     branch: Option<String>,
+    /// The folder the checks and setup come from, and run in.
+    folder: String,
+    /// The repository the goal's branch belongs to, when that is not `folder`.
+    repo_root: Option<String>,
     checks: Vec<String>,
     setup: Option<String>,
 }
@@ -3560,16 +3565,22 @@ struct GoalSuggestions {
 fn goal_suggestions(workspace: String) -> GoalSuggestions {
     let dir = std::path::Path::new(&workspace);
     let info = git::info(dir);
-    let root = info
-        .root
-        .as_deref()
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| dir.to_path_buf());
+    let root = info.root.as_deref().map(std::path::PathBuf::from);
+    // The chat's own folder decides, not the repository it may sit in.
+    let project = goal::project_dir(dir, root.as_deref());
+    let same = |a: &std::path::Path, b: &std::path::Path| {
+        a == b
+            || (a.canonicalize().ok().is_some() && a.canonicalize().ok() == b.canonicalize().ok())
+    };
     GoalSuggestions {
         is_repo: info.is_repo,
         branch: info.branch,
-        checks: goal::suggest_checks(&root),
-        setup: goal::suggest_setup(&root),
+        folder: project.display().to_string(),
+        repo_root: root
+            .filter(|r| !same(r, dir))
+            .map(|r| r.display().to_string()),
+        checks: goal::suggest_checks(&project),
+        setup: goal::suggest_setup(&project),
     }
 }
 

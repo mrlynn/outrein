@@ -247,6 +247,72 @@ pub fn refusal(path: &Path, places: &Places) -> Option<String> {
     None
 }
 
+/// Caches that package managers and build tools write while they install or
+/// build: npm, pnpm, Yarn, Bun, Cargo's registry, pip, uv, Go and the like.
+/// Sandboxed commands may write them, so `npm ci` or `cargo build` works in a
+/// goal's worktree. None holds credentials or startup files; `~/.npmrc`,
+/// `~/.cargo/bin` and `~/.cargo/config.toml` stay closed.
+pub fn package_caches(home: &Path) -> Vec<PathBuf> {
+    [
+        ".npm",
+        ".node-gyp",
+        ".cache",
+        ".pnpm-store",
+        ".yarn/berry/cache",
+        ".bun/install/cache",
+        ".cargo/registry",
+        ".cargo/git",
+        "go/pkg/mod",
+        ".gradle/caches",
+        ".m2/repository",
+        "Library/pnpm",
+        "Library/Caches/pnpm",
+        "Library/Caches/Yarn",
+        "Library/Caches/node-gyp",
+        "Library/Caches/ms-playwright",
+        "Library/Caches/Cypress",
+        "Library/Caches/pip",
+        "Library/Caches/pypoetry",
+        "Library/Caches/go-build",
+        "Library/Caches/deno",
+        "Library/Caches/typescript",
+    ]
+    .iter()
+    .map(|d| home.join(d))
+    .collect()
+}
+
+static APP_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Records the app's data folder, which sits in `~/Library` on macOS.
+pub fn set_app_data_dir(dir: &Path) {
+    let _ = APP_DATA_DIR.set(dir.to_path_buf());
+}
+
+/// Folders inside the app's data folder that commands may write when they are
+/// a chat's workspace: goal worktrees and scratch folders. They sit under
+/// `~/Library`, which the profile otherwise denies.
+pub fn app_workspace_roots() -> Vec<PathBuf> {
+    match APP_DATA_DIR.get() {
+        Some(d) => ["worktrees", "scratch"].iter().map(|s| d.join(s)).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Whether `path` is inside one of `roots`, under either spelling of each.
+pub fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
+    let path = normalize(path);
+    let canon = path.canonicalize().ok();
+    roots
+        .iter()
+        .flat_map(|r| {
+            let mut all = spellings(r);
+            all.extend(r.canonicalize().ok());
+            all
+        })
+        .any(|r| path.starts_with(&r) || canon.as_ref().is_some_and(|c| c.starts_with(&r)))
+}
+
 /// Paths the Seatbelt profile denies writes to, even inside an allowed folder
 /// (`~/.local` may be allowed, `~/.local/bin` never). `subpath` matches a file too.
 pub fn seatbelt_denies(home: &Path) -> Vec<String> {
