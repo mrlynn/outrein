@@ -569,7 +569,7 @@ pub fn prompt_note(dir: &Path) -> String {
     let sources = list_sources(dir);
     let mut note = String::from(
         "# Project wiki\n\nThis project keeps a wiki: Markdown pages that hold what earlier chats learned. It is your long-term memory for the project.\n\
-- Before you answer a question about the project or start work on it, check the index below and read the pages that bear on it with `wiki_read`, or look with `wiki_search`. Trust the wiki over guesses, but check it against the files when they disagree.\n\
+- Before you answer a question about the project or start work on it, check the index below and read the pages that bear on it with `wiki_read`, or look with `wiki_search`. Trust the wiki over guesses. When the files or the person show a page is wrong, fix that page with `wiki_write` in the same turn.\n\
 - When you learn something that will still matter later (how a part works, a decision and its reason, a fix, a fact from a source), file it with `wiki_write`: update the page that covers it, or create one. Give a one-line `summary` for the index. Do this before you finish, not instead of the task.\n\
 - Keep pages short and factual, one topic each, and say where each fact came from.\n",
     );

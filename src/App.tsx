@@ -1636,6 +1636,11 @@ export default function App() {
                   await Promise.all([loadProjects(), loadConversations()]);
                 }}
                 onNewChat={() => newChatInProject(pageProject)}
+                onStartChat={(prompt) => {
+                  newChatInProject(pageProject);
+                  setDraft(prompt);
+                  focusComposer();
+                }}
                 onOpenChat={(id) => selectChat(id)}
                 onChooseFolder={async () => {
                   const picked = await openDialog({ directory: true, multiple: false, title: "Choose the project's folder" });

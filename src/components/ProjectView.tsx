@@ -23,6 +23,8 @@ import { modelName, type Attachment, type Conversation, type ModelEntry, type Pr
 import { addFiles, droppedFiles, estimateTokens, formatTokens, type ReadFile } from "../ui/files";
 import { FileChip } from "./FileChip";
 import { formatWhen } from "../ui/format";
+import { ProjectWiki } from "./ProjectWiki";
+import type { WikiInfo } from "../api";
 
 /** Project files share this many tokens of every chat's prompt (projects.rs FILES_BUDGET / 4). */
 export const FILES_TOKEN_BUDGET = 15_000;
@@ -39,6 +41,11 @@ interface Props {
   /** Opens a folder picker; null when the person cancels. */
   onChooseFolder: () => Promise<string | null>;
   readFile?: ReadFile;
+  /** Opens a new chat in the project with this message ready to send. */
+  onStartChat?: (prompt: string) => void;
+  /** A fixed wiki for the preview and tests. */
+  wikiFixture?: WikiInfo;
+  wikiFixturePage?: string;
 }
 
 export function draftOf(p: Project): ProjectDraft {
@@ -65,7 +72,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
@@ -248,6 +255,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 }}
               />
             </Card>
+
+            <ProjectWiki projectId={project.id} onStartChat={onStartChat} fixture={wikiFixture} fixturePage={wikiFixturePage} readFile={readFile} />
 
             <Card
               title="Files"
