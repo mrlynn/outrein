@@ -61,8 +61,19 @@ pub fn main_from_args() -> Option<i32> {
     if !wants_cli(&args) {
         return None;
     }
-    Some(run_cli(args))
+    // The agent loop's futures are large in a debug build and overflow the
+    // main thread's 8 MB stack, so the runner gets a thread with room.
+    let runner = std::thread::Builder::new()
+        .name("headless".into())
+        .stack_size(CLI_STACK)
+        .spawn(move || run_cli(args));
+    Some(match runner {
+        Ok(handle) => handle.join().unwrap_or(EXIT_ERROR),
+        Err(_) => EXIT_ERROR,
+    })
 }
+
+const CLI_STACK: usize = 256 * 1024 * 1024;
 
 /// True when the first argument after any global flags is a runner command.
 fn wants_cli(args: &[OsString]) -> bool {
@@ -512,6 +523,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
     };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .thread_stack_size(32 * 1024 * 1024)
         .build()
     {
         Ok(rt) => rt,
