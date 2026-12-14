@@ -222,12 +222,10 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
                     "user" => m.content.clone(),
                     "assistant" => {
                         let mut t = crate::think::strip(&m.content);
-                        if let Some(calls) = &m.tool_calls {
-                            if !calls.is_empty() {
-                                t = format!("{t} {}", render_tool_calls(calls))
-                                    .trim()
-                                    .to_string();
-                            }
+                        if let Some(calls) = m.tool_calls.as_ref().filter(|c| !c.is_empty()) {
+                            t = format!("{t} {}", render_tool_calls(calls))
+                                .trim()
+                                .to_string();
                         }
                         t
                     }
