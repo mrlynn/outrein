@@ -947,6 +947,7 @@ mod tests {
                     verify_max_retries: Some(0),
                     review_edits: true,
                     plan_first: false,
+                    icon: None,
                     use_tools: true,
                     allowed_tools: None,
                 },

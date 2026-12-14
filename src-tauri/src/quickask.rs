@@ -146,8 +146,12 @@ pub fn cancel(id: &str) {
 /// The system prompt: short answers, since the panel is small.
 pub const SYSTEM: &str = "You answer in a small floating window on the person's Mac. Be brief and direct: lead with the answer, use a short list or a code block only when it helps, and skip preamble. If the question needs files, tools or a long back and forth, answer what you can and say that the person can press ⌘Return to continue in a full chat.";
 
-pub fn wire(messages: &[QuickMessage]) -> Vec<crate::ollama::ChatMessage> {
-    let mut out = vec![crate::ollama::ChatMessage::text("system", SYSTEM)];
+pub fn wire(messages: &[QuickMessage], personal: Option<&str>) -> Vec<crate::ollama::ChatMessage> {
+    let system = match personal {
+        Some(p) => format!("{SYSTEM}\n\n{p}"),
+        None => SYSTEM.to_string(),
+    };
+    let mut out = vec![crate::ollama::ChatMessage::text("system", system)];
     out.extend(
         messages
             .iter()
@@ -486,12 +490,16 @@ mod tests {
             role: role.into(),
             content: content.into(),
         };
-        let w = wire(&[
-            m("user", "hi"),
-            m("assistant", ""),
-            m("tool", "x"),
-            m("assistant", "hello"),
-        ]);
+        let w = wire(
+            &[
+                m("user", "hi"),
+                m("assistant", ""),
+                m("tool", "x"),
+                m("assistant", "hello"),
+            ],
+            Some("About the person: likes tea."),
+        );
+        assert!(w[0].content.ends_with("likes tea."));
         let roles: Vec<&str> = w.iter().map(|m| m.role.as_str()).collect();
         assert_eq!(roles, ["system", "user", "assistant"]);
         assert_eq!(

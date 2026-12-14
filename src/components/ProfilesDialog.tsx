@@ -27,9 +27,13 @@ interface Props {
   onClose: (changed: boolean) => void;
 }
 
+/** Icons offered for an assistant. */
+export const ASSISTANT_ICONS = ["🤖", "🧑‍💻", "🔍", "✍️", "🧪", "📚", "🛠️", "🎨", "📊", "🧭", "🌱", "⚡️"];
+
 const blank = (): Profile => ({
   id: "",
-  name: "New profile",
+  name: "New assistant",
+  icon: null,
   systemPrompt: "",
   model: null,
   fastModel: null,
@@ -99,12 +103,15 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
 
   return (
     <Dialog open={open} onClose={() => onClose(changed)} maxWidth="md" fullWidth>
-      <DialogTitle>Agent profiles</DialogTitle>
+      <DialogTitle>Assistants</DialogTitle>
       <DialogContent sx={{ display: "flex", gap: 2, minHeight: 420 }}>
         <Box sx={{ width: 200, flexShrink: 0 }}>
           <List dense>
             {profiles.map((p) => (
               <ListItemButton key={p.id} selected={p.id === editing?.id} onClick={() => setEditing(p)}>
+              <Box component="span" aria-hidden sx={{ width: 26, fontSize: 18, flexShrink: 0 }}>
+                {p.icon || "🤖"}
+              </Box>
               <ListItemText
                 primary={p.name}
                 secondary={
@@ -119,22 +126,52 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
             ))}
           </List>
           <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing(blank())}>
-            New profile
+            New assistant
           </Button>
         </Box>
         <Divider orientation="vertical" flexItem />
         {editing && (
           <Stack spacing={2} sx={{ flex: 1, minWidth: 0, pt: 1 }}>
-            <TextField
-              size="small"
-              label="Name"
-              value={editing.name}
-              onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-            />
+            <Box sx={{ display: "flex", gap: 1.5, alignItems: "flex-start" }}>
+              <TextField
+                size="small"
+                label="Name"
+                value={editing.name}
+                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                sx={{ flex: 1 }}
+              />
+              <Box role="radiogroup" aria-label="Icon" sx={{ display: "flex", flexWrap: "wrap", gap: 0.25, maxWidth: 260 }}>
+                {ASSISTANT_ICONS.map((icon) => (
+                  <Box
+                    key={icon}
+                    component="button"
+                    type="button"
+                    role="radio"
+                    aria-checked={(editing.icon || "🤖") === icon}
+                    aria-label={`Icon ${icon}`}
+                    onClick={() => setEditing({ ...editing, icon })}
+                    sx={{
+                      width: 30,
+                      height: 30,
+                      fontSize: 17,
+                      border: 0,
+                      borderRadius: "7px",
+                      cursor: "pointer",
+                      bgcolor: (editing.icon || "🤖") === icon ? "var(--oh-accent-soft)" : "transparent",
+                      outline: (editing.icon || "🤖") === icon ? "1.5px solid var(--oh-accent)" : "none",
+                      "&:hover": { bgcolor: "var(--oh-fill)" },
+                      "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                    }}
+                  >
+                    {icon}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
             <TextField
               label="Instructions"
               placeholder="You are a careful code reviewer. Read the files you need before answering…"
-              helperText="Added to the system prompt of every chat that uses this profile."
+              helperText="Added to the system prompt of every chat that uses this assistant."
               multiline
               minRows={5}
               value={editing.systemPrompt}
@@ -147,7 +184,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               value={editing.model ?? ""}
               onChange={(e) => setEditing({ ...editing, model: e.target.value || null })}
-              helperText="Used when this profile is picked, and whenever a fast or heavy model is not set."
+              helperText="Used when this assistant is picked, and whenever a fast or heavy model is not set."
             >
               <MenuItem value="">Keep the current model</MenuItem>
               {models.map((m) => (
@@ -203,7 +240,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               placeholder="npm test"
               value={editing.verifyCommand ?? ""}
               onChange={(e) => setEditing({ ...editing, verifyCommand: e.target.value || null })}
-              helperText="Run after this profile changes files. A non-zero exit is sent back so the model can fix it."
+              helperText="Run after this assistant changes files. A non-zero exit is sent back so the model can fix it."
             />
             <TextField
               size="small"
@@ -297,14 +334,14 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
       <DialogActions>
         {editing?.id && (
           <Button color="error" onClick={remove} sx={{ mr: "auto" }}>
-            Delete profile
+            Delete assistant
           </Button>
         )}
         <Button variant="outlined" onClick={() => onClose(changed)}>
           Close
         </Button>
         <Button variant="contained" onClick={save}>
-          Save profile
+          Save assistant
         </Button>
       </DialogActions>
     </Dialog>

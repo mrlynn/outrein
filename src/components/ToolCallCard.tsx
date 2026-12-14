@@ -12,6 +12,7 @@ import CheckIcon from "@mui/icons-material/CheckRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import PanToolIcon from "@mui/icons-material/PanToolOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
+import MemoryIcon from "@mui/icons-material/BookmarkAddedOutlined";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { toDataUrl } from "../ui/images";
 import { api, type ApprovalHint, type Decision, type Message, type Permission, type ToolCall } from "../api";
@@ -122,6 +123,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Fetch", object: a.url ?? "", Icon: PublicIcon };
     case "web_search":
       return { verb: "Search the web", object: a.query ?? "", Icon: PublicIcon };
+    case "remember":
+      return { verb: "Remember", object: a.memory ?? "", Icon: MemoryIcon };
     case "image_generate":
       return { verb: "Make image", object: a.prompt ?? "", Icon: ImageIcon };
     case "image_edit":
@@ -177,6 +180,8 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to look inside a folder`;
     case "fetch_url":
       return `${who} wants to fetch a web page`;
+    case "remember":
+      return `${who} wants to remember this for later chats (Settings › Memory lists what it keeps)`;
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }
@@ -227,6 +232,7 @@ function callBody(call: ToolCall): string {
     const which = typeof attempt === "number" && typeof max === "number" ? `  (attempt ${attempt} of ${max})` : "";
     return `$ ${call.arguments.command}${which}`;
   }
+  if (call.name === "remember" && typeof call.arguments.memory === "string") return `“${call.arguments.memory}”`;
   return JSON.stringify(call.arguments, null, 2);
 }
 

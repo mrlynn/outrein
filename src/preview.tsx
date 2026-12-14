@@ -4,6 +4,7 @@ import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, 
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
+import { MemorySection } from "./components/MemorySection";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -692,6 +693,18 @@ const FOLDER_CHAT: Message[] = [
   },
 ];
 
+const REMEMBER_ID = "rm1";
+const REMEMBER_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "ru1", images: null, content: "Can you sketch a planting plan for my beds? We're in zone 7a, and I only use organic fertilizer." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "ra1",
+    model: "ollama::qwen3:8b",
+    content: "",
+    toolCalls: [{ id: REMEMBER_ID, name: "remember", arguments: { memory: "Gardens in zone 7a and uses only organic fertilizer." } }],
+  },
+];
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -907,7 +920,9 @@ type Screen =
   | "welcome-empty"
   | "quick-ask"
   | "quick-ask-empty"
-  | "projects";
+  | "projects"
+  | "memory"
+  | "remember";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1032,6 +1047,8 @@ function screenFromHash(): Screen {
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
+    case "memory":
+    case "remember":
     case "explore":
       return hash;
     default:
@@ -1101,6 +1118,8 @@ function sectionFor(screen: Screen): Section {
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
+    case "memory":
+    case "remember":
       return "chat";
     case "diverge":
       return "compare";
@@ -1690,6 +1709,27 @@ function PreviewScreens() {
         )}
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}
+        {screen === "memory" && (
+          <ScreenFrame title="Settings · Memory" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <MemorySection
+                fixture={{
+                  settings: {
+                    aboutYou: "I'm a developer advocate. I build with TypeScript, React and Rust on a Mac Studio, and run models locally with Ollama.",
+                    style: "Short and direct. Use Material UI, never Tailwind. Write documents in Markdown.",
+                    useMemories: true,
+                    suggest: true,
+                  },
+                  memories: [
+                    { id: "m1", text: "Prefers MongoDB for persistence in web apps.", conversationId: "pc3", createdAt: new Date(PREVIEW_NOW - 2 * 3600e3).toISOString(), updatedAt: "" },
+                    { id: "m2", text: "Has three raised beds and a small greenhouse.", conversationId: "pc6", createdAt: new Date(PREVIEW_NOW - 4 * 86400e3).toISOString(), updatedAt: "" },
+                    { id: "m3", text: "Lives in eastern Pennsylvania (zone 7a).", conversationId: null, createdAt: new Date(PREVIEW_NOW - 20 * 86400e3).toISOString(), updatedAt: "" },
+                  ],
+                }}
+              />
+            </Box>
+          </ScreenFrame>
+        )}
         {screen === "projects" && (
           <ProjectView
             project={PREVIEW_PROJECTS[0]}
@@ -1815,6 +1855,23 @@ function PreviewScreens() {
                   },
                 },
               }}
+              notices={[]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "remember" && (
+          <ScreenFrame
+            title="Planting plan"
+            active
+            width={800}
+            footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy placeholder="Message qwen3:8b" />}
+          >
+            <MessageList
+              messages={REMEMBER_CHAT}
+              streamingText=""
+              streamingModel="ollama::qwen3:8b"
+              awaiting={new Set([REMEMBER_ID])}
               notices={[]}
               onDecide={() => {}}
             />

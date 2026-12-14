@@ -265,6 +265,7 @@ mod tests {
             verify_max_retries: None,
             review_edits: false,
             plan_first: false,
+            icon: None,
         }
     }
 

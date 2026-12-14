@@ -212,6 +212,8 @@ export interface Profile {
   useTools: boolean;
   /** null allows every tool; `server__*` allows all of an MCP server's tools. */
   allowedTools: string[] | null;
+  /** An emoji shown beside the assistant's name. */
+  icon?: string | null;
 }
 
 /** Keys saved before multiple backends existed are plain Ollama model names. */
@@ -887,6 +889,25 @@ export interface ProjectDraft {
 
 export interface Project extends ProjectDraft {
   id: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemorySettings {
+  /** What every model should know about the person. */
+  aboutYou: string;
+  /** How they like answers. */
+  style: string;
+  useMemories: boolean;
+  /** Offers the remember tool, so models can suggest memories. */
+  suggest: boolean;
+}
+
+export interface Memory {
+  id: string;
+  text: string;
+  /** The chat a model suggested it in; null when the person added it. */
+  conversationId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1845,6 +1866,13 @@ export const api = {
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
+  getMemorySettings: () => invoke<MemorySettings>("get_memory_settings"),
+  saveMemorySettings: (settings: MemorySettings) => invoke<MemorySettings>("save_memory_settings", { settings }),
+  listMemories: () => invoke<Memory[]>("list_memories"),
+  addMemory: (text: string) => invoke<Memory>("add_memory", { text }),
+  updateMemory: (id: string, text: string) => invoke<void>("update_memory", { id, text }),
+  deleteMemory: (id: string) => invoke<void>("delete_memory", { id }),
+  clearMemories: () => invoke<void>("clear_memories"),
   listProjects: () => invoke<Project[]>("list_projects"),
   createProject: (draft: ProjectDraft) => invoke<Project>("create_project", { draft }),
   updateProject: (id: string, draft: ProjectDraft) => invoke<Project>("update_project", { id, draft }),
