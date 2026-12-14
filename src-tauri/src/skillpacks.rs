@@ -781,6 +781,9 @@ pub fn stage(
                     ),
                 });
             }
+            if c.conflict.is_some() && !c.installed {
+                c.selected = false;
+            }
         }
         let (name, description, author) = pack_info(&files, source);
         let preview = PackPreview {

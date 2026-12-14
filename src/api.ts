@@ -414,18 +414,88 @@ export interface Transcript {
 export interface Skill {
   name: string;
   description: string;
-  /** `library` (the app's skills folder) or `workspace` (the chat's folder). */
-  source: "library" | "workspace";
+  /** `library` (the app's skills folder), `workspace` (the chat's folder) or `pack` (installed from GitHub). */
+  source: "library" | "workspace" | "pack";
   dir: string;
   /** Files in the skill's folder besides SKILL.md. */
   files: string[];
   enabled: boolean;
+  /** `auto`: listed in the system prompt so the model can pick it. `manual`: only `/name` loads it. */
+  invocation?: "auto" | "manual";
+  /** The installed pack's id, for pack skills. */
+  pack?: string | null;
+  /** What may not work as its author meant, for skills written for another agent. */
+  notes?: string[];
+}
+
+export interface PackSource {
+  owner: string;
+  repo: string;
+  gitRef: string | null;
+  subpath: string;
+}
+
+/** An installed skill pack, as its pack.json records it. */
+export interface PackManifest {
+  id: string;
+  name: string;
+  description: string | null;
+  author: string | null;
+  url: string;
+  source: PackSource;
+  gitRef: string;
+  sha: string;
+  installedAt: string;
+  skills: string[];
+  available: string[];
+}
+
+/** One skill or command found in a pack before it is installed. */
+export interface PackCandidate {
+  name: string;
+  description: string;
+  path: string;
+  kind: "skill" | "command";
+  files: string[];
+  bytes: number;
+  notes: string[];
+  scripts: string[];
+  slashOnly: boolean;
+  conflict: string | null;
+  new: boolean;
+  installed: boolean;
+  selected: boolean;
+}
+
+export interface PackPreview {
+  staging: string;
+  id: string;
+  name: string;
+  description: string | null;
+  author: string | null;
+  url: string;
+  source: PackSource;
+  gitRef: string;
+  sha: string;
+  skills: PackCandidate[];
+  skipped: string[];
+  agents: number;
+  /** The installed commit, when this preview is an update. */
+  updateOf: string | null;
+}
+
+export interface PackUpdateCheck {
+  id: string;
+  current: string;
+  latest: string;
+  upToDate: boolean;
 }
 
 export interface SkillSettings {
   enabled: boolean;
   libraryDir: string;
   skills: Skill[];
+  packs?: PackManifest[];
 }
 
 export interface SubagentSettings {
@@ -1882,6 +1952,17 @@ export const api = {
   createSkill: (name: string, description: string, body: string) =>
     invoke<Skill>("create_skill", { name, description, body }),
   listLibrarySkills: () => invoke<string[]>("list_library_skills"),
+  setSkillInvocation: (name: string, mode: "auto" | "manual") => invoke<void>("set_skill_invocation", { name, mode }),
+  previewSkillPack: (source: string, workspace: string | null) =>
+    invoke<PackPreview>("preview_skill_pack", { source, workspace }),
+  readSkillPackFile: (staging: string, path: string) => invoke<string>("read_skill_pack_file", { staging, path }),
+  installSkillPack: (staging: string, skills: string[]) =>
+    invoke<PackManifest>("install_skill_pack", { staging, skills }),
+  discardSkillPack: (staging: string) => invoke<void>("discard_skill_pack", { staging }),
+  checkSkillPackUpdate: (id: string) => invoke<PackUpdateCheck>("check_skill_pack_update", { id }),
+  previewSkillPackUpdate: (id: string, workspace: string | null) =>
+    invoke<PackPreview>("preview_skill_pack_update", { id, workspace }),
+  removeSkillPack: (id: string) => invoke<void>("remove_skill_pack", { id }),
   testHook: (id: string, workspace: string | null) =>
     invoke<HookTestResult>("test_hook", { id, workspace }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
