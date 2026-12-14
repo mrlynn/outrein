@@ -178,8 +178,8 @@ enum Command {
     /// Install, list, update or remove skill packs from GitHub.
     #[command(subcommand)]
     Skills(SkillsCmd),
-    /// Sleep mode, Phase 0: review recent chats and print the memory and
-    /// wiki changes a night would propose. Writes nothing.
+    /// Sleep mode: run a night over recent chats, filing project facts and
+    /// holding memory changes for Morning review. --dry-run writes nothing.
     Sleep(SleepCmd),
     /// Start, show or feed a project's wiki.
     #[command(subcommand)]
