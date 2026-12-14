@@ -201,7 +201,7 @@ export function SleepSection({ fixture }: Props) {
           label="Read chats with"
           value={models.some((m) => m.key === settings.digestModel) ? settings.digestModel : ""}
           onChange={(e) => save({ digestModel: e.target.value })}
-          helperText="A smaller model reads faster. The main model still connects and checks."
+          helperText="Helps when the main model is large and dense. The main model still connects and checks."
           slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
           sx={{ width: 260 }}
         >

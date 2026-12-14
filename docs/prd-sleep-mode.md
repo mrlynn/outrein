@@ -318,6 +318,7 @@ Each phase is one PR, one at a time, as usual. Phases 1 and 2 are the core. Ever
 - *Facts as a graph.* Each fact has a confidence, first and last seen, a count, its source chats and files, and a status: active, superseded (a newer fact replaced it, its wiki line is struck through), stale (the code says it is no longer true) or faded (unseen; confidence halves every 45 days and the fact fades below 25%). A fact seen again is confirmed rather than filed twice.
 - *Grounded in code.* Facts record the files they name, with a hash. When a file changes, the night rechecks the fact against the current code before it reads chats (OUTDATED retires it), and verify sees code excerpts too. The chat's folder decides its project, so a chat about one repo no longer files into another project.
 - Facts filed by earlier nights are imported on the first night after the update and rechecked against their files.
+- Measured on the M-series Mac with qwen4 (a mixture-of-experts model), same 27 chats and 1,497 messages as the first test night: a first night from scratch still takes 16.6 min (embeddings add 2 s and fold 12 repeated items); the next night, which only rechecked 9 facts against changed files and read 1 new chat, took 72 s and retired 3 stale facts; a night with nothing new took 0.09 s and called no model. qwen3:8b as the reading model was slower than qwen4 there, so the digest model is for large dense main models.
 
 
 ### Phase 0 results (2026-12-14)
