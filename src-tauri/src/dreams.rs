@@ -70,11 +70,22 @@ pub fn prompt_note(conn: &Connection, tool: bool) -> AppResult<String> {
                     if held == 1 { "" } else { "s" }
                 ));
             }
+            let (current, retired): (i64, i64) = conn.query_row(
+                "SELECT COALESCE(SUM(status = 'active'), 0), COALESCE(SUM(status IN ('stale', 'superseded')), 0) FROM sleep_facts",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if current + retired > 0 {
+                note.push_str(&format!(
+                    " Across nights it keeps {current} project fact{}, each with a confidence, the date it was last seen and the files it was checked against; {retired} were retired as no longer true.",
+                    if current == 1 { "" } else { "s" }
+                ));
+            }
         }
     }
     if tool {
         note.push_str(&format!(
-            "\n\nWhen asked what you dreamed, learned while asleep, or noticed about a project overnight, call {DREAM_TOOL}. Don't guess."
+            "\n\nWhen asked what you dreamed, learned while asleep, or noticed about a project overnight, call {DREAM_TOOL} (with `project` alone for everything known about a project). Don't guess."
         ));
     }
     Ok(note)
@@ -85,7 +96,7 @@ pub fn tool_def() -> Value {
         "type": "function",
         "function": {
             "name": DREAM_TOOL,
-            "description": "Read the Dream Journal: what OpenHarness learned while asleep. With no arguments it lists recent nights. With `night` (an id, a date like 2026-12-14, or \"last\") it shows what that night learned: memory changes and their review status, and project facts filed into wikis or waiting for one, with the chats they came from.",
+            "description": "Read the Dream Journal: what OpenHarness learned while asleep. With no arguments it lists recent nights. With `night` (an id, a date like 2026-12-14, or \"last\") it shows what that night learned: memory changes and their review status, and project facts filed into wikis or waiting for one, with the chats they came from. With only `project` it shows everything known about that project across nights: current facts with confidence, when each was last seen and the files it was checked against, and facts retired as out of date.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -211,6 +222,75 @@ fn describe(d: &NightDetail, project: Option<&str>) -> String {
     out
 }
 
+fn clip_answer(mut text: String) -> String {
+    if text.len() > ANSWER_BUDGET {
+        let mut cut = ANSWER_BUDGET;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+        text.push_str("\n… (more in the Dream Journal)");
+    }
+    text
+}
+
+/// What the fact graph holds about a project: current facts, strongest
+/// first, then the ones retired as out of date.
+fn known(conn: &Connection, query: &str) -> AppResult<Option<String>> {
+    let q = query.to_lowercase();
+    let Some(p) = crate::projects::list(conn)?
+        .into_iter()
+        .find(|p| p.id == query || p.name.to_lowercase().contains(&q))
+    else {
+        return Ok(None);
+    };
+    let now = chrono::Utc::now();
+    let mut current = crate::facts::list(conn, Some(&p.id), &["active"])?;
+    current.sort_by(|a, b| {
+        crate::facts::effective(b, now)
+            .partial_cmp(&crate::facts::effective(a, now))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let retired = crate::facts::list(conn, Some(&p.id), &["stale", "superseded"])?;
+    if current.is_empty() && retired.is_empty() {
+        return Ok(None);
+    }
+    let mut out = format!(
+        "What sleep knows about {} ({} current fact{}):\n",
+        p.name,
+        current.len(),
+        if current.len() == 1 { "" } else { "s" }
+    );
+    for f in &current {
+        let files: Vec<_> = f.files.iter().map(|r| r.path.as_str()).collect();
+        out.push_str(&format!(
+            "- {} (confidence {:.0}%, seen {}×, last {}{}{})\n",
+            f.text.trim(),
+            crate::facts::effective(f, now) * 100.0,
+            f.seen_count.max(1),
+            day(&f.last_seen),
+            if files.is_empty() {
+                String::new()
+            } else {
+                format!(", checked against {}", files.join(", "))
+            },
+            if f.filed { ", in the wiki" } else { "" }
+        ));
+    }
+    if !retired.is_empty() {
+        out.push_str("\nRetired (no longer true):\n");
+        for f in retired.iter().take(12) {
+            out.push_str(&format!(
+                "- {} ({}: {})\n",
+                f.text.trim(),
+                f.status,
+                f.reason.as_deref().unwrap_or("replaced by a newer fact")
+            ));
+        }
+    }
+    Ok(Some(out))
+}
+
 pub fn run(conn: &Connection, args: &Value) -> (bool, String) {
     let nights = match night::list_nights(conn) {
         Ok(n) => n,
@@ -225,6 +305,15 @@ pub fn run(conn: &Connection, args: &Value) -> (bool, String) {
     if want.is_none() && project.is_none() {
         return (true, list(&nights));
     }
+    if let (None, Some(q)) = (want, project) {
+        // Nothing in the graph yet (nights before it existed): fall back
+        // to the last night's facts about the project.
+        match known(conn, q) {
+            Ok(Some(text)) => return (true, clip_answer(text)),
+            Ok(None) => {}
+            Err(e) => return (false, format!("Error: {e}")),
+        }
+    }
     let Some(n) = find_night(&nights, want.unwrap_or("last")) else {
         return (
             false,
@@ -232,18 +321,7 @@ pub fn run(conn: &Connection, args: &Value) -> (bool, String) {
         );
     };
     match night::night_detail(conn, &n.id) {
-        Ok(d) => {
-            let mut text = describe(&d, project);
-            if text.len() > ANSWER_BUDGET {
-                let mut cut = ANSWER_BUDGET;
-                while !text.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                text.truncate(cut);
-                text.push_str("\n… (more in the Dream Journal)");
-            }
-            (true, text)
-        }
+        Ok(d) => (true, clip_answer(describe(&d, project))),
         Err(e) => (false, format!("Error: {e}")),
     }
 }
@@ -342,5 +420,58 @@ mod tests {
         let (ok, text) = run(&conn, &json!({"night": "1999-01-01"}));
         assert!(!ok);
         assert!(text.contains("No night matches"));
+    }
+
+    #[test]
+    fn project_alone_shows_what_is_known_and_what_was_retired() {
+        let conn = db();
+        let p = crate::projects::create(
+            &conn,
+            crate::projects::ProjectDraft {
+                name: "Breakout Game.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let now = chrono::Utc::now().to_rfc3339();
+        let fact = |id: &str, text: &str, status: &str| crate::facts::Fact {
+            id: id.into(),
+            project_id: p.id.clone(),
+            text: text.into(),
+            confidence: 0.8,
+            last_seen: now.clone(),
+            first_seen: now.clone(),
+            seen_count: 2,
+            status: status.into(),
+            reason: (status == "stale").then(|| "LEVELS is defined on line 31".into()),
+            files: vec![crate::facts::FileRef {
+                path: "lib/game.js".into(),
+                hash: "h".into(),
+            }],
+            ..Default::default()
+        };
+        crate::facts::insert(
+            &conn,
+            &fact("f1", "Levels live in lib/levels.js.", "active"),
+        )
+        .unwrap();
+        crate::facts::insert(&conn, &fact("f2", "LEVELS is undefined.", "stale")).unwrap();
+        let (ok, text) = run(&conn, &json!({"project": "breakout"}));
+        assert!(ok);
+        assert!(text.contains("1 current fact"), "{text}");
+        assert!(
+            text.contains("Levels live in lib/levels.js. (confidence 80%, seen 2×"),
+            "{text}"
+        );
+        assert!(text.contains("checked against lib/game.js"), "{text}");
+        assert!(
+            text.contains("LEVELS is undefined. (stale: LEVELS is defined on line 31)"),
+            "{text}"
+        );
+        let note = prompt_note(&conn, true).unwrap();
+        assert!(
+            !note.contains("keeps 1 project fact"),
+            "no night yet, so no counts: {note}"
+        );
     }
 }

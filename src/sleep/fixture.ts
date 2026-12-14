@@ -39,6 +39,8 @@ export const DROWSY: SleepStatus = {
 export const SLEEP_SETTINGS: SleepSettings = {
   model: "ollama::qwen4:latest",
   verifyModel: "",
+  digestModel: "",
+  embedModel: "",
   maxMinutes: 60,
   onlyOnAc: true,
   windDownMinutes: 10,

@@ -4,7 +4,7 @@ import { api, type ModelEntry, type Project, type SleepSettings } from "../api";
 
 interface Props {
   /** Settings, models and projects without asking the app, for previews and tests. */
-  fixture?: { settings: SleepSettings; models: ModelEntry[]; projects: Project[] };
+  fixture?: { settings: SleepSettings; models: ModelEntry[]; projects: Project[]; embedModels?: string[] };
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -52,6 +52,7 @@ export function SleepSection({ fixture }: Props) {
   const [settings, setSettings] = useState<SleepSettings | null>(fixture?.settings ?? null);
   const [models, setModels] = useState<ModelEntry[]>(fixture?.models ?? []);
   const [projects, setProjects] = useState<Project[]>(fixture?.projects ?? []);
+  const [embedModels, setEmbedModels] = useState<string[]>(fixture?.embedModels ?? []);
   const [problem, setProblem] = useState<string | null>(null);
   const [time, setTime] = useState(fixture?.settings.scheduleTime ?? "02:00");
   const saving = useRef(0);
@@ -72,6 +73,10 @@ export function SleepSection({ fixture }: Props) {
     api
       .listProjects()
       .then(setProjects)
+      .catch(() => {});
+    api
+      .listEmbeddingModels()
+      .then(setEmbedModels)
       .catch(() => {});
   }, [fixture]);
 
@@ -187,6 +192,47 @@ export function SleepSection({ fixture }: Props) {
               {l.label}
             </MenuItem>
           ))}
+        </TextField>
+      </Box>
+      <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap", alignItems: "flex-start", mt: 2 }}>
+        <TextField
+          select
+          size="small"
+          label="Read chats with"
+          value={models.some((m) => m.key === settings.digestModel) ? settings.digestModel : ""}
+          onChange={(e) => save({ digestModel: e.target.value })}
+          helperText="A smaller model reads faster. The main model still connects and checks."
+          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+          sx={{ width: 260 }}
+        >
+          <MenuItem value="">Same as the model</MenuItem>
+          {models.map((m) => (
+            <MenuItem key={m.key} value={m.key}>
+              {m.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="Spot repeats with"
+          value={settings.embedModel === "off" || embedModels.includes(settings.embedModel) ? settings.embedModel : ""}
+          onChange={(e) => save({ embedModel: e.target.value })}
+          helperText={
+            embedModels.length === 0 && settings.embedModel !== "off"
+              ? "Pull nomic-embed-text in Ollama to fold repeats and match what it already knows."
+              : "Folds repeats and matches what it already knows."
+          }
+          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+          sx={{ width: 260 }}
+        >
+          <MenuItem value="">Automatic</MenuItem>
+          {embedModels.map((m) => (
+            <MenuItem key={m} value={m}>
+              {m}
+            </MenuItem>
+          ))}
+          <MenuItem value="off">Off (compare words)</MenuItem>
         </TextField>
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, mt: 2 }}>

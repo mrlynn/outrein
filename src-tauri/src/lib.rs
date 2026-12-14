@@ -15,6 +15,7 @@ mod db;
 mod diff;
 mod dreams;
 mod error;
+mod facts;
 mod failures;
 mod fingerprint;
 mod folders;

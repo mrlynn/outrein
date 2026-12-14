@@ -526,6 +526,41 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (night_id, project_id, path)
     );
     "#,
+    // v29: Sleep reads only what's new (per-chat progress) and keeps what it
+    // learned as a graph of facts tied to their sources and files.
+    r#"
+    CREATE TABLE sleep_chats (
+        chat_id         TEXT PRIMARY KEY,
+        last_message_id TEXT NOT NULL,
+        prefix_hash     TEXT NOT NULL,
+        summary         TEXT NOT NULL DEFAULT '',
+        digested_at     TEXT NOT NULL
+    );
+    CREATE TABLE sleep_facts (
+        id            TEXT PRIMARY KEY,
+        project_id    TEXT NOT NULL DEFAULT '',
+        page          TEXT,
+        title         TEXT,
+        kind          TEXT NOT NULL DEFAULT 'fact',
+        text          TEXT NOT NULL,
+        confidence    REAL NOT NULL DEFAULT 0.7,
+        first_seen    TEXT NOT NULL,
+        last_seen     TEXT NOT NULL,
+        seen_count    INTEGER NOT NULL DEFAULT 1,
+        status        TEXT NOT NULL DEFAULT 'active',
+        superseded_by TEXT,
+        reason        TEXT,
+        sources       TEXT NOT NULL DEFAULT '[]',
+        chats         TEXT NOT NULL DEFAULT '[]',
+        files         TEXT NOT NULL DEFAULT '[]',
+        checked_at    TEXT,
+        night_id      TEXT,
+        filed         INTEGER NOT NULL DEFAULT 0,
+        embedding     BLOB,
+        embed_model   TEXT
+    );
+    CREATE INDEX idx_sleep_facts_project ON sleep_facts(project_id, status);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

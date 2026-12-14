@@ -44,6 +44,10 @@ pub struct SleepSettings {
     pub model: String,
     /// Optional second model for the verify step.
     pub verify_model: String,
+    /// Optional smaller model for the per-chat digests, the longest stage.
+    pub digest_model: String,
+    /// Ollama embedding model. Empty: pick one that is installed. `off`: none.
+    pub embed_model: String,
     /// Longest a night may run, in minutes. 0: until done.
     pub max_minutes: u64,
     /// Don't start on battery (macOS).
@@ -76,6 +80,8 @@ impl Default for SleepSettings {
         Self {
             model: String::new(),
             verify_model: String::new(),
+            digest_model: String::new(),
+            embed_model: String::new(),
             max_minutes: 0,
             only_on_ac: true,
             wind_down_minutes: 10,
@@ -103,6 +109,8 @@ pub fn save_settings(conn: &Connection, s: &SleepSettings) -> AppResult<SleepSet
     let mut s = s.clone();
     s.model = s.model.trim().to_string();
     s.verify_model = s.verify_model.trim().to_string();
+    s.digest_model = s.digest_model.trim().to_string();
+    s.embed_model = s.embed_model.trim().to_string();
     if s.wiki_writes != "propose" {
         s.wiki_writes = "direct".into();
     }
@@ -327,6 +335,11 @@ pub struct StartOptions {
     pub trigger: Option<String>,
     /// Read from here instead of the watermark (tests, headless --since).
     pub since: Option<String>,
+    /// Override the settings' verify, digest and embedding models
+    /// (headless). "off" turns embeddings off.
+    pub verify_model: Option<String>,
+    pub digest_model: Option<String>,
+    pub embed_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -466,7 +479,7 @@ async fn run_inner(
     emit: Emit<'_>,
     cancel: Arc<AtomicBool>,
 ) -> AppResult<NightSummary> {
-    let (settings, watermark, rejected) = {
+    let (mut settings, watermark, rejected) = {
         let conn = state.db.lock().unwrap();
         (
             load_settings(&conn)?,
@@ -537,12 +550,18 @@ async fn run_inner(
     let _awake = KeepAwake::start();
     let (inputs, sky) = {
         let conn = state.db.lock().unwrap();
+        let folders: HashMap<String, Option<String>> = crate::projects::list(&conn)?
+            .into_iter()
+            .map(|p| (p.id, p.workspace))
+            .collect();
+        crate::facts::backfill(&conn, &folders)?;
         let opts = Options {
             since: Some(since.clone()),
             projects: start.projects.clone(),
             include_scratch: settings.include_scratch,
             excluded_chats: settings.excluded_chats.clone(),
             excluded_projects: settings.excluded_projects.clone(),
+            incremental: true,
             ..Default::default()
         };
         let inputs = sleep::gather(&conn, &state.data_dir, &opts)?;
@@ -566,9 +585,21 @@ async fn run_inner(
         enter_stage(s, "settle");
     });
 
+    for (set, over) in [
+        (&mut settings.verify_model, &start.verify_model),
+        (&mut settings.digest_model, &start.digest_model),
+        (&mut settings.embed_model, &start.embed_model),
+    ] {
+        if let Some(m) = over {
+            *set = m.trim().to_string();
+        }
+    }
+    let embed_model = embedder(state, &settings).await;
     let opts = Options {
         model: model.clone(),
         verify_model: Some(settings.verify_model.clone()).filter(|m| !m.is_empty()),
+        digest_model: Some(settings.digest_model.clone()).filter(|m| !m.is_empty()),
+        embed_model,
         since: Some(since.clone()),
         max_minutes: start
             .max_minutes
@@ -664,6 +695,40 @@ async fn run_inner(
     night_summary(state, &id)
 }
 
+/// The embedding model a night uses: the one set for Sleep, else the one
+/// set for code search, else an installed one (nomic-embed-text first).
+pub async fn embedder(state: &AppState, settings: &SleepSettings) -> Option<String> {
+    let set = settings.embed_model.trim();
+    if set.eq_ignore_ascii_case("off") {
+        return None;
+    }
+    if !set.is_empty() {
+        return Some(set.to_string());
+    }
+    let (saved, base) = {
+        let conn = state.db.lock().unwrap();
+        (
+            db::get_setting(&conn, db::SETTING_EMBEDDING_MODEL)
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            crate::index::ollama_base_url(&conn).ok()?,
+        )
+    };
+    if !saved.trim().is_empty() {
+        return Some(saved.trim().to_string());
+    }
+    let found = crate::ollama::Ollama::new(base)
+        .embedding_models()
+        .await
+        .ok()?;
+    found
+        .iter()
+        .find(|m| m.starts_with("nomic-embed-text:") || m.as_str() == "nomic-embed-text")
+        .or_else(|| found.first())
+        .cloned()
+}
+
 fn sky_for(inputs: &Inputs) -> Vec<SkyProject> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for c in &inputs.chats {
@@ -706,15 +771,30 @@ pub struct Applied {
     pub pages_updated: usize,
     pub facts_filed: usize,
     pub held: usize,
+    /// New facts in the graph.
+    pub facts_new: usize,
+    /// Known facts seen again.
+    pub facts_confirmed: usize,
+    /// Known facts replaced by newer ones.
+    pub facts_superseded: usize,
+    /// Known facts the code shows are out of date.
+    pub facts_outdated: usize,
+    pub facts_faded: usize,
+    /// Wiki lines struck as out of date.
+    pub lines_struck: usize,
 }
 
 fn summary_line(r: &Report, a: &Applied, woken: bool) -> String {
     let pages = a.pages_created + a.pages_updated;
-    let mut parts = vec![format!(
-        "Read {} chat{}",
-        r.stats.chats,
-        if r.stats.chats == 1 { "" } else { "s" }
-    )];
+    let mut parts = vec![if r.stats.chats == 0 {
+        "Nothing new to read".to_string()
+    } else {
+        format!(
+            "Read {} chat{}",
+            r.stats.chats,
+            if r.stats.chats == 1 { "" } else { "s" }
+        )
+    }];
     if pages > 0 {
         parts.push(format!(
             "filed {} fact{} on {pages} wiki page{}",
@@ -735,6 +815,20 @@ fn summary_line(r: &Report, a: &Applied, woken: bool) -> String {
             "{} fact{} waiting for a wiki",
             a.held,
             if a.held == 1 { "" } else { "s" }
+        ));
+    }
+    if a.facts_confirmed > 0 {
+        parts.push(format!(
+            "{} known fact{} seen again",
+            a.facts_confirmed,
+            if a.facts_confirmed == 1 { "" } else { "s" }
+        ));
+    }
+    let old = a.facts_outdated + a.facts_superseded;
+    if old > 0 {
+        parts.push(format!(
+            "{old} out-of-date fact{} retired",
+            if old == 1 { "" } else { "s" }
         ));
     }
     let mut line = parts.join(", ");
@@ -793,10 +887,77 @@ fn apply(
             })
             .collect()
     };
+    let stamp = now();
+    // Where each chat was read to, so the next night starts after it.
+    for e in &report.episodes {
+        if e.error.is_none() && !e.last_message_id.is_empty() {
+            sleep::save_progress(
+                &conn,
+                &e.chat_id,
+                &e.last_message_id,
+                &e.prefix_hash,
+                &e.summary,
+            )?;
+        }
+    }
+    for (id, v) in &report.fact_embeddings {
+        conn.execute(
+            "UPDATE sleep_facts SET embedding = ?2, embed_model = ?3 WHERE id = ?1",
+            params![id, crate::facts::to_blob(v), report.embed_model],
+        )?;
+    }
+    let mut strike: Vec<(String, String)> = Vec::new();
     for p in &report.proposals {
         let chats = source_chats(report, &p.items);
         let mut payload = serde_json::to_value(p).unwrap_or(Value::Null);
         payload["chats"] = serde_json::to_value(&chats).unwrap_or(Value::Null);
+        if p.target == "wiki" {
+            let fact_id = uuid::Uuid::new_v4().to_string();
+            payload["factId"] = Value::String(fact_id.clone());
+            crate::facts::insert(
+                &conn,
+                &crate::facts::Fact {
+                    id: fact_id.clone(),
+                    project_id: p.project_id.clone().unwrap_or_default(),
+                    page: p.page.clone(),
+                    title: p.title.clone(),
+                    kind: "fact".into(),
+                    text: p.text.clone(),
+                    confidence: 0.7,
+                    first_seen: stamp.clone(),
+                    last_seen: stamp.clone(),
+                    seen_count: 1,
+                    status: "active".into(),
+                    sources: p.sources.clone(),
+                    chats: chats
+                        .iter()
+                        .map(|c| crate::facts::ChatRef {
+                            id: c.id.clone(),
+                            title: c.title.clone(),
+                            date: c.date.clone(),
+                        })
+                        .collect(),
+                    files: p.files.clone(),
+                    checked_at: (!p.files.is_empty()).then(|| stamp.clone()),
+                    night_id: Some(night.to_string()),
+                    embedding: p.embedding.clone(),
+                    embed_model: p.embedding.as_ref().and(report.embed_model.clone()),
+                    ..Default::default()
+                },
+            )?;
+            applied.facts_new += 1;
+            for old in &p.supersedes {
+                crate::facts::set_status(
+                    &conn,
+                    old,
+                    "superseded",
+                    Some(&format!("replaced: {}", p.text)),
+                    Some(&fact_id),
+                )?;
+                applied.facts_superseded += 1;
+                strike.push((old.clone(), format!("now: {}", p.text)));
+            }
+        }
         let status = if p.target == "memory" {
             // An earlier night may already be asking the same thing.
             if !p.text.is_empty() && pending.contains(&p.text.to_lowercase()) {
@@ -844,6 +1005,72 @@ fn apply(
         params![night],
         |r| r.get::<_, i64>(0),
     )? as usize;
+
+    // Known facts seen again.
+    for c in &report.confirmations {
+        let chats: Vec<crate::facts::ChatRef> = source_chats(report, &c.items)
+            .into_iter()
+            .map(|c| crate::facts::ChatRef {
+                id: c.id,
+                title: c.title,
+                date: c.date,
+            })
+            .collect();
+        if crate::facts::confirm(&conn, &c.fact_id, &c.sources, &chats, &stamp)? {
+            applied.facts_confirmed += 1;
+        }
+    }
+    // Known facts checked against files that changed.
+    for r in &report.rechecks {
+        match r.verdict.as_str() {
+            "outdated" | "gone" => {
+                crate::facts::set_status(&conn, &r.fact_id, "stale", Some(&r.reason), None)?;
+                applied.facts_outdated += 1;
+                strike.push((r.fact_id.clone(), r.reason.clone()));
+            }
+            "skipped" => {}
+            verdict => {
+                let factor = if verdict == "unsure" { 0.85 } else { 1.0 };
+                conn.execute(
+                    "UPDATE sleep_facts SET files = ?2, checked_at = ?3, confidence = confidence * ?4 WHERE id = ?1",
+                    params![
+                        r.fact_id,
+                        serde_json::to_string(&r.files).unwrap_or_else(|_| "[]".into()),
+                        stamp,
+                        factor
+                    ],
+                )?;
+            }
+        }
+    }
+    // Retired facts are struck through where a night filed them.
+    for (id, why) in strike {
+        let Some(f) = crate::facts::get(&conn, &id)? else {
+            continue;
+        };
+        let Some(page) = f.page.as_deref().filter(|_| f.filed) else {
+            continue;
+        };
+        if f.project_id.is_empty() || !crate::wiki::enabled(&conn, &f.project_id)? {
+            continue;
+        }
+        let wiki = crate::wiki::dir(&state.data_dir, &f.project_id)?;
+        snapshot(&state.data_dir, night, &f.project_id, &wiki)?;
+        if crate::facts::strike_in_wiki(&wiki, page, &f.text, &why)? {
+            applied.lines_struck += 1;
+            let path = format!("pages/{page}.md");
+            let text = std::fs::read_to_string(wiki.join(&path)).unwrap_or_default();
+            conn.execute(
+                "INSERT OR IGNORE INTO sleep_wiki_writes (night_id, project_id, path, hash, existed) VALUES (?1, ?2, ?3, ?4, 1)",
+                params![night, f.project_id, path, hash(&text)],
+            )?;
+            conn.execute(
+                "UPDATE sleep_wiki_writes SET hash = ?4 WHERE night_id = ?1 AND project_id = ?2 AND path = ?3",
+                params![night, f.project_id, path, hash(&text)],
+            )?;
+        }
+    }
+    applied.facts_faded = crate::facts::fade(&conn, chrono::Utc::now())?;
     Ok(applied)
 }
 
@@ -1010,11 +1237,17 @@ pub fn file_project(
                     "INSERT OR REPLACE INTO sleep_wiki_writes (night_id, project_id, path, hash, existed) VALUES (?1, ?2, ?3, ?4, ?5)",
                     params![night, project, path, hash(&text), existed],
                 )?;
-                for (id, _) in &facts {
+                for (id, v) in &facts {
                     conn.execute(
                         "UPDATE sleep_proposals SET status = 'applied', decided_at = ?2 WHERE id = ?1",
                         params![id, now()],
                     )?;
+                    if let Some(fact) = v.get("factId").and_then(Value::as_str) {
+                        conn.execute(
+                            "UPDATE sleep_facts SET filed = 1, page = ?2 WHERE id = ?1",
+                            params![fact, page],
+                        )?;
+                    }
                 }
                 filed.facts += facts.len();
                 if existed {
@@ -1447,6 +1680,10 @@ mod tests {
             items: vec!["i1".into()],
             sources: vec!["m1".into()],
             verdict: Some("ok".into()),
+            supersedes: Vec::new(),
+            named_files: Vec::new(),
+            files: Vec::new(),
+            embedding: None,
         }
     }
 
@@ -1478,10 +1715,18 @@ mod tests {
                 }],
                 chunks: 1,
                 error: None,
+                last_message_id: String::new(),
+                prefix_hash: String::new(),
+                skipped: 0,
             }],
             proposals,
             dropped: Vec::new(),
             raw: Vec::new(),
+            confirmations: Vec::new(),
+            rechecks: Vec::new(),
+            digest_model: None,
+            embed_model: None,
+            fact_embeddings: Vec::new(),
         }
     }
 
@@ -1786,6 +2031,7 @@ mod tests {
             pages_updated: 1,
             facts_filed: 9,
             held: 0,
+            ..Default::default()
         };
         assert_eq!(
             summary_line(&r, &a, false),
@@ -1794,8 +2040,12 @@ mod tests {
         assert!(summary_line(&r, &Applied::default(), true).ends_with("read again next night."));
     }
 
+    /// Nights share the app-wide sleep state, so tests run one at a time.
+    static ONE_NIGHT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn a_night_files_the_wiki_moves_the_watermark_and_wakes_up() {
+        let _one = ONE_NIGHT.lock().await;
         use serde_json::json;
         let replies = vec![
             json!({"summary": "Moved levels.", "items": [
@@ -1864,11 +2114,117 @@ mod tests {
         assert!(states.contains(&"asleep".to_string()));
         assert_eq!(states.last().map(String::as_str), Some("awake"));
         assert_eq!(status().last_night.as_deref(), Some(night.id.as_str()));
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(db::get_setting(&conn, WATERMARK).unwrap().is_some());
+            let detail = night_detail(&conn, &night.id).unwrap();
+            assert_eq!(detail.writes.len(), 1);
+            let stages: Vec<_> = detail.stages.iter().map(|s| s.stage.as_str()).collect();
+            assert_eq!(stages, ["settle", "sort", "consolidate", "verify", "wake"]);
+            // The fact is in the graph, filed, and the chat's progress is kept.
+            let facts = crate::facts::list(&conn, Some(&pid), &["active"]).unwrap();
+            assert_eq!(facts.len(), 1);
+            assert!(facts[0].filed);
+            assert_eq!(facts[0].text, "Levels live in src/levels.json.");
+            let read_to: i64 = conn
+                .query_row("SELECT COUNT(*) FROM sleep_chats", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(read_to, 1);
+        }
+
+        // A second night with nothing new reads nothing and calls no model.
+        let (url2, calls) = crate::sleep::tests::fake_ollama(Vec::new()).await;
+        {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, "ollama_base_url", &url2).unwrap();
+        }
+        let start = StartOptions {
+            model: Some("ollama::fake".into()),
+            allow_battery: true,
+            force: true,
+            ..Default::default()
+        };
+        let again = run(&state, start, &emit).await.unwrap();
+        assert_eq!(again.status, "done", "{again:?}");
+        let chats = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|b| b.contains("\"messages\""))
+            .count();
+        assert_eq!(chats, 0, "{again:?}");
+        assert_eq!(again.summary, "Nothing new to read.");
+    }
+
+    #[tokio::test]
+    async fn a_fact_whose_file_changed_is_rechecked_and_retired() {
+        let _one = ONE_NIGHT.lock().await;
+        let replies = vec!["OUTDATED: LEVELS is defined on line 1 now.".to_string()];
+        let (url, _) = crate::sleep::tests::fake_ollama(replies).await;
+        let mut state = crate::sleep::tests::state_for(&url);
+        let data = temp_dir();
+        state.data_dir = data.clone();
+        let folder = temp_dir();
+        std::fs::create_dir_all(folder.join("lib")).unwrap();
+        std::fs::write(folder.join("lib/game.js"), "const LEVELS = [];\n").unwrap();
+        let text = "LEVELS is undefined in lib/game.js, so the game crashes.";
+        let pid = {
+            let conn = state.db.lock().unwrap();
+            let p = crate::projects::create(
+                &conn,
+                crate::projects::ProjectDraft {
+                    name: "Breakout".into(),
+                    workspace: Some(folder.to_string_lossy().into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            crate::wiki::set_enabled(&conn, &data, &p.id, true).unwrap();
+            let wiki = crate::wiki::dir(&data, &p.id).unwrap();
+            std::fs::create_dir_all(wiki.join("pages")).unwrap();
+            std::fs::write(wiki.join("pages/bugs.md"), format!("# Bugs\n\n- {text}\n")).unwrap();
+            crate::facts::insert(
+                &conn,
+                &crate::facts::Fact {
+                    id: "f1".into(),
+                    project_id: p.id.clone(),
+                    page: Some("bugs".into()),
+                    text: text.into(),
+                    confidence: 0.7,
+                    status: "active".into(),
+                    filed: true,
+                    files: vec![crate::facts::FileRef {
+                        path: "lib/game.js".into(),
+                        hash: "old".into(),
+                    }],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            p.id
+        };
+        let start = StartOptions {
+            model: Some("ollama::fake".into()),
+            allow_battery: true,
+            ..Default::default()
+        };
+        let night = run(&state, start, &|_: &Status| {}).await.unwrap();
+        assert_eq!(night.status, "done", "{night:?}");
+        assert!(
+            night.summary.contains("1 out-of-date fact retired"),
+            "{}",
+            night.summary
+        );
         let conn = state.db.lock().unwrap();
-        assert!(db::get_setting(&conn, WATERMARK).unwrap().is_some());
-        let detail = night_detail(&conn, &night.id).unwrap();
-        assert_eq!(detail.writes.len(), 1);
-        let stages: Vec<_> = detail.stages.iter().map(|s| s.stage.as_str()).collect();
-        assert_eq!(stages, ["settle", "sort", "consolidate", "verify", "wake"]);
+        let f = crate::facts::get(&conn, "f1").unwrap().unwrap();
+        assert_eq!(f.status, "stale");
+        assert!(f.reason.unwrap_or_default().contains("line 1"));
+        let page =
+            std::fs::read_to_string(crate::wiki::dir(&data, &pid).unwrap().join("pages/bugs.md"))
+                .unwrap();
+        assert!(
+            page.contains(&format!("- ~~{text}~~ _(out of date:")),
+            "{page}"
+        );
     }
 }

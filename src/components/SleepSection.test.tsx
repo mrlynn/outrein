@@ -21,6 +21,7 @@ vi.mock("../api", async (importOriginal) => {
       },
       listModels: () => Promise.resolve({ models: [{ key: "ollama::qwen4:latest", name: "qwen4:latest" }] }),
       listProjects: () => Promise.resolve([{ id: "pp1", name: "Breakout" }]),
+      listEmbeddingModels: () => Promise.resolve(["nomic-embed-text:latest"]),
     },
   };
 });
@@ -57,5 +58,16 @@ describe("sleep settings", () => {
       />,
     );
     expect(screen.getByText("Pick a model so it can sleep on its own.")).toBeTruthy();
+  });
+
+  it("saves a faster model for reading and an embedding model", async () => {
+    saved.length = 0;
+    render(<SleepSection />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Read chats with" }));
+    await userEvent.click(await screen.findByRole("option", { name: "qwen4:latest" }));
+    expect(saved.at(-1)?.digestModel).toBe("ollama::qwen4:latest");
+    await userEvent.click(screen.getByRole("combobox", { name: "Spot repeats with" }));
+    await userEvent.click(await screen.findByRole("option", { name: "nomic-embed-text:latest" }));
+    expect(saved.at(-1)?.embedModel).toBe("nomic-embed-text:latest");
   });
 });

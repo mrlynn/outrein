@@ -5,7 +5,9 @@ import type { SkyProject, SleepStatus, StageSpan } from "../api";
 /** What each stage looks like to the person. */
 export const STAGE_LABELS: Record<string, string> = {
   settle: "Settling in",
+  recheck: "Rereading the code",
   sort: "Sorting the day",
+  embed: "Grouping what's alike",
   consolidate: "Connecting the dots",
   verify: "Checking what it learned",
   file: "Filing it away",
@@ -13,7 +15,7 @@ export const STAGE_LABELS: Record<string, string> = {
 };
 
 /** How deep each stage sits on the hypnogram, like sleep stages. */
-const DEPTH: Record<string, number> = { settle: 1, sort: 2, consolidate: 3, verify: 2, file: 1, wake: 0 };
+const DEPTH: Record<string, number> = { settle: 1, recheck: 2, sort: 2, embed: 3, consolidate: 3, verify: 2, file: 1, wake: 0 };
 
 interface Props {
   status: SleepStatus;

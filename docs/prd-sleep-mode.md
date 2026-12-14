@@ -312,6 +312,14 @@ Each phase is one PR, one at a time, as usual. Phases 1 and 2 are the core. Ever
 
 **Update (2026-12-14, after #70):** Settings › Sleep sets when it sleeps: on command (always), on a schedule (a time and days, starting up to 3 hours late if the Mac was busy), or after an idle time with no typing, clicks or chat replies (it sleeps once per absence). Scheduled and idle nights wait when on battery unless "Only when plugged in" is off. Every chat's system prompt now says that OpenHarness sleeps, when it last slept and what waits for review, and the read-only `dream_journal` tool (Allow) lets the agent read what a night learned. The rest of Phase 2 (thermal and memory pressure, links between projects, trust levels, learning from Wrong) is still to do.
 
+**Update (2026-12-14, efficiency):** A night now keeps what it learns as a fact graph (`sleep_facts`, migration v29) instead of starting from zero each time.
+- *Incremental.* `sleep_chats` stores, per chat, the last message read, a hash of everything up to it and the digest so far. The next night reads only what was added; an edited history is read again in full.
+- *Tiered models.* An optional digest model (Settings › Sleep "Read chats with") reads the chats; the main model connects and checks. An Ollama embedding model folds near-identical items (cosine ≥ 0.92) and matches items against known facts, so the model only sees what is new plus the most related known facts. Without one it compares words.
+- *Facts as a graph.* Each fact has a confidence, first and last seen, a count, its source chats and files, and a status: active, superseded (a newer fact replaced it, its wiki line is struck through), stale (the code says it is no longer true) or faded (unseen; confidence halves every 45 days and the fact fades below 25%). A fact seen again is confirmed rather than filed twice.
+- *Grounded in code.* Facts record the files they name, with a hash. When a file changes, the night rechecks the fact against the current code before it reads chats (OUTDATED retires it), and verify sees code excerpts too. The chat's folder decides its project, so a chat about one repo no longer files into another project.
+- Facts filed by earlier nights are imported on the first night after the update and rechecked against their files.
+
+
 ### Phase 0 results (2026-12-14)
 
 Built as `openharness sleep --dry-run` (`src-tauri/src/sleep.rs`, see [headless docs](headless.md#sleep-phase-0)) and `bench/sleep/`. It runs Settle, Sort, Consolidate and a verify step, and writes nothing. Measured on Michael's Mac (48 GB, Ollama, on AC):
