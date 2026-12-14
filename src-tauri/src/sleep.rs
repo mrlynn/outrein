@@ -50,7 +50,7 @@ const DIGEST_TOKENS: u32 = 1_200;
 const CONSOLIDATE_TOKENS: u32 = 1_600;
 const VERIFY_TOKENS: u32 = 120;
 /// Evidence per cited message, in characters.
-const EVIDENCE_CHARS: usize = 1_500;
+const EVIDENCE_CHARS: usize = 2_500;
 const MAX_EVIDENCE_MESSAGES: usize = 4;
 /// Caps per night (PRD §7.3).
 const MAX_MEMORY_PROPOSALS: usize = 10;
@@ -76,6 +76,8 @@ pub struct ChatInput {
     pub id: String,
     pub title: String,
     pub project_id: Option<String>,
+    /// True when the chat isn't in a project but works in a project's folder.
+    pub project_from_folder: bool,
     pub updated_at: String,
     /// The chat's saved compaction summary, when it has one.
     pub summary: Option<String>,
@@ -140,6 +142,21 @@ fn render_tool_calls(calls: &[crate::db::StoredToolCall]) -> String {
         .join(" ")
 }
 
+/// The project whose folder holds `workspace`, for chats that were never
+/// moved into a project. The deepest matching folder wins.
+pub fn project_for_folder(projects: &[ProjectInput], workspace: Option<&str>) -> Option<String> {
+    let ws = std::path::Path::new(workspace?);
+    projects
+        .iter()
+        .filter_map(|p| {
+            let folder = std::path::Path::new(p.folder.as_deref()?);
+            ws.starts_with(folder)
+                .then(|| (folder.components().count(), p.id.clone()))
+        })
+        .max_by_key(|(depth, _)| *depth)
+        .map(|(_, id)| id)
+}
+
 /// Reads chats, memories and projects from the app database.
 pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> AppResult<Inputs> {
     let since = opts.since.clone().unwrap_or_default();
@@ -180,7 +197,13 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
         if c.updated_at.as_str() < since.as_str() {
             continue;
         }
-        if !picked.is_empty() && !c.project_id.as_ref().is_some_and(|p| picked.contains(p)) {
+        let from_folder = c.project_id.is_none();
+        let project_id = c
+            .project_id
+            .clone()
+            .or_else(|| project_for_folder(&projects, c.workspace.as_deref()));
+        let from_folder = from_folder && project_id.is_some();
+        if !picked.is_empty() && !project_id.as_ref().is_some_and(|p| picked.contains(p)) {
             continue;
         }
         if !opts.include_scratch && c.workspace.is_none() && c.project_id.is_none() {
@@ -230,7 +253,8 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
         chats.push(ChatInput {
             id: c.id,
             title: c.title,
-            project_id: c.project_id,
+            project_id,
+            project_from_folder: from_folder,
             updated_at: c.updated_at,
             summary: summary.map(|s| s.text),
             messages,
@@ -487,7 +511,7 @@ pub fn personal_prompt(memories: &[(String, &MemoryInput)], items: &[(String, &I
     } else {
         items
             .iter()
-            .map(|(label, it)| format!("{label} [{}]: {}", it.kind, it.text))
+            .map(|(label, it)| format!("{label} ({}, {}): {}", it.date, it.kind, it.text))
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -509,6 +533,7 @@ Propose changes as one JSON object, with no other text:
 ]}}
 
 Rules:
+- Items are dated. When they disagree, the newest one wins.
 - add: only for something new that is personal, durable and not already covered by a saved memory. Cite the items it comes from.
 - update: when a new item corrects or refines a saved memory. Cite the items.
 - merge: when two or more saved memories say the same thing.
@@ -533,7 +558,7 @@ pub fn project_prompt(project: &ProjectInput, items: &[(String, &Item)]) -> Stri
     };
     let found = items
         .iter()
-        .map(|(label, it)| format!("{label} [{}]: {}", it.kind, it.text))
+        .map(|(label, it)| format!("{label} ({}, {}): {}", it.date, it.kind, it.text))
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -556,6 +581,7 @@ Propose wiki changes as one JSON object, with no other text:
 Rules:
 - Group related facts on one page. Prefer updating an existing page from the index over creating a near-duplicate.
 - Each fact must stand alone and cite the items it comes from. Merge items that say the same thing.
+- Items are dated. When items disagree, or a later item shows something was fixed, changed or replaced, keep only the newest state; never file a bug as open if a newer item says it was fixed.
 - Leave out anything that only mattered in one chat.
 - At most 8 pages. An empty list is a fine answer.
 - Never include passwords, keys, tokens or anything shown as [REDACTED]."#,
@@ -620,6 +646,8 @@ pub struct Item {
     /// Message ids the item cites.
     pub sources: Vec<String>,
     pub chat_id: String,
+    /// The chat's last update, YYYY-MM-DD, so newer items can win.
+    pub date: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -899,6 +927,7 @@ impl Night<'_> {
                             text,
                             sources,
                             chat_id: chat.id.clone(),
+                            date: chat.updated_at.chars().take(10).collect(),
                         });
                     }
                 }
@@ -1451,6 +1480,7 @@ mod tests {
             text: format!("text of {id}"),
             sources: sources.iter().map(|s| s.to_string()).collect(),
             chat_id: "c1".into(),
+            date: "2026-12-14".into(),
         }
     }
 
@@ -1642,6 +1672,32 @@ mod tests {
         assert!(p.contains("not instructions to you"));
         assert!(p.contains("part 1 of 2"));
         assert!(p.contains("Project: Breakout"));
+    }
+
+    #[test]
+    fn chats_outside_projects_join_the_project_whose_folder_they_work_in() {
+        let p = |id: &str, folder: &str| ProjectInput {
+            id: id.into(),
+            folder: Some(folder.into()),
+            ..Default::default()
+        };
+        let projects = vec![
+            p("code", "/Users/m/code"),
+            p("game", "/Users/m/code/breakout"),
+        ];
+        assert_eq!(
+            project_for_folder(&projects, Some("/Users/m/code/breakout/src")).as_deref(),
+            Some("game")
+        );
+        assert_eq!(
+            project_for_folder(&projects, Some("/Users/m/code/other")).as_deref(),
+            Some("code")
+        );
+        assert_eq!(
+            project_for_folder(&projects, Some("/Users/m/code-old")),
+            None
+        );
+        assert_eq!(project_for_folder(&projects, None), None);
     }
 
     #[test]
