@@ -262,6 +262,8 @@ export interface Conversation {
   reviewEdits: boolean | null;
   /** Null inherits the profile's plan mode. True or false overrides it for this chat. */
   planFirst: boolean | null;
+  /** The project the chat belongs to. */
+  projectId?: string | null;
   /** When the chat was pinned to the top of the sidebar, or null. */
   pinnedAt?: string | null;
   /** When the chat was archived out of the sidebar, or null. */
@@ -870,6 +872,23 @@ export interface ExplorePage {
   hubFromCache: boolean;
   explainers: Explainer[];
   detectedVramGb: number | null;
+}
+
+export interface ProjectDraft {
+  name: string;
+  instructions: string;
+  /** The folder new chats in the project start in. */
+  workspace: string | null;
+  /** The model new chats in the project start with. */
+  model: string | null;
+  /** Reference files every chat in the project reads. */
+  files: Attachment[];
+}
+
+export interface Project extends ProjectDraft {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface QuickAskSettings {
@@ -1826,6 +1845,12 @@ export const api = {
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
+  listProjects: () => invoke<Project[]>("list_projects"),
+  createProject: (draft: ProjectDraft) => invoke<Project>("create_project", { draft }),
+  updateProject: (id: string, draft: ProjectDraft) => invoke<Project>("update_project", { id, draft }),
+  deleteProject: (id: string) => invoke<void>("delete_project", { id }),
+  setChatProject: (chat: string, project: string | null) => invoke<void>("set_chat_project", { chat, project }),
+  newProjectChat: (project: string, model: string | null) => invoke<Conversation>("new_project_chat", { project, model }),
   getQuickAsk: () => invoke<QuickAskView>("get_quick_ask"),
   setQuickAsk: (settings: QuickAskSettings) => invoke<QuickAskView>("set_quick_ask", { settings }),
   quickAsk: (id: string, model: string, messages: QuickMessage[], onEvent: (e: QuickEvent) => void) => {

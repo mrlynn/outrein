@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
+import { ProjectView } from "./components/ProjectView";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -905,7 +906,8 @@ type Screen =
   | "welcome"
   | "welcome-empty"
   | "quick-ask"
-  | "quick-ask-empty";
+  | "quick-ask-empty"
+  | "projects";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1029,6 +1031,7 @@ function screenFromHash(): Screen {
     case "welcome-empty":
     case "quick-ask":
     case "quick-ask-empty":
+    case "projects":
     case "explore":
       return hash;
     default:
@@ -1097,6 +1100,7 @@ function sectionFor(screen: Screen): Section {
     case "welcome-empty":
     case "quick-ask":
     case "quick-ask-empty":
+    case "projects":
       return "chat";
     case "diverge":
       return "compare";
@@ -1143,6 +1147,37 @@ const SIDEBAR_CHATS: Conversation[] = [
   { ...previewChat("pc8", "Tax checklist 2025", 24 * 200), archivedAt: new Date(PREVIEW_NOW).toISOString() },
 ];
 SIDEBAR_CHATS[4] = { ...SIDEBAR_CHATS[4], pinnedAt: new Date(PREVIEW_NOW).toISOString() };
+
+const PREVIEW_PROJECTS: Project[] = [
+  {
+    id: "pp1",
+    name: "Garden",
+    instructions:
+      "We have three raised beds (1.2 m × 2.4 m) and a small greenhouse in zone 7a. Answer in metric units, suggest organic options first, and keep plans to what one person can do on weekends.",
+    workspace: "/Users/michael/Documents/Garden",
+    model: "ollama::gemma3:12b",
+    files: [
+      { name: "bed-plan-2026.md", kind: "text", size: 4200, text: "Bed 1: tomatoes, basil\n".repeat(60), truncated: false },
+      { name: "Seed catalogue.pdf", kind: "pdf", size: 2_400_000, pages: 18, text: "Tomato 'Sungold' — 60 days\n".repeat(400), truncated: false },
+    ],
+    createdAt: new Date(PREVIEW_NOW).toISOString(),
+    updatedAt: new Date(PREVIEW_NOW).toISOString(),
+  },
+  {
+    id: "pp2",
+    name: "Website redesign",
+    instructions: "",
+    workspace: "/Users/michael/code/site",
+    model: null,
+    files: [],
+    createdAt: new Date(PREVIEW_NOW).toISOString(),
+    updatedAt: new Date(PREVIEW_NOW).toISOString(),
+  },
+];
+const PROJECT_SIDEBAR_CHATS: Conversation[] = [
+  ...SIDEBAR_CHATS.map((c) => (c.id === "pc6" || c.id === "pc7" ? { ...c, projectId: "pp1" } : c.id === "pc3" ? { ...c, projectId: "pp2" } : c)),
+  { ...previewChat("pc9", "Tomato spacing in bed 1", 5, "ollama::gemma3:12b"), projectId: "pp1" },
+];
 
 /** Search results for the preview, as the core would return them. */
 async function previewSearch(query: string): Promise<SearchHit[]> {
@@ -1383,7 +1418,12 @@ function PreviewScreens() {
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: 252, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)" }}>
         <Sidebar
-          conversations={SIDEBAR_CHATS}
+          conversations={screen === "projects" ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
+          projects={screen === "projects" ? PREVIEW_PROJECTS : []}
+          activeProjectId={screen === "projects" ? "pp1" : null}
+          onOpenProject={() => setScreen("projects")}
+          onNewProject={() => setScreen("projects")}
+          onMoveToProject={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
           search={screen === "find" ? "tomato" : ""}
           searchMessages={previewSearch}
@@ -1650,6 +1690,18 @@ function PreviewScreens() {
         )}
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}
+        {screen === "projects" && (
+          <ProjectView
+            project={PREVIEW_PROJECTS[0]}
+            chats={PROJECT_SIDEBAR_CHATS.filter((c) => c.projectId === "pp1")}
+            models={MODELS}
+            onSave={async () => {}}
+            onDelete={() => {}}
+            onNewChat={() => setScreen("chat")}
+            onOpenChat={() => setScreen("chat")}
+            onChooseFolder={async () => null}
+          />
+        )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (
           <Box

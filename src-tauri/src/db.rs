@@ -458,6 +458,22 @@ const MIGRATIONS: &[&str] = &[
     // v25: files attached to a user message (attach.rs), as a JSON array
     // of {name, kind, size, text, pages, truncated}.
     "ALTER TABLE messages ADD COLUMN attachments TEXT;",
+    // v26: projects (projects.rs). A project groups chats and gives them a
+    // folder, instructions and files; deleting one leaves its chats outside.
+    r#"
+    CREATE TABLE projects (
+        id            TEXT PRIMARY KEY,
+        name          TEXT NOT NULL,
+        instructions  TEXT NOT NULL DEFAULT '',
+        workspace     TEXT,
+        model         TEXT,
+        files         TEXT NOT NULL DEFAULT '[]',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+    );
+    ALTER TABLE conversations ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
+    CREATE INDEX idx_conversations_project ON conversations(project_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -499,7 +515,7 @@ pub fn migrate_to(conn: &Connection, version: usize) -> AppResult<()> {
     apply_migrations(conn, version)
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
@@ -523,6 +539,9 @@ pub struct Conversation {
     pub review_edits: Option<bool>,
     /// `None` inherits the profile's plan mode. `Some` is a per-chat override.
     pub plan_first: Option<bool>,
+    /// The project the chat belongs to, if any.
+    #[serde(default)]
+    pub project_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -588,7 +607,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id FROM conversations ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
@@ -606,6 +625,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             compare_group: r.get(7)?,
             review_edits: review.map(|n| n != 0),
             plan_first: plan.map(|n| n != 0),
+            project_id: r.get(12)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -628,6 +648,7 @@ pub fn create_conversation(
         compare_group: None,
         review_edits: None,
         plan_first: None,
+        project_id: None,
         created_at: ts.clone(),
         updated_at: ts,
     };

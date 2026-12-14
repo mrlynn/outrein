@@ -283,6 +283,7 @@ mod tests {
             compare_group: None,
             review_edits: None,
             plan_first: None,
+            project_id: None,
             created_at: "2026-12-12T10:00:00Z".into(),
             updated_at: "2026-12-12T10:05:00Z".into(),
         }

@@ -667,6 +667,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .as_ref()
         .map(|p| p.system_prompt.trim().to_string())
         .filter(|p| !p.is_empty());
+    // A project's instructions and files come before the profile's prompt.
+    let project_prompt = {
+        let conn = state.db.lock().unwrap();
+        crate::projects::for_chat(&conn, &conv)?.and_then(|p| crate::projects::prompt(&p))
+    };
+    let profile_prompt = match (project_prompt, profile_prompt) {
+        (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
+        (a, b) => a.or(b),
+    };
     let verify_note = profile.as_ref().and_then(|p| {
         let cmd = p.verify_command.as_deref()?.trim();
         if cmd.is_empty() {
