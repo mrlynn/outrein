@@ -24,9 +24,7 @@ import {
 import DnsIcon from "@mui/icons-material/DnsOutlined";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
-import BoltIcon from "@mui/icons-material/BoltOutlined";
 import HookIcon from "@mui/icons-material/WebhookOutlined";
-import SubagentIcon from "@mui/icons-material/AccountTreeOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type PriceTable, type RuntimeSettings, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
@@ -35,7 +33,6 @@ import { HooksSection } from "./HooksSection";
 import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
 import { WebSearchSection } from "./WebSearchSection";
-import SkillIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
 import { ImageGenSection } from "./ImageGenSection";
 import { ScratchSection } from "./ScratchSection";
@@ -47,6 +44,8 @@ interface Props {
   open: boolean;
   onClose: (changed: boolean) => void;
   workspace: string | null;
+  /** The page to open on. General when left out. */
+  initialTab?: SettingsTab;
 }
 
 const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
@@ -62,20 +61,32 @@ const KEEP_ALIVE = [
 const tabs = [
   { id: "general", label: "General", Icon: TuneIcon },
   { id: "models", label: "Models", Icon: DnsIcon },
-  { id: "tools", label: "Tools", Icon: BuildIcon },
-  { id: "mcp", label: "MCP Servers", Icon: ExtensionIcon },
-  { id: "hooks", label: "Hooks", Icon: HookIcon },
-  { id: "subagents", label: "Subagents", Icon: SubagentIcon },
-  { id: "skills", label: "Skills", Icon: SkillIcon },
+  { id: "tools", label: "Agent & Tools", Icon: BuildIcon },
+  { id: "mcp", label: "Connections", Icon: ExtensionIcon },
   { id: "images", label: "Images", Icon: ImageIcon },
-  { id: "cost", label: "Cost", Icon: BoltIcon },
+  { id: "advanced", label: "Advanced", Icon: HookIcon },
 ] as const;
 
-export function SettingsDialog({ open, onClose, workspace }: Props) {
+export type SettingsTab = (typeof tabs)[number]["id"];
+
+/** A heading for one of several sections on a settings page. */
+function SectionHeading({ id, children, first }: { id: string; children: string; first?: boolean }) {
+  const rule = first ? {} : { mt: 4, pt: 2.5, borderTop: "0.5px solid var(--oh-separator)" };
+  return (
+    <Typography id={id} component="h3" sx={{ fontSize: 15, fontWeight: 700, mb: 1, ...rule }}>
+      {children}
+    </Typography>
+  );
+}
+
+export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
-  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("general");
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? "general");
+  useEffect(() => {
+    if (open && initialTab) setTab(initialTab);
+  }, [open, initialTab]);
   const [powerWatts, setPowerWatts] = useState("");
   const [usdPerKwh, setUsdPerKwh] = useState("0.16");
   const [prices, setPrices] = useState<PriceTable | null>(null);
@@ -449,19 +460,32 @@ export function SettingsDialog({ open, onClose, workspace }: Props) {
               </TableBody>
             </Table>
             <CommandRulesSection />
-            <WebSearchSection onSaved={reloadTools} />
             <ScratchSection />
             <FoldersSection />
+            <SectionHeading id="settings-skills">Skills</SectionHeading>
+            <SkillsSection workspace={workspace} />
+            <SectionHeading id="settings-subagents">Subagents</SectionHeading>
+            <SubagentsSection toolNames={tools.length ? tools.map((t) => t.name).filter((name) => name !== "delegate" && name !== "load_skill") : undefined} />
           </>
         )}
-        {tab === "mcp" && <McpServersSection onToolsChanged={reloadTools} />}
-        {tab === "hooks" && <HooksSection workspace={workspace} />}
-        {tab === "subagents" && (
-          <SubagentsSection toolNames={tools.length ? tools.map((t) => t.name).filter((name) => name !== "delegate" && name !== "load_skill") : undefined} />
+        {tab === "mcp" && (
+          <>
+            <McpServersSection onToolsChanged={reloadTools} />
+            <SectionHeading id="settings-web">Web search</SectionHeading>
+            <WebSearchSection onSaved={reloadTools} />
+          </>
         )}
-        {tab === "skills" && <SkillsSection workspace={workspace} />}
         {tab === "images" && <ImageGenSection />}
-        {tab === "cost" && (
+        {tab === "advanced" && (
+          <>
+            <SectionHeading id="settings-hooks" first>
+              Hooks
+            </SectionHeading>
+            <HooksSection workspace={workspace} />
+            <SectionHeading id="settings-cost">Cost and energy</SectionHeading>
+          </>
+        )}
+        {tab === "advanced" && (
           <Stack spacing={2} sx={{ pt: 2 }}>
             <Typography sx={{ fontSize: 14, lineHeight: 1.5, maxWidth: 640 }}>
               Energy is duration times a wattage. The wattage is a powermetrics sample when that tool can run without administrator rights, otherwise a per-chip default you can replace. Hosted prices are a local table. Nothing here is fetched.

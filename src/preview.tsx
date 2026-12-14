@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, PullEvent, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import { Onboarding } from "./components/Onboarding";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -899,7 +900,9 @@ type Screen =
   | "find"
   | "search"
   | "attach"
-  | "modes";
+  | "modes"
+  | "welcome"
+  | "welcome-empty";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1019,6 +1022,8 @@ function screenFromHash(): Screen {
     case "search":
     case "attach":
     case "modes":
+    case "welcome":
+    case "welcome-empty":
     case "explore":
       return hash;
     default:
@@ -1083,6 +1088,8 @@ function sectionFor(screen: Screen): Section {
     case "search":
     case "attach":
     case "modes":
+    case "welcome":
+    case "welcome-empty":
       return "chat";
     case "diverge":
       return "compare";
@@ -1267,6 +1274,31 @@ const MODES_CHAT: Message[] = [
 ];
 
 /** Chat · Plan · Goal in the composer, a folded agent turn, and sidebar marks. */
+/** First run: Ollama answers with no models on a 36 GB Mac; Download plays a fake pull. */
+function WelcomeScreen({ empty }: { empty: boolean }) {
+  const fakePull = (name: string, onEvent: (e: PullEvent) => void) =>
+    new Promise<void>(() => {
+      const total = 14 * 1024 ** 3;
+      onEvent({ event: "progress", data: { status: `pulling ${name}`, completed: total * 0.42, total } });
+    });
+  return (
+    <Box sx={{ flex: 1, display: "flex", minWidth: 0 }}>
+      <Onboarding
+        models={[]}
+        loading={false}
+        reachable={empty ? [] : ["Ollama"]}
+        currentModel=""
+        ramBytes={36 * 1024 ** 3}
+        pull={fakePull}
+        onRefresh={() => {}}
+        onUseModel={() => {}}
+        onStart={() => {}}
+        onOpenSettings={() => {}}
+      />
+    </Box>
+  );
+}
+
 function ModesScreen() {
   const [mode, setMode] = useState<ChatMode>("chat");
   useEffect(() => {
@@ -1598,6 +1630,7 @@ function PreviewScreens() {
         )}
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}
+        {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}
         {screen === "next-step" && (
           <ScreenFrame
             title="Review the CSV parser"

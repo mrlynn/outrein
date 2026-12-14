@@ -1872,6 +1872,12 @@ fn stage_bakeoff_winner(
     bakeoff::stage_winner(&conn, &run_id)
 }
 
+/// This Mac's memory in bytes, for recommending a model that fits.
+#[tauri::command]
+fn system_ram() -> Option<u64> {
+    imageengine::ram_bytes()
+}
+
 /// Reads a file the person attached: a PDF, text or code, sent as base64.
 #[tauri::command]
 async fn read_attachment(name: String, data: String) -> AppResult<attach::Attachment> {
@@ -3488,6 +3494,7 @@ pub fn run() {
             rename_conversation,
             search_chats,
             read_attachment,
+            system_ram,
             set_chat_pinned,
             set_chat_archived,
             write_chat_title,

@@ -59,6 +59,8 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
+import { Onboarding, ONBOARDED_KEY } from "./components/Onboarding";
+import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { EmptyState } from "./components/EmptyState";
@@ -219,6 +221,21 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
+  const openSettings = (tab?: SettingsTab) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+  // First run: a welcome that finds a model server, gets a model and starts a chat.
+  const [onboarded, setOnboarded] = useState(() => localStorage.getItem(ONBOARDED_KEY) === "1");
+  const [backendNames, setBackendNames] = useState<string[]>([]);
+  const [chatsLoaded, setChatsLoaded] = useState(false);
+  const [welcomeAsked, setWelcomeAsked] = useState(false);
+  const finishWelcome = () => {
+    localStorage.setItem(ONBOARDED_KEY, "1");
+    setOnboarded(true);
+    setWelcomeAsked(false);
+  };
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   // A message to scroll to once its chat has loaded, from a search result.
@@ -271,6 +288,10 @@ export default function App() {
     setModelsLoading(true);
     try {
       const { models: list, unreachable } = await api.listModels();
+      api
+        .listBackends()
+        .then((b) => setBackendNames(b.filter((x) => x.enabled).map((x) => x.name)))
+        .catch(() => {});
       setModels(list);
       setUnreachable(unreachable.map((u) => u.backendName));
       setModel((cur) => (list.some((m) => m.key === cur) ? cur : (list[0]?.key ?? "")));
@@ -284,6 +305,7 @@ export default function App() {
 
   const loadConversations = useCallback(async () => {
     setConversations(await api.listConversations());
+    setChatsLoaded(true);
   }, []);
 
   // A reply that finishes while the person is in another chat or another app
@@ -1050,6 +1072,17 @@ export default function App() {
       { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { go("chat"); setView("chat"); } },
       { id: "go-learn", section: "Go", title: "Lessons", icon: <SchoolIcon />, keywords: "learn temperature tokens quantization context tools fingerprint", run: () => setLearning(true) },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
+      {
+        id: "a-welcome",
+        section: "Actions",
+        title: "Show Welcome…",
+        icon: <DownloadIcon />,
+        keywords: "onboarding first run setup download model ollama",
+        run: () => {
+          newChat();
+          setWelcomeAsked(true);
+        },
+      },
       { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
       { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <EmojiEventsIcon />, keywords: "compare models benchmark", run: newBakeoff },
@@ -1144,6 +1177,8 @@ export default function App() {
   };
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
+  // Shown on first run, or when asked for from ⌘K; never over an open chat.
+  const welcome = !selectedId && !busy && chatsLoaded && (welcomeAsked || (!onboarded && conversations.length === 0));
 
   const accessories = (
     <>
@@ -1441,6 +1476,26 @@ export default function App() {
         )}
         {seen.includes("chat") && (
           <SectionHost active={!learning && section === "chat"}>
+            {welcome ? (
+              <Onboarding
+                models={models}
+                loading={modelsLoading}
+                reachable={backendNames.filter((name) => !unreachable.includes(name))}
+                currentModel={model}
+                onRefresh={loadModels}
+                onUseModel={setModel}
+                onOpenSettings={() => openSettings("models")}
+                onStart={(starter) => {
+                  finishWelcome();
+                  newChat();
+                  if (starter) {
+                    setChatMode(starter.mode);
+                    setDraft(starter.prompt);
+                  }
+                  focusComposer();
+                }}
+              />
+            ) : (
             <ScreenFrame
               title={current?.title ?? "New Chat"}
               active={section === "chat" && view === "chat"}
@@ -1612,6 +1667,7 @@ export default function App() {
                 </Box>
               )}
             </ScreenFrame>
+            )}
           </SectionHost>
         )}
       </Box>
@@ -1890,6 +1946,7 @@ export default function App() {
 
       <SettingsDialog
         open={settingsOpen}
+        initialTab={settingsTab}
         workspace={workspace}
         onClose={(changed) => {
           setSettingsOpen(false);

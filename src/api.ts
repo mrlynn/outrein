@@ -1800,6 +1800,7 @@ export const api = {
   renameConversation: (id: string, title: string) =>
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
+  systemRam: () => invoke<number | null>("system_ram"),
   readAttachment: (name: string, data: string) => invoke<Attachment>("read_attachment", { name, data }),
   searchChats: (query: string) => invoke<SearchHit[]>("search_chats", { query }),
   setChatPinned: (id: string, pinned: boolean) => invoke<void>("set_chat_pinned", { id, pinned }),
