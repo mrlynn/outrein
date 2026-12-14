@@ -19,6 +19,7 @@ mod folders;
 mod fork;
 mod git;
 mod goal;
+mod goalfolder;
 pub mod headless;
 mod hooks;
 mod huggingface;
@@ -3558,6 +3559,9 @@ struct GoalSuggestions {
     repo_root: Option<String>,
     checks: Vec<String>,
     setup: Option<String>,
+    /// Packages are already installed in the folder, so a goal that works in
+    /// place needs no setup.
+    installed: bool,
 }
 
 /// Check and setup commands that fit a folder, for the Goal dialog.
@@ -3581,7 +3585,35 @@ fn goal_suggestions(workspace: String) -> GoalSuggestions {
             .map(|r| r.display().to_string()),
         checks: goal::suggest_checks(&project),
         setup: goal::suggest_setup(&project),
+        installed: project.join("node_modules").is_dir(),
     }
+}
+
+/// The folders a goal in this chat could work on, with one recommended.
+#[tauri::command]
+fn goal_folders(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+    workspace: Option<String>,
+    objective: String,
+) -> AppResult<goalfolder::FolderChoices> {
+    goalfolder::choices(
+        &state.db.lock().unwrap(),
+        conversation_id.as_deref(),
+        workspace.as_deref(),
+        &objective,
+    )
+}
+
+/// Points a project at another folder, keeping the rest of it.
+#[tauri::command]
+fn set_project_folder(
+    state: State<'_, AppState>,
+    project_id: String,
+    folder: String,
+) -> AppResult<projects::Project> {
+    let conn = state.db.lock().unwrap();
+    projects::set_folder(&conn, &project_id, &folder)
 }
 
 #[tauri::command]
@@ -3845,6 +3877,8 @@ pub fn run() {
             create_worktree,
             remove_worktree,
             goal_suggestions,
+            goal_folders,
+            set_project_folder,
             create_goal,
             run_goal,
             stop_goal,

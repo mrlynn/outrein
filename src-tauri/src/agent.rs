@@ -804,6 +804,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     verify_note: verify_note.as_deref(),
                     review_note,
                     planning: false,
+                    plan_nudge: None,
                     profile: profile.as_ref(),
                     tool_defs: &tool_defs,
                     prior: &prior,
@@ -1147,6 +1148,9 @@ struct StepEnv<'a> {
     review_note: Option<&'a str>,
     /// Plan mode: read-only tools, the plan note, and fast-model routing.
     planning: bool,
+    /// Plan mode: a reminder after the plan note, such as how many read
+    /// steps are left.
+    plan_nudge: Option<&'a str>,
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     prior: &'a [PriorTool],
@@ -1288,10 +1292,13 @@ async fn stream_once(
         }
         if env.planning {
             sys.push_str(plan::PLAN_NOTE);
+            if let Some(nudge) = env.plan_nudge {
+                sys.push_str(nudge);
+            }
         } else if let Some(note) = env.review_note {
             sys.push_str(note);
         }
-        if prompt_mode {
+        if prompt_mode && !env.tool_defs.is_empty() {
             sys.push_str(&prompt_tools::instructions(env.tool_defs));
         }
         wire.push(ChatMessage::text("system", sys));
@@ -1307,7 +1314,10 @@ async fn stream_once(
             crate::vision::strip_images(&mut wire, "this model can't read images");
         }
     }
-    let native_tools = (env.use_tools && !prompt_mode).then_some(env.tool_defs);
+    // No tool definitions at all (the last planning step) sends no `tools`:
+    // some servers refuse an empty list.
+    let native_tools =
+        (env.use_tools && !prompt_mode && !env.tool_defs.is_empty()).then_some(env.tool_defs);
     let tool_tokens = native_tools
         .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
         .unwrap_or(0);
@@ -1830,7 +1840,7 @@ async fn plan_phase(
     overlay: &mut Overlay,
 ) -> AppResult<PlanOutcome> {
     let defs = plan::planning_tools(p.tool_defs);
-    let max_steps = crate::steplimit::current(&p.state.db.lock().unwrap())?;
+    let max_steps = plan::step_budget(crate::steplimit::current(&p.state.db.lock().unwrap())?);
     let ctx = ToolCtx {
         conv: p.conv,
         turn_id: p.turn_id,
@@ -1858,7 +1868,11 @@ async fn plan_phase(
     loop {
         round += 1;
         let mut proposed: Option<String> = None;
-        for _step in 0..max_steps {
+        // Read steps, then one last step with no tools, so a model that keeps
+        // exploring still has to answer with a plan.
+        for step_no in 0..=max_steps {
+            let last = step_no == max_steps;
+            let nudge = plan::nudge(max_steps - step_no);
             let step = complete_step(&mut StepEnv {
                 state: p.state,
                 conv: p.conv,
@@ -1870,17 +1884,21 @@ async fn plan_phase(
                 verify_note: None,
                 review_note: None,
                 planning: true,
+                plan_nudge: nudge.as_deref(),
                 profile: p.profile,
-                tool_defs: &defs,
+                tool_defs: if last { &[] } else { &defs },
                 prior,
                 on_event: p.on_event,
                 cancel: p.cancel,
                 tps,
             })
             .await?;
+            // The last step offers no tools; a call it makes anyway is dropped,
+            // so no call is left without a result.
             let stored: Vec<StoredToolCall> = step
                 .calls
                 .iter()
+                .filter(|_| !last)
                 .map(|c| StoredToolCall {
                     id: uuid::Uuid::new_v4().to_string(),
                     name: c.function.name.clone(),
@@ -1954,7 +1972,7 @@ async fn plan_phase(
                 p.on_event,
                 ChatEvent::Notice {
                     text: format!(
-                        "Plan mode stopped: the model did not reply with a plan within {max_steps} steps. Nothing was changed."
+                        "Plan mode stopped: the model did not write a plan, even after {max_steps} read steps and a last step with no tools. Nothing was changed."
                     ),
                 },
             )?;
@@ -5828,6 +5846,64 @@ mod tests {
         assert!(kinds.contains(&"planResolved".to_string()));
         assert!(state.plans.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn plan_mode_asks_for_the_plan_when_the_read_steps_run_out() {
+        let read = "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n";
+        let mut replies: Vec<String> = (0..5).map(|_| read.to_string()).collect();
+        replies.push(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"1. Fix a.txt\"},\"done\":true}\n"
+                .into(),
+        );
+        let (url, seen) = fake_ollama(replies).await;
+        let state = state_for(&url);
+        crate::steplimit::save(
+            &state.db.lock().unwrap(),
+            crate::steplimit::StepLimitSettings { max_steps: 5 },
+        )
+        .unwrap();
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let c = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+            db::set_plan_first(&conn, &c.id, Some(true)).unwrap();
+            c
+        };
+        let (ch, _) = recording_channel();
+        let (result, _) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "fix a.txt".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch,
+            ),
+            answer_plan(&state, |_| PlanDecision::Reject),
+        );
+        result.unwrap();
+        // The plan came from the last step, instead of "no plan within N steps".
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            msgs.iter()
+                .any(|m| m.role == "assistant" && m.content == "1. Fix a.txt")
+        );
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 6);
+        assert!(!reqs[0].contains("read steps left"));
+        assert!(reqs[3].contains("2 read steps left"));
+        assert!(reqs[4].contains("1 read step left"));
+        let last: Value = serde_json::from_str(&reqs[5]).unwrap();
+        assert!(
+            last.get("tools").is_none(),
+            "the last planning step offers no tools"
+        );
+        assert!(reqs[5].contains("No tools are available now"));
     }
 
     #[tokio::test]

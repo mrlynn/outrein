@@ -90,6 +90,11 @@ interface FrameProps {
   /** Reading column. Chat uses a narrower one; Compare pins the title and fills the rest. */
   width?: number;
   layout?: "document" | "workspace";
+  /**
+   * The chat column: messages, the cards above the composer and the composer
+   * itself share one width and one side gutter, so their edges line up.
+   */
+  column?: boolean;
   footer?: ReactNode;
   scrollRef?: React.Ref<HTMLDivElement>;
   children: ReactNode;
@@ -106,6 +111,7 @@ export function ScreenFrame({
   actions,
   width = 1040,
   layout = "document",
+  column = false,
   footer,
   scrollRef,
   children,
@@ -184,12 +190,42 @@ export function ScreenFrame({
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
       <Box ref={scrollRef ?? scrollerRef} sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-        <Box sx={{ maxWidth: width, mx: "auto", px: 5, pt: 4.5, pb: footer ? 3 : 8 }}>
+        <Box
+          sx={
+            column
+              ? { maxWidth: CHAT_COLUMN + 2 * 24, mx: "auto", px: 3, pt: 4.5, pb: footer ? 3 : 8 }
+              : { maxWidth: width, mx: "auto", px: 5, pt: 4.5, pb: footer ? 3 : 8 }
+          }
+        >
           {header}
           {children}
         </Box>
       </Box>
       {footer}
+    </Box>
+  );
+}
+
+/**
+ * The chat's footer column: cards above the composer (goal, plan, changes)
+ * line up with the composer instead of spanning the window.
+ */
+export const CHAT_COLUMN = 800;
+
+export function FooterColumn({ children }: { children: ReactNode }) {
+  return (
+    <Box sx={{ px: 3, flexShrink: 0 }}>
+      <Box
+        data-testid="footer-column"
+        sx={{
+          maxWidth: CHAT_COLUMN,
+          mx: "auto",
+          // The cards keep their own side margins elsewhere; here the column sets them.
+          "& > .MuiBox-root": { mx: 0 },
+        }}
+      >
+        {children}
+      </Box>
     </Box>
   );
 }

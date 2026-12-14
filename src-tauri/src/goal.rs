@@ -496,6 +496,30 @@ fn package_scripts(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// `next lint` with no ESLint config asks how to set ESLint up and waits for
+/// an answer, so as a check it hangs until the timeout.
+fn lint_would_prompt(dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else {
+        return false;
+    };
+    let Ok(pkg) = serde_json::from_str::<Value>(&text) else {
+        return false;
+    };
+    let lint = pkg["scripts"]["lint"].as_str().unwrap_or_default();
+    if !lint.contains("next lint") || pkg.get("eslintConfig").is_some() {
+        return false;
+    }
+    let configured = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries.flatten().any(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                n.starts_with(".eslintrc") || n.starts_with("eslint.config")
+            })
+        })
+        .unwrap_or(false);
+    !configured
+}
+
 /// Check commands for a JavaScript project: its test script first, then
 /// scripts that at least prove the code builds. Dev servers never finish, so
 /// `dev` and `start` are left out.
@@ -512,6 +536,9 @@ fn js_checks(dir: &Path) -> Vec<String> {
     };
     let mut out = Vec::new();
     for name in ["test", "test:unit", "typecheck", "lint", "build"] {
+        if name == "lint" && lint_would_prompt(dir) {
+            continue;
+        }
         if scripts.iter().any(|s| s == name) {
             out.push(run(name));
         }
@@ -1035,6 +1062,16 @@ pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppRes
             )
         })?,
     };
+    // A chat still sitting in an earlier goal's worktree starts the new goal
+    // from the folder that goal came from, never from a worktree of a worktree.
+    let folder =
+        match crate::goalfolder::origin_of_worktree(&conn, conversation_id, Path::new(&folder))? {
+            Some(origin) => {
+                db::set_workspace(&conn, conversation_id, Some(&origin))?;
+                origin
+            }
+            None => folder,
+        };
     let info = git::info(Path::new(&folder));
     let created = now();
     let mut goal = Goal {
@@ -1877,6 +1914,7 @@ mod tests {
                 r#"{"scripts":{"dev":"next dev","build":"next build","start":"next start","lint":"next lint","test":"echo \"Error: no test specified\" && exit 1"}}"#,
             ),
             ("package-lock.json", "{}"),
+            ("eslint.config.mjs", "export default [];"),
         ]);
         assert_eq!(suggest_checks(&dir), vec!["npm run lint", "npm run build"]);
         assert_eq!(suggest_setup(&dir).as_deref(), Some("npm ci"));
@@ -1992,6 +2030,16 @@ mod tests {
             !plain.contains("deprecated") && !plain.contains("complete log"),
             "{plain}"
         );
+    }
+
+    #[test]
+    fn skips_next_lint_without_an_eslint_config() {
+        let pkg = r#"{"scripts":{"dev":"next dev","build":"next build","lint":"next lint"}}"#;
+        let dir = temp_project(&[("package.json", pkg)]);
+        assert_eq!(suggest_checks(&dir), vec!["npm run build"]);
+        std::fs::write(dir.join("eslint.config.mjs"), "export default [];").unwrap();
+        assert_eq!(suggest_checks(&dir), vec!["npm run lint", "npm run build"]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

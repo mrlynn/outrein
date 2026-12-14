@@ -627,6 +627,25 @@ export interface GoalDiff {
   truncated: boolean;
 }
 
+/** A folder a goal could work on. */
+export interface GoalFolderChoice {
+  path: string;
+  /** Where it comes from: the chat's folder, its project's, or one it may use. */
+  source: "chat" | "project" | "allowed";
+  /** Why it is recommended, when it is. */
+  reason?: string;
+  recommended: boolean;
+}
+
+export interface GoalFolderChoices {
+  choices: GoalFolderChoice[];
+  projectId?: string;
+  projectName?: string;
+  projectFolder?: string;
+  /** The earlier goal's worktree the chat still sits in, when it does. */
+  leftWorktree?: string;
+}
+
 export interface GoalSuggestions {
   isRepo: boolean;
   branch: string | null;
@@ -636,6 +655,8 @@ export interface GoalSuggestions {
   repoRoot?: string | null;
   checks: string[];
   setup: string | null;
+  /** Packages are installed already, so working in place needs no setup. */
+  installed?: boolean;
 }
 
 /** A goal run streams the chat events of each turn plus goal updates. */
@@ -2007,6 +2028,9 @@ export const api = {
     invoke<TraceView>("fork_trace", { traceId, stepIndex, edits }),
   stageFork: (traceId: string) => invoke<ChangesetView>("stage_fork", { traceId }),
   goalSuggestions: (workspace: string) => invoke<GoalSuggestions>("goal_suggestions", { workspace }),
+  goalFolders: (conversationId: string | null, workspace: string | null, objective: string) =>
+    invoke<GoalFolderChoices>("goal_folders", { conversationId, workspace, objective }),
+  setProjectFolder: (projectId: string, folder: string) => invoke<Project>("set_project_folder", { projectId, folder }),
   createGoal: (conversationId: string, spec: GoalSpec) => invoke<Goal>("create_goal", { conversationId, spec }),
   runGoal: (goalId: string, model: string, onEvent: (e: GoalEvent) => void, moreTurns?: number) => {
     const channel = new Channel<GoalEvent>();

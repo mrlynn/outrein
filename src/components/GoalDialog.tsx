@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Box,
   Button,
+  Checkbox,
   Chip,
   Dialog,
   DialogActions,
@@ -15,7 +16,7 @@ import {
 } from "@mui/material";
 import FlagIcon from "@mui/icons-material/FlagRounded";
 import FolderIcon from "@mui/icons-material/FolderRounded";
-import { api, type FolderView, type GoalSpec, type GoalSuggestions } from "../api";
+import { api, type GoalFolderChoices, type GoalSpec, type GoalSuggestions } from "../api";
 
 interface Props {
   open: boolean;
@@ -30,8 +31,10 @@ interface Props {
   onChooseWorkspace: () => void;
   /** Suggestions to show without asking the app, for previews and tests. */
   suggestionsFixture?: GoalSuggestions | ((folder: string) => GoalSuggestions);
-  /** The chat's other folders, without asking the app, for previews and tests. */
-  foldersFixture?: FolderView[];
+  /** The folders to choose from, without asking the app, for previews and tests. */
+  choicesFixture?: GoalFolderChoices;
+  /** Points the chat's project at the goal's folder. */
+  onProjectFolder?: (projectId: string, folder: string) => void;
 }
 
 /** `~/code/x` for a folder in a home folder, the path otherwise. */
@@ -44,6 +47,29 @@ const DEFAULTS = { maxTurns: 20, maxMinutes: 60, stuckTurns: 3, checkTimeoutSecs
 
 const basename = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
+const SOURCE_LABEL: Record<"chat" | "project" | "allowed", string> = {
+  chat: "This chat's folder",
+  project: "The project's folder",
+  allowed: "A folder this chat may use",
+};
+
+/** One line under the folder chips: why this folder, and what happens to the chat. */
+function folderNote(choices: GoalFolderChoices | null, folder: string | null, workspace: string | null): string {
+  const pick = choices?.choices.find((c) => c.path === folder);
+  const parts: string[] = [];
+  if (choices?.leftWorktree && pick?.source === "chat") {
+    parts.push(`This chat was still in an earlier goal's worktree, so the goal starts from ${tildePath(pick.path)} again.`);
+  } else if (pick?.recommended && pick.reason && pick.source !== "chat") {
+    parts.push(`Recommended: ${pick.reason.replace(/`/g, "")}`);
+  }
+  if (folder && folder !== workspace && !(choices?.leftWorktree && pick?.source === "chat")) {
+    parts.push(`The chat moves to ${tildePath(folder)} for this goal.`);
+  } else if (!parts.length) {
+    parts.push("The goal works on this chat's folder. Pick another if the code lives elsewhere.");
+  }
+  return parts.join(" ");
+}
+
 /** Sets up a goal: what to achieve, the command that proves it, and the budget. */
 export function GoalDialog({
   open,
@@ -55,7 +81,8 @@ export function GoalDialog({
   onStart,
   onChooseWorkspace,
   suggestionsFixture,
-  foldersFixture,
+  choicesFixture,
+  onProjectFolder,
 }: Props) {
   const [objective, setObjective] = useState(initialObjective);
   const [check, setCheck] = useState("");
@@ -67,9 +94,11 @@ export function GoalDialog({
   const [worktree, setWorktree] = useState(true);
   const [allowAsk, setAllowAsk] = useState(false);
   const [hints, setHints] = useState<GoalSuggestions | null>(null);
-  // The folder the goal works on: the chat's, or another one the chat may use.
+  // The folder the goal works on: the one the app recommends, which is the
+  // chat's own unless the goal is plainly about another folder it may use.
   const [folder, setFolder] = useState<string | null>(workspace);
-  const [others, setOthers] = useState<FolderView[]>([]);
+  const [choices, setChoices] = useState<GoalFolderChoices | null>(null);
+  const [fixProject, setFixProject] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -79,14 +108,32 @@ export function GoalDialog({
   useEffect(() => {
     if (!open) return;
     setFolder(workspace);
+    setChoices(null);
     let live = true;
-    (foldersFixture ? Promise.resolve(foldersFixture) : conversationId !== undefined ? api.listFolders(conversationId ?? null) : Promise.resolve([]))
-      .then((f) => live && setOthers(f.filter((x) => x.exists && x.path !== workspace)))
-      .catch(() => live && setOthers([]));
+    const fallback: GoalFolderChoices = {
+      choices: workspace ? [{ path: workspace, source: "chat", recommended: true }] : [],
+    };
+    (choicesFixture
+      ? Promise.resolve(choicesFixture)
+      : conversationId !== undefined
+        ? api.goalFolders(conversationId ?? null, workspace, initialObjective)
+        : Promise.resolve(fallback)
+    )
+      .then((c) => {
+        if (!live) return;
+        const list = c.choices.length ? c : fallback;
+        setChoices(list);
+        const pick = list.choices.find((x) => x.recommended) ?? list.choices[0];
+        if (pick) setFolder(pick.path);
+        // Offer to fix the project when the goal is plainly about another folder.
+        setFixProject(!!(list.projectId && pick && pick.source !== "project" && pick.reason && pick.path !== list.projectFolder));
+      })
+      .catch(() => live && setChoices(fallback));
     return () => {
       live = false;
     };
-  }, [open, workspace, conversationId, foldersFixture]);
+    // The objective is read once, when the dialog opens; edits to it do not move the folder.
+  }, [open, workspace, conversationId, choicesFixture]);
 
   useEffect(() => {
     // Never carry a check over from another folder or an earlier goal.
@@ -101,7 +148,8 @@ export function GoalDialog({
         if (!live) return;
         setHints(h);
         setCheck(h.checks[0] ?? "");
-        setSetup(h.setup ?? "");
+        // Working in place on a folder with its packages installed needs no setup.
+        setSetup(!h.isRepo && h.installed ? "" : (h.setup ?? ""));
       })
       .catch(() => live && setHints(null));
     return () => {
@@ -128,6 +176,9 @@ export function GoalDialog({
 
   const start = () => {
     if (!valid) return;
+    if (fixProject && choices?.projectId && folder && folder !== choices.projectFolder) {
+      onProjectFolder?.(choices.projectId, folder);
+    }
     onStart({
       objective: objective.trim(),
       checkCommand: check.trim(),
@@ -191,16 +242,17 @@ export function GoalDialog({
             <Box>
               <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 0.75 }}>Folder</Typography>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}>
-                {[workspace, ...others.map((o) => o.path)].map((p) => (
+                {(choices?.choices ?? (workspace ? [{ path: workspace, source: "chat" as const, recommended: true }] : [])).map((c) => (
                   <Chip
-                    key={p}
+                    key={c.path}
                     icon={<FolderIcon sx={{ fontSize: 14 }} />}
-                    label={tildePath(p)}
+                    label={tildePath(c.path)}
                     size="small"
-                    variant={p === folder ? "filled" : "outlined"}
-                    color={p === folder ? "primary" : "default"}
-                    onClick={() => setFolder(p)}
-                    aria-pressed={p === folder}
+                    variant={c.path === folder ? "filled" : "outlined"}
+                    color={c.path === folder ? "primary" : "default"}
+                    onClick={() => setFolder(c.path)}
+                    aria-pressed={c.path === folder}
+                    title={SOURCE_LABEL[c.source]}
                     sx={{ fontFamily: "var(--oh-mono)", fontSize: 11 }}
                   />
                 ))}
@@ -209,11 +261,21 @@ export function GoalDialog({
                 </Button>
               </Box>
               <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-2)", mt: 0.5 }}>
-                {folder !== workspace
-                  ? `The chat moves to ${tildePath(here)} for this goal.`
-                  : "The goal works on this chat's folder. Pick another if the code lives elsewhere."}
+                {folderNote(choices, folder, workspace)}
                 {hints?.repoRoot ? ` It sits inside the repository ${tildePath(hints.repoRoot)}, so the branch is made there.` : ""}
               </Typography>
+              {choices?.projectId && folder && folder !== choices.projectFolder && (
+                <FormControlLabel
+                  sx={{ mt: 0.25 }}
+                  control={<Checkbox size="small" checked={fixProject} onChange={(e) => setFixProject(e.target.checked)} />}
+                  label={
+                    <Typography sx={{ fontSize: 12.5 }}>
+                      Make {tildePath(folder)} the folder of the {choices.projectName} project
+                      {choices.projectFolder ? ` (now ${tildePath(choices.projectFolder)})` : ""}
+                    </Typography>
+                  }
+                />
+              )}
             </Box>
             <Box>
               <TextField

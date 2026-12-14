@@ -27,6 +27,33 @@ Do not try to edit files or run commands: those tools are locked until the plan 
 When you understand enough, reply without calling a tool. That reply is the plan: a short numbered list of concrete steps, \
 naming the files you expect to change and how you will check the result. Keep it under 15 steps.";
 
+/// Read steps a planning round gets at most, whatever the tool step limit.
+/// Planning only reads; a model that is still reading after this many steps
+/// is looping, and each step resends the whole context.
+pub const MAX_PLAN_STEPS: usize = 20;
+
+/// Read steps before the plan is due: the tool step limit, capped.
+pub fn step_budget(max_tool_steps: usize) -> usize {
+    max_tool_steps.clamp(1, MAX_PLAN_STEPS)
+}
+
+/// A reminder for the system prompt once few read steps are left, and the
+/// order to write the plan on the last step, which offers no tools.
+pub fn nudge(steps_left: usize) -> Option<String> {
+    match steps_left {
+        0 => Some(
+            "\n\nYou have used every read step. No tools are available now. Reply with your plan, \
+             based on what you have read so far. If something is still unclear, make the first step of the plan to check it."
+                .into(),
+        ),
+        1..=3 => Some(format!(
+            "\n\nYou have {steps_left} read step{} left. Stop exploring soon and reply with the plan, without calling a tool.",
+            if steps_left == 1 { "" } else { "s" }
+        )),
+        _ => None,
+    }
+}
+
 /// Chat override wins. With no override, the profile decides. The default is off.
 pub fn enabled(profile: Option<&Profile>, chat_override: Option<bool>) -> bool {
     match chat_override {
@@ -167,6 +194,17 @@ mod tests {
             use_tools: true,
             allowed_tools: None,
         }
+    }
+
+    #[test]
+    fn planning_has_its_own_step_budget_and_a_deadline() {
+        assert_eq!(step_budget(50), MAX_PLAN_STEPS);
+        assert_eq!(step_budget(8), 8);
+        assert_eq!(step_budget(0), 1);
+        assert!(nudge(10).is_none());
+        assert!(nudge(3).unwrap().contains("3 read steps left"));
+        assert!(nudge(1).unwrap().contains("1 read step left"));
+        assert!(nudge(0).unwrap().contains("No tools are available"));
     }
 
     #[test]
