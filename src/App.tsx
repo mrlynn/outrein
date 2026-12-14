@@ -70,6 +70,9 @@ import { LessonsView } from "./components/LessonsView";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
+import { ArtifactPanel } from "./components/ArtifactPanel";
+import { ArtifactContext } from "./render/CodeBlock";
+import { baseName, type ArtifactRef } from "./ui/artifacts";
 import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
 
@@ -218,6 +221,9 @@ export default function App() {
   const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** What the artifacts panel shows beside the chat, if it is open. */
+  const [artifact, setArtifact] = useState<ArtifactRef | null>(null);
+  useEffect(() => setArtifact(null), [selectedId]);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [draft, setDraft] = useState("");
@@ -524,8 +530,18 @@ export default function App() {
           setError(`Couldn't save the file: ${e}`);
         }
       },
+      preview: (path) => setArtifact({ path, title: baseName(path) }),
     };
   }, [selectedId, workspace]);
+
+  const readChatFile = useCallback(
+    (path: string) => (selectedId ? api.readChatFile(selectedId, path) : Promise.reject(new Error("No chat"))),
+    [selectedId],
+  );
+  const openCodeArtifact = useCallback(
+    (code: string, lang?: string) => setArtifact({ code, lang, title: lang ? `${lang.toUpperCase()} snippet` : "Snippet" }),
+    [],
+  );
 
   /** Moves the scratch files into a folder the user picks, which becomes the workspace. */
   const promoteScratch = async () => {
@@ -1626,6 +1642,7 @@ export default function App() {
                 }}
               />
             ) : (
+            <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
@@ -1738,7 +1755,7 @@ export default function App() {
                   }}
                 />
               ) : (
-                <Box>
+                <ArtifactContext.Provider value={openCodeArtifact}>
                   <MessageList
                     messages={run.messages}
                     streamingText={run.streamingText}
@@ -1794,9 +1811,19 @@ export default function App() {
                         : undefined
                     }
                   />
-                </Box>
+                </ArtifactContext.Provider>
               )}
             </ScreenFrame>
+            {artifact && (
+              <ArtifactPanel
+                artifact={artifact}
+                messages={run.messages}
+                readFile={artifact.path ? readChatFile : undefined}
+                fileActions={fileActions}
+                onClose={() => setArtifact(null)}
+              />
+            )}
+            </Box>
             )}
           </SectionHost>
         )}

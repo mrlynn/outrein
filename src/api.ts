@@ -1755,6 +1755,8 @@ export const api = {
   saveChatFile: (id: string, path: string, dest: string) => invoke<void>("save_chat_file", { id, path, dest }),
   /** Opens a file of the chat with its default app, or shows it in Finder. */
   openChatFile: (id: string, path: string, reveal: boolean) => invoke<void>("open_chat_file", { id, path, reveal }),
+  /** A text file from the chat's folder, for the artifacts panel (2 MB at most). */
+  readChatFile: (id: string, path: string) => invoke<string>("read_chat_file", { id, path }),
   getStepLimit: () => invoke<StepLimitSettings>("get_step_limit"),
   setStepLimit: (settings: StepLimitSettings) => invoke<StepLimitSettings>("set_step_limit", { settings }),
   getScratchSettings: () => invoke<ScratchSettings>("get_scratch_settings"),

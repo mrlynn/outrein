@@ -272,6 +272,27 @@ pub fn resolve_file(
     Ok(canon)
 }
 
+/// The most text the artifacts panel reads from one file.
+pub const MAX_PANEL_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Reads one of the chat's text files for the artifacts panel: inside the
+/// chat's folder only, at most [`MAX_PANEL_BYTES`], and UTF-8 only.
+pub fn read_text(conn: &Connection, data_dir: &Path, conv: &str, path: &str) -> AppResult<String> {
+    let full = resolve_file(conn, data_dir, conv, path)?;
+    let meta = std::fs::metadata(&full)?;
+    if !meta.is_file() {
+        return Err(AppError::Other(format!("{path} is not a file")));
+    }
+    if meta.len() > MAX_PANEL_BYTES {
+        return Err(AppError::Other(format!(
+            "{path} is too large to show here ({} MB)",
+            meta.len() / (1024 * 1024)
+        )));
+    }
+    let bytes = std::fs::read(&full)?;
+    String::from_utf8(bytes).map_err(|_| AppError::Other(format!("{path} is not a text file")))
+}
+
 /// Copies one of the chat's files to `dest` (from a Save dialog).
 pub fn save_copy(
     conn: &Connection,
@@ -477,6 +498,22 @@ mod tests {
         let out = dir.path().join("copy.txt");
         save_copy(&conn, dir.path(), &id, "a.txt", &out).unwrap();
         assert_eq!(std::fs::read_to_string(out).unwrap(), "x");
+    }
+
+    #[test]
+    fn read_text_reads_text_inside_the_folder_only() {
+        let (dir, conn, id) = setup();
+        let (ws, _) = effective(&conn, dir.path(), &id).unwrap();
+        std::fs::write(Path::new(&ws).join("page.html"), "<h1>Hi</h1>").unwrap();
+        std::fs::write(Path::new(&ws).join("blob.bin"), [0xff, 0xfe, 0x00]).unwrap();
+        std::fs::create_dir(Path::new(&ws).join("sub")).unwrap();
+        assert_eq!(
+            read_text(&conn, dir.path(), &id, "page.html").unwrap(),
+            "<h1>Hi</h1>"
+        );
+        assert!(read_text(&conn, dir.path(), &id, "blob.bin").is_err());
+        assert!(read_text(&conn, dir.path(), &id, "sub").is_err());
+        assert!(read_text(&conn, dir.path(), &id, "../../t.db").is_err());
     }
 
     #[test]

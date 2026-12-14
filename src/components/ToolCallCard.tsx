@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isPanelFile } from "../ui/artifacts";
 import { Box, Button, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
 import TerminalIcon from "@mui/icons-material/TerminalRounded";
 import DescriptionIcon from "@mui/icons-material/DescriptionOutlined";
@@ -36,6 +37,8 @@ export interface FileActions {
   open: (path: string) => void;
   reveal: (path: string) => void;
   saveAs: (path: string) => void;
+  /** Shows a text file in the artifacts panel. */
+  preview?: (path: string) => void;
 }
 
 /**
@@ -51,6 +54,13 @@ export function savedFile(call: ToolCall, result: Message | undefined): string |
     if (m) return m[1];
   }
   return null;
+}
+
+/** The file a finished search_replace changed, if any. */
+export function editedFile(call: ToolCall, result: Message | undefined): string | null {
+  const path = (call.arguments as Arg).path;
+  if (call.name !== "search_replace" || !result?.toolOk || !path || !result.content.startsWith("Replaced ")) return null;
+  return path;
 }
 
 /** An SVG the model wrote, as an image URL: shown inline, where scripts in it can't run. */
@@ -76,6 +86,11 @@ function FileRow({ file, actions }: { file: string; actions: FileActions }) {
         <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>in scratch</Typography>
       )}
       <Box sx={{ flex: 1 }} />
+      {actions.preview && isPanelFile(file) && (
+        <Button size="small" sx={{ minWidth: 0, py: 0 }} onClick={() => actions.preview?.(file)}>
+          Preview
+        </Button>
+      )}
       <Button size="small" sx={{ minWidth: 0, py: 0 }} onClick={() => actions.open(file)}>
         Open
       </Button>
@@ -293,6 +308,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
   const expanded = open || awaitingApproval;
   const file = savedFile(call, result);
   const svg = svgPreview(call, file);
+  const edited = editedFile(call, result);
 
   return (
     <Box
@@ -409,6 +425,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
           </Box>
         )}
         {file && fileActions && <FileRow file={file} actions={fileActions} />}
+        {edited && fileActions && <FileRow file={edited} actions={fileActions} />}
 
         <Collapse in={expanded} timeout={180}>
           <Box sx={{ px: 1.25, pb: 1.25 }}>

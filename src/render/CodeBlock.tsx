@@ -2,9 +2,16 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Box, Typography } from "@mui/material";
 import { highlight, resolveLang } from "./highlight";
 import { renderMermaid } from "./mermaid";
+import { worthAPanel } from "../ui/artifacts";
 
 /** True while the reply around a code block is still streaming. */
 export const StreamingContext = createContext(false);
+
+/**
+ * Opens a code block in the artifacts panel. Null where there is no panel
+ * (and inside the panel itself), so the block shows no Open button.
+ */
+export const ArtifactContext = createContext<((code: string, lang?: string) => void) | null>(null);
 
 const isDark = () => document.documentElement.getAttribute("data-oh-scheme") === "dark";
 
@@ -45,6 +52,7 @@ const toggleSx = {
  */
 export function CodeBlock({ code, lang, copy, children }: Props) {
   const streaming = useContext(StreamingContext);
+  const openArtifact = useContext(ArtifactContext);
   const mermaid = lang?.toLowerCase() === "mermaid";
   const [html, setHtml] = useState<string | null>(null);
   const [svg, setSvg] = useState<string | null>(null);
@@ -101,6 +109,18 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
         {mermaid && svg && (
           <Box component="button" type="button" onClick={() => setShowCode((v) => !v)} sx={toggleSx}>
             {showCode ? "Show diagram" : "Show code"}
+          </Box>
+        )}
+        {openArtifact && !streaming && worthAPanel(code, lang) && (
+          <Box
+            component="button"
+            type="button"
+            aria-label="Open in panel"
+            title="Open in the side panel"
+            onClick={() => openArtifact(code, lang)}
+            sx={toggleSx}
+          >
+            Open
           </Box>
         )}
         {copy}

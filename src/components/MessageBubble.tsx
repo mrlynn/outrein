@@ -120,6 +120,37 @@ const markdownComponents: Components = {
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [[rehypeKatex, { throwOnError: false, strict: "ignore" }]] as Parameters<typeof Markdown>[0]["rehypePlugins"];
 
+/** Markdown drawn the way replies are, for the artifacts panel's Preview. */
+export function MarkdownText({ text }: { text: string }) {
+  return (
+    <Box
+      className="selectable"
+      sx={{
+        fontSize: 14,
+        lineHeight: 1.6,
+        wordBreak: "break-word",
+        "& > :first-of-type": { mt: 0 },
+        "& p": { my: 1 },
+        "& ul, & ol": { pl: 2.5, my: 1 },
+        "& h1": { fontSize: 22, fontWeight: 600, mt: 2, mb: 1 },
+        "& h2": { fontSize: 18, fontWeight: 600, mt: 2, mb: 0.75 },
+        "& h3": { fontSize: 15, fontWeight: 600, mt: 2, mb: 0.75 },
+        "& a": { color: "var(--oh-accent)", textDecoration: "none" },
+        "& code": { fontFamily: "var(--oh-mono)", fontSize: "0.88em" },
+        "& :not(pre) > code": { px: 0.5, py: 0.1, borderRadius: "4px", bgcolor: "var(--oh-fill)" },
+        "& blockquote": { m: 0, pl: 1.5, borderLeft: "3px solid var(--oh-separator)", color: "var(--oh-label-2)" },
+        "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 13 },
+        "& th, & td": { borderBottom: "0.5px solid var(--oh-separator)", px: 1, py: 0.5, textAlign: "left" },
+        "& img": { maxWidth: "100%" },
+      }}
+    >
+      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
+        {prepareMath(text)}
+      </Markdown>
+    </Box>
+  );
+}
+
 function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!text) return null;
