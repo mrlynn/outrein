@@ -542,11 +542,13 @@ fn default_data_dir() -> Option<PathBuf> {
 
 async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
     match command {
-        Command::Run(cmd) => run_prompt(state, cmd, out).await,
-        Command::Goal(cmd) => run_goal(state, cmd, out).await,
-        Command::Probes(cmd) => run_probes(state, cmd, out).await,
-        Command::Lab(cmd) => run_lab(state, cmd, out).await,
-        Command::Card(cmd) => run_card(state, cmd, out).await,
+        // Boxed: in a debug build these futures are big enough to overflow
+        // any thread's stack when they sit inline in this one.
+        Command::Run(cmd) => Box::pin(run_prompt(state, cmd, out)).await,
+        Command::Goal(cmd) => Box::pin(run_goal(state, cmd, out)).await,
+        Command::Probes(cmd) => Box::pin(run_probes(state, cmd, out)).await,
+        Command::Lab(cmd) => Box::pin(run_lab(state, cmd, out)).await,
+        Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
         Command::Transcript {
             conversation,
