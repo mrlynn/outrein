@@ -662,11 +662,39 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             Some(on) => on,
             None => skills::enabled(&state.db.lock().unwrap())?,
         };
-    let offered_skills: Vec<skills::Skill> = if catalog_on {
-        found_skills.iter().filter(|s| s.enabled).cloned().collect()
-    } else {
-        Vec::new()
+    // load_skill offers the skills the model may pick (auto), plus manual
+    // ones loaded by /name in this chat, so it can read their other files.
+    let slash_name = skills::parse_slash(&content).map(|(name, _)| name);
+    let loaded_here: Vec<String> = {
+        let conn = state.db.lock().unwrap();
+        db::list_messages(&conn, &conv)?
+            .iter()
+            .filter_map(|m| m.tool_calls.as_ref())
+            .flatten()
+            .filter(|c| c.name == skills::LOAD_SKILL_TOOL)
+            .filter_map(|c| {
+                c.arguments
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .collect()
     };
+    let slash_ok = use_tools
+        && profile
+            .as_ref()
+            .is_none_or(|p| p.allows(skills::LOAD_SKILL_TOOL));
+    let offered_skills: Vec<skills::Skill> = found_skills
+        .iter()
+        .filter(|s| s.enabled)
+        .filter(|s| {
+            (catalog_on && s.invocation == skills::AUTO)
+                || (slash_ok
+                    && (slash_name.as_deref() == Some(s.name.as_str())
+                        || loaded_here.contains(&s.name)))
+        })
+        .cloned()
+        .collect();
     let skills_note = skills::catalog_note(&offered_skills);
     let image_note = use_tools.then(|| image_note(&tool_defs));
     if !offered_skills.is_empty() {

@@ -54,6 +54,7 @@ mod router;
 mod rules;
 mod scratch;
 mod search;
+mod skillpacks;
 mod skills;
 mod steplimit;
 mod subagent;
@@ -1809,6 +1810,76 @@ fn create_skill(
     body: String,
 ) -> AppResult<skills::Skill> {
     skills::create(&state.data_dir, &name, &description, &body)
+}
+
+#[tauri::command]
+fn set_skill_invocation(state: State<'_, AppState>, name: String, mode: String) -> AppResult<()> {
+    skills::set_invocation(&state.db.lock().unwrap(), &name, &mode)
+}
+
+/// Every skill found now, so a pack preview can name clashes.
+fn all_skills(state: &AppState, workspace: Option<String>) -> AppResult<Vec<skills::Skill>> {
+    let ws = workspace
+        .filter(|w| !w.trim().is_empty())
+        .map(PathBuf::from);
+    skills::discover(&state.db.lock().unwrap(), &state.data_dir, ws.as_deref())
+}
+
+/// Downloads a skill pack from GitHub and lists what it holds. Installs nothing.
+#[tauri::command]
+async fn preview_skill_pack(
+    state: State<'_, AppState>,
+    source: String,
+    workspace: Option<String>,
+) -> AppResult<skillpacks::PackPreview> {
+    let existing = all_skills(&state, workspace)?;
+    skillpacks::preview(&state.http, &state.data_dir, &source, &existing).await
+}
+
+#[tauri::command]
+fn read_skill_pack_file(
+    state: State<'_, AppState>,
+    staging: String,
+    path: String,
+) -> AppResult<String> {
+    skillpacks::read_staged(&state.data_dir, &staging, &path)
+}
+
+#[tauri::command]
+fn install_skill_pack(
+    state: State<'_, AppState>,
+    staging: String,
+    skills: Vec<String>,
+) -> AppResult<skillpacks::PackManifest> {
+    skillpacks::install(&state.data_dir, &staging, &skills)
+}
+
+#[tauri::command]
+fn discard_skill_pack(state: State<'_, AppState>, staging: String) -> AppResult<()> {
+    skillpacks::discard(&state.data_dir, &staging)
+}
+
+#[tauri::command]
+async fn check_skill_pack_update(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<skillpacks::UpdateCheck> {
+    skillpacks::check_update(&state.http, &state.data_dir, &id).await
+}
+
+#[tauri::command]
+async fn preview_skill_pack_update(
+    state: State<'_, AppState>,
+    id: String,
+    workspace: Option<String>,
+) -> AppResult<skillpacks::PackPreview> {
+    let existing = all_skills(&state, workspace)?;
+    skillpacks::preview_update(&state.http, &state.data_dir, &id, &existing).await
+}
+
+#[tauri::command]
+fn remove_skill_pack(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    skillpacks::remove(&state.data_dir, &id)
 }
 
 /// Library skills, for the Lab's skill dial.
@@ -3941,6 +4012,14 @@ pub fn run() {
             set_skill_enabled,
             create_skill,
             list_library_skills,
+            set_skill_invocation,
+            preview_skill_pack,
+            read_skill_pack_file,
+            install_skill_pack,
+            discard_skill_pack,
+            check_skill_pack_update,
+            preview_skill_pack_update,
+            remove_skill_pack,
             export_transcript,
             git_info,
             create_worktree,
