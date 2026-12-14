@@ -602,6 +602,13 @@ struct RunResult {
     trace_id: Option<String>,
     tokens_per_second: Option<f64>,
     timed_out: bool,
+    /// Model steps and tokens over the whole turn, from its trace.
+    usage: crate::trace::Usage,
+    /// Wall-clock seconds from the first model call to the end of the turn.
+    seconds: f64,
+    /// Set when the turn used its tool-step limit without a final answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step_limit: Option<usize>,
 }
 
 async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcome> {
@@ -709,14 +716,19 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         },
     };
     let tps = Arc::new(std::sync::Mutex::new(None::<f64>));
+    let limit = Arc::new(std::sync::Mutex::new(None::<usize>));
     let channel: Channel<agent::ChatEvent> = {
         let tps = tps.clone();
+        let limit = limit.clone();
         let jsonl = out.jsonl;
         let command = out.command;
         Channel::new(move |body| {
             if let InvokeResponseBody::Json(raw) = &body {
                 if let Some(rate) = finished_rate(raw) {
                     *tps.lock().unwrap() = rate;
+                }
+                if let Some(steps) = step_limit_hit(raw) {
+                    *limit.lock().unwrap() = Some(steps);
                 }
                 if jsonl {
                     print_line(&event_line(command, raw));
@@ -795,6 +807,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             None => inner.await,
         }
     };
+    let started = std::time::Instant::now();
     let mut timed_out = false;
     match cmd.timeout {
         None => run.await?,
@@ -812,11 +825,16 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             }
         }
     }
-    let (messages, trace_id) = {
+    let seconds = started.elapsed().as_secs_f64();
+    let (messages, trace_id, usage) = {
         let conn = state.db.lock().unwrap();
         let messages = db::list_messages(&conn, &conversation_id)?;
         let trace = crate::trace::latest_for_conversation(&conn, &conversation_id)?;
-        (messages, trace.map(|t| t.id))
+        let usage = trace
+            .as_ref()
+            .map(|t| crate::trace::usage(&t.steps))
+            .unwrap_or_default();
+        (messages, trace.map(|t| t.id), usage)
     };
     let turn = messages.get(before..).unwrap_or_default();
     let answer = turn
@@ -843,6 +861,9 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         trace_id,
         tokens_per_second,
         timed_out,
+        usage,
+        seconds: (seconds * 10.0).round() / 10.0,
+        step_limit: *limit.lock().unwrap(),
     })
 }
 
@@ -947,6 +968,18 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
         result: to_value(GoalResult { goal, diff_stat })?,
         gate: Some(Gate { passed, reason }),
     })
+}
+
+/// Reads the step count from a `stepLimit` chat event, if `raw` is one.
+fn step_limit_hit(raw: &str) -> Option<usize> {
+    if !raw.contains("\"stepLimit\"") {
+        return None;
+    }
+    let value: Value = serde_json::from_str(raw).ok()?;
+    (value["event"] == "stepLimit")
+        .then(|| value["data"]["steps"].as_u64())
+        .flatten()
+        .map(|n| n as usize)
 }
 
 /// Reads `tokensPerSecond` from a `finished` chat event, if `raw` is one.
@@ -1316,6 +1349,18 @@ mod tests {
         assert_eq!(code, EXIT_ERROR);
         assert_eq!(err["ok"], false);
         assert_eq!(err["error"], "boom");
+    }
+
+    #[test]
+    fn step_limit_events_carry_the_count() {
+        assert_eq!(
+            step_limit_hit(r#"{"event":"stepLimit","data":{"steps":50}}"#),
+            Some(50)
+        );
+        assert_eq!(
+            step_limit_hit(r#"{"event":"delta","data":{"text":"stepLimit"}}"#),
+            None
+        );
     }
 
     #[test]
