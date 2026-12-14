@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "list",
     "transcript",
     "skills",
+    "wiki",
     "help",
     "--help",
     "-h",
@@ -104,6 +105,24 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum WikiCmd {
+    /// Turn a project's wiki on, laying out its folder.
+    On { project: String },
+    /// Turn a project's wiki off. Its pages are kept.
+    Off { project: String },
+    /// List the wiki's pages, sources and latest log entries.
+    Show { project: String },
+    /// Print one page, such as index.md or pages/overview.md.
+    Read { project: String, page: String },
+    /// Add files (text or PDF) to the wiki's sources for the model to ingest.
+    Add {
+        project: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum SkillsCmd {
     /// List every skill and installed pack.
     List {
@@ -158,6 +177,9 @@ enum Command {
     /// Install, list, update or remove skill packs from GitHub.
     #[command(subcommand)]
     Skills(SkillsCmd),
+    /// Start, show or feed a project's wiki.
+    #[command(subcommand)]
+    Wiki(WikiCmd),
     /// Export a chat as Markdown. Use `list chats` for ids.
     Transcript {
         /// The chat's id, as `run` and `list chats` print it.
@@ -223,6 +245,10 @@ struct RunCmd {
     /// Continue this chat instead of starting a new one.
     #[arg(long, value_name = "ID")]
     conversation: Option<String>,
+    /// Start the chat in this project (id or name): its instructions, files
+    /// and, when it is on, its wiki.
+    #[arg(long, value_name = "PROJECT")]
+    project: Option<String>,
     /// Plan first, then act. The plan is approved as proposed.
     #[arg(long, value_enum)]
     plan: Option<Toggle>,
@@ -401,6 +427,7 @@ enum ListWhat {
     Rules,
     Chats,
     Goals,
+    Projects,
 }
 
 /// How results and events are printed.
@@ -527,6 +554,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::List { .. } => "list",
         Command::Transcript { .. } => "transcript",
         Command::Skills(_) => "skills",
+        Command::Wiki(_) => "wiki",
     };
     let out = Out {
         jsonl: cli.jsonl,
@@ -577,6 +605,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
         Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
+        Command::Wiki(cmd) => run_wiki(state, cmd),
         Command::Transcript {
             conversation,
             no_tools,
@@ -711,6 +740,10 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             }
             None => db::create_conversation(&conn, Some(model.clone()), workspace.clone())?.id,
         };
+        if let Some(name) = &cmd.project {
+            let project = find_project(&conn, name)?;
+            crate::projects::set_chat_project(&conn, &id, Some(&project.id))?;
+        }
         if let Some(p) = &profile {
             profiles::set_for_conversation(&conn, &id, Some(&p.id))?;
         }
@@ -1170,6 +1203,62 @@ fn difference_gate(comparison: &cards::Comparison) -> Gate {
     }
 }
 
+/// A project by id, or by name (case ignored).
+fn find_project(conn: &rusqlite::Connection, name: &str) -> AppResult<crate::projects::Project> {
+    let all = crate::projects::list(conn)?;
+    all.iter()
+        .find(|p| p.id == name)
+        .or_else(|| {
+            all.iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name.trim()))
+        })
+        .cloned()
+        .ok_or_else(|| AppError::Other(format!("no project `{name}`; `list projects` shows them")))
+}
+
+fn run_wiki(state: &AppState, cmd: WikiCmd) -> AppResult<Outcome> {
+    use crate::wiki;
+    let conn = state.db.lock().unwrap();
+    let data = &state.data_dir;
+    match cmd {
+        WikiCmd::On { project } => {
+            let p = find_project(&conn, &project)?;
+            wiki::set_enabled(&conn, data, &p.id, true)?;
+            Outcome::plain(wiki::info(&conn, data, &p.id)?)
+        }
+        WikiCmd::Off { project } => {
+            let p = find_project(&conn, &project)?;
+            wiki::set_enabled(&conn, data, &p.id, false)?;
+            Outcome::plain(wiki::info(&conn, data, &p.id)?)
+        }
+        WikiCmd::Show { project } => {
+            let p = find_project(&conn, &project)?;
+            Outcome::plain(wiki::info(&conn, data, &p.id)?)
+        }
+        WikiCmd::Read { project, page } => {
+            let p = find_project(&conn, &project)?;
+            let dir = wiki::dir(data, &p.id)?;
+            Outcome::plain(wiki::read_page(&dir, &page).map_err(AppError::Other)?)
+        }
+        WikiCmd::Add { project, files } => {
+            let p = find_project(&conn, &project)?;
+            let dir = wiki::dir(data, &p.id)?;
+            let mut added = Vec::new();
+            for f in files {
+                let bytes = std::fs::read(&f)
+                    .map_err(|e| AppError::Other(format!("could not read {}: {e}", f.display())))?;
+                let name = f
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "source".into());
+                let file = crate::attach::read(&name, &bytes)?;
+                added.push(wiki::add_source(&dir, &file.name, &file.text)?);
+            }
+            Outcome::plain(added)
+        }
+    }
+}
+
 async fn run_skills(state: &AppState, cmd: SkillsCmd) -> AppResult<Outcome> {
     use crate::skillpacks;
     let existing = || crate::skills::discover(&state.db.lock().unwrap(), &state.data_dir, None);
@@ -1249,6 +1338,7 @@ async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {
         ListWhat::Rules => Outcome::plain(crate::rules::list(&state.db.lock().unwrap())?),
         ListWhat::Chats => Outcome::plain(db::list_conversations(&state.db.lock().unwrap())?),
         ListWhat::Goals => Outcome::plain(crate::goal::list(&state.db.lock().unwrap())?),
+        ListWhat::Projects => Outcome::plain(crate::projects::list(&state.db.lock().unwrap())?),
     }
 }
 

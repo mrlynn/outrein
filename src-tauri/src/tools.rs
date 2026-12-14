@@ -450,6 +450,10 @@ pub fn default_permission(name: &str) -> Permission {
     if name == crate::skills::LOAD_SKILL_TOOL {
         return Permission::Allow;
     }
+    // The project wiki is the agent's own notebook in the app's data folder.
+    if crate::wiki::TOOLS.contains(&name) {
+        return Permission::Allow;
+    }
     specs()
         .into_iter()
         .find(|s| s.name == name)
