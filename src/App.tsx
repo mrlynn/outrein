@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
@@ -61,6 +62,13 @@ import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
+import { DreamJournal } from "./components/DreamJournal";
+import { SleepScreen } from "./components/SleepScreen";
+import { GoToSleepDialog } from "./components/GoToSleepDialog";
+import { useSleep } from "./sleep/useSleep";
+import MoonIcon from "@mui/icons-material/BedtimeOutlined";
+import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
+import type { SleepSettings, StartSleep } from "./api";
 import { Onboarding, ONBOARDED_KEY } from "./components/Onboarding";
 import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
@@ -383,6 +391,21 @@ export default function App() {
   // Projects: the page that is open, and the project a new chat will start in.
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectPage, setProjectPage] = useState<string | null>(null);
+  // Sleep: the Dream Journal page ("latest" opens the newest night), the
+  // Go to Sleep dialog, and the saved settings it starts from.
+  const [journal, setJournal] = useState<string | null>(null);
+  const [sleepDialog, setSleepDialog] = useState(false);
+  const [sleepSettings, setSleepSettings] = useState<SleepSettings | null>(null);
+  const [nightCount, setNightCount] = useState(0);
+  const sleep = useSleep((nightId) => {
+    void api.sleepNights().then((ns) => setNightCount(ns.length)).catch(() => {});
+    if (nightId) openJournalRef.current(nightId);
+  });
+  const openJournalRef = useRef<(night: string) => void>(() => {});
+  useEffect(() => {
+    if (!isTauri()) return;
+    void api.getSleepSettings().then(setSleepSettings).catch(() => {});
+  }, []);
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
   const loadProjects = useCallback(async () => {
     setProjects(await api.listProjects());
@@ -773,7 +796,43 @@ export default function App() {
     setView("chat");
     setSelectedId(null);
     setSearch("");
+    setJournal(null);
     setProjectPage(id);
+  };
+
+  const openJournal = (night: string = "latest") => {
+    go("chat");
+    setView("chat");
+    setSelectedId(null);
+    setProjectPage(null);
+    setJournal(night);
+  };
+  openJournalRef.current = openJournal;
+
+  const openSleepDialog = async () => {
+    const [settings, nights] = await Promise.all([api.getSleepSettings(), api.sleepNights()]).catch((e) => {
+      setError(`Couldn't open sleep settings: ${e}`);
+      return [null, []] as const;
+    });
+    if (!settings) return;
+    setSleepSettings(settings);
+    setNightCount(nights.length);
+    setSleepDialog(true);
+  };
+
+  const goToSleep = async (start: StartSleep, settings: SleepSettings) => {
+    setSleepSettings(await api.saveSleepSettings(settings));
+    await api.goToSleep(start);
+    setSleepDialog(false);
+    void api.sleepStatus().then(sleep.setStatus).catch(() => {});
+  };
+
+  const setChatDreams = async (chat: string, dream: boolean) => {
+    try {
+      setSleepSettings(await api.setChatDreams(chat, dream));
+    } catch (e) {
+      setError(`Couldn't change that: ${e}`);
+    }
   };
 
   const newProject = async () => {
@@ -808,6 +867,7 @@ export default function App() {
     setRunPair(null);
     setSelectedId(null);
     setProjectPage(null);
+    setJournal(null);
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
@@ -842,6 +902,7 @@ export default function App() {
 
   const selectChat = (id: string, messageId?: string) => {
     setProjectPage(null);
+    setJournal(null);
     runState.seen(id);
     setJumpTo(messageId ?? null);
     setRunPair(null);
@@ -1176,6 +1237,22 @@ export default function App() {
       { id: "go-learn", section: "Go", title: "Lessons", icon: <SchoolIcon />, keywords: "learn temperature tokens quantization context tools fingerprint", run: () => setLearning(true) },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
       {
+        id: "a-sleep",
+        section: "Actions",
+        title: "Go to Sleep…",
+        icon: <MoonIcon />,
+        keywords: "sleep dream night consolidate memory wiki",
+        run: () => void openSleepDialog(),
+      },
+      {
+        id: "go-journal",
+        section: "Go",
+        title: "Dream Journal",
+        icon: <BookIcon />,
+        keywords: "sleep dreams morning review night",
+        run: () => openJournal(),
+      },
+      {
         id: "a-new-project",
         section: "Actions",
         title: "New Project",
@@ -1421,6 +1498,12 @@ export default function App() {
             onNewProject={() => void newProject()}
             onMoveToProject={(chat, project) => void moveToProject(chat, project)}
             onOpenSettings={() => setSettingsOpen(true)}
+            onSleep={() => void openSleepDialog()}
+            onOpenJournal={() => openJournal()}
+            journalActive={section === "chat" && !!journal}
+            journalBadge={sleep.pending}
+            dreamExcluded={sleepSettings?.excludedChats}
+            onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
             status={status}
             section={section}
             onLearn={() => setLearning(true)}
@@ -1620,6 +1703,14 @@ export default function App() {
                   }
                   focusComposer();
                 }}
+              />
+            ) : journal ? (
+              <DreamJournal
+                key={journal}
+                initialNight={journal === "latest" ? null : journal}
+                onOpenChat={selectChat}
+                onSleep={() => void openSleepDialog()}
+                onChanged={sleep.refreshPending}
               />
             ) : pageProject ? (
               <ProjectView
@@ -2109,6 +2200,16 @@ export default function App() {
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
+      <GoToSleepDialog
+        open={sleepDialog}
+        models={models}
+        settings={sleepSettings}
+        running={runState.get().running.size}
+        firstNight={nightCount === 0}
+        onClose={() => setSleepDialog(false)}
+        onSleep={goToSleep}
+      />
+      {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
       <ProfilesDialog
         open={profilesOpen}

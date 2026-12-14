@@ -28,6 +28,10 @@ import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
+import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
+import { SleepScreen } from "./components/SleepScreen";
+import { DreamJournal } from "./components/DreamJournal";
+import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { RunDebugger } from "./components/RunDebugger";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
@@ -989,6 +993,12 @@ type Screen =
   | "quick-ask"
   | "quick-ask-empty"
   | "projects"
+  | "sleep"
+  | "sleep-dream"
+  | "drowsy"
+  | "journal"
+  | "journal-empty"
+  | "go-to-sleep"
   | "memory"
   | "remember"
   | "artifact";
@@ -1122,6 +1132,12 @@ function screenFromHash(): Screen {
     case "memory":
     case "remember":
     case "artifact":
+    case "sleep":
+    case "sleep-dream":
+    case "drowsy":
+    case "journal":
+    case "journal-empty":
+    case "go-to-sleep":
     case "explore":
       return hash;
     default:
@@ -1197,6 +1213,12 @@ function sectionFor(screen: Screen): Section {
     case "memory":
     case "remember":
     case "artifact":
+    case "sleep":
+    case "sleep-dream":
+    case "drowsy":
+    case "journal":
+    case "journal-empty":
+    case "go-to-sleep":
       return "chat";
     case "diverge":
       return "compare";
@@ -1597,6 +1619,11 @@ function PreviewScreens() {
           onOpenProject={() => setScreen("projects")}
           onNewProject={() => setScreen("projects")}
           onMoveToProject={() => {}}
+          onSleep={() => setScreen("go-to-sleep")}
+          onOpenJournal={() => setScreen("journal")}
+          journalActive={screen === "journal" || screen === "journal-empty"}
+          journalBadge={screen === "journal-empty" ? 0 : 3}
+          onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
           search={screen === "find" ? "tomato" : ""}
           searchMessages={previewSearch}
@@ -1889,6 +1916,43 @@ function PreviewScreens() {
             </Box>
           </ScreenFrame>
         )}
+        {(screen === "journal" || screen === "journal-empty") && (
+          <DreamJournal
+            onOpenChat={() => setScreen("chat")}
+            onSleep={() => setScreen("go-to-sleep")}
+            fixture={screen === "journal" ? { nights: NIGHTS, details: { n1: NIGHT, n0: { ...NIGHT, night: NIGHTS[1], proposals: [], writes: [] } } } : { nights: [], details: {} }}
+          />
+        )}
+        {(screen === "sleep" || screen === "sleep-dream" || screen === "drowsy") && (
+          <SleepScreen
+            status={
+              screen === "drowsy"
+                ? DROWSY
+                : screen === "sleep-dream"
+                  ? {
+                      ...ASLEEP,
+                      stage: "consolidate",
+                      detail: null,
+                      n: 2,
+                      of: 3,
+                      hypnogram: [...ASLEEP.hypnogram.slice(0, 1), { ...ASLEEP.hypnogram[1], endedAt: "2026-12-14T02:12:35Z" }, { stage: "consolidate", startedAt: "2026-12-14T02:12:35Z", endedAt: null }],
+                    }
+                  : ASLEEP
+            }
+            now={Date.parse(screen === "sleep-dream" ? "2026-12-14T02:13:50Z" : "2026-12-14T02:07:10Z")}
+            still={new URLSearchParams(window.location.search).has("still")}
+            onWake={() => setScreen("journal")}
+          />
+        )}
+        <GoToSleepDialog
+          open={screen === "go-to-sleep"}
+          models={MODELS}
+          settings={SLEEP_SETTINGS}
+          running={1}
+          firstNight
+          onClose={() => setScreen("chat")}
+          onSleep={async () => setScreen("sleep")}
+        />
         {screen === "projects" && (
           <ProjectView
             project={PREVIEW_PROJECTS[0]}
