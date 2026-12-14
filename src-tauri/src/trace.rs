@@ -1317,7 +1317,11 @@ mod tests {
         let mut tool = model_step(0, 0, vec![model_step(50, 5, vec![])]);
         tool.kind = "subagent".into();
         tool.response = None;
-        let steps = vec![model_step(100, 10, vec![]), tool, model_step(200, 20, vec![])];
+        let steps = vec![
+            model_step(100, 10, vec![]),
+            tool,
+            model_step(200, 20, vec![]),
+        ];
         assert_eq!(
             usage(&steps),
             Usage {
