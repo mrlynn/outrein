@@ -13,7 +13,9 @@ import NewChatIcon from "@mui/icons-material/EditOutlined";
 import PinIcon from "@mui/icons-material/PushPinRounded";
 import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import BackIcon from "@mui/icons-material/ChevronLeftRounded";
-import { api, modelName, type Conversation, type SearchHit } from "../api";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import AddIcon from "@mui/icons-material/AddRounded";
+import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
@@ -110,6 +112,14 @@ interface Props {
   onLearn?: () => void;
   learnActive?: boolean;
   learnProgress?: string;
+  /** Projects, listed above the chats. Chats in a project show on its page. */
+  projects?: Project[];
+  /** The project whose page is open. */
+  activeProjectId?: string | null;
+  onOpenProject?: (id: string) => void;
+  onNewProject?: () => void;
+  /** Moves a chat into a project, or out with null. */
+  onMoveToProject?: (chatId: string, projectId: string | null) => void;
 }
 
 interface Row {
@@ -295,6 +305,11 @@ export function Sidebar({
   onLearn,
   learnActive = false,
   learnProgress,
+  projects = [],
+  activeProjectId = null,
+  onOpenProject,
+  onNewProject,
+  onMoveToProject,
 }: Props) {
   const { lab } = useFeatures();
   const marks = useRunMarks();
@@ -363,7 +378,9 @@ export function Sidebar({
   } else if (archivedView) {
     all.filter((r) => r.conv.archivedAt).forEach((r) => add("Archived", r));
   } else {
-    const live = all.filter((r) => !r.conv.archivedAt);
+    // Chats in a project live on its page, unless that project is gone.
+    const projectIds = new Set(projects.map((p) => p.id));
+    const live = all.filter((r) => !r.conv.archivedAt && !(r.conv.projectId && projectIds.has(r.conv.projectId)));
     live
       .filter((r) => r.conv.pinnedAt)
       .sort((a, b) => (b.conv.pinnedAt ?? "").localeCompare(a.conv.pinnedAt ?? ""))
@@ -371,6 +388,9 @@ export function Sidebar({
     live.filter((r) => !r.conv.pinnedAt).forEach((r) => add(bucket(r.conv.updatedAt), r));
   }
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
+  const chatCount = (id: string) => conversations.filter((c) => c.projectId === id && !c.archivedAt).length;
+  const currentProject = activeProjectId ?? (inChat ? (selected?.projectId ?? null) : null);
+  const showProjects = !!onOpenProject && !q && !archivedView;
   const menuConv = menu ? conversations.find((c) => c.id === menu.id) : undefined;
 
   const ok = status.modelCount > 0;
@@ -502,6 +522,91 @@ export function Sidebar({
           <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
             No chats match “{search}”.
           </Typography>
+        )}
+        {showProjects && (
+          <Box component="nav" aria-label="Projects" sx={{ mb: 1 }}>
+            <Box sx={{ display: "flex", alignItems: "center", px: 2.25, pr: 1.25, pt: 1, pb: 0.25 }}>
+              <Typography sx={{ flex: 1, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>Projects</Typography>
+              {onNewProject && projects.length > 0 && (
+                <Tooltip title="New project">
+                  <IconButton size="small" aria-label="New project" onClick={onNewProject} sx={{ p: 0.25 }}>
+                    <AddIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Box>
+            {projects.map((p) => {
+              const on = currentProject === p.id;
+              const n = chatCount(p.id);
+              return (
+                <Box
+                  key={p.id}
+                  component="button"
+                  type="button"
+                  aria-current={on ? "page" : undefined}
+                  onClick={() => onOpenProject?.(p.id)}
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    mx: 1,
+                    px: 1.25,
+                    py: 0.625,
+                    width: "calc(100% - 16px)",
+                    border: 0,
+                    borderRadius: "6px",
+                    bgcolor: on ? "var(--oh-fill-2)" : "transparent",
+                    color: "var(--oh-label)",
+                    font: "inherit",
+                    fontSize: 13,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    "&:hover": { bgcolor: on ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+                    "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                  }}
+                >
+                  <FolderIcon sx={{ fontSize: 16, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+                  <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {p.name}
+                  </Box>
+                  {n > 0 && (
+                    <Box component="span" sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+                      {n}
+                    </Box>
+                  )}
+                </Box>
+              );
+            })}
+            {projects.length === 0 && onNewProject && (
+              <Box
+                component="button"
+                type="button"
+                onClick={onNewProject}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  mx: 1,
+                  px: 1.25,
+                  py: 0.625,
+                  width: "calc(100% - 16px)",
+                  border: 0,
+                  borderRadius: "6px",
+                  bgcolor: "transparent",
+                  color: "var(--oh-label-2)",
+                  font: "inherit",
+                  fontSize: 13,
+                  textAlign: "left",
+                  cursor: "pointer",
+                  "&:hover": { bgcolor: "var(--oh-fill)" },
+                  "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                }}
+              >
+                <AddIcon sx={{ fontSize: 16 }} />
+                New project
+              </Box>
+            )}
+          </Box>
         )}
         <Box component="nav" aria-label="Chats">
           {groups.map((g) => (
@@ -688,6 +793,32 @@ export function Sidebar({
             }}
           >
             Export as Markdown…
+          </MenuItem>
+        )}
+        {onMoveToProject && projects.length > 0 && <Box sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />}
+        {onMoveToProject &&
+          projects
+            .filter((p) => p.id !== menuConv?.projectId)
+            .slice(0, 8)
+            .map((p) => (
+              <MenuItem
+                key={p.id}
+                onClick={() => {
+                  onMoveToProject(menu!.id, p.id);
+                  setMenu(null);
+                }}
+              >
+                Move to {p.name}
+              </MenuItem>
+            ))}
+        {onMoveToProject && menuConv?.projectId && projects.some((p) => p.id === menuConv.projectId) && (
+          <MenuItem
+            onClick={() => {
+              onMoveToProject(menu!.id, null);
+              setMenu(null);
+            }}
+          >
+            Remove from {projects.find((p) => p.id === menuConv.projectId)?.name}
           </MenuItem>
         )}
         {onArchive && (

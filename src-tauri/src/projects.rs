@@ -1,0 +1,371 @@
+//! Projects: a name, a folder, instructions and files that every chat in the
+//! project shares. New chats in a project start in its folder with its model,
+//! and the model reads its instructions and files before each turn.
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+use crate::attach::Attachment;
+use crate::db;
+use crate::error::{AppError, AppResult};
+
+/// Project files share this many characters of the prompt; past it, the
+/// rest are named but not included.
+pub const FILES_BUDGET: usize = 60_000;
+pub const MAX_FILES: usize = 20;
+pub const MAX_INSTRUCTIONS: usize = 8_000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub instructions: String,
+    pub workspace: Option<String>,
+    pub model: Option<String>,
+    pub files: Vec<Attachment>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// What the person edits; the id and times are the app's.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDraft {
+    pub name: String,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub files: Vec<Attachment>,
+}
+
+fn clean(d: ProjectDraft) -> AppResult<ProjectDraft> {
+    let name = d.name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::Other("A project needs a name.".into()));
+    }
+    if d.instructions.chars().count() > MAX_INSTRUCTIONS {
+        return Err(AppError::Other(format!(
+            "Instructions can be up to {MAX_INSTRUCTIONS} characters. Put longer material in a project file."
+        )));
+    }
+    if d.files.len() > MAX_FILES {
+        return Err(AppError::Other(format!(
+            "A project can hold up to {MAX_FILES} files."
+        )));
+    }
+    let blank = |s: Option<String>| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    Ok(ProjectDraft {
+        name: name.chars().take(80).collect(),
+        instructions: d.instructions.trim().to_string(),
+        workspace: blank(d.workspace),
+        model: blank(d.model),
+        files: d.files,
+    })
+}
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<Project> {
+    let files: String = r.get(5)?;
+    Ok(Project {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        instructions: r.get(2)?,
+        workspace: r.get(3)?,
+        model: r.get(4)?,
+        files: serde_json::from_str(&files).unwrap_or_default(),
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+
+const COLUMNS: &str = "id, name, instructions, workspace, model, files, created_at, updated_at";
+
+pub fn list(conn: &Connection) -> AppResult<Vec<Project>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM projects ORDER BY name COLLATE NOCASE"
+    ))?;
+    let rows = stmt.query_map([], row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Project>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM projects WHERE id = ?1"),
+            [id],
+            row,
+        )
+        .optional()?)
+}
+
+fn files_json(files: &[Attachment]) -> AppResult<String> {
+    serde_json::to_string(files).map_err(|e| AppError::Other(e.to_string()))
+}
+
+pub fn create(conn: &Connection, draft: ProjectDraft) -> AppResult<Project> {
+    let d = clean(draft)?;
+    let ts = db::now();
+    let p = Project {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: d.name,
+        instructions: d.instructions,
+        workspace: d.workspace,
+        model: d.model,
+        files: d.files,
+        created_at: ts.clone(),
+        updated_at: ts,
+    };
+    conn.execute(
+        "INSERT INTO projects (id, name, instructions, workspace, model, files, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![p.id, p.name, p.instructions, p.workspace, p.model, files_json(&p.files)?, p.created_at, p.updated_at],
+    )?;
+    Ok(p)
+}
+
+pub fn update(conn: &Connection, id: &str, draft: ProjectDraft) -> AppResult<Project> {
+    let d = clean(draft)?;
+    let n = conn.execute(
+        "UPDATE projects SET name = ?2, instructions = ?3, workspace = ?4, model = ?5, files = ?6, updated_at = ?7 WHERE id = ?1",
+        params![id, d.name, d.instructions, d.workspace, d.model, files_json(&d.files)?, db::now()],
+    )?;
+    if n == 0 {
+        return Err(AppError::Other("That project no longer exists.".into()));
+    }
+    get(conn, id)?.ok_or_else(|| AppError::Other("That project no longer exists.".into()))
+}
+
+/// Deletes the project. Its chats stay, outside any project.
+pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE conversations SET project_id = NULL WHERE project_id = ?1",
+        [id],
+    )?;
+    conn.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Moves a chat into a project, or out of one with `None`.
+pub fn set_chat_project(conn: &Connection, chat: &str, project: Option<&str>) -> AppResult<()> {
+    if let Some(p) = project
+        && get(conn, p)?.is_none()
+    {
+        return Err(AppError::Other("That project no longer exists.".into()));
+    }
+    conn.execute(
+        "UPDATE conversations SET project_id = ?2 WHERE id = ?1",
+        params![chat, project],
+    )?;
+    Ok(())
+}
+
+pub fn for_chat(conn: &Connection, chat: &str) -> AppResult<Option<Project>> {
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT project_id FROM conversations WHERE id = ?1",
+            [chat],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    match id {
+        Some(id) => get(conn, &id),
+        None => Ok(None),
+    }
+}
+
+/// Starts a chat in the project: its folder and, unless one was picked, its model.
+pub fn new_chat(
+    conn: &Connection,
+    project: &str,
+    model: Option<String>,
+) -> AppResult<db::Conversation> {
+    let p = get(conn, project)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    let model = p.model.clone().or(model);
+    let mut chat = db::create_conversation(conn, model, p.workspace.clone())?;
+    set_chat_project(conn, &chat.id, Some(&p.id))?;
+    chat.project_id = Some(p.id);
+    Ok(chat)
+}
+
+/// The project's part of the system prompt, or `None` when it adds nothing.
+pub fn prompt(p: &Project) -> Option<String> {
+    if p.instructions.trim().is_empty() && p.files.is_empty() {
+        return None;
+    }
+    let mut out = format!("This chat is part of the project \"{}\".", p.name);
+    if !p.instructions.trim().is_empty() {
+        out.push_str("\n\nThe person's instructions for every chat in this project:\n");
+        out.push_str(p.instructions.trim());
+    }
+    if !p.files.is_empty() {
+        out.push_str("\n\nProject files the person added for reference:\n");
+        let mut left = FILES_BUDGET;
+        let mut skipped = Vec::new();
+        for f in &p.files {
+            let len = f.text.chars().count();
+            if len > left {
+                skipped.push(f.name.as_str());
+                continue;
+            }
+            left -= len;
+            out.push_str(&crate::attach::render(std::slice::from_ref(f), ""));
+            out.push('\n');
+        }
+        if !skipped.is_empty() {
+            out.push_str(&format!(
+                "\n[Not included, to keep room for the chat: {}.]",
+                skipped.join(", ")
+            ));
+        }
+    }
+    Some(out.trim_end().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str, text: &str) -> Attachment {
+        Attachment {
+            name: name.into(),
+            kind: "text".into(),
+            size: text.len() as u64,
+            text: text.into(),
+            pages: None,
+            truncated: false,
+        }
+    }
+
+    fn draft(name: &str) -> ProjectDraft {
+        ProjectDraft {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn create_update_list_and_delete() {
+        let conn = db::open_in_memory().unwrap();
+        assert!(create(&conn, draft("  ")).is_err());
+        let b = create(&conn, draft("beta")).unwrap();
+        let a = create(
+            &conn,
+            ProjectDraft {
+                name: " Alpha ".into(),
+                instructions: " Use British spelling. ".into(),
+                workspace: Some(" ".into()),
+                model: Some("ollama::qwen3:8b".into()),
+                files: vec![file("notes.md", "hello")],
+            },
+        )
+        .unwrap();
+        assert_eq!(a.name, "Alpha");
+        assert_eq!(a.instructions, "Use British spelling.");
+        assert_eq!(a.workspace, None);
+        let names: Vec<String> = list(&conn).unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["Alpha", "beta"]);
+
+        let u = update(
+            &conn,
+            &b.id,
+            ProjectDraft {
+                name: "Beta".into(),
+                workspace: Some("/tmp/beta".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(u.workspace.as_deref(), Some("/tmp/beta"));
+        assert_eq!(
+            get(&conn, &a.id).unwrap().unwrap().files[0].name,
+            "notes.md"
+        );
+
+        let chat = new_chat(&conn, &a.id, Some("ollama::other".into())).unwrap();
+        assert_eq!(chat.model.as_deref(), Some("ollama::qwen3:8b"));
+        assert_eq!(for_chat(&conn, &chat.id).unwrap().unwrap().id, a.id);
+        let listed = db::list_conversations(&conn).unwrap();
+        assert_eq!(listed[0].project_id.as_deref(), Some(a.id.as_str()));
+
+        delete(&conn, &a.id).unwrap();
+        assert!(get(&conn, &a.id).unwrap().is_none());
+        assert!(for_chat(&conn, &chat.id).unwrap().is_none());
+        assert_eq!(db::list_conversations(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn chats_start_in_the_project_folder() {
+        let conn = db::open_in_memory().unwrap();
+        let p = create(
+            &conn,
+            ProjectDraft {
+                name: "Site".into(),
+                workspace: Some("/Users/me/site".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let chat = new_chat(&conn, &p.id, Some("ollama::qwen3:4b".into())).unwrap();
+        assert_eq!(chat.workspace.as_deref(), Some("/Users/me/site"));
+        assert_eq!(chat.model.as_deref(), Some("ollama::qwen3:4b"));
+        set_chat_project(&conn, &chat.id, None).unwrap();
+        assert!(for_chat(&conn, &chat.id).unwrap().is_none());
+        assert!(set_chat_project(&conn, &chat.id, Some("gone")).is_err());
+    }
+
+    #[test]
+    fn prompt_has_instructions_and_files_within_budget() {
+        let mut p = Project {
+            id: "p".into(),
+            name: "Garden".into(),
+            instructions: String::new(),
+            workspace: None,
+            model: None,
+            files: vec![],
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        assert!(prompt(&p).is_none());
+        p.instructions = "Answer in metric units.".into();
+        p.files = vec![
+            file("beds.md", "Three raised beds, 1.2 m by 2.4 m."),
+            file("huge.txt", &"x".repeat(FILES_BUDGET)),
+        ];
+        let text = prompt(&p).unwrap();
+        assert!(text.contains("project \"Garden\""));
+        assert!(text.contains("Answer in metric units."));
+        assert!(text.contains("<file name=\"beds.md\">"));
+        assert!(text.contains("Three raised beds"));
+        assert!(!text.contains("<file name=\"huge.txt\">"));
+        assert!(text.contains("Not included, to keep room for the chat: huge.txt"));
+    }
+
+    #[test]
+    fn limits() {
+        let conn = db::open_in_memory().unwrap();
+        let long = ProjectDraft {
+            name: "x".into(),
+            instructions: "a".repeat(MAX_INSTRUCTIONS + 1),
+            ..Default::default()
+        };
+        assert!(
+            create(&conn, long)
+                .unwrap_err()
+                .to_string()
+                .contains("project file")
+        );
+        let many = ProjectDraft {
+            name: "x".into(),
+            files: (0..=MAX_FILES)
+                .map(|i| file(&format!("{i}.txt"), "a"))
+                .collect(),
+            ..Default::default()
+        };
+        assert!(create(&conn, many).is_err());
+    }
+}

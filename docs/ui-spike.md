@@ -9,7 +9,8 @@ modes: Chat, Plan, Goal; Chat keeps its tools) shipped in PR #56. Item 7
 and Advanced, plus a first-run welcome that suggests a model by this Mac's
 memory and downloads it with progress) shipped in PR #57, which completes the
 day-one list. Next, by Michael's pick: Quick Ask and the menu bar icon (item 8)
-is built, then Projects (item 9). Mockups are static HTML
+shipped in PR #58, and Projects (item 9: folder, instructions, files and a
+default model shared by a project's chats) is built. Mockups are static HTML
 in [`docs/ui-spike/mockups.html`](ui-spike/mockups.html) (open with `?s=chat`,
 `?s=chat&pro=1`, `?s=artifact`, `?s=quick`, `?s=settings`, `?s=onboard`).
 

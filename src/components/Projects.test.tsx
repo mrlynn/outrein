@@ -1,0 +1,165 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { Sidebar } from "./Sidebar";
+import { ProjectView, draftOf } from "./ProjectView";
+import { StaticFeatures } from "../features";
+import type { Attachment, Conversation, ModelEntry, Project } from "../api";
+
+const status = { modelCount: 1, reachable: ["Ollama"], unreachable: [], loading: false };
+
+function chat(id: string, title: string, projectId: string | null = null): Conversation {
+  return {
+    id,
+    title,
+    model: "ollama::qwen3:8b",
+    workspace: null,
+    profileId: null,
+    compareGroup: null,
+    reviewEdits: null,
+    planFirst: null,
+    projectId,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  } as Conversation;
+}
+
+const garden: Project = {
+  id: "p1",
+  name: "Garden",
+  instructions: "Answer in metric units.",
+  workspace: null,
+  model: null,
+  files: [],
+  createdAt: "",
+  updatedAt: "",
+};
+
+const model: ModelEntry = {
+  key: "ollama::qwen3:8b",
+  name: "qwen3:8b",
+  backendId: "ollama",
+  backendName: "Ollama",
+  size: 0,
+  parameterSize: "8B",
+  quantization: null,
+  loaded: false,
+  sizeVram: null,
+  expiresAt: null,
+  fit: null,
+  family: null,
+};
+
+function sidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
+  const handlers = { onOpenProject: vi.fn(), onNewProject: vi.fn(), onMoveToProject: vi.fn(), onSelect: vi.fn() };
+  render(
+    <StaticFeatures lab={false}>
+      <Sidebar
+        conversations={[chat("c1", "Bed layout", "p1"), chat("c2", "Tax question")]}
+        selectedId={null}
+        search=""
+        onSearch={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onOpenSettings={() => {}}
+        status={status}
+        section="chat"
+        onSection={() => {}}
+        projects={[garden]}
+        {...handlers}
+        {...props}
+      />
+    </StaticFeatures>,
+  );
+  return handlers;
+}
+
+describe("Projects in the sidebar", () => {
+  it("lists projects with their chat counts and keeps project chats out of the main list", async () => {
+    const h = sidebar();
+    const nav = screen.getByRole("navigation", { name: "Projects" });
+    const row = within(nav).getByRole("button", { name: /Garden/ });
+    expect(row.textContent).toContain("1");
+    const chats = screen.getByRole("navigation", { name: "Chats" });
+    expect(within(chats).queryByText("Bed layout")).toBeNull();
+    expect(within(chats).getByText("Tax question")).toBeTruthy();
+    await userEvent.click(row);
+    expect(h.onOpenProject).toHaveBeenCalledWith("p1");
+    await userEvent.click(within(nav).getByRole("button", { name: "New project" }));
+    expect(h.onNewProject).toHaveBeenCalled();
+  });
+
+  it("finds project chats when searching", () => {
+    sidebar({ search: "bed", searchMessages: async () => [] });
+    expect(screen.getByText("Bed layout")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
+  });
+
+  it("moves a chat into a project from its menu", async () => {
+    const h = sidebar();
+    fireEvent.contextMenu(screen.getByText("Tax question"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move to Garden" }));
+    expect(h.onMoveToProject).toHaveBeenCalledWith("c2", "p1");
+  });
+
+  it("marks the project of the open chat", () => {
+    sidebar({ selectedId: "c1" });
+    expect(within(screen.getByRole("navigation", { name: "Projects" })).getByRole("button", { name: /Garden/ }).getAttribute("aria-current")).toBe("page");
+  });
+});
+
+describe("Project page", () => {
+  function page(project: Project = garden, extra: Partial<React.ComponentProps<typeof ProjectView>> = {}) {
+    const h = {
+      onSave: vi.fn(async () => {}),
+      onDelete: vi.fn(),
+      onNewChat: vi.fn(),
+      onOpenChat: vi.fn(),
+      onChooseFolder: vi.fn(async () => "/Users/me/garden"),
+    };
+    render(<ProjectView project={project} chats={[chat("c1", "Bed layout", "p1")]} models={[model]} {...h} {...extra} />);
+    return h;
+  }
+
+  it("saves instructions on blur, and starts and opens chats", async () => {
+    const user = userEvent.setup();
+    const h = page();
+    const box = screen.getByRole("textbox", { name: "Project instructions" });
+    await user.clear(box);
+    await user.type(box, "Use metric.");
+    await user.tab();
+    expect(h.onSave).toHaveBeenCalledWith({ ...draftOf(garden), instructions: "Use metric." });
+    await user.click(screen.getByRole("button", { name: "New chat in Garden" }));
+    expect(h.onNewChat).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Bed layout/ }));
+    expect(h.onOpenChat).toHaveBeenCalledWith("c1");
+  });
+
+  it("picks a folder and adds files", async () => {
+    const user = userEvent.setup();
+    const file: Attachment = { name: "beds.md", kind: "text", size: 20, text: "Three raised beds", truncated: false };
+    const readFile = vi.fn(async () => file);
+    const h = page(garden, { readFile });
+    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(h.onSave).toHaveBeenCalledWith({ ...draftOf(garden), workspace: "/Users/me/garden" }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File(["Three raised beds"], "beds.md", { type: "text/markdown" }));
+    await waitFor(() => expect(h.onSave).toHaveBeenLastCalledWith({ ...draftOf(garden), files: [file] }));
+  });
+
+  it("shows save errors and asks before deleting", async () => {
+    const user = userEvent.setup();
+    const h = page(garden, { onSave: vi.fn(async () => Promise.reject(new Error("A project needs a name."))) });
+    const name = screen.getByRole("textbox", { name: "Project name" });
+    await user.clear(name);
+    await user.type(name, "Yard{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toContain("A project needs a name.");
+    await user.click(screen.getByRole("button", { name: "Project actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete Project…" }));
+    expect(screen.getByText(/1 chat stays|chat stays/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Delete Project" }));
+    expect(h.onDelete).toHaveBeenCalled();
+  });
+});

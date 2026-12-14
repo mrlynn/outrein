@@ -42,6 +42,7 @@ mod plan;
 mod predict;
 mod probes;
 mod profiles;
+mod projects;
 mod prompt_tools;
 mod quickask;
 mod repo_map;
@@ -2019,6 +2020,52 @@ fn set_running_chats(
 }
 
 #[tauri::command]
+fn list_projects(state: State<'_, AppState>) -> AppResult<Vec<projects::Project>> {
+    projects::list(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn create_project(
+    state: State<'_, AppState>,
+    draft: projects::ProjectDraft,
+) -> AppResult<projects::Project> {
+    projects::create(&state.db.lock().unwrap(), draft)
+}
+
+#[tauri::command]
+fn update_project(
+    state: State<'_, AppState>,
+    id: String,
+    draft: projects::ProjectDraft,
+) -> AppResult<projects::Project> {
+    projects::update(&state.db.lock().unwrap(), &id, draft)
+}
+
+#[tauri::command]
+fn delete_project(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    projects::delete(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn set_chat_project(
+    state: State<'_, AppState>,
+    chat: String,
+    project: Option<String>,
+) -> AppResult<()> {
+    projects::set_chat_project(&state.db.lock().unwrap(), &chat, project.as_deref())
+}
+
+/// Starts a chat in a project: its folder and its model, unless it has none.
+#[tauri::command]
+fn new_project_chat(
+    state: State<'_, AppState>,
+    project: String,
+    model: Option<String>,
+) -> AppResult<Conversation> {
+    projects::new_chat(&state.db.lock().unwrap(), &project, model)
+}
+
+#[tauri::command]
 fn system_ram() -> Option<u64> {
     imageengine::ram_bytes()
 }
@@ -3646,6 +3693,12 @@ pub fn run() {
             search_chats,
             read_attachment,
             system_ram,
+            list_projects,
+            create_project,
+            update_project,
+            delete_project,
+            set_chat_project,
+            new_project_chat,
             get_quick_ask,
             set_quick_ask,
             quick_ask,

@@ -31,6 +31,7 @@ import {
   type GoalSpec,
   type ModelEntry,
   type Profile,
+  type Project,
   type FolderView,
   type ScratchInfo,
   type LessonFeature,
@@ -59,6 +60,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
+import { ProjectView } from "./components/ProjectView";
 import { Onboarding, ONBOARDED_KEY } from "./components/Onboarding";
 import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
@@ -371,11 +373,20 @@ export default function App() {
     setProfiles(await api.listProfiles());
   }, []);
 
+  // Projects: the page that is open, and the project a new chat will start in.
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectPage, setProjectPage] = useState<string | null>(null);
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  const loadProjects = useCallback(async () => {
+    setProjects(await api.listProjects());
+  }, []);
+
   useEffect(() => {
     loadModels();
     loadConversations();
     loadProfiles();
-  }, [loadModels, loadConversations, loadProfiles]);
+    loadProjects().catch(() => {});
+  }, [loadModels, loadConversations, loadProfiles, loadProjects]);
 
   useEffect(() => {
     if (!model) return;
@@ -734,11 +745,53 @@ export default function App() {
     }
   };
 
+  /** A new chat: in the project it was started from, or on its own. */
+  const createChat = () =>
+    draftProjectId && projects.some((p) => p.id === draftProjectId)
+      ? api.newProjectChat(draftProjectId, model)
+      : api.createConversation(model, draftWorkspace);
+
+  const openProject = (id: string) => {
+    go("chat");
+    setView("chat");
+    setSelectedId(null);
+    setSearch("");
+    setProjectPage(id);
+  };
+
+  const newProject = async () => {
+    try {
+      const p = await api.createProject({ name: "New project", instructions: "", workspace: null, model: null, files: [] });
+      await loadProjects();
+      openProject(p.id);
+    } catch (e) {
+      setError(`Couldn't create the project: ${e}`);
+    }
+  };
+
+  const newChatInProject = (p: Project) => {
+    newChat();
+    setDraftProjectId(p.id);
+    setDraftWorkspace(p.workspace);
+    if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
+  };
+
+  const moveToProject = async (chat: string, project: string | null) => {
+    try {
+      await api.setChatProject(chat, project);
+      await loadConversations();
+    } catch (e) {
+      setError(`Couldn't move the chat: ${e}`);
+    }
+  };
+
   const newChat = () => {
     go("chat");
     setView("chat");
     setRunPair(null);
     setSelectedId(null);
+    setProjectPage(null);
+    setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
     setDraftReview(null);
@@ -771,6 +824,7 @@ export default function App() {
   };
 
   const selectChat = (id: string, messageId?: string) => {
+    setProjectPage(null);
     runState.seen(id);
     setJumpTo(messageId ?? null);
     setRunPair(null);
@@ -843,7 +897,7 @@ export default function App() {
       let convId = selectedId;
       let fresh: string | undefined;
       if (!convId) {
-        const conv = await api.createConversation(model, draftWorkspace);
+        const conv = await createChat();
         if (draftProfileId) await api.setConversationProfile(conv.id, draftProfileId);
         await api.renameConversation(conv.id, `Goal: ${spec.objective}`.slice(0, 60));
         setConversations((cs) => [conv, ...cs]);
@@ -914,7 +968,7 @@ export default function App() {
       if (selectedId) {
         await run.send(model, content, useTools, undefined, images, files);
       } else {
-        const conv = await api.createConversation(model, draftWorkspace);
+        const conv = await createChat();
         if (draftProfileId) {
           await api.setConversationProfile(conv.id, draftProfileId);
           conv.profileId = draftProfileId;
@@ -1105,6 +1159,21 @@ export default function App() {
       { id: "go-learn", section: "Go", title: "Lessons", icon: <SchoolIcon />, keywords: "learn temperature tokens quantization context tools fingerprint", run: () => setLearning(true) },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
       {
+        id: "a-new-project",
+        section: "Actions",
+        title: "New Project",
+        icon: <FolderIcon />,
+        keywords: "project folder instructions files group",
+        run: () => void newProject(),
+      },
+      ...projects.map((p) => ({
+        id: `project-${p.id}`,
+        section: "Projects",
+        title: p.name,
+        icon: <FolderIcon />,
+        run: () => openProject(p.id),
+      })),
+      {
         id: "a-welcome",
         section: "Actions",
         title: "Show Welcome…",
@@ -1191,7 +1260,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab, projects],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -1210,7 +1279,9 @@ export default function App() {
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
   // Shown on first run, or when asked for from ⌘K; never over an open chat.
-  const welcome = !selectedId && !busy && chatsLoaded && (welcomeAsked || (!onboarded && conversations.length === 0));
+  const pageProject = projectPage ? projects.find((p) => p.id === projectPage) : undefined;
+  const draftProject = !selectedId && draftProjectId ? projects.find((p) => p.id === draftProjectId) : undefined;
+  const welcome = !selectedId && !pageProject && !busy && chatsLoaded && (welcomeAsked || (!onboarded && conversations.length === 0));
 
   const accessories = (
     <>
@@ -1326,6 +1397,11 @@ export default function App() {
             onDelete={deleteChat}
             onExport={exportChat}
             onRename={renameChat}
+            projects={projects}
+            activeProjectId={section === "chat" ? projectPage : null}
+            onOpenProject={openProject}
+            onNewProject={() => void newProject()}
+            onMoveToProject={(chat, project) => void moveToProject(chat, project)}
             onOpenSettings={() => setSettingsOpen(true)}
             status={status}
             section={section}
@@ -1401,7 +1477,7 @@ export default function App() {
             )}
           </Box>
           <Box ref={pillRef} sx={{ minWidth: 0 }}>
-            {section === "chat" && view === "chat" && (
+            {section === "chat" && view === "chat" && !pageProject && (
               <ModelPill
                 model={model}
                 models={models}
@@ -1527,9 +1603,30 @@ export default function App() {
                   focusComposer();
                 }}
               />
+            ) : pageProject ? (
+              <ProjectView
+                project={pageProject}
+                chats={conversations.filter((c) => c.projectId === pageProject.id && !c.archivedAt)}
+                models={models}
+                onSave={async (d) => {
+                  const saved = await api.updateProject(pageProject.id, d);
+                  setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })));
+                }}
+                onDelete={async () => {
+                  await api.deleteProject(pageProject.id).catch((e) => setError(`Couldn't delete the project: ${e}`));
+                  setProjectPage(null);
+                  await Promise.all([loadProjects(), loadConversations()]);
+                }}
+                onNewChat={() => newChatInProject(pageProject)}
+                onOpenChat={(id) => selectChat(id)}
+                onChooseFolder={async () => {
+                  const picked = await openDialog({ directory: true, multiple: false, title: "Choose the project's folder" });
+                  return typeof picked === "string" ? picked : null;
+                }}
+              />
             ) : (
             <ScreenFrame
-              title={current?.title ?? "New Chat"}
+              title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
               width={800}
               scrollRef={scroll.ref}
