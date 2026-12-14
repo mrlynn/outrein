@@ -35,7 +35,7 @@ pub fn token_lens_enabled(value: &str) -> bool {
     !matches!(value.trim(), "off" | "false" | "0")
 }
 
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     // v1
     r#"
     CREATE TABLE conversations (
@@ -484,6 +484,46 @@ const MIGRATIONS: &[&str] = &[
         conversation_id  TEXT,
         created_at       TEXT NOT NULL,
         updated_at       TEXT NOT NULL
+    );
+    "#,
+    // v28: Sleep mode (night.rs). A night reviews recent chats while the
+    // person is away; what it learns is filed in project wikis or waits in
+    // Morning review as memory proposals.
+    r#"
+    CREATE TABLE sleep_nights (
+        id          TEXT PRIMARY KEY,
+        started_at  TEXT NOT NULL,
+        ended_at    TEXT,
+        trigger     TEXT NOT NULL,
+        status      TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        since       TEXT,
+        summary     TEXT NOT NULL DEFAULT '',
+        error       TEXT,
+        stages      TEXT NOT NULL DEFAULT '[]',
+        report      TEXT,
+        seen_at     TEXT
+    );
+    CREATE TABLE sleep_proposals (
+        id          TEXT PRIMARY KEY,
+        night_id    TEXT NOT NULL REFERENCES sleep_nights(id) ON DELETE CASCADE,
+        target      TEXT NOT NULL,
+        op          TEXT NOT NULL,
+        project_id  TEXT,
+        payload     TEXT NOT NULL,
+        status      TEXT NOT NULL,
+        decided_at  TEXT,
+        created_at  TEXT NOT NULL
+    );
+    CREATE INDEX idx_sleep_proposals_night ON sleep_proposals(night_id);
+    CREATE TABLE sleep_wiki_writes (
+        night_id    TEXT NOT NULL REFERENCES sleep_nights(id) ON DELETE CASCADE,
+        project_id  TEXT NOT NULL,
+        path        TEXT NOT NULL,
+        hash        TEXT NOT NULL,
+        existed     INTEGER NOT NULL,
+        undone_at   TEXT,
+        PRIMARY KEY (night_id, project_id, path)
     );
     "#,
 ];

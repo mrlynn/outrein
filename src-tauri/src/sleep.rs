@@ -128,6 +128,14 @@ pub struct Options {
     pub window: Option<u32>,
     /// Keep every model reply in the report, for tuning prompts.
     pub raw: bool,
+    /// Chats the person asked never to dream about.
+    pub excluded_chats: Vec<String>,
+    /// Projects the person left out of sleep.
+    pub excluded_projects: Vec<String>,
+    /// Memory proposals the person marked wrong before, so they aren't made again.
+    pub rejected: Vec<String>,
+    /// Waking sets this: the model call in flight stops and the night ends.
+    pub cancel: std::sync::Arc<AtomicBool>,
 }
 
 /// One line of a chat's tool output, as the transcript shows it.
@@ -207,6 +215,13 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
             continue;
         }
         if !opts.include_scratch && c.workspace.is_none() && c.project_id.is_none() {
+            continue;
+        }
+        if opts.excluded_chats.contains(&c.id)
+            || project_id
+                .as_ref()
+                .is_some_and(|p| opts.excluded_projects.contains(p))
+        {
             continue;
         }
         let history = crate::db::list_messages(conn, &c.id)?;
@@ -484,7 +499,23 @@ Rules for items:
     )
 }
 
-pub fn personal_prompt(memories: &[(String, &MemoryInput)], items: &[(String, &Item)]) -> String {
+pub fn personal_prompt(
+    memories: &[(String, &MemoryInput)],
+    items: &[(String, &Item)],
+    rejected: &[String],
+) -> String {
+    let rejected = if rejected.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nThe person marked these past suggestions as wrong. Don't suggest them, or anything like them, again:\n{}\n",
+            rejected
+                .iter()
+                .map(|r| format!("- {}", one_line(r)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
     let mems = if memories.is_empty() {
         "(none yet)".to_string()
     } else {
@@ -521,7 +552,7 @@ Saved memories:
 
 New things learned recently (from chat digests):
 {found}
-
+{rejected}
 Propose changes as one JSON object, with no other text:
 {{"proposals": [
   {{"op": "add", "text": "new memory", "items": ["i1"]}},
@@ -753,7 +784,7 @@ struct Night<'a> {
     window: u32,
     stats: Stats,
     deadline: Option<Instant>,
-    cancel: AtomicBool,
+    cancel: std::sync::Arc<AtomicBool>,
     progress: &'a (dyn Fn(Value) + Sync),
     /// Message id → scrubbed text, for evidence.
     messages: HashMap<String, String>,
@@ -762,7 +793,8 @@ struct Night<'a> {
 
 impl Night<'_> {
     fn out_of_time(&self) -> bool {
-        self.deadline.is_some_and(|d| Instant::now() >= d)
+        self.cancel.load(std::sync::atomic::Ordering::Relaxed)
+            || self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
     async fn ask(
@@ -1144,7 +1176,7 @@ pub async fn dry_run(
         deadline: opts
             .max_minutes
             .map(|m| started + Duration::from_secs(m * 60)),
-        cancel: AtomicBool::new(false),
+        cancel: opts.cancel.clone(),
         progress,
         messages: HashMap::new(),
         raw: Vec::new(),
@@ -1232,7 +1264,7 @@ pub async fn dry_run(
         .collect();
     if !night.out_of_time() && (!personal.is_empty() || memories.len() > 1) {
         night.note(json!({"stage": "consolidate", "scope": "personal", "items": personal.len(), "memories": memories.len()}));
-        let prompt = personal_prompt(&memories, &label_items(&personal));
+        let prompt = personal_prompt(&memories, &label_items(&personal), &opts.rejected);
         match night
             .ask_json("consolidate", prompt, CONSOLIDATE_TOKENS)
             .await
@@ -1469,7 +1501,7 @@ pub fn save_last(conn: &Connection, report: &Report) -> AppResult<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn item(id: &str, scope: &str, sources: &[&str]) -> Item {
@@ -1747,7 +1779,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Answers each request with the next reply, as one streamed message.
-    async fn fake_ollama(
+    pub(crate) async fn fake_ollama(
         replies: Vec<String>,
     ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1798,7 +1830,7 @@ mod tests {
         (format!("http://{addr}"), seen)
     }
 
-    fn state_for(url: &str) -> AppState {
+    pub(crate) fn state_for(url: &str) -> AppState {
         let conn = crate::db::open_in_memory().unwrap();
         crate::db::set_setting(&conn, "ollama_base_url", url).unwrap();
         AppState {

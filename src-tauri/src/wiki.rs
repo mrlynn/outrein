@@ -137,6 +137,12 @@ fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// Appends a `## [date] kind | what` line for work done outside the wiki
+/// tools, such as a Sleep night (`kind` "sleep").
+pub fn log_event(dir: &Path, kind: &str, what: &str) -> AppResult<()> {
+    log(dir, kind, what)
+}
+
 /// Appends `## [date] kind | what` to the log.
 fn log(dir: &Path, kind: &str, what: &str) -> AppResult<()> {
     use std::io::Write;

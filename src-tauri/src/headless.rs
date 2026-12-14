@@ -202,7 +202,9 @@ enum Command {
 
 #[derive(Args, Debug)]
 struct SleepCmd {
-    /// Required for now: Phase 0 only reports what a night would change.
+    /// Only report what a night would change; write nothing. Without it a
+    /// real night runs: wiki pages are written for projects whose wiki is
+    /// on, and memory changes wait in the app's Morning review.
     #[arg(long)]
     dry_run: bool,
     /// backend::model key that digests and consolidates.
@@ -1255,9 +1257,46 @@ fn difference_gate(comparison: &cards::Comparison) -> Gate {
 
 async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outcome> {
     if !cmd.dry_run {
-        return Err(AppError::Other(
-            "sleep only runs with --dry-run for now: it reports what a night would change and writes nothing".into(),
-        ));
+        if cmd.from.is_some()
+            || cmd.raw
+            || cmd.no_verify
+            || cmd.window.is_some()
+            || cmd.max_chats.is_some()
+        {
+            return Err(AppError::Other(
+                "--from, --raw, --no-verify, --window and --max-chats only work with --dry-run"
+                    .into(),
+            ));
+        }
+        let project_ids = {
+            let conn = state.db.lock().unwrap();
+            cmd.projects
+                .iter()
+                .map(|p| find_project(&conn, p).map(|p| p.id))
+                .collect::<AppResult<Vec<_>>>()?
+        };
+        let start = crate::night::StartOptions {
+            model: Some(cmd.model),
+            max_minutes: cmd.max_minutes,
+            projects: project_ids,
+            force: true,
+            allow_battery: true,
+            trigger: Some("headless".into()),
+            since: cmd.since.clone(),
+        };
+        let jsonl = out.jsonl;
+        let command = out.command;
+        let emit = move |s: &crate::night::Status| {
+            if jsonl {
+                print_line(&event_line(
+                    command,
+                    &serde_json::to_string(s).unwrap_or_default(),
+                ));
+            }
+        };
+        let night = crate::night::run(state, start, &emit).await?;
+        let detail = crate::night::night_detail(&state.db.lock().unwrap(), &night.id)?;
+        return Outcome::plain(detail);
     }
     let since = crate::sleep::since_from(cmd.since.as_deref(), cmd.days);
     let opts = crate::sleep::Options {
@@ -1271,6 +1310,7 @@ async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outco
         verify: !cmd.no_verify,
         window: cmd.window,
         raw: cmd.raw,
+        ..Default::default()
     };
     let inputs = match &cmd.from {
         Some(file) => {
