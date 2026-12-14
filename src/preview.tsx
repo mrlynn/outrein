@@ -27,6 +27,7 @@ import { SubagentsSection } from "./components/SubagentsSection";
 import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
+import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { RunDebugger } from "./components/RunDebugger";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
@@ -1898,6 +1899,9 @@ function PreviewScreens() {
             onNewChat={() => setScreen("chat")}
             onOpenChat={() => setScreen("chat")}
             onChooseFolder={async () => null}
+            onStartChat={() => setScreen("chat")}
+            wikiFixture={WIKI}
+            wikiFixturePage={WIKI_PAGE}
           />
         )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}

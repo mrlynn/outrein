@@ -67,6 +67,7 @@ mod transcript;
 mod verify;
 mod vision;
 mod websearch;
+mod wiki;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1186,6 +1187,31 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, memory::REMEMBER_TOOL)?,
     });
+    for (name, description, risk) in [
+        (
+            wiki::READ_TOOL,
+            "Read a page of the project wiki. Offered in projects whose wiki is on.",
+            "Reads the project's wiki folder. Changes nothing.",
+        ),
+        (
+            wiki::SEARCH_TOOL,
+            "Search the project wiki. Offered in projects whose wiki is on.",
+            "Reads the project's wiki folder. Changes nothing.",
+        ),
+        (
+            wiki::WRITE_TOOL,
+            "Create or update a wiki page, keeping its index and log. Offered in projects whose wiki is on.",
+            "Writes Markdown in the project's wiki folder, in the app's data. Never touches your files.",
+        ),
+    ] {
+        out.push(ToolSetting {
+            name: name.into(),
+            description: description.into(),
+            risk: risk.into(),
+            source: "Built-in".into(),
+            permission: agent::permission_for(&state, name)?,
+        });
+    }
     out.push(ToolSetting {
         name: imageops::TRANSFORM_TOOL.into(),
         description: "Resize, crop, rotate, flip, convert or annotate an image. Needs no model."
@@ -1881,6 +1907,59 @@ async fn preview_skill_pack_update(
 #[tauri::command]
 fn remove_skill_pack(state: State<'_, AppState>, id: String) -> AppResult<()> {
     skillpacks::remove(&state.data_dir, &id)
+}
+
+#[tauri::command]
+fn get_wiki(state: State<'_, AppState>, project: String) -> AppResult<wiki::WikiInfo> {
+    wiki::info(&state.db.lock().unwrap(), &state.data_dir, &project)
+}
+
+#[tauri::command]
+fn set_wiki_enabled(
+    state: State<'_, AppState>,
+    project: String,
+    enabled: bool,
+) -> AppResult<wiki::WikiInfo> {
+    let conn = state.db.lock().unwrap();
+    wiki::set_enabled(&conn, &state.data_dir, &project, enabled)?;
+    wiki::info(&conn, &state.data_dir, &project)
+}
+
+#[tauri::command]
+fn read_wiki_page(state: State<'_, AppState>, project: String, path: String) -> AppResult<String> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    wiki::read_page(&dir, &path).map_err(AppError::Other)
+}
+
+#[tauri::command]
+fn save_wiki_page(
+    state: State<'_, AppState>,
+    project: String,
+    path: String,
+    content: String,
+) -> AppResult<()> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    wiki::save_by_person(&dir, &path, &content)
+}
+
+#[tauri::command]
+fn delete_wiki_page(state: State<'_, AppState>, project: String, path: String) -> AppResult<()> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    wiki::delete_page(&dir, &path)
+}
+
+/// Adds files the person picked to the wiki's sources, as text.
+#[tauri::command]
+fn add_wiki_sources(
+    state: State<'_, AppState>,
+    project: String,
+    files: Vec<attach::Attachment>,
+) -> AppResult<Vec<String>> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    files
+        .iter()
+        .map(|f| wiki::add_source(&dir, &f.name, &f.text))
+        .collect()
 }
 
 /// Library skills, for the Lab's skill dial.
@@ -4014,6 +4093,12 @@ pub fn run() {
             create_skill,
             list_library_skills,
             set_skill_invocation,
+            get_wiki,
+            set_wiki_enabled,
+            read_wiki_page,
+            save_wiki_page,
+            delete_wiki_page,
+            add_wiki_sources,
             preview_skill_pack,
             read_skill_pack_file,
             install_skill_pack,

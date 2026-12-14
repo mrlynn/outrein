@@ -491,6 +491,25 @@ export interface PackUpdateCheck {
   upToDate: boolean;
 }
 
+/** One page as the wiki's index lists it. */
+export interface WikiPage {
+  path: string;
+  title: string;
+  summary: string;
+  category: string;
+}
+
+/** A project's wiki: pages the agent writes, sources the person adds. */
+export interface WikiInfo {
+  enabled: boolean;
+  dir: string;
+  pages: WikiPage[];
+  sources: string[];
+  /** Latest log headings, newest first, such as `[2026-12-14] create | pages/overview.md — …`. */
+  log: string[];
+  schema: string;
+}
+
 export interface SkillSettings {
   enabled: boolean;
   libraryDir: string;
@@ -1952,6 +1971,13 @@ export const api = {
   createSkill: (name: string, description: string, body: string) =>
     invoke<Skill>("create_skill", { name, description, body }),
   listLibrarySkills: () => invoke<string[]>("list_library_skills"),
+  getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
+  setWikiEnabled: (project: string, enabled: boolean) => invoke<WikiInfo>("set_wiki_enabled", { project, enabled }),
+  readWikiPage: (project: string, path: string) => invoke<string>("read_wiki_page", { project, path }),
+  saveWikiPage: (project: string, path: string, content: string) =>
+    invoke<void>("save_wiki_page", { project, path, content }),
+  deleteWikiPage: (project: string, path: string) => invoke<void>("delete_wiki_page", { project, path }),
+  addWikiSources: (project: string, files: Attachment[]) => invoke<string[]>("add_wiki_sources", { project, files }),
   setSkillInvocation: (name: string, mode: "auto" | "manual") => invoke<void>("set_skill_invocation", { name, mode }),
   previewSkillPack: (source: string, workspace: string | null) =>
     invoke<PackPreview>("preview_skill_pack", { source, workspace }),

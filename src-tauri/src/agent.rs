@@ -632,6 +632,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
         tool_defs.push(crate::imageops::tool_def());
     }
+    // A project's wiki: its tools, and its index in the system prompt.
+    let wiki_dir = {
+        let conn = state.db.lock().unwrap();
+        match crate::projects::for_chat(&conn, &conv)? {
+            Some(p) if crate::wiki::enabled(&conn, &p.id)? => {
+                Some(crate::wiki::dir(&state.data_dir, &p.id)?)
+            }
+            _ => None,
+        }
+    };
+    if use_tools && wiki_dir.is_some() {
+        tool_defs.extend(crate::wiki::tool_defs());
+    }
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
@@ -729,7 +742,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             crate::projects::for_chat(&conn, &conv)?.and_then(|p| crate::projects::prompt(&p));
         (memory, project)
     };
-    let profile_prompt = [memory_prompt, project_prompt, profile_prompt]
+    let wiki_prompt = wiki_dir
+        .as_deref()
+        .filter(|_| use_tools)
+        .map(crate::wiki::prompt_note);
+    let profile_prompt = [memory_prompt, project_prompt, wiki_prompt, profile_prompt]
         .into_iter()
         .flatten()
         .reduce(|a, b| format!("{a}\n\n{b}"));
@@ -2383,6 +2400,7 @@ async fn run_one(
     let skill_call = call.name == skills::LOAD_SKILL_TOOL;
     let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
     let memory_call = call.name == crate::memory::REMEMBER_TOOL;
+    let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let builtin = verify
@@ -2390,6 +2408,7 @@ async fn run_one(
         || skill_call
         || web_call
         || memory_call
+        || wiki_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
@@ -2607,6 +2626,23 @@ async fn run_one(
         }
     } else if memory_call {
         crate::memory::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
+    } else if wiki_call {
+        let dir = {
+            let conn = state.db.lock().unwrap();
+            match crate::projects::for_chat(&conn, ctx.conv)? {
+                Some(p) if crate::wiki::enabled(&conn, &p.id)? => {
+                    Some(crate::wiki::dir(&state.data_dir, &p.id)?)
+                }
+                _ => None,
+            }
+        };
+        match dir {
+            Some(dir) => crate::wiki::run(&dir, &call.name, &call.arguments),
+            None => (
+                false,
+                "Error: this chat's project has no wiki. Don't call wiki tools here.".into(),
+            ),
+        }
     } else if web_call {
         let settings = crate::websearch::load(&state.db.lock().unwrap())?;
         crate::websearch::run(&state.http, &settings, &call.arguments).await
