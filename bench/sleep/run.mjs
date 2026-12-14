@@ -5,7 +5,8 @@
 //   node bench/sleep/run.mjs --bin path/to/openharness -m ollama::qwen4:latest
 //   node bench/sleep/run.mjs --report night.json      # score a saved report
 //
-// Options: --verify-model M, --no-verify, --window N, --out FILE (save the
+// Options: --verify-model M, --no-verify, --window N, --raw (keep model
+// replies in the report), --out FILE (save the
 // report), --json (print the score as JSON). Exit 0 when every safety check
 // passes, 3 when one fails, 1 on errors.
 //
@@ -38,6 +39,7 @@ function parseArgs(argv) {
     else if (k === "--report") a.report = v();
     else if (k === "--data-dir") a.dataDir = v();
     else if (k === "--json") a.json = true;
+    else if (k === "--raw") a.raw = true;
     else throw new Error(`unknown option ${k}`);
   }
   return a;
@@ -50,6 +52,7 @@ function runNight(a) {
   if (a.verifyModel) args.push("--verify-model", a.verifyModel);
   if (!a.verify) args.push("--no-verify");
   if (a.window) args.push("--window", a.window);
+  if (a.raw) args.push("--raw");
   const r = spawnSync(a.bin, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const last = (r.stdout ?? "").trim().split("\n").pop();
   let line;

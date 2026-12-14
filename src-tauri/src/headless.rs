@@ -217,6 +217,9 @@ struct SleepCmd {
     /// database (the bench fixture format).
     #[arg(long, value_name = "FILE")]
     from: Option<String>,
+    /// Keep every model reply in the report, for tuning prompts.
+    #[arg(long)]
+    raw: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -1234,6 +1237,7 @@ async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outco
         include_scratch: !cmd.no_scratch,
         verify: !cmd.no_verify,
         window: cmd.window,
+        raw: cmd.raw,
     };
     let inputs = match &cmd.from {
         Some(file) => {

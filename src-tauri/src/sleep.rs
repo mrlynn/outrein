@@ -124,6 +124,8 @@ pub struct Options {
     pub verify: bool,
     /// Context window override, in tokens.
     pub window: Option<u32>,
+    /// Keep every model reply in the report, for tuning prompts.
+    pub raw: bool,
 }
 
 /// One line of a chat's tool output, as the transcript shows it.
@@ -710,6 +712,9 @@ pub struct Report {
     pub episodes: Vec<Episode>,
     pub proposals: Vec<Proposal>,
     pub dropped: Vec<Dropped>,
+    /// Every model reply, with `--raw`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub raw: Vec<Value>,
 }
 
 // ---------------------------------------------------------------- the night
@@ -724,6 +729,7 @@ struct Night<'a> {
     progress: &'a (dyn Fn(Value) + Sync),
     /// Message id → scrubbed text, for evidence.
     messages: HashMap<String, String>,
+    raw: Vec<Value>,
 }
 
 impl Night<'_> {
@@ -777,6 +783,13 @@ impl Night<'_> {
             }
         }
         .await;
+        if self.opts.raw {
+            let reply = match &result {
+                Ok((text, _)) => text.clone(),
+                Err(e) => format!("error: {e}"),
+            };
+            self.raw.push(json!({"stage": stage, "model": model, "seconds": started.elapsed().as_secs_f64(), "reply": reply}));
+        }
         let s = self.stats.stages.entry(stage.to_string()).or_default();
         s.calls += 1;
         s.seconds += started.elapsed().as_secs_f64();
@@ -1105,6 +1118,7 @@ pub async fn dry_run(
         cancel: AtomicBool::new(false),
         progress,
         messages: HashMap::new(),
+        raw: Vec::new(),
     };
 
     // Stage 1: settle. Scrub everything once, up front.
@@ -1304,7 +1318,8 @@ pub async fn dry_run(
                         .and_then(|id| memory_text.get(id.as_str()))
                         .copied()
                         .unwrap_or("");
-                    format!("This is no longer true: \"{old}\"")
+                    let why = p.reason.clone().unwrap_or_default();
+                    format!("A saved memory says \"{old}\", but it is out of date. {why}")
                 }
                 _ => p.text.clone(),
             };
@@ -1392,6 +1407,7 @@ pub async fn dry_run(
         episodes,
         proposals: capped,
         dropped,
+        raw: night.raw,
     })
 }
 
