@@ -5998,7 +5998,10 @@ mod tests {
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         let last = msgs.iter().rev().find(|m| m.role == "assistant").unwrap();
         assert!(last.content.contains("Left to do"));
-        assert!(last.tool_calls.is_none(), "the summary's tool call is dropped");
+        assert!(
+            last.tool_calls.is_none(),
+            "the summary's tool call is dropped"
+        );
         assert_eq!(msgs.iter().filter(|m| m.role == "tool").count(), 5);
         let reqs = seen.lock().unwrap();
         assert_eq!(reqs.len(), 6);
@@ -6007,12 +6010,20 @@ mod tests {
         assert!(reqs[2].contains("3 tool steps left"));
         assert!(reqs[4].contains("1 tool step left"));
         let body: Value = serde_json::from_str(&reqs[5]).unwrap();
-        assert!(body.get("tools").is_none(), "the summary step offers no tools");
+        assert!(
+            body.get("tools").is_none(),
+            "the summary step offers no tools"
+        );
         assert!(reqs[5].contains("No tools are available now"));
         let events = events.lock().unwrap();
         assert!(events.iter().any(|e| e["event"] == "stepLimit"));
-        assert!(events.iter().any(|e| e["event"] == "notice"
-            && e["data"]["text"].as_str().unwrap().contains("summarized where it got to")));
+        assert!(events.iter().any(|e| {
+            e["event"] == "notice"
+                && e["data"]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("summarized where it got to")
+        }));
     }
 
     #[tokio::test]

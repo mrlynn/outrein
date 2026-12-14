@@ -81,7 +81,9 @@ pub fn nudge(steps_left: usize, max_steps: usize) -> Option<String> {
 /// The note under a turn that used every step.
 pub fn stop_notice(max_steps: usize, summarized: bool) -> String {
     if summarized {
-        format!("Used all {max_steps} tool steps for this turn, so the agent stopped and summarized where it got to.")
+        format!(
+            "Used all {max_steps} tool steps for this turn, so the agent stopped and summarized where it got to."
+        )
     } else {
         format!("Stopped after {max_steps} tool steps without a final answer.")
     }

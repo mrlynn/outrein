@@ -1806,13 +1806,33 @@ mod tests {
         std::fs::write(ws.join("src/game.js"), "x").unwrap();
         std::fs::write(ws.join("package.json"), "{}").unwrap();
         let http = reqwest::Client::new();
-        let out = execute("read_file", &json!({"path": "app/page.tsx"}), Some(&ws), &http).await;
+        let out = execute(
+            "read_file",
+            &json!({"path": "app/page.tsx"}),
+            Some(&ws),
+            &http,
+        )
+        .await;
         assert!(!out.ok);
-        assert!(out.content.contains("`app/page.tsx` does not exist"), "{}", out.content);
+        assert!(
+            out.content.contains("`app/page.tsx` does not exist"),
+            "{}",
+            out.content
+        );
         assert!(out.content.contains("package.json"), "{}", out.content);
         assert!(out.content.contains("src/"), "{}", out.content);
-        let nested = execute("read_file", &json!({"path": "src/nope.js"}), Some(&ws), &http).await;
-        assert!(nested.content.contains("`src` contains"), "{}", nested.content);
+        let nested = execute(
+            "read_file",
+            &json!({"path": "src/nope.js"}),
+            Some(&ws),
+            &http,
+        )
+        .await;
+        assert!(
+            nested.content.contains("`src` contains"),
+            "{}",
+            nested.content
+        );
         assert!(nested.content.contains("game.js"), "{}", nested.content);
     }
 
