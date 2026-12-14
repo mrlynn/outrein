@@ -979,6 +979,8 @@ type Screen =
   | "search"
   | "attach"
   | "modes"
+  | "agent-run"
+  | "agent-summary"
   | "welcome"
   | "welcome-empty"
   | "quick-ask"
@@ -1106,6 +1108,8 @@ function screenFromHash(): Screen {
     case "search":
     case "attach":
     case "modes":
+    case "agent-run":
+    case "agent-summary":
     case "welcome":
     case "welcome-empty":
     case "quick-ask":
@@ -1178,6 +1182,8 @@ function sectionFor(screen: Screen): Section {
     case "search":
     case "attach":
     case "modes":
+    case "agent-run":
+    case "agent-summary":
     case "welcome":
     case "welcome-empty":
     case "quick-ask":
@@ -1485,6 +1491,83 @@ function ModesScreen() {
   );
 }
 
+function runMsg(id: string, role: Message["role"], secs: number, extra: Partial<Message> = {}): Message {
+  return { ...modesMsg(id, role, secs, extra), model: role === "assistant" ? "ollama::qwen4:latest" : null };
+}
+const readCall = (id: string, path: string) => ({ id, name: "read_file", arguments: { path } });
+const toolOk = (id: string, secs: number, callId: string, name: string) =>
+  runMsg(id, "tool", secs, { toolCallId: callId, toolName: name, toolOk: true, content: "…" });
+
+/** A Breakout run as qwen4 did it: narrated steps, then a summary when the steps ran out. */
+const AGENT_RUN: Message[] = [
+  runMsg("ar1", "user", 0, {
+    content: "let's assess where we are in the game and begin working to complete this game, making it function just like the original breakout game.",
+  }),
+  runMsg("ar2", "assistant", 4, {
+    content: "I'll start by looking at the project layout and current code to see what exists.",
+    toolCalls: [{ id: "r1", name: "list_dir", arguments: { path: "." } }],
+  }),
+  toolOk("ar3", 5, "r1", "list_dir"),
+  runMsg("ar4", "assistant", 12, { toolCalls: [readCall("r2", "package.json"), readCall("r3", "components/BreakoutGame.jsx")] }),
+  toolOk("ar5", 12, "r2", "read_file"),
+  toolOk("ar6", 13, "r3", "read_file"),
+  runMsg("ar7", "assistant", 30, {
+    content: "The engine references `LEVELS`, `BRICK_COLORS` and `g.particles`, which don't exist, so it's broken. Checking the other files for the full picture.",
+    toolCalls: [readCall("r4", "lib/game.js"), readCall("r5", "src/gameLogic.js")],
+  }),
+  toolOk("ar8", 31, "r4", "read_file"),
+  toolOk("ar9", 31, "r5", "read_file"),
+  runMsg("ar10", "assistant", 58, {
+    content: "Starting the fix with arcade-faithful constants at the top of `lib/game.js`.",
+    toolCalls: [{ id: "r6", name: "search_replace", arguments: { path: "lib/game.js" } }],
+  }),
+];
+
+const AGENT_SUMMARY: Message[] = [
+  ...AGENT_RUN,
+  toolOk("ar11", 59, "r6", "search_replace"),
+  runMsg("ar12", "assistant", 92, {
+    content:
+      "**Done**\n\nI mapped the repo. `app/page.jsx` renders `components/BreakoutGame.jsx`, which drives `lib/game.js`; `src/gameLogic.js` and `src/constants.js` are an older copy nothing imports. `lib/game.js` is broken: bricks are created without `hp`, so the first hit gives `NaN` and no brick ever dies. I replaced its constants with the arcade's 8 rows and row scoring.\n\n**Left to do**\n\n- Define `BRICK_COLORS` and `LEVELS`, or drop levels.\n- Initialize `particles`, `shake`, `row` and `hp` in `createGame`.\n- Speed the ball up every fourth paddle hit.\n\n**Next**\n\nFinish `lib/game.js` in one pass, then run `npm run build`.",
+  }),
+];
+
+function AgentRunScreen({ live }: { live: boolean }) {
+  return (
+    <ScreenFrame
+      title="Breakout game progress"
+      active
+      column
+      footer={
+        <Composer
+          value=""
+          onChange={() => {}}
+          onSend={() => {}}
+          onStop={() => {}}
+          busy={live}
+          placeholder="Message qwen4:latest"
+          images={[]}
+          onImagesChange={() => {}}
+          files={[]}
+          onFilesChange={() => {}}
+        />
+      }
+    >
+      <MessageList
+        messages={live ? AGENT_RUN : AGENT_SUMMARY}
+        streamingText={live ? "" : null}
+        streamingModel="ollama::qwen4:latest"
+        awaiting={new Set()}
+        notices={live ? [] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
+        stepLimit={live ? null : 15}
+        onContinue={() => {}}
+        maxSteps={15}
+        onDecide={() => {}}
+      />
+    </ScreenFrame>
+  );
+}
+
 /** The preview shows Lab and learning unless the URL says `lab=0`. */
 export function PreviewApp() {
   const lab = new URLSearchParams(window.location.search).get("lab") !== "0";
@@ -1775,6 +1858,8 @@ function PreviewScreens() {
         )}
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}
+        {screen === "agent-run" && <AgentRunScreen live />}
+        {screen === "agent-summary" && <AgentRunScreen live={false} />}
         {screen === "memory" && (
           <ScreenFrame title="Settings · Memory" active width={860}>
             <Box sx={{ p: 2 }}>

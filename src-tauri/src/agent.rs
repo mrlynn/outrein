@@ -372,6 +372,7 @@ const WORK_NOTE: &str = "How to work:\n\
 - The user watches your steps. Before each tool call, write one short sentence saying what you are about to do and why, such as \"Listing the project to see how it is laid out.\" Keep it to one line.\n\
 - Orient first. On a task in a folder you haven't looked at yet, list it (list_dir or glob) before reading files, and read files the listing shows. Never guess a path; if a read fails, list the folder.\n\
 - Shell commands run in bash.\n\
+- Don't read a file again that you have already read in this conversation unless it has changed since; scroll back instead. Read a whole file once rather than in many small pieces.\n\
 - Work toward the user's goal: after looking around, start making the change rather than reading everything.";
 
 const REVIEW_NOTE: &str = "\n\nEdits from write_file and search_replace are staged for the user to review and are not written until the user accepts them. read_file, grep, glob, and list_dir in this turn see the staged files. The user may apply or reject the whole changeset, individual files, or individual hunks. If they reject something, you will be told and should revise it.";
