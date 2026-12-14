@@ -9,8 +9,15 @@
 //! message, so skills double as custom slash commands.
 //!
 //! Skills come from the app's library (`<data dir>/skills`) and from the
-//! chat's workspace (`.openharness/skills`, `.agents/skills`, `.claude/skills`).
-//! A workspace skill replaces a library skill with the same name.
+//! chat's workspace (`.openharness/skills`, `.agents/skills`, `.claude/skills`),
+//! and from skill packs installed from GitHub (`<data dir>/skillpacks`, see
+//! `skillpacks.rs`). A workspace skill replaces a library skill with the same
+//! name, and a library skill replaces a pack skill.
+//!
+//! Each skill is either `auto` (listed in the system prompt, so the model can
+//! pick it) or `manual` (only `/name` loads it). Pack skills start manual, so
+//! a pack of sixty skills doesn't fill a small model's context with sixty
+//! descriptions.
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +31,10 @@ use crate::error::{AppError, AppResult};
 pub const LOAD_SKILL_TOOL: &str = "load_skill";
 pub const SETTING_SKILLS_ENABLED: &str = "skills_enabled";
 pub const SETTING_SKILLS_DISABLED: &str = "skills_disabled";
+/// JSON map of skill name to `auto` or `manual`, for skills set by hand.
+pub const SETTING_SKILLS_INVOCATION: &str = "skills_invocation";
+pub const AUTO: &str = "auto";
+pub const MANUAL: &str = "manual";
 /// Workspace folders searched for skills, in order of precedence.
 pub const WORKSPACE_DIRS: &[&str] = &[".openharness/skills", ".agents/skills", ".claude/skills"];
 /// Longest skill body handed to a model, in characters.
@@ -32,8 +43,11 @@ pub const MAX_BODY_CHARS: usize = 20_000;
 const MAX_DESCRIPTION_CHARS: usize = 300;
 /// Most skills read from one place, so a stray folder cannot flood the prompt.
 const MAX_SKILLS: usize = 64;
+/// Most skills read from one installed pack. Pack skills start manual, so
+/// they cost nothing in the prompt until switched to auto.
+const MAX_PACK_SKILLS: usize = 256;
 /// Most extra files listed for one skill.
-const MAX_FILES: usize = 40;
+const MAX_FILES: usize = 60;
 const MAX_NAME_CHARS: usize = 48;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -41,14 +55,27 @@ const MAX_NAME_CHARS: usize = 48;
 pub struct Skill {
     pub name: String,
     pub description: String,
-    /// `library` or `workspace`.
+    /// `library`, `workspace` or `pack`.
     pub source: String,
     pub dir: String,
     /// Files in the folder besides SKILL.md, relative to it.
     pub files: Vec<String>,
     pub enabled: bool,
+    /// `auto`: listed in the system prompt. `manual`: only `/name` loads it.
+    pub invocation: String,
+    /// The installed pack's id, for pack skills.
+    pub pack: Option<String>,
+    /// What may not work as its author meant, for a skill written for
+    /// another agent. Shown in Settings.
+    pub notes: Vec<String>,
     #[serde(skip)]
     pub body: String,
+    /// Tools the front matter's `allowed-tools` names.
+    #[serde(skip)]
+    pub tools: Vec<String>,
+    /// The author set `disable-model-invocation: true`.
+    #[serde(skip)]
+    pub manual_by_author: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +84,7 @@ pub struct SkillSettings {
     pub enabled: bool,
     pub library_dir: String,
     pub skills: Vec<Skill>,
+    pub packs: Vec<crate::skillpacks::PackManifest>,
 }
 
 pub fn library_dir(data_dir: &Path) -> PathBuf {
@@ -98,13 +126,36 @@ pub fn set_skill_enabled(conn: &Connection, name: &str, on: bool) -> AppResult<(
     )
 }
 
-/// Every skill found, with its on/off state. Workspace skills come first.
+fn invocations(conn: &Connection) -> AppResult<std::collections::HashMap<String, String>> {
+    Ok(db::get_setting(conn, SETTING_SKILLS_INVOCATION)?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default())
+}
+
+/// Sets whether the model may pick a skill by itself (`auto`) or only `/name`
+/// loads it (`manual`).
+pub fn set_invocation(conn: &Connection, name: &str, mode: &str) -> AppResult<()> {
+    if mode != AUTO && mode != MANUAL {
+        return Err(AppError::Other(format!("unknown skill mode `{mode}`")));
+    }
+    let mut map = invocations(conn)?;
+    map.insert(name.to_string(), mode.to_string());
+    db::set_setting(
+        conn,
+        SETTING_SKILLS_INVOCATION,
+        &serde_json::to_string(&map).unwrap_or_else(|_| "{}".into()),
+    )
+}
+
+/// Every skill found, with its on/off state and mode. Workspace skills come
+/// first, then the library, then installed packs.
 pub fn discover(
     conn: &Connection,
     data_dir: &Path,
     workspace: Option<&Path>,
 ) -> AppResult<Vec<Skill>> {
     let off = disabled(conn)?;
+    let modes = invocations(conn)?;
     let mut found: Vec<Skill> = Vec::new();
     if let Some(ws) = workspace {
         for rel in WORKSPACE_DIRS {
@@ -112,8 +163,25 @@ pub fn discover(
         }
     }
     scan(&library_dir(data_dir), "library", &mut found);
+    for pack in crate::skillpacks::list(data_dir) {
+        let before = found.len();
+        scan_limit(
+            &crate::skillpacks::pack_dir(data_dir, &pack.id),
+            "pack",
+            &mut found,
+            MAX_PACK_SKILLS,
+        );
+        for skill in &mut found[before..] {
+            skill.pack = Some(pack.id.clone());
+        }
+    }
     for skill in &mut found {
         skill.enabled = !off.contains(&skill.name);
+        skill.invocation = match modes.get(&skill.name) {
+            Some(mode) => mode.clone(),
+            None if skill.manual_by_author || skill.source == "pack" => MANUAL.into(),
+            None => AUTO.into(),
+        };
     }
     Ok(found)
 }
@@ -127,11 +195,16 @@ pub fn settings(
         enabled: enabled(conn)?,
         library_dir: library_dir(data_dir).display().to_string(),
         skills: discover(conn, data_dir, workspace)?,
+        packs: crate::skillpacks::list(data_dir),
     })
 }
 
 /// Adds the skills in `root/*/SKILL.md` that are not already in `found`.
 fn scan(root: &Path, source: &str, found: &mut Vec<Skill>) {
+    scan_limit(root, source, found, MAX_SKILLS)
+}
+
+fn scan_limit(root: &Path, source: &str, found: &mut Vec<Skill>, max: usize) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -143,7 +216,7 @@ fn scan(root: &Path, source: &str, found: &mut Vec<Skill>) {
     dirs.sort();
     let mut added = 0;
     for dir in dirs {
-        if added >= MAX_SKILLS {
+        if added >= max {
             break;
         }
         let Some(skill) = read_skill(&dir, source) else {
@@ -157,7 +230,7 @@ fn scan(root: &Path, source: &str, found: &mut Vec<Skill>) {
     }
 }
 
-fn read_skill(dir: &Path, source: &str) -> Option<Skill> {
+pub(crate) fn read_skill(dir: &Path, source: &str) -> Option<Skill> {
     let text = std::fs::read_to_string(dir.join("SKILL.md")).ok()?;
     let folder = dir.file_name()?.to_string_lossy().to_string();
     let (meta, body) = parse(&text);
@@ -172,19 +245,27 @@ fn read_skill(dir: &Path, source: &str) -> Option<Skill> {
                 .map(str::to_string)
         })
         .unwrap_or_else(|| format!("The {name} skill"));
+    let files = list_files(dir);
+    let body = body.trim().to_string();
+    let notes = crate::skillpacks::compat(&body, &meta.tools, &files).notes;
     Some(Skill {
         name,
         description: truncate(&description, MAX_DESCRIPTION_CHARS),
         source: source.into(),
         dir: dir.display().to_string(),
-        files: list_files(dir),
+        files,
         enabled: true,
-        body: body.trim().to_string(),
+        invocation: AUTO.into(),
+        pack: None,
+        notes,
+        body,
+        tools: meta.tools,
+        manual_by_author: meta.manual,
     })
 }
 
 /// Lowercase letters, digits, `-` and `_`, so it can be typed after `/`.
-fn normalize_name(raw: &str) -> Option<String> {
+pub(crate) fn normalize_name(raw: &str) -> Option<String> {
     let name: String = raw
         .trim()
         .to_lowercase()
@@ -197,14 +278,19 @@ fn normalize_name(raw: &str) -> Option<String> {
 }
 
 #[derive(Default)]
-struct Meta {
-    name: Option<String>,
-    description: Option<String>,
+pub(crate) struct Meta {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// `allowed-tools`, as a list or a comma-separated line.
+    pub tools: Vec<String>,
+    /// `disable-model-invocation: true`.
+    pub manual: bool,
 }
 
-/// Splits YAML front matter from the body. Only `name` and `description` are
-/// read, as single-line values; anything else in the front matter is ignored.
-fn parse(text: &str) -> (Meta, &str) {
+/// Splits YAML front matter from the body. Reads `name`, `description`
+/// (one line, or a `|` / `>` block), `allowed-tools` and
+/// `disable-model-invocation`; anything else is ignored.
+pub(crate) fn parse(text: &str) -> (Meta, &str) {
     let text = text.trim_start_matches('\u{feff}');
     let Some(rest) = text.strip_prefix("---") else {
         return (Meta::default(), text);
@@ -215,17 +301,63 @@ fn parse(text: &str) -> (Meta, &str) {
     let front = &rest[..end];
     let body = rest[end + 4..].trim_start_matches(['-']);
     let mut meta = Meta::default();
-    for line in front.lines() {
+    let lines: Vec<&str> = front.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
+        if line.starts_with([' ', '\t']) {
+            continue;
+        }
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
-        let value = value.trim().trim_matches('"').trim_matches('\'').trim();
-        if value.is_empty() || value == ">" || value == "|" {
-            continue;
+        let key = key.trim();
+        let value = value.trim();
+        // Indented lines that follow belong to this key.
+        let mut block: Vec<&str> = Vec::new();
+        while i < lines.len() && (lines[i].starts_with([' ', '\t']) || lines[i].trim().is_empty()) {
+            block.push(lines[i].trim());
+            i += 1;
         }
-        match key.trim() {
-            "name" => meta.name = Some(value.to_string()),
-            "description" => meta.description = Some(value.to_string()),
+        let unquote = |v: &str| {
+            v.trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .trim()
+                .to_string()
+        };
+        let text_value = if value.starts_with(['|', '>']) {
+            block
+                .iter()
+                .filter(|l| !l.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            unquote(value)
+        };
+        match key {
+            "name" if !text_value.is_empty() => meta.name = Some(text_value),
+            "description" if !text_value.is_empty() => meta.description = Some(text_value),
+            "allowed-tools" | "allowed_tools" | "tools" => {
+                let items: Vec<String> = if value.is_empty() {
+                    block
+                        .iter()
+                        .filter_map(|l| l.strip_prefix('-'))
+                        .map(unquote)
+                        .collect()
+                } else {
+                    value
+                        .trim_start_matches('[')
+                        .trim_end_matches(']')
+                        .split(',')
+                        .map(unquote)
+                        .collect()
+                };
+                meta.tools = items.into_iter().filter(|t| !t.is_empty()).collect();
+            }
+            "disable-model-invocation" => meta.manual = unquote(value) == "true",
             _ => {}
         }
     }
@@ -251,7 +383,7 @@ fn list_files(dir: &Path) -> Vec<String> {
                 stack.push(path);
             } else if let Ok(rel) = path.strip_prefix(dir) {
                 let rel = rel.to_string_lossy().replace('\\', "/");
-                if rel != "SKILL.md" {
+                if rel != "SKILL.md" && !rel.ends_with(".tmpl") {
                     out.push(rel);
                 }
             }
@@ -275,6 +407,7 @@ fn truncate(text: &str, max: usize) -> String {
 
 /// The lines added to the system prompt: names and descriptions only.
 pub fn catalog_note(skills: &[Skill]) -> Option<String> {
+    let skills: Vec<&Skill> = skills.iter().filter(|s| s.invocation == AUTO).collect();
     if skills.is_empty() {
         return None;
     }
@@ -343,13 +476,23 @@ pub fn load(skills: &[Skill], arguments: &Value) -> Result<String, String> {
     }
 }
 
-/// The skill's instructions as the model sees them.
+/// The skill's instructions as the model sees them. A skill written for
+/// another agent gets a short note first on how its tool names and paths map
+/// to this app's.
 pub fn render(skill: &Skill) -> String {
-    let mut out = format!(
-        "# Skill: {}\n\n{}\n",
-        skill.name,
-        truncate(&skill.body, MAX_BODY_CHARS)
-    );
+    let compat = crate::skillpacks::compat(&skill.body, &skill.tools, &skill.files);
+    let folder = Path::new(&skill.dir)
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let body = crate::skillpacks::localize_paths(&skill.body, &folder);
+    let mut out = format!("# Skill: {}\n\n", skill.name);
+    if let Some(adapt) = compat.adapt {
+        out.push_str(&adapt);
+        out.push_str("\n\n");
+    }
+    out.push_str(&truncate(&body, MAX_BODY_CHARS));
+    out.push('\n');
     if !skill.files.is_empty() {
         out.push_str(&format!(
             "\nOther files in this skill (read one with `load_skill` and `file`): {}\n",
@@ -379,6 +522,23 @@ fn read_file(skill: &Skill, file: &str) -> Result<String, String> {
     }
 }
 
+/// A file of a skill loaded earlier in the chat, asked for by a path relative
+/// to the skill's folder. The latest loaded skill that has it wins.
+pub fn file_of_loaded(skills: &[Skill], loaded: &[String], path: &str) -> Option<String> {
+    let rel = path.trim().trim_start_matches("./").replace('\\', "/");
+    if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p == "..") {
+        return None;
+    }
+    loaded.iter().rev().find_map(|name| {
+        let skill = skills.iter().find(|s| s.enabled && &s.name == name)?;
+        let text = read_file(skill, &rel).ok()?;
+        Some(format!(
+            "(`{rel}` is a file of the `{}` skill, not of the workspace.)\n\n{text}",
+            skill.name
+        ))
+    })
+}
+
 /// A message such as `/review the parser` names a skill and passes the rest.
 pub fn parse_slash(content: &str) -> Option<(String, String)> {
     let rest = content.trim_start().strip_prefix('/')?;
@@ -401,10 +561,11 @@ pub fn invoked(skill: &Skill, args: &str) -> String {
     } else {
         format!("Apply it to what the user wrote after the command: {args}")
     };
+    // Claude Code commands put the arguments where `$ARGUMENTS` stands.
+    let rendered = render(skill).replace("$ARGUMENTS", args);
     format!(
-        "The user ran /{} to load this skill for their message. {ask}\n\n{}",
-        skill.name,
-        render(skill)
+        "The user ran /{} to load this skill for their message. {ask}\n\n{rendered}",
+        skill.name
     )
 }
 
@@ -560,6 +721,13 @@ mod tests {
             )
             .is_err()
         );
+        assert!(
+            file_of_loaded(&skills, &["review".into()], "./ref/style.md")
+                .unwrap()
+                .ends_with("Use tabs.")
+        );
+        assert!(file_of_loaded(&skills, &[], "ref/style.md").is_none());
+        assert!(file_of_loaded(&skills, &["review".into()], "../secret.txt").is_none());
         let missing = load(&skills, &json!({"name": "nope"})).unwrap_err();
         assert!(missing.contains("`review`"), "{missing}");
         let _ = std::fs::remove_dir_all(&data);
@@ -589,7 +757,12 @@ mod tests {
             dir: String::new(),
             files: Vec::new(),
             enabled: true,
+            invocation: AUTO.into(),
+            pack: None,
+            notes: Vec::new(),
             body: "SECRET BODY".into(),
+            tools: Vec::new(),
+            manual_by_author: false,
         };
         let note = catalog_note(std::slice::from_ref(&skill)).unwrap();
         assert!(note.contains("`review`: Review a diff"));

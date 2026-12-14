@@ -2,13 +2,18 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SKILL_SETTINGS, SLASH_COMMANDS } from "../skills/fixture";
+import { PACK_PREVIEW, SKILL_SETTINGS, SLASH_COMMANDS } from "../skills/fixture";
 
 afterEach(() => cleanup());
 
 const setSkillEnabled = vi.fn(() => Promise.resolve());
 const setSkillsEnabled = vi.fn(() => Promise.resolve());
 const createSkill = vi.fn(() => Promise.resolve(SKILL_SETTINGS.skills[1]));
+const setSkillInvocation = vi.fn(() => Promise.resolve());
+const previewSkillPack = vi.fn(() => Promise.resolve(PACK_PREVIEW));
+const installSkillPack = vi.fn(() => Promise.resolve(SKILL_SETTINGS.packs![0]));
+const readSkillPackFile = vi.fn(() => Promise.resolve("# TDD\n\nRed, green, refactor."));
+const discardSkillPack = vi.fn(() => Promise.resolve());
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
   return {
@@ -19,6 +24,11 @@ vi.mock("../api", async (importOriginal) => {
       setSkillEnabled: (...args: unknown[]) => setSkillEnabled(...(args as [])),
       setSkillsEnabled: (...args: unknown[]) => setSkillsEnabled(...(args as [])),
       createSkill: (...args: unknown[]) => createSkill(...(args as [])),
+      setSkillInvocation: (...args: unknown[]) => setSkillInvocation(...(args as [])),
+      previewSkillPack: (...args: unknown[]) => previewSkillPack(...(args as [])),
+      installSkillPack: (...args: unknown[]) => installSkillPack(...(args as [])),
+      readSkillPackFile: (...args: unknown[]) => readSkillPackFile(...(args as [])),
+      discardSkillPack: (...args: unknown[]) => discardSkillPack(...(args as [])),
     },
   };
 });
@@ -48,6 +58,40 @@ describe("Skills settings", () => {
     await user.type(screen.getByLabelText("Instructions"), "Steps, expected, actual.");
     await user.click(screen.getByRole("button", { name: "Save skill" }));
     expect(createSkill).toHaveBeenCalledWith("Bug Report", "Write a bug report", "Steps, expected, actual.");
+  });
+
+  it("shows installed packs and lets a pack skill be picked by the model", async () => {
+    const user = userEvent.setup();
+    render(<SkillsSection workspace={null} />);
+    const pack = await screen.findByLabelText("Pack gstack");
+    expect(within(pack).getByText(/3 skills · 2 on · 1 the model can pick/)).toBeTruthy();
+    expect(within(pack).getAllByRole("listitem")).toHaveLength(3);
+    await user.click(within(pack).getByRole("switch", { name: "Model can pick plan-eng-review" }));
+    expect(setSkillInvocation).toHaveBeenCalledWith("plan-eng-review", "auto");
+  });
+
+  it("looks up a pack, lets the person read a skill, and installs the picked ones", async () => {
+    const user = userEvent.setup();
+    render(<SkillsSection workspace="/Users/you/code/app" />);
+    await user.click(await screen.findByRole("button", { name: "Add from GitHub…" }));
+    await user.type(screen.getByLabelText("Repository"), "mattpocock/skills");
+    await user.click(screen.getByRole("button", { name: "Look up" }));
+    expect(previewSkillPack).toHaveBeenCalledWith("mattpocock/skills", "/Users/you/code/app");
+    const list = await screen.findByRole("list", { name: "Skills in the pack" });
+    expect(within(list).getAllByRole("checkbox")).toHaveLength(4);
+    // Clashing skills start unticked; the others start ticked.
+    expect((screen.getByRole("checkbox", { name: "Install retro" }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/installed first and wins/)).toBeTruthy();
+    expect(screen.getByLabelText("Notes for diagnosing-bugs")).toBeTruthy();
+
+    await user.click(within(list).getAllByRole("button", { name: "Read" })[1]);
+    expect(readSkillPackFile).toHaveBeenCalledWith("0000-preview", "skills/engineering/tdd/SKILL.md");
+    expect(await screen.findByText(/Red, green, refactor/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back to the list" }));
+
+    await user.click(screen.getByRole("checkbox", { name: "Install diagnosing-bugs" }));
+    await user.click(screen.getByRole("button", { name: "Install 2" }));
+    expect(installSkillPack).toHaveBeenCalledWith("0000-preview", ["code-review", "tdd"]);
   });
 
   it("makes names typeable after a slash", () => {

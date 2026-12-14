@@ -1,4 +1,4 @@
-import type { Message, SkillSettings } from "../api";
+import type { Message, PackPreview, SkillSettings } from "../api";
 import type { SlashCommand } from "../components/Composer";
 
 /** Skills for the preview and tests: one from the project, two from the library. */
@@ -30,10 +30,140 @@ export const SKILL_SETTINGS: SkillSettings = {
       files: ["template.sh"],
       enabled: false,
     },
+    {
+      name: "plan-eng-review",
+      description: "Lock in the architecture, data flow, edge cases and tests before you build. (gstack)",
+      source: "pack",
+      pack: "garrytan-gstack",
+      dir: "/Users/you/Library/Application Support/openharness/skillpacks/garrytan-gstack/plan-eng-review",
+      files: ["checklist.md", "sections/preamble.md", "specialists/security.md"],
+      enabled: true,
+      invocation: "manual",
+      notes: [
+        "Has 2 shell lines that Claude Code runs as the skill loads (!`…`). OpenHarness shows them as text and doesn't run them.",
+        "Expects tools its own installer puts under ~/.claude. Steps that call them will fail; the model is told to skip them.",
+      ],
+    },
+    {
+      name: "qa",
+      description: "Test a web app like a real user, find bugs, fix them and re-verify. (gstack)",
+      source: "pack",
+      pack: "garrytan-gstack",
+      dir: "/Users/you/Library/Application Support/openharness/skillpacks/garrytan-gstack/qa",
+      files: ["references/issue-taxonomy.md"],
+      enabled: true,
+      invocation: "auto",
+      notes: ["Expects tools its own installer puts under ~/.claude. Steps that call them will fail; the model is told to skip them."],
+    },
+    {
+      name: "ship",
+      description: "Run tests, bump the version, update the changelog, push and open a PR. (gstack)",
+      source: "pack",
+      pack: "garrytan-gstack",
+      dir: "/Users/you/Library/Application Support/openharness/skillpacks/garrytan-gstack/ship",
+      files: [],
+      enabled: false,
+      invocation: "manual",
+      notes: [],
+    },
+  ],
+  packs: [
+    {
+      id: "garrytan-gstack",
+      name: "gstack",
+      description: "Claude Code skills + fast headless browser.",
+      author: "Garry Tan",
+      url: "https://github.com/garrytan/gstack",
+      source: { owner: "garrytan", repo: "gstack", gitRef: null, subpath: "" },
+      gitRef: "main",
+      sha: "bc24899aec5ae21c38a545d83559bd662cfb416a",
+      installedAt: "2026-12-14T13:52:10Z",
+      skills: ["plan-eng-review", "qa", "ship"],
+      available: ["plan-eng-review", "qa", "ship", "office-hours"],
+    },
   ],
 };
 
-export const SLASH_COMMANDS: SlashCommand[] = SKILL_SETTINGS.skills.filter((skill) => skill.enabled);
+/** What the Add from GitHub dialog shows for Matt Pocock's skills. */
+export const PACK_PREVIEW: PackPreview = {
+  staging: "0000-preview",
+  id: "mattpocock-skills",
+  name: "mattpocock-skills",
+  description: "Matt Pocock's agent skills for real engineering: grilling, spec/ticket flows, TDD, code review, domain modelling and more.",
+  author: "Matt Pocock",
+  url: "https://github.com/mattpocock/skills",
+  source: { owner: "mattpocock", repo: "skills", gitRef: null, subpath: "" },
+  gitRef: "main",
+  sha: "4f1c2a9e0d7b3c5a8e6f1d2c3b4a5968778695a4",
+  skipped: [],
+  agents: 1,
+  updateOf: null,
+  skills: [
+    {
+      name: "code-review",
+      description: "Review the changes since a fixed point along two axes: Standards and Spec. Runs both reviews in parallel sub-agents.",
+      path: "skills/engineering/code-review",
+      kind: "skill",
+      files: ["agents/standards.md"],
+      bytes: 6100,
+      notes: ["Asks for subagents: turn on Subagents in Settings, or the model does those steps itself."],
+      scripts: [],
+      slashOnly: false,
+      conflict: null,
+      new: false,
+      installed: false,
+      selected: true,
+    },
+    {
+      name: "tdd",
+      description: "Test-driven development with a red-green-refactor loop, one vertical slice at a time.",
+      path: "skills/engineering/tdd",
+      kind: "skill",
+      files: ["deep-modules.md", "mocking.md", "tests.md"],
+      bytes: 7300,
+      notes: [],
+      scripts: [],
+      slashOnly: false,
+      conflict: null,
+      new: false,
+      installed: false,
+      selected: true,
+    },
+    {
+      name: "diagnosing-bugs",
+      description: "Disciplined diagnosis loop for hard bugs and performance regressions: reproduce, minimise, hypothesise, instrument, fix.",
+      path: "skills/engineering/diagnosing-bugs",
+      kind: "skill",
+      files: ["scripts/hitl-loop.template.sh", "notes.md"],
+      bytes: 9400,
+      notes: ["Comes with 1 script (scripts/hitl-loop.template.sh). OpenHarness never runs it by itself; the model can only run one through run_shell, with your approval."],
+      scripts: ["scripts/hitl-loop.template.sh"],
+      slashOnly: false,
+      conflict: null,
+      new: false,
+      installed: false,
+      selected: true,
+    },
+    {
+      name: "retro",
+      description: "Run a retrospective on the work so far.",
+      path: "skills/engineering/retro",
+      kind: "skill",
+      files: [],
+      bytes: 4100,
+      notes: [],
+      scripts: [],
+      slashOnly: true,
+      conflict: "/retro is also in the garrytan-gstack pack, which was installed first and wins.",
+      new: false,
+      installed: false,
+      selected: false,
+    },
+  ],
+};
+
+/** The project and library skills that are on, as the composer offers them. */
+export const SLASH_COMMANDS: SlashCommand[] = SKILL_SETTINGS.skills.filter((skill) => skill.enabled && skill.source !== "pack");
 
 const base = { conversationId: "skill-1", createdAt: "2026-12-12T09:00:00Z", toolCallId: null, toolName: null, toolOk: null };
 

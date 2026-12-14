@@ -25,7 +25,8 @@ import { WebSearchSection } from "./components/WebSearchSection";
 import { IMAGE_GEN_DEFAULTS, ImageGenSection } from "./components/ImageGenSection";
 import { SubagentsSection } from "./components/SubagentsSection";
 import { SkillsSection } from "./components/SkillsSection";
-import { SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
+import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
+import { SkillPackDialog } from "./components/SkillPackDialog";
 import { RunDebugger } from "./components/RunDebugger";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
@@ -952,6 +953,7 @@ type Screen =
   | "websearch"
   | "subagents"
   | "skills"
+  | "skill-pack"
   | "slash"
   | "subagent-ask"
   | "folder-ask"
@@ -1081,6 +1083,7 @@ function screenFromHash(): Screen {
     case "websearch":
     case "subagents":
     case "skills":
+    case "skill-pack":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1168,6 +1171,7 @@ function sectionFor(screen: Screen): Section {
     case "websearch":
     case "subagents":
     case "skills":
+    case "skill-pack":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1852,9 +1856,12 @@ function PreviewScreens() {
         {screen === "skills" && (
           <ScreenFrame title="Settings · Skills" active width={860}>
             <Box sx={{ p: 2 }}>
-              <SkillsSection fixture={SKILL_SETTINGS} />
+              <SkillsSection fixture={SKILL_SETTINGS} packFixture={PACK_PREVIEW} />
             </Box>
           </ScreenFrame>
+        )}
+        {screen === "skill-pack" && (
+          <SkillPackDialog open onClose={() => {}} fixture={PACK_PREVIEW} fixtureFile={"---\nname: tdd\ndescription: Test-driven development\n---\n\n# TDD\n\nWrite one failing test, make it pass, refactor."} />
         )}
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}

@@ -43,6 +43,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 imageproc = { version = "0.25", default-features = false }
 ab_glyph = "0.2"
 pdf-extract = "0.12"
+flate2 = "1"
+tar = "0.4"
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 

@@ -45,6 +45,7 @@ const COMMANDS: &[&str] = &[
     "card",
     "list",
     "transcript",
+    "skills",
     "help",
     "--help",
     "-h",
@@ -103,6 +104,39 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum SkillsCmd {
+    /// List every skill and installed pack.
+    List {
+        /// Also list the chat folder's own skills.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+    /// Install a skill pack: owner/repo, or a github.com link to a folder.
+    /// Skills install as slash commands; `skills mode NAME auto` lets the
+    /// model pick one by itself.
+    Add {
+        source: String,
+        /// Install only these skills (comma-separated). Default: all.
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
+        /// List what the pack holds without installing it.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Install a pack's newest commit, keeping the skills installed before
+    /// and adding new ones.
+    Update { id: String },
+    /// Remove an installed pack.
+    Remove { id: String },
+    /// `auto`: the model may pick the skill. `manual`: only /name loads it.
+    Mode {
+        name: String,
+        #[arg(value_parser = ["auto", "manual"])]
+        mode: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum Command {
     /// Send one prompt through the agent loop, with tools.
     Run(RunCmd),
@@ -121,6 +155,9 @@ enum Command {
         #[arg(value_enum)]
         what: ListWhat,
     },
+    /// Install, list, update or remove skill packs from GitHub.
+    #[command(subcommand)]
+    Skills(SkillsCmd),
     /// Export a chat as Markdown. Use `list chats` for ids.
     Transcript {
         /// The chat's id, as `run` and `list chats` print it.
@@ -489,6 +526,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Card(_) => "card",
         Command::List { .. } => "list",
         Command::Transcript { .. } => "transcript",
+        Command::Skills(_) => "skills",
     };
     let out = Out {
         jsonl: cli.jsonl,
@@ -538,6 +576,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Lab(cmd) => Box::pin(run_lab(state, cmd, out)).await,
         Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
+        Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
         Command::Transcript {
             conversation,
             no_tools,
@@ -1127,6 +1166,70 @@ fn difference_gate(comparison: &cards::Comparison) -> Gate {
         Gate {
             passed: false,
             reason: format!("{} flipped: {}", flipped.len(), flipped.join("; ")),
+        }
+    }
+}
+
+async fn run_skills(state: &AppState, cmd: SkillsCmd) -> AppResult<Outcome> {
+    use crate::skillpacks;
+    let existing = || crate::skills::discover(&state.db.lock().unwrap(), &state.data_dir, None);
+    match cmd {
+        SkillsCmd::List { workspace } => Outcome::plain(crate::skills::settings(
+            &state.db.lock().unwrap(),
+            &state.data_dir,
+            workspace.as_deref(),
+        )?),
+        SkillsCmd::Add {
+            source,
+            only,
+            dry_run,
+        } => {
+            let preview =
+                skillpacks::preview(&state.http, &state.data_dir, &source, &existing()?).await?;
+            if dry_run {
+                skillpacks::discard(&state.data_dir, &preview.staging)?;
+                return Outcome::plain(preview);
+            }
+            let picked: Vec<String> = preview
+                .skills
+                .iter()
+                .filter(|c| {
+                    if only.is_empty() {
+                        c.selected
+                    } else {
+                        only.contains(&c.name)
+                    }
+                })
+                .map(|c| c.name.clone())
+                .collect();
+            Outcome::plain(skillpacks::install(
+                &state.data_dir,
+                &preview.staging,
+                &picked,
+            )?)
+        }
+        SkillsCmd::Update { id } => {
+            let preview =
+                skillpacks::preview_update(&state.http, &state.data_dir, &id, &existing()?).await?;
+            let picked: Vec<String> = preview
+                .skills
+                .iter()
+                .filter(|c| c.selected)
+                .map(|c| c.name.clone())
+                .collect();
+            Outcome::plain(skillpacks::install(
+                &state.data_dir,
+                &preview.staging,
+                &picked,
+            )?)
+        }
+        SkillsCmd::Remove { id } => {
+            skillpacks::remove(&state.data_dir, &id)?;
+            Outcome::plain(serde_json::json!({ "removed": id }))
+        }
+        SkillsCmd::Mode { name, mode } => {
+            crate::skills::set_invocation(&state.db.lock().unwrap(), &name, &mode)?;
+            Outcome::plain(serde_json::json!({ "name": name, "mode": mode }))
         }
     }
 }
