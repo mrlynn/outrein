@@ -70,6 +70,15 @@ function folderNote(choices: GoalFolderChoices | null, folder: string | null, wo
   return parts.join(" ");
 }
 
+/** A check that only builds or lints, which can't see most runtime errors. */
+export function buildOnly(check: string): boolean {
+  const parts = check.split(/&&|;/).map((p) => p.trim()).filter(Boolean);
+  return (
+    parts.length > 0 &&
+    parts.every((p) => /^(npm run|pnpm( run)?|yarn( run)?|bun run|npx|next|tsc|eslint)\b.*\b(build|lint|typecheck|tsc|eslint)\b/.test(p) || /^(tsc|eslint)\b/.test(p))
+  );
+}
+
 /** Sets up a goal: what to achieve, the command that proves it, and the budget. */
 export function GoalDialog({
   open,
@@ -288,7 +297,9 @@ export function GoalDialog({
                 helperText={
                   hints && !hints.checks.length
                     ? `No test or build script found in ${tildePath(here)}. Type a command that exits 0 once the goal is met.`
-                    : `Runs in ${tildePath(here)} after every turn. Exit 0 means the goal is met.`
+                    : buildOnly(check)
+                      ? `A build or lint can pass with a runtime error still in the code. If it passes now, the goal stops at once. A test that reproduces the problem is a better check.`
+                      : `Runs in ${tildePath(here)} after every turn. Exit 0 means the goal is met.`
                 }
                 slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: "var(--oh-mono)", fontSize: 12.5 } } }}
               />

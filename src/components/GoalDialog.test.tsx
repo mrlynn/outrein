@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { GoalDialog } from "./GoalDialog";
+import { GoalDialog, buildOnly } from "./GoalDialog";
 import { GOAL_SUGGESTIONS } from "../goal/fixture";
 
 const props = {
@@ -136,6 +136,7 @@ describe("GoalDialog", () => {
     const check = screen.getByLabelText("Check command") as HTMLInputElement;
     await waitFor(() => expect(check.value).toBe("npm run build"));
     expect(screen.getByText(/Recommended: Its code mentions LEVELS/)).toBeTruthy();
+    expect(screen.getByText(/A build or lint can pass with a runtime error/)).toBeTruthy();
     // Working in place on a folder with its packages installed needs no setup.
     expect((screen.getByLabelText("Setup command (optional)") as HTMLInputElement).value).toBe("");
     const fix = screen.getByRole("checkbox", { name: /Make ~\/code\/breakout the folder of the Breakout Game\. project/ }) as HTMLInputElement;
@@ -163,5 +164,14 @@ describe("GoalDialog", () => {
     await waitFor(() => expect((screen.getByLabelText("Check command") as HTMLInputElement).value).toBe(GOAL_SUGGESTIONS.checks[0]));
     await userEvent.click(screen.getByRole("button", { name: "Start Goal" }));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ folder: "/Users/me/code/app" }));
+  });
+
+  it("knows a build-only check from a test", () => {
+    expect(buildOnly("npm run build")).toBe(true);
+    expect(buildOnly("npm run lint && npm run build")).toBe(true);
+    expect(buildOnly("tsc --noEmit")).toBe(true);
+    expect(buildOnly("npm test")).toBe(false);
+    expect(buildOnly("npm run build && npm test")).toBe(false);
+    expect(buildOnly("cargo test")).toBe(false);
   });
 });

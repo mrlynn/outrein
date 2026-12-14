@@ -977,6 +977,13 @@ pub fn first_prompt(goal: &Goal, baseline: Option<(&ProgressEntry, &str)>) -> St
     out
 }
 
+/// Why a goal stopped when its check passed before any work.
+pub fn baseline_passed_reason(check: &str) -> String {
+    format!(
+        "`{check}` already passes before any change, so it can't show when the goal is met. Nothing was changed. Start again with a check that fails now, such as a test that reproduces the problem (you can ask for one in Chat first)."
+    )
+}
+
 /// The message for every turn after the first.
 pub fn continue_prompt(goal: &Goal, last_output: Option<&str>) -> String {
     let spec = &goal.spec;
@@ -1350,13 +1357,11 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             error: None,
         });
         if check.passed {
-            finish(
-                state,
-                &mut goal,
-                &emit,
-                GoalStatus::Passed,
-                "The check already passes, so there was nothing to do.".into(),
-            )?;
+            // A check that passes before any work can't tell when the goal is
+            // met (a build passes with a runtime error in it), so this is not a
+            // pass: the person picks a check that fails now.
+            let reason = baseline_passed_reason(&goal.spec.check_command);
+            finish(state, &mut goal, &emit, GoalStatus::Stopped, reason)?;
             return Ok(goal);
         }
         last_output = Some(check.output);

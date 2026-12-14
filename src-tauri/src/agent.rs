@@ -3346,6 +3346,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_check_that_passes_before_any_work_stops_the_goal() {
+        let (url, seen) = fake_ollama(Vec::new()).await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, Some(ws)).unwrap();
+        let goal = crate::goal::create(&state, &conv.id, goal_spec("true", 3)).unwrap();
+        let (emit, _) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        // Not a pass: a check that passes already can't tell when the goal is met.
+        assert_eq!(done.status, crate::goal::GoalStatus::Stopped);
+        assert!(
+            done.reason
+                .as_deref()
+                .unwrap()
+                .contains("already passes before any change")
+        );
+        assert_eq!(done.turns, 0);
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn goal_runs_until_its_check_passes_on_its_own_branch() {
         let Some(repo) = crate::git::tests::repo() else {
             return;
