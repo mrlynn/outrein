@@ -11,6 +11,7 @@ import { ExploreView } from "./components/ExploreView";
 import { ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
+import { ArtifactPanel } from "./components/ArtifactPanel";
 import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
@@ -705,6 +706,68 @@ const REMEMBER_CHAT: Message[] = [
   },
 ];
 
+const ARTIFACT_HTML = `<!DOCTYPE html>
+<html>
+<head>
+<title>Tip calculator</title>
+<style>
+  body { font: 15px -apple-system, system-ui, sans-serif; margin: 0; display: grid; place-items: center; min-height: 100vh; background: linear-gradient(160deg, #eef4ff, #fdf2f8); color: #1d1d1f; }
+  .card { background: #fff; padding: 28px 32px; border-radius: 18px; box-shadow: 0 12px 40px rgba(0,0,0,.08); width: 300px; }
+  h1 { font-size: 20px; margin: 0 0 18px; }
+  label { display: block; font-size: 12px; color: #6e6e73; margin: 12px 0 4px; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #d2d2d7; border-radius: 8px; }
+  .total { margin-top: 20px; font-size: 32px; font-weight: 700; color: #0a84ff; }
+  .each { color: #6e6e73; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Split the bill</h1>
+    <label>Bill</label><input id="bill" value="86.40">
+    <label>Tip %</label><input id="tip" value="20">
+    <label>People</label><input id="people" value="3">
+    <div class="total" id="total"></div>
+    <div class="each" id="each"></div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function update() {
+      const total = +$("bill").value * (1 + +$("tip").value / 100);
+      $("total").textContent = "$" + total.toFixed(2);
+      $("each").textContent = "$" + (total / Math.max(1, +$("people").value)).toFixed(2) + " each";
+    }
+    document.querySelectorAll("input").forEach((i) => i.addEventListener("input", update));
+    update();
+  </script>
+</body>
+</html>`;
+const ARTIFACT_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "au1", images: null, content: "Make me a little tip calculator page that splits the bill." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "aa1",
+    model: "ollama::qwen2.5-coder:14b",
+    content: "",
+    toolCalls: [{ id: "aw1", name: "write_file", arguments: { path: "tip.html", content: ARTIFACT_HTML.replace("<h1>Split the bill</h1>", "<h1>Bill</h1>") } }],
+  },
+  { ...IMAGE_CHAT[1], id: "at1", role: "tool", model: null, content: "Wrote 1482 bytes to `tip.html`.", toolCalls: null, toolCallId: "aw1", toolName: "write_file", toolOk: true },
+  {
+    ...IMAGE_CHAT[1],
+    id: "aa2",
+    model: "ollama::qwen2.5-coder:14b",
+    content: "",
+    toolCalls: [{ id: "aw2", name: "search_replace", arguments: { path: "tip.html", old_string: "<h1>Bill</h1>", new_string: "<h1>Split the bill</h1>" } }],
+  },
+  { ...IMAGE_CHAT[1], id: "at2", role: "tool", model: null, content: "Replaced 1 occurrence in `tip.html`.", toolCalls: null, toolCallId: "aw2", toolName: "search_replace", toolOk: true },
+  {
+    ...IMAGE_CHAT[1],
+    id: "aa3",
+    model: "ollama::qwen2.5-coder:14b",
+    content: "I saved **tip.html** in your scratch folder. It works out the total with tip and what each person pays, and updates as you type.",
+    toolCalls: null,
+  },
+];
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -922,7 +985,8 @@ type Screen =
   | "quick-ask-empty"
   | "projects"
   | "memory"
-  | "remember";
+  | "remember"
+  | "artifact";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1049,6 +1113,7 @@ function screenFromHash(): Screen {
     case "projects":
     case "memory":
     case "remember":
+    case "artifact":
     case "explore":
       return hash;
     default:
@@ -1120,6 +1185,7 @@ function sectionFor(screen: Screen): Section {
     case "projects":
     case "memory":
     case "remember":
+    case "artifact":
       return "chat";
     case "diverge":
       return "compare";
@@ -1859,6 +1925,33 @@ function PreviewScreens() {
               onDecide={() => {}}
             />
           </ScreenFrame>
+        )}
+        {screen === "artifact" && (
+          <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+            <ScreenFrame
+              title="Tip calculator"
+              active
+              width={800}
+              footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen2.5-coder:14b" />}
+            >
+              <MessageList
+                messages={ARTIFACT_CHAT}
+                streamingText={null}
+                streamingModel="ollama::qwen2.5-coder:14b"
+                awaiting={new Set()}
+                notices={[]}
+                onDecide={() => {}}
+                fileActions={{ scratch: true, open: () => {}, reveal: () => {}, saveAs: () => {}, preview: () => {} }}
+              />
+            </ScreenFrame>
+            <ArtifactPanel
+              artifact={{ path: "tip.html", title: "tip.html" }}
+              messages={ARTIFACT_CHAT}
+              readFile={async () => ARTIFACT_HTML}
+              fileActions={{ scratch: true, open: () => {}, reveal: () => {}, saveAs: () => {} }}
+              onClose={() => {}}
+            />
+          </Box>
         )}
         {screen === "remember" && (
           <ScreenFrame

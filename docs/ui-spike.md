@@ -11,7 +11,10 @@ memory and downloads it with progress) shipped in PR #57, which completes the
 day-one list. Next, by Michael's pick: Quick Ask and the menu bar icon (item 8)
 shipped in PR #58, Projects (item 9) in PR #59, and assistants with memory
 (item 10: profiles renamed Assistants with icons, About you, and memories a
-model suggests and you approve) is built. Mockups are static HTML
+model suggests and you approve) shipped in PR #60. The artifacts panel
+(item 11: Preview and Code for files the chat made and long code blocks, with
+versions rebuilt from the chat's edits) is built, which finishes the list.
+Mockups are static HTML
 in [`docs/ui-spike/mockups.html`](ui-spike/mockups.html) (open with `?s=chat`,
 `?s=chat&pro=1`, `?s=artifact`, `?s=quick`, `?s=settings`, `?s=onboard`).
 

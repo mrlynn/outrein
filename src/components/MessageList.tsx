@@ -7,7 +7,9 @@ import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit, type TurnVersions } from "../api";
 import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel } from "./MessageBubble";
-import { ToolCallCard, type FileActions } from "./ToolCallCard";
+import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
+import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
+import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, summarizeWork } from "../ui/work";
 
@@ -96,6 +98,62 @@ export function workTurns(messages: Message[]): Map<number, TurnWork> {
   });
   close(messages.length - 1);
   return out;
+}
+
+/** The text files a turn wrote or edited, newest last, each once. */
+export function turnFiles(messages: Message[]): string[] {
+  const results = new Map<string, Message>();
+  for (const m of messages) if (m.role === "tool" && m.toolCallId) results.set(m.toolCallId, m);
+  const out: string[] = [];
+  for (const m of messages) {
+    for (const call of m.toolCalls ?? []) {
+      const result = results.get(call.id);
+      const file = savedFile(call, result) ?? editedFile(call, result);
+      if (!file || !isPanelFile(file)) continue;
+      const at = out.findIndex((f) => samePath(f, file));
+      if (at >= 0) out.splice(at, 1);
+      out.push(file);
+    }
+  }
+  return out;
+}
+
+/** Under a folded turn: the files it made, each a click away from the panel. */
+function TurnFiles({ files, onPreview }: { files: string[]; onPreview: (path: string) => void }) {
+  if (!files.length) return null;
+  return (
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: -1.25, mb: 2 }}>
+      {files.map((f) => (
+        <Box
+          key={f}
+          component="button"
+          type="button"
+          title={`Preview ${f}`}
+          onClick={() => onPreview(f)}
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 0.5,
+            px: 1,
+            py: 0.375,
+            border: 0,
+            borderRadius: "7px",
+            bgcolor: "var(--oh-fill)",
+            color: "var(--oh-label)",
+            font: "inherit",
+            fontSize: 12,
+            fontFamily: "var(--oh-mono)",
+            cursor: "pointer",
+            "&:hover": { bgcolor: "var(--oh-fill-2)" },
+            "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+          }}
+        >
+          <FileIcon sx={{ fontSize: 13, color: "var(--oh-label-2)" }} />
+          {baseName(f)}
+        </Box>
+      ))}
+    </Box>
+  );
 }
 
 function WorkLine({
@@ -268,7 +326,14 @@ export function MessageList({
           ) : null;
         // Folded: the steps between the question and the answer are hidden.
         if (folded && work && m.role === "assistant" && i !== work.final) {
-          return workLine ? <Box key={m.id}>{workLine}</Box> : null;
+          return workLine ? (
+            <Box key={m.id}>
+              {workLine}
+              {fileActions?.preview && (
+                <TurnFiles files={turnFiles(messages.slice(work.start, work.end + 1))} onPreview={fileActions.preview} />
+              )}
+            </Box>
+          ) : null;
         }
         const hideCalls = folded && !!work;
         const turn = ends.get(i);
