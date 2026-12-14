@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "list",
     "transcript",
     "skills",
+    "sleep",
     "help",
     "--help",
     "-h",
@@ -158,6 +159,9 @@ enum Command {
     /// Install, list, update or remove skill packs from GitHub.
     #[command(subcommand)]
     Skills(SkillsCmd),
+    /// Sleep mode, Phase 0: review recent chats and print the memory and
+    /// wiki changes a night would propose. Writes nothing.
+    Sleep(SleepCmd),
     /// Export a chat as Markdown. Use `list chats` for ids.
     Transcript {
         /// The chat's id, as `run` and `list chats` print it.
@@ -172,6 +176,47 @@ enum Command {
         #[arg(long, short = 'o', value_name = "FILE")]
         out: Option<String>,
     },
+}
+
+#[derive(Args, Debug)]
+struct SleepCmd {
+    /// Required for now: Phase 0 only reports what a night would change.
+    #[arg(long)]
+    dry_run: bool,
+    /// backend::model key that digests and consolidates.
+    #[arg(long, short = 'm')]
+    model: String,
+    /// A second model for the verify step. Defaults to --model.
+    #[arg(long, value_name = "MODEL")]
+    verify_model: Option<String>,
+    /// Skip the verify step (faster, but unsupported claims stay in).
+    #[arg(long)]
+    no_verify: bool,
+    /// Read chats updated at or after this time (RFC 3339 or YYYY-MM-DD).
+    #[arg(long, conflicts_with = "days")]
+    since: Option<String>,
+    /// Read chats from the last N days.
+    #[arg(long, default_value_t = 7)]
+    days: u32,
+    /// Only chats in this project (id or name). Repeat for more.
+    #[arg(long = "project", value_name = "PROJECT")]
+    projects: Vec<String>,
+    /// Read at most this many chats, newest first.
+    #[arg(long)]
+    max_chats: Option<usize>,
+    /// Stop after this many minutes; the result says stoppedEarly.
+    #[arg(long)]
+    max_minutes: Option<u64>,
+    /// Leave out chats with no folder and no project.
+    #[arg(long)]
+    no_scratch: bool,
+    /// Context window in tokens. Default: the model's automatic window.
+    #[arg(long)]
+    window: Option<u32>,
+    /// Read chats, memories and projects from this JSON file instead of the
+    /// database (the bench fixture format).
+    #[arg(long, value_name = "FILE")]
+    from: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -527,6 +572,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::List { .. } => "list",
         Command::Transcript { .. } => "transcript",
         Command::Skills(_) => "skills",
+        Command::Sleep(_) => "sleep",
     };
     let out = Out {
         jsonl: cli.jsonl,
@@ -577,6 +623,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
         Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
+        Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
         Command::Transcript {
             conversation,
             no_tools,
@@ -1170,6 +1217,52 @@ fn difference_gate(comparison: &cards::Comparison) -> Gate {
     }
 }
 
+async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outcome> {
+    if !cmd.dry_run {
+        return Err(AppError::Other(
+            "sleep only runs with --dry-run for now: it reports what a night would change and writes nothing".into(),
+        ));
+    }
+    let since = crate::sleep::since_from(cmd.since.as_deref(), cmd.days);
+    let opts = crate::sleep::Options {
+        model: cmd.model,
+        verify_model: cmd.verify_model,
+        since: Some(since),
+        projects: cmd.projects,
+        max_chats: cmd.max_chats,
+        max_minutes: cmd.max_minutes,
+        include_scratch: !cmd.no_scratch,
+        verify: !cmd.no_verify,
+        window: cmd.window,
+    };
+    let inputs = match &cmd.from {
+        Some(file) => {
+            let mut inputs: crate::sleep::Inputs = serde_json::from_str(&read_text(file)?)
+                .map_err(|e| AppError::Other(format!("{file} is not sleep input JSON: {e}")))?;
+            if let Some(n) = opts.max_chats {
+                inputs.chats.truncate(n);
+            }
+            inputs
+        }
+        None => {
+            let conn = state.db.lock().unwrap();
+            crate::sleep::gather(&conn, &state.data_dir, &opts)?
+        }
+    };
+    let jsonl = out.jsonl;
+    let command = out.command;
+    let progress = move |v: Value| {
+        if jsonl {
+            print_line(&event_line(command, &v.to_string()));
+        }
+    };
+    let report = crate::sleep::dry_run(state, inputs, &opts, &progress).await?;
+    if cmd.from.is_none() {
+        crate::sleep::save_last(&state.db.lock().unwrap(), &report)?;
+    }
+    Outcome::plain(report)
+}
+
 async fn run_skills(state: &AppState, cmd: SkillsCmd) -> AppResult<Outcome> {
     use crate::skillpacks;
     let existing = || crate::skills::discover(&state.db.lock().unwrap(), &state.data_dir, None);
@@ -1288,6 +1381,49 @@ mod tests {
     fn identifier_matches_tauri_config() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["identifier"], APP_IDENTIFIER);
+    }
+
+    #[test]
+    fn sleep_parses_and_needs_dry_run_flag_to_run() {
+        let args: Vec<OsString> = [
+            "openharness",
+            "sleep",
+            "--dry-run",
+            "-m",
+            "ollama::qwen4:latest",
+            "--project",
+            "Breakout",
+            "--project",
+            "Notes",
+            "--days",
+            "3",
+            "--no-verify",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        assert!(wants_cli(&args));
+        let cli = Cli::try_parse_from(args).unwrap();
+        let Command::Sleep(cmd) = cli.command else {
+            panic!("not sleep")
+        };
+        assert!(cmd.dry_run && cmd.no_verify);
+        assert_eq!(cmd.projects, ["Breakout", "Notes"]);
+        assert_eq!(cmd.days, 3);
+        assert!(
+            Cli::try_parse_from([
+                "openharness",
+                "sleep",
+                "--dry-run",
+                "-m",
+                "x",
+                "--since",
+                "2026-12-01",
+                "--days",
+                "2"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

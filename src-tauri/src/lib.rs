@@ -56,6 +56,7 @@ mod scratch;
 mod search;
 mod skillpacks;
 mod skills;
+mod sleep;
 mod steplimit;
 mod subagent;
 mod think;
