@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "test": "vitest run",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "bench": "node bench/run.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

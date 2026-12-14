@@ -1,0 +1,1 @@
+It's INVENTORY_HTTP_PORT (the INVENTORY_ prefix plus HTTP_PORT, in src/config/index.js); when it isn't set the server listens on 7319 from src/config/defaults.json.

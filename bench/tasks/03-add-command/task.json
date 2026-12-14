@@ -1,0 +1,7 @@
+{
+  "title": "Add a command to a small CLI",
+  "kind": "feature",
+  "prompt": "Add a `done` command to this todo CLI. `node todo.js done 2` marks the second item in the list as done and prints `Done: <text>`. `node todo.js list` should then show done items as `2. [x] <text>` and open ones as `1. [ ] <text>`. A number that doesn't exist should print an error to stderr and exit with code 1. Keep the existing commands working and keep the todos.json format compatible with the existing file.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Fix a game logic bug from a player's report",
+  "kind": "bug fix",
+  "prompt": "Players say this brick game ends with \"You win!\" right after level 3, but there are 4 levels. Fix it so every level is played before the win screen. There are no tests; the game logic is in game.js.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}
