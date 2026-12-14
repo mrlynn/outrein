@@ -402,25 +402,42 @@ pub fn shell_argv(
     command: &str,
     status: SandboxStatus,
 ) -> (String, Vec<String>) {
-    let (shell, flag) = if cfg!(target_os = "macos") {
-        ("/bin/zsh", "-lc")
-    } else {
-        ("/bin/sh", "-c")
-    };
+    let (shell, mut args) = shell_command(command);
     match status {
-        SandboxStatus::Active => (
-            "/usr/bin/sandbox-exec".into(),
+        SandboxStatus::Active => {
+            let mut wrapped = vec!["-p".into(), seatbelt_profile_in(workspace, extra), shell];
+            wrapped.append(&mut args);
+            ("/usr/bin/sandbox-exec".into(), wrapped)
+        }
+        SandboxStatus::Off | SandboxStatus::Unsupported(_) => (shell, args),
+    }
+}
+
+/// Hands the command from the login shell to bash. Read with `"$1"`, the
+/// command is never parsed by zsh itself.
+const BASH_HOP: &str = "exec /bin/bash -c \"$1\"";
+
+/// The shell a command runs in, and its arguments, with the command last.
+///
+/// Models write bash. On macOS a zsh login shell loads the user's PATH
+/// (Homebrew, nvm), then hands the command to bash, so zsh-only parsing never
+/// applies: zsh reads a word like `===` as `=cmd` path expansion and fails
+/// with "== not found", and leaves unmatched globs as errors.
+pub fn shell_command(command: &str) -> (String, Vec<String>) {
+    if cfg!(target_os = "macos") {
+        (
+            "/bin/zsh".into(),
             vec![
-                "-p".into(),
-                seatbelt_profile_in(workspace, extra),
-                shell.into(),
-                flag.into(),
+                "-lc".into(),
+                BASH_HOP.into(),
+                "openharness".into(),
                 command.into(),
             ],
-        ),
-        SandboxStatus::Off | SandboxStatus::Unsupported(_) => {
-            (shell.into(), vec![flag.into(), command.into()])
-        }
+        )
+    } else if Path::new("/bin/bash").is_file() {
+        ("/bin/bash".into(), vec!["-c".into(), command.into()])
+    } else {
+        ("/bin/sh".into(), vec!["-c".into(), command.into()])
     }
 }
 
@@ -600,8 +617,13 @@ pub async fn execute_in(
                 Ok(v) => v,
                 Err(e) => return ToolOutput::err(e),
             };
-            match resolve(ws, p).and_then(|f| read_ranged(ws, &f, offset, limit, staged)) {
+            let file = match resolve(ws, p) {
+                Ok(f) => f,
+                Err(e) => return ToolOutput::err(e),
+            };
+            match read_ranged(ws, &file, offset, limit, staged) {
                 Ok(s) => ToolOutput::ok(s),
+                Err(e) if !file.exists() => ToolOutput::err(missing_file(ws, p, &file, staged, &e)),
                 Err(e) => ToolOutput::err(e),
             }
         }
@@ -808,6 +830,45 @@ fn list_dir(
     }
     Ok(out)
 }
+
+/// For a path that doesn't exist: what is really there, so the model reads
+/// a real file next instead of guessing another path.
+fn missing_file(
+    ws: &Path,
+    rel: &str,
+    file: &Path,
+    staged: Option<&dyn ReadThrough>,
+    err: &str,
+) -> String {
+    let Ok(root) = ws.canonicalize() else {
+        return err.to_string();
+    };
+    let mut dir = file.parent().map(Path::to_path_buf).unwrap_or(root.clone());
+    while !dir.is_dir() && dir.starts_with(&root) && dir != root {
+        match dir.parent() {
+            Some(p) => dir = p.to_path_buf(),
+            None => break,
+        }
+    }
+    if !dir.starts_with(&root) {
+        dir = root.clone();
+    }
+    let shown = ignore::rel_path(&root, &dir);
+    let listing = list_dir(ws, &dir, staged).unwrap_or_default();
+    let mut lines: Vec<&str> = listing.lines().collect();
+    let more = lines.len().saturating_sub(MISSING_LISTING);
+    lines.truncate(MISSING_LISTING);
+    let mut out = format!(
+        "`{rel}` does not exist ({err}). Don't guess paths: here is what `{shown}` contains. Use list_dir or glob to look further.\n{}",
+        lines.join("\n")
+    );
+    if more > 0 {
+        out.push_str(&format!("\n… and {more} more"));
+    }
+    out
+}
+
+const MISSING_LISTING: usize = 40;
 
 fn read_ranged(
     workspace: &Path,
@@ -1736,6 +1797,72 @@ mod tests {
             ),
         );
         assert_ne!(fallback, "/usr/bin/sandbox-exec");
+    }
+
+    #[tokio::test]
+    async fn a_missing_file_shows_what_is_there() {
+        let ws = tmp();
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::write(ws.join("src/game.js"), "x").unwrap();
+        std::fs::write(ws.join("package.json"), "{}").unwrap();
+        let http = reqwest::Client::new();
+        let out = execute(
+            "read_file",
+            &json!({"path": "app/page.tsx"}),
+            Some(&ws),
+            &http,
+        )
+        .await;
+        assert!(!out.ok);
+        assert!(
+            out.content.contains("`app/page.tsx` does not exist"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains("package.json"), "{}", out.content);
+        assert!(out.content.contains("src/"), "{}", out.content);
+        let nested = execute(
+            "read_file",
+            &json!({"path": "src/nope.js"}),
+            Some(&ws),
+            &http,
+        )
+        .await;
+        assert!(
+            nested.content.contains("`src` contains"),
+            "{}",
+            nested.content
+        );
+        assert!(nested.content.contains("game.js"), "{}", nested.content);
+    }
+
+    #[test]
+    fn commands_run_in_bash_with_the_command_last() {
+        let (shell, args) = shell_command("echo ===");
+        assert_eq!(args.last().unwrap(), "echo ===");
+        if cfg!(target_os = "macos") {
+            assert_eq!(shell, "/bin/zsh");
+            assert!(args[1].contains("/bin/bash"));
+        } else if Path::new("/bin/bash").is_file() {
+            assert_eq!(shell, "/bin/bash");
+        }
+    }
+
+    #[tokio::test]
+    async fn bash_words_that_zsh_rejects_run_fine() {
+        let ws = tmp();
+        let policy = ShellPolicy { enabled: false };
+        let out = execute_with(
+            "run_shell",
+            &json!({"command": "echo ===; echo a*nomatch*; echo done"}),
+            Some(&ws),
+            &reqwest::Client::new(),
+            policy,
+        )
+        .await;
+        assert!(out.ok, "{}", out.content);
+        assert!(out.content.contains("==="), "{}", out.content);
+        assert!(out.content.contains("done"), "{}", out.content);
     }
 
     #[tokio::test]

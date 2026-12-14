@@ -6,12 +6,12 @@ import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit, type TurnVersions } from "../api";
 import { TurnActions, type RetryModel } from "./TurnActions";
-import { MessageBubble, ModelLabel } from "./MessageBubble";
+import { MessageBubble, ModelLabel, splitThink } from "./MessageBubble";
 import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
-import { formatDuration, summarizeWork } from "../ui/work";
+import { formatDuration, liveStatus, summarizeWork } from "../ui/work";
 
 interface Props {
   messages: Message[];
@@ -56,6 +56,32 @@ interface Props {
   lastRunStats?: string | null;
   /** Starts finished turns' tool work folded into one line. Default true. */
   foldWork?: boolean;
+  /** The turn's tool-step limit, for "step 12 of 50" while it runs. */
+  maxSteps?: number | null;
+}
+
+/** True when an assistant message has words to show: reply text or reasoning. */
+function hasWords(m: Message): boolean {
+  if (!m.content.trim()) return false;
+  const { visible, reasoning } = splitThink(m.content);
+  return !!(visible || reasoning);
+}
+
+/**
+ * Whether to name the model above assistant message `i`. A turn names it
+ * once, at its first message with something to show, and again only when a
+ * step runs on another model or route, so tool steps don't each repeat it.
+ */
+export function namesModel(messages: Message[], i: number): boolean {
+  const m = messages[i];
+  for (let j = i - 1; j >= 0; j--) {
+    const prev = messages[j];
+    if (prev.role === "user") return true;
+    if (prev.role !== "assistant") continue;
+    if (!hasWords(prev) && !prev.toolCalls?.length) continue;
+    return prev.model !== m.model || (prev.route ?? null) !== (m.route ?? null);
+  }
+  return true;
 }
 
 /** A turn's tool work, for folding it into one line. */
@@ -286,6 +312,7 @@ export function MessageList({
   currentModel,
   lastRunStats,
   foldWork = true,
+  maxSteps,
 }: Props) {
   const busy = streamingText !== null;
   const works = workTurns(messages);
@@ -339,12 +366,23 @@ export function MessageList({
         const turn = ends.get(i);
         // The newest turn's actions wait until its reply has finished.
         const showActions = !!turn && (onRetry || onBranch || versionOf.has(turn)) && !(busy && i === lastEnd);
-        const name = m.role === "assistant" && m.model ? modelName(m.model) : null;
+        const fullName = m.role === "assistant" && m.model ? modelName(m.model) : null;
+        // A folded turn shows only its answer, so the answer names the model.
+        const name = fullName && ((folded && work && i === work.final) || namesModel(messages, i)) ? fullName : null;
+        // Empty steps (only tool calls, or a reply that was all whitespace)
+        // get no bubble: an empty header between tool calls reads as noise.
+        const words = m.role !== "assistant" || hasWords(m);
+        const silentEnd = m.role === "assistant" && !words && !m.toolCalls?.length;
         const edit = m.role === "user" ? edits.get(m.id) : undefined;
         return (
           <Box key={m.id} data-message-id={m.id}>
             {workLine}
-            {(m.content || !m.toolCalls?.length || m.tokens) && (
+            {silentEnd && (!work || i === work.final) && (
+              <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)", mb: 2 }}>
+                {fullName ?? "The model"} ended this step without writing anything.
+              </Typography>
+            )}
+            {words && (
               <MessageBubble
                 role={m.role}
                 content={m.content}
@@ -367,7 +405,7 @@ export function MessageList({
                 sx={{
                   position: "relative",
                   mb: 2,
-                  mt: m.content ? -1 : 0,
+                  mt: words ? -1 : 0,
                   "&::before": {
                     content: '""',
                     position: "absolute",
@@ -379,7 +417,7 @@ export function MessageList({
                   },
                 }}
               >
-                {!m.content && name && <ModelLabel model={name} route={m.route} />}
+                {!words && name && <ModelLabel model={name} route={m.route} />}
                 {m.toolCalls.map((call) => (
                   <ToolCallCard
                     key={call.id}
@@ -459,6 +497,7 @@ export function MessageList({
           reasoning={streamingThink}
           model={showStreamingModel ? modelName(streamingModel) : null}
           route={showStreamingModel ? streamingRoute : null}
+          status={lastUser >= 0 ? liveStatus(messages.slice(lastUser + 1), maxSteps) : null}
           streaming
         />
       )}

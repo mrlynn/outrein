@@ -530,11 +530,12 @@ fn default_data_dir() -> Option<PathBuf> {
 
 async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
     match command {
-        Command::Run(cmd) => run_prompt(state, cmd, out).await,
-        Command::Goal(cmd) => run_goal(state, cmd, out).await,
-        Command::Probes(cmd) => run_probes(state, cmd, out).await,
-        Command::Lab(cmd) => run_lab(state, cmd, out).await,
-        Command::Card(cmd) => run_card(state, cmd, out).await,
+        // Boxed, so the biggest command's future doesn't sit inline here.
+        Command::Run(cmd) => Box::pin(run_prompt(state, cmd, out)).await,
+        Command::Goal(cmd) => Box::pin(run_goal(state, cmd, out)).await,
+        Command::Probes(cmd) => Box::pin(run_probes(state, cmd, out)).await,
+        Command::Lab(cmd) => Box::pin(run_lab(state, cmd, out)).await,
+        Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
         Command::Transcript {
             conversation,
@@ -739,8 +740,11 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let image_review = cmd.image_review.map(Toggle::on);
     let commit = cmd.commit.clone();
     let max_steps = cmd.max_steps;
+    // Each layer is boxed: a layer holds its inner future in both match arms,
+    // so unboxed the size doubles per layer and a debug build overflows the
+    // stack before the run starts.
     let run = async {
-        let inner = async {
+        let inner = Box::pin(async {
             match subagents {
                 Some(on) => {
                     agent::with_subagents(on, agent::run_unattended(state, args, policy, &channel))
@@ -748,43 +752,43 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
                 }
                 None => agent::run_unattended(state, args, policy, &channel).await,
             }
-        };
-        let inner = async {
+        });
+        let inner = Box::pin(async {
             match skills {
                 Some(on) => agent::with_skills(on, inner).await,
                 None => inner.await,
             }
-        };
-        let inner = async {
+        });
+        let inner = Box::pin(async {
             match web_search {
                 Some(on) => agent::with_web_search(on, inner).await,
                 None => inner.await,
             }
-        };
-        let inner = async {
+        });
+        let inner = Box::pin(async {
             match memory {
                 Some(on) => agent::with_memory(on, inner).await,
                 None => inner.await,
             }
-        };
-        let inner = async {
+        });
+        let inner = Box::pin(async {
             match image_gen {
                 Some(on) => agent::with_image_gen(on, inner).await,
                 None => inner.await,
             }
-        };
-        let inner = async {
+        });
+        let inner = Box::pin(async {
             match image_review {
                 Some(on) => crate::imagereview::with_review(on, inner).await,
                 None => inner.await,
             }
-        };
-        let inner = async {
+        });
+        let inner = Box::pin(async {
             match max_steps {
                 Some(n) => crate::steplimit::with_max_steps(n, inner).await,
                 None => inner.await,
             }
-        };
+        });
         match commit {
             Some(message) => agent::with_commit(message, inner).await,
             None => inner.await,
