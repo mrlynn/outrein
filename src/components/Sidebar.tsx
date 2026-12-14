@@ -15,6 +15,8 @@ import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import BackIcon from "@mui/icons-material/ChevronLeftRounded";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import AddIcon from "@mui/icons-material/AddRounded";
+import MoonIcon from "@mui/icons-material/BedtimeOutlined";
+import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
@@ -120,6 +122,16 @@ interface Props {
   onNewProject?: () => void;
   /** Moves a chat into a project, or out with null. */
   onMoveToProject?: (chatId: string, projectId: string | null) => void;
+  /** Opens the Go to Sleep dialog. */
+  onSleep?: () => void;
+  onOpenJournal?: () => void;
+  journalActive?: boolean;
+  /** Memory changes waiting in Morning review. */
+  journalBadge?: number;
+  /** Chats that sleep leaves alone. */
+  dreamExcluded?: string[];
+  /** Lets sleep read a chat, or not. */
+  onChatDreams?: (chatId: string, dream: boolean) => void;
 }
 
 interface Row {
@@ -310,6 +322,12 @@ export function Sidebar({
   onOpenProject,
   onNewProject,
   onMoveToProject,
+  onSleep,
+  onOpenJournal,
+  journalActive = false,
+  journalBadge = 0,
+  dreamExcluded = [],
+  onChatDreams,
 }: Props) {
   const { lab } = useFeatures();
   const marks = useRunMarks();
@@ -685,6 +703,19 @@ export function Sidebar({
         )}
       </Box>
 
+      {onOpenJournal && (
+        <Box sx={{ mx: 1, mb: 1, flexShrink: 0, display: "flex", flexDirection: "column" }}>
+          <LabItem
+            label="Dream Journal"
+            ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
+            hint={journalBadge ? `${journalBadge} to review` : undefined}
+            Icon={BookIcon}
+            active={journalActive}
+            onClick={onOpenJournal}
+          />
+        </Box>
+      )}
+
       {lab && (
         <Box
           component="nav"
@@ -753,6 +784,13 @@ export function Sidebar({
             {statusText}
           </Typography>
         </Tooltip>
+        {onSleep && (
+          <Tooltip title="Go to Sleep…">
+            <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep">
+              <MoonIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
         <Tooltip title="Settings (⌘,)">
           <IconButton size="small" onClick={onOpenSettings} aria-label="Settings">
             <SettingsIcon fontSize="small" />
@@ -819,6 +857,16 @@ export function Sidebar({
             }}
           >
             Remove from {projects.find((p) => p.id === menuConv.projectId)?.name}
+          </MenuItem>
+        )}
+        {onChatDreams && (
+          <MenuItem
+            onClick={() => {
+              onChatDreams(menu!.id, dreamExcluded.includes(menu!.id));
+              setMenu(null);
+            }}
+          >
+            {dreamExcluded.includes(menu?.id ?? "") ? "Let Sleep Read This Chat" : "Don't Dream About This Chat"}
           </MenuItem>
         )}
         {onArchive && (

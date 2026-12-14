@@ -484,11 +484,171 @@ export interface PackPreview {
   updateOf: string | null;
 }
 
+// ---------------------------------------------------------------- Sleep mode
+
+/** Sleep settings, saved under the `sleep` setting. */
+export interface SleepSettings {
+  model: string;
+  verifyModel: string;
+  /** 0 means no limit. */
+  maxMinutes: number;
+  onlyOnAc: boolean;
+  windDownMinutes: number;
+  firstNightDays: number;
+  /** "direct" files facts into wiki-enabled projects; "propose" holds them all. */
+  wikiWrites: "direct" | "propose";
+  excludedChats: string[];
+  excludedProjects: string[];
+  includeScratch: boolean;
+}
+
+export type SleepState = "awake" | "drowsy" | "asleep" | "waking";
+export type SleepStage = "settle" | "sort" | "consolidate" | "verify" | "file" | "wake";
+
+export interface StageSpan {
+  stage: SleepStage | string;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+/** A project star in the night sky, sized by its chats. */
+export interface SkyProject {
+  id: string;
+  name: string;
+  chats: number;
+}
+
+/** What the app is doing now. The `sleep-state` event sends it on each change. */
+export interface SleepStatus {
+  state: SleepState;
+  nightId: string | null;
+  startedAt: string | null;
+  stage: SleepStage | string | null;
+  detail: string | null;
+  n: number | null;
+  of: number | null;
+  hypnogram: StageSpan[];
+  projects: SkyProject[];
+  /** Chats still running while drowsy. */
+  waitingFor: number;
+  lastNight: string | null;
+  note: string | null;
+}
+
+export interface StartSleep {
+  model?: string;
+  maxMinutes?: number;
+  projects?: string[];
+  /** Sleep now, without waiting for running chats. */
+  force?: boolean;
+  allowBattery?: boolean;
+  trigger?: string;
+  since?: string;
+}
+
+export interface NightSummary {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  trigger: string;
+  /** running | done | woken | failed | skipped */
+  status: string;
+  model: string;
+  summary: string;
+  error: string | null;
+  pending: number;
+  seen: boolean;
+}
+
+export interface SourceChat {
+  id: string;
+  title: string;
+  date: string;
+}
+
+/** One thing a night learned: a memory change to review, or a wiki fact. */
+export interface SleepProposal {
+  id: string;
+  nightId: string;
+  target: "memory" | "wiki" | string;
+  /** memory: add | update | merge | retire. wiki: create | append. */
+  op: string;
+  projectId: string | null;
+  /** pending | kept | edited | rejected | wrong | held | applied */
+  status: string;
+  text: string;
+  page: string | null;
+  title: string | null;
+  reason: string | null;
+  verdict: string | null;
+  error: string | null;
+  memories: { id: string; text: string | null }[];
+  chats: SourceChat[];
+  sources: string[];
+}
+
+export interface WikiWrite {
+  projectId: string;
+  path: string;
+  existed: boolean;
+  undone: boolean;
+}
+
+export interface NightStats {
+  chats?: number;
+  messages?: number;
+  chunks?: number;
+  items?: number;
+  redactions?: number;
+}
+
+export interface NightApplied {
+  memoryProposals?: number;
+  pagesCreated?: number;
+  pagesUpdated?: number;
+  factsFiled?: number;
+  held?: number;
+}
+
+export interface NightDetail {
+  night: NightSummary;
+  since: string | null;
+  stages: StageSpan[];
+  stats: NightStats | null;
+  applied: NightApplied | null;
+  dropped: number;
+  proposals: SleepProposal[];
+  writes: WikiWrite[];
+  /** Project id → name. */
+  projects: Record<string, string>;
+}
+
+export type SleepDecision = "keep" | "edit" | "reject" | "wrong";
+
 export interface PackUpdateCheck {
   id: string;
   current: string;
   latest: string;
   upToDate: boolean;
+}
+
+/** One page as the wiki's index lists it. */
+export interface WikiPage {
+  path: string;
+  title: string;
+  summary: string;
+  category: string;
+}
+
+/** A project's wiki: pages the agent writes, sources the person adds. */
+export interface WikiInfo {
+  enabled: boolean;
+  dir: string;
+  pages: WikiPage[];
+  sources: string[];
+  /** Latest log headings, newest first, such as `[2026-12-14] create | pages/overview.md — …`. */
+  log: string[];
+  schema: string;
 }
 
 export interface SkillSettings {
@@ -1952,6 +2112,29 @@ export const api = {
   createSkill: (name: string, description: string, body: string) =>
     invoke<Skill>("create_skill", { name, description, body }),
   listLibrarySkills: () => invoke<string[]>("list_library_skills"),
+  sleepStatus: () => invoke<SleepStatus>("sleep_status"),
+  goToSleep: (options: StartSleep) => invoke<void>("go_to_sleep", { options }),
+  wakeUp: () => invoke<boolean>("wake_up"),
+  sleepNights: () => invoke<NightSummary[]>("sleep_nights"),
+  sleepNight: (id: string) => invoke<NightDetail>("sleep_night", { id }),
+  sleepPendingCount: () => invoke<number>("sleep_pending_count"),
+  sleepDecide: (id: string, action: SleepDecision, text?: string) =>
+    invoke<string>("sleep_decide", { id, action, text: text ?? null }),
+  sleepUndo: (night: string, project?: string) =>
+    invoke<{ restored: string[]; skipped: string[] }>("sleep_undo", { night, project: project ?? null }),
+  sleepFileHeld: (night: string, project: string) =>
+    invoke<{ created: number; updated: number; facts: number }>("sleep_file_held", { night, project }),
+  deleteNight: (id: string) => invoke<void>("delete_night", { id }),
+  getSleepSettings: () => invoke<SleepSettings>("get_sleep_settings"),
+  saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
+  setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
+  getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
+  setWikiEnabled: (project: string, enabled: boolean) => invoke<WikiInfo>("set_wiki_enabled", { project, enabled }),
+  readWikiPage: (project: string, path: string) => invoke<string>("read_wiki_page", { project, path }),
+  saveWikiPage: (project: string, path: string, content: string) =>
+    invoke<void>("save_wiki_page", { project, path, content }),
+  deleteWikiPage: (project: string, path: string) => invoke<void>("delete_wiki_page", { project, path }),
+  addWikiSources: (project: string, files: Attachment[]) => invoke<string[]>("add_wiki_sources", { project, files }),
   setSkillInvocation: (name: string, mode: "auto" | "manual") => invoke<void>("set_skill_invocation", { name, mode }),
   previewSkillPack: (source: string, workspace: string | null) =>
     invoke<PackPreview>("preview_skill_pack", { source, workspace }),

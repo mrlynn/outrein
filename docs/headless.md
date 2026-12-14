@@ -26,6 +26,8 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `card export ID` / `card import FILE` | Prints a card's portable JSON, or saves one. |
 | `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules\|chats\|goals` | Prints what the app knows about. |
 | `transcript ID [-o FILE] [--no-tools] [--max-result N]` | Exports a chat as Markdown: messages, models and tool calls with results. Without `-o` the Markdown is in the result's `markdown` field. |
+| `sleep -m MODEL` | Runs a real Sleep night, the same one the app runs: memory changes wait in the Dream Journal for Morning review, and facts go into the wikis of projects that have one turned on. Prints the night's journal entry, whose `night.status` says done, woken or failed. |
+| `sleep --dry-run -m MODEL` | Sleep mode, Phase 0: reads recent chats, memories and projects and prints the memory and wiki changes a night would propose, with timings. Writes nothing. See [Sleep Phase 0](#sleep-phase-0). |
 
 Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR` (without it, tools work in the chat's scratch folder, `~/Library/Application Support/dev.openharness.app/scratch/<chat id>`), `--add-dir DIR` (repeatable: another folder the tools may use, saved on the chat; a headless run never asks for other folders, so they stay closed), `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--subagents on|off` (offer the delegate tool whatever Settings say), `--skills on|off` (offer the skills catalog and `load_skill` whatever Settings say; a prompt starting with `/name` loads that skill either way), `--web-search on|off` (`off` hides `web_search`; `on` offers it when a provider is set up in Settings, and it is an Ask tool, so pair it with `--ask allow`), `--memory on|off` (`off` leaves out About you, memories and the `remember` tool for a clean run; on follows Settings › Memory), `--image-gen on|off` (`off` hides `image_generate` and `image_edit`; `on` offers them when an image backend is set up), `--image-review on|off` (a vision model checks each generated image and can ask for a redo), `--commit MESSAGE` (with `--review on --edits apply`, commit the applied files to git), `--max-steps N` (tool steps the turn may take before it stops without an answer, 5 to 500, or 0 for no limit; defaults to the Settings value, and to 50 when Settings say no limit, since nobody is there to press Stop. With or without a limit, a turn that repeats the same call with the same result four times stops and summarizes), `--no-tools`, `--no-mcp`, `--timeout SECS`, `--image PATH` (or `-i`, repeatable, up to 8), and `--file PATH` (or `-f`, repeatable, up to 10).
 
@@ -36,6 +38,21 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 `probes` and `lab` take `--save-card` to save the result as an experiment card.
 
 Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OPENHARNESS_DATA_DIR`) to use another data folder, for example a throwaway one in CI.
+
+## Sleep Phase 0
+
+`sleep --dry-run` runs the first stages of a Sleep night from the [PRD](prd-sleep-mode.md) and prints a report. It changes no memory, wiki or chat; the only thing it saves is a one-line summary of the last run under the `sleep.last_dry_run` setting.
+
+1. **Settle**: reads chats updated in the last `--days N` (7 by default) or since `--since DATE`, newest first. Every message, title and memory goes through a secret scrubber (API keys, tokens, private keys, passwords in URLs) before any prompt.
+2. **Sort**: one digest per chat (long chats in chunks sized to the model's window): a summary and items, each a fact, decision, preference, procedure or question, scoped personal, project or chat, and citing the messages it came from.
+3. **Consolidate**: personal items against saved memories (add, update, merge, retire), and project items per project as wiki page proposals.
+4. **Verify**: a short call per proposal checks the claim against the real text of the messages it cites. Unsupported proposals are dropped and listed under `dropped` with the reason.
+
+Options: `--model`/`-m`, `--verify-model M` (a second, often smaller, model for step 4), `--no-verify`, `--project NAME` (repeatable), `--max-chats N`, `--max-minutes N` (the report then says `stoppedEarly`), `--no-scratch` (leave out chats with no folder and no project), `--window N`, and `--from FILE` to read chats, memories and projects from a JSON file instead of the database. The sleep bench uses that: `node bench/sleep/run.mjs --bin path/to/openharness -m ollama::qwen4:latest`.
+
+### A real night
+
+Without `--dry-run`, `sleep` runs the night the app runs from Go to Sleep, and records it in the Dream Journal. It starts from the last night that finished (or `--since DATE`; the first night reads the last 7 days), keeps going when the Mac is on battery, and doesn't wait for running chats. It takes `-m`, `--since`, `--project` and `--max-minutes`; the tuning options above are for dry runs only. A real night writes no memory: the memory changes it finds wait for Morning review in the app. Project facts go straight into a project's wiki only if that wiki is on, and each night can be undone per project from the journal.
 
 ## Permissions without a person
 

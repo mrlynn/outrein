@@ -46,6 +46,8 @@ const COMMANDS: &[&str] = &[
     "list",
     "transcript",
     "skills",
+    "sleep",
+    "wiki",
     "help",
     "--help",
     "-h",
@@ -104,6 +106,24 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum WikiCmd {
+    /// Turn a project's wiki on, laying out its folder.
+    On { project: String },
+    /// Turn a project's wiki off. Its pages are kept.
+    Off { project: String },
+    /// List the wiki's pages, sources and latest log entries.
+    Show { project: String },
+    /// Print one page, such as index.md or pages/overview.md.
+    Read { project: String, page: String },
+    /// Add files (text or PDF) to the wiki's sources for the model to ingest.
+    Add {
+        project: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum SkillsCmd {
     /// List every skill and installed pack.
     List {
@@ -158,6 +178,12 @@ enum Command {
     /// Install, list, update or remove skill packs from GitHub.
     #[command(subcommand)]
     Skills(SkillsCmd),
+    /// Sleep mode: run a night over recent chats, filing project facts and
+    /// holding memory changes for Morning review. --dry-run writes nothing.
+    Sleep(SleepCmd),
+    /// Start, show or feed a project's wiki.
+    #[command(subcommand)]
+    Wiki(WikiCmd),
     /// Export a chat as Markdown. Use `list chats` for ids.
     Transcript {
         /// The chat's id, as `run` and `list chats` print it.
@@ -172,6 +198,52 @@ enum Command {
         #[arg(long, short = 'o', value_name = "FILE")]
         out: Option<String>,
     },
+}
+
+#[derive(Args, Debug)]
+struct SleepCmd {
+    /// Only report what a night would change; write nothing. Without it a
+    /// real night runs: wiki pages are written for projects whose wiki is
+    /// on, and memory changes wait in the app's Morning review.
+    #[arg(long)]
+    dry_run: bool,
+    /// backend::model key that digests and consolidates.
+    #[arg(long, short = 'm')]
+    model: String,
+    /// A second model for the verify step. Defaults to --model.
+    #[arg(long, value_name = "MODEL")]
+    verify_model: Option<String>,
+    /// Skip the verify step (faster, but unsupported claims stay in).
+    #[arg(long)]
+    no_verify: bool,
+    /// Read chats updated at or after this time (RFC 3339 or YYYY-MM-DD).
+    #[arg(long, conflicts_with = "days")]
+    since: Option<String>,
+    /// Read chats from the last N days.
+    #[arg(long, default_value_t = 7)]
+    days: u32,
+    /// Only chats in this project (id or name). Repeat for more.
+    #[arg(long = "project", value_name = "PROJECT")]
+    projects: Vec<String>,
+    /// Read at most this many chats, newest first.
+    #[arg(long)]
+    max_chats: Option<usize>,
+    /// Stop after this many minutes; the result says stoppedEarly.
+    #[arg(long)]
+    max_minutes: Option<u64>,
+    /// Leave out chats with no folder and no project.
+    #[arg(long)]
+    no_scratch: bool,
+    /// Context window in tokens. Default: the model's automatic window.
+    #[arg(long)]
+    window: Option<u32>,
+    /// Read chats, memories and projects from this JSON file instead of the
+    /// database (the bench fixture format).
+    #[arg(long, value_name = "FILE")]
+    from: Option<String>,
+    /// Keep every model reply in the report, for tuning prompts.
+    #[arg(long)]
+    raw: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -223,6 +295,10 @@ struct RunCmd {
     /// Continue this chat instead of starting a new one.
     #[arg(long, value_name = "ID")]
     conversation: Option<String>,
+    /// Start the chat in this project (id or name): its instructions, files
+    /// and, when it is on, its wiki.
+    #[arg(long, value_name = "PROJECT")]
+    project: Option<String>,
     /// Plan first, then act. The plan is approved as proposed.
     #[arg(long, value_enum)]
     plan: Option<Toggle>,
@@ -401,6 +477,7 @@ enum ListWhat {
     Rules,
     Chats,
     Goals,
+    Projects,
 }
 
 /// How results and events are printed.
@@ -527,6 +604,8 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::List { .. } => "list",
         Command::Transcript { .. } => "transcript",
         Command::Skills(_) => "skills",
+        Command::Sleep(_) => "sleep",
+        Command::Wiki(_) => "wiki",
     };
     let out = Out {
         jsonl: cli.jsonl,
@@ -577,6 +656,8 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
         Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
+        Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
+        Command::Wiki(cmd) => run_wiki(state, cmd),
         Command::Transcript {
             conversation,
             no_tools,
@@ -711,6 +792,10 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             }
             None => db::create_conversation(&conn, Some(model.clone()), workspace.clone())?.id,
         };
+        if let Some(name) = &cmd.project {
+            let project = find_project(&conn, name)?;
+            crate::projects::set_chat_project(&conn, &id, Some(&project.id))?;
+        }
         if let Some(p) = &profile {
             profiles::set_for_conversation(&conn, &id, Some(&p.id))?;
         }
@@ -1170,6 +1255,147 @@ fn difference_gate(comparison: &cards::Comparison) -> Gate {
     }
 }
 
+async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outcome> {
+    if !cmd.dry_run {
+        if cmd.from.is_some()
+            || cmd.raw
+            || cmd.no_verify
+            || cmd.window.is_some()
+            || cmd.max_chats.is_some()
+        {
+            return Err(AppError::Other(
+                "--from, --raw, --no-verify, --window and --max-chats only work with --dry-run"
+                    .into(),
+            ));
+        }
+        let project_ids = {
+            let conn = state.db.lock().unwrap();
+            cmd.projects
+                .iter()
+                .map(|p| find_project(&conn, p).map(|p| p.id))
+                .collect::<AppResult<Vec<_>>>()?
+        };
+        let start = crate::night::StartOptions {
+            model: Some(cmd.model),
+            max_minutes: cmd.max_minutes,
+            projects: project_ids,
+            force: true,
+            allow_battery: true,
+            trigger: Some("headless".into()),
+            since: cmd.since.clone(),
+        };
+        let jsonl = out.jsonl;
+        let command = out.command;
+        let emit = move |s: &crate::night::Status| {
+            if jsonl {
+                print_line(&event_line(
+                    command,
+                    &serde_json::to_string(s).unwrap_or_default(),
+                ));
+            }
+        };
+        let night = crate::night::run(state, start, &emit).await?;
+        let detail = crate::night::night_detail(&state.db.lock().unwrap(), &night.id)?;
+        return Outcome::plain(detail);
+    }
+    let since = crate::sleep::since_from(cmd.since.as_deref(), cmd.days);
+    let opts = crate::sleep::Options {
+        model: cmd.model,
+        verify_model: cmd.verify_model,
+        since: Some(since),
+        projects: cmd.projects,
+        max_chats: cmd.max_chats,
+        max_minutes: cmd.max_minutes,
+        include_scratch: !cmd.no_scratch,
+        verify: !cmd.no_verify,
+        window: cmd.window,
+        raw: cmd.raw,
+        ..Default::default()
+    };
+    let inputs = match &cmd.from {
+        Some(file) => {
+            let mut inputs: crate::sleep::Inputs = serde_json::from_str(&read_text(file)?)
+                .map_err(|e| AppError::Other(format!("{file} is not sleep input JSON: {e}")))?;
+            if let Some(n) = opts.max_chats {
+                inputs.chats.truncate(n);
+            }
+            inputs
+        }
+        None => {
+            let conn = state.db.lock().unwrap();
+            crate::sleep::gather(&conn, &state.data_dir, &opts)?
+        }
+    };
+    let jsonl = out.jsonl;
+    let command = out.command;
+    let progress = move |v: Value| {
+        if jsonl {
+            print_line(&event_line(command, &v.to_string()));
+        }
+    };
+    let report = crate::sleep::dry_run(state, inputs, &opts, &progress).await?;
+    if cmd.from.is_none() {
+        crate::sleep::save_last(&state.db.lock().unwrap(), &report)?;
+    }
+    Outcome::plain(report)
+}
+
+/// A project by id, or by name (case ignored).
+fn find_project(conn: &rusqlite::Connection, name: &str) -> AppResult<crate::projects::Project> {
+    let all = crate::projects::list(conn)?;
+    all.iter()
+        .find(|p| p.id == name)
+        .or_else(|| {
+            all.iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name.trim()))
+        })
+        .cloned()
+        .ok_or_else(|| AppError::Other(format!("no project `{name}`; `list projects` shows them")))
+}
+
+fn run_wiki(state: &AppState, cmd: WikiCmd) -> AppResult<Outcome> {
+    use crate::wiki;
+    let conn = state.db.lock().unwrap();
+    let data = &state.data_dir;
+    match cmd {
+        WikiCmd::On { project } => {
+            let p = find_project(&conn, &project)?;
+            wiki::set_enabled(&conn, data, &p.id, true)?;
+            Outcome::plain(wiki::info(&conn, data, &p.id)?)
+        }
+        WikiCmd::Off { project } => {
+            let p = find_project(&conn, &project)?;
+            wiki::set_enabled(&conn, data, &p.id, false)?;
+            Outcome::plain(wiki::info(&conn, data, &p.id)?)
+        }
+        WikiCmd::Show { project } => {
+            let p = find_project(&conn, &project)?;
+            Outcome::plain(wiki::info(&conn, data, &p.id)?)
+        }
+        WikiCmd::Read { project, page } => {
+            let p = find_project(&conn, &project)?;
+            let dir = wiki::dir(data, &p.id)?;
+            Outcome::plain(wiki::read_page(&dir, &page).map_err(AppError::Other)?)
+        }
+        WikiCmd::Add { project, files } => {
+            let p = find_project(&conn, &project)?;
+            let dir = wiki::dir(data, &p.id)?;
+            let mut added = Vec::new();
+            for f in files {
+                let bytes = std::fs::read(&f)
+                    .map_err(|e| AppError::Other(format!("could not read {}: {e}", f.display())))?;
+                let name = f
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "source".into());
+                let file = crate::attach::read(&name, &bytes)?;
+                added.push(wiki::add_source(&dir, &file.name, &file.text)?);
+            }
+            Outcome::plain(added)
+        }
+    }
+}
+
 async fn run_skills(state: &AppState, cmd: SkillsCmd) -> AppResult<Outcome> {
     use crate::skillpacks;
     let existing = || crate::skills::discover(&state.db.lock().unwrap(), &state.data_dir, None);
@@ -1249,6 +1475,7 @@ async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {
         ListWhat::Rules => Outcome::plain(crate::rules::list(&state.db.lock().unwrap())?),
         ListWhat::Chats => Outcome::plain(db::list_conversations(&state.db.lock().unwrap())?),
         ListWhat::Goals => Outcome::plain(crate::goal::list(&state.db.lock().unwrap())?),
+        ListWhat::Projects => Outcome::plain(crate::projects::list(&state.db.lock().unwrap())?),
     }
 }
 
@@ -1288,6 +1515,49 @@ mod tests {
     fn identifier_matches_tauri_config() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["identifier"], APP_IDENTIFIER);
+    }
+
+    #[test]
+    fn sleep_parses_and_needs_dry_run_flag_to_run() {
+        let args: Vec<OsString> = [
+            "openharness",
+            "sleep",
+            "--dry-run",
+            "-m",
+            "ollama::qwen4:latest",
+            "--project",
+            "Breakout",
+            "--project",
+            "Notes",
+            "--days",
+            "3",
+            "--no-verify",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        assert!(wants_cli(&args));
+        let cli = Cli::try_parse_from(args).unwrap();
+        let Command::Sleep(cmd) = cli.command else {
+            panic!("not sleep")
+        };
+        assert!(cmd.dry_run && cmd.no_verify);
+        assert_eq!(cmd.projects, ["Breakout", "Notes"]);
+        assert_eq!(cmd.days, 3);
+        assert!(
+            Cli::try_parse_from([
+                "openharness",
+                "sleep",
+                "--dry-run",
+                "-m",
+                "x",
+                "--since",
+                "2026-12-01",
+                "--days",
+                "2"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

@@ -38,6 +38,7 @@ mod mcp;
 mod memory;
 mod menu;
 mod nextstep;
+mod night;
 mod ollama;
 mod openai;
 mod packs;
@@ -56,6 +57,7 @@ mod scratch;
 mod search;
 mod skillpacks;
 mod skills;
+mod sleep;
 mod steplimit;
 mod subagent;
 mod think;
@@ -66,6 +68,7 @@ mod transcript;
 mod verify;
 mod vision;
 mod websearch;
+mod wiki;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1185,6 +1188,31 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, memory::REMEMBER_TOOL)?,
     });
+    for (name, description, risk) in [
+        (
+            wiki::READ_TOOL,
+            "Read a page of the project wiki. Offered in projects whose wiki is on.",
+            "Reads the project's wiki folder. Changes nothing.",
+        ),
+        (
+            wiki::SEARCH_TOOL,
+            "Search the project wiki. Offered in projects whose wiki is on.",
+            "Reads the project's wiki folder. Changes nothing.",
+        ),
+        (
+            wiki::WRITE_TOOL,
+            "Create or update a wiki page, keeping its index and log. Offered in projects whose wiki is on.",
+            "Writes Markdown in the project's wiki folder, in the app's data. Never touches your files.",
+        ),
+    ] {
+        out.push(ToolSetting {
+            name: name.into(),
+            description: description.into(),
+            risk: risk.into(),
+            source: "Built-in".into(),
+            permission: agent::permission_for(&state, name)?,
+        });
+    }
     out.push(ToolSetting {
         name: imageops::TRANSFORM_TOOL.into(),
         description: "Resize, crop, rotate, flip, convert or annotate an image. Needs no model."
@@ -1880,6 +1908,186 @@ async fn preview_skill_pack_update(
 #[tauri::command]
 fn remove_skill_pack(state: State<'_, AppState>, id: String) -> AppResult<()> {
     skillpacks::remove(&state.data_dir, &id)
+}
+
+// ---- Sleep mode (night.rs) ----
+
+#[tauri::command]
+fn sleep_status() -> night::Status {
+    night::status()
+}
+
+/// Starts a night in the background. The `sleep-state` event reports it.
+#[tauri::command]
+async fn go_to_sleep(app: tauri::AppHandle, options: night::StartOptions) -> AppResult<()> {
+    if night::status().state != "awake" {
+        return Err(AppError::Other("OpenHarness is already asleep.".into()));
+    }
+    // Battery and model problems are reported before the screen changes.
+    {
+        let state = app.state::<AppState>();
+        let settings = night::load_settings(&state.db.lock().unwrap())?;
+        let model = options
+            .model
+            .clone()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(settings.model.clone());
+        if model.is_empty() {
+            return Err(AppError::Other("Pick a model to sleep with.".into()));
+        }
+        if settings.only_on_ac && !options.allow_battery && night::on_battery() {
+            return Err(AppError::Other(
+                "This Mac is on battery, so OpenHarness won't sleep. Plug it in, or allow sleeping on battery.".into(),
+            ));
+        }
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = handle.state::<AppState>();
+        let emitter = handle.clone();
+        let emit = move |s: &night::Status| {
+            let _ = emitter.emit("sleep-state", s);
+        };
+        if let Err(e) = night::run(&state, options, &emit).await {
+            eprintln!("sleep: {e}");
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn wake_up() -> bool {
+    night::wake()
+}
+
+#[tauri::command]
+fn sleep_nights(state: State<'_, AppState>) -> AppResult<Vec<night::NightSummary>> {
+    night::list_nights(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn sleep_night(state: State<'_, AppState>, id: String) -> AppResult<night::NightDetail> {
+    let conn = state.db.lock().unwrap();
+    night::mark_seen(&conn, &id)?;
+    night::night_detail(&conn, &id)
+}
+
+#[tauri::command]
+fn sleep_pending_count(state: State<'_, AppState>) -> AppResult<usize> {
+    night::pending_count(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn sleep_decide(
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+    text: Option<String>,
+) -> AppResult<String> {
+    night::decide(&state.db.lock().unwrap(), &id, &action, text.as_deref())
+}
+
+#[tauri::command]
+fn sleep_undo(
+    state: State<'_, AppState>,
+    night: String,
+    project: Option<String>,
+) -> AppResult<night::Undone> {
+    night::undo(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &night,
+        project.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn sleep_file_held(
+    state: State<'_, AppState>,
+    night: String,
+    project: String,
+) -> AppResult<night::Filed> {
+    night::file_held(&state.db.lock().unwrap(), &state.data_dir, &night, &project)
+}
+
+#[tauri::command]
+fn delete_night(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    night::delete_night(&state.db.lock().unwrap(), &state.data_dir, &id)
+}
+
+#[tauri::command]
+fn get_sleep_settings(state: State<'_, AppState>) -> AppResult<night::SleepSettings> {
+    night::load_settings(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_sleep_settings(
+    state: State<'_, AppState>,
+    settings: night::SleepSettings,
+) -> AppResult<night::SleepSettings> {
+    night::save_settings(&state.db.lock().unwrap(), &settings)
+}
+
+#[tauri::command]
+fn set_chat_dreams(
+    state: State<'_, AppState>,
+    chat: String,
+    dream: bool,
+) -> AppResult<night::SleepSettings> {
+    night::set_chat_excluded(&state.db.lock().unwrap(), &chat, !dream)
+}
+
+#[tauri::command]
+fn get_wiki(state: State<'_, AppState>, project: String) -> AppResult<wiki::WikiInfo> {
+    wiki::info(&state.db.lock().unwrap(), &state.data_dir, &project)
+}
+
+#[tauri::command]
+fn set_wiki_enabled(
+    state: State<'_, AppState>,
+    project: String,
+    enabled: bool,
+) -> AppResult<wiki::WikiInfo> {
+    let conn = state.db.lock().unwrap();
+    wiki::set_enabled(&conn, &state.data_dir, &project, enabled)?;
+    wiki::info(&conn, &state.data_dir, &project)
+}
+
+#[tauri::command]
+fn read_wiki_page(state: State<'_, AppState>, project: String, path: String) -> AppResult<String> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    wiki::read_page(&dir, &path).map_err(AppError::Other)
+}
+
+#[tauri::command]
+fn save_wiki_page(
+    state: State<'_, AppState>,
+    project: String,
+    path: String,
+    content: String,
+) -> AppResult<()> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    wiki::save_by_person(&dir, &path, &content)
+}
+
+#[tauri::command]
+fn delete_wiki_page(state: State<'_, AppState>, project: String, path: String) -> AppResult<()> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    wiki::delete_page(&dir, &path)
+}
+
+/// Adds files the person picked to the wiki's sources, as text.
+#[tauri::command]
+fn add_wiki_sources(
+    state: State<'_, AppState>,
+    project: String,
+    files: Vec<attach::Attachment>,
+) -> AppResult<Vec<String>> {
+    let dir = wiki::dir(&state.data_dir, &project)?;
+    files
+        .iter()
+        .map(|f| wiki::add_source(&dir, &f.name, &f.text))
+        .collect()
 }
 
 /// Library skills, for the Lab's skill dial.
@@ -4013,6 +4221,25 @@ pub fn run() {
             create_skill,
             list_library_skills,
             set_skill_invocation,
+            get_wiki,
+            set_wiki_enabled,
+            sleep_status,
+            go_to_sleep,
+            wake_up,
+            sleep_nights,
+            sleep_night,
+            sleep_pending_count,
+            sleep_decide,
+            sleep_undo,
+            sleep_file_held,
+            delete_night,
+            get_sleep_settings,
+            save_sleep_settings,
+            set_chat_dreams,
+            read_wiki_page,
+            save_wiki_page,
+            delete_wiki_page,
+            add_wiki_sources,
             preview_skill_pack,
             read_skill_pack_file,
             install_skill_pack,

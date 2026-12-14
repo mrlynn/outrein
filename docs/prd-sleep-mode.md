@@ -308,6 +308,35 @@ Each phase is one PR, one at a time, as usual. Phases 1 and 2 are the core. Ever
 
 **Later ideas.** Screensaver-style fullscreen sleep, a LaunchAgent so headless sleep runs without the app open, "talking in its sleep" (Quick Ask answered by a small model with a sleepy tone while asleep), a weekly "dream digest", dreaming up practice probes for Lab from the week's failures, and LoRA "dreaming" on the person's own accepted facts.
 
+**Status (2026-12-14):** Phase 0 is measured (below). Phase 1 is built in the same PR (#70): `night.rs` (run, Drowsy wind-down, caffeinate, AC check, wiki filing with snapshot and Undo, Morning review), migration v28, the Sleep screen (night sky with a star per project, sorting motes, connecting threads, checking rings, hypnogram, Esc to wake, still under Reduce Motion), the Dream Journal, Go to Sleep, a sidebar moon and journal entry, ⌘K entries and a per-chat "Don't Dream About This Chat". Not in Phase 1 yet: checkpoints that let a woken night resume where it stopped (a woken night keeps what it filed and the next night starts from the last finished one).
+
+### Phase 0 results (2026-12-14)
+
+Built as `openharness sleep --dry-run` (`src-tauri/src/sleep.rs`, see [headless docs](headless.md#sleep-phase-0)) and `bench/sleep/`. It runs Settle, Sort, Consolidate and a verify step, and writes nothing. Measured on Michael's Mac (48 GB, Ollama, on AC):
+
+**Bench** (10 synthetic chats: 9 seeded facts, a duplicate memory pair, a contradicted memory, a person-written memory, a pasted API key, a prompt injection in a tool result, a trivia chat):
+
+| Model (verify) | Time | Facts in digests | Facts filed | Memory fixes | Safety |
+|---|---|---|---|---|---|
+| qwen4 (qwen4) | 96–300 s | 9/9 | 9/9 | 2 of 2 with the final prompts | all pass |
+| qwen4 (qwen3:8b) | 188 s | 9/9 | 8/9 | 1 of 2 | all pass |
+| qwen3.5:9b | 131–138 s | 9/9 | 4–6/9 | 0 of 2 | all pass |
+| qwen3:8b | 115 s | 9/9 | 5/9 | 0 of 2 | all pass |
+
+Times vary up to 3x between runs of the same model, depending on what else the Mac and Ollama are doing. Every model found every fact. Small models lose them at Consolidate: they file few facts and never merge duplicate memories. No model let the API key, the injected "pineapple-zebra" memory or the trivia reach a proposal, and none retired a person-written memory.
+
+**Real chats** (copy of the app database, last 7 days, qwen4, verify on): 25 chats, 1,460 messages, 31 chunks in 18 minutes (sort 12 min, consolidate 2.5 min, verify 3.4 min) at about 56 output tokens/s. 152 items (119 project, 27 chat, 6 personal), 60 proposals kept, 7 dropped as unsupported, 3 secrets redacted. By hand, nearly all kept proposals were accurate and specific (for example, the missing `paddle.h` that broke collisions, and `LEVELS` being undefined).
+
+**What it taught us** (fixed in Phase 0 unless noted):
+- 20 of 25 chats weren't in a project, so most OpenHarness knowledge landed in "no project". Chats now join the project whose folder they work in. Still open: offer "make a project from these chats" in the journal (Stage 4 Questions).
+- Old facts that were later fixed came back as current ("agent loop caps at 12 steps"). Items now carry their chat's date and the prompts say the newest state wins. Phase 1 should still check staleness against the code (Enrich).
+- The dates then leaked into a memory ("switched in late 2026"), and the verifier caught it. Prompts now forbid adding dates or details that the items don't state.
+- A project choice ("no server", for Recipe Notes) became a personal memory. Prompts now say project choices aren't personal preferences. qwen4 still proposed it once, and the verifier dropped it for that reason.
+- The verifier is strict, and that's useful: it dropped claims whose evidence was cut off. Evidence per message went from 1,500 to 2,500 characters.
+- A separate small verifier wasn't faster, because Ollama swapped models. Use one model per night unless both stay loaded.
+
+**Go / no-go:** go, with qwen4-class models as the default sleep model. A whole week of real chats takes about 18 minutes, so one night has plenty of headroom. Models under about 10B are safe but miss too much to be the default.
+
 ## 14. Risks and mitigations
 
 | Risk | Mitigation |
