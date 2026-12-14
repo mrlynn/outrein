@@ -139,6 +139,22 @@ pub fn update(conn: &Connection, id: &str, draft: ProjectDraft) -> AppResult<Pro
 }
 
 /// Deletes the project. Its chats stay, outside any project.
+/// Points the project at another folder. New chats in it start there.
+pub fn set_folder(conn: &Connection, id: &str, folder: &str) -> AppResult<Project> {
+    let folder = folder.trim();
+    if folder.is_empty() || !std::path::Path::new(folder).is_dir() {
+        return Err(AppError::Other(format!("{folder} is not a folder.")));
+    }
+    let n = conn.execute(
+        "UPDATE projects SET workspace = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, folder, db::now()],
+    )?;
+    if n == 0 {
+        return Err(AppError::Other("That project no longer exists.".into()));
+    }
+    get(conn, id)?.ok_or_else(|| AppError::Other("That project no longer exists.".into()))
+}
+
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE conversations SET project_id = NULL WHERE project_id = ?1",

@@ -54,7 +54,7 @@ import FlagIcon from "@mui/icons-material/FlagOutlined";
 import { GoalDialog } from "./components/GoalDialog";
 import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
-import { ScreenFrame, SectionHost, useChromeState } from "./components/frame";
+import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { SearchDialog } from "./components/SearchDialog";
@@ -1646,37 +1646,39 @@ export default function App() {
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
-              width={800}
+              column
               scrollRef={scroll.ref}
               footer={
                 <>
-                  {run.goal && run.goal.status !== "discarded" && !(run.goal.status === "merged" && !run.goal.reason) && (
-                    <GoalPanel
-                      goal={run.goal}
-                      busy={busy}
-                      onStop={run.stop}
-                      onContinue={continueGoal}
-                      onDiff={() => api.goalDiff(run.goal!.id)}
-                      onMerge={() => settleGoal("merge")}
-                      onDiscard={() => settleGoal("discard")}
-                      onOpenTrace={(id) => {
-                        setRunFocus(id);
-                        setRunPair(null);
-                        go("runs");
-                      }}
-                    />
-                  )}
-                  {run.plan && (
-                    <PlanReview plan={run.plan} disabled={run.planLocked} onDecide={run.decidePlan} />
-                  )}
-                  {run.review && (
-                    <ChangesetReview
-                      review={run.review}
-                      disabled={run.reviewLocked}
-                      onDecide={run.decideReview}
-                      commitTitle={current?.title}
-                    />
-                  )}
+                  <FooterColumn>
+                    {run.goal && run.goal.status !== "discarded" && !(run.goal.status === "merged" && !run.goal.reason) && (
+                      <GoalPanel
+                        goal={run.goal}
+                        busy={busy}
+                        onStop={run.stop}
+                        onContinue={continueGoal}
+                        onDiff={() => api.goalDiff(run.goal!.id)}
+                        onMerge={() => settleGoal("merge")}
+                        onDiscard={() => settleGoal("discard")}
+                        onOpenTrace={(id) => {
+                          setRunFocus(id);
+                          setRunPair(null);
+                          go("runs");
+                        }}
+                      />
+                    )}
+                    {run.plan && (
+                      <PlanReview plan={run.plan} disabled={run.planLocked} onDecide={run.decidePlan} />
+                    )}
+                    {run.review && (
+                      <ChangesetReview
+                        review={run.review}
+                        disabled={run.reviewLocked}
+                        onDecide={run.decideReview}
+                        commitTitle={current?.title}
+                      />
+                    )}
+                  </FooterColumn>
                   <Composer
                     inputRef={composerRef}
                     value={draft}
@@ -2091,6 +2093,12 @@ export default function App() {
         onClose={() => setGoalDialog((g) => ({ ...g, open: false }))}
         onStart={startGoal}
         onChooseWorkspace={chooseWorkspace}
+        onProjectFolder={(projectId, folder) => {
+          api
+            .setProjectFolder(projectId, folder)
+            .then((saved) => setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p))))
+            .catch((e: unknown) => setError(`Couldn't change the project's folder: ${e}`));
+        }}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />

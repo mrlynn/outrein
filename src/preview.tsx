@@ -8,7 +8,7 @@ import { MemorySection } from "./components/MemorySection";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
-import { ScreenFrame, useChromeState } from "./components/frame";
+import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
 import { ArtifactPanel } from "./components/ArtifactPanel";
@@ -1323,7 +1323,7 @@ function AttachScreen() {
     <ScreenFrame
       title="Q3 board report"
       active
-      width={800}
+      column
       footer={
         <Composer
           value="Why does the retry loop give up after three tries?"
@@ -1451,7 +1451,7 @@ function ModesScreen() {
     <ScreenFrame
       title="Fix the flaky upload test"
       active
-      width={800}
+      column
       footer={
         <Composer
           value=""
@@ -1830,7 +1830,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="Review the CSV parser"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value=""
@@ -1863,7 +1863,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="Review the CSV parser"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value="/re"
@@ -1893,7 +1893,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="Make a breakout folder"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value=""
@@ -1931,7 +1931,7 @@ function PreviewScreens() {
             <ScreenFrame
               title="Tip calculator"
               active
-              width={800}
+              column
               footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen2.5-coder:14b" />}
             >
               <MessageList
@@ -1957,7 +1957,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="Planting plan"
             active
-            width={800}
+            column
             footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy placeholder="Message qwen3:8b" />}
           >
             <MessageList
@@ -1983,7 +1983,7 @@ function PreviewScreens() {
           </ScreenFrame>
         )}
         {screen === "subagent-ask" && (
-          <ScreenFrame title="Add a --no-header flag" active width={800}>
+          <ScreenFrame title="Add a --no-header flag" active column>
             <MessageList
               messages={SUBAGENT_CHAT}
               streamingText=""
@@ -2006,18 +2006,20 @@ function PreviewScreens() {
           <ScreenFrame
             title="Goal: Add a --json flag to openharness list"
             active
-            width={860}
+            column
             footer={
               <>
-                <GoalPanel
-                  goal={screen === "goal-passed" ? GOAL_PASSED : GOAL_RUNNING}
-                  onStop={() => {}}
-                  onContinue={() => {}}
-                  onDiff={async () => ({ stat: "", patch: "", truncated: false })}
-                  onMerge={() => {}}
-                  onDiscard={() => {}}
-                  onOpenTrace={() => {}}
-                />
+                <FooterColumn>
+                  <GoalPanel
+                    goal={screen === "goal-passed" ? GOAL_PASSED : GOAL_RUNNING}
+                    onStop={() => {}}
+                    onContinue={() => {}}
+                    onDiff={async () => ({ stat: "", patch: "", truncated: false })}
+                    onMerge={() => {}}
+                    onDiscard={() => {}}
+                    onOpenTrace={() => {}}
+                  />
+                </FooterColumn>
                 <Composer
                   value=""
                   onChange={() => {}}
@@ -2047,13 +2049,25 @@ function PreviewScreens() {
             <GoalDialog
               open={screen === "goal-dialog"}
               workspace="/Users/me/code/openharness"
-              initialObjective="Add a --json flag to `openharness list` that prints compact JSON, with tests"
+              initialObjective="Runtime ReferenceError: LEVELS is not defined"
               modelLabel="qwen3-coder:30b"
               onClose={() => {}}
               onStart={() => {}}
               onChooseWorkspace={() => {}}
-              suggestionsFixture={GOAL_SUGGESTIONS}
-              foldersFixture={[{ path: "/Users/me/code/breakout", display: "~/code/breakout", scope: "always", exists: true }]}
+              suggestionsFixture={(folder) =>
+                folder.endsWith("breakout")
+                  ? { isRepo: false, branch: null, folder, checks: ["npm run build"], setup: "npm ci", installed: true }
+                  : GOAL_SUGGESTIONS
+              }
+              choicesFixture={{
+                choices: [
+                  { path: "/Users/me/code/openharness", source: "chat", recommended: false },
+                  { path: "/Users/me/code/breakout", source: "allowed", recommended: true, reason: "Its code mentions `LEVELS`." },
+                ],
+                projectId: "p1",
+                projectName: "Breakout Game",
+                projectFolder: "/Users/me/code/openharness",
+              }}
             />
           </ScreenFrame>
         )}
@@ -2061,10 +2075,12 @@ function PreviewScreens() {
           <ScreenFrame
             title="Add a --json flag"
             active
-            width={800}
+            column
             footer={
               <>
-                <PlanReview plan={PLAN_PREVIEW} onDecide={() => {}} />
+                <FooterColumn>
+                  <PlanReview plan={PLAN_PREVIEW} onDecide={() => {}} />
+                </FooterColumn>
                 <Composer
                   value=""
                   onChange={() => {}}
@@ -2143,7 +2159,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="What do you look like?"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value=""
@@ -2170,7 +2186,7 @@ function PreviewScreens() {
           </ScreenFrame>
         )}
         {screen === "imagegen-chat" && (
-          <ScreenFrame title="Make a triangle icon" active width={800}>
+          <ScreenFrame title="Make a triangle icon" active column>
             <MessageList
               messages={IMAGEGEN_CHAT}
               streamingText={null}
@@ -2187,7 +2203,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="What color is the shape?"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value="And this one?"
@@ -2217,7 +2233,7 @@ function PreviewScreens() {
           </ScreenFrame>
         )}
         {(screen === "find" || screen === "search") && (
-          <ScreenFrame title="Split the router" active width={800}>
+          <ScreenFrame title="Split the router" active column>
             <MessageList
               messages={RENDER_CHAT.slice(0, 2)}
               streamingText={null}
@@ -2236,7 +2252,7 @@ function PreviewScreens() {
           searchMessages={previewSearch}
         />
         {screen === "rendering" && (
-          <ScreenFrame title="Split the router" active width={800}>
+          <ScreenFrame title="Split the router" active column>
             <MessageList
               messages={RENDER_CHAT}
               streamingText={null}
@@ -2251,7 +2267,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="Name the app"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value=""
@@ -2287,7 +2303,7 @@ function PreviewScreens() {
           <ScreenFrame
             title="What is 17 × 23?"
             active
-            width={800}
+            column
             footer={
               <Composer
                 value=""
