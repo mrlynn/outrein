@@ -5,12 +5,16 @@ import { isTauri } from "@tauri-apps/api/core";
 import App from "./App";
 import { NotInTauri } from "./components/NotInTauri";
 import { PreviewApp } from "./preview";
+import { QuickAsk } from "./components/QuickAsk";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { initialScheme, makeTheme, systemAccent } from "./theme";
 import { ChromeProvider } from "./components/frame";
 import { FeaturesProvider } from "./features";
 import "./styles/native.css";
 
 if (isTauri()) document.documentElement.classList.add("native");
+const quickPanel = isTauri() && getCurrentWindow().label === "quick";
+if (quickPanel) document.documentElement.classList.add("quick-panel");
 const scheme = initialScheme();
 document.documentElement.setAttribute("data-oh-scheme", scheme);
 document.documentElement.style.colorScheme = scheme;
@@ -25,6 +29,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <ChromeProvider>
         {new URLSearchParams(window.location.search).get("preview") === "1" ? (
           <PreviewApp />
+        ) : quickPanel ? (
+          <QuickAsk />
         ) : isTauri() ? (
           <FeaturesProvider>
             <App />

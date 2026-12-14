@@ -1,0 +1,514 @@
+//! Quick Ask: a global hotkey opens a small floating window that answers with
+//! one model and no tools. ⌘↩ there moves the exchange into a full chat. A menu
+//! bar icon opens the panel, the main window, and any chat whose agent is
+//! still working.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use crate::db;
+use crate::error::{AppError, AppResult};
+
+const KEY: &str = "quick_ask";
+pub const WINDOW: &str = "quick";
+const TRAY: &str = "openharness-tray";
+pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
+/// Shortcuts offered in Settings. Free-form strings work too, as long as the
+/// global-hotkey parser takes them.
+pub const SHORTCUTS: &[&str] = &[
+    "Alt+Space",
+    "Control+Space",
+    "Alt+Shift+Space",
+    "Super+Shift+Space",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickAskSettings {
+    pub enabled: bool,
+    pub shortcut: String,
+    /// `backend::model`; empty means the model the panel used last, or the first one listed.
+    pub model: String,
+    /// Shows the menu bar icon.
+    pub menu_bar: bool,
+}
+
+impl Default for QuickAskSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shortcut: DEFAULT_SHORTCUT.into(),
+            model: String::new(),
+            menu_bar: true,
+        }
+    }
+}
+
+pub fn load(conn: &Connection) -> AppResult<QuickAskSettings> {
+    Ok(db::get_setting(conn, KEY)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
+}
+
+/// Checks the shortcut before saving it, so a typo can't leave the panel unreachable.
+pub fn save(conn: &Connection, mut s: QuickAskSettings) -> AppResult<QuickAskSettings> {
+    s.shortcut = s.shortcut.trim().to_string();
+    if s.shortcut.is_empty() {
+        s.shortcut = DEFAULT_SHORTCUT.into();
+    }
+    parse_shortcut(&s.shortcut)?;
+    s.model = s.model.trim().to_string();
+    db::set_setting(
+        conn,
+        KEY,
+        &serde_json::to_string(&s).map_err(|e| AppError::Other(e.to_string()))?,
+    )?;
+    Ok(s)
+}
+
+fn parse_shortcut(s: &str) -> AppResult<tauri_plugin_global_shortcut::Shortcut> {
+    s.parse().map_err(|e| {
+        AppError::Other(format!(
+            "\"{s}\" isn't a shortcut the system can register: {e}"
+        ))
+    })
+}
+
+/// `Alt+Space` as a Mac user reads it: `⌥Space`.
+pub fn display_shortcut(s: &str) -> String {
+    let mut mods = String::new();
+    let mut key = String::new();
+    for part in s.split('+').map(str::trim) {
+        match part.to_ascii_lowercase().as_str() {
+            "control" | "ctrl" => mods.push('⌃'),
+            "alt" | "option" => mods.push('⌥'),
+            "shift" => mods.push('⇧'),
+            "super" | "cmd" | "command" | "commandorcontrol" | "cmdorctrl" => mods.push('⌘'),
+            _ => key = part.to_string(),
+        }
+    }
+    // macOS lists modifiers in this order.
+    let order = ['⌃', '⌥', '⇧', '⌘'];
+    let mut sorted: Vec<char> = mods.chars().collect();
+    sorted.sort_by_key(|c| order.iter().position(|o| o == c));
+    format!("{}{}", sorted.into_iter().collect::<String>(), key)
+}
+
+/// One message of the panel's exchange, as the window keeps it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuickMessage {
+    pub role: String,
+    pub content: String,
+}
+
+/// What a Quick Ask stream sends the panel.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "camelCase")]
+pub enum QuickEvent {
+    Delta { text: String },
+    Done,
+    Error { message: String },
+}
+
+/// Stop flags for streams in flight, by the panel's request id.
+fn running() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
+    static RUNNING: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+    RUNNING.get_or_init(Default::default)
+}
+
+pub fn start_stream(id: &str) -> Arc<AtomicBool> {
+    let flag = Arc::new(AtomicBool::new(false));
+    running()
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), flag.clone());
+    flag
+}
+
+pub fn end_stream(id: &str) {
+    running().lock().unwrap().remove(id);
+}
+
+pub fn cancel(id: &str) {
+    if let Some(flag) = running().lock().unwrap().get(id) {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The system prompt: short answers, since the panel is small.
+pub const SYSTEM: &str = "You answer in a small floating window on the person's Mac. Be brief and direct: lead with the answer, use a short list or a code block only when it helps, and skip preamble. If the question needs files, tools or a long back and forth, answer what you can and say that the person can press ⌘Return to continue in a full chat.";
+
+pub fn wire(messages: &[QuickMessage]) -> Vec<crate::ollama::ChatMessage> {
+    let mut out = vec![crate::ollama::ChatMessage::text("system", SYSTEM)];
+    out.extend(
+        messages
+            .iter()
+            .filter(|m| (m.role == "user" || m.role == "assistant") && !m.content.trim().is_empty())
+            .map(|m| crate::ollama::ChatMessage::text(&m.role, m.content.clone())),
+    );
+    out
+}
+
+/// A chat title from the first question.
+pub fn title(messages: &[QuickMessage]) -> String {
+    let first = messages
+        .iter()
+        .find(|m| m.role == "user")
+        .map(|m| m.content.as_str())
+        .unwrap_or("");
+    crate::title_from(first)
+}
+
+// ---- Windows, hotkey and menu bar ----
+
+/// Shows the panel, making it on first use, or hides it when it is in front.
+pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            show(app);
+        }
+    } else {
+        show(app);
+    }
+}
+
+pub fn show<R: Runtime>(app: &AppHandle<R>) {
+    let w = match app.get_webview_window(WINDOW) {
+        Some(w) => w,
+        None => match build_window(app) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("Quick Ask window: {e}");
+                return;
+            }
+        },
+    };
+    let _ = w.center();
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = w.emit_to(WINDOW, "quick-ask-shown", ());
+}
+
+pub fn hide<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.hide();
+    }
+}
+
+fn build_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
+    let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::default())
+        .title("Quick Ask")
+        .inner_size(680.0, 72.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
+        .shadow(true)
+        .visible(false)
+        .focused(true)
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let builder = builder.effects(
+        tauri::window::EffectsBuilder::new()
+            .effect(tauri::window::Effect::Popover)
+            .state(tauri::window::EffectState::Active)
+            .radius(14.0)
+            .build(),
+    );
+    let w = builder.build()?;
+    let handle = w.clone();
+    // A panel that stays up behind other windows is clutter: clicking away hides it.
+    w.on_window_event(move |e| {
+        if let tauri::WindowEvent::Focused(false) = e {
+            let _ = handle.hide();
+        }
+    });
+    Ok(w)
+}
+
+/// Brings the main window forward, showing it if it was closed to the menu bar.
+pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Registers the hotkey from settings, replacing any earlier one. Returns the
+/// error text when the system refused it (another app may own it).
+pub fn register<R: Runtime>(app: &AppHandle<R>, s: &QuickAskSettings) -> Option<String> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    if !s.enabled {
+        return None;
+    }
+    let shortcut = match parse_shortcut(&s.shortcut) {
+        Ok(sc) => sc,
+        Err(e) => return Some(e.to_string()),
+    };
+    gs.on_shortcut(shortcut, |app, _, event| {
+        if event.state == ShortcutState::Pressed {
+            toggle(app);
+        }
+    })
+    .err()
+    .map(|e| {
+        format!(
+            "Couldn't use {}: {e}. Another app may already use it.",
+            display_shortcut(&s.shortcut)
+        )
+    })
+}
+
+/// A chat the menu bar lists while its agent is working.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunningChat {
+    pub id: String,
+    pub title: String,
+}
+
+fn tray_menu<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &QuickAskSettings,
+    running: &[RunningChat],
+) -> tauri::Result<Menu<R>> {
+    let menu = Menu::new(app)?;
+    let label = if s.enabled {
+        format!("Quick Ask\t{}", display_shortcut(&s.shortcut))
+    } else {
+        "Quick Ask".to_string()
+    };
+    menu.append(&MenuItem::with_id(
+        app,
+        "tray:quick",
+        label,
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "tray:open",
+        "Open OpenHarness",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "tray:new",
+        "New Chat",
+        true,
+        None::<&str>,
+    )?)?;
+    if !running.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            "tray:working",
+            "Working",
+            false,
+            None::<&str>,
+        )?)?;
+        for c in running.iter().take(8) {
+            let title: String = c.title.chars().take(40).collect();
+            menu.append(&MenuItem::with_id(
+                app,
+                format!("tray:chat:{}", c.id),
+                title,
+                true,
+                None::<&str>,
+            )?)?;
+        }
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&PredefinedMenuItem::quit(app, Some("Quit OpenHarness"))?)?;
+    Ok(menu)
+}
+
+/// The menu bar icon: a bracket pair, drawn as a template so macOS tints it.
+fn tray_image() -> tauri::image::Image<'static> {
+    const N: u32 = 36;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    let mut dot = |x: u32, y: u32| {
+        let i = ((y * N + x) * 4) as usize;
+        px[i + 3] = 255;
+    };
+    // Two square brackets, 3 px strokes, with a dot between them.
+    for y in 6..30 {
+        for t in 0..3 {
+            dot(6 + t, y);
+            dot(N - 7 - t, y);
+        }
+    }
+    for x in 6..14 {
+        for t in 0..3 {
+            dot(x, 6 + t);
+            dot(x, 27 + t);
+            dot(N - 1 - x, 6 + t);
+            dot(N - 1 - x, 27 + t);
+        }
+    }
+    for y in 15..21 {
+        for x in 15..21 {
+            dot(x, y);
+        }
+    }
+    tauri::image::Image::new_owned(px, N, N)
+}
+
+/// Adds, updates or removes the menu bar icon to match the settings.
+pub fn refresh_tray<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &QuickAskSettings,
+    running: &[RunningChat],
+) -> tauri::Result<()> {
+    if !s.menu_bar {
+        let _ = app.remove_tray_by_id(TRAY);
+        return Ok(());
+    }
+    let menu = tray_menu(app, s, running)?;
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        tray.set_menu(Some(menu))?;
+        let tip = if running.is_empty() {
+            "OpenHarness".to_string()
+        } else {
+            format!("OpenHarness · {} working", running.len())
+        };
+        tray.set_tooltip(Some(tip))?;
+        return Ok(());
+    }
+    TrayIconBuilder::with_id(TRAY)
+        .icon_templated(tray_image())
+        .tooltip("OpenHarness")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| {
+            let id = event.id().0.as_str();
+            match id {
+                "tray:quick" => show(app),
+                "tray:open" => show_main(app),
+                "tray:new" => {
+                    show_main(app);
+                    let _ = app.emit_to("main", "menu", "new-chat");
+                }
+                _ => {
+                    if let Some(chat) = id.strip_prefix("tray:chat:") {
+                        show_main(app);
+                        let _ = app.emit_to("main", "open-chat", chat);
+                    }
+                }
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// The chats the main window last reported as working, so a settings change can rebuild the menu.
+pub fn running_chats() -> &'static Mutex<Vec<RunningChat>> {
+    static RUNNING_CHATS: OnceLock<Mutex<Vec<RunningChat>>> = OnceLock::new();
+    RUNNING_CHATS.get_or_init(Default::default)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_default_and_round_trip() {
+        let conn = db::open_in_memory().unwrap();
+        let s = load(&conn).unwrap();
+        assert!(s.enabled && s.menu_bar);
+        assert_eq!(s.shortcut, "Alt+Space");
+        let saved = save(
+            &conn,
+            QuickAskSettings {
+                enabled: true,
+                shortcut: "  Control+Space ".into(),
+                model: " ollama::qwen3:4b ".into(),
+                menu_bar: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.shortcut, "Control+Space");
+        assert_eq!(saved.model, "ollama::qwen3:4b");
+        assert_eq!(load(&conn).unwrap(), saved);
+    }
+
+    #[test]
+    fn refuses_a_shortcut_the_system_cannot_parse() {
+        let conn = db::open_in_memory().unwrap();
+        let err = save(
+            &conn,
+            QuickAskSettings {
+                shortcut: "Alt+Banana".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Alt+Banana"));
+        // Empty falls back to the default rather than failing.
+        let s = save(
+            &conn,
+            QuickAskSettings {
+                shortcut: " ".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(s.shortcut, DEFAULT_SHORTCUT);
+        for s in SHORTCUTS {
+            assert!(parse_shortcut(s).is_ok(), "{s}");
+        }
+    }
+
+    #[test]
+    fn shows_shortcuts_the_mac_way() {
+        assert_eq!(display_shortcut("Alt+Space"), "⌥Space");
+        assert_eq!(display_shortcut("Super+Shift+Space"), "⇧⌘Space");
+        assert_eq!(display_shortcut("Shift+Control+K"), "⌃⇧K");
+    }
+
+    #[test]
+    fn wire_keeps_the_exchange_after_a_system_prompt() {
+        let m = |role: &str, content: &str| QuickMessage {
+            role: role.into(),
+            content: content.into(),
+        };
+        let w = wire(&[
+            m("user", "hi"),
+            m("assistant", ""),
+            m("tool", "x"),
+            m("assistant", "hello"),
+        ]);
+        let roles: Vec<&str> = w.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["system", "user", "assistant"]);
+        assert_eq!(
+            title(&[m("user", "What is the capital of France?")]),
+            "What is the capital of France?"
+        );
+    }
+
+    #[test]
+    fn cancel_sets_the_flag_of_that_stream_only() {
+        let a = start_stream("a");
+        let b = start_stream("b");
+        cancel("a");
+        assert!(a.load(Ordering::SeqCst));
+        assert!(!b.load(Ordering::SeqCst));
+        end_stream("a");
+        end_stream("b");
+        cancel("a");
+    }
+}

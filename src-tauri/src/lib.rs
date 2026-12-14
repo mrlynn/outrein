@@ -43,6 +43,7 @@ mod predict;
 mod probes;
 mod profiles;
 mod prompt_tools;
+mod quickask;
 mod repo_map;
 mod repro;
 mod router;
@@ -69,7 +70,7 @@ use std::sync::{Arc, Mutex};
 use rusqlite::Connection;
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 use agent::{ChatEvent, Decision, Pending};
 use db::{Conversation, Message};
@@ -1873,6 +1874,150 @@ fn stage_bakeoff_winner(
 }
 
 /// This Mac's memory in bytes, for recommending a model that fits.
+/// Quick Ask settings, with the shortcut as a Mac user reads it and any
+/// reason the system refused it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickAskView {
+    #[serde(flatten)]
+    settings: quickask::QuickAskSettings,
+    shortcut_label: String,
+    shortcut_error: Option<String>,
+    shortcuts: Vec<(String, String)>,
+}
+
+fn quick_view(settings: quickask::QuickAskSettings, error: Option<String>) -> QuickAskView {
+    QuickAskView {
+        shortcut_label: quickask::display_shortcut(&settings.shortcut),
+        shortcut_error: error,
+        shortcuts: quickask::SHORTCUTS
+            .iter()
+            .map(|s| (s.to_string(), quickask::display_shortcut(s)))
+            .collect(),
+        settings,
+    }
+}
+
+static QUICK_SHORTCUT_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+fn get_quick_ask(state: State<'_, AppState>) -> AppResult<QuickAskView> {
+    let s = quickask::load(&state.db.lock().unwrap())?;
+    Ok(quick_view(s, QUICK_SHORTCUT_ERROR.lock().unwrap().clone()))
+}
+
+#[tauri::command]
+fn set_quick_ask(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    settings: quickask::QuickAskSettings,
+) -> AppResult<QuickAskView> {
+    let s = quickask::save(&state.db.lock().unwrap(), settings)?;
+    let error = quickask::register(&app, &s);
+    *QUICK_SHORTCUT_ERROR.lock().unwrap() = error.clone();
+    let running = quickask::running_chats().lock().unwrap().clone();
+    quickask::refresh_tray(&app, &s, &running).map_err(|e| AppError::Other(e.to_string()))?;
+    let _ = app.emit("quick-ask-settings", ());
+    Ok(quick_view(s, error))
+}
+
+/// Streams one Quick Ask answer: no tools, a short system prompt, the panel's exchange so far.
+#[tauri::command]
+async fn quick_ask(
+    state: State<'_, AppState>,
+    id: String,
+    model: String,
+    messages: Vec<quickask::QuickMessage>,
+    on_event: Channel<quickask::QuickEvent>,
+) -> AppResult<()> {
+    let cancel = quickask::start_stream(&id);
+    let result = async {
+        let (client, name) = state.client_for(&model)?;
+        let params = context::GenParams {
+            temperature: Some(0.4),
+            think: Some(false),
+            ..context::GenParams::default()
+        };
+        client
+            .chat_stream(
+                &name,
+                &quickask::wire(&messages),
+                None,
+                &params,
+                &cancel,
+                |chunk| {
+                    if let Some(m) = chunk.message
+                        && !m.content.is_empty()
+                    {
+                        let _ = on_event.send(quickask::QuickEvent::Delta { text: m.content });
+                    }
+                    Ok(())
+                },
+            )
+            .await
+    }
+    .await;
+    quickask::end_stream(&id);
+    let _ = on_event.send(match &result {
+        Ok(()) => quickask::QuickEvent::Done,
+        Err(e) => quickask::QuickEvent::Error {
+            message: e.to_string(),
+        },
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_quick_ask(id: String) {
+    quickask::cancel(&id);
+}
+
+#[tauri::command]
+fn hide_quick_ask(app: tauri::AppHandle) {
+    quickask::hide(&app);
+}
+
+/// Saves the panel's exchange as a new chat and opens it in the main window.
+#[tauri::command]
+fn quick_ask_to_chat(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    model: String,
+    messages: Vec<quickask::QuickMessage>,
+) -> AppResult<String> {
+    let id = {
+        let conn = state.db.lock().unwrap();
+        let chat = db::create_conversation(&conn, Some(model.clone()), None)?;
+        for m in messages.iter().filter(|m| !m.content.trim().is_empty()) {
+            match m.role.as_str() {
+                "user" => db::insert_message(&conn, &chat.id, "user", &m.content, None)?,
+                "assistant" => {
+                    db::insert_message(&conn, &chat.id, "assistant", &m.content, Some(&model))?
+                }
+                _ => continue,
+            };
+        }
+        db::rename_conversation(&conn, &chat.id, &quickask::title(&messages))?;
+        chat.id
+    };
+    quickask::hide(&app);
+    quickask::show_main(&app);
+    let _ = app.emit_to("main", "open-chat", id.clone());
+    Ok(id)
+}
+
+/// The main window reports which chats are working, for the menu bar icon.
+#[tauri::command]
+fn set_running_chats(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    chats: Vec<quickask::RunningChat>,
+) -> AppResult<()> {
+    *quickask::running_chats().lock().unwrap() = chats.clone();
+    let s = quickask::load(&state.db.lock().unwrap())?;
+    quickask::refresh_tray(&app, &s, &chats).map_err(|e| AppError::Other(e.to_string()))
+}
+
 #[tauri::command]
 fn system_ram() -> Option<u64> {
     imageengine::ram_bytes()
@@ -3432,14 +3577,20 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let db_path = dir.join("openharness.db");
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
+            let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
             menu::install(app.handle(), lab)?;
+            *QUICK_SHORTCUT_ERROR.lock().unwrap() = quickask::register(app.handle(), &quick);
+            if let Err(e) = quickask::refresh_tray(app.handle(), &quick, &[]) {
+                eprintln!("menu bar icon: {e}");
+            }
             std::thread::spawn(move || {
                 if let Ok(conn) = db::open(&db_path) {
                     let _ = scratch::prune(&conn, &data_dir, std::time::SystemTime::now());
@@ -3495,6 +3646,13 @@ pub fn run() {
             search_chats,
             read_attachment,
             system_ram,
+            get_quick_ask,
+            set_quick_ask,
+            quick_ask,
+            cancel_quick_ask,
+            hide_quick_ask,
+            quick_ask_to_chat,
+            set_running_chats,
             set_chat_pinned,
             set_chat_archived,
             write_chat_title,
@@ -3636,13 +3794,28 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Never leave the image engine running after the app quits.
-            if let tauri::RunEvent::Exit = event
-                && let Some(state) = app.try_state::<AppState>()
-            {
-                state.image_engine.kill_now();
+            tauri::RunEvent::Exit => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.image_engine.kill_now();
+                }
             }
+            // Closing the main window keeps the app in the menu bar, so Quick Ask
+            // and running agents carry on; the Dock icon or menu bar brings it back.
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" && app.tray_by_id("openharness-tray").is_some() => {
+                api.prevent_close();
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => quickask::show_main(app),
+            _ => {}
         });
 }
 

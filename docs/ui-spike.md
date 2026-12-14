@@ -7,8 +7,9 @@ shipped in PR #54. Item 5 (attachments) shipped in PR #55. Item 6 (composer
 modes: Chat, Plan, Goal; Chat keeps its tools) shipped in PR #56. Item 7
 (Settings regrouped into General, Models, Agent & Tools, Connections, Images
 and Advanced, plus a first-run welcome that suggests a model by this Mac's
-memory and downloads it with progress) is built, which completes the day-one
-list. Mockups are static HTML
+memory and downloads it with progress) shipped in PR #57, which completes the
+day-one list. Next, by Michael's pick: Quick Ask and the menu bar icon (item 8)
+is built, then Projects (item 9). Mockups are static HTML
 in [`docs/ui-spike/mockups.html`](ui-spike/mockups.html) (open with `?s=chat`,
 `?s=chat&pro=1`, `?s=artifact`, `?s=quick`, `?s=settings`, `?s=onboard`).
 
