@@ -533,7 +533,8 @@ Propose changes as one JSON object, with no other text:
 ]}}
 
 Rules:
-- Items are dated. When they disagree, the newest one wins.
+- Items are dated. When they disagree, the newest one wins. The dates are for ordering only: never put a date or any detail into a memory that the items don't state.
+- A choice made for one project (its stack, its database, its setup) is not a personal preference. Only add what the person said about themselves or about all their work.
 - add: only for something new that is personal, durable and not already covered by a saved memory. Cite the items it comes from.
 - update: when a new item corrects or refines a saved memory. Cite the items.
 - merge: when two or more saved memories say the same thing.
@@ -581,6 +582,7 @@ Propose wiki changes as one JSON object, with no other text:
 Rules:
 - Group related facts on one page. Prefer updating an existing page from the index over creating a near-duplicate.
 - Each fact must stand alone and cite the items it comes from. Merge items that say the same thing.
+- Never add dates or details the items don't state.
 - Items are dated. When items disagree, or a later item shows something was fixed, changed or replaced, keep only the newest state; never file a bug as open if a newer item says it was fixed.
 - Leave out anything that only mattered in one chat.
 - At most 8 pages. An empty list is a fine answer.
