@@ -76,6 +76,9 @@ pub struct Inputs {
     pub projects: Vec<ProjectInput>,
     /// What earlier nights learned and still hold true.
     pub facts: Vec<crate::facts::Fact>,
+    /// Facts retired as no longer true, so a night doesn't learn them again.
+    #[serde(default)]
+    pub retired: Vec<crate::facts::Fact>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -275,9 +278,25 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
                 summary = Some(done_summary.clone());
             }
         }
+        // What sleep already knows, read back through dream_journal, and the
+        // answer built on it, are left out: a night must not learn its own
+        // dreams again (or revive facts it retired).
+        let mut echo = false;
         let messages = history[start..]
             .iter()
             .filter_map(|m| {
+                if m.role == "tool" && m.tool_name.as_deref() == Some(crate::dreams::DREAM_TOOL) {
+                    echo = true;
+                    return None;
+                }
+                if m.role == "user" {
+                    echo = false;
+                } else if m.role == "assistant" && echo {
+                    if m.tool_calls.as_ref().is_none_or(|c| c.is_empty()) {
+                        echo = false;
+                    }
+                    return None;
+                }
                 let text = match m.role.as_str() {
                     "user" => m.content.clone(),
                     "assistant" => {
@@ -339,11 +358,13 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
         .filter(|f| picked.is_empty() || picked.contains(&f.project_id))
         .filter(|f| !opts.excluded_projects.contains(&f.project_id))
         .collect();
+    let retired = crate::facts::list(conn, None, &["stale", "superseded"])?;
     Ok(Inputs {
         chats,
         memories,
         projects,
         facts,
+        retired,
     })
 }
 
@@ -1003,6 +1024,8 @@ pub struct Stats {
     pub deduped: usize,
     /// Items that only repeated a known fact.
     pub confirmed: usize,
+    /// Items that repeated a fact already retired as no longer true.
+    pub retired_repeats: usize,
     /// Known facts checked against changed files, and how many were out of date.
     pub rechecked: usize,
     pub outdated: usize,
@@ -1893,6 +1916,19 @@ pub async fn dry_run(
                     item_vecs.as_ref().and_then(|v| v.get(i)).map(Vec::as_slice),
                 )
             })
+            .filter(|(it, v)| {
+                let again = inputs.retired.iter().any(|f| {
+                    let fv = f
+                        .embedding
+                        .as_deref()
+                        .filter(|_| f.embed_model.is_some() && f.embed_model == embed_name);
+                    crate::facts::similarity((&it.text, *v), (&f.text, fv)) >= crate::facts::SAME
+                });
+                if again {
+                    night.stats.retired_repeats += 1;
+                }
+                !again
+            })
             .collect();
         let known_facts: Vec<(&crate::facts::Fact, Option<&[f32]>)> = inputs
             .facts
@@ -2562,6 +2598,52 @@ pub(crate) mod tests {
         assert_eq!(inputs.chats[0].id, new.id);
         // gather doesn't scrub; the night does, before any prompt.
         assert!(inputs.chats[0].messages[0].text.contains("sk-"));
+    }
+
+    #[test]
+    fn gather_leaves_out_what_sleep_already_told_the_chat() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let c = crate::db::create_conversation(&conn, Some("m".into()), None).unwrap();
+        crate::db::insert_message(&conn, &c.id, "user", "what did you dream about?", None).unwrap();
+        crate::db::insert_message(&conn, &c.id, "assistant", "", None).unwrap();
+        crate::db::insert_message_with(
+            &conn,
+            &c.id,
+            "tool",
+            "LEVELS is undefined in lib/game.js.",
+            None,
+            crate::db::MessageExtras {
+                tool_name: Some(crate::dreams::DREAM_TOOL.into()),
+                tool_ok: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        crate::db::insert_message(
+            &conn,
+            &c.id,
+            "assistant",
+            "I dreamed LEVELS is undefined.",
+            None,
+        )
+        .unwrap();
+        crate::db::insert_message(&conn, &c.id, "user", "Use MUI for the new panel.", None)
+            .unwrap();
+        let opts = Options {
+            since: Some("2024-01-01".into()),
+            include_scratch: true,
+            ..Default::default()
+        };
+        let inputs = gather(&conn, std::path::Path::new("/nonexistent"), &opts).unwrap();
+        let texts: Vec<_> = inputs.chats[0]
+            .messages
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect();
+        assert_eq!(
+            texts,
+            ["what did you dream about?", "Use MUI for the new panel."]
+        );
     }
 
     // ---- A whole dry-run night against a fake Ollama ----

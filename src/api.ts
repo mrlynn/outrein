@@ -619,6 +619,8 @@ export interface NightStats {
   deduped?: number;
   /** Known facts seen again. */
   confirmed?: number;
+  /** Items that repeated a fact already retired as no longer true. */
+  retiredRepeats?: number;
   /** Known facts checked again because their files changed. */
   rechecked?: number;
   /** Known facts found out of date. */
