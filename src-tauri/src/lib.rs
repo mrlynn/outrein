@@ -13,7 +13,9 @@ mod context;
 mod cost;
 mod db;
 mod diff;
+mod dreams;
 mod error;
+mod facts;
 mod failures;
 mod fingerprint;
 mod folders;
@@ -58,6 +60,7 @@ mod search;
 mod skillpacks;
 mod skills;
 mod sleep;
+mod sleepwhen;
 mod steplimit;
 mod subagent;
 mod think;
@@ -1182,6 +1185,14 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         permission: agent::permission_for(&state, imagegen::EDIT_TOOL)?,
     });
     out.push(ToolSetting {
+        name: dreams::DREAM_TOOL.into(),
+        description:
+            "Read the Dream Journal: what OpenHarness learned while asleep, night by night.".into(),
+        risk: "Reads the app's sleep records. Changes nothing.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, dreams::DREAM_TOOL)?,
+    });
+    out.push(ToolSetting {
         name: memory::REMEMBER_TOOL.into(),
         description: "Suggest a lasting fact about you to keep for later chats. Offered when memory suggestions are on in Settings › Memory.".into(),
         risk: "Saves one sentence to memory, which every chat then reads. Changes no files.".into(),
@@ -1941,6 +1952,12 @@ async fn go_to_sleep(app: tauri::AppHandle, options: night::StartOptions) -> App
             ));
         }
     }
+    spawn_night(&app, options);
+    Ok(())
+}
+
+/// Runs a night in the background; the `sleep-state` event reports it.
+fn spawn_night(app: &tauri::AppHandle, options: night::StartOptions) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = handle.state::<AppState>();
@@ -1952,7 +1969,12 @@ async fn go_to_sleep(app: tauri::AppHandle, options: night::StartOptions) -> App
             eprintln!("sleep: {e}");
         }
     });
-    Ok(())
+}
+
+/// The person used the app, which resets the idle clock for Sleep.
+#[tauri::command]
+fn sleep_activity() {
+    sleepwhen::touch();
 }
 
 #[tauri::command]
@@ -4097,6 +4119,28 @@ pub fn run() {
                     let _ = state.mcp.start(&s).await;
                 }
             });
+            // Sleep on a schedule or after idle time: checked once a minute.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+                loop {
+                    tick.tick().await;
+                    let why = {
+                        let state = handle.state::<AppState>();
+                        let conn = state.db.lock().unwrap();
+                        sleepwhen::check(&conn).unwrap_or(None)
+                    };
+                    if let Some(why) = why {
+                        spawn_night(
+                            &handle,
+                            night::StartOptions {
+                                trigger: Some(why.into()),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -4236,6 +4280,7 @@ pub fn run() {
             get_sleep_settings,
             save_sleep_settings,
             set_chat_dreams,
+            sleep_activity,
             read_wiki_page,
             save_wiki_page,
             delete_wiki_page,

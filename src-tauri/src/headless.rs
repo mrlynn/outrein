@@ -213,6 +213,17 @@ struct SleepCmd {
     /// A second model for the verify step. Defaults to --model.
     #[arg(long, value_name = "MODEL")]
     verify_model: Option<String>,
+    /// A smaller, faster model that digests chats. Defaults to --model.
+    #[arg(long, value_name = "MODEL")]
+    digest_model: Option<String>,
+    /// Ollama embedding model for folding repeats and matching known facts,
+    /// or "off". A real night defaults to the Sleep setting or an installed
+    /// nomic-embed-text; a dry run uses none unless given.
+    #[arg(long, value_name = "MODEL")]
+    embed_model: Option<String>,
+    /// Dry run only: read just what is new since the last real night.
+    #[arg(long)]
+    incremental: bool,
     /// Skip the verify step (faster, but unsupported claims stay in).
     #[arg(long)]
     no_verify: bool,
@@ -1262,9 +1273,10 @@ async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outco
             || cmd.no_verify
             || cmd.window.is_some()
             || cmd.max_chats.is_some()
+            || cmd.incremental
         {
             return Err(AppError::Other(
-                "--from, --raw, --no-verify, --window and --max-chats only work with --dry-run"
+                "--from, --raw, --no-verify, --window, --max-chats and --incremental only work with --dry-run"
                     .into(),
             ));
         }
@@ -1283,6 +1295,9 @@ async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outco
             allow_battery: true,
             trigger: Some("headless".into()),
             since: cmd.since.clone(),
+            verify_model: cmd.verify_model.clone(),
+            digest_model: cmd.digest_model.clone(),
+            embed_model: cmd.embed_model.clone(),
         };
         let jsonl = out.jsonl;
         let command = out.command;
@@ -1310,6 +1325,9 @@ async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outco
         verify: !cmd.no_verify,
         window: cmd.window,
         raw: cmd.raw,
+        digest_model: cmd.digest_model,
+        embed_model: cmd.embed_model.filter(|m| !m.eq_ignore_ascii_case("off")),
+        incremental: cmd.incremental,
         ..Default::default()
     };
     let inputs = match &cmd.from {

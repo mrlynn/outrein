@@ -490,6 +490,10 @@ export interface PackPreview {
 export interface SleepSettings {
   model: string;
   verifyModel: string;
+  /** A smaller, faster model that digests chats. Empty uses `model`. */
+  digestModel: string;
+  /** Ollama embedding model to fold repeats and match known facts. Empty picks an installed one; "off" uses none. */
+  embedModel: string;
   /** 0 means no limit. */
   maxMinutes: number;
   onlyOnAc: boolean;
@@ -500,10 +504,19 @@ export interface SleepSettings {
   excludedChats: string[];
   excludedProjects: string[];
   includeScratch: boolean;
+  /** Sleep at scheduleTime on scheduleDays. */
+  schedule: boolean;
+  /** Local time, HH:MM. */
+  scheduleTime: string;
+  /** 0 = Sunday. */
+  scheduleDays: number[];
+  /** Sleep after idleMinutes with no use of the app. */
+  idle: boolean;
+  idleMinutes: number;
 }
 
 export type SleepState = "awake" | "drowsy" | "asleep" | "waking";
-export type SleepStage = "settle" | "sort" | "consolidate" | "verify" | "file" | "wake";
+export type SleepStage = "settle" | "recheck" | "sort" | "embed" | "consolidate" | "verify" | "file" | "wake";
 
 export interface StageSpan {
   stage: SleepStage | string;
@@ -600,6 +613,18 @@ export interface NightStats {
   chunks?: number;
   items?: number;
   redactions?: number;
+  /** Messages already read on an earlier night. */
+  skippedMessages?: number;
+  /** Items folded into a near-identical one. */
+  deduped?: number;
+  /** Known facts seen again. */
+  confirmed?: number;
+  /** Items that repeated a fact already retired as no longer true. */
+  retiredRepeats?: number;
+  /** Known facts checked again because their files changed. */
+  rechecked?: number;
+  /** Known facts found out of date. */
+  outdated?: number;
 }
 
 export interface NightApplied {
@@ -608,6 +633,12 @@ export interface NightApplied {
   pagesUpdated?: number;
   factsFiled?: number;
   held?: number;
+  factsNew?: number;
+  factsConfirmed?: number;
+  factsSuperseded?: number;
+  factsOutdated?: number;
+  factsFaded?: number;
+  linesStruck?: number;
 }
 
 export interface NightDetail {
@@ -2127,6 +2158,7 @@ export const api = {
   deleteNight: (id: string) => invoke<void>("delete_night", { id }),
   getSleepSettings: () => invoke<SleepSettings>("get_sleep_settings"),
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
+  sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
   setWikiEnabled: (project: string, enabled: boolean) => invoke<WikiInfo>("set_wiki_enabled", { project, enabled }),

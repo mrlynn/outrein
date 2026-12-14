@@ -452,6 +452,13 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
                   <Stat value={detail.stats?.chats} label="chats read" />
                   <Stat value={detail.stats?.messages} label="messages" />
                   <Stat value={detail.stats?.items} label="things noticed" />
+                  {!!detail.stats?.skippedMessages && <Stat value={detail.stats.skippedMessages} label="already read" />}
+                  {!!detail.stats?.deduped && <Stat value={detail.stats.deduped} label="repeats folded" />}
+                  {!!detail.applied?.factsConfirmed && <Stat value={detail.applied.factsConfirmed} label="known facts seen again" />}
+                  {!!detail.stats?.rechecked && <Stat value={detail.stats.rechecked} label="rechecked against code" />}
+                  {!!(detail.applied?.factsOutdated || detail.applied?.factsSuperseded) && (
+                    <Stat value={(detail.applied?.factsOutdated ?? 0) + (detail.applied?.factsSuperseded ?? 0)} label="retired as out of date" />
+                  )}
                   <Stat value={detail.dropped} label="dropped as unsure" />
                   <Stat value={detail.stats?.redactions} label="secrets hidden" />
                   <Stat value={n.endedAt ? elapsed(Date.parse(n.endedAt) - Date.parse(n.startedAt)) : undefined} label="asleep" />
