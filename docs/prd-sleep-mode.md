@@ -308,6 +308,8 @@ Each phase is one PR, one at a time, as usual. Phases 1 and 2 are the core. Ever
 
 **Later ideas.** Screensaver-style fullscreen sleep, a LaunchAgent so headless sleep runs without the app open, "talking in its sleep" (Quick Ask answered by a small model with a sleepy tone while asleep), a weekly "dream digest", dreaming up practice probes for Lab from the week's failures, and LoRA "dreaming" on the person's own accepted facts.
 
+**Status (2026-12-14):** Phase 0 is measured (below). Phase 1 is built in the same PR (#70): `night.rs` (run, Drowsy wind-down, caffeinate, AC check, wiki filing with snapshot and Undo, Morning review), migration v28, the Sleep screen (night sky with a star per project, sorting motes, connecting threads, checking rings, hypnogram, Esc to wake, still under Reduce Motion), the Dream Journal, Go to Sleep, a sidebar moon and journal entry, ⌘K entries and a per-chat "Don't Dream About This Chat". Not in Phase 1 yet: checkpoints that let a woken night resume where it stopped (a woken night keeps what it filed and the next night starts from the last finished one).
+
 ### Phase 0 results (2026-12-14)
 
 Built as `openharness sleep --dry-run` (`src-tauri/src/sleep.rs`, see [headless docs](headless.md#sleep-phase-0)) and `bench/sleep/`. It runs Settle, Sort, Consolidate and a verify step, and writes nothing. Measured on Michael's Mac (48 GB, Ollama, on AC):
