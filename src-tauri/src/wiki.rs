@@ -454,7 +454,7 @@ pub fn search(dir: &Path, query: &str) -> String {
             }
         }
     }
-    hits.sort_by(|a, b| b.0.cmp(&a.0));
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
     if hits.is_empty() {
         return format!(
             "Nothing in the wiki matches `{query}`. Try other words, or read `index.md`."
@@ -781,10 +781,7 @@ mod tests {
         set_enabled(&conn, &data, "p", true).unwrap();
         let d = dir(&data, "p").unwrap();
         for bad in ["../../etc/passwd", "/etc/passwd", "pages/../../x.md", ""] {
-            assert!(
-                run(&d, READ_TOOL, &json!({"page": bad})).0 == false,
-                "{bad}"
-            );
+            assert!(!run(&d, READ_TOOL, &json!({"page": bad})).0, "{bad}");
         }
         assert!(
             !run(

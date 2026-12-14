@@ -140,10 +140,10 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
 
   return (
     <Box component="section" aria-label="Wiki" sx={box}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 0.25, flexWrap: "wrap" }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650 }}>
-          Wiki · {wiki.pages.length} {wiki.pages.length === 1 ? "page" : "pages"}
-        </Typography>
+      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650 }}>
+        Wiki · {wiki.pages.length} {wiki.pages.length === 1 ? "page" : "pages"}
+      </Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, mx: -0.75, flexWrap: "wrap", "& .MuiButton-root": { minWidth: 0, px: 0.75 } }}>
         <Button size="small" onClick={() => fileInput.current?.click()}>
           Add sources…
         </Button>
@@ -249,7 +249,7 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
       {wiki.sources.length > 0 && (
         <Box sx={{ mt: 1.25 }}>
           <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4, mb: 0.5 }}>
-            Sources
+            Source files
           </Typography>
           <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap" }}>
             {wiki.sources.map((s) => (
