@@ -872,6 +872,31 @@ export interface ExplorePage {
   detectedVramGb: number | null;
 }
 
+export interface QuickAskSettings {
+  enabled: boolean;
+  /** An accelerator such as `Alt+Space`. */
+  shortcut: string;
+  /** `backend::model`; empty means the first model listed. */
+  model: string;
+  menuBar: boolean;
+}
+
+export interface QuickAskView extends QuickAskSettings {
+  /** The shortcut as a Mac user reads it, such as `⌥Space`. */
+  shortcutLabel: string;
+  /** Why the system refused the shortcut, when it did. */
+  shortcutError: string | null;
+  /** Offered shortcuts: accelerator and label. */
+  shortcuts: [string, string][];
+}
+
+export interface QuickMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export type QuickEvent = { event: "delta"; data: { text: string } } | { event: "done" } | { event: "error"; data: { message: string } };
+
 export type PullEvent =
   | { event: "progress"; data: { status: string; completed: number | null; total: number | null } }
   | { event: "finished"; data: { name: string } };
@@ -1801,6 +1826,17 @@ export const api = {
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
+  getQuickAsk: () => invoke<QuickAskView>("get_quick_ask"),
+  setQuickAsk: (settings: QuickAskSettings) => invoke<QuickAskView>("set_quick_ask", { settings }),
+  quickAsk: (id: string, model: string, messages: QuickMessage[], onEvent: (e: QuickEvent) => void) => {
+    const channel = new Channel<QuickEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("quick_ask", { id, model, messages, onEvent: channel });
+  },
+  cancelQuickAsk: (id: string) => invoke<void>("cancel_quick_ask", { id }),
+  hideQuickAsk: () => invoke<void>("hide_quick_ask"),
+  quickAskToChat: (model: string, messages: QuickMessage[]) => invoke<string>("quick_ask_to_chat", { model, messages }),
+  setRunningChats: (chats: { id: string; title: string }[]) => invoke<void>("set_running_chats", { chats }),
   readAttachment: (name: string, data: string) => invoke<Attachment>("read_attachment", { name, data }),
   searchChats: (query: string) => invoke<SearchHit[]>("search_chats", { query }),
   setChatPinned: (id: string, pinned: boolean) => invoke<void>("set_chat_pinned", { id, pinned }),

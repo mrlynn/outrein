@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, PullEvent, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
+import { QuickAsk } from "./components/QuickAsk";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
@@ -902,7 +903,9 @@ type Screen =
   | "attach"
   | "modes"
   | "welcome"
-  | "welcome-empty";
+  | "welcome-empty"
+  | "quick-ask"
+  | "quick-ask-empty";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1024,6 +1027,8 @@ function screenFromHash(): Screen {
     case "modes":
     case "welcome":
     case "welcome-empty":
+    case "quick-ask":
+    case "quick-ask-empty":
     case "explore":
       return hash;
     default:
@@ -1090,6 +1095,8 @@ function sectionFor(screen: Screen): Section {
     case "modes":
     case "welcome":
     case "welcome-empty":
+    case "quick-ask":
+    case "quick-ask-empty":
       return "chat";
     case "diverge":
       return "compare";
@@ -1274,6 +1281,19 @@ const MODES_CHAT: Message[] = [
 ];
 
 /** Chat · Plan · Goal in the composer, a folded agent turn, and sidebar marks. */
+const QUICK_MODELS: ModelEntry[] = [
+  { ...MODELS[0], key: "ollama::qwen3:4b", name: "qwen3:4b", parameterSize: "4B" },
+  ...MODELS,
+];
+const QUICK_EXCHANGE: QuickMessage[] = [
+  { role: "user", content: "How do I undo the last git commit but keep the changes?" },
+  {
+    role: "assistant",
+    content:
+      "Use a soft reset:\n\n```bash\ngit reset --soft HEAD~1\n```\n\nThe commit is gone and its changes stay staged. Use `--mixed` instead to keep them unstaged. If you already pushed, prefer `git revert HEAD`, which adds a new commit that undoes it.",
+  },
+];
+
 /** First run: Ollama answers with no models on a 36 GB Mac; Download plays a fake pull. */
 function WelcomeScreen({ empty }: { empty: boolean }) {
   const fakePull = (name: string, onEvent: (e: PullEvent) => void) =>
@@ -1631,6 +1651,23 @@ function PreviewScreens() {
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}
+        {(screen === "quick-ask" || screen === "quick-ask-empty") && (
+          <Box
+            sx={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 10,
+              display: "flex",
+              justifyContent: "center",
+              pt: "18vh",
+              bgcolor: "rgba(0,0,0,0.28)",
+            }}
+          >
+            <Box>
+              <QuickAsk embedded modelsFixture={QUICK_MODELS} initial={screen === "quick-ask" ? QUICK_EXCHANGE : []} />
+            </Box>
+          </Box>
+        )}
         {screen === "next-step" && (
           <ScreenFrame
             title="Review the CSV parser"

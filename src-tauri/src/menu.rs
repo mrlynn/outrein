@@ -3,7 +3,7 @@
 //! where Mac users look for it.
 
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>> {
     let item =
@@ -149,7 +149,20 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
 pub fn install<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<()> {
     app.set_menu(build(app, lab)?)?;
     app.on_menu_event(|app, event| {
-        let _ = app.emit("menu", event.id().0.as_str());
+        let id = event.id().0.as_str();
+        // The menu bar icon handles its own items.
+        if id.starts_with("tray:") {
+            return;
+        }
+        // Shortcuts go to the window in front, so ⌘N in Quick Ask clears the
+        // panel instead of starting a chat behind it.
+        let target = app
+            .webview_windows()
+            .into_iter()
+            .find(|(_, w)| w.is_focused().unwrap_or(false))
+            .map(|(label, _)| label)
+            .unwrap_or_else(|| "main".to_string());
+        let _ = app.emit_to(target.as_str(), "menu", id);
     });
     Ok(())
 }

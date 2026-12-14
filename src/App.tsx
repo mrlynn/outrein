@@ -333,6 +333,31 @@ export default function App() {
       }),
     [loadConversations],
   );
+  // The menu bar icon lists chats whose agent is working.
+  useEffect(() => {
+    let sent = "";
+    const report = () => {
+      const chats = [...runState.get().running].map((id) => ({
+        id,
+        title: conversationsRef.current.find((c) => c.id === id)?.title ?? "Chat",
+      }));
+      const key = JSON.stringify(chats);
+      if (key === sent) return;
+      sent = key;
+      void api.setRunningChats(chats).catch(() => {});
+    };
+    return runState.subscribe(report);
+  }, []);
+  // Quick Ask's "Continue in a chat" and the menu bar's chat items open a chat here.
+  const [openRequest, setOpenRequest] = useState<string | null>(null);
+  useEffect(() => {
+    const unlisten = listen<string>("open-chat", (e) => {
+      void loadConversations().then(() => setOpenRequest(e.payload));
+    });
+    return () => {
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, [loadConversations]);
   // Coming back to the app clears the mark on the chat that is open.
   useEffect(() => {
     const onFocus = () => {
@@ -757,6 +782,13 @@ export default function App() {
     setCompareKey((k) => k + 1);
     setError(null);
   };
+  useEffect(() => {
+    if (!openRequest || !conversations.some((c) => c.id === openRequest)) return;
+    setOpenRequest(null);
+    finishWelcome();
+    selectChat(openRequest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest, conversations]);
 
   const deleteChat = async (id: string) => {
     const group = conversations.find((c) => c.id === id)?.compareGroup;

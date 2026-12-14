@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Box, FormControlLabel, Switch, Typography } from "@mui/material";
-import { api } from "../api";
+import { Box, FormControlLabel, MenuItem, Switch, TextField, Typography } from "@mui/material";
+import { api, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
 
@@ -36,6 +36,91 @@ function Setting({
         </Box>
       }
     />
+  );
+}
+
+/** The global shortcut, its model, and the menu bar icon. */
+function QuickAskSettingsBlock() {
+  const [view, setView] = useState<QuickAskView | null>(null);
+  const [models, setModels] = useState<ModelEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .getQuickAsk()
+      .then(setView)
+      .catch(() => {});
+    api
+      .listModels()
+      .then((l) => setModels(l.models))
+      .catch(() => {});
+  }, []);
+  if (!view) return null;
+  const save = (patch: Partial<QuickAskSettings>) => {
+    const next: QuickAskSettings = { enabled: view.enabled, shortcut: view.shortcut, model: view.model, menuBar: view.menuBar, ...patch };
+    setView({ ...view, ...patch });
+    setError(null);
+    api
+      .setQuickAsk(next)
+      .then(setView)
+      .catch((e) => {
+        setError(String(e));
+        void api.getQuickAsk().then(setView);
+      });
+  };
+  const shortcuts = view.shortcuts.some(([a]) => a === view.shortcut) ? view.shortcuts : [...view.shortcuts, [view.shortcut, view.shortcutLabel] as [string, string]];
+  const problem = error ?? view.shortcutError;
+  return (
+    <Box>
+      <Setting id="quick-switch-help" checked={view.enabled} onChange={(on) => save({ enabled: on })} title="Quick Ask">
+        Press {view.shortcutLabel} in any app for a small floating window that answers with one model and no tools. ⌘Return
+        there moves the question and answer into a full chat.
+      </Setting>
+      {view.enabled && (
+        <Box sx={{ display: "flex", gap: 1.5, mt: 1.5, ml: 7.25 }}>
+          <TextField
+            select
+            size="small"
+            label="Shortcut"
+            value={view.shortcut}
+            onChange={(e) => save({ shortcut: e.target.value })}
+            sx={{ width: 150 }}
+          >
+            {shortcuts.map(([accel, label]) => (
+              <MenuItem key={accel} value={accel}>
+                {label}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            size="small"
+            label="Model"
+            value={models.some((m) => m.key === view.model) ? view.model : ""}
+            onChange={(e) => save({ model: e.target.value })}
+            sx={{ width: 260 }}
+            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+          >
+            <MenuItem value="">First model listed</MenuItem>
+            {models.map((m) => (
+              <MenuItem key={m.key} value={m.key}>
+                {m.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Box>
+      )}
+      {problem && view.enabled && (
+        <Typography role="alert" sx={{ mt: 1, ml: 7.25, fontSize: 12, color: "var(--oh-red)" }}>
+          {problem}
+        </Typography>
+      )}
+      <Box sx={{ mt: 2.5 }}>
+        <Setting id="menubar-switch-help" checked={view.menuBar} onChange={(on) => save({ menuBar: on })} title="Show in the menu bar">
+          An icon in the menu bar opens Quick Ask and lists chats whose agent is still working. With it on, closing the
+          window keeps OpenHarness running there.
+        </Setting>
+      </Box>
+    </Box>
   );
 }
 
@@ -79,6 +164,7 @@ export function GeneralSection() {
         Sends a macOS notification when a reply or agent run finishes while you are in another chat or another app.
         The chat also gets a dot in the sidebar.
       </Setting>
+      <QuickAskSettingsBlock />
     </Box>
   );
 }
