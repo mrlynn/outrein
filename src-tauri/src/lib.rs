@@ -8,6 +8,7 @@ mod cards;
 mod catalog;
 mod changeset;
 mod checkpoint;
+mod compact;
 mod context;
 mod cost;
 mod db;
@@ -98,6 +99,9 @@ pub struct AppState {
     trace_logs: Mutex<HashMap<String, trace::Builder>>,
     /// Ollama capabilities per model key, so vision checks ask `/api/show` once.
     vision_caps: Mutex<HashMap<String, Vec<String>>>,
+    /// The automatic context window per model key, and the model's own
+    /// limit, so `/api/show` is asked once per model.
+    ctx_windows: Mutex<HashMap<String, (u32, Option<u32>)>>,
     /// Images an image tool made, keyed by tool call id, until the call's
     /// result message is saved.
     tool_images: Mutex<HashMap<String, Vec<String>>>,
@@ -130,6 +134,7 @@ impl AppState {
             data_dir: dir,
             trace_logs: Mutex::new(HashMap::new()),
             vision_caps: Mutex::new(HashMap::new()),
+            ctx_windows: Mutex::new(HashMap::new()),
             tool_images: Mutex::new(HashMap::new()),
         })
     }
@@ -553,6 +558,10 @@ fn set_tool_mode(
 #[serde(rename_all = "camelCase")]
 struct ModelPrefs {
     num_ctx: u32,
+    /// No window chosen: `num_ctx` is the automatic one.
+    num_ctx_auto: bool,
+    /// The model's trained context length, when its server says.
+    max_ctx: Option<u32>,
     temperature: Option<f32>,
     think: Option<bool>,
     top_p: Option<f32>,
@@ -580,11 +589,71 @@ pub(crate) fn read_model_prefs(conn: &Connection, model: &str) -> AppResult<cont
     }))
 }
 
-fn prefs_of(state: &AppState, model: &str) -> AppResult<ModelPrefs> {
-    let conn = state.db.lock().unwrap();
-    let parsed = read_model_prefs(&conn, model)?;
+/// The automatic window for `model` and the model's own limit. Ollama models
+/// are sized from `/api/show` and the Mac's memory; other servers keep the
+/// default, since their window is set when the model is loaded there.
+pub(crate) async fn auto_window(state: &AppState, model: &str) -> (u32, Option<u32>) {
+    if let Some(hit) = state.ctx_windows.lock().unwrap().get(model) {
+        return *hit;
+    }
+    // Unit tests run against fake servers that answer a fixed list of
+    // requests, so they only ask `/api/show` when a test opts in.
+    #[cfg(test)]
+    if !context::AUTO_CTX_IN_TESTS.try_with(|v| *v).unwrap_or(false) {
+        return (context::DEFAULT_NUM_CTX, None);
+    }
+    let Ok((client, name)) = state.client_for(model) else {
+        return (context::DEFAULT_NUM_CTX, None);
+    };
+    let backend::Client::Ollama(ollama) = &client else {
+        return (context::DEFAULT_NUM_CTX, None);
+    };
+    let Ok(show) = ollama.show(&name).await else {
+        // Not cached: the server may just be starting.
+        return (context::DEFAULT_NUM_CTX, None);
+    };
+    let size = ollama
+        .list_models()
+        .await
+        .ok()
+        .and_then(|models| {
+            models
+                .into_iter()
+                .find(|m| ollama::same_model(&m.name, &name))
+        })
+        .map(|m| m.size);
+    let ram = imageengine::ram_bytes();
+    let window = context::auto_window(show.context_length, ram, size);
+    let max = show
+        .context_length
+        .map(|n| n.min(u64::from(u32::MAX)) as u32);
+    state
+        .ctx_windows
+        .lock()
+        .unwrap()
+        .insert(model.to_string(), (window, max));
+    (window, max)
+}
+
+/// The model's settings with an automatic window filled in.
+pub(crate) async fn effective_prefs(state: &AppState, model: &str) -> AppResult<context::Prefs> {
+    let mut prefs = {
+        let conn = state.db.lock().unwrap();
+        read_model_prefs(&conn, model)?
+    };
+    if prefs.auto_ctx {
+        prefs.num_ctx = auto_window(state, model).await.0;
+    }
+    Ok(prefs)
+}
+
+async fn prefs_of(state: &AppState, model: &str) -> AppResult<ModelPrefs> {
+    let parsed = effective_prefs(state, model).await?;
+    let max_ctx = auto_window(state, model).await.1;
     Ok(ModelPrefs {
         num_ctx: parsed.num_ctx,
+        num_ctx_auto: parsed.auto_ctx,
+        max_ctx,
         temperature: parsed.temperature,
         think: parsed.think,
         top_p: parsed.top_p,
@@ -595,14 +664,14 @@ fn prefs_of(state: &AppState, model: &str) -> AppResult<ModelPrefs> {
 }
 
 #[tauri::command]
-fn get_model_prefs(state: State<'_, AppState>, model: String) -> AppResult<ModelPrefs> {
-    prefs_of(&state, &model)
+async fn get_model_prefs(state: State<'_, AppState>, model: String) -> AppResult<ModelPrefs> {
+    prefs_of(&state, &model).await
 }
 
 /// `pref` is `numCtx`, `temperature`, `think`, `topP`, `topK`, `seed`, or `numPredict`.
 /// `value` null clears it back to the model default.
 #[tauri::command]
-fn set_model_pref(
+async fn set_model_pref(
     state: State<'_, AppState>,
     model: String,
     pref: String,
@@ -624,7 +693,7 @@ fn set_model_pref(
     } else {
         db::delete_setting(&state.db.lock().unwrap(), &key)?;
     }
-    prefs_of(&state, &model)
+    prefs_of(&state, &model).await
 }
 
 fn validate_model_pref(pref: &str, value: &str) -> AppResult<()> {
@@ -633,7 +702,7 @@ fn validate_model_pref(pref: &str, value: &str) -> AppResult<()> {
             let n: u32 = value
                 .parse()
                 .map_err(|_| AppError::Other("context window must be a number".into()))?;
-            if !(512..=131_072).contains(&n) {
+            if !(512..=context::MAX_NUM_CTX).contains(&n) {
                 return Err(AppError::Other(
                     "context window must be between 512 and 131072".into(),
                 ));

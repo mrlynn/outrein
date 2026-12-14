@@ -80,7 +80,8 @@ const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
 const SIDEBAR_KEY = "openharness.sidebar";
 const SIDEBAR_W = 252;
-const CONTINUE_PROMPT = "Continue where you left off.";
+const CONTINUE_PROMPT =
+  "Continue the task from where you stopped. Don't redo finished steps or re-read files you already have; pick up with what is left to do.";
 /** Built in, so `/goal` is offered even when no skills are installed. */
 const GOAL_COMMAND: SlashCommand = {
   name: "goal",

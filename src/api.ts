@@ -172,7 +172,12 @@ export interface BackendConfig {
 export type ToolMode = "auto" | "native" | "prompt";
 
 export interface ModelPrefs {
+  /** The window in use: the chosen one, or the automatic one when numCtxAuto. */
   numCtx: number;
+  /** No window chosen: OpenHarness sizes it from the model's limit and the Mac's memory. */
+  numCtxAuto?: boolean;
+  /** The model's trained context length, when its server says. */
+  maxCtx?: number | null;
   temperature: number | null;
   /** null leaves thinking up to the model. */
   think: boolean | null;
@@ -244,7 +249,7 @@ export interface ScratchPromoted {
 }
 
 export interface StepLimitSettings {
-  /** Tool steps one turn may take before it stops without a final answer (5 to 500). */
+  /** Tool steps one turn may take before it stops without a final answer (5 to 500), or 0 for no limit. */
   maxSteps: number;
 }
 

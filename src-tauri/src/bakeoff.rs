@@ -925,6 +925,7 @@ mod tests {
             data_dir: std::env::temp_dir(),
             trace_logs: Mutex::new(HashMap::new()),
             vision_caps: Mutex::new(HashMap::new()),
+            ctx_windows: Mutex::new(HashMap::new()),
             tool_images: Mutex::new(HashMap::new()),
             image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
             engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),

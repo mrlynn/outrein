@@ -215,7 +215,8 @@ struct RunCmd {
     #[arg(long, value_enum)]
     image_review: Option<Toggle>,
     /// Tool steps the turn may take before it stops without an answer
-    /// (5 to 500). Defaults to the Settings value, 50 unless changed.
+    /// (5 to 500, or 0 for no limit). Defaults to the Settings value, or 50
+    /// when Settings say no limit.
     #[arg(long, value_name = "N")]
     max_steps: Option<u32>,
     /// What a tool call set to Ask becomes.

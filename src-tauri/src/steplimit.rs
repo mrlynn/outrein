@@ -1,7 +1,11 @@
-//! How many tool steps one turn may take before the agent stops and asks
-//! whether to continue. The cap keeps a model stuck in a loop from running
-//! forever; it is a setting because real work (installing tools, refactors)
-//! can take many more steps than a loop guard needs.
+//! How many tool steps one turn may take, and how a turn stuck in a loop is
+//! stopped.
+//!
+//! In the app there is no step limit by default: a turn runs until the model
+//! answers, like Claude Code and Codex, and the person has Stop and approval
+//! cards. What ends a stuck turn instead is [`Repeats`]: the same call giving
+//! the same result again and again. Unattended runs (Goal mode, headless)
+//! have nobody to press Stop, so they keep a budget.
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -10,19 +14,32 @@ use crate::db;
 use crate::error::AppResult;
 
 const KEY: &str = "max_tool_steps";
-pub const DEFAULT: u32 = 50;
+/// No limit: the turn runs until the model answers or the person stops it.
+pub const NO_LIMIT: u32 = 0;
+pub const DEFAULT: u32 = NO_LIMIT;
+/// The budget per turn for a run with nobody watching, when Settings say no limit.
+pub const UNATTENDED_DEFAULT: u32 = 50;
 pub const MIN: u32 = 5;
 pub const MAX: u32 = 500;
+/// An identical call with an identical result this many times in one turn gets a warning.
+pub const REPEAT_WARN: u32 = 2;
+/// ...and this many times ends the turn with a summary.
+pub const REPEAT_STOP: u32 = 4;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct StepLimitSettings {
     /// Tool steps one turn may take before it stops without a final answer.
+    /// 0 means no limit.
     pub max_steps: u32,
 }
 
 fn clamp(n: u32) -> u32 {
-    n.clamp(MIN, MAX)
+    if n == NO_LIMIT {
+        NO_LIMIT
+    } else {
+        n.clamp(MIN, MAX)
+    }
 }
 
 pub fn load(conn: &Connection) -> AppResult<StepLimitSettings> {
@@ -51,12 +68,71 @@ pub async fn with_max_steps<F: std::future::Future>(n: u32, fut: F) -> F::Output
     OVERRIDE.scope(clamp(n), fut).await
 }
 
-/// The limit for the run in progress: the override if one is set, else Settings.
-pub fn current(conn: &Connection) -> AppResult<usize> {
+/// The limit for the run in progress: the override if one is set, else
+/// Settings. `None` is no limit, which an unattended run only gets when
+/// the run itself asks for it.
+pub fn current(conn: &Connection, unattended: bool) -> AppResult<Option<usize>> {
+    // A limit given for this run, 0 included, is taken as asked.
     if let Ok(n) = OVERRIDE.try_with(|v| *v) {
-        return Ok(n as usize);
+        return Ok((n != NO_LIMIT).then_some(n as usize));
     }
-    Ok(load(conn)?.max_steps as usize)
+    Ok(match load(conn)?.max_steps {
+        NO_LIMIT if unattended => Some(UNATTENDED_DEFAULT as usize),
+        NO_LIMIT => None,
+        n => Some(n as usize),
+    })
+}
+
+/// Counts identical tool calls with identical results in one turn. A model
+/// that has lost track reads the same file or runs the same listing over and
+/// over; a build run again after a fix gives a different result and isn't
+/// counted as a repeat.
+#[derive(Default)]
+pub struct Repeats {
+    seen: std::collections::HashMap<u64, u32>,
+    worst: u32,
+}
+
+impl Repeats {
+    /// Records one call and returns how many times this exact call and result have now been seen.
+    pub fn record(&mut self, name: &str, arguments: &serde_json::Value, output: &str) -> u32 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        name.hash(&mut h);
+        arguments.to_string().hash(&mut h);
+        output.hash(&mut h);
+        let n = self.seen.entry(h.finish()).or_default();
+        *n += 1;
+        self.worst = self.worst.max(*n);
+        *n
+    }
+
+    /// The turn is stuck: some call came back the same [`REPEAT_STOP`] times.
+    pub fn stuck(&self) -> bool {
+        self.worst >= REPEAT_STOP
+    }
+}
+
+/// Added to a tool result the model has already seen in this turn.
+pub fn repeat_note(times: u32) -> String {
+    format!(
+        "\n\n[You have made this exact call {times} times in this turn and got this same result each time. \
+         Don't make it again: use what it returned and take the next step toward the task.]"
+    )
+}
+
+/// The system prompt's order for the last step of a turn stopped for looping.
+pub fn loop_nudge() -> String {
+    "\n\nYou have been repeating the same tool calls and getting the same results, so tools are off for this step. \
+     Reply to the user with a short summary under these headings: **Done** (what you did and found), \
+     **Left to do** (what still isn't finished), and **Next** (the step you'd take first, different from what you were repeating). \
+     The user can press Continue to let you carry on."
+        .into()
+}
+
+/// The note under a turn stopped for looping.
+pub fn loop_notice() -> String {
+    "Stopped because the agent kept making the same calls and getting the same results. It summarized where it got to.".into()
 }
 
 /// A reminder for the system prompt as the limit nears. With no steps left
@@ -98,9 +174,28 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_fifty() {
-        assert_eq!(load(&conn()).unwrap().max_steps, DEFAULT);
-        assert_eq!(current(&conn()).unwrap(), 50);
+    fn no_limit_by_default_except_unattended() {
+        assert_eq!(load(&conn()).unwrap().max_steps, NO_LIMIT);
+        assert_eq!(current(&conn(), false).unwrap(), None);
+        assert_eq!(current(&conn(), true).unwrap(), Some(50));
+        let c = conn();
+        save(&c, StepLimitSettings { max_steps: 30 }).unwrap();
+        assert_eq!(current(&c, false).unwrap(), Some(30));
+        assert_eq!(current(&c, true).unwrap(), Some(30));
+    }
+
+    #[test]
+    fn repeats_count_same_call_and_result_only() {
+        let mut r = Repeats::default();
+        let args = serde_json::json!({"path": "a.js"});
+        assert_eq!(r.record("read_file", &args, "x"), 1);
+        assert_eq!(r.record("read_file", &args, "x"), 2);
+        // Same command, new output (a build after a fix): not a repeat.
+        assert_eq!(r.record("read_file", &args, "y"), 1);
+        assert!(!r.stuck());
+        r.record("read_file", &args, "x");
+        assert_eq!(r.record("read_file", &args, "x"), 4);
+        assert!(r.stuck());
     }
 
     #[test]
@@ -125,6 +220,12 @@ mod tests {
                 .max_steps,
             MAX
         );
+        assert_eq!(
+            save(&c, StepLimitSettings { max_steps: 0 })
+                .unwrap()
+                .max_steps,
+            NO_LIMIT
+        );
         db::set_setting(&c, KEY, "junk").unwrap();
         assert_eq!(load(&c).unwrap().max_steps, DEFAULT);
     }
@@ -143,8 +244,8 @@ mod tests {
     #[tokio::test]
     async fn override_wins() {
         let c = conn();
-        let n = with_max_steps(7, async { current(&c).unwrap() }).await;
-        assert_eq!(n, 7);
-        assert_eq!(current(&c).unwrap(), 50);
+        let n = with_max_steps(7, async { current(&c, false).unwrap() }).await;
+        assert_eq!(n, Some(7));
+        assert_eq!(current(&c, false).unwrap(), None);
     }
 }
