@@ -474,6 +474,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE conversations ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
     CREATE INDEX idx_conversations_project ON conversations(project_id);
     "#,
+    // v27: an assistant's icon, and memories
+    // (memory.rs). A memory outlives the chat it came from.
+    r#"
+    ALTER TABLE profiles ADD COLUMN icon TEXT;
+    CREATE TABLE memories (
+        id               TEXT PRIMARY KEY,
+        text             TEXT NOT NULL,
+        conversation_id  TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

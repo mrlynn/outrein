@@ -40,6 +40,9 @@ pub struct Profile {
     /// Tool names the agent may call. `None` allows every tool. An entry
     /// ending in `__*` allows every tool from that MCP server.
     pub allowed_tools: Option<Vec<String>>,
+    /// An emoji shown beside the assistant's name.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 impl Profile {
@@ -62,7 +65,7 @@ impl Profile {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first FROM profiles ORDER BY name COLLATE NOCASE",
+        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon FROM profiles ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -71,7 +74,7 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
 pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Profile>> {
     Ok(conn
         .query_row(
-            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first FROM profiles WHERE id = ?1",
+            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon FROM profiles WHERE id = ?1",
             params![id],
             row,
         )
@@ -102,6 +105,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
         verify_max_retries: retries.map(|n| n as u32),
         review_edits: review != 0,
         plan_first: plan_first != 0,
+        icon: r.get(12)?,
     })
 }
 
@@ -109,7 +113,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
 pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     p.name = p.name.trim().to_string();
     if p.name.is_empty() {
-        return Err(AppError::Other("give the profile a name".into()));
+        return Err(AppError::Other("give the assistant a name".into()));
     }
     if p.id.is_empty() {
         p.id = uuid::Uuid::new_v4().to_string();
@@ -118,6 +122,7 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     p.fast_model = clean_opt(p.fast_model);
     p.heavy_model = clean_opt(p.heavy_model);
     p.verify_command = clean_opt(p.verify_command);
+    p.icon = clean_opt(p.icon).map(|i| i.chars().take(8).collect());
     if let Some(n) = p.verify_max_retries {
         p.verify_max_retries = Some(n.min(10));
     }
@@ -127,13 +132,14 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
         .map(|a| serde_json::to_string(a).unwrap_or_default());
     conn.execute(
         "INSERT INTO profiles (id, name, system_prompt, model, use_tools, allowed_tools, created_at,
-                               fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                               fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
            model = excluded.model, use_tools = excluded.use_tools, allowed_tools = excluded.allowed_tools,
            fast_model = excluded.fast_model, heavy_model = excluded.heavy_model,
            verify_command = excluded.verify_command, verify_max_retries = excluded.verify_max_retries,
-           review_edits = excluded.review_edits, plan_first = excluded.plan_first",
+           review_edits = excluded.review_edits, plan_first = excluded.plan_first,
+           icon = excluded.icon",
         params![
             p.id,
             p.name,
@@ -148,6 +154,7 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
             p.verify_max_retries.map(|n| n as i64),
             p.review_edits,
             p.plan_first,
+            p.icon,
         ],
     )?;
     Ok(p)
@@ -206,6 +213,7 @@ mod tests {
             verify_max_retries: None,
             review_edits: false,
             plan_first: false,
+            icon: None,
             use_tools: true,
             allowed_tools: Some(vec!["read_file".into(), "github__*".into()]),
         }

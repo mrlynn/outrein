@@ -1199,7 +1199,7 @@ export default function App() {
       { id: "a-mode", section: "Actions", title: "Next Mode (Chat, Plan, Goal)", hint: "⇧⌘T", icon: <FlagIcon />, keywords: "plan goal chat mode", run: () => setChatMode(nextMode(chatMode)) },
       { id: "a-goal", section: "Actions", title: "Start a Goal…", icon: <FlagIcon />, keywords: "goal autonomous loop check tests agentic /goal", run: () => openGoal(draft.trim()) },
       { id: "a-ws", section: "Actions", title: "Choose Workspace Folder…", icon: <FolderIcon />, keywords: "directory", run: chooseWorkspace },
-      { id: "a-prof", section: "Actions", title: "Manage Profiles…", icon: <PersonIcon />, run: () => setProfilesOpen(true) },
+      { id: "a-prof", section: "Actions", title: "Manage Assistants…", icon: <PersonIcon />, keywords: "profiles agent persona", run: () => setProfilesOpen(true) },
       { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
@@ -1245,8 +1245,9 @@ export default function App() {
       })),
       ...profiles.map((p) => ({
         id: `p-${p.id}`,
-        section: "Profiles",
-        title: `Use profile ${p.name}`,
+        section: "Assistants",
+        title: `${p.icon || "🤖"} Use ${p.name}`,
+        keywords: "assistant profile",
         icon: <PersonIcon />,
         run: () => chooseProfile(p.id),
       })),
@@ -1361,11 +1362,11 @@ export default function App() {
       )}
       <ComposerChip
         icon={<PersonIcon />}
-        label={profile?.name ?? "Profile"}
+        label={profile ? `${profile.icon || "🤖"} ${profile.name}` : "Assistant"}
         active={!!profile}
         disabled={busy}
-        ariaLabel="Agent profile"
-        tooltip="A saved system prompt, model and tool set"
+        ariaLabel="Assistant"
+        tooltip="Saved instructions, a model and tools to use together"
         onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "profile" })}
       />
     </>
@@ -1997,7 +1998,7 @@ export default function App() {
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "profile" && [
-          ...[{ id: null as string | null, name: "No profile" }, ...profiles].map((p) => (
+          ...[{ id: null as string | null, name: "No assistant", icon: null as string | null | undefined }, ...profiles].map((p) => (
             <MenuItem
               key={p.id ?? "none"}
               onClick={() => {
@@ -2007,6 +2008,11 @@ export default function App() {
               sx={{ gap: 1 }}
             >
               <Box sx={{ width: 14, display: "grid" }}>{p.id === profileId && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+              {p.id && (
+                <Box component="span" aria-hidden sx={{ width: 20 }}>
+                  {p.icon || "🤖"}
+                </Box>
+              )}
               {p.name}
             </MenuItem>
           )),
@@ -2019,7 +2025,7 @@ export default function App() {
             }}
             sx={{ pl: 4.25 }}
           >
-            Manage Profiles…
+            Manage Assistants…
           </MenuItem>,
         ]}
         {menuAnchor?.kind === "mode" &&

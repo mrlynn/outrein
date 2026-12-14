@@ -30,6 +30,8 @@ import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { HooksSection } from "./HooksSection";
+import { MemorySection } from "./MemorySection";
+import MemoryTabIcon from "@mui/icons-material/PsychologyOutlined";
 import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
 import { WebSearchSection } from "./WebSearchSection";
@@ -60,6 +62,7 @@ const KEEP_ALIVE = [
 
 const tabs = [
   { id: "general", label: "General", Icon: TuneIcon },
+  { id: "memory", label: "Memory", Icon: MemoryTabIcon },
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Agent & Tools", Icon: BuildIcon },
   { id: "mcp", label: "Connections", Icon: ExtensionIcon },
@@ -263,6 +266,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
       </Box>
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
         {tab === "general" && <GeneralSection />}
+        {tab === "memory" && <MemorySection />}
         {tab === "models" && (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>

@@ -163,6 +163,7 @@ mod tests {
             verify_max_retries: None,
             review_edits: false,
             plan_first,
+            icon: None,
             use_tools: true,
             allowed_tools: None,
         }

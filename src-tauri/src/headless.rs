@@ -203,6 +203,10 @@ struct RunCmd {
     /// provider is set up in Settings (it is an Ask tool, so pair with --ask allow).
     #[arg(long, value_enum)]
     web_search: Option<Toggle>,
+    /// `off` leaves out About you, memories and the remember tool. On by
+    /// default, following Settings › Memory.
+    #[arg(long, value_enum)]
+    memory: Option<Toggle>,
     /// `off` hides image_generate and image_edit; `on` offers them when an
     /// image backend is set up in Settings (they are Ask tools).
     #[arg(long, value_enum)]
@@ -730,6 +734,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let subagents = cmd.subagents.map(Toggle::on);
     let skills = cmd.skills.map(Toggle::on);
     let web_search = cmd.web_search.map(Toggle::on);
+    let memory = cmd.memory.map(Toggle::on);
     let image_gen = cmd.image_gen.map(Toggle::on);
     let image_review = cmd.image_review.map(Toggle::on);
     let commit = cmd.commit.clone();
@@ -753,6 +758,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = async {
             match web_search {
                 Some(on) => agent::with_web_search(on, inner).await,
+                None => inner.await,
+            }
+        };
+        let inner = async {
+            match memory {
+                Some(on) => agent::with_memory(on, inner).await,
                 None => inner.await,
             }
         };

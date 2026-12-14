@@ -238,6 +238,21 @@ pub async fn with_web_search<F: std::future::Future>(on: bool, fut: F) -> F::Out
 }
 
 tokio::task_local! {
+    /// Turns memory (About you, memories, the remember tool) on or off for
+    /// one run, whatever Settings say.
+    static MEMORY: bool;
+}
+
+/// Runs `fut` with memory forced on or off. The headless runner uses it.
+pub async fn with_memory<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    MEMORY.scope(on, fut).await
+}
+
+fn memory_on() -> bool {
+    MEMORY.try_with(|v| *v).unwrap_or(true)
+}
+
+tokio::task_local! {
     /// Turns the image tools on or off for one run, whatever Settings say.
     static IMAGE_GEN: bool;
 }
@@ -608,6 +623,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         let ready = crate::imageengine::model_ready(&state.data_dir, &gen_settings.engine_model);
         tool_defs.extend(crate::imagegen::tool_defs(&gen_settings, ready));
     }
+    if use_tools && memory_on() && crate::memory::offered(&state.db.lock().unwrap())? {
+        tool_defs.push(crate::memory::tool_def());
+    }
     if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
         tool_defs.push(crate::imageops::tool_def());
     }
@@ -667,15 +685,23 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .as_ref()
         .map(|p| p.system_prompt.trim().to_string())
         .filter(|p| !p.is_empty());
-    // A project's instructions and files come before the profile's prompt.
-    let project_prompt = {
+    // What the person told every model about themselves comes first, then
+    // the project's instructions and files, then the profile's prompt.
+    let (memory_prompt, project_prompt) = {
         let conn = state.db.lock().unwrap();
-        crate::projects::for_chat(&conn, &conv)?.and_then(|p| crate::projects::prompt(&p))
+        let memory = if memory_on() {
+            crate::memory::prompt_from(&conn)?
+        } else {
+            None
+        };
+        let project =
+            crate::projects::for_chat(&conn, &conv)?.and_then(|p| crate::projects::prompt(&p));
+        (memory, project)
     };
-    let profile_prompt = match (project_prompt, profile_prompt) {
-        (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
-        (a, b) => a.or(b),
-    };
+    let profile_prompt = [memory_prompt, project_prompt, profile_prompt]
+        .into_iter()
+        .flatten()
+        .reduce(|a, b| format!("{a}\n\n{b}"));
     let verify_note = profile.as_ref().and_then(|p| {
         let cmd = p.verify_command.as_deref()?.trim();
         if cmd.is_empty() {
@@ -2159,12 +2185,14 @@ async fn run_one(
     }
     let skill_call = call.name == skills::LOAD_SKILL_TOOL;
     let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
+    let memory_call = call.name == crate::memory::REMEMBER_TOOL;
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let builtin = verify
         || delegate
         || skill_call
         || web_call
+        || memory_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
@@ -2380,6 +2408,8 @@ async fn run_one(
             Ok(text) => (true, text),
             Err(text) => (false, text),
         }
+    } else if memory_call {
+        crate::memory::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
     } else if web_call {
         let settings = crate::websearch::load(&state.db.lock().unwrap())?;
         crate::websearch::run(&state.http, &settings, &call.arguments).await
@@ -4734,6 +4764,7 @@ mod tests {
                     verify_max_retries: None,
                     review_edits: false,
                     plan_first: false,
+                    icon: None,
                     use_tools: true,
                     allowed_tools: Some(vec!["list_dir".into()]),
                 },
@@ -4987,6 +5018,7 @@ mod tests {
                 verify_max_retries: retries,
                 review_edits: false,
                 plan_first: false,
+                icon: None,
                 use_tools: true,
                 allowed_tools: None,
             },
@@ -5555,6 +5587,7 @@ mod tests {
                     verify_max_retries: Some(2),
                     review_edits: true,
                     plan_first: false,
+                    icon: None,
                     use_tools: true,
                     allowed_tools: None,
                 },
@@ -6822,6 +6855,96 @@ mod tests {
         assert!(request_tool_names(&reqs[0]).contains(&"web_search".to_string()));
         assert!(reqs[1].contains("https://ollama.com"), "{}", reqs[1]);
         assert_eq!(searched.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn memory_and_project_reach_the_model_and_remember_saves() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("remember", serde_json::json!({"memory": "Grows tomatoes."})),
+            text_reply("Noted."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::memory::save(
+                &conn,
+                crate::memory::MemorySettings {
+                    about_you: "I garden in zone 7a.".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            crate::memory::add(&conn, "Prefers metric units.", None).unwrap();
+            let project = crate::projects::create(
+                &conn,
+                crate::projects::ProjectDraft {
+                    name: "Garden".into(),
+                    instructions: "Suggest organic options first.".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            db::set_setting(&conn, &permission_key("remember"), "allow").unwrap();
+            crate::projects::new_chat(&conn, &project.id, None).unwrap()
+        };
+        let (ch, _events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "I grow tomatoes, by the way".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        assert!(request_tool_names(&reqs[0]).contains(&"remember".to_string()));
+        let first = &reqs[0];
+        let about = first.find("zone 7a").expect("About you is sent");
+        let project = first
+            .find("Suggest organic options first.")
+            .expect("project instructions are sent");
+        assert!(about < project, "About you comes before the project");
+        assert!(first.contains("Prefers metric units."));
+        let saved = crate::memory::list(&state.db.lock().unwrap()).unwrap();
+        assert!(saved.iter().any(|m| m.text == "Grows tomatoes."
+            && m.conversation_id.as_deref() == Some(conv.id.as_str())));
+
+        // Turned off for a run, none of it is sent.
+        let (url, seen) = fake_ollama(vec![text_reply("ok")]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::memory::add(&conn, "Prefers metric units.", None).unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _events) = recording_channel();
+        with_memory(
+            false,
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id,
+                    model: "m".into(),
+                    content: "hi".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch,
+            ),
+        )
+        .await
+        .unwrap();
+        let body = seen.lock().unwrap()[0].clone();
+        assert!(!body.contains("Prefers metric units."));
+        assert!(!request_tool_names(&body).contains(&"remember".to_string()));
     }
 
     #[tokio::test]

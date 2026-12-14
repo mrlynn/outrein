@@ -33,6 +33,7 @@ mod lab;
 mod lessons;
 mod lineage;
 mod mcp;
+mod memory;
 mod menu;
 mod nextstep;
 mod ollama;
@@ -1100,6 +1101,13 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         permission: agent::permission_for(&state, imagegen::EDIT_TOOL)?,
     });
     out.push(ToolSetting {
+        name: memory::REMEMBER_TOOL.into(),
+        description: "Suggest a lasting fact about you to keep for later chats. Offered when memory suggestions are on in Settings › Memory.".into(),
+        risk: "Saves one sentence to memory, which every chat then reads. Changes no files.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, memory::REMEMBER_TOOL)?,
+    });
+    out.push(ToolSetting {
         name: imageops::TRANSFORM_TOOL.into(),
         description: "Resize, crop, rotate, flip, convert or annotate an image. Needs no model."
             .into(),
@@ -1934,6 +1942,7 @@ async fn quick_ask(
     let cancel = quickask::start_stream(&id);
     let result = async {
         let (client, name) = state.client_for(&model)?;
+        let personal = memory::prompt_from(&state.db.lock().unwrap())?;
         let params = context::GenParams {
             temperature: Some(0.4),
             think: Some(false),
@@ -1942,7 +1951,7 @@ async fn quick_ask(
         client
             .chat_stream(
                 &name,
-                &quickask::wire(&messages),
+                &quickask::wire(&messages, personal.as_deref()),
                 None,
                 &params,
                 &cancel,
@@ -2063,6 +2072,44 @@ fn new_project_chat(
     model: Option<String>,
 ) -> AppResult<Conversation> {
     projects::new_chat(&state.db.lock().unwrap(), &project, model)
+}
+
+#[tauri::command]
+fn get_memory_settings(state: State<'_, AppState>) -> AppResult<memory::MemorySettings> {
+    memory::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn save_memory_settings(
+    state: State<'_, AppState>,
+    settings: memory::MemorySettings,
+) -> AppResult<memory::MemorySettings> {
+    memory::save(&state.db.lock().unwrap(), settings)
+}
+
+#[tauri::command]
+fn list_memories(state: State<'_, AppState>) -> AppResult<Vec<memory::Memory>> {
+    memory::list(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn add_memory(state: State<'_, AppState>, text: String) -> AppResult<memory::Memory> {
+    memory::add(&state.db.lock().unwrap(), &text, None)
+}
+
+#[tauri::command]
+fn update_memory(state: State<'_, AppState>, id: String, text: String) -> AppResult<()> {
+    memory::update(&state.db.lock().unwrap(), &id, &text)
+}
+
+#[tauri::command]
+fn delete_memory(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    memory::delete(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn clear_memories(state: State<'_, AppState>) -> AppResult<()> {
+    memory::clear(&state.db.lock().unwrap())
 }
 
 #[tauri::command]
@@ -3693,6 +3740,13 @@ pub fn run() {
             search_chats,
             read_attachment,
             system_ram,
+            get_memory_settings,
+            save_memory_settings,
+            list_memories,
+            add_memory,
+            update_memory,
+            delete_memory,
+            clear_memories,
             list_projects,
             create_project,
             update_project,
