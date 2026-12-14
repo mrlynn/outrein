@@ -1,6 +1,6 @@
 /** One line that sums up an agent turn's tool work, for the folded trace. */
 
-import type { Message } from "../api";
+import type { Message, ToolCall } from "../api";
 
 const READ = new Set(["read_file"]);
 const LOOK = new Set(["list_dir", "glob", "grep", "search_code"]);
@@ -74,4 +74,75 @@ export function summarizeWork(messages: Message[]): WorkSummary {
   if (delegated) parts.push(`delegated ${plural(delegated, "task")}`);
   if (other) parts.push(`used ${plural(other, "tool")}`);
   return { text: parts.join(", ") || `${plural(steps, "step")}`, steps, failed };
+}
+
+function short(text: string, max = 60): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+function relPath(p: string): string {
+  // Workspace-relative paths read best; absolute ones keep their last parts.
+  if (!p.startsWith("/")) return p;
+  const parts = p.split("/").filter(Boolean);
+  return parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : p;
+}
+
+/** A tool call as a few words of plain English: "Reading src/game.js". */
+export function describeCall(call: ToolCall): string {
+  const args = call.arguments ?? {};
+  const path = pathOf(args);
+  const str = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
+  switch (call.name) {
+    case "read_file":
+      return path ? `Reading ${relPath(path)}` : "Reading a file";
+    case "list_dir":
+      return path && path !== "." ? `Looking in ${relPath(path)}` : "Looking at the project's files";
+    case "glob":
+      return str("pattern") ? `Finding files like ${short(str("pattern"), 40)}` : "Finding files";
+    case "grep":
+    case "search_code":
+      return str("pattern") || str("query") ? `Searching for “${short(str("pattern") || str("query"), 40)}”` : "Searching the code";
+    case "write_file":
+      return path ? `Writing ${relPath(path)}` : "Writing a file";
+    case "search_replace":
+      return path ? `Editing ${relPath(path)}` : "Editing a file";
+    case "run_shell":
+      return str("command") ? `Running ${short(str("command"))}` : "Running a command";
+    case "web_search":
+      return str("query") ? `Searching the web for “${short(str("query"), 40)}”` : "Searching the web";
+    case "fetch_url":
+      return str("url") ? `Reading ${short(str("url"), 50)}` : "Reading a web page";
+    case "image_generate":
+      return "Making an image";
+    case "image_edit":
+    case "transform_image":
+      return "Changing an image";
+    case "delegate":
+      return "Handing a task to a helper";
+    case "load_skill":
+      return "Loading a skill";
+    default:
+      return `Using ${call.name}`;
+  }
+}
+
+/**
+ * What a running turn is doing now, from its messages so far (assistant and
+ * tool messages after the user's message): the call waiting on its result,
+ * or the step it is on while the model decides what to do next.
+ */
+export function liveStatus(turn: Message[], maxSteps?: number | null): string {
+  const results = new Set(turn.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+  let steps = 0;
+  for (const m of turn) steps += m.toolCalls?.length ?? 0;
+  const lastAssistant = [...turn].reverse().find((m) => m.role === "assistant");
+  const pending = lastAssistant?.toolCalls?.find((c) => !results.has(c.id));
+  let text: string;
+  if (pending) text = describeCall(pending);
+  else if (steps > 0) text = "Deciding what to do next";
+  else return "Thinking";
+  const count = maxSteps ? `step ${steps} of ${maxSteps}` : `step ${steps}`;
+  const near = maxSteps && maxSteps - steps <= 3 && maxSteps - steps >= 0 ? " · wrapping up" : "";
+  return `${text} · ${count}${near}`;
 }

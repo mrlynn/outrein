@@ -25,6 +25,8 @@ interface Props {
   /** `fast` or `heavy` when this step was routed. */
   route?: string | null;
   streaming?: boolean;
+  /** While streaming with no text yet: what the agent is doing, in place of "Thinking". */
+  status?: string | null;
   /** Live reasoning while a reply is streaming. Saved messages keep it inside `content`. */
   reasoning?: string;
   onRevert?: () => void;
@@ -251,6 +253,7 @@ export function MessageBubble({
   model,
   route,
   streaming,
+  status,
   reasoning,
   onRevert,
   reverted,
@@ -460,8 +463,10 @@ export function MessageBubble({
             animation: "oh-shimmer 1.6s linear infinite",
             display: "inline-block",
           }}
+          role="status"
+          aria-live="polite"
         >
-          Thinking
+          {status || "Thinking"}
         </Typography>
       )}
       {lab && tokensOn && (

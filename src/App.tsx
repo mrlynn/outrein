@@ -1769,6 +1769,7 @@ export default function App() {
                     approvalHints={run.approvalHints}
                     notices={run.notices}
                     stepLimit={run.stepLimit}
+                    maxSteps={run.maxSteps}
                     onContinue={continueRun}
                     error={run.error}
                     turnEdits={run.turnEdits}

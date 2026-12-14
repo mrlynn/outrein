@@ -39,6 +39,8 @@ export function useAgentRun(conversationId: string | null) {
   const [notices, setNotices] = useState<string[]>([]);
   /** Set when the last turn stopped at its tool-step limit, so the chat can offer Continue. */
   const [stepLimit, setStepLimit] = useState<number | null>(null);
+  /** The tool-step limit a run works within, for "step 12 of 50". */
+  const [maxSteps, setMaxSteps] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<RunStats | null>(null);
   /** Streamed chunks per second while a reply is arriving: close to tokens per second. */
@@ -135,6 +137,10 @@ export function useAgentRun(conversationId: string | null) {
     setError(null);
     setStats(null);
     setStreamingText("");
+    api
+      .getStepLimit()
+      .then((s) => setMaxSteps(s.maxSteps))
+      .catch(() => {});
     setStreamingThink("");
     setStepModel(null);
     setStepRoute(null);
@@ -509,6 +515,7 @@ export function useAgentRun(conversationId: string | null) {
     approvalHints,
     notices,
     stepLimit,
+    maxSteps,
     error,
     stats,
     liveRate,

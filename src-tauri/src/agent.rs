@@ -367,6 +367,13 @@ fn send(ch: &Channel<ChatEvent>, ev: ChatEvent) -> AppResult<()> {
 
 const MAX_INSTRUCTIONS: usize = 6_000;
 
+/// How to work so the person can follow along and the steps go to real files.
+const WORK_NOTE: &str = "How to work:\n\
+- The user watches your steps. Before each tool call, write one short sentence saying what you are about to do and why, such as \"Listing the project to see how it is laid out.\" Keep it to one line.\n\
+- Orient first. On a task in a folder you haven't looked at yet, list it (list_dir or glob) before reading files, and read files the listing shows. Never guess a path; if a read fails, list the folder.\n\
+- Shell commands run in bash.\n\
+- Work toward the user's goal: after looking around, start making the change rather than reading everything.";
+
 const REVIEW_NOTE: &str = "\n\nEdits from write_file and search_replace are staged for the user to review and are not written until the user accepts them. read_file, grep, glob, and list_dir in this turn see the staged files. The user may apply or reject the whole changeset, individual files, or individual hunks. If they reject something, you will be told and should revise it.";
 
 fn system_prompt(workspace: Option<&str>, scratch: bool, num_ctx: u32) -> String {
@@ -381,7 +388,7 @@ fn system_prompt(workspace: Option<&str>, scratch: bool, num_ctx: u32) -> String
          {ws} Prefer search_code when the workspace is indexed, and grep or glob for exact text. Use read_file with offset and limit for long files. \
          Edit existing files with search_replace: old_string must match exactly once. Use write_file only to create a file or replace it entirely. \
          Prefer reading before writing. When a task is done, reply with a short summary of what you did. \
-         The user may deny a tool call; if so, don't retry the same call, explain or ask instead."
+         The user may deny a tool call; if so, don't retry the same call, explain or ask instead.\n\n{WORK_NOTE}"
     );
     if let Some(root) = workspace
         && let Some(map) =
@@ -792,7 +799,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         }
         loop {
             let mut answered = false;
-            for _step in 0..max_steps {
+            // Tool steps, then one more step with no tools, so a turn that
+            // runs out of steps still ends with a summary the person can read.
+            let mut summary: Option<String> = None;
+            for step_no in 0..=max_steps {
+                let last = step_no == max_steps;
+                let nudge = use_tools
+                    .then(|| crate::steplimit::nudge(max_steps - step_no, max_steps))
+                    .flatten();
                 let step = complete_step(&mut StepEnv {
                     state,
                     conv: &conv,
@@ -804,18 +818,21 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     verify_note: verify_note.as_deref(),
                     review_note,
                     planning: false,
-                    plan_nudge: None,
+                    nudge: nudge.as_deref(),
                     profile: profile.as_ref(),
-                    tool_defs: &tool_defs,
+                    tool_defs: if last { &[] } else { &tool_defs },
                     prior: &prior,
                     on_event,
                     cancel: &cancel,
                     tps: &mut tps,
                 })
                 .await?;
+                // The summary step offers no tools; a call it makes anyway is
+                // dropped, so no call is left without a result.
                 let stored: Vec<StoredToolCall> = step
                     .calls
                     .iter()
+                    .filter(|_| !last)
                     .map(|c| StoredToolCall {
                         id: uuid::Uuid::new_v4().to_string(),
                         name: c.function.name.clone(),
@@ -858,8 +875,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                 send(on_event, ChatEvent::Assistant { message })?;
 
                 if stored.is_empty() {
-                    final_answer = Some(step.answer.clone());
-                    answered = true;
+                    if last {
+                        summary = Some(step.answer.clone())
+                            .filter(|a| !crate::think::strip(a).trim().is_empty());
+                        final_answer = summary.clone();
+                    } else {
+                        final_answer = Some(step.answer.clone());
+                        answered = true;
+                    }
                     break;
                 }
 
@@ -923,9 +946,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                 send(
                     on_event,
                     ChatEvent::Notice {
-                        text: format!(
-                            "Stopped after {max_steps} tool steps without a final answer."
-                        ),
+                        text: crate::steplimit::stop_notice(max_steps, summary.is_some()),
                     },
                 )?;
                 send(on_event, ChatEvent::StepLimit { steps: max_steps })?;
@@ -1148,9 +1169,9 @@ struct StepEnv<'a> {
     review_note: Option<&'a str>,
     /// Plan mode: read-only tools, the plan note, and fast-model routing.
     planning: bool,
-    /// Plan mode: a reminder after the plan note, such as how many read
-    /// steps are left.
-    plan_nudge: Option<&'a str>,
+    /// A reminder at the end of the system prompt, such as how many steps
+    /// are left before the turn has to stop and answer.
+    nudge: Option<&'a str>,
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     prior: &'a [PriorTool],
@@ -1292,11 +1313,11 @@ async fn stream_once(
         }
         if env.planning {
             sys.push_str(plan::PLAN_NOTE);
-            if let Some(nudge) = env.plan_nudge {
-                sys.push_str(nudge);
-            }
         } else if let Some(note) = env.review_note {
             sys.push_str(note);
+        }
+        if let Some(nudge) = env.nudge {
+            sys.push_str(nudge);
         }
         if prompt_mode && !env.tool_defs.is_empty() {
             sys.push_str(&prompt_tools::instructions(env.tool_defs));
@@ -1884,7 +1905,7 @@ async fn plan_phase(
                 verify_note: None,
                 review_note: None,
                 planning: true,
-                plan_nudge: nudge.as_deref(),
+                nudge: nudge.as_deref(),
                 profile: p.profile,
                 tool_defs: if last { &[] } else { &defs },
                 prior,
@@ -5936,6 +5957,62 @@ mod tests {
             "the last planning step offers no tools"
         );
         assert!(reqs[5].contains("No tools are available now"));
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_runs_out_of_steps_ends_with_a_summary() {
+        let read = "{\"message\":{\"role\":\"assistant\",\"content\":\"Reading a.txt.\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n";
+        let mut replies: Vec<String> = (0..5).map(|_| read.to_string()).collect();
+        // The summary step offers no tools; a call made anyway is dropped.
+        replies.push(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"**Done** read a.txt. **Left to do** fix it.\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n"
+                .into(),
+        );
+        let (url, seen) = fake_ollama(replies).await;
+        let state = state_for(&url);
+        crate::steplimit::save(
+            &state.db.lock().unwrap(),
+            crate::steplimit::StepLimitSettings { max_steps: 5 },
+        )
+        .unwrap();
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "fix a.txt".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let last = msgs.iter().rev().find(|m| m.role == "assistant").unwrap();
+        assert!(last.content.contains("Left to do"));
+        assert!(last.tool_calls.is_none(), "the summary's tool call is dropped");
+        assert_eq!(msgs.iter().filter(|m| m.role == "tool").count(), 5);
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 6);
+        assert!(reqs[0].contains("Orient first"));
+        assert!(!reqs[1].contains("tool steps left"));
+        assert!(reqs[2].contains("3 tool steps left"));
+        assert!(reqs[4].contains("1 tool step left"));
+        let body: Value = serde_json::from_str(&reqs[5]).unwrap();
+        assert!(body.get("tools").is_none(), "the summary step offers no tools");
+        assert!(reqs[5].contains("No tools are available now"));
+        let events = events.lock().unwrap();
+        assert!(events.iter().any(|e| e["event"] == "stepLimit"));
+        assert!(events.iter().any(|e| e["event"] == "notice"
+            && e["data"]["text"].as_str().unwrap().contains("summarized where it got to")));
     }
 
     #[tokio::test]
