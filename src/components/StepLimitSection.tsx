@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Box, MenuItem, Select, Typography } from "@mui/material";
 import { api, type StepLimitSettings } from "../api";
 
-const CHOICES = [12, 25, 50, 100, 200, 500];
+/** 0 is no limit, the default. */
+const CHOICES = [0, 25, 50, 100, 200, 500];
 
 interface Props {
   /** Fixed settings for the preview and tests. Skips loading from the backend. */
@@ -11,7 +12,7 @@ interface Props {
 
 /** How many tool steps one turn may take before it stops and offers Continue. */
 export function StepLimitSection({ fixture }: Props) {
-  const [settings, setSettings] = useState<StepLimitSettings>(fixture ?? { maxSteps: 50 });
+  const [settings, setSettings] = useState<StepLimitSettings>(fixture ?? { maxSteps: 0 });
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -36,8 +37,9 @@ export function StepLimitSection({ fixture }: Props) {
     <Box sx={{ mb: 2 }}>
       <Typography variant="subtitle2">Tool steps per turn</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        A turn stops after this many tool calls without a final answer, so a model stuck in a loop can't run forever.
-        When it stops, Continue in the chat lets it carry on. Subagents keep their own smaller limit.
+        By default a turn runs until the agent finishes or you press Stop. A turn that keeps repeating the same call
+        with the same result stops on its own and summarizes, and Continue lets it carry on. Goal mode and headless
+        runs use 50 steps per turn when this is No limit. Subagents keep their own smaller limit.
       </Typography>
       <Select
         size="small"
@@ -48,7 +50,7 @@ export function StepLimitSection({ fixture }: Props) {
       >
         {CHOICES.map((n) => (
           <MenuItem key={n} value={n}>
-            {n} steps{n === 50 ? " (default)" : ""}
+            {n === 0 ? "No limit (default)" : `${n} steps`}
           </MenuItem>
         ))}
         {!known && <MenuItem value={settings.maxSteps}>{settings.maxSteps} steps</MenuItem>}

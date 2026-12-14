@@ -277,7 +277,7 @@ function loadedTitle(model: ModelEntry): string {
   return `Loaded in memory until ${new Date(when).toLocaleTimeString()}${vram}`;
 }
 
-const WINDOWS = [4096, 8192, 16384, 32768];
+const WINDOWS = [8192, 16384, 32768, 65536, 131072];
 const TEMPS = [0, 0.2, 0.7, 1];
 
 function prefsLabel(prefs: ModelPrefs | null): string {
@@ -285,7 +285,8 @@ function prefsLabel(prefs: ModelPrefs | null): string {
   const temp = prefs.temperature === null ? null : String(prefs.temperature);
   const think = prefs.think === true ? "think" : prefs.think === false ? "no think" : null;
   const more = prefs.topP != null || prefs.topK != null || prefs.seed != null || prefs.numPredict != null;
-  return [formatTokens(prefs.numCtx), temp, think, more ? "more" : null].filter(Boolean).join(" · ");
+  const ctx = prefs.numCtxAuto ? `auto ${formatTokens(prefs.numCtx)}` : formatTokens(prefs.numCtx);
+  return [ctx, temp, think, more ? "more" : null].filter(Boolean).join(" · ");
 }
 
 /** Per-model context window, temperature, and thinking. Stored like the tool-calling mode. */
@@ -339,9 +340,13 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
         slotProps={{ paper: { sx: { mt: -0.75, minWidth: 220 } } }}
       >
         <ListSubheader>Context window</ListSubheader>
-        {WINDOWS.map((n) => (
+        <MenuItem onClick={() => choose("numCtx", null)} sx={{ gap: 1 }}>
+          {mark(!!prefs?.numCtxAuto)}
+          Auto{prefs?.numCtxAuto ? ` (${formatTokens(prefs.numCtx)})` : ""}
+        </MenuItem>
+        {WINDOWS.filter((n) => !prefs?.maxCtx || n <= prefs.maxCtx).map((n) => (
           <MenuItem key={n} onClick={() => choose("numCtx", String(n))} sx={{ gap: 1 }}>
-            {mark(prefs?.numCtx === n)}
+            {mark(!prefs?.numCtxAuto && prefs?.numCtx === n)}
             {formatTokens(n)}
           </MenuItem>
         ))}

@@ -4,9 +4,9 @@ import { StepLimitSection } from "./StepLimitSection";
 
 describe("StepLimitSection", () => {
   it("shows the saved limit and lets you pick another", () => {
-    render(<StepLimitSection fixture={{ maxSteps: 50 }} />);
+    render(<StepLimitSection fixture={{ maxSteps: 0 }} />);
     const select = screen.getByRole("combobox");
-    expect(select.textContent).toContain("50 steps (default)");
+    expect(select.textContent).toContain("No limit (default)");
     fireEvent.mouseDown(select);
     fireEvent.click(within(screen.getByRole("listbox")).getByText("200 steps"));
     expect(screen.getByRole("combobox").textContent).toContain("200 steps");

@@ -8,6 +8,45 @@ use crate::ollama::ChatMessage;
 /// on a laptop, small enough that an 8B model usually still fits.
 pub const DEFAULT_NUM_CTX: u32 = 8192;
 const CHARS_PER_TOKEN: usize = 4;
+/// The largest window a person can pick, and the most the automatic choice uses.
+pub const MAX_NUM_CTX: u32 = 131_072;
+
+const GIB: u64 = 1 << 30;
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Lets a unit test exercise the automatic window against its fake server.
+    pub static AUTO_CTX_IN_TESTS: bool;
+}
+
+/// The window to use when the person hasn't chosen one.
+///
+/// Agent runs need room: the system prompt and tool definitions alone take
+/// about 5k tokens, and every file read and command output has to stay in
+/// view or the model forgets it and reads it again. So the window follows
+/// the memory left after the model's weights are loaded (the KV cache grows
+/// with it), capped by what the model was trained for.
+///
+/// `model_max` is the model's trained context length, `ram` the Mac's memory
+/// and `model_bytes` the model's size on disk, each when known.
+pub fn auto_window(model_max: Option<u64>, ram: Option<u64>, model_bytes: Option<u64>) -> u32 {
+    let spare = match (ram, model_bytes) {
+        (Some(ram), Some(model)) => ram.saturating_sub(model),
+        (Some(ram), None) => ram / 2,
+        (None, _) => 0,
+    };
+    let by_memory: u32 = match spare {
+        s if s >= 32 * GIB => 131_072,
+        s if s >= 16 * GIB => 65_536,
+        s if s >= 8 * GIB => 32_768,
+        s if s >= 4 * GIB => 16_384,
+        _ => DEFAULT_NUM_CTX,
+    };
+    match model_max {
+        Some(max) if max >= 2048 => by_memory.min(max.min(u64::from(MAX_NUM_CTX)) as u32),
+        _ => by_memory,
+    }
+}
 
 /// What one completion asks of the model server.
 #[derive(Debug, Clone)]
@@ -65,6 +104,9 @@ impl GenParams {
 #[derive(Debug, Clone, Copy)]
 pub struct Prefs {
     pub num_ctx: u32,
+    /// No window was chosen for this model, so the harness picks one from the
+    /// model's own limit and the Mac's memory (see [`auto_window`]).
+    pub auto_ctx: bool,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
     pub top_k: Option<u32>,
@@ -77,6 +119,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             num_ctx: DEFAULT_NUM_CTX,
+            auto_ctx: true,
             temperature: None,
             top_p: None,
             top_k: None,
@@ -134,11 +177,12 @@ pub fn valid_num_predict(value: u32) -> bool {
 }
 
 pub fn parse_prefs(stored: StoredPrefs<'_>) -> Prefs {
-    let num_ctx = stored
+    let chosen = stored
         .num_ctx
-        .and_then(|s| s.parse::<u32>().ok())
-        .map(|n| n.clamp(512, 131_072))
-        .unwrap_or(DEFAULT_NUM_CTX);
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .map(|n| n.clamp(512, MAX_NUM_CTX));
+    let auto_ctx = chosen.is_none();
+    let num_ctx = chosen.unwrap_or(DEFAULT_NUM_CTX);
     let temperature = stored
         .temperature
         .and_then(|s| s.parse::<f32>().ok())
@@ -163,6 +207,7 @@ pub fn parse_prefs(stored: StoredPrefs<'_>) -> Prefs {
         .filter(|value| valid_num_predict(*value));
     Prefs {
         num_ctx,
+        auto_ctx,
         temperature,
         top_p,
         top_k,
@@ -347,6 +392,43 @@ mod tests {
 
     fn msg(role: &str, content: &str) -> ChatMessage {
         ChatMessage::text(role, content)
+    }
+
+    #[test]
+    fn auto_window_follows_spare_memory_and_the_model_limit() {
+        let gib = |n: u64| n * GIB;
+        // 48 GB Mac with a 28 GB model: about 20 GB spare.
+        assert_eq!(
+            auto_window(Some(1_048_576), Some(gib(48)), Some(gib(28))),
+            65_536
+        );
+        // A small model on a big Mac gets the most we use.
+        assert_eq!(
+            auto_window(Some(262_144), Some(gib(64)), Some(gib(5))),
+            131_072
+        );
+        // The model's own limit wins.
+        assert_eq!(
+            auto_window(Some(32_768), Some(gib(64)), Some(gib(5))),
+            32_768
+        );
+        // A tight fit stays at the old default.
+        assert_eq!(
+            auto_window(Some(131_072), Some(gib(16)), Some(gib(13))),
+            DEFAULT_NUM_CTX
+        );
+        // Size unknown: half the memory is assumed free.
+        assert_eq!(auto_window(None, Some(gib(16)), None), 32_768);
+        assert_eq!(auto_window(None, None, None), DEFAULT_NUM_CTX);
+        // No setting means automatic.
+        assert!(parse_prefs(StoredPrefs::default()).auto_ctx);
+        assert!(
+            !parse_prefs(StoredPrefs {
+                num_ctx: Some("16384"),
+                ..StoredPrefs::default()
+            })
+            .auto_ctx
+        );
     }
 
     #[test]

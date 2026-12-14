@@ -469,11 +469,6 @@ fn load_keep_alive(state: &AppState) -> KeepAlive {
     crate::ollama::keep_alive_from_setting(raw.as_deref())
 }
 
-fn load_prefs(state: &AppState, model: &str) -> AppResult<Prefs> {
-    let conn = state.db.lock().unwrap();
-    crate::read_model_prefs(&conn, model)
-}
-
 /// History for the model: reasoning is removed, and prompt-mode chats are rewritten
 /// into `<tool_call>` / `<tool_result>` text.
 fn prepare_history(history: &[Message], prompt_mode: bool) -> Vec<ChatMessage> {
@@ -741,8 +736,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         workspace: ws_path.as_deref(),
     };
     let mut final_answer: Option<String> = None;
-    // Stops a model that keeps calling tools without ever answering.
-    let max_steps = crate::steplimit::current(&state.db.lock().unwrap())?;
+    // No limit in the app by default; unattended runs keep a budget. A turn
+    // stuck repeating itself is stopped by `repeats` instead.
+    let max_steps = crate::steplimit::current(&state.db.lock().unwrap(), unattended().is_some())?;
 
     let result: AppResult<()> = async {
         let started =
@@ -803,11 +799,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             // Tool steps, then one more step with no tools, so a turn that
             // runs out of steps still ends with a summary the person can read.
             let mut summary: Option<String> = None;
-            for step_no in 0..=max_steps {
-                let last = step_no == max_steps;
-                let nudge = use_tools
-                    .then(|| crate::steplimit::nudge(max_steps - step_no, max_steps))
-                    .flatten();
+            let mut repeats = crate::steplimit::Repeats::default();
+            let mut looping = false;
+            let mut step_no = 0usize;
+            loop {
+                let last = looping || max_steps.is_some_and(|m| step_no >= m);
+                let nudge = if !use_tools {
+                    None
+                } else if looping {
+                    Some(crate::steplimit::loop_nudge())
+                } else {
+                    max_steps.and_then(|m| crate::steplimit::nudge(m - step_no, m))
+                };
+                step_no += 1;
                 let step = complete_step(&mut StepEnv {
                     state,
                     conv: &conv,
@@ -909,6 +913,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                     )
                     .await?;
                     let images = take_tool_images(state, &call.id);
+                    let times = repeats.record(&call.name, &call.arguments, &output);
+                    let output = if times >= crate::steplimit::REPEAT_WARN {
+                        format!("{output}{}", crate::steplimit::repeat_note(times))
+                    } else {
+                        output
+                    };
                     let message = {
                         let conn = state.db.lock().unwrap();
                         db::insert_message_with(
@@ -942,15 +952,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         return Err(AppError::Other("cancelled".into()));
                     }
                 }
+                looping = looping || repeats.stuck();
             }
             if !answered {
-                send(
-                    on_event,
-                    ChatEvent::Notice {
-                        text: crate::steplimit::stop_notice(max_steps, summary.is_some()),
-                    },
-                )?;
-                send(on_event, ChatEvent::StepLimit { steps: max_steps })?;
+                let text = if looping {
+                    crate::steplimit::loop_notice()
+                } else {
+                    crate::steplimit::stop_notice(step_no - 1, summary.is_some())
+                };
+                send(on_event, ChatEvent::Notice { text })?;
+                send(on_event, ChatEvent::StepLimit { steps: step_no - 1 })?;
                 if !(review_on && !overlay.is_empty()) {
                     break;
                 }
@@ -1283,6 +1294,96 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
     Err(AppError::Other("could not complete a model step".into()))
 }
 
+/// The summary of older history to send, if any, and where the messages sent
+/// word for word start. Writes a new summary when the transcript nears
+/// `budget` (tokens left for messages); on any failure the history goes as it
+/// is and `fit_messages` makes it fit.
+async fn compact_history(
+    env: &mut StepEnv<'_>,
+    model_key: &str,
+    prefs: &Prefs,
+    history: &[Message],
+    budget: u32,
+    prompt_mode: bool,
+) -> (Option<String>, usize) {
+    use crate::compact;
+    if prefs.num_ctx < compact::MIN_WINDOW {
+        return (None, 0);
+    }
+    let saved = compact::load(&env.state.db.lock().unwrap(), env.conv)
+        .ok()
+        .flatten();
+    let base = compact::resume_at(history, saved.as_ref()).unwrap_or(0);
+    let previous = saved.filter(|_| base > 0).map(|s| s.text);
+    let tokens: Vec<u32> = history[base..]
+        .iter()
+        .map(|m| context::estimate_messages(&prepare_history(std::slice::from_ref(m), prompt_mode)))
+        .collect();
+    let used = tokens.iter().sum::<u32>()
+        + previous
+            .as_deref()
+            .map(context::estimate_tokens)
+            .unwrap_or(0);
+    if !compact::due(used, budget) {
+        return (previous, base);
+    }
+    let roles: Vec<&str> = history[base..].iter().map(|m| m.role.as_str()).collect();
+    let Some(rel) = compact::cut(&roles, &tokens, budget) else {
+        return (previous, base);
+    };
+    let at = base + rel;
+    let room = prefs
+        .num_ctx
+        .saturating_sub(compact::SUMMARY_TOKENS + 1024)
+        .max(1024) as usize;
+    let request = compact::request(previous.as_deref(), &history[base..at], room * 3);
+    let Ok((client, name)) = env.state.client_for(model_key) else {
+        return (previous, base);
+    };
+    let params = GenParams {
+        num_ctx: prefs.num_ctx,
+        max_tokens: compact::SUMMARY_TOKENS,
+        num_predict: Some(compact::SUMMARY_TOKENS),
+        temperature: Some(0.2),
+        think: Some(false),
+        keep_alive: Some(load_keep_alive(env.state)),
+        logprobs: false,
+        ..GenParams::default()
+    };
+    let mut text = String::new();
+    let asked = client
+        .chat_stream(
+            &name,
+            &[ChatMessage::text("user", request)],
+            None,
+            &params,
+            env.cancel,
+            |chunk| {
+                if let Some(m) = chunk.message {
+                    text.push_str(&m.content);
+                }
+                Ok(())
+            },
+        )
+        .await;
+    let text = think::strip(&text).trim().to_string();
+    if asked.is_err() || text.is_empty() {
+        return (previous, base);
+    }
+    let summary = compact::Summary {
+        upto: history[at - 1].id.clone(),
+        text: text.clone(),
+    };
+    let _ = compact::save(&env.state.db.lock().unwrap(), env.conv, &summary);
+    let _ = send(
+        env.on_event,
+        ChatEvent::Notice {
+            text: compact::notice(at - base),
+        },
+    );
+    (Some(text), at)
+}
+
 async fn stream_once(
     env: &mut StepEnv<'_>,
     model_key: &str,
@@ -1290,7 +1391,7 @@ async fn stream_once(
 ) -> AppResult<Streamed> {
     let (client, model_name) = env.state.client_for(model_key)?;
     let mode = tool_mode(env.state, model_key)?;
-    let prefs = load_prefs(env.state, model_key)?;
+    let prefs = crate::effective_prefs(env.state, model_key).await?;
     let prompt_mode = env.use_tools && mode == ToolMode::Prompt;
     let history = {
         let conn = env.state.db.lock().unwrap();
@@ -1327,15 +1428,6 @@ async fn stream_once(
     } else if let Some(pp) = env.profile_prompt {
         wire.push(ChatMessage::text("system", pp.to_string()));
     }
-    wire.extend(prepare_history(&history, prompt_mode));
-    // A routed step, or a chat switched to another model, may land on a model
-    // that can't see. It gets a note in place of the images.
-    if crate::vision::has_images(&wire) {
-        let vision = crate::vision::detect(env.state, model_key).await?;
-        if !vision.supported {
-            crate::vision::strip_images(&mut wire, "this model can't read images");
-        }
-    }
     // No tool definitions at all (the last planning step) sends no `tools`:
     // some servers refuse an empty list.
     let native_tools =
@@ -1346,6 +1438,40 @@ async fn stream_once(
     let budget = context::input_budget(prefs.num_ctx)
         .saturating_sub(tool_tokens)
         .max(128);
+    // Older history is summarized before it would have to be cut, so the
+    // model keeps the task and what it learned.
+    let (summary, start) = compact_history(
+        env,
+        model_key,
+        &prefs,
+        &history,
+        budget.saturating_sub(context::estimate_messages(&wire)),
+        prompt_mode,
+    )
+    .await;
+    if let Some(text) = &summary {
+        let section = crate::compact::prompt_section(text);
+        match wire.first_mut() {
+            Some(sys) if sys.role == "system" => sys.content.push_str(&section),
+            _ => wire.insert(0, ChatMessage::text("system", section.trim_start())),
+        }
+        // Chat templates expect a user message first after the system prompt.
+        if history.get(start).is_some_and(|m| m.role != "user") {
+            wire.push(ChatMessage::text(
+                "user",
+                "(Earlier messages are summarized in the system prompt. Carry on with the task.)",
+            ));
+        }
+    }
+    wire.extend(prepare_history(&history[start..], prompt_mode));
+    // A routed step, or a chat switched to another model, may land on a model
+    // that can't see. It gets a note in place of the images.
+    if crate::vision::has_images(&wire) {
+        let vision = crate::vision::detect(env.state, model_key).await?;
+        if !vision.supported {
+            crate::vision::strip_images(&mut wire, "this model can't read images");
+        }
+    }
     let used_messages = context::fit_messages(&mut wire, budget);
     let used = used_messages.saturating_add(tool_tokens);
     send(
@@ -1862,7 +1988,10 @@ async fn plan_phase(
     overlay: &mut Overlay,
 ) -> AppResult<PlanOutcome> {
     let defs = plan::planning_tools(p.tool_defs);
-    let max_steps = plan::step_budget(crate::steplimit::current(&p.state.db.lock().unwrap())?);
+    let max_steps = plan::step_budget(
+        crate::steplimit::current(&p.state.db.lock().unwrap(), unattended().is_some())?
+            .unwrap_or(usize::MAX),
+    );
     let ctx = ToolCtx {
         conv: p.conv,
         turn_id: p.turn_id,
@@ -2586,7 +2715,7 @@ fn run_subagent<'a>(
                 }
                 let (client, model_name) = state.client_for(&model_key)?;
                 let mode = tool_mode(state, &model_key)?;
-                let prefs = load_prefs(state, &model_key)?;
+                let prefs = crate::effective_prefs(state, &model_key).await?;
                 let prompt_mode = mode == ToolMode::Prompt && !defs.is_empty();
                 let mut sys = system.clone();
                 if prompt_mode {
@@ -3318,6 +3447,7 @@ mod tests {
             data_dir: std::env::temp_dir(),
             trace_logs: std::sync::Mutex::new(HashMap::new()),
             vision_caps: std::sync::Mutex::new(HashMap::new()),
+            ctx_windows: std::sync::Mutex::new(HashMap::new()),
             tool_images: std::sync::Mutex::new(HashMap::new()),
             image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
             engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -5961,9 +6091,133 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_turn_with_no_step_limit_stops_when_it_repeats_itself() {
+        let same = "{\"message\":{\"role\":\"assistant\",\"content\":\"Reading a.txt.\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n";
+        let mut replies: Vec<String> = (0..4).map(|_| same.to_string()).collect();
+        replies.push(text_reply(
+            "**Done** read a.txt. **Left to do** fix it. **Next** edit line 1.",
+        ));
+        let (url, seen) = fake_ollama(replies).await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "fix a.txt".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<&Message> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools.len(), 4);
+        assert!(!tools[0].content.contains("exact call"));
+        assert!(tools[1].content.contains("this exact call 2 times"));
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 5);
+        assert!(
+            !reqs[0].contains("tool steps left"),
+            "no step limit, so no countdown"
+        );
+        let body: Value = serde_json::from_str(&reqs[4]).unwrap();
+        assert!(body.get("tools").is_none(), "the last step offers no tools");
+        assert!(reqs[4].contains("repeating the same tool calls"));
+        let events = events.lock().unwrap();
+        assert!(events.iter().any(|e| e["event"] == "stepLimit"));
+        assert!(events.iter().any(|e| {
+            e["event"] == "notice"
+                && e["data"]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("kept making the same calls")
+        }));
+    }
+
+    #[tokio::test]
+    async fn older_history_is_summarized_and_the_summary_is_reused() {
+        // Two big reads fill an 8k window once the tools and system prompt are in.
+        let read = |f: &str| tool_reply("read_file", serde_json::json!({ "path": f }));
+        let summary = "## Task\n\"read the files\"\n## Facts learned\na.txt is all A.";
+        let (url, seen) = fake_ollama(vec![
+            read("a.txt"),
+            read("b.txt"),
+            text_reply(summary),
+            read("c.txt"),
+            text_reply("Done."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", &"A".repeat(7_000));
+        let dir = std::path::Path::new(&ws);
+        std::fs::write(dir.join("b.txt"), "B".repeat(7_000)).unwrap();
+        std::fs::write(dir.join("c.txt"), "C-MARKER").unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, &context::num_ctx_key("m"), "8192").unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        allow_tools(&state, &["read_file"]);
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "read the files".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 5, "{reqs:#?}");
+        // The summary request quotes the task and holds no tools.
+        let ask: Value = serde_json::from_str(&reqs[2]).unwrap();
+        assert!(ask.get("tools").is_none());
+        assert!(reqs[2].contains("read the files"));
+        assert!(reqs[2].contains("Facts learned"));
+        // The next step sends the summary in place of the older messages.
+        assert!(reqs[3].contains("Earlier in this conversation"));
+        assert!(reqs[3].contains("a.txt is all A."));
+        assert!(!reqs[3].contains(&"A".repeat(1_000)));
+        assert!(
+            reqs[3].contains(&"B".repeat(1_000)),
+            "recent output stays word for word"
+        );
+        // It is saved for the chat and reused without asking again.
+        assert!(reqs[4].contains("a.txt is all A."));
+        let saved = crate::compact::load(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(saved.unwrap().text.contains("a.txt is all A."));
+        let events = events.lock().unwrap();
+        assert!(events.iter().any(|e| {
+            e["event"] == "notice" && e["data"]["text"].as_str().unwrap().contains("Summarized")
+        }));
+    }
+
+    #[tokio::test]
     async fn a_turn_that_runs_out_of_steps_ends_with_a_summary() {
-        let read = "{\"message\":{\"role\":\"assistant\",\"content\":\"Reading a.txt.\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n";
-        let mut replies: Vec<String> = (0..5).map(|_| read.to_string()).collect();
+        // Different ranges each time, so this is work, not a loop.
+        let read = |i: usize| {
+            format!(
+                "{{\"message\":{{\"role\":\"assistant\",\"content\":\"Reading a.txt.\",\"tool_calls\":[{{\"function\":{{\"name\":\"read_file\",\"arguments\":{{\"path\":\"a.txt\",\"offset\":{}}}}}}}]}},\"done\":true}}\n",
+                i + 1
+            )
+        };
+        let mut replies: Vec<String> = (0..5).map(read).collect();
         // The summary step offers no tools; a call made anyway is dropped.
         replies.push(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"**Done** read a.txt. **Left to do** fix it.\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n"
@@ -5976,7 +6230,7 @@ mod tests {
             crate::steplimit::StepLimitSettings { max_steps: 5 },
         )
         .unwrap();
-        let ws = workspace_with("a.txt", "hello");
+        let ws = workspace_with("a.txt", "1\n2\n3\n4\n5\n6\n7\n");
         let conv = {
             let conn = state.db.lock().unwrap();
             db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
