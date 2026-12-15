@@ -56,9 +56,12 @@ import DownloadIcon from "@mui/icons-material/FileDownloadOutlined";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import { GoalDialog } from "./components/GoalDialog";
 import { GoalPanel, goalTitle } from "./components/GoalPanel";
-import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
+import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
+import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
+import BalanceIcon from "@mui/icons-material/BalanceRounded";
+import ForkIcon from "@mui/icons-material/ForkRightRounded";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { SearchDialog } from "./components/SearchDialog";
@@ -73,12 +76,12 @@ import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { SleepSettings, StartSleep } from "./api";
+import type { NightSummary, SleepSettings, StartSleep } from "./api";
 import { Onboarding, ONBOARDED_KEY } from "./components/Onboarding";
 import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
-import { EmptyState } from "./components/EmptyState";
+import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
 import { LessonsView } from "./components/LessonsView";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
@@ -1529,7 +1532,6 @@ export default function App() {
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
-  const currentModel = models.find((m) => m.key === model);
   const reviewMode = selectedId ? (current?.reviewEdits ?? null) : draftReview;
   const reviewOn = reviewMode === null ? !!profile?.reviewEdits : reviewMode;
   const setReviewMode = async (mode: boolean | null) => {
@@ -1543,6 +1545,28 @@ export default function App() {
   };
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
+  // The newest night with something new to read, for the home screen's Dream Journal line.
+  const [latestNight, setLatestNight] = useState<NightSummary | null>(null);
+  // A project thread whose changes wait for review, for the home screen's Review changes.
+  const [reviewThread, setReviewThread] = useState<Thread | null>(null);
+  useEffect(() => {
+    if (!empty || !isTauri()) return;
+    let live = true;
+    api
+      .sleepNights()
+      .then((nights) => {
+        if (live) setLatestNight(nights.find((n) => n.summary && (n.pending > 0 || !n.seen)) ?? null);
+      })
+      .catch(() => {});
+    Promise.all(projects.map((p) => api.listThreads(p.id).catch(() => [] as Thread[])))
+      .then((all) => {
+        if (live) setReviewThread(all.flat().find((t) => t.state === "review") ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [empty, sleep.pending, projects]);
   // Shown on first run, or when asked for from ⌘K; never over an open chat.
   const pageProject = projectPage ? projects.find((p) => p.id === projectPage) : undefined;
   const draftProject = !selectedId && draftProjectId ? projects.find((p) => p.id === draftProjectId) : undefined;
@@ -1635,6 +1659,93 @@ export default function App() {
       />
     </>
   );
+
+  const composerEl = (
+      <Composer
+        inputRef={composerRef}
+        value={draft}
+        onChange={setDraft}
+        onSend={send}
+        onStop={run.stop}
+        busy={busy}
+        disabled={!model}
+        placeholder={
+          !model
+            ? "Choose a model to start"
+            : goalMode
+              ? "Describe the goal and how to check it's done. Send opens the Goal dialog."
+              : empty
+                ? draftProject
+                  ? `Ask about ${draftProject.name}…`
+                  : "Ask anything…"
+                : `Message ${modelName(model)}`
+        }
+        variant={empty ? "home" : "chat"}
+        modelControl={
+          empty ? (
+            <ComposerModelButton
+              name={model ? modelName(model) : "Choose a model"}
+              disabled={busy}
+              onClick={(el) => setModelAnchor(el)}
+            />
+          ) : undefined
+        }
+        images={draftImages}
+        onImagesChange={setDraftImages}
+        files={draftFiles}
+        onFilesChange={setDraftFiles}
+        dropAnywhere
+        imagesAllowed={!imagesBlocked}
+        commands={slashCommands}
+        suggestion={run.suggestion?.text}
+        suggestionNote={run.suggestion?.summary}
+        suggesting={run.suggesting}
+        onAcceptSuggestion={() => {
+          if (run.suggestion) setDraft(run.suggestion.text);
+          run.dismissSuggestion();
+        }}
+        onDismissSuggestion={run.dismissSuggestion}
+        imageNote={
+          imagesBlocked && vision ? (
+            <VisionWarning
+              model={modelName(model)}
+              source={vision.source}
+              onOverride={() => {
+                api
+                  .setVisionMode(model, "on")
+                  .then(() => api.modelVision(model))
+                  .then(setVision)
+                  .catch((e: unknown) => setError(String(e)));
+              }}
+            />
+          ) : null
+        }
+        accessories={
+          <ComposerSummary
+            label={chatMode === "plan" ? "Plan" : chatMode === "goal" ? "Goal" : "Tools"}
+            highlight={chatMode !== "chat"}
+            summary={(useTools
+              ? ["Tools on", contextLabel, workspace ? basename(workspace) : "scratch folder"]
+              : ["Tools off", contextLabel]
+            ).join(" · ")}
+          >
+            <ModeSwitch mode={chatMode} onChange={setChatMode} disabled={busy} />
+            {accessories}
+          </ComposerSummary>
+        }
+      />
+  );
+
+  // What the home screen offers besides the composer.
+  const dreamTeaser: DreamTeaser | null = latestNight
+    ? { line: dreamLine(latestNight), onOpen: () => openJournal(latestNight.id) }
+    : null;
+  const homeActions: QuickAction[] = [
+    { id: "compare", label: "Compare models", icon: <BalanceIcon />, onClick: newComparison },
+    ...(reviewThread
+      ? [{ id: "review", label: "Review changes", icon: <ForkIcon />, onClick: () => openProject(reviewThread.projectId) }]
+      : []),
+  ];
 
   return (
     <Box sx={{ display: "flex", height: "100vh", position: "relative" }}>
@@ -1793,7 +1904,7 @@ export default function App() {
             )}
           </Box>
           <Box ref={pillRef} sx={{ minWidth: 0 }}>
-            {section === "chat" && view === "chat" && !pageProject && (
+            {section === "chat" && view === "chat" && !pageProject && !empty && (
               <ModelPill
                 model={model}
                 models={models}
@@ -1967,6 +2078,15 @@ export default function App() {
               />
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+            {empty ? (
+              <HomeView composer={composerEl} actions={homeActions} dream={dreamTeaser}>
+                {error && (
+                  <InlineNote tone="error" onClose={() => setError(null)}>
+                    {error}
+                  </InlineNote>
+                )}
+              </HomeView>
+            ) : (
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
@@ -2003,65 +2123,7 @@ export default function App() {
                       />
                     )}
                   </FooterColumn>
-                  <Composer
-                    inputRef={composerRef}
-                    value={draft}
-                    onChange={setDraft}
-                    onSend={send}
-                    onStop={run.stop}
-                    busy={busy}
-                    disabled={!model}
-                    placeholder={
-                      !model
-                        ? "Choose a model to start"
-                        : goalMode
-                          ? "Describe the goal and how to check it's done. Send opens the Goal dialog."
-                          : `Message ${modelName(model)}`
-                    }
-                    images={draftImages}
-                    onImagesChange={setDraftImages}
-                    files={draftFiles}
-                    onFilesChange={setDraftFiles}
-                    dropAnywhere
-                    imagesAllowed={!imagesBlocked}
-                    commands={slashCommands}
-                    suggestion={run.suggestion?.text}
-                    suggestionNote={run.suggestion?.summary}
-                    suggesting={run.suggesting}
-                    onAcceptSuggestion={() => {
-                      if (run.suggestion) setDraft(run.suggestion.text);
-                      run.dismissSuggestion();
-                    }}
-                    onDismissSuggestion={run.dismissSuggestion}
-                    imageNote={
-                      imagesBlocked && vision ? (
-                        <VisionWarning
-                          model={modelName(model)}
-                          source={vision.source}
-                          onOverride={() => {
-                            api
-                              .setVisionMode(model, "on")
-                              .then(() => api.modelVision(model))
-                              .then(setVision)
-                              .catch((e: unknown) => setError(String(e)));
-                          }}
-                        />
-                      ) : null
-                    }
-                    accessories={
-                      <>
-                        <ModeSwitch mode={chatMode} onChange={setChatMode} disabled={busy} />
-                        <ComposerSummary
-                          summary={(useTools
-                            ? [contextLabel, workspace ? basename(workspace) : "scratch folder"]
-                            : [contextLabel]
-                          ).join(" · ")}
-                        >
-                          {accessories}
-                        </ComposerSummary>
-                      </>
-                    }
-                  />
+                  {composerEl}
                 </>
               }
             >
@@ -2070,17 +2132,7 @@ export default function App() {
                   {error}
                 </InlineNote>
               )}
-              {empty ? (
-                <EmptyState
-                  model={currentModel}
-                  workspace={workspace}
-                  useTools={useTools}
-                  onSuggest={(t) => {
-                    setDraft(t);
-                    focusComposer();
-                  }}
-                />
-              ) : (
+              {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
                   <MessageList
                     messages={run.messages}
@@ -2141,6 +2193,7 @@ export default function App() {
                 </ArtifactContext.Provider>
               )}
             </ScreenFrame>
+            )}
             {artifact && (
               <ArtifactPanel
                 artifact={artifact}

@@ -599,3 +599,9 @@ table,
 [role="progressbar"] {
   font-variant-numeric: tabular-nums;
 }
+
+/* An engraved plate's rays and stars open out from the sun or moon. */
+@keyframes oh-rays {
+  from { opacity: 0; transform: scale(0.82); }
+  to { opacity: 1; transform: none; }
+}

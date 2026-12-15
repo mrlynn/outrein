@@ -1,0 +1,153 @@
+import type { ReactNode } from "react";
+import { Box, Typography } from "@mui/material";
+import MoonIcon from "@mui/icons-material/BedtimeOutlined";
+import ArrowIcon from "@mui/icons-material/EastRounded";
+import { Engraving } from "../art/Engraving";
+
+export interface QuickAction {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+}
+
+export interface DreamTeaser {
+  /** One line from the latest night, such as what it noticed. */
+  line: string;
+  onOpen: () => void;
+}
+
+/**
+ * The new-chat screen: an engraved plate, a greeting, the composer in the middle
+ * of the page, a few quick actions, and what the last night of sleep turned up.
+ */
+export function HomeView({
+  greeting = "Where should we pick up?",
+  composer,
+  actions = [],
+  dream,
+  children,
+}: {
+  greeting?: string;
+  composer: ReactNode;
+  actions?: QuickAction[];
+  dream?: DreamTeaser | null;
+  /** Notes shown above the plate, such as an error. */
+  children?: ReactNode;
+}) {
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+      <Box
+        component="main"
+        sx={{
+          width: "100%",
+          maxWidth: 820,
+          mx: "auto",
+          px: 6,
+          pt: "max(24px, 5vh)",
+          pb: 6,
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {children}
+        <Engraving sx={{ mx: { xs: 0, md: -4 }, mb: 1 }} />
+        <Typography
+          component="h1"
+          sx={{
+            fontSize: "clamp(32px, 4.2vw, 48px)",
+            fontWeight: 500,
+            lineHeight: 1.1,
+            letterSpacing: "-0.015em",
+            color: "var(--oh-label)",
+            mt: 2,
+            mb: 3.5,
+          }}
+        >
+          {greeting}
+        </Typography>
+        <Box sx={{ "& > *": { px: "0 !important", pb: "0 !important" } }}>{composer}</Box>
+        {actions.length > 0 && (
+          <Box component="nav" aria-label="Quick actions" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 2, ml: -1 }}>
+            {actions.map((a) => (
+              <Box
+                key={a.id}
+                component="button"
+                type="button"
+                onClick={a.onClick}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  height: 36,
+                  px: 1.25,
+                  border: 0,
+                  borderRadius: "10px",
+                  bgcolor: "transparent",
+                  color: "var(--oh-label)",
+                  font: "inherit",
+                  fontSize: 16,
+                  cursor: "pointer",
+                  "& svg": { fontSize: 20, color: "var(--oh-label-2)" },
+                  "&:hover": { bgcolor: "var(--oh-fill)" },
+                  "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                }}
+              >
+                {a.icon}
+                {a.label}
+              </Box>
+            ))}
+          </Box>
+        )}
+        {dream && (
+          <Box
+            component="button"
+            type="button"
+            onClick={dream.onOpen}
+            aria-label={`Dream Journal: ${dream.line}`}
+            sx={{
+              mt: 4,
+              pt: 3,
+              pb: 1,
+              px: 0,
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 2,
+              width: "100%",
+              border: 0,
+              borderTop: "1px solid var(--oh-separator)",
+              bgcolor: "transparent",
+              color: "var(--oh-label)",
+              font: "inherit",
+              textAlign: "left",
+              cursor: "pointer",
+              "&:hover .oh-dream-arrow": { transform: "translateX(3px)", color: "var(--oh-accent)" },
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)", outlineOffset: 4 },
+            }}
+          >
+            <MoonIcon sx={{ fontSize: 24, color: "var(--oh-accent)", mt: 0.25 }} />
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography
+                sx={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  letterSpacing: "0.16em",
+                  textTransform: "uppercase",
+                  color: "var(--oh-accent)",
+                }}
+              >
+                Dream Journal
+              </Typography>
+              <Typography sx={{ fontSize: 17, mt: 0.25, color: "var(--oh-label)" }}>{dream.line}</Typography>
+            </Box>
+            <ArrowIcon
+              className="oh-dream-arrow"
+              sx={{ fontSize: 22, color: "var(--oh-label-2)", alignSelf: "center", transition: "transform 160ms, color 160ms" }}
+            />
+          </Box>
+        )}
+      </Box>
+    </Box>
+  );
+}

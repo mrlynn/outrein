@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { HomeView } from "./components/HomeView";
+import BalanceRounded from "@mui/icons-material/BalanceRounded";
+import ForkRightRounded from "@mui/icons-material/ForkRightRounded";
 import { ProjectPicker } from "./components/ProjectPicker";
 import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { Box, Typography } from "@mui/material";
@@ -10,7 +13,7 @@ import { NewProjectDialog } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { MemorySection } from "./components/MemorySection";
 import { CompareView } from "./components/CompareView";
-import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
+import { Composer, ComposerModelButton, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
 import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
@@ -933,6 +936,7 @@ const HOOKS_PREVIEW = {
 };
 
 type Screen =
+  | "home"
   | "explore"
   | "detail"
   | "compare"
@@ -1136,6 +1140,7 @@ function screenFromHash(): Screen {
     case "modes":
     case "agent-run":
     case "agent-summary":
+    case "home":
     case "welcome":
     case "welcome-empty":
     case "quick-ask":
@@ -1223,6 +1228,7 @@ function sectionFor(screen: Screen): Section {
     case "modes":
     case "agent-run":
     case "agent-summary":
+    case "home":
     case "welcome":
     case "welcome-empty":
     case "quick-ask":
@@ -1529,10 +1535,13 @@ function ModesScreen() {
           files={[]}
           onFilesChange={() => {}}
           accessories={
-            <>
+            <ComposerSummary
+              label={mode === "plan" ? "Plan" : mode === "goal" ? "Goal" : "Tools"}
+              highlight={mode !== "chat"}
+              summary="Tools on · 32k context · app"
+            >
               <ModeSwitch mode={mode} onChange={setMode} />
-              <ComposerSummary summary="32k context · app">{null}</ComposerSummary>
-            </>
+            </ComposerSummary>
           }
         />
       }
@@ -1623,6 +1632,37 @@ function AgentRunScreen({ live }: { live: boolean }) {
         onDecide={() => {}}
       />
     </ScreenFrame>
+  );
+}
+
+/** The new-chat screen: plate, greeting, composer, quick actions and the Dream Journal line. */
+function HomeScreen() {
+  const [draft, setDraft] = useState("");
+  return (
+    <HomeView
+      composer={
+        <Composer
+          value={draft}
+          onChange={setDraft}
+          onSend={() => {}}
+          onStop={() => {}}
+          busy={false}
+          placeholder="Ask about openharness…"
+          variant="home"
+          images={[]}
+          onImagesChange={() => {}}
+          files={[]}
+          onFilesChange={() => {}}
+          modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
+          accessories={<ComposerSummary summary="Tools on · 32k context · openharness">{null}</ComposerSummary>}
+        />
+      }
+      actions={[
+        { id: "compare", label: "Compare models", icon: <BalanceRounded />, onClick: () => {} },
+        { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
+      ]}
+      dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => {} }}
+    />
   );
 }
 
@@ -2062,6 +2102,7 @@ function PreviewScreens() {
             usageFixture={USAGE}
           />
         )}
+        {screen === "home" && <HomeScreen />}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (
           <Box
