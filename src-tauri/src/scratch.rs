@@ -293,6 +293,46 @@ pub fn read_text(conn: &Connection, data_dir: &Path, conv: &str, path: &str) -> 
     String::from_utf8(bytes).map_err(|_| AppError::Other(format!("{path} is not a text file")))
 }
 
+/// The most bytes the files pane reads from one image.
+pub const MAX_PANEL_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+
+/// The MIME type of an image the files pane can show, from its extension.
+pub fn image_mime(path: &str) -> Option<&'static str> {
+    let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
+/// Reads one of the chat's images for the files pane as a data URL: inside
+/// the chat's folder only, at most [`MAX_PANEL_IMAGE_BYTES`].
+pub fn read_image(conn: &Connection, data_dir: &Path, conv: &str, path: &str) -> AppResult<String> {
+    use base64::Engine;
+    let mime = image_mime(path).ok_or_else(|| AppError::Other(format!("{path} is not an image the app can show")))?;
+    let full = resolve_file(conn, data_dir, conv, path)?;
+    let meta = std::fs::metadata(&full)?;
+    if !meta.is_file() {
+        return Err(AppError::Other(format!("{path} is not a file")));
+    }
+    if meta.len() > MAX_PANEL_IMAGE_BYTES {
+        return Err(AppError::Other(format!(
+            "{path} is too large to show here ({} MB)",
+            meta.len() / (1024 * 1024)
+        )));
+    }
+    let bytes = std::fs::read(&full)?;
+    Ok(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
 /// Copies one of the chat's files to `dest` (from a Save dialog).
 pub fn save_copy(
     conn: &Connection,
@@ -542,5 +582,27 @@ mod tests {
         let later = now + Duration::from_secs(8 * 86_400);
         assert_eq!(prune(&conn, dir.path(), later).unwrap(), 2);
         assert!(!Path::new(&ws).exists());
+    }
+
+    #[test]
+    fn image_mime_by_extension() {
+        assert_eq!(image_mime("out/cat.PNG"), Some("image/png"));
+        assert_eq!(image_mime("a.jpeg"), Some("image/jpeg"));
+        assert_eq!(image_mime("notes.md"), None);
+        assert_eq!(image_mime("noext"), None);
+    }
+
+    #[test]
+    fn read_image_is_a_data_url_inside_the_folder_only() {
+        let (dir, conn, id) = setup();
+        let (ws, _) = effective(&conn, dir.path(), &id).unwrap();
+        std::fs::write(Path::new(&ws).join("dot.png"), [0x89, b'P', b'N', b'G']).unwrap();
+        std::fs::write(Path::new(&ws).join("notes.md"), "# hi").unwrap();
+        assert_eq!(
+            read_image(&conn, dir.path(), &id, "dot.png").unwrap(),
+            "data:image/png;base64,iVBORw=="
+        );
+        assert!(read_image(&conn, dir.path(), &id, "notes.md").is_err());
+        assert!(read_image(&conn, dir.path(), &id, "../../x.png").is_err());
     }
 }

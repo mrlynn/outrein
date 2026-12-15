@@ -81,6 +81,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
         true,
         &[
             &item("toggle-sidebar", "Toggle Sidebar", Some("Ctrl+Cmd+S"))?,
+            &item("toggle-files", "Toggle Files Pane", Some("Ctrl+Cmd+I"))?,
             &item("palette", "Command Palette…", Some("CmdOrCtrl+K"))?,
             &sep()?,
             &item("go-chat", "Chat", Some("CmdOrCtrl+5"))?,

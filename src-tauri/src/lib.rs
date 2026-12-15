@@ -909,6 +909,12 @@ fn read_chat_file(state: State<'_, AppState>, id: String, path: String) -> AppRe
     scratch::read_text(&state.db.lock().unwrap(), &state.data_dir, &id, &path)
 }
 
+/// Reads one of the chat's images for the files pane, as a data URL.
+#[tauri::command]
+fn read_chat_image(state: State<'_, AppState>, id: String, path: String) -> AppResult<String> {
+    scratch::read_image(&state.db.lock().unwrap(), &state.data_dir, &id, &path)
+}
+
 /// Opens one of the chat's files (in its workspace or scratch folder) with
 /// its default app, or shows it in Finder.
 #[tauri::command]
@@ -4547,6 +4553,7 @@ pub fn run() {
             save_chat_file,
             open_chat_file,
             read_chat_file,
+            read_chat_image,
             get_step_limit,
             set_step_limit,
             get_scratch_settings,
