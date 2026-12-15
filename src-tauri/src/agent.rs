@@ -86,6 +86,10 @@ pub enum ChatEvent {
         /// The card offers a new branch or staying.
         #[serde(skip_serializing_if = "Option::is_none")]
         branch: Option<BranchAsk>,
+        /// Set before the agent first uses a Mac app in this chat. The card
+        /// offers once, for this chat, or always.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        app: Option<crate::computer::AppAsk>,
     },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
@@ -153,6 +157,10 @@ pub enum Decision {
     Branch,
     /// For a branch ask: keep working on the current branch.
     Stay,
+    /// For an app ask: let the agent use the app for the rest of this chat.
+    AllowApp,
+    /// For an app ask: let the agent use the app in every chat.
+    AlwaysApp,
     Deny,
 }
 
@@ -669,6 +677,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
         tool_defs.push(crate::imageops::tool_def());
     }
+    // Computer use: only with a person watching, never in goals or threads.
+    if use_tools && folder_asks_possible() {
+        let conn = state.db.lock().unwrap();
+        if crate::computer::offered(&conn, &conv)? {
+            tool_defs.extend(crate::computer::tool_defs(&crate::computer::load(&conn)?));
+        }
+    }
     if use_tools {
         tool_defs.push(crate::dreams::tool_def());
     }
@@ -721,7 +736,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .and_then(|d| crate::gitops::prompt_note(d, offered(crate::gitops::PUSH_TOOL)));
     // Subagents get the main agent's tools (already narrowed by the profile),
     // then the delegate tool is offered on top when the profile allows it.
-    let subagent_tools = tool_defs.clone();
+    let subagent_tools: Vec<Value> = tool_defs
+        .iter()
+        .filter(|d| {
+            !d["function"]["name"]
+                .as_str()
+                .is_some_and(|n| crate::computer::TOOLS.contains(&n))
+        })
+        .cloned()
+        .collect();
     let agents = if use_tools
         && profile
             .as_ref()
@@ -1224,6 +1247,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     .await;
 
     crate::trace::finish(state, &conv, &crate::title_from(&content));
+    crate::computer::stop_driving(&conv);
     state.running.lock().unwrap().remove(&conv);
     state
         .pending
@@ -2515,8 +2539,10 @@ async fn run_one(
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let git_call = crate::gitops::TOOLS.contains(&call.name.as_str());
+    let computer_call = crate::computer::TOOLS.contains(&call.name.as_str());
     let builtin = verify
         || git_call
+        || computer_call
         || delegate
         || skill_call
         || web_call
@@ -2688,10 +2714,46 @@ async fn run_one(
             },
         };
     // The git guardrails ask even when the shell is allowed.
-    let permission = match (permission, &git_ask) {
+    let mut permission = match (permission, &git_ask) {
         (Permission::Allow, Some(_)) => Permission::Ask,
         (p, _) => p,
     };
+    // Computer use: find the app, refuse the ones that can never be used,
+    // and ask before the first use of an app in this chat. That card is
+    // this call's approval too.
+    let mut computer_app = None;
+    if computer_call && permission != Permission::Deny {
+        if !folder_asks_possible() || ctx.subagent.is_some() {
+            return Ok((
+                false,
+                "Error: computer use needs a person watching, so it isn't available here.".into(),
+            ));
+        }
+        let desktop = crate::computer::system();
+        let app = match crate::computer::target(desktop, ctx.conv, &call.name, &call.arguments) {
+            Ok(app) => app,
+            Err(e) => return Ok((false, e)),
+        };
+        let granted =
+            crate::computer::granted(&state.db.lock().unwrap(), ctx.conv, &app.bundle_id)?;
+        if !granted {
+            if !ask_app(state, ctx, call, &app, on_event, cancel).await? {
+                let msg = if cancel.load(Ordering::SeqCst) {
+                    "The user stopped the run before this was approved.".to_string()
+                } else {
+                    format!(
+                        "The user didn't allow using {}. Don't try it again; ask what they'd like instead.",
+                        app.name
+                    )
+                };
+                return Ok((false, msg));
+            }
+            if permission == Permission::Ask {
+                permission = Permission::Allow;
+            }
+        }
+        computer_app = Some(app);
+    }
     match permission {
         Permission::Deny if rule_match.is_some() => {
             let patterns = rule_match
@@ -2771,6 +2833,7 @@ async fn run_one(
                         .then(|| hook_reason.clone().unwrap_or_else(|| "a hook asked".into())),
                     git_safety: git_ask.clone(),
                     branch: None,
+                    app: None,
                     subagent: ctx.subagent.map(|agent| SubagentAsk {
                         agent: agent.to_string(),
                         call: call.clone(),
@@ -2814,7 +2877,9 @@ async fn run_one(
             },
         }
     }
-    let (ok, output) = if delegate {
+    let (ok, output) = if let Some(app) = computer_app {
+        run_computer(state, ctx, call, app, on_event).await?
+    } else if delegate {
         run_subagent(state, ctx, call, overlay, review, on_event, cancel).await?
     } else if skill_call {
         let found = {
@@ -3488,6 +3553,7 @@ async fn maybe_branch(
                     proposed: proposed.clone(),
                     changed: repo.changes.len() as u32,
                 }),
+                app: None,
             },
         )?;
         match rx.await.unwrap_or(Decision::Deny) {
@@ -3590,15 +3656,19 @@ async fn ask_folder(
             folder: Some(ask.clone()),
             git_safety: None,
             branch: None,
+            app: None,
         },
     )?;
     let decision = rx.await.unwrap_or(Decision::Deny);
     let paths: Vec<std::path::PathBuf> = ask.paths.iter().map(std::path::PathBuf::from).collect();
     let (title, granted) = match decision {
         Decision::Deny => ("Folder denied", None),
-        Decision::Approve | Decision::AlwaysAllow | Decision::Branch | Decision::Stay => {
-            ("Folder allowed once", Some(paths))
-        }
+        Decision::Approve
+        | Decision::AlwaysAllow
+        | Decision::Branch
+        | Decision::Stay
+        | Decision::AllowApp
+        | Decision::AlwaysApp => ("Folder allowed once", Some(paths)),
         Decision::AllowFolder => {
             let conn = state.db.lock().unwrap();
             for p in &paths {
@@ -3616,6 +3686,98 @@ async fn ask_folder(
     };
     crate::trace::record_note(state, ctx.trace_key, "permission", title, &ask.display);
     Ok(granted)
+}
+
+/// Asks before the agent first uses a Mac app in this chat. True when the
+/// person allowed it, once or longer.
+async fn ask_app(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    app: &crate::computer::AppInfo,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<bool> {
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(false);
+    }
+    let (tx, rx) = oneshot::channel();
+    state.pending.lock().unwrap().insert(
+        call.id.clone(),
+        Pending {
+            conversation_id: ctx.conv.into(),
+            tx,
+        },
+    );
+    send(
+        on_event,
+        ChatEvent::ApprovalNeeded {
+            call_id: call.id.clone(),
+            suggested_pattern: None,
+            rule: None,
+            hook: None,
+            subagent: None,
+            folder: None,
+            git_safety: None,
+            branch: None,
+            app: Some(crate::computer::AppAsk {
+                name: app.name.clone(),
+                bundle_id: app.bundle_id.clone(),
+            }),
+        },
+    )?;
+    let decision = rx.await.unwrap_or(Decision::Deny);
+    let (title, ok) = match decision {
+        Decision::Deny => ("App denied", false),
+        Decision::AllowApp => {
+            crate::computer::grant_chat(&state.db.lock().unwrap(), ctx.conv, &app.bundle_id)?;
+            ("App allowed for this chat", true)
+        }
+        Decision::AlwaysApp => {
+            crate::computer::grant_always(&state.db.lock().unwrap(), app)?;
+            ("App always allowed", true)
+        }
+        _ => ("App allowed once", true),
+    };
+    crate::trace::record_note(state, ctx.trace_key, "permission", title, &app.name);
+    Ok(ok)
+}
+
+/// Runs `ui_read` or `ui_click` off the async threads (the accessibility
+/// API blocks), after telling the person how to stop it.
+async fn run_computer(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    app: crate::computer::AppInfo,
+    on_event: &Channel<ChatEvent>,
+) -> AppResult<(bool, String)> {
+    if crate::computer::start_driving(ctx.conv, &app.name) {
+        send(
+            on_event,
+            ChatEvent::Notice {
+                text: format!(
+                    "OpenHarness is using {}. Press Esc anywhere to stop.",
+                    app.name
+                ),
+            },
+        )?;
+        crate::trace::record_note(state, ctx.trace_key, "computer", "Using an app", &app.name);
+    }
+    let conv = ctx.conv.to_string();
+    let name = call.name.clone();
+    let args = call.arguments.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        let desktop = crate::computer::system();
+        if name == crate::computer::READ_TOOL {
+            crate::computer::read(desktop, &conv, &app, &args)
+        } else {
+            crate::computer::click(desktop, &conv, &args)
+        }
+    })
+    .await
+    .map_err(|e| AppError::Other(format!("computer use: {e}")))?;
+    Ok(out)
 }
 
 /// When Seatbelt denied a write in a shell command, asks for the folder the

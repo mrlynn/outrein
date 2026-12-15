@@ -58,9 +58,9 @@ function track(rec: LiveRun, ev: GoalEvent, isGoal: boolean) {
       rec.stepLive = false;
       break;
     case "approvalNeeded": {
-      const { callId, suggestedPattern, rule, hook, subagent, folder, gitSafety, branch } = ev.data;
+      const { callId, suggestedPattern, rule, hook, subagent, folder, gitSafety, branch, app } = ev.data;
       rec.awaiting.add(callId);
-      rec.hints[callId] = { suggestedPattern, rule, hook, subagent, folder, gitSafety, branch };
+      rec.hints[callId] = { suggestedPattern, rule, hook, subagent, folder, gitSafety, branch, app };
       break;
     }
     case "planReady":
@@ -361,10 +361,10 @@ export function useAgentRun(conversationId: string | null) {
             {
               // A call can be asked about twice (the tool, then a folder), so
               // each ask replaces the last hint for that call.
-              const { callId, suggestedPattern, rule, hook, subagent, folder, gitSafety, branch } = ev.data;
+              const { callId, suggestedPattern, rule, hook, subagent, folder, gitSafety, branch, app } = ev.data;
               setApprovalHints((h) => ({
                 ...h,
-                [callId]: { suggestedPattern, rule, hook, subagent, folder, gitSafety, branch },
+                [callId]: { suggestedPattern, rule, hook, subagent, folder, gitSafety, branch, app },
               }));
             }
             break;

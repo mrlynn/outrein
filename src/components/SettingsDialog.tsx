@@ -30,6 +30,7 @@ import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { GitSection } from "./GitSection";
+import { ComputerUseSection } from "./ComputerUseSection";
 import { HooksSection } from "./HooksSection";
 import { MemorySection } from "./MemorySection";
 import MemoryTabIcon from "@mui/icons-material/PsychologyOutlined";
@@ -470,6 +471,8 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
             <CommandRulesSection />
             <SectionHeading id="settings-git">Git</SectionHeading>
             <GitSection />
+            <SectionHeading id="settings-computer">Computer use</SectionHeading>
+            <ComputerUseSection />
             <ScratchSection />
             <FoldersSection />
             <SectionHeading id="settings-skills">Skills</SectionHeading>

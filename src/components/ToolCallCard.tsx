@@ -17,8 +17,11 @@ import MemoryIcon from "@mui/icons-material/BookmarkAddedOutlined";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { toDataUrl } from "../ui/images";
 import GitIcon from "@mui/icons-material/CallSplitOutlined";
+import AppsIcon from "@mui/icons-material/AppsOutlined";
+import TouchAppIcon from "@mui/icons-material/TouchAppOutlined";
 import {
   api,
+  type AppAsk,
   type ApprovalHint,
   type BranchAsk,
   type Decision,
@@ -153,6 +156,10 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Make image", object: a.prompt ?? "", Icon: ImageIcon };
     case "image_edit":
       return { verb: "Edit image", object: a.prompt ?? "", Icon: ImageIcon };
+    case "ui_read":
+      return { verb: "Look at", object: [a.app, a.filter && `“${a.filter}”`].filter(Boolean).join(" · "), Icon: AppsIcon };
+    case "ui_click":
+      return { verb: "Press", object: a.ref ?? "", Icon: TouchAppIcon };
     case "git_status":
       return { verb: "Git status", object: "", Icon: GitIcon };
     case "git_diff":
@@ -187,6 +194,10 @@ function folderAskLine(folder: { display: string; reason: string }, model?: stri
   return folder.reason === "write"
     ? `${who} wants to write in ${folder.display}`
     : `${who} wants to use ${folder.display}`;
+}
+
+function appAskLine(app: AppAsk, model?: string | null): string {
+  return `${model ?? "The model"} wants to use ${app.name}`;
 }
 
 function branchAskLine(branch: BranchAsk, model?: string | null): string {
@@ -228,6 +239,10 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to fetch a web page`;
     case "remember":
       return `${who} wants to remember this for later chats (Settings › Memory lists what it keeps)`;
+    case "ui_click":
+      return `${who} wants to press ${typeof call.arguments.ref === "string" ? call.arguments.ref : "a control"} in another app`;
+    case "ui_read":
+      return `${who} wants to look at another app`;
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }
@@ -375,7 +390,9 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
             <Icon sx={{ fontSize: 17, color: "var(--oh-label-2)" }} />
             <Typography sx={{ fontWeight: 600, fontSize: 15 }}>
-              {approvalHint?.branch
+              {approvalHint?.app
+                ? appAskLine(approvalHint.app, model)
+                : approvalHint?.branch
                 ? branchAskLine(approvalHint.branch, model)
                 : approvalHint?.folder
                   ? folderAskLine(approvalHint.folder, model)
@@ -582,6 +599,33 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 </Button>
               </Box>
             )}
+            {awaitingApproval && approvalHint?.app && (
+              <>
+                <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
+                  It can read {approvalHint.app.name}'s windows (never password fields) and, with your OK each time,
+                  press its buttons. Press Esc anywhere to stop it.
+                </Typography>
+                <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center", justifyContent: "flex-end" }}>
+                  <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1, lineHeight: 1.3 }}>
+                    Return: this chat
+                    <br />
+                    Esc: deny
+                  </Typography>
+                  <Button variant="outlined" onClick={() => onDecide("deny")}>
+                    Deny
+                  </Button>
+                  <Button variant="outlined" onClick={() => onDecide("approve")}>
+                    Allow once
+                  </Button>
+                  <Button variant="outlined" onClick={() => onDecide("alwaysApp")}>
+                    Always allow
+                  </Button>
+                  <Button ref={allowRef} variant="contained" onClick={() => onDecide("allowApp")}>
+                    Allow for this chat
+                  </Button>
+                </Box>
+              </>
+            )}
             {awaitingApproval && approvalHint?.branch && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
@@ -595,7 +639,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 </Button>
               </Box>
             )}
-            {awaitingApproval && !approvalHint?.folder && !approvalHint?.branch && (
+            {awaitingApproval && !approvalHint?.folder && !approvalHint?.branch && !approvalHint?.app && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
                   Return to allow, Esc to deny

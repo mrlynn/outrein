@@ -12,6 +12,7 @@ mod catalog;
 mod changeset;
 mod checkpoint;
 mod compact;
+mod computer;
 mod context;
 mod cost;
 mod db;
@@ -1062,6 +1063,13 @@ fn list_messages(state: State<'_, AppState>, conversation_id: String) -> AppResu
 
 #[tauri::command]
 fn cancel_generation(state: State<'_, AppState>, conversation_id: String) {
+    stop_chat(&state, &conversation_id);
+}
+
+/// Stops a chat's run and refuses whatever it is waiting on. The Stop
+/// button, Esc during computer use and the menu bar all come here.
+pub(crate) fn stop_chat(state: &AppState, conversation_id: &str) {
+    let conversation_id = conversation_id.to_string();
     // Stopping a chat that runs a goal stops the goal, not only its current turn.
     goal::request_stop(&conversation_id);
     if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
@@ -1250,7 +1258,7 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, imageops::TRANSFORM_TOOL)?,
     });
-    for (name, description, risk) in gitops::describe() {
+    for (name, description, risk) in gitops::describe().into_iter().chain(computer::describe()) {
         out.push(ToolSetting {
             name: name.into(),
             description: description.into(),
@@ -4247,6 +4255,51 @@ fn save_git_practices(
     gitops::save(&state.db.lock().unwrap(), &settings)
 }
 
+/// Settings › Agent & Tools › Computer use.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ComputerUseView {
+    settings: computer::Settings,
+    /// Computer use works on this platform (macOS).
+    supported: bool,
+    /// macOS has given OpenHarness Accessibility access.
+    trusted: bool,
+    /// Open apps to pick from, without the ones that can never be used.
+    apps: Vec<computer::AppInfo>,
+}
+
+#[tauri::command]
+fn get_computer_use(state: State<'_, AppState>) -> AppResult<ComputerUseView> {
+    let desktop = computer::system();
+    let mut apps: Vec<computer::AppInfo> = desktop
+        .apps()
+        .into_iter()
+        .filter(|a| computer::never_allowed(&a.bundle_id).is_none())
+        .filter(|a| a.pid != std::process::id() as i32)
+        .collect();
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    Ok(ComputerUseView {
+        settings: computer::load(&state.db.lock().unwrap())?,
+        supported: desktop.supported(),
+        trusted: desktop.trusted(),
+        apps,
+    })
+}
+
+#[tauri::command]
+fn save_computer_use(
+    state: State<'_, AppState>,
+    settings: computer::Settings,
+) -> AppResult<computer::Settings> {
+    computer::save(&state.db.lock().unwrap(), &settings)
+}
+
+/// Shows macOS's Accessibility prompt and opens the Privacy pane.
+#[tauri::command]
+fn request_accessibility() {
+    computer::request_access();
+}
+
 #[tauri::command]
 fn git_info(workspace: String) -> git::GitInfo {
     git::info(std::path::Path::new(&workspace))
@@ -4455,6 +4508,7 @@ pub fn run() {
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
+            computer::init(app.handle().clone());
             menu::install(app.handle(), lab)?;
             *QUICK_SHORTCUT_ERROR.lock().unwrap() = quickask::register(app.handle(), &quick);
             if let Err(e) = quickask::refresh_tray(app.handle(), &quick, &[]) {
@@ -4673,6 +4727,9 @@ pub fn run() {
             git_info,
             get_git_practices,
             save_git_practices,
+            get_computer_use,
+            save_computer_use,
+            request_accessibility,
             create_worktree,
             remove_worktree,
             goal_suggestions,
