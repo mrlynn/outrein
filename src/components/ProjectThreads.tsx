@@ -4,6 +4,7 @@ import BranchIcon from "@mui/icons-material/AltRouteRounded";
 import type { Thread, ThreadState } from "../api";
 import { formatWhen } from "../ui/format";
 import { useRunMarks } from "../runState";
+import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
 
 const STATES: Record<ThreadState, { label: string; colour: string }> = {
   working: { label: "Working", colour: "var(--oh-accent)" },
@@ -36,7 +37,7 @@ export function NewThread({ projectName, onStart }: { projectName: string; onSta
         e.preventDefault();
         void go(false);
       }}
-      sx={{ mt: 1.5, p: 1.25, borderRadius: "12px", border: "1px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
+      sx={{ mt: 1.5, p: 1.25, borderRadius: "16px", border: "1px solid var(--oh-separator)", bgcolor: "transparent" }}
     >
       <InputBase
         multiline
@@ -97,7 +98,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
 
   return (
     <Box component="section" aria-label="Threads" sx={{ mt: 3 }}>
-      <Typography component="h2" sx={{ mb: 1, fontSize: 15, fontWeight: 650, color: "var(--oh-label-2)" }}>
+      <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 1 }}>
         Threads
       </Typography>
       <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 0.75 }}>
@@ -109,7 +110,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
               component="li"
               key={t.id}
               aria-label={`${t.title}, ${st.label}`}
-              sx={{ p: 1.25, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
+              sx={{ ...CARD_SX, p: 1.5 }}
             >
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                 {t.state === "working" && running ? (

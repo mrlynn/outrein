@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, InputBase, Typography } from "@mui/material";
 import { api } from "../api";
+import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 
 interface Props {
   projectId: string;
@@ -59,8 +60,8 @@ export function ProjectBrief({ projectId, version, fixture }: Props) {
   };
 
   return (
-    <Box component="section" aria-label="Brief" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
-      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.25 }}>
+    <Box component="section" aria-label="Brief" sx={CARD_SX}>
+      <Typography component="h2" sx={{ ...CARD_TITLE_SX, mb: 0.25 }}>
         Brief
       </Typography>
       <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>

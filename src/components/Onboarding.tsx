@@ -6,6 +6,7 @@ import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import { api, formatBytes, type ModelEntry, type PullEvent } from "../api";
 import { formatGB, recommendModels, type Recommendation } from "../ui/recommend";
 import type { ChatMode } from "./ModeSwitch";
+import { Vignette } from "../art/Engraving";
 
 export const ONBOARDED_KEY = "openharness.onboarded";
 
@@ -52,15 +53,16 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
           display: "grid",
           placeItems: "center",
           fontSize: 15,
-          fontWeight: 700,
-          color: done ? "var(--oh-on-accent)" : "var(--oh-label-2)",
-          bgcolor: done ? "var(--oh-green)" : "var(--oh-fill-2)",
+          fontWeight: 600,
+          color: done ? "var(--oh-on-accent)" : "var(--oh-accent)",
+          bgcolor: done ? "var(--oh-accent)" : "transparent",
+          border: done ? "none" : "1px solid var(--oh-accent)",
         }}
       >
         {done ? <CheckIcon sx={{ fontSize: 20 }} /> : n}
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, mb: 0.75 }}>
+        <Typography component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 0.75 }}>
           {title}
         </Typography>
         {children}
@@ -122,10 +124,11 @@ export function Onboarding({
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 640, mx: "auto", px: 3, py: 6 }}>
-        <Typography component="h1" sx={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em" }}>
+        <Vignette kind={server || loading ? "path" : "lantern"} sx={{ width: 240, mb: 2 }} />
+        <Typography component="h1" sx={{ fontSize: 40, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, textAlign: "center" }}>
           Welcome to OpenHarness
         </Typography>
-        <Typography sx={{ mt: 1, mb: 3, fontSize: 17, color: "var(--oh-label-2)", lineHeight: 1.55 }}>
+        <Typography sx={{ mt: 1.25, mb: 4, fontSize: 18, color: "var(--oh-label-2)", lineHeight: 1.55, textAlign: "center", maxWidth: 540, mx: "auto" }}>
           Chat with models that run on this Mac. They can read and write files, run commands and use tools, and they
           ask before doing anything you haven't allowed.
         </Typography>
@@ -220,10 +223,10 @@ export function Onboarding({
                       display: "flex",
                       alignItems: "center",
                       gap: 1.5,
-                      p: 1.25,
-                      borderRadius: "10px",
-                      border: i === 0 ? "1px solid var(--oh-accent)" : "0.5px solid var(--oh-separator)",
-                      bgcolor: "var(--oh-content)",
+                      p: 1.5,
+                      borderRadius: "14px",
+                      bgcolor: "var(--oh-elevated)",
+                      boxShadow: i === 0 ? "0 0 0 1px var(--oh-accent), var(--oh-shadow-card)" : "var(--oh-shadow-card)",
                     }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -287,16 +290,17 @@ export function Onboarding({
                 disabled={!hasModels}
                 onClick={() => onStart(s)}
                 sx={{
-                  p: 1.5,
+                  p: 1.75,
                   textAlign: "left",
-                  borderRadius: "10px",
-                  border: "0.5px solid var(--oh-separator)",
-                  bgcolor: "var(--oh-content)",
+                  borderRadius: "14px",
+                  border: 0,
+                  bgcolor: "var(--oh-elevated)",
+                  boxShadow: "var(--oh-shadow-card)",
                   color: "var(--oh-label)",
                   font: "inherit",
                   cursor: hasModels ? "pointer" : "default",
                   opacity: hasModels ? 1 : 0.5,
-                  "&:hover": hasModels ? { bgcolor: "var(--oh-fill)" } : {},
+                  "&:hover": hasModels ? { boxShadow: "0 0 0 1px var(--oh-accent), var(--oh-shadow-card)" } : {},
                   "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                 }}
               >

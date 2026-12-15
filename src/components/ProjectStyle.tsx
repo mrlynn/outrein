@@ -1,5 +1,6 @@
 import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { DEFAULT_STYLE, type ModelEntry, type ProjectStyle } from "../api";
+import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 
 interface Props {
   style: ProjectStyle | undefined;
@@ -80,8 +81,8 @@ export function ProjectStyleCard({ style, coordinatorModel, models, onChange }: 
   const s = { ...DEFAULT_STYLE, ...style };
   const set = (patch: Partial<ProjectStyle>) => onChange({ ...s, ...patch }, coordinatorModel ?? null);
   return (
-    <Box component="section" aria-label="Working style" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
-      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650 }}>
+    <Box component="section" aria-label="Working style" sx={CARD_SX}>
+      <Typography component="h2" sx={CARD_TITLE_SX}>
         Working style
       </Typography>
       <FormControlLabel

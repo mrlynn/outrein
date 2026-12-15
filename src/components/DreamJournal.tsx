@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import MoreIcon from "@mui/icons-material/MoreHoriz";
-import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
 import { formatWhen } from "../ui/format";
 import { Hypnogram, elapsed } from "./SleepScreen";
+import { Engraving, Vignette } from "../art/Engraving";
+import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
 
 interface Props {
   /** Opens a chat, at the message when one is given. */
@@ -32,6 +33,13 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: "Not kept",
   wrong: "Marked wrong",
 };
+
+/** A steady seed per night, so each night's plate has its own sky. */
+function seedOf(id: string): number {
+  let h = 7;
+  for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) >>> 0;
+  return (h % 97) + 1;
+}
 
 function nightTitle(n: NightSummary): string {
   const d = new Date(n.startedAt);
@@ -92,14 +100,11 @@ export function ReviewCard({
       component="article"
       aria-label={OP_LABEL[p.op] ?? p.op}
       sx={{
-        p: 2,
-        borderRadius: "var(--oh-radius-md)",
-        bgcolor: "var(--oh-elevated)",
-        boxShadow: "var(--oh-shadow-card)",
+        ...CARD_SX,
         opacity: answered ? 0.6 : 1,
       }}
     >
-      <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4 }}>
+      <Typography sx={{ ...EYEBROW_SX, fontSize: 12 }}>
         {OP_LABEL[p.op] ?? p.op}
       </Typography>
       {p.memories.length > 0 && (
@@ -168,7 +173,7 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
   if (value == null) return null;
   return (
     <Box>
-      <Typography sx={{ fontSize: 22, fontWeight: 600 }}>{value}</Typography>
+      <Typography sx={{ fontSize: 24, fontWeight: 600, fontVariantNumeric: "tabular-nums oldstyle-nums" }}>{value}</Typography>
       <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{label}</Typography>
     </Box>
   );
@@ -274,8 +279,8 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
     return (
       <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", p: 4 }}>
         <Box sx={{ maxWidth: 440, textAlign: "center" }}>
-          <BookIcon sx={{ fontSize: 44, color: "var(--oh-label-3)" }} />
-          <Typography sx={{ fontSize: 22, fontWeight: 600, mt: 1 }}>No dreams yet</Typography>
+          <Vignette kind="lantern" sx={{ width: 220 }} />
+          <Typography sx={{ fontSize: 24, fontWeight: 600, mt: 1.5 }}>No dreams yet</Typography>
           <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1 }}>
             While OpenHarness sleeps, it reads your recent chats, files what it learned into project wikis, and keeps memory changes here for
             you to check in the morning.
@@ -303,7 +308,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
         aria-label="Nights"
         sx={{ width: 220, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)", overflowY: "auto", py: 2 }}
       >
-        <Typography sx={{ px: 2, pb: 1, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>Nights</Typography>
+        <Typography component="h2" sx={{ ...EYEBROW_SX, fontSize: 12, px: 2.25, pb: 1 }}>Nights</Typography>
         {(nights ?? []).map((night) => (
           <Box
             key={night.id}
@@ -346,14 +351,15 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
 
       <Box sx={{ flex: 1, overflowY: "auto" }}>
         {n && detail && (
-          <Box sx={{ maxWidth: 820, mx: "auto", px: 4, py: 5 }}>
+          <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 3, pb: 5 }}>
+            <Engraving key={n.id} scene="dreaming" motion="drift" seed={seedOf(n.id)} sx={{ mb: 2.5, opacity: 0.9 }} />
             <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
               <Box sx={{ flex: 1 }}>
-                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>{nightTitle(n)}</Typography>
-                <Typography component="h1" sx={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.01em" }}>
+                <Typography sx={{ ...EYEBROW_SX }}>{nightTitle(n)}</Typography>
+                <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>
                   {greeting(n)}
                 </Typography>
-                <Typography sx={{ fontSize: 17, mt: 0.5 }}>{n.summary || n.error || ""}</Typography>
+                <Typography sx={{ fontSize: 18, mt: 0.75, lineHeight: 1.55, color: "var(--oh-label-2)" }}>{n.summary || n.error || ""}</Typography>
               </Box>
               <IconButton aria-label="Night actions" onClick={(e) => setMenu(e.currentTarget)}>
                 <MoreIcon />
@@ -370,7 +376,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
 
             {memory.length > 0 && (
               <Box component="section" aria-label="Morning review" sx={{ mt: 4 }}>
-                <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600 }}>
+                <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 0.5 }}>
                   Morning review
                 </Typography>
                 <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
@@ -388,7 +394,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
 
             {projectIds.length > 0 && (
               <Box component="section" aria-label="What it learned" sx={{ mt: 4 }}>
-                <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600, mb: 1.5 }}>
+                <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 1.5 }}>
                   What it learned, by project
                 </Typography>
                 <Stack spacing={2}>
@@ -400,7 +406,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
                     const canUndo = writes.some((w) => !w.undone);
                     const pages = [...new Set(facts.map((f) => f.title ?? f.page ?? ""))].filter(Boolean);
                     return (
-                      <Box key={pid} sx={{ p: 2, borderRadius: "var(--oh-radius-md)", border: "0.5px solid var(--oh-separator)" }}>
+                      <Box key={pid} sx={CARD_SX}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                           <Typography sx={{ fontSize: 17, fontWeight: 600, flex: 1 }}>{detail.projects[pid] ?? "A project"}</Typography>
                           {canUndo && (
@@ -443,10 +449,10 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
             )}
 
             <Box component="section" aria-label="The night" sx={{ mt: 4 }}>
-              <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600, mb: 1 }}>
+              <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 1.5 }}>
                 The night
               </Typography>
-              <Box sx={{ p: 2, borderRadius: "var(--oh-radius-md)", bgcolor: "var(--oh-fill)" }}>
+              <Box sx={{ ...CARD_SX }}>
                 <Hypnogram spans={detail.stages} now={runEnd} light={false} />
                 <Box sx={{ display: "flex", gap: 4, mt: 2, flexWrap: "wrap" }}>
                   <Stat value={detail.stats?.chats} label="chats read" />

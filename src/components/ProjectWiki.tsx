@@ -4,6 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, type WikiInfo, type WikiPage } from "../api";
 import { addFiles, type ReadFile } from "../ui/files";
 import { MarkdownText } from "./MessageBubble";
+import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -113,12 +114,12 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
 
   if (!wiki) return null;
 
-  const box = { p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" };
+  const box = CARD_SX;
 
   if (!wiki.enabled) {
     return (
       <Box component="section" aria-label="Wiki" sx={box}>
-        <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.25 }}>
+        <Typography component="h2" sx={{ ...CARD_TITLE_SX, mb: 0.25 }}>
           Wiki
         </Typography>
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
@@ -140,7 +141,7 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
 
   return (
     <Box component="section" aria-label="Wiki" sx={box}>
-      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650 }}>
+      <Typography component="h2" sx={CARD_TITLE_SX}>
         Wiki · {wiki.pages.length} {wiki.pages.length === 1 ? "page" : "pages"}
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, mx: -0.75, flexWrap: "wrap", "& .MuiButton-root": { minWidth: 0, px: 0.75 } }}>

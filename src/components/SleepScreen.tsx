@@ -1,6 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import type { SkyProject, SleepStatus, StageSpan } from "../api";
+import { Engraving } from "../art/Engraving";
+
+/**
+ * Sleep is always night, whatever the app's scheme: the dark sea-glass paper
+ * with the engraving ink, so the plate and the canvas read as one picture.
+ */
+const NIGHT = {
+  ink: "#8fd1bd",
+  inkRgb: "143,209,189",
+  text: "#e4efec",
+  text2: "rgba(228,239,236,0.78)",
+  text3: "rgba(228,239,236,0.55)",
+  lamp: "240,214,150",
+  sky: "radial-gradient(120% 80% at 50% 100%, #173430 0%, #0f1f1d 45%, #081110 100%)",
+};
 
 /** What each stage looks like to the person. */
 export const STAGE_LABELS: Record<string, string> = {
@@ -68,7 +83,8 @@ export function placeProjects(projects: SkyProject[]): { p: SkyProject; x: numbe
   return shown.map((p, i) => {
     const t = shown.length === 1 ? 0.5 : 0.12 + (0.76 * i) / (shown.length - 1);
     const wobble = ((i * 37) % 11) / 110;
-    return { p, x: t, y: 0.3 + 0.16 * Math.sin(t * Math.PI) * -1 + 0.12 + wobble, r: 3 + 5 * Math.sqrt(p.chats / most) };
+    // High in the sky, above the moon and clear of the hills on the plate below.
+    return { p, x: t, y: 0.3 - 0.18 * Math.sin(t * Math.PI) + wobble * 0.6, r: 3 + 5 * Math.sqrt(p.chats / most) };
   });
 }
 
@@ -82,10 +98,11 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
     const ctx = canvas?.getContext?.("2d");
     if (!canvas || !ctx) return;
     const rand = seeded(7);
-    const stars: Star[] = Array.from({ length: 220 }, () => ({
+    // A faint field of stars above the plate; the plate brings its own lower down.
+    const stars: Star[] = Array.from({ length: 110 }, () => ({
       x: rand(),
-      y: rand() * 0.85,
-      r: rand() < 0.08 ? 1.4 : 0.4 + rand() * 0.7,
+      y: rand() * 0.45,
+      r: rand() < 0.08 ? 1.2 : 0.4 + rand() * 0.6,
       phase: rand() * Math.PI * 2,
     }));
     const motes = Array.from({ length: 28 }, (_, i) => ({ seed: rand(), target: i, offset: rand() }));
@@ -107,31 +124,11 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
 
       for (const st of stars) {
         const a = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * 0.8 + st.phase));
-        ctx.fillStyle = `rgba(226,232,255,${a.toFixed(3)})`;
+        ctx.fillStyle = `rgba(${NIGHT.inkRgb},${(a * 0.8).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      // The moon, with the shadow that makes it a crescent.
-      const mx = w * 0.84;
-      const my = h * 0.16;
-      const mr = Math.min(w, h) * 0.055;
-      const glow = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 3.2);
-      glow.addColorStop(0, "rgba(255,240,200,0.22)");
-      glow.addColorStop(1, "rgba(255,240,200,0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(mx, my, mr, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = "#fbf1d0";
-      ctx.beginPath();
-      ctx.rect(mx - mr, my - mr, mr * 2, mr * 2);
-      ctx.arc(mx + mr * 0.42, my - mr * 0.18, mr * 0.92, 0, Math.PI * 2);
-      ctx.fill("evenodd");
-      ctx.restore();
 
       const placed = placeProjects(s.projects).map((q) => ({ ...q, px: q.x * w, py: q.y * h }));
 
@@ -141,7 +138,7 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
         for (let i = 0; i < placed.length; i++) {
           for (let j = i + 1; j < placed.length; j++) {
             const a = 0.08 + 0.14 * (0.5 + 0.5 * Math.sin(t * 0.9 + i + j));
-            ctx.strokeStyle = `rgba(160,190,255,${a.toFixed(3)})`;
+            ctx.strokeStyle = `rgba(${NIGHT.inkRgb},${a.toFixed(3)})`;
             ctx.beginPath();
             ctx.moveTo(placed[i].px, placed[i].py);
             ctx.quadraticCurveTo((placed[i].px + placed[j].px) / 2, Math.min(placed[i].py, placed[j].py) - 40, placed[j].px, placed[j].py);
@@ -156,12 +153,12 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
           const target = placed[m.target % placed.length];
           const k = (t * 0.07 + m.offset) % 1;
           const sx = m.seed * w;
-          const sy = h * 0.95;
+          const sy = h * 0.82;
           const e = k * k * (3 - 2 * k);
           const x = sx + (target.px - sx) * e + Math.sin(t + m.seed * 9) * 12 * (1 - e);
           const y = sy + (target.py - sy) * e;
           const a = Math.sin(Math.PI * k) * 0.8;
-          ctx.fillStyle = `rgba(255,214,140,${a.toFixed(3)})`;
+          ctx.fillStyle = `rgba(${NIGHT.lamp},${a.toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(x, y, 1.8, 0, Math.PI * 2);
           ctx.fill();
@@ -172,7 +169,7 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
       if (s.stage === "verify") {
         for (const q of placed) {
           const k = (t * 0.35 + q.x) % 1;
-          ctx.strokeStyle = `rgba(140,230,190,${(0.5 * (1 - k)).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${NIGHT.inkRgb},${(0.55 * (1 - k)).toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(q.px, q.py, q.r + k * 34, 0, Math.PI * 2);
           ctx.stroke();
@@ -182,19 +179,19 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
       for (const q of placed) {
         const pulse = 1 + 0.12 * Math.sin(t * 1.3 + q.x * 7);
         const g = ctx.createRadialGradient(q.px, q.py, 0, q.px, q.py, q.r * 5 * pulse);
-        g.addColorStop(0, "rgba(255,248,225,0.9)");
-        g.addColorStop(0.25, "rgba(200,215,255,0.35)");
-        g.addColorStop(1, "rgba(200,215,255,0)");
+        g.addColorStop(0, `rgba(${NIGHT.lamp},0.85)`);
+        g.addColorStop(0.25, `rgba(${NIGHT.inkRgb},0.3)`);
+        g.addColorStop(1, `rgba(${NIGHT.inkRgb},0)`);
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(q.px, q.py, q.r * 5 * pulse, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#fffaf0";
+        ctx.fillStyle = "#fbf6e8";
         ctx.beginPath();
         ctx.arc(q.px, q.py, q.r * 0.6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "rgba(220,228,255,0.72)";
-        ctx.font = "12px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif";
+        ctx.fillStyle = NIGHT.text2;
+        ctx.font = "italic 14px 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif";
         ctx.textAlign = "center";
         ctx.fillText(q.p.name, q.px, q.py + q.r * 2 + 18);
       }
@@ -222,7 +219,7 @@ export function Hypnogram({ spans, now, height = 44, light = true }: { spans: St
     const x1 = ((ends[i] - t0) / (t1 - t0)) * W;
     d += `${i === 0 ? "M" : "L"}${x0.toFixed(1)},${y(s.stage).toFixed(1)} L${x1.toFixed(1)},${y(s.stage).toFixed(1)} `;
   });
-  const stroke = light ? "rgba(190,205,255,0.85)" : "var(--oh-accent)";
+  const stroke = light ? NIGHT.ink : "var(--oh-accent)";
   return (
     <Box sx={{ width: "100%" }}>
       <Box component="svg" viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" role="img" aria-label={`Stages: ${spans.map((s) => STAGE_LABELS[s.stage] ?? s.stage).join(", ")}`} sx={{ width: "100%", height, display: "block" }}>
@@ -236,8 +233,10 @@ export function Hypnogram({ spans, now, height = 44, light = true }: { spans: St
             sx={{
               flex: `${ends[i] - Date.parse(s.startedAt)} 1 0`,
               visibility: (ends[i] - Date.parse(s.startedAt)) / (t1 - t0) < 0.08 ? "hidden" : "visible",
-              fontSize: 11,
-              color: light ? "rgba(200,210,240,0.6)" : "var(--oh-label-3)",
+              fontSize: 12,
+              fontVariant: "all-small-caps",
+              letterSpacing: "0.06em",
+              color: light ? NIGHT.text3 : "var(--oh-label-3)",
               minWidth: 0,
             }}
           >
@@ -286,35 +285,36 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
         inset: 0,
         zIndex: 2000,
         overflow: "hidden",
-        color: "#e6ebff",
-        background: "radial-gradient(120% 90% at 50% 110%, #2a2350 0%, #141b3d 45%, #070b1c 100%)",
+        display: "flex",
+        flexDirection: "column",
+        color: NIGHT.text,
+        background: NIGHT.sky,
         animation: still ? undefined : "oh-sleep-fade 1.2s ease-out",
         "@keyframes oh-sleep-fade": { from: { opacity: 0 }, to: { opacity: 1 } },
       }}
     >
-      <SkyCanvas status={status} still={still} />
+      <Box sx={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+        <Engraving scene="night" seed={11} motion={still ? "none" : "twinkle"} sx={{ color: NIGHT.ink, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }} />
+        <SkyCanvas status={status} still={still} />
+      </Box>
       <Box
         sx={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
+          flexShrink: 0,
           px: 6,
           pb: 4,
-          pt: 10,
-          background: "linear-gradient(to top, rgba(7,11,28,0.85), rgba(7,11,28,0))",
+          pt: 1,
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           gap: 1,
         }}
       >
-        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 36, fontWeight: 600, letterSpacing: 0.2 }}>{title}</Typography>
-        <Typography aria-live="polite" sx={{ fontSize: 17, color: "rgba(220,228,255,0.85)" }}>
+        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 40, fontWeight: 600, letterSpacing: "-0.01em" }}>{title}</Typography>
+        <Typography aria-live="polite" sx={{ fontSize: 17, color: NIGHT.text2 }}>
           {stageLine(status)}
         </Typography>
         {status.detail && status.state === "asleep" && (
-          <Typography noWrap sx={{ fontSize: 15, fontStyle: "italic", color: "rgba(255,220,160,0.8)", maxWidth: 560 }}>
+          <Typography noWrap sx={{ fontSize: 15, fontStyle: "italic", color: `rgba(${NIGHT.lamp},0.85)`, maxWidth: 560 }}>
             dreaming about {status.detail}
           </Typography>
         )}
@@ -327,16 +327,16 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
             onClick={onWake}
             disabled={status.state === "waking"}
             sx={{
-              color: "#e6ebff",
-              bgcolor: "rgba(255,255,255,0.08)",
-              borderColor: "rgba(220,228,255,0.4)",
-              "&:hover": { borderColor: "#e6ebff", bgcolor: "rgba(255,255,255,0.14)" },
-              "&.Mui-disabled": { color: "rgba(220,228,255,0.5)", borderColor: "rgba(220,228,255,0.2)" },
+              color: NIGHT.text,
+              bgcolor: `rgba(${NIGHT.inkRgb},0.08)`,
+              borderColor: `rgba(${NIGHT.inkRgb},0.45)`,
+              "&:hover": { borderColor: NIGHT.ink, bgcolor: `rgba(${NIGHT.inkRgb},0.16)` },
+              "&.Mui-disabled": { color: NIGHT.text3, borderColor: `rgba(${NIGHT.inkRgb},0.2)` },
             }}
           >
             {status.state === "drowsy" ? "Stay Awake" : "Wake Up"}
           </Button>
-          <Typography sx={{ fontSize: 13, color: "rgba(200,210,240,0.6)" }}>
+          <Typography sx={{ fontSize: 13, color: NIGHT.text3 }}>
             {status.state === "drowsy" ? "Esc cancels." : `${since ? `Asleep for ${since} · ` : ""}Esc wakes it. What it learned so far is kept.`}
           </Typography>
         </Box>

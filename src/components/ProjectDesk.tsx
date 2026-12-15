@@ -6,6 +6,7 @@ import ThreadIcon from "@mui/icons-material/AltRouteRounded";
 import StopIcon from "@mui/icons-material/StopCircleOutlined";
 import MemoryIcon from "@mui/icons-material/BookmarkAddedOutlined";
 import { api, type DeskAction, type DeskMessage, type DeskTurn } from "../api";
+import { CARD_TITLE_SX } from "../ui/surfaces";
 
 interface Props {
   projectId: string;
@@ -103,10 +104,10 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
     <Box
       component="section"
       aria-label="Project chat"
-      sx={{ borderRadius: "14px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column", overflow: "hidden" }}
+      sx={{ borderRadius: "16px", bgcolor: "var(--oh-elevated)", boxShadow: "var(--oh-shadow-card)", display: "flex", flexDirection: "column", overflow: "hidden" }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.75, pt: 1.25, pb: 0.75 }}>
-        <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650 }}>
+        <Typography component="h2" sx={CARD_TITLE_SX}>
           Project chat
         </Typography>
         {modelLabel && <Typography sx={{ flex: 1, fontSize: 13, color: "var(--oh-label-3)" }}>on {modelLabel}</Typography>}
