@@ -17,8 +17,10 @@ export interface Stroke {
   opacity: number;
   /** Filled shapes (stipple, stars, foliage) rather than lines. */
   fill?: boolean;
+  /** Filled with the paper colour, to clear lines behind a shape drawn on top. */
+  knock?: boolean;
   /** Which layer it belongs to, so CSS can animate rays apart from the land. */
-  layer: "sky" | "stars" | "sun" | "rays" | "cloud" | "land" | "trees" | "glow";
+  layer: "sky" | "stars" | "sun" | "rays" | "cloud" | "land" | "trees" | "glow" | "things" | "sails";
 }
 
 export interface Plate {
@@ -27,6 +29,8 @@ export interface Plate {
   /** The sun or moon centre, for animating from it. */
   focus: { x: number; y: number };
   strokes: Stroke[];
+  /** Where windmill sails turn about, when the plate has some. */
+  sailHub?: { x: number; y: number };
 }
 
 /** A small seeded generator, so a plate looks the same on every launch. */
@@ -61,11 +65,21 @@ export class Batch {
     }
     this.line(layer, pts, width, opacity);
   }
-  private get(layer: Stroke["layer"], width: number, opacity: number, fill: boolean) {
-    const key = `${layer}|${width}|${opacity}|${fill}`;
+  /** A closed shape filled with the paper colour, hiding what was drawn before it. */
+  knock(layer: Stroke["layer"], pts: [number, number][]) {
+    if (pts.length < 3) return;
+    this.get(layer, 0, 1, false, true).push(`M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join("L")}Z`);
+  }
+  /** A closed, ink-filled shape. */
+  solid(layer: Stroke["layer"], pts: [number, number][], opacity = 1) {
+    if (pts.length < 3) return;
+    this.get(layer, 0, opacity, true).push(`M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join("L")}Z`);
+  }
+  private get(layer: Stroke["layer"], width: number, opacity: number, fill: boolean, knock = false) {
+    const key = `${layer}|${width}|${opacity}|${fill}|${knock}`;
     let entry = this.parts.get(key);
     if (!entry) {
-      entry = { s: { d: "", width, opacity, fill, layer }, d: [] };
+      entry = { s: { d: "", width, opacity, fill, layer, ...(knock ? { knock } : {}) }, d: [] };
       this.parts.set(key, entry);
     }
     return entry.d;
@@ -148,19 +162,55 @@ export function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: 
  * Draws a plate. `dawn` is a sunrise over rolling hills with trees on the ridges;
  * `night` is the same land under a crescent moon and stars.
  */
+/** What a scene may add on top of the land: the sky line and helpers to stay clear of it. */
+export interface Ground {
+  w: number;
+  h: number;
+  horizon: number;
+  /** The top of the land at x. */
+  skyline: (x: number) => number;
+  r: () => number;
+}
+
+export interface EngraveOptions {
+  scene?: Scene;
+  width?: number;
+  height?: number;
+  seed?: number;
+  /** Where the sun sits, as a share of the width. */
+  sunX?: number;
+  /** Sun size against the default. */
+  sunScale?: number;
+  /** `short` is a low, late sun with a tight fan. */
+  rays?: "long" | "short" | "none";
+  /** Clouds as [x share, y share, scale]. Leave out for the scene's own. */
+  clouds?: [number, number, number][];
+  /** Early stars in a day sky, kept to the side away from the sun. */
+  dayStars?: number;
+  /** Draws things on the land after it is engraved, such as a windmill. */
+  decorate?: (b: Batch, g: Ground) => { sailHub?: { x: number; y: number } } | void;
+}
+
 export function engrave({
   scene = "dawn",
   width: w = 1000,
   height: h = 300,
   seed = 11,
-}: { scene?: Scene; width?: number; height?: number; seed?: number } = {}): Plate {
+  sunX = 0.5,
+  sunScale = 1,
+  rays = "long",
+  clouds: cloudList,
+  dayStars = 0,
+  decorate,
+}: EngraveOptions = {}): Plate {
   const r = rng(seed);
   const b = new Batch();
   const night = scene !== "dawn";
   const dreaming = scene === "dreaming";
   const cx = w * 0.5;
+  const sx = w * sunX;
   const horizon = h * 0.64;
-  const sunR = h * 0.15;
+  const sunR = h * 0.15 * sunScale;
 
   // The hills come first, so the sky can stop where the land begins.
   const hills: ((x: number) => number)[] = [];
@@ -197,7 +247,7 @@ export function engrave({
   };
 
   // Clouds, kept clear of the sun and moon.
-  const clouds: [number, number, number][] = dreaming
+  const clouds: [number, number, number][] = cloudList ?? (dreaming
     ? [
         [0.14, 0.4, 1.1],
         [0.86, 0.38, 1.15],
@@ -212,22 +262,23 @@ export function engrave({
         [0.8, 0.33, 1.05],
         [0.33, 0.17, 0.65],
         [0.68, 0.2, 0.75],
-      ];
+      ]);
   // Stars keep out of the clouds.
   const inCloud = (x: number, y: number) =>
     clouds.some(([u, v, sc]) => Math.abs(x - w * u) < h * 0.085 * sc * 3.2 && Math.abs(y - h * v) < h * 0.085 * sc * 2.2);
 
-  let focus = { x: cx, y: horizon };
+  let focus = { x: sx, y: horizon };
   if (!night) {
     // Rays: a fan from the sun, longer near the zenith, stopped by the land.
-    for (let i = 0; i < 150; i++) {
-      const a = Math.PI * (0.03 + (0.94 * i) / 149) + (r() - 0.5) * 0.012;
+    const n = rays === "none" ? 0 : rays === "short" ? 90 : 150;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * (0.03 + (0.94 * i) / (n - 1)) + (r() - 0.5) * 0.012;
       const r0 = sunR * 1.25;
-      const lift = Math.abs(a - Math.PI / 2) < 0.6 ? 1.1 : 0;
-      const r1 = sunR * (2 + r() * 1.7 + lift);
+      const lift = rays === "long" && Math.abs(a - Math.PI / 2) < 0.6 ? 1.1 : 0;
+      const r1 = rays === "long" ? sunR * (2 + r() * 1.7 + lift) : sunR * (1.6 + r() * 0.5 + (i % 2 ? 0 : 0.3));
       const pts: [number, number][] = [];
       for (let t = r0; t <= r1; t += 4) {
-        const x = cx + Math.cos(a) * t;
+        const x = sx + Math.cos(a) * t;
         const y = horizon - Math.sin(a) * t;
         if (y > skyline(x) - 2) break;
         pts.push([x, y]);
@@ -237,7 +288,7 @@ export function engrave({
     // The sun: an outlined half disc, hatched across.
     let rim: [number, number][] = [];
     for (let a = 0; a <= Math.PI + 0.001; a += 0.04) {
-      const x = cx + Math.cos(a) * sunR;
+      const x = sx + Math.cos(a) * sunR;
       const y = horizon - Math.sin(a) * sunR;
       if (y > skyline(x) - 0.8) {
         b.line("sun", rim, 1.3);
@@ -247,10 +298,11 @@ export function engrave({
     b.line("sun", rim, 1.3);
     for (let y = -sunR + 2; y < 0; y += 2.3) {
       const hw = Math.sqrt(sunR * sunR - y * y);
-      skyLine("sun", cx - hw, horizon + y, cx + hw, horizon + y, 0.6, 0.85);
+      skyLine("sun", sx - hw, horizon + y, sx + hw, horizon + y, 0.6, 0.85);
     }
   } else {
     // Stars: stippled dots and a few four-point sparkles.
+    // (Day skies can ask for a few early ones too; see dayStars below.)
     for (let i = 0; i < 90; i++) {
       const x = r() * w;
       const y = r() * horizon * 0.85;
@@ -279,6 +331,17 @@ export function engrave({
       // The lit part runs from the left edge to the shadow disc's left edge.
       const right = Math.min(mx + hw, mx + off - inner);
       if (right > mx - hw + 1) b.line("sun", [[mx - hw, my + y], [right, my + y]], 0.6, 0.9);
+    }
+  }
+
+  if (!night && dayStars > 0) {
+    // Early stars on the side of the sky the sun has left.
+    const away = sx > cx ? [0.03, 0.45] : [0.55, 0.97];
+    for (let i = 0; i < dayStars; i++) {
+      const x = w * (away[0] + r() * (away[1] - away[0]));
+      const y = h * (0.04 + r() * 0.3);
+      if (inCloud(x, y)) continue;
+      b.dot("stars", x, y, 0.5 + r() * 0.7, [0.4, 0.6, 0.8][Math.floor(r() * 3)]);
     }
   }
 
@@ -333,5 +396,6 @@ export function engrave({
     }
   });
 
-  return { width: w, height: h, focus, strokes: b.strokes() };
+  const extra = decorate?.(b, { w, h, horizon, skyline, r }) || {};
+  return { width: w, height: h, focus, strokes: b.strokes(), ...extra };
 }
