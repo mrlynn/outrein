@@ -38,6 +38,8 @@ import type { LibraryItem, UsageBreakdown } from "../api";
 import type { DeskMessage, DeskTurn, ProjectStyle } from "../api";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
+import { Vignette } from "../art/Engraving";
+import { CARD_SX, CARD_TITLE_SX, EYEBROW_SX } from "../ui/surfaces";
 
 /** Project files share this many tokens of every chat's prompt (projects.rs FILES_BUDGET / 4). */
 export const FILES_TOKEN_BUDGET = 15_000;
@@ -100,10 +102,10 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
     <Box
       component="section"
       aria-label={title}
-      sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
+      sx={CARD_SX}
     >
       <Box sx={{ display: "flex", alignItems: "center", mb: hint ? 0.25 : 1 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650 }}>
+        <Typography component="h2" sx={{ ...CARD_TITLE_SX, flex: 1 }}>
           {title}
         </Typography>
         {action}
@@ -169,8 +171,11 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 980, mx: "auto", px: 4, py: 5 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
-          <FolderIcon sx={{ fontSize: 28, color: "var(--oh-accent)" }} />
+        <Typography sx={{ ...EYEBROW_SX, display: "flex", alignItems: "center", gap: 0.75, mb: 0.5 }}>
+          <FolderIcon aria-hidden sx={{ fontSize: 16 }} />
+          Project
+        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.75 }}>
           <InputBase
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -180,7 +185,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               if (e.key === "Escape") setName(project.name);
             }}
             inputProps={{ "aria-label": "Project name" }}
-            sx={{ flex: 1, fontSize: 28, fontWeight: 700, letterSpacing: "-0.01em" }}
+            sx={{ flex: 1, fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, "& input": { fontVariationSettings: "'opsz' 60" } }}
           />
           <Typography aria-live="polite" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
             {saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}
@@ -217,7 +222,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             }}
             placeholder="Add a goal: what are you trying to get done?"
             inputProps={{ "aria-label": "Project goal", maxLength: 1000 }}
-            sx={{ flex: 1, fontSize: 16, lineHeight: 1.45, color: "var(--oh-label-2)", "& textarea::placeholder": { color: "var(--oh-accent)", opacity: 1 } }}
+            sx={{ flex: 1, fontSize: 16, lineHeight: 1.5, color: "var(--oh-label-2)", "& textarea::placeholder": { color: "var(--oh-accent)", opacity: 1 } }}
           />
         </Box>
         {error && (
@@ -252,16 +257,16 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                   gap: 1.25,
                   px: 2,
                   height: 52,
-                  borderRadius: "12px",
-                  border: "1px solid var(--oh-separator)",
-                  bgcolor: "var(--oh-content)",
+                  borderRadius: "16px",
+                  border: 0,
+                  bgcolor: "var(--oh-elevated)",
                   color: "var(--oh-label-3)",
                   font: "inherit",
                   fontSize: 17,
                   textAlign: "left",
                   cursor: "text",
-                  boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
-                  "&:hover": { borderColor: "var(--oh-accent)" },
+                  boxShadow: "var(--oh-shadow-card)",
+                  "&:hover": { boxShadow: "0 0 0 1px var(--oh-accent), var(--oh-shadow-card)" },
                   "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                 }}
               >
@@ -279,7 +284,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             <ThreadList threads={threads} onOpen={onOpenChat} onRun={onRunThread} onMerge={onMergeThread} onDiscard={onDiscardThread} />
 
             <Box sx={{ display: "flex", alignItems: "center", mt: 3, mb: 1 }}>
-              <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650, color: "var(--oh-label-2)" }}>
+              <Typography component="h2" sx={{ ...EYEBROW_SX, flex: 1 }}>
                 {threads.length ? "Other chats" : "Chats"}
               </Typography>
               {desk && (
@@ -288,7 +293,16 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 </Button>
               )}
             </Box>
-            {plainChats.length === 0 ? (
+            {plainChats.length === 0 && threads.length === 0 && project.starters.length === 0 && !kickoff?.pending ? (
+              <Box sx={{ textAlign: "center", py: 2 }}>
+                <Vignette kind="path" sx={{ width: 220, mb: 1.5 }} />
+                <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.5 }}>Nothing here yet</Typography>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5, maxWidth: 420, mx: "auto" }}>
+                  Chats you start here share this project's goal, brief, instructions and folder. You can also move a chat in
+                  from its menu in the sidebar.
+                </Typography>
+              </Box>
+            ) : plainChats.length === 0 ? (
               <Typography sx={{ fontSize: 15, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
                 No other chats. Chats you start here share this project's goal, brief, instructions and folder. You can
                 also move a chat in from its menu in the sidebar.
@@ -417,7 +431,10 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 }}
               >
                 {project.files.length === 0 ? (
-                  <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>Drop PDFs, text or code here</Typography>
+                  <Box sx={{ textAlign: "center", py: 0.5 }}>
+                    <Vignette kind="tree" sx={{ width: 150 }} />
+                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>Drop PDFs, text or code here</Typography>
+                  </Box>
                 ) : (
                   project.files.map((f, i) => (
                     <Box key={`${f.name}-${i}`} sx={{ display: "inline-flex", alignItems: "center", gap: 0.25 }}>
@@ -514,7 +531,7 @@ function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "pro
   return (
     <Box component="section" aria-label="First steps" sx={{ mt: 3 }}>
       <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650, color: "var(--oh-label-2)" }}>
+        <Typography component="h2" sx={{ ...EYEBROW_SX, flex: 1 }}>
           First steps
         </Typography>
         {!pending && project.goal.trim() && onSuggest && (
@@ -544,7 +561,7 @@ function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "pro
           project.starters.map((s, i) => (
             <Box
               key={`${s.title}-${i}`}
-              sx={{ display: "flex", alignItems: "flex-start", gap: 1.25, p: 1.5, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
+              sx={{ ...CARD_SX, display: "flex", alignItems: "flex-start", gap: 1.25, p: 1.75 }}
             >
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{s.title}</Typography>

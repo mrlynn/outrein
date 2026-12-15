@@ -7,7 +7,8 @@
  * thousands of hatch strokes is still only a few DOM nodes.
  */
 
-export type Scene = "dawn" | "night";
+/** `dreaming` is the night land under a sky full of slow cloud banks. */
+export type Scene = "dawn" | "night" | "dreaming";
 
 export interface Stroke {
   /** Path data for many strokes at once. */
@@ -17,7 +18,7 @@ export interface Stroke {
   /** Filled shapes (stipple, stars, foliage) rather than lines. */
   fill?: boolean;
   /** Which layer it belongs to, so CSS can animate rays apart from the land. */
-  layer: "sky" | "sun" | "rays" | "cloud" | "land" | "trees";
+  layer: "sky" | "stars" | "sun" | "rays" | "cloud" | "land" | "trees" | "glow";
 }
 
 export interface Plate {
@@ -29,7 +30,7 @@ export interface Plate {
 }
 
 /** A small seeded generator, so a plate looks the same on every launch. */
-function rng(seed: number) {
+export function rng(seed: number) {
   let s = seed >>> 0;
   return () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -37,9 +38,9 @@ function rng(seed: number) {
   };
 }
 
-const f = (n: number) => (Math.round(n * 10) / 10).toString();
+export const f = (n: number) => (Math.round(n * 10) / 10).toString();
 
-class Batch {
+export class Batch {
   private parts = new Map<string, { s: Stroke; d: string[] }>();
   line(layer: Stroke["layer"], pts: [number, number][], width: number, opacity = 1) {
     if (pts.length < 2) return;
@@ -75,7 +76,7 @@ class Batch {
 }
 
 /** Merges overlapping [a, b] intervals. */
-function union(spans: [number, number][]): [number, number][] {
+export function union(spans: [number, number][]): [number, number][] {
   const sorted = spans.filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
   const out: [number, number][] = [];
   for (const s of sorted) {
@@ -87,7 +88,7 @@ function union(spans: [number, number][]): [number, number][] {
 }
 
 /** A cumulus cloud: scalloped top edge, hatched underside. */
-function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: number) {
+export function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: number) {
   const bumps: { x: number; y: number; r: number }[] = [];
   const n = 4 + Math.floor(r() * 3);
   for (let i = 0; i < n; i++) {
@@ -155,7 +156,8 @@ export function engrave({
 }: { scene?: Scene; width?: number; height?: number; seed?: number } = {}): Plate {
   const r = rng(seed);
   const b = new Batch();
-  const night = scene === "night";
+  const night = scene !== "dawn";
+  const dreaming = scene === "dreaming";
   const cx = w * 0.5;
   const horizon = h * 0.64;
   const sunR = h * 0.15;
@@ -195,12 +197,22 @@ export function engrave({
   };
 
   // Clouds, kept clear of the sun and moon.
-  const clouds: [number, number, number][] = [
-    [0.2, 0.36, 1],
-    [0.8, 0.33, 1.05],
-    [0.33, 0.17, 0.65],
-    [0.68, 0.2, 0.75],
-  ];
+  const clouds: [number, number, number][] = dreaming
+    ? [
+        [0.14, 0.4, 1.1],
+        [0.86, 0.38, 1.15],
+        [0.3, 0.2, 0.8],
+        [0.7, 0.16, 0.85],
+        [0.63, 0.47, 0.5],
+        [0.06, 0.12, 0.55],
+        [0.95, 0.1, 0.6],
+      ]
+    : [
+        [0.2, 0.36, 1],
+        [0.8, 0.33, 1.05],
+        [0.33, 0.17, 0.65],
+        [0.68, 0.2, 0.75],
+      ];
   // Stars keep out of the clouds.
   const inCloud = (x: number, y: number) =>
     clouds.some(([u, v, sc]) => Math.abs(x - w * u) < h * 0.085 * sc * 3.2 && Math.abs(y - h * v) < h * 0.085 * sc * 2.2);
@@ -243,15 +255,16 @@ export function engrave({
       const x = r() * w;
       const y = r() * horizon * 0.85;
       if (y > skyline(x) - 6 || inCloud(x, y)) continue;
-      b.dot("sky", x, y, 0.4 + r() * 0.8, Number((0.35 + r() * 0.6).toFixed(2)));
+      // Four brightnesses, so the stars batch into a few paths that can twinkle apart.
+      b.dot("stars", x, y, 0.4 + r() * 0.8, [0.4, 0.6, 0.8, 0.95][Math.floor(r() * 4)]);
     }
     for (let i = 0; i < 7; i++) {
       const x = w * (0.1 + r() * 0.8);
       const y = h * (0.06 + r() * 0.3);
       const s = 3 + r() * 3;
       if (inCloud(x, y)) continue;
-      b.line("sky", [[x - s, y], [x + s, y]], 0.6);
-      b.line("sky", [[x, y - s], [x, y + s]], 0.6);
+      b.line("stars", [[x - s, y], [x + s, y]], 0.6);
+      b.line("stars", [[x, y - s], [x, y + s]], 0.6);
     }
     // A crescent moon, hatched, high and to the right.
     const mr = sunR * 0.8;

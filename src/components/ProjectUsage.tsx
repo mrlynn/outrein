@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Box, Tooltip, Typography } from "@mui/material";
 import { api, modelName, type UsageBreakdown, type UsageShare } from "../api";
 import { formatMinutes } from "./ContextMeter";
+import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 
 interface Props {
   projectId: string;
@@ -38,9 +39,9 @@ export function ProjectUsageCard({ projectId, version, onOpenChat, fixture }: Pr
   const slowest = Math.max(1, ...top.map(time));
 
   return (
-    <Box component="section" aria-label="Usage" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
+    <Box component="section" aria-label="Usage" sx={CARD_SX}>
       <Box sx={{ display: "flex", alignItems: "baseline", mb: 1 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650 }}>
+        <Typography component="h2" sx={{ ...CARD_TITLE_SX, flex: 1 }}>
           Usage
         </Typography>
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatMinutes(fortnight)} in 14 days</Typography>

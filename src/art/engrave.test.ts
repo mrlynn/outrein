@@ -15,6 +15,6 @@ describe("engrave", () => {
   it("puts a moon and stars in the night plate, and no rays", () => {
     const plate = engrave({ scene: "night" });
     expect(plate.strokes.some((s) => s.layer === "rays")).toBe(false);
-    expect(plate.strokes.some((s) => s.layer === "sky" && s.fill)).toBe(true);
+    expect(plate.strokes.some((s) => s.layer === "stars" && s.fill)).toBe(true);
   });
 });

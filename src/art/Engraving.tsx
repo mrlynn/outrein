@@ -1,6 +1,10 @@
 import { useMemo } from "react";
 import { Box, type SxProps, type Theme } from "@mui/material";
-import { engrave, type Scene } from "./engrave";
+import { engrave, type Plate, type Scene } from "./engrave";
+import { vignette, type Vignette as VignetteKind } from "./vignette";
+
+/** Motion a plate may have beyond the first draw-in. Both stop under Reduce motion. */
+export type PlateMotion = "none" | "twinkle" | "drift";
 
 /**
  * One engraved plate. With no `scene`, the light theme gets dawn and the dark
@@ -10,15 +14,58 @@ export function Engraving({
   scene,
   seed = 11,
   label,
+  motion = "none",
   sx,
 }: {
   scene?: Scene;
   seed?: number;
   /** Read by screen readers. Leave out for a decorative plate. */
   label?: string;
+  /** `twinkle` makes the stars breathe; `drift` moves the clouds slowly across once. */
+  motion?: PlateMotion;
   sx?: SxProps<Theme>;
 }) {
   const scenes: Scene[] = scene ? [scene] : ["dawn", "night"];
+  return (
+    <PlateFrame label={label} sx={sx} paired={!scene}>
+      {scenes.map((s) => (
+        <EngravedSvg key={s} scene={s} seed={seed} motion={motion} />
+      ))}
+    </PlateFrame>
+  );
+}
+
+/** A small spot plate for an empty screen: a lone tree, a path, a lantern. */
+export function Vignette({
+  kind,
+  seed = 5,
+  label,
+  sx,
+}: {
+  kind: VignetteKind;
+  seed?: number;
+  label?: string;
+  sx?: SxProps<Theme>;
+}) {
+  const plate = useMemo(() => vignette(kind, seed), [kind, seed]);
+  return (
+    <PlateFrame label={label} sx={[{ width: 200, mx: "auto" }, ...(Array.isArray(sx) ? sx : [sx])]} paired={false}>
+      <PlateSvg plate={plate} className={`oh-vignette-${kind}`} motion="none" />
+    </PlateFrame>
+  );
+}
+
+function PlateFrame({
+  label,
+  paired,
+  sx,
+  children,
+}: {
+  label?: string;
+  paired: boolean;
+  sx?: SxProps<Theme>;
+  children: React.ReactNode;
+}) {
   return (
     <Box
       role={label ? "img" : undefined}
@@ -28,43 +75,58 @@ export function Engraving({
         {
           color: "var(--oh-engrave)",
           "& svg": { display: "block", width: "100%", height: "auto" },
-          ...(scene
-            ? {}
-            : {
+          ...(paired
+            ? {
                 "html[data-oh-scheme='dark'] & .oh-plate-dawn": { display: "none" },
                 "html:not([data-oh-scheme='dark']) & .oh-plate-night": { display: "none" },
-              }),
+              }
+            : {}),
         },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >
-      {scenes.map((s) => (
-        <PlateSvg key={s} scene={s} seed={seed} />
-      ))}
+      {children}
     </Box>
   );
 }
 
-function PlateSvg({ scene, seed }: { scene: Scene; seed: number }) {
+function EngravedSvg({ scene, seed, motion }: { scene: Scene; seed: number; motion: PlateMotion }) {
   const plate = useMemo(() => engrave({ scene, seed }), [scene, seed]);
+  return <PlateSvg plate={plate} className={`oh-plate-${scene}`} motion={motion} />;
+}
+
+function PlateSvg({ plate, className, motion }: { plate: Plate; className: string; motion: PlateMotion }) {
   const origin = `${plate.focus.x}px ${plate.focus.y}px`;
+  // Stars split into a few groups that breathe out of step, so the sky never pulses as one.
+  const twinkle = motion === "twinkle";
   return (
     <Box
       component="svg"
-      className={`oh-plate-${scene}`}
+      className={className}
       viewBox={`0 0 ${plate.width} ${plate.height}`}
       fill="none"
       stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"
       sx={{
-        "& .oh-layer-rays, & .oh-layer-sky": {
+        "& .oh-layer-rays, & .oh-layer-sky, & .oh-layer-stars, & .oh-layer-glow": {
           transformOrigin: origin,
           animation: "oh-rays 900ms cubic-bezier(0.2, 0.9, 0.3, 1) both",
         },
-        "& .oh-layer-cloud": { animation: "oh-rise 700ms 150ms ease both" },
+        "& .oh-layer-cloud": {
+          animation:
+            motion === "drift"
+              ? "oh-rise 700ms 150ms ease both, oh-drift 60s 900ms ease-in-out both"
+              : "oh-rise 700ms 150ms ease both",
+        },
+        ...(twinkle
+          ? {
+              "& .oh-layer-stars:nth-of-type(3n)": { animation: "oh-twinkle 5.5s ease-in-out infinite" },
+              "& .oh-layer-stars:nth-of-type(3n+1)": { animation: "oh-twinkle 7s 1.8s ease-in-out infinite" },
+            }
+          : {}),
         "@media (prefers-reduced-motion: reduce)": {
-          "& .oh-layer-rays, & .oh-layer-sky, & .oh-layer-cloud": { animation: "none" },
+          "& path": { animation: "none !important" },
         },
       }}
     >

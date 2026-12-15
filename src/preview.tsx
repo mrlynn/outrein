@@ -5,6 +5,7 @@ import ForkRightRounded from "@mui/icons-material/ForkRightRounded";
 import { ProjectPicker } from "./components/ProjectPicker";
 import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { Box, Typography } from "@mui/material";
+import { Engraving, Vignette } from "./art/Engraving";
 import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
@@ -936,6 +937,8 @@ const HOOKS_PREVIEW = {
 };
 
 type Screen =
+  | "plates"
+  | "project-empty"
   | "home"
   | "explore"
   | "detail"
@@ -1141,6 +1144,7 @@ function screenFromHash(): Screen {
     case "agent-run":
     case "agent-summary":
     case "home":
+    case "plates":
     case "welcome":
     case "welcome-empty":
     case "quick-ask":
@@ -1151,6 +1155,7 @@ function screenFromHash(): Screen {
     case "project-context":
     case "project-planning":
     case "project-desk":
+    case "project-empty":
     case "memory":
     case "remember":
     case "artifact":
@@ -1229,6 +1234,7 @@ function sectionFor(screen: Screen): Section {
     case "agent-run":
     case "agent-summary":
     case "home":
+    case "plates":
     case "welcome":
     case "welcome-empty":
     case "quick-ask":
@@ -1239,6 +1245,7 @@ function sectionFor(screen: Screen): Section {
     case "project-context":
     case "project-planning":
     case "project-desk":
+    case "project-empty":
     case "memory":
     case "remember":
     case "artifact":
@@ -1678,7 +1685,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-planning" || screen === "project-desk";
+  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-planning" || screen === "project-desk";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2075,8 +2082,14 @@ function PreviewScreens() {
         />
         {projectsScreen && (
           <ProjectView
-            project={screen === "project-desk" ? { ...PREVIEW_PROJECTS[0], style: { coordinator: true, checkIn: "matters", newThreads: "ask", updates: "normal" } } : PREVIEW_PROJECTS[0]}
-            chats={PROJECT_SIDEBAR_CHATS.filter((c) => c.projectId === "pp1")}
+            project={
+              screen === "project-desk"
+                ? { ...PREVIEW_PROJECTS[0], style: { coordinator: true, checkIn: "matters", newThreads: "ask", updates: "normal" } }
+                : screen === "project-empty"
+                  ? { ...PREVIEW_PROJECTS[0], name: "Recipes", goal: "", starters: [], files: [], workspace: null }
+                  : PREVIEW_PROJECTS[0]
+            }
+            chats={screen === "project-empty" ? [] : PROJECT_SIDEBAR_CHATS.filter((c) => c.projectId === "pp1")}
             models={MODELS}
             onSave={async () => {}}
             onDelete={() => {}}
@@ -2091,7 +2104,7 @@ function PreviewScreens() {
             kickoff={screen === "project-planning" ? { pending: true, error: null } : undefined}
             onSuggest={() => {}}
             onStarter={() => setScreen("chat")}
-            threads={screen === "project-planning" ? [] : THREADS}
+            threads={screen === "project-planning" || screen === "project-empty" ? [] : THREADS}
             onStartThread={async () => {}}
             onRunThread={() => setScreen("chat")}
             onMergeThread={async () => {}}
@@ -2103,6 +2116,7 @@ function PreviewScreens() {
           />
         )}
         {screen === "home" && <HomeScreen />}
+        {screen === "plates" && <PlatesScreen />}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (
           <Box
@@ -2714,5 +2728,24 @@ function LensPreview({ screen }: { screen: "tokens" | "tokens-popover" | "diverg
         {screen === "recall" && <RecallMap models={MODELS} fixture={RECALL_PREVIEW} />}
       </Box>
     </ScreenFrame>
+  );
+}
+
+/** Every engraved plate on one page, for checking the art in both schemes. */
+function PlatesScreen() {
+  return (
+    <Box sx={{ p: 4, overflow: "auto", height: "100%", display: "grid", gap: 3, gridTemplateColumns: "repeat(3, 1fr)", alignContent: "start" }}>
+      {(["tree", "path", "lantern"] as const).map((k) => (
+        <Box key={k} sx={{ textAlign: "center" }}>
+          <Vignette kind={k} sx={{ width: 240 }} />
+          <Typography variant="caption">{k}</Typography>
+        </Box>
+      ))}
+      {(["dawn", "night", "dreaming"] as const).map((k) => (
+        <Box key={k} sx={{ gridColumn: "1 / -1" }}>
+          <Engraving scene={k} />
+        </Box>
+      ))}
+    </Box>
   );
 }
