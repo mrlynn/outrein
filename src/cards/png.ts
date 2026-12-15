@@ -1,6 +1,9 @@
 import { modelName, type ExperimentCard } from "../api";
 import { modelMark } from "../ui/marks";
 
+/** The same sans-serif stack as --oh-font-ui in styles/native.css. */
+const SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif';
+
 export interface CardPalette {
   bg: string;
   ink: string;
@@ -79,24 +82,24 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
   const pad = 56;
   let y = 52;
   ctx.fillStyle = palette.accent;
-  ctx.font = "600 13px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `600 13px ${SANS}`;
   ctx.fillText(card.kind === "lab" ? "HARNESS LAB" : card.kind === "bakeoff" ? "BAKE-OFF" : "PROBE", pad, y);
   y += 36;
   ctx.fillStyle = palette.ink;
-  ctx.font = "600 34px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `600 34px ${SANS}`;
   for (const line of wrap(ctx, card.title, width - pad * 2)) {
     ctx.fillText(line, pad, y);
     y += 40;
   }
   y += 6;
   ctx.fillStyle = palette.muted;
-  ctx.font = "400 18px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `400 18px ${SANS}`;
   for (const line of wrap(ctx, card.question, width - pad * 2).slice(0, 3)) {
     ctx.fillText(line, pad, y);
     y += 26;
   }
   y += 16;
-  ctx.font = "500 16px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `500 16px ${SANS}`;
   const verdict = wrap(ctx, card.verdict, width - pad * 2 - 28).slice(0, 3);
   const boxH = 22 + verdict.length * 24;
   roundRect(ctx, pad, y, width - pad * 2, boxH, 14);
@@ -114,7 +117,7 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
   const barMax = Math.max(1, ...bars.map((bar) => bar.value));
   for (const bar of bars) {
     ctx.fillStyle = palette.muted;
-    ctx.font = "500 13px \"Source Serif 4 Variable\", Georgia, serif";
+    ctx.font = `500 13px ${SANS}`;
     ctx.fillText(modelName(bar.label), pad, y + 14);
     const trackX = pad + 180;
     const trackW = width - pad * 2 - 180;
@@ -130,7 +133,7 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
   y += 12;
 
   let chipX = pad;
-  ctx.font = "500 13px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `500 13px ${SANS}`;
   for (const dial of card.dials.slice(0, 6)) {
     const label = `${dial.name}  ${dial.value}`;
     const w = ctx.measureText(label).width + 22;
@@ -153,7 +156,7 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
   ctx.lineTo(width - pad, y);
   ctx.stroke();
   y += 28;
-  ctx.font = "400 13px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `400 13px ${SANS}`;
   const facts = [
     `Model ${shortDigest(card.repro.digest)} · ${card.repro.quantization}`,
     `Ollama ${card.repro.ollamaVersion}`,
@@ -168,12 +171,12 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
   }
   if (fingerprintLine) {
     ctx.fillStyle = palette.ink;
-    ctx.font = "500 13px \"Source Serif 4 Variable\", Georgia, serif";
+    ctx.font = `500 13px ${SANS}`;
     ctx.fillText(fingerprintLine, pad, y);
     y += 22;
   }
   y += 10;
-  ctx.font = "400 12px \"Source Serif 4 Variable\", Georgia, serif";
+  ctx.font = `400 12px ${SANS}`;
   for (const line of wrap(ctx, card.note, width - pad * 2).slice(0, 2)) {
     ctx.fillText(line, pad, y);
     y += 18;
