@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ArrowIcon from "@mui/icons-material/EastRounded";
-import { Engraving } from "../art/Engraving";
+import { Engraving, StoryPlate } from "../art/Engraving";
+import type { HomePlate } from "../ui/greeting";
 
 export interface QuickAction {
   id: string;
@@ -23,12 +24,15 @@ export interface DreamTeaser {
  */
 export function HomeView({
   greeting = "Where should we pick up?",
+  plate,
   composer,
   actions = [],
   dream,
   children,
 }: {
   greeting?: string;
+  /** The plate that pictures the greeting. Dawn, or night in dark mode, when left out. */
+  plate?: HomePlate;
   composer: ReactNode;
   actions?: QuickAction[];
   dream?: DreamTeaser | null;
@@ -52,11 +56,17 @@ export function HomeView({
         }}
       >
         {children}
-        <Engraving sx={{ mx: { xs: 0, md: -4 }, mb: 1 }} />
+        {plate && "story" in plate ? (
+          <StoryPlate key={plate.story} kind={plate.story} sx={{ mx: { xs: 0, md: -4 }, mb: 1 }} />
+        ) : (
+          <Engraving key={plate?.scene ?? "auto"} scene={plate?.scene === "dawn" ? undefined : plate?.scene} sx={{ mx: { xs: 0, md: -4 }, mb: 1 }} />
+        )}
         <Typography
           component="h1"
           sx={{
-            fontSize: "clamp(32px, 4.2vw, 48px)",
+            // Long greetings (a thread's title, a night's news) step down a size so they stay at two lines.
+            fontSize: greeting.length > 46 ? "clamp(28px, 3.2vw, 38px)" : "clamp(32px, 4.2vw, 48px)",
+            textWrap: "balance",
             fontWeight: 500,
             lineHeight: 1.1,
             letterSpacing: "-0.015em",

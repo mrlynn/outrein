@@ -6,6 +6,7 @@ import { ProjectPicker } from "./components/ProjectPicker";
 import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
+import { pickGreeting, type GreetingContext } from "./ui/greeting";
 import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
@@ -1643,10 +1644,27 @@ function AgentRunScreen({ live }: { live: boolean }) {
 }
 
 /** The new-chat screen: plate, greeting, composer, quick actions and the Dream Journal line. */
+/** Greeting situations for the preview: `#home?greet=working` and so on. */
+const GREET_CASES: Record<string, GreetingContext> = {
+  late: { now: new Date(2026, 11, 15, 23, 40), name: "Michael" },
+  working: { now: new Date(2026, 11, 15, 10, 5), name: "Michael", working: 2 },
+  review: { now: new Date(2026, 11, 15, 18, 30), name: "Michael", review: { count: 1, title: "Draw up the bed plan" } },
+  slept: { now: new Date(2026, 11, 15, 8, 10), name: "Michael", night: { pending: 3, endedAt: "2026-12-15T05:00:00Z" } },
+  away: { now: new Date(2026, 11, 15, 9, 0), lastSeen: new Date(2026, 11, 10, 18, 0) },
+  weekend: { now: new Date(2026, 11, 19, 11, 0) },
+  project: { now: new Date(2026, 11, 15, 14, 0), project: { name: "Garden", goal: "Plan the vegetable garden" } },
+  evening: { now: new Date(2026, 11, 16, 19, 0) },
+  morning: { now: new Date(2026, 11, 16, 9, 0) },
+};
+
 function HomeScreen() {
   const [draft, setDraft] = useState("");
+  const which = new URLSearchParams(window.location.search).get("greet");
+  const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   return (
     <HomeView
+      greeting={g?.text}
+      plate={g?.plate}
       composer={
         <Composer
           value={draft}
@@ -2741,7 +2759,7 @@ function PlatesScreen() {
           <Typography variant="caption">{k}</Typography>
         </Box>
       ))}
-      {(["fields", "windmill", "dusk", "window", "harbor"] as const).map((k) => (
+      {(["fields", "windmill", "dusk", "window", "harbor", "gate"] as const).map((k) => (
         <Box key={k} sx={{ gridColumn: "1 / -1" }}>
           <StoryPlate kind={k} />
         </Box>

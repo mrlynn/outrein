@@ -1332,6 +1332,8 @@ export interface LibraryItem {
 }
 
 export interface MemorySettings {
+  /** What the person likes to be called; empty when unset. Older saves lack it. */
+  name?: string;
   /** What every model should know about the person. */
   aboutYou: string;
   /** How they like answers. */
