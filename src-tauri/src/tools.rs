@@ -466,6 +466,10 @@ pub fn default_permission(name: &str) -> Permission {
     if crate::gitops::TOOLS.contains(&name) {
         return crate::gitops::default_permission(name);
     }
+    // Computer use: reading an allowed app is free; pressing asks.
+    if crate::computer::TOOLS.contains(&name) {
+        return crate::computer::default_permission(name);
+    }
     specs()
         .into_iter()
         .find(|s| s.name == name)

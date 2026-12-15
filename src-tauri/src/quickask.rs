@@ -290,6 +290,24 @@ fn tray_menu<R: Runtime>(
     running: &[RunningChat],
 ) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
+    // While the agent uses another app: say so first, with a way to stop it.
+    if let Some(using) = crate::computer::driving_label() {
+        menu.append(&MenuItem::with_id(
+            app,
+            "tray:using",
+            format!("{using} · Esc to stop"),
+            false,
+            None::<&str>,
+        )?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            "tray:stop-computer",
+            "Stop Using Apps",
+            true,
+            None::<&str>,
+        )?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
     let label = if s.enabled {
         format!("Quick Ask\t{}", display_shortcut(&s.shortcut))
     } else {
@@ -385,7 +403,9 @@ pub fn refresh_tray<R: Runtime>(
     let menu = tray_menu(app, s, running)?;
     if let Some(tray) = app.tray_by_id(TRAY) {
         tray.set_menu(Some(menu))?;
-        let tip = if running.is_empty() {
+        let tip = if let Some(using) = crate::computer::driving_label() {
+            format!("OpenHarness · {using}")
+        } else if running.is_empty() {
             "OpenHarness".to_string()
         } else {
             format!("OpenHarness · {} working", running.len())
@@ -403,6 +423,7 @@ pub fn refresh_tray<R: Runtime>(
             match id {
                 "tray:quick" => show(app),
                 "tray:open" => show_main(app),
+                "tray:stop-computer" => crate::computer::stop_all(),
                 "tray:new" => {
                     show_main(app);
                     let _ = app.emit_to("main", "menu", "new-chat");
