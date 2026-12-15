@@ -1506,4 +1506,42 @@ mod mac_e2e {
         assert!(after.contains("\"9\""), "display should show 9:\n{after}");
         forget(conv);
     }
+
+    #[test]
+    #[ignore]
+    fn textedit_types_and_reads_back() {
+        let desktop = system();
+        assert!(
+            desktop.trusted(),
+            "give the test runner Accessibility access first"
+        );
+        let conv = "mac-e2e-textedit";
+        let app = target(desktop, conv, OPEN_TOOL, &json!({"app": "TextEdit"})).unwrap();
+        let (ok, out) = actions::open(desktop, &app);
+        assert!(ok, "{out}");
+        let app = target(desktop, conv, READ_TOOL, &json!({"app": "TextEdit"})).unwrap();
+        let (ok, out) = actions::key(desktop, conv, &app, &json!({"keys": "cmd+n"}));
+        println!("{out}");
+        assert!(ok, "{out}");
+        std::thread::sleep(Duration::from_secs(1));
+        let (_, text) = read(desktop, conv, &app, &json!({}));
+        println!("{text}");
+        let area = text
+            .lines()
+            .find(|l| l.contains("text area"))
+            .and_then(|l| l.trim().split(']').next())
+            .map(|r| r.trim_start_matches('[').to_string())
+            .expect("a text area");
+        let (ok, out) = actions::type_text(
+            desktop,
+            conv,
+            &app,
+            &json!({"ref": area, "text": "Hello from OpenHarness"}),
+        );
+        println!("{out}");
+        assert!(ok, "{out}");
+        let (_, after) = read(desktop, conv, &app, &json!({}));
+        assert!(after.contains("Hello from OpenHarness"), "{after}");
+        forget(conv);
+    }
 }

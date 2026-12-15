@@ -779,6 +779,16 @@ const CU_PRESS_CHAT: Message[] = [
   { ...IMAGE_CHAT[1], id: "cp5", model: "ollama::qwen4:latest", content: "Pressing 7.", toolCalls: [{ id: CU_PRESS_ID, name: "ui_click", arguments: { ref: "e6" } }] },
 ];
 
+const CU_TYPE_ID = "nt3";
+const CU_NOTES_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "nu1", images: null, content: "Start a shopping list in Notes: milk, eggs, bread." },
+  { ...IMAGE_CHAT[1], id: "na1", model: "ollama::qwen4:latest", content: "Opening Notes.", toolCalls: [{ id: "nt1", name: "open_app", arguments: { app: "Notes" } }] },
+  { ...GIT_STATUS_RESULT, id: "nr1", toolCallId: "nt1", content: 'Notes is open. Call ui_read with app "Notes" to see it.' },
+  { ...IMAGE_CHAT[1], id: "na2", model: "ollama::qwen4:latest", content: "", toolCalls: [{ id: "nt2", name: "ui_menu", arguments: { path: "File > New Note" } }] },
+  { ...GIT_STATUS_RESULT, id: "nr2", toolCallId: "nt2", content: 'Picked File > New Note in Notes. Changes:\n- [e4] text area "Note body" = "" (focused)\n3 new elements' },
+  { ...IMAGE_CHAT[1], id: "na3", model: "ollama::qwen4:latest", content: "Typing the list into the new note.", toolCalls: [{ id: CU_TYPE_ID, name: "ui_type", arguments: { ref: "e4", text: "Shopping\n- milk\n- eggs\n- bread" } }] },
+];
+
 const GIT_COMMIT_CHAT: Message[] = [
   ...GIT_BRANCH_CHAT,
   { ...GIT_STATUS_RESULT, id: "gt2", toolCallId: GIT_ASK_ID, content: "Edited src/export/csv.ts (1 replacement)." },
@@ -1187,6 +1197,7 @@ type Screen =
   | "computer-press"
   | "computer-run"
   | "computer-use"
+  | "computer-type"
   | "folders"
   | "runs-subagent"
   | "tokens"
@@ -1341,6 +1352,7 @@ function screenFromHash(): Screen {
     case "computer-press":
     case "computer-run":
     case "computer-use":
+    case "computer-type":
     case "folders":
     case "runs-subagent":
     case "tokens":
@@ -1456,6 +1468,7 @@ function sectionFor(screen: Screen): Section {
     case "computer-press":
     case "computer-run":
     case "computer-use":
+    case "computer-type":
     case "folders":
     case "tokens":
     case "tokens-popover":
@@ -2540,6 +2553,34 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {screen === "computer-type" && (
+          <ScreenFrame
+            title="Shopping list"
+            active
+            column
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy
+                placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
+                accessories={<ComposerSummary summary="Tools on · 32k context">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={CU_NOTES_CHAT}
+              streamingText=""
+              streamingModel="ollama::qwen4:latest"
+              awaiting={new Set([CU_TYPE_ID])}
+              approvalHints={{}}
+              notices={["OpenHarness is using Notes. Press Esc anywhere to stop."]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
         {(screen === "computer-ask" || screen === "computer-press" || screen === "computer-run") && (
           <ScreenFrame
             title="Add 7 and 2"
@@ -2575,7 +2616,7 @@ function PreviewScreens() {
             </Typography>
             <ComputerUseSection
               fixture={{
-                settings: { enabled: true, apps: [{ bundleId: "com.apple.calculator", name: "Calculator" }] },
+                settings: { enabled: true, apps: [{ bundleId: "com.apple.calculator", name: "Calculator" }], approve: "risky", overlay: true },
                 supported: true,
                 trusted: window.location.search.includes("trusted=1"),
                 apps: [

@@ -7,7 +7,12 @@ interface Props {
   fixture?: ComputerUseView;
 }
 
-const OFF: ComputerUseView = { settings: { enabled: false, apps: [] }, supported: true, trusted: false, apps: [] };
+const OFF: ComputerUseView = {
+  settings: { enabled: false, apps: [], approve: "each", overlay: true },
+  supported: true,
+  trusted: false,
+  apps: [],
+};
 
 /**
  * Lets the agent read other Mac apps and press their buttons. Off until
@@ -73,8 +78,9 @@ export function ComputerUseSection({ fixture }: Props) {
           <Box>
             <Typography variant="body2">Let the agent use other apps</Typography>
             <Typography variant="body2" color="text.secondary">
-              The agent reads an open app's buttons, fields and text through macOS accessibility, and presses buttons
-              there, asking you first each time. It never reads password fields. Shells, password managers and
+              The agent reads an open app's buttons, fields and text through macOS accessibility, then presses, types,
+              scrolls and picks menu items there. It never reads or types in password fields. If you click or type in
+              the app while it works, it stops and asks. Shells, password managers and
               System Settings are always off limits. Press Esc anywhere to stop it. Not offered to goals, threads,
               subagents or headless runs.
             </Typography>
@@ -120,6 +126,31 @@ export function ComputerUseSection({ fixture }: Props) {
           </Button>
         )}
       </Box>
+      <Box sx={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 1.5, alignItems: "center", mb: 1.5 }}>
+        <Typography variant="body2">Ask before</Typography>
+        <Select
+          size="small"
+          value={settings.approve}
+          onChange={(e) => void change({ ...settings, approve: e.target.value as ComputerUseSettings["approve"] })}
+          inputProps={{ "aria-label": "Ask before" }}
+          sx={{ maxWidth: 420 }}
+        >
+          <MenuItem value="each">Every action (default)</MenuItem>
+          <MenuItem value="risky">Typing, shortcuts, and buttons like Send or Delete</MenuItem>
+          <MenuItem value="none">Nothing once the app is allowed</MenuItem>
+        </Select>
+      </Box>
+      <FormControlLabel
+        sx={{ mb: 1.5 }}
+        control={
+          <Switch
+            size="small"
+            checked={settings.overlay}
+            onChange={(e) => void change({ ...settings, overlay: e.target.checked })}
+          />
+        }
+        label={<Typography variant="body2">Frame the app's window while the agent uses it</Typography>}
+      />
       <Typography variant="body2" sx={{ mb: 0.75 }}>
         Allowed in every chat
       </Typography>

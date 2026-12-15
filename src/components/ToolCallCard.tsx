@@ -19,6 +19,7 @@ import { toDataUrl } from "../ui/images";
 import GitIcon from "@mui/icons-material/CallSplitOutlined";
 import AppsIcon from "@mui/icons-material/AppsOutlined";
 import TouchAppIcon from "@mui/icons-material/TouchAppOutlined";
+import KeyboardIcon from "@mui/icons-material/KeyboardOutlined";
 import {
   api,
   type AppAsk,
@@ -160,6 +161,16 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Look at", object: [a.app, a.filter && `“${a.filter}”`].filter(Boolean).join(" · "), Icon: AppsIcon };
     case "ui_click":
       return { verb: "Press", object: a.ref ?? "", Icon: TouchAppIcon };
+    case "ui_type":
+      return { verb: a.replace ? "Replace text" : "Type", object: [a.ref, a.text && `“${a.text}”`].filter(Boolean).join(" · "), Icon: KeyboardIcon };
+    case "ui_key":
+      return { verb: "Press key", object: a.keys ?? "", Icon: KeyboardIcon };
+    case "ui_scroll":
+      return { verb: "Scroll", object: [a.direction, a.ref].filter(Boolean).join(" · "), Icon: AppsIcon };
+    case "ui_menu":
+      return { verb: "Menu", object: a.path ?? "", Icon: AppsIcon };
+    case "open_app":
+      return { verb: "Open", object: a.app ?? "", Icon: AppsIcon };
     case "git_status":
       return { verb: "Git status", object: "", Icon: GitIcon };
     case "git_diff":
@@ -243,6 +254,16 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to press ${typeof call.arguments.ref === "string" ? call.arguments.ref : "a control"} in another app`;
     case "ui_read":
       return `${who} wants to look at another app`;
+    case "ui_type":
+      return `${who} wants to type in another app`;
+    case "ui_key":
+      return `${who} wants to press ${typeof call.arguments.keys === "string" ? call.arguments.keys : "a key"} in another app`;
+    case "ui_scroll":
+      return `${who} wants to scroll another app`;
+    case "ui_menu":
+      return `${who} wants to pick ${typeof call.arguments.path === "string" ? call.arguments.path : "a menu item"}`;
+    case "open_app":
+      return `${who} wants to open ${typeof call.arguments.app === "string" ? call.arguments.app : "an app"}`;
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }
@@ -602,8 +623,8 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             {awaitingApproval && approvalHint?.app && (
               <>
                 <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
-                  It can read {approvalHint.app.name}'s windows (never password fields) and, with your OK each time,
-                  press its buttons. Press Esc anywhere to stop it.
+                  It can read {approvalHint.app.name}'s windows (never password fields), and press, type and scroll
+                  there as your Computer use settings allow. Press Esc anywhere to stop it.
                 </Typography>
                 <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center", justifyContent: "flex-end" }}>
                   <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1, lineHeight: 1.3 }}>
