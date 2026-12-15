@@ -1401,7 +1401,7 @@ function AttachScreen() {
           onSend={() => {}}
           onStop={() => {}}
           busy={false}
-          placeholder="Message qwen3:8b"
+          placeholder="Message qwen3:8b" modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
           images={[]}
           onImagesChange={() => {}}
           files={files}
@@ -1612,7 +1612,7 @@ function AgentRunScreen({ live }: { live: boolean }) {
           onSend={() => {}}
           onStop={() => {}}
           busy={live}
-          placeholder="Message qwen4:latest"
+          placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
           images={[]}
           onImagesChange={() => {}}
           files={[]}
@@ -2133,7 +2133,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy={false}
-                placeholder="Message qwen2.5-coder:7b"
+                placeholder="Message qwen2.5-coder:7b" modelControl={<ComposerModelButton name="qwen2.5-coder:7b" onClick={() => {}} />}
                 suggestion="Fix both bugs in src/csv.rs, add a test for each case, and run cargo test to confirm they pass."
                 suggestionNote="Found two parser bugs as asked, but fixed neither and wrote no tests."
                 onAcceptSuggestion={() => {}}
@@ -2166,7 +2166,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy={false}
-                placeholder="Message qwen2.5-coder:7b"
+                placeholder="Message qwen2.5-coder:7b" modelControl={<ComposerModelButton name="qwen2.5-coder:7b" onClick={() => {}} />}
                 commands={SLASH_COMMANDS}
                 accessories={<ComposerSummary summary="Tools on · 8.2k context · app">{null}</ComposerSummary>}
               />
@@ -2196,7 +2196,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy
-                placeholder="Message qwen4:latest"
+                placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
                 accessories={<ComposerSummary summary="Tools on · 8.2k context · scratch folder · +1 folder">{null}</ComposerSummary>}
               />
             }
@@ -2227,7 +2227,7 @@ function PreviewScreens() {
               title="Tip calculator"
               active
               column
-              footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen2.5-coder:14b" />}
+              footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen2.5-coder:14b" modelControl={<ComposerModelButton name="qwen2.5-coder:14b" onClick={() => {}} />} />}
             >
               <MessageList
                 messages={ARTIFACT_CHAT}
@@ -2253,7 +2253,7 @@ function PreviewScreens() {
             title="Planting plan"
             active
             column
-            footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy placeholder="Message qwen3:8b" />}
+            footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy placeholder="Message qwen3:8b" modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />} />}
           >
             <MessageList
               messages={REMEMBER_CHAT}
@@ -2321,7 +2321,7 @@ function PreviewScreens() {
                   onSend={() => {}}
                   onStop={() => {}}
                   busy={screen !== "goal-passed"}
-                  placeholder="Message qwen3-coder:30b"
+                  placeholder="Message qwen3-coder:30b" modelControl={<ComposerModelButton name="qwen3-coder:30b" onClick={() => {}} />}
                   accessories={
                     <ComposerSummary summary="Tools on · 32k context · openharness-goal-add-a-json-flag-to-openharness">
                       {null}
@@ -2382,7 +2382,7 @@ function PreviewScreens() {
                   onSend={() => {}}
                   onStop={() => {}}
                   busy
-                  placeholder="Message qwen2.5-coder:7b"
+                  placeholder="Message qwen2.5-coder:7b" modelControl={<ComposerModelButton name="qwen2.5-coder:7b" onClick={() => {}} />}
                   accessories={<ComposerSummary summary="Tools on · Plan · 8.2k context · cli">{null}</ComposerSummary>}
                 />
               </>
@@ -2462,7 +2462,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy={false}
-                placeholder="Message qwen3:8b"
+                placeholder="Message qwen3:8b" modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
                 accessories={<ComposerSummary summary="Tools on · 8.2k context · scratch folder">{null}</ComposerSummary>}
               />
             }
@@ -2506,7 +2506,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy={false}
-                placeholder="Message qwen3:8b"
+                placeholder="Message qwen3:8b" modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
                 images={[GREEN_TRIANGLE, `data:image/png;base64,${RED_DOT}`]}
                 onImagesChange={() => {}}
                 imagesAllowed={false}
@@ -2570,7 +2570,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy={false}
-                placeholder="Message llama3.1:8b"
+                placeholder="Message llama3.1:8b" modelControl={<ComposerModelButton name="llama3.1:8b" onClick={() => {}} />}
                 accessories={<ComposerSummary summary="Tools on · 8.2k context · scratch folder">{null}</ComposerSummary>}
               />
             }
@@ -2606,7 +2606,7 @@ function PreviewScreens() {
                 onSend={() => {}}
                 onStop={() => {}}
                 busy={false}
-                placeholder="Message qwen2.5:7b"
+                placeholder="Message qwen2.5:7b" modelControl={<ComposerModelButton name="qwen2.5:7b" onClick={() => {}} />}
                 accessories={<ComposerSummary summary="Tools on · 8.2k context · no workspace">{null}</ComposerSummary>}
               />
             }

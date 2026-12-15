@@ -1682,13 +1682,11 @@ export default function App() {
         }
         variant={empty ? "home" : "chat"}
         modelControl={
-          empty ? (
-            <ComposerModelButton
-              name={model ? modelName(model) : "Choose a model"}
-              disabled={busy}
-              onClick={(el) => setModelAnchor(el)}
-            />
-          ) : undefined
+          <ComposerModelButton
+            name={model ? modelName(model) : "Choose a model"}
+            disabled={busy}
+            onClick={(el) => setModelAnchor(el)}
+          />
         }
         images={draftImages}
         onImagesChange={setDraftImages}
