@@ -22,6 +22,10 @@ import { FileChip } from "./FileChip";
 import { formatWhen } from "../ui/format";
 import { ProjectWiki } from "./ProjectWiki";
 import { ContextMeter } from "./ContextMeter";
+import { ProjectBrief } from "./ProjectBrief";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
+import PlayIcon from "@mui/icons-material/PlayArrowRounded";
+import CloseIcon from "@mui/icons-material/CloseRounded";
 import type { ContextReport, ProjectUsage } from "../api";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
@@ -51,10 +55,18 @@ interface Props {
   currentModel?: string | null;
   /** A fixed context meter for the preview and tests. */
   contextFixture?: { report: ContextReport; usage: ProjectUsage };
+  /** Whether first steps are being planned, and why the last plan failed. */
+  kickoff?: { pending: boolean; error: string | null };
+  /** Plans first steps from the goal and folder. */
+  onSuggest?: () => void;
+  /** Drops a first step; with `start`, also opens a chat with its message ready. */
+  onStarter?: (index: number, start: boolean) => void;
+  /** A fixed brief for the preview and tests. */
+  briefFixture?: string;
 }
 
 export function draftOf(p: Project): ProjectDraft {
-  return { name: p.name, instructions: p.instructions, workspace: p.workspace, model: p.model, files: p.files };
+  return { name: p.name, goal: p.goal, instructions: p.instructions, workspace: p.workspace, model: p.model, files: p.files };
 }
 
 function Card({ title, hint, children, action }: { title: string; hint?: string; children: React.ReactNode; action?: React.ReactNode }) {
@@ -77,9 +89,10 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
+  const [goal, setGoal] = useState(project.goal);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
@@ -90,8 +103,9 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
   useEffect(() => {
     setName(project.name);
     setInstructions(project.instructions);
+    setGoal(project.goal);
     setError(null);
-  }, [project.id, project.name, project.instructions]);
+  }, [project.id, project.name, project.instructions, project.goal]);
 
   const save = async (patch: Partial<ProjectDraft>) => {
     setSaved("saving");
@@ -155,6 +169,26 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             </MenuItem>
           </Menu>
         </Box>
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, ml: 0.25, mb: 1 }}>
+          <FlagIcon aria-hidden sx={{ fontSize: 18, mt: "3px", color: goal.trim() ? "var(--oh-label-2)" : "var(--oh-label-3)" }} />
+          <InputBase
+            multiline
+            maxRows={4}
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+            onBlur={() => goal.trim() !== project.goal && void save({ goal: goal.trim() })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                (e.target as HTMLTextAreaElement).blur();
+              }
+              if (e.key === "Escape") setGoal(project.goal);
+            }}
+            placeholder="Add a goal: what are you trying to get done?"
+            inputProps={{ "aria-label": "Project goal", maxLength: 1000 }}
+            sx={{ flex: 1, fontSize: 14, lineHeight: 1.45, color: "var(--oh-label-2)", "& textarea::placeholder": { color: "var(--oh-accent)", opacity: 1 } }}
+          />
+        </Box>
         {error && (
           <Typography role="alert" sx={{ fontSize: 12, color: "var(--oh-red)", mb: 1 }}>
             {error}
@@ -192,6 +226,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 New chat in {project.name}
               </Box>
             </Box>
+
+            <FirstSteps project={project} kickoff={kickoff} onSuggest={onSuggest} onStarter={onStarter} />
 
             <Typography component="h2" sx={{ mt: 3, mb: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
               Chats
@@ -252,7 +288,9 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
           </Box>
 
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-            <Card title="Instructions" hint="Every chat in the project reads these first.">
+            <ProjectBrief projectId={project.id} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}`} fixture={briefFixture} />
+
+            <Card title="Instructions" hint="Rules every chat follows, such as style or what not to touch.">
               <InputBase
                 multiline
                 minRows={4}
@@ -385,6 +423,64 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
         </Box>
       </Box>
 
+    </Box>
+  );
+}
+
+/** Suggested first steps for the goal: start one in a new chat, or dismiss it. */
+function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "project" | "kickoff" | "onSuggest" | "onStarter">) {
+  const pending = !!kickoff?.pending;
+  if (!pending && project.starters.length === 0 && !kickoff?.error && !(project.goal.trim() && onSuggest)) return null;
+  return (
+    <Box component="section" aria-label="First steps" sx={{ mt: 3 }}>
+      <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
+        <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
+          First steps
+        </Typography>
+        {!pending && project.goal.trim() && onSuggest && (
+          <Button size="small" onClick={onSuggest}>
+            {project.starters.length ? "Suggest Again" : "Suggest First Steps"}
+          </Button>
+        )}
+      </Box>
+      {pending && (
+        <Box role="status" sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 13, color: "var(--oh-label-2)", py: 1 }}>
+          <CircularProgress size={12} thickness={6} sx={{ color: "var(--oh-label-2)" }} />
+          Reading the goal{project.workspace ? " and the folder" : ""} to plan where to start…
+        </Box>
+      )}
+      {kickoff?.error && !pending && (
+        <Typography role="alert" sx={{ fontSize: 12, color: "var(--oh-red)", mb: 1 }}>
+          {kickoff.error}
+        </Typography>
+      )}
+      {!pending && project.starters.length === 0 && !kickoff?.error && (
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
+          No suggestions yet. The project can read the goal{project.workspace ? " and the folder" : ""} and suggest two or three places to start.
+        </Typography>
+      )}
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+        {!pending &&
+          project.starters.map((s, i) => (
+            <Box
+              key={`${s.title}-${i}`}
+              sx={{ display: "flex", alignItems: "flex-start", gap: 1.25, p: 1.5, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
+            >
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{s.title}</Typography>
+                <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)", lineHeight: 1.45, mt: 0.25 }}>{s.brief}</Typography>
+              </Box>
+              <Button size="small" variant="contained" disableElevation startIcon={<PlayIcon />} onClick={() => onStarter?.(i, true)} aria-label={`Start ${s.title}`}>
+                Start
+              </Button>
+              <Tooltip title="Dismiss">
+                <IconButton size="small" aria-label={`Dismiss ${s.title}`} onClick={() => onStarter?.(i, false)}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          ))}
+      </Box>
     </Box>
   );
 }

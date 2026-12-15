@@ -1180,10 +1180,20 @@ export interface ProjectDraft {
   model: string | null;
   /** Reference files every chat in the project reads. */
   files: Attachment[];
+  /** What the person is trying to get done. Every chat reads it. */
+  goal: string;
+}
+
+/** A suggested first step: a title, and the message a chat starts with. */
+export interface Starter {
+  title: string;
+  brief: string;
 }
 
 export interface Project extends ProjectDraft {
   id: string;
+  /** First steps suggested for the goal, until started or dismissed. */
+  starters: Starter[];
   createdAt: string;
   updatedAt: string;
 }
@@ -2198,6 +2208,11 @@ export const api = {
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
   sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
+  /** Plans the start from the goal and folder: a brief and up to three first steps. */
+  kickoffProject: (id: string, model: string | null) => invoke<{ project: Project; brief: string }>("kickoff_project", { id, model }),
+  dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
+  getBrief: (id: string) => invoke<string>("get_brief", { id }),
+  saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),
   projectContext: (id: string, model: string | null) => invoke<ContextReport>("project_context", { id, model }),
   projectUsage: (id: string) => invoke<ProjectUsage>("project_usage", { id }),
   getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
@@ -2247,7 +2262,8 @@ export const api = {
   clearMemories: () => invoke<void>("clear_memories"),
   listProjects: () => invoke<Project[]>("list_projects"),
   /** With `wiki`, also starts the project's wiki, its overview page taken from the instructions. */
-  createProject: (draft: ProjectDraft, wiki = false) => invoke<Project>("create_project", { draft, wiki }),
+  /** Creates a project with its wiki on and a seed brief. */
+  createProject: (draft: ProjectDraft) => invoke<Project>("create_project", { draft }),
   updateProject: (id: string, draft: ProjectDraft) => invoke<Project>("update_project", { id, draft }),
   /** Deletes the project and its wiki, and its chats with `deleteChats`. Never touches its folder on disk. */
   deleteProject: (id: string, deleteChats = false) =>

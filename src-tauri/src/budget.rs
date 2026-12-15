@@ -29,6 +29,7 @@ pub const CHAT_ROOM_WARN: f64 = 0.5;
 const MEMORY: (u32, u32) = (5, 4_000);
 const INSTRUCTIONS: (u32, u32) = (5, 2_000);
 const WIKI: (u32, u32) = (5, 3_000);
+const BRIEF: (u32, u32) = (5, 1_500);
 const FILES: (u32, u32) = (10, 15_000);
 
 /// What each layer of the system prompt may use, in characters.
@@ -38,6 +39,7 @@ pub struct Budgets {
     pub instructions: usize,
     pub wiki: usize,
     pub files: usize,
+    pub brief: usize,
 }
 
 impl Budgets {
@@ -51,6 +53,7 @@ impl Budgets {
             instructions: chars(INSTRUCTIONS),
             wiki: chars(WIKI),
             files: chars(FILES),
+            brief: chars(BRIEF),
         }
     }
 }
@@ -205,18 +208,25 @@ pub fn project_report(
     let sleep = crate::dreams::prompt_note(conn, true)?;
     let memory_full = crate::memory::prompt_from_within(conn, usize::MAX)?.unwrap_or_default();
     let memory_sent = crate::memory::prompt_from_within(conn, b.memory)?.unwrap_or_default();
-    let instr_full = crate::projects::prompt_within(project, usize::MAX, 0)
-        .filter(|_| !project.instructions.trim().is_empty())
-        .unwrap_or_default();
-    let instr_sent = crate::projects::prompt_within(project, b.instructions, 0)
-        .filter(|_| !project.instructions.trim().is_empty())
-        .unwrap_or_default();
+    let no_files = crate::projects::Project {
+        files: Vec::new(),
+        ..project.clone()
+    };
+    let instr_full = crate::projects::prompt_within(&no_files, usize::MAX, 0).unwrap_or_default();
+    let instr_sent =
+        crate::projects::prompt_within(&no_files, b.instructions, 0).unwrap_or_default();
     let files_only = crate::projects::Project {
         instructions: String::new(),
+        goal: String::new(),
         ..project.clone()
     };
     let files_full = crate::projects::prompt_within(&files_only, 0, usize::MAX).unwrap_or_default();
     let files_sent = crate::projects::prompt_within(&files_only, 0, b.files).unwrap_or_default();
+    let brief_text = crate::brief::read(data_dir, &project.id);
+    let wiki_on = crate::wiki::enabled(conn, &project.id)?;
+    let brief_full =
+        crate::brief::prompt_note(&brief_text, usize::MAX, wiki_on).unwrap_or_default();
+    let brief_sent = crate::brief::prompt_note(&brief_text, b.brief, wiki_on).unwrap_or_default();
     let (wiki_full, wiki_sent) = if crate::wiki::enabled(conn, &project.id)? {
         let dir = crate::wiki::dir(data_dir, &project.id)?;
         (
@@ -254,6 +264,13 @@ pub fn project_report(
             full: &instr_full,
             sent: &instr_sent,
             budget: Some(b.instructions),
+        },
+        Part {
+            key: "brief",
+            label: "Project brief",
+            full: &brief_full,
+            sent: &brief_sent,
+            budget: Some(b.brief),
         },
         Part {
             key: "files",

@@ -748,8 +748,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         } else {
             None
         };
-        let project = crate::projects::for_chat(&conn, &conv)?
-            .and_then(|p| crate::projects::prompt_within(&p, budgets.instructions, budgets.files));
+        // The brief follows the goal and instructions; it is always sent.
+        let project = crate::projects::for_chat(&conn, &conv)?.map(|p| {
+            let brief = crate::brief::read(&state.data_dir, &p.id);
+            let brief =
+                crate::brief::prompt_note(&brief, budgets.brief, use_tools && wiki_dir.is_some());
+            let main = crate::projects::prompt_within(&p, budgets.instructions, budgets.files);
+            [main, brief]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        });
+        let project = project.filter(|p| !p.is_empty());
         (memory, sleep, project)
     };
     let wiki_prompt = wiki_dir
@@ -3672,6 +3683,44 @@ mod tests {
         );
         assert_eq!(done.turns, 0);
         assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn kickoff_reads_the_goal_and_plans_first_steps() {
+        let plan = serde_json::json!({
+            "status": "Nothing built yet.",
+            "facts": ["Plain HTML and Canvas."],
+            "check": "",
+            "starters": [{"title": "Draw the paddle", "brief": "Make index.html with a canvas and a paddle."}]
+        })
+        .to_string();
+        let reply =
+            serde_json::json!({"message": {"role": "assistant", "content": plan}, "done": true});
+        let (url, seen) = fake_ollama(vec![format!("{reply}\n")]).await;
+        let state = state_for(&url);
+        let project = crate::projects::create(
+            &state.db.lock().unwrap(),
+            crate::projects::ProjectDraft {
+                name: "Breakout".into(),
+                goal: "Ship a Breakout game.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let k = crate::starters::suggest(&state, "m", &project)
+            .await
+            .unwrap();
+        assert_eq!(k.starters[0].title, "Draw the paddle");
+        assert!(k.check.is_none());
+        let sent = seen.lock().unwrap().join("\n");
+        assert!(sent.contains("Ship a Breakout game."), "{sent}");
+        assert!(!sent.contains("\"tools\""), "no tools offered");
+
+        let empty = crate::projects::Project {
+            goal: String::new(),
+            ..project
+        };
+        assert!(crate::starters::suggest(&state, "m", &empty).await.is_err());
     }
 
     #[tokio::test]

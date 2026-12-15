@@ -143,39 +143,6 @@ pub fn forget(conn: &Connection, data_dir: &Path, project: &str) -> AppResult<()
     Ok(())
 }
 
-/// Starts a new project's wiki with an overview page from what the person
-/// said the project is, so chats find it before anything else is filed.
-pub fn seed_overview(
-    conn: &Connection,
-    data_dir: &Path,
-    project: &str,
-    name: &str,
-    about: &str,
-    folder: Option<&str>,
-) -> AppResult<()> {
-    set_enabled(conn, data_dir, project, true)?;
-    let about = about.trim();
-    if about.is_empty() {
-        return Ok(());
-    }
-    let dir = dir(data_dir, project)?;
-    let mut page = format!("# {}\n\n{about}\n", name.trim());
-    if let Some(f) = folder.filter(|f| !f.trim().is_empty()) {
-        page.push_str(&format!("\nThe project's folder is `{}`.\n", f.trim()));
-    }
-    page.push_str("\n_From the person, when they created the project._\n");
-    write_page(
-        &dir,
-        "pages/overview.md",
-        &page,
-        "What the project is, in the person's words",
-        "",
-        "replace",
-    )
-    .map_err(AppError::Other)?;
-    Ok(())
-}
-
 fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }

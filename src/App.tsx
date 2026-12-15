@@ -853,11 +853,25 @@ export default function App() {
 
   const [creatingProject, setCreatingProject] = useState(false);
   const newProject = () => setCreatingProject(true);
-  const createProject = async ({ draft, wiki }: NewProject) => {
-    const p = await api.createProject(draft, wiki);
+  // Projects whose first brief and first steps are being planned, and why a plan failed.
+  const [kickoffs, setKickoffs] = useState<Record<string, { pending: boolean; error: string | null }>>({});
+  const kickoff = (p: Project) => {
+    if (!p.goal.trim() || kickoffs[p.id]?.pending) return;
+    setKickoffs((k) => ({ ...k, [p.id]: { pending: true, error: null } }));
+    api
+      .kickoffProject(p.id, model || null)
+      .then(({ project }) => {
+        setProjects((ps) => ps.map((x) => (x.id === project.id ? project : x)));
+        setKickoffs((k) => ({ ...k, [p.id]: { pending: false, error: null } }));
+      })
+      .catch((e: unknown) => setKickoffs((k) => ({ ...k, [p.id]: { pending: false, error: String(e).replace(/^Error: /, "") } })));
+  };
+  const createProject = async ({ draft }: NewProject) => {
+    const p = await api.createProject(draft);
     setCreatingProject(false);
     await loadProjects();
     openProject(p.id);
+    kickoff(p);
   };
   const chooseProjectFolder = async () => {
     const picked = await openDialog({ directory: true, multiple: false, title: "Choose the project's folder" });
@@ -1798,6 +1812,18 @@ export default function App() {
                 onOpenChat={(id) => selectChat(id)}
                 onChooseFolder={chooseProjectFolder}
                 currentModel={model || null}
+                kickoff={kickoffs[pageProject.id]}
+                onSuggest={() => kickoff(pageProject)}
+                onStarter={async (index, start) => {
+                  const s = pageProject.starters[index];
+                  const saved = await api.dismissStarter(pageProject.id, index);
+                  setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
+                  if (start && s) {
+                    newChatInProject(pageProject);
+                    setDraft(s.brief);
+                    focusComposer();
+                  }
+                }}
               />
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>

@@ -30,7 +30,7 @@ import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
-import { CONTEXT_ROOMY, CONTEXT_TIGHT } from "./ui/contextFixture";
+import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -1000,6 +1000,7 @@ type Screen =
   | "new-project"
   | "delete-project"
   | "project-context"
+  | "project-planning"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1140,6 +1141,7 @@ function screenFromHash(): Screen {
     case "new-project":
     case "delete-project":
     case "project-context":
+    case "project-planning":
     case "memory":
     case "remember":
     case "artifact":
@@ -1225,6 +1227,7 @@ function sectionFor(screen: Screen): Section {
     case "new-project":
     case "delete-project":
     case "project-context":
+    case "project-planning":
     case "memory":
     case "remember":
     case "artifact":
@@ -1287,7 +1290,12 @@ const PREVIEW_PROJECTS: Project[] = [
     id: "pp1",
     name: "Garden",
     instructions:
-      "We have three raised beds (1.2 m × 2.4 m) and a small greenhouse in zone 7a. Answer in metric units, suggest organic options first, and keep plans to what one person can do on weekends.",
+      "Answer in metric units, suggest organic options first, and keep plans to what one person can do on weekends.",
+    goal: "Plan and run this year's vegetable garden: three raised beds and a small greenhouse, harvesting from June to October.",
+    starters: [
+      { title: "Draw up the bed plan", brief: "Read bed-plan-2026.md and propose what goes in each of the three beds this year, with spacing in centimetres." },
+      { title: "Make a sowing calendar", brief: "Using the seed catalogue and zone 7a frost dates, list what to sow indoors and outdoors each week from February to June." },
+    ],
     workspace: "/Users/michael/Documents/Garden",
     model: "ollama::gemma3:12b",
     files: [
@@ -1301,6 +1309,8 @@ const PREVIEW_PROJECTS: Project[] = [
     id: "pp2",
     name: "Website redesign",
     instructions: "",
+    goal: "",
+    starters: [],
     workspace: "/Users/michael/code/site",
     model: null,
     files: [],
@@ -1623,7 +1633,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context";
+  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-planning";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -1992,8 +2002,7 @@ function PreviewScreens() {
           onChooseFolder={async () => "/Users/michael/code/breakout"}
           initial={{
             name: "Breakout game",
-            about:
-              "A browser Breakout game in TypeScript and Canvas, with 4 levels and power-ups. I want it playable on an iPad, and the Vitest suite must keep passing.",
+            goal: "Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad.",
             folder: "/Users/michael/code/breakout",
           }}
         />
@@ -2018,6 +2027,10 @@ function PreviewScreens() {
             wikiFixture={WIKI}
             wikiFixturePage={WIKI_PAGE}
             contextFixture={screen === "project-context" ? CONTEXT_TIGHT : CONTEXT_ROOMY}
+            briefFixture={BRIEF}
+            kickoff={screen === "project-planning" ? { pending: true, error: null } : undefined}
+            onSuggest={() => {}}
+            onStarter={() => setScreen("chat")}
           />
         )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}

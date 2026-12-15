@@ -577,6 +577,12 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_usage_conversation ON usage(conversation_id, created_at);
     "#,
+    // v31: a project's goal, and the first steps suggested for it
+    // (starters.rs) as a JSON array of {title, brief}.
+    r#"
+    ALTER TABLE projects ADD COLUMN goal TEXT NOT NULL DEFAULT '';
+    ALTER TABLE projects ADD COLUMN starters TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
