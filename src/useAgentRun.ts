@@ -19,6 +19,80 @@ import {
   type Attachment,
 } from "./api";
 
+/**
+ * What a run that is still going looks like, kept up to date while the person
+ * is in another chat or on a project page, so the chat shows it again on return.
+ */
+interface LiveRun {
+  /** The reply being written now, or null between a goal's turns. */
+  text: string | null;
+  think: string;
+  awaiting: Set<string>;
+  hints: Record<string, ApprovalHint>;
+  plan: PlanView | null;
+  notices: string[];
+  stepModel: string | null;
+  stepRoute: string | null;
+  stepLive: boolean;
+}
+
+/** Keeps a run's record in step with one of its events. */
+function track(rec: LiveRun, ev: GoalEvent, isGoal: boolean) {
+  switch (ev.event) {
+    case "step":
+      rec.text = "";
+      rec.think = "";
+      rec.stepModel = ev.data.model;
+      rec.stepRoute = ev.data.route;
+      rec.stepLive = true;
+      break;
+    case "delta":
+      rec.text = (rec.text ?? "") + ev.data.text;
+      break;
+    case "thinkDelta":
+      rec.think += ev.data.text;
+      break;
+    case "assistant":
+      rec.text = "";
+      rec.think = "";
+      rec.stepLive = false;
+      break;
+    case "approvalNeeded": {
+      const { callId, suggestedPattern, rule, hook, subagent, folder } = ev.data;
+      rec.awaiting.add(callId);
+      rec.hints[callId] = { suggestedPattern, rule, hook, subagent, folder };
+      break;
+    }
+    case "planReady":
+      rec.plan = ev.data.plan;
+      break;
+    case "planResolved":
+      rec.plan = null;
+      break;
+    case "notice":
+      rec.notices.push(ev.data.text);
+      break;
+    case "finished":
+      rec.text = isGoal ? "" : null;
+      rec.think = "";
+      rec.awaiting = new Set();
+      rec.hints = {};
+      rec.plan = null;
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * The messages to show for a chat: what the database holds, then any that
+ * arrived by events while it was being read.
+ */
+export function mergeMessages(id: string, stored: Message[], shown: Message[]): Message[] {
+  const have = new Set(stored.map((m) => m.id));
+  return [...stored, ...shown.filter((m) => m.conversationId === id && !have.has(m.id))];
+}
+
 export interface RunStats {
   tokensPerSecond: number | null;
   /** Wall-clock seconds from send to finish. */
@@ -68,28 +142,47 @@ export function useAgentRun(conversationId: string | null) {
   convRef.current = conversationId;
   // A chat that was created and sent to in one go: its messages arrive by events,
   // so don't reload them from the database when the id catches up.
+  // That holds only for the render that adopts it: coming back to the chat
+  // later must read its history again.
   const adopted = useRef<string | null>(null);
+  /** Runs still going, by chat, whichever chat is on screen. */
+  const live = useRef(new Map<string, LiveRun>());
+  /** Counts chat switches, so text buffered for one visit isn't painted in the next. */
+  const shown = useRef(0);
 
   useEffect(() => {
-    if (conversationId && conversationId === adopted.current) return;
-    setNotices([]);
+    const justAdopted = conversationId !== null && conversationId === adopted.current;
+    adopted.current = null;
+    if (justAdopted) return;
+    shown.current += 1;
+    const rec = conversationId ? live.current.get(conversationId) : undefined;
     setStepLimit(null);
     setError(null);
     setStats(null);
     setContext(null);
-    setStreamingThink("");
-    setStepModel(null);
-    setStepRoute(null);
-    setStepLive(false);
     setReview(null);
     setReviewLocked(false);
-    setPlan(null);
     setPlanLocked(false);
     setGoal(null);
     setSuggestion(null);
     setSuggesting(false);
+    // A run that is still going in this chat picks up where it is now; any
+    // other chat shows no reply in progress.
+    setStreamingText(rec ? rec.text : null);
+    setStreamingThink(rec?.think ?? "");
+    setAwaiting(new Set(rec?.awaiting ?? []));
+    setApprovalHints({ ...rec?.hints });
+    setPlan(rec?.plan ?? null);
+    setNotices(rec ? [...rec.notices] : []);
+    setStepModel(rec?.stepModel ?? null);
+    setStepRoute(rec?.stepRoute ?? null);
+    setStepLive(rec?.stepLive ?? false);
+    setLiveRate(null);
     if (conversationId) {
-      api.listMessages(conversationId).then(setMessages);
+      const id = conversationId;
+      api.listMessages(id).then((stored) => {
+        if (convRef.current === id) setMessages((shown) => mergeMessages(id, stored, shown));
+      });
       api
         .goalForConversation(conversationId)
         .then((g) => {
@@ -153,6 +246,18 @@ export function useAgentRun(conversationId: string | null) {
     setSuggesting(false);
     const seq = ++runSeq.current;
     const started = performance.now();
+    const rec: LiveRun = {
+      text: "",
+      think: "",
+      awaiting: new Set(),
+      hints: {},
+      plan: null,
+      notices: [],
+      stepModel: null,
+      stepRoute: null,
+      stepLive: false,
+    };
+    live.current.set(id, rec);
     runState.start(id);
     let cancelled = false;
     let failedRun = false;
@@ -168,8 +273,16 @@ export function useAgentRun(conversationId: string | null) {
     let pendingText = "";
     let pendingThink = "";
     let frame = 0;
+    // Text buffered before the person switched chats is already in the
+    // record, which the chat shows on return; painting it too would repeat it.
+    let bufferedFor = shown.current;
     const flush = () => {
       frame = 0;
+      if (bufferedFor !== shown.current) {
+        pendingText = "";
+        pendingThink = "";
+        return;
+      }
       if (pendingText) {
         const text = pendingText;
         pendingText = "";
@@ -192,9 +305,16 @@ export function useAgentRun(conversationId: string | null) {
     };
     try {
       await start((ev) => {
-        // A goal keeps running after the person switches chats; its events
-        // belong to its own chat, which reloads from the database on return.
+        track(rec, ev, isGoal);
+        // A run keeps going after the person leaves its chat. Its messages
+        // are saved as they come, and the chat reads them again on return;
+        // the record above keeps what isn't saved yet.
         if (convRef.current !== id) return;
+        if (bufferedFor !== shown.current) {
+          pendingText = "";
+          pendingThink = "";
+          bufferedFor = shown.current;
+        }
         switch (ev.event) {
           case "goal":
             setGoal(ev.data);
@@ -309,8 +429,9 @@ export function useAgentRun(conversationId: string | null) {
       });
     } catch (e) {
       failedRun = true;
-      setError(String(e));
+      if (convRef.current === id) setError(String(e));
     } finally {
+      if (live.current.get(id) === rec) live.current.delete(id);
       runState.finish({
         conversationId: id,
         background: convRef.current !== id || document.visibilityState === "hidden" || !document.hasFocus(),
@@ -318,9 +439,12 @@ export function useAgentRun(conversationId: string | null) {
         failed: failedRun,
       });
       drop();
-      setStreamingText(null);
-      setStreamingThink("");
-      setLiveRate(null);
+      // Another chat on screen has its own state, maybe its own run.
+      if (convRef.current === id) {
+        setStreamingText(null);
+        setStreamingThink("");
+        setLiveRate(null);
+      }
     }
   }, []);
 
@@ -445,6 +569,10 @@ export function useAgentRun(conversationId: string | null) {
 
   const decide = useCallback((callId: string, decision: Decision) => {
     api.respondToolCall(callId, decision);
+    for (const rec of live.current.values()) {
+      rec.awaiting.delete(callId);
+      delete rec.hints[callId];
+    }
     setAwaiting((s) => {
       const next = new Set(s);
       next.delete(callId);
