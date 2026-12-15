@@ -30,6 +30,7 @@ import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
+import { CONTEXT_ROOMY, CONTEXT_TIGHT } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -998,6 +999,7 @@ type Screen =
   | "projects"
   | "new-project"
   | "delete-project"
+  | "project-context"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1137,6 +1139,7 @@ function screenFromHash(): Screen {
     case "projects":
     case "new-project":
     case "delete-project":
+    case "project-context":
     case "memory":
     case "remember":
     case "artifact":
@@ -1221,6 +1224,7 @@ function sectionFor(screen: Screen): Section {
     case "projects":
     case "new-project":
     case "delete-project":
+    case "project-context":
     case "memory":
     case "remember":
     case "artifact":
@@ -1619,7 +1623,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project";
+  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2013,6 +2017,7 @@ function PreviewScreens() {
             onStartChat={() => setScreen("chat")}
             wikiFixture={WIKI}
             wikiFixturePage={WIKI_PAGE}
+            contextFixture={screen === "project-context" ? CONTEXT_TIGHT : CONTEXT_ROOMY}
           />
         )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}

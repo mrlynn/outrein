@@ -561,6 +561,22 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_sleep_facts_project ON sleep_facts(project_id, status);
     "#,
+    // v30: usage per model step (usage.rs), so a project can show what its
+    // chats cost in model time and tokens. No foreign key: a row outlives a
+    // deleted chat so totals don't jump.
+    r#"
+    CREATE TABLE usage (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id TEXT NOT NULL,
+        model           TEXT NOT NULL,
+        prompt_tokens   INTEGER,
+        output_tokens   INTEGER,
+        model_ms        INTEGER,
+        wall_ms         INTEGER NOT NULL,
+        created_at      TEXT NOT NULL
+    );
+    CREATE INDEX idx_usage_conversation ON usage(conversation_id, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

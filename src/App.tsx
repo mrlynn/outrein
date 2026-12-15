@@ -1797,6 +1797,7 @@ export default function App() {
                 }}
                 onOpenChat={(id) => selectChat(id)}
                 onChooseFolder={chooseProjectFolder}
+                currentModel={model || null}
               />
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>

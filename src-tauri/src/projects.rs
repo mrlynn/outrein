@@ -256,18 +256,30 @@ pub fn new_chat(
 }
 
 /// The project's part of the system prompt, or `None` when it adds nothing.
+#[cfg(test)]
 pub fn prompt(p: &Project) -> Option<String> {
+    prompt_within(p, MAX_INSTRUCTIONS, FILES_BUDGET)
+}
+
+/// The same, with instructions cut to `instructions` characters and files
+/// sharing `files` characters (see `budget.rs`). Files that don't fit are
+/// named, so the model knows they exist.
+pub fn prompt_within(p: &Project, instructions: usize, files: usize) -> Option<String> {
     if p.instructions.trim().is_empty() && p.files.is_empty() {
         return None;
     }
     let mut out = format!("This chat is part of the project \"{}\".", p.name);
     if !p.instructions.trim().is_empty() {
         out.push_str("\n\nThe person's instructions for every chat in this project:\n");
-        out.push_str(p.instructions.trim());
+        out.push_str(&crate::budget::clip(
+            p.instructions.trim(),
+            instructions,
+            "Instructions",
+        ));
     }
     if !p.files.is_empty() {
         out.push_str("\n\nProject files the person added for reference:\n");
-        let mut left = FILES_BUDGET;
+        let mut left = files.min(FILES_BUDGET);
         let mut skipped = Vec::new();
         for f in &p.files {
             let len = f.text.chars().count();

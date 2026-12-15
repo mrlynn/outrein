@@ -4,6 +4,7 @@ mod backend;
 mod bakeoff;
 mod board;
 mod branches;
+mod budget;
 mod cards;
 mod catalog;
 mod changeset;
@@ -68,6 +69,7 @@ mod tokens;
 mod tools;
 mod trace;
 mod transcript;
+mod usage;
 mod verify;
 mod vision;
 mod websearch;
@@ -2464,6 +2466,33 @@ fn set_chat_project(
     projects::set_chat_project(&state.db.lock().unwrap(), &chat, project.as_deref())
 }
 
+/// The context meter: what each layer of a project chat's prompt takes in
+/// `model`'s window, and what is left for the chat (budget.rs).
+#[tauri::command]
+async fn project_context(
+    state: State<'_, AppState>,
+    id: String,
+    model: Option<String>,
+) -> AppResult<budget::Report> {
+    let project = projects::get(&state.db.lock().unwrap(), &id)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    let model = project.model.clone().or(model);
+    let (window, auto) = match model.as_deref() {
+        Some(m) => {
+            let prefs = effective_prefs(&state, m).await?;
+            (prefs.num_ctx, prefs.auto_ctx)
+        }
+        None => (context::DEFAULT_NUM_CTX, false),
+    };
+    let conn = state.db.lock().unwrap();
+    budget::project_report(&conn, &state.data_dir, &project, model, window, auto)
+}
+
+#[tauri::command]
+fn project_usage(state: State<'_, AppState>, id: String) -> AppResult<usage::ProjectUsage> {
+    usage::for_project(&state.db.lock().unwrap(), &id)
+}
+
 /// Starts a chat in a project: its folder and its model, unless it has none.
 #[tauri::command]
 fn new_project_chat(
@@ -4216,6 +4245,8 @@ pub fn run() {
             delete_project,
             set_chat_project,
             new_project_chat,
+            project_context,
+            project_usage,
             get_quick_ask,
             set_quick_ask,
             quick_ask,

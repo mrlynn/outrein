@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WIKI, WIKI_PAGE } from "../wiki/fixture";
@@ -65,7 +65,8 @@ describe("Project wiki", () => {
     render(<ProjectWiki projectId="p1" onStartChat={onStartChat} readFile={readFile} />);
     await screen.findByRole("list", { name: "Wiki pages" });
     await user.upload(screen.getByLabelText("Add sources"), new File(["notes"], "notes.txt", { type: "text/plain" }));
-    expect(addWikiSources).toHaveBeenCalled();
+    // Reading the file and saving the source are async after the upload event.
+    await waitFor(() => expect(addWikiSources).toHaveBeenCalled());
     await user.click(await screen.findByRole("button", { name: "Ingest in a new chat" }));
     expect(onStartChat).toHaveBeenCalledWith(ingestPrompt(["sources/notes.md"]));
     expect(ingestPrompt(["sources/notes.md"])).toContain("`sources/notes.md`");

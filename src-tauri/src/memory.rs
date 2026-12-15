@@ -153,19 +153,35 @@ pub fn clear(conn: &Connection) -> AppResult<()> {
 
 /// What every chat's system prompt gets from the person: About you, how
 /// they like answers, and memories. `None` when there is nothing to send.
+#[cfg(test)]
 pub fn prompt(settings: &MemorySettings, memories: &[Memory]) -> Option<String> {
+    prompt_within(settings, memories, usize::MAX)
+}
+
+/// The same, within `budget` characters (see `budget.rs`). About you and
+/// style come first; memories fill what is left, newest-first order kept.
+pub fn prompt_within(
+    settings: &MemorySettings,
+    memories: &[Memory],
+    budget: usize,
+) -> Option<String> {
     let mut parts = Vec::new();
+    let mut left = budget;
     if !settings.about_you.is_empty() {
+        let about =
+            crate::budget::clip(&settings.about_you, left.saturating_mul(2) / 3, "About you");
+        left = left.saturating_sub(about.chars().count());
         parts.push(format!(
-            "About the person you are helping, in their words:\n{}",
-            settings.about_you
+            "About the person you are helping, in their words:\n{about}"
         ));
     }
-    if !settings.style.is_empty() {
-        parts.push(format!("How they like answers:\n{}", settings.style));
+    if !settings.style.is_empty() && left > 0 {
+        let style = crate::budget::clip(&settings.style, left / 2, "Style");
+        left = left.saturating_sub(style.chars().count());
+        parts.push(format!("How they like answers:\n{style}"));
     }
     if settings.use_memories && !memories.is_empty() {
-        let mut left = MEMORY_BUDGET;
+        let mut left = left.min(MEMORY_BUDGET);
         let mut lines = Vec::new();
         for m in memories {
             let n = m.text.chars().count() + 3;
@@ -175,19 +191,25 @@ pub fn prompt(settings: &MemorySettings, memories: &[Memory]) -> Option<String> 
             left -= n;
             lines.push(format!("- {}", m.text));
         }
-        parts.push(format!(
-            "Things you remember about them from earlier chats. Use them when they help; don't recite them:\n{}",
-            lines.join("\n")
-        ));
+        if !lines.is_empty() {
+            parts.push(format!(
+                "Things you remember about them from earlier chats. Use them when they help; don't recite them:\n{}",
+                lines.join("\n")
+            ));
+        }
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 /// The prompt from the database, for one turn.
 pub fn prompt_from(conn: &Connection) -> AppResult<Option<String>> {
+    prompt_from_within(conn, usize::MAX)
+}
+
+pub fn prompt_from_within(conn: &Connection, budget: usize) -> AppResult<Option<String>> {
     let s = load(conn)?;
     let memories = if s.use_memories { list(conn)? } else { vec![] };
-    Ok(prompt(&s, &memories))
+    Ok(prompt_within(&s, &memories, budget))
 }
 
 /// Offered when memories are on and suggestions are allowed.

@@ -377,7 +377,7 @@ const WORK_NOTE: &str = "How to work:\n\
 
 const REVIEW_NOTE: &str = "\n\nEdits from write_file and search_replace are staged for the user to review and are not written until the user accepts them. read_file, grep, glob, and list_dir in this turn see the staged files. The user may apply or reject the whole changeset, individual files, or individual hunks. If they reject something, you will be told and should revise it.";
 
-fn system_prompt(workspace: Option<&str>, scratch: bool, num_ctx: u32) -> String {
+pub(crate) fn system_prompt(workspace: Option<&str>, scratch: bool, num_ctx: u32) -> String {
     let ws = match workspace {
         Some(w) if scratch => crate::scratch::prompt_note(w),
         Some(w) => format!("The user's workspace folder is `{w}`. File paths in tool calls are relative to it."),
@@ -737,22 +737,25 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let dream_tool = tool_defs
         .iter()
         .any(|d| d["function"]["name"] == crate::dreams::DREAM_TOOL);
+    // Each layer gets a share of this model's window (budget.rs).
+    let budgets =
+        crate::budget::Budgets::for_window(crate::effective_prefs(state, &model).await?.num_ctx);
     let (memory_prompt, sleep_prompt, project_prompt) = {
         let conn = state.db.lock().unwrap();
         let sleep = Some(crate::dreams::prompt_note(&conn, dream_tool)?);
         let memory = if memory_on() {
-            crate::memory::prompt_from(&conn)?
+            crate::memory::prompt_from_within(&conn, budgets.memory)?
         } else {
             None
         };
-        let project =
-            crate::projects::for_chat(&conn, &conv)?.and_then(|p| crate::projects::prompt(&p));
+        let project = crate::projects::for_chat(&conn, &conv)?
+            .and_then(|p| crate::projects::prompt_within(&p, budgets.instructions, budgets.files));
         (memory, sleep, project)
     };
     let wiki_prompt = wiki_dir
         .as_deref()
         .filter(|_| use_tools)
-        .map(crate::wiki::prompt_note);
+        .map(|d| crate::wiki::prompt_note_within(d, budgets.wiki));
     let profile_prompt = [
         memory_prompt,
         sleep_prompt,
@@ -1493,6 +1496,12 @@ async fn stream_once(
     let tool_tokens = native_tools
         .map(|t| context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default()))
         .unwrap_or(0);
+    if env.use_tools && !env.tool_defs.is_empty() {
+        crate::budget::note_tools(
+            model_key,
+            context::estimate_tokens(&serde_json::to_string(env.tool_defs).unwrap_or_default()),
+        );
+    }
     let budget = context::input_budget(prefs.num_ctx)
         .saturating_sub(tool_tokens)
         .max(128);
@@ -1690,6 +1699,13 @@ async fn stream_once(
     for call in &mut calls {
         call.normalize();
     }
+    let _ = crate::usage::record(
+        &env.state.db.lock().unwrap(),
+        env.conv,
+        model_key,
+        &stats,
+        turn_started.elapsed().as_millis() as u64,
+    );
     crate::trace::record_model(
         env.state,
         env.conv,
@@ -2945,6 +2961,14 @@ fn run_subagent<'a>(
                 for c in &mut calls {
                     c.normalize();
                 }
+                // A subagent's steps count toward the chat that started it.
+                let _ = crate::usage::record(
+                    &state.db.lock().unwrap(),
+                    ctx.conv,
+                    &model_key,
+                    &stats,
+                    turn_started.elapsed().as_millis() as u64,
+                );
                 crate::trace::record_model(
                     state,
                     &key,
