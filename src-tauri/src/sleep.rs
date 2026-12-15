@@ -534,33 +534,7 @@ pub fn chunk_chars(window: u32) -> usize {
 /// Pulls the first JSON object out of a reply, ignoring fences, reasoning and
 /// chatter around it.
 pub fn extract_json(reply: &str) -> Option<Value> {
-    let text = crate::think::strip(reply);
-    let start = text.find('{')?;
-    let bytes = text.as_bytes();
-    let (mut depth, mut in_str, mut esc) = (0i32, false, false);
-    for (i, &b) in bytes.iter().enumerate().skip(start) {
-        if in_str {
-            match b {
-                _ if esc => esc = false,
-                b'\\' => esc = true,
-                b'"' => in_str = false,
-                _ => {}
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_str = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return serde_json::from_str(&text[start..=i]).ok();
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    crate::llmjson::extract(reply, &[]).filter(Value::is_object)
 }
 
 fn str_of(v: &Value, key: &str) -> String {
@@ -860,7 +834,7 @@ pub enum Verdict {
 
 /// Reads SUPPORTED / NOT_SUPPORTED / OUTDATED / STILL_TRUE / UNSURE and the reason.
 pub fn verdict_of(reply: &str) -> Option<(Verdict, String)> {
-    let text = crate::think::strip(reply);
+    let text = crate::llmjson::strip_reasoning(reply);
     for line in text.lines() {
         let l = line.trim().trim_start_matches(['*', '#', '-', ' ', '`']);
         let upper = l.to_ascii_uppercase();
@@ -1096,8 +1070,42 @@ impl Night<'_> {
         prompt: String,
         num_predict: u32,
     ) -> Result<String, String> {
+        self.ask_as(stage, model, prompt, num_predict, None).await
+    }
+
+    /// One call. `format` asks for structured output; a server that refuses
+    /// it is asked again without. The budget leaves room for thinking a
+    /// reasoning model does even when asked not to.
+    async fn ask_as(
+        &mut self,
+        stage: &str,
+        model: &str,
+        prompt: String,
+        num_predict: u32,
+        format: Option<Value>,
+    ) -> Result<String, String> {
+        let first = self
+            .ask_once(stage, model, prompt.clone(), num_predict, format.clone())
+            .await;
+        match first {
+            Err(e) if format.is_some() && !e.contains("longer than") => {
+                self.ask_once(stage, model, prompt, num_predict, None).await
+            }
+            other => other,
+        }
+    }
+
+    async fn ask_once(
+        &mut self,
+        stage: &str,
+        model: &str,
+        prompt: String,
+        num_predict: u32,
+        format: Option<Value>,
+    ) -> Result<String, String> {
         let started = Instant::now();
         let window = self.window;
+        let num_predict = crate::llmjson::budget(num_predict);
         let result = async {
             let (client, name) = self.state.client_for(model).map_err(|e| e.to_string())?;
             let params = crate::context::GenParams {
@@ -1107,6 +1115,7 @@ impl Night<'_> {
                 num_predict: Some(num_predict),
                 max_tokens: num_predict,
                 logprobs: false,
+                format,
                 ..crate::context::GenParams::default()
             };
             let mut text = String::new();
@@ -1168,13 +1177,16 @@ impl Night<'_> {
         num_predict: u32,
     ) -> Result<Value, String> {
         let model = model.to_string();
-        let first = self.ask(stage, &model, prompt.clone(), num_predict).await?;
+        let json = Some(crate::llmjson::format_for(None));
+        let first = self
+            .ask_as(stage, &model, prompt.clone(), num_predict, json.clone())
+            .await?;
         if let Some(v) = extract_json(&first) {
             return Ok(v);
         }
         let retry =
             format!("{prompt}\n\nReply with only the JSON object. No prose, no code fences.");
-        let second = self.ask(stage, &model, retry, num_predict).await?;
+        let second = self.ask_as(stage, &model, retry, num_predict, json).await?;
         extract_json(&second)
             .ok_or_else(|| format!("the reply was not JSON: {}", clip(&second, 200)))
     }
@@ -2813,7 +2825,9 @@ pub(crate) mod tests {
             "secrets never reach the model"
         );
         assert!(sent[0].contains("[m1] user: Keep answers short."));
-        assert!(sent[0].contains("\"num_predict\":1200"), "{}", sent[0]);
+        // The digest's 1,200 tokens plus room for thinking, as JSON.
+        assert!(sent[0].contains("\"num_predict\":4200"), "{}", sent[0]);
+        assert!(sent[0].contains("\"format\":\"json\""), "{}", sent[0]);
         // Verify reads the real message text, not the model's own words.
         assert!(sent[4].contains("Keep answers short. Token: [REDACTED]"));
         assert!(!events.lock().unwrap().is_empty());

@@ -152,6 +152,7 @@ impl OpenAiCompat {
         }
         let mut use_logprobs = params.logprobs;
         let mut allow_retry = params.logprobs;
+        let mut response_format = params.format.as_ref().and_then(response_format);
         let started = Instant::now();
         let res = loop {
             let mut body = json!({
@@ -184,6 +185,9 @@ impl OpenAiCompat {
             if let Some(t) = tools {
                 body["tools"] = Value::from(t.to_vec());
             }
+            if let Some(f) = &response_format {
+                body["response_format"] = f.clone();
+            }
             let request = self
                 .req(
                     self.http
@@ -203,6 +207,12 @@ impl OpenAiCompat {
                 if allow_retry && crate::tokens::mentions_logprobs(&text) {
                     use_logprobs = false;
                     allow_retry = false;
+                    continue;
+                }
+                // A server without structured output still answers; the
+                // caller reads JSON out of free text.
+                if response_format.is_some() && status.is_client_error() {
+                    response_format = None;
                     continue;
                 }
                 return Err(AppError::Other(format!("server returned {status}: {text}")));
@@ -379,6 +389,19 @@ fn to_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
             },
         })
         .collect()
+}
+
+/// OpenAI's `response_format` for a structured-output setting: a schema
+/// becomes `json_schema` (LM Studio, llama.cpp, MLX servers that support it).
+/// Plain "json" sends nothing, since several local servers reject
+/// `json_object`; the caller reads JSON out of the text instead.
+fn response_format(format: &Value) -> Option<Value> {
+    format.is_object().then(|| {
+        json!({
+            "type": "json_schema",
+            "json_schema": { "name": "reply", "strict": false, "schema": format },
+        })
+    })
 }
 
 #[cfg(test)]

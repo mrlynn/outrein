@@ -340,7 +340,7 @@ Reply with at most {MAX_LEARNED} lines, each starting with \"- \", or the single
 /// Reads the model's answer: up to three short lines, nothing that still
 /// holds a secret after scrubbing.
 pub fn parse_learned(text: &str) -> Vec<String> {
-    let text = crate::think::strip(text);
+    let text = crate::llmjson::strip_reasoning(text);
     if text.trim().eq_ignore_ascii_case("none") {
         return Vec::new();
     }
@@ -427,8 +427,9 @@ pub async fn learn(state: &AppState, id: &str) -> AppResult<Vec<String>> {
     let params = crate::context::GenParams {
         temperature: Some(0.2),
         think: Some(false),
-        num_predict: Some(300),
-        max_tokens: 300,
+        // Room for thinking a reasoning model does even when asked not to.
+        num_predict: Some(crate::llmjson::budget(300)),
+        max_tokens: crate::llmjson::budget(300),
         num_ctx: crate::effective_prefs(state, &model).await?.num_ctx,
         ..crate::context::GenParams::default()
     };

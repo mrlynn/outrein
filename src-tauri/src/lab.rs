@@ -780,6 +780,7 @@ pub fn apply_variant(
         think: variant.think,
         keep_alive: None,
         logprobs: true,
+        format: None,
     };
     Ok(PreparedTurn {
         messages,

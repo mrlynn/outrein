@@ -42,6 +42,7 @@ mod lessons;
 mod library;
 mod lineage;
 mod links;
+mod llmjson;
 mod mcp;
 mod memory;
 mod menu;

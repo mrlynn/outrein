@@ -112,6 +112,7 @@ impl RequestOptions {
                 .as_deref()
                 .map(|value| crate::ollama::keep_alive_from_setting(Some(value))),
             logprobs: true,
+            format: None,
         }
     }
 }

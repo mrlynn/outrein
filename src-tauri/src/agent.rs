@@ -3754,6 +3754,61 @@ mod tests {
         assert!(crate::starters::suggest(&state, "m", &empty).await.is_err());
     }
 
+    /// What deepseek-r1:32b did on a real Mac: it thought anyway, then wrote a
+    /// numbered list instead of JSON. The repair turn gets prose again, so the
+    /// list itself becomes the first steps.
+    #[tokio::test]
+    async fn kickoff_never_dead_ends_on_a_prose_answer() {
+        let prose = "\n\nTo start the project, follow these steps:\n\n1. **Set Up Project Structure**: \n   - Create the project directory.\n   - Initialize the project with npm.\n\n2. **Install Necessary Packages**:\n   - Install Electron to build the GUI.\n";
+        let reply =
+            serde_json::json!({"message": {"role": "assistant", "content": prose}, "done": true});
+        let (url, seen) = fake_ollama(vec![format!("{reply}\n"), format!("{reply}\n")]).await;
+        let state = state_for(&url);
+        let project = crate::projects::create(
+            &state.db.lock().unwrap(),
+            crate::projects::ProjectDraft {
+                name: "Disk Space Utility".into(),
+                goal: "A menu bar app that shows free disk space.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let k = crate::starters::suggest(&state, "m", &project)
+            .await
+            .unwrap();
+        assert_eq!(k.starters.len(), 2);
+        assert_eq!(k.starters[0].title, "Set Up Project Structure");
+        let sent = seen.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2, "one repair turn");
+        assert!(
+            sent[0].contains("\"format\":{"),
+            "structured output asked: {}",
+            sent[0]
+        );
+        assert!(sent[1].contains("wasn't the JSON object"), "{}", sent[1]);
+    }
+
+    #[tokio::test]
+    async fn kickoff_plans_from_the_goal_when_the_model_says_nothing_usable() {
+        let reply = serde_json::json!({"message": {"role": "assistant", "content": "<think>hmm"}, "done": true});
+        let (url, _) = fake_ollama(vec![format!("{reply}\n"), format!("{reply}\n")]).await;
+        let state = state_for(&url);
+        let project = crate::projects::create(
+            &state.db.lock().unwrap(),
+            crate::projects::ProjectDraft {
+                name: "Disk".into(),
+                goal: "A menu bar app that shows free disk space.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let k = crate::starters::suggest(&state, "m", &project)
+            .await
+            .unwrap();
+        assert_eq!(k.starters.len(), 2);
+        assert!(k.starters[1].brief.contains("free disk space"));
+    }
+
     #[tokio::test]
     async fn a_finished_thread_files_what_it_learned_in_the_brief() {
         let reply = serde_json::json!({"message": {"role": "assistant", "content": "- Levels live in src/levels.ts."}, "done": true});
