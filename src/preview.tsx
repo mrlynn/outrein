@@ -962,6 +962,7 @@ type Screen =
   | "goal-passed"
   | "goal-dialog"
   | "images"
+  | "images-none"
   | "imagegen"
   | "image-engine"
   | "image-engine-setup"
@@ -1104,6 +1105,7 @@ function screenFromHash(): Screen {
     case "goal-passed":
     case "goal-dialog":
     case "images":
+    case "images-none":
     case "imagegen":
     case "image-engine":
     case "image-engine-setup":
@@ -1207,6 +1209,7 @@ function sectionFor(screen: Screen): Section {
     case "goal-passed":
     case "goal-dialog":
     case "images":
+    case "images-none":
     case "imagegen":
     case "image-engine":
     case "image-engine-setup":
@@ -1352,7 +1355,7 @@ async function previewSearch(query: string): Promise<SearchHit[]> {
     { conversationId: "pc8", messageId: "m8", role: "assistant", snippet: "…deduct the greenhouse and \u0002tomato\u0003 starts only if the garden is part of a business…" },
   ];
 }
-const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "imagegen-chat", "next-step", "slash", "skills"]);
+const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "images-none", "imagegen-chat", "next-step", "slash", "skills"]);
 
 const ATTACH_REPORT: Attachment = {
   name: "Q3 board report.pdf",
@@ -2526,7 +2529,7 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
-        {screen === "images" && (
+        {(screen === "images" || screen === "images-none") && (
           <ScreenFrame
             title="What color is the shape?"
             active
@@ -2542,7 +2545,13 @@ function PreviewScreens() {
                 images={[GREEN_TRIANGLE, `data:image/png;base64,${RED_DOT}`]}
                 onImagesChange={() => {}}
                 imagesAllowed={false}
-                imageNote={<VisionWarning model="qwen3:8b" source="server" onOverride={() => {}} />}
+                imageNote={
+                  screen === "images" ? (
+                    <VisionWarning model="qwen3:8b" source="server" alternative="gemma3:4b" onSwitch={() => {}} onOverride={() => {}} />
+                  ) : (
+                    <VisionWarning model="qwen3:8b" source="server" alternative={null} onFind={() => {}} onOverride={() => {}} />
+                  )
+                }
                 accessories={<ComposerSummary summary="Tools off · 8.2k context · no workspace">{null}</ComposerSummary>}
               />
             }

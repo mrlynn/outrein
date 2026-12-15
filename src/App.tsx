@@ -96,6 +96,7 @@ import { ArtifactContext } from "./render/CodeBlock";
 import { baseName, type ArtifactRef } from "./ui/artifacts";
 import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
+import { rankVisionCandidates } from "./ui/vision";
 
 const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
@@ -222,6 +223,7 @@ export default function App() {
   const [focusToken, setFocusToken] = useState(0);
   const [revealEnergy, setRevealEnergy] = useState(0);
   const [exploreToken, setExploreToken] = useState(0);
+  const [exploreVisionToken, setExploreVisionToken] = useState(0);
   const go = useCallback((next: Section) => {
     setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -1120,6 +1122,36 @@ export default function App() {
 
   const imagesBlocked = draftImages.length > 0 && vision?.supported === false;
 
+  // With images attached to a model that can't see, look for an installed one
+  // that can, so the warning can offer it. Answers are kept per model.
+  const visionCache = useRef(new Map<string, Vision>());
+  const [visionAlt, setVisionAlt] = useState<ModelEntry | null | undefined>(undefined);
+  useEffect(() => {
+    if (!imagesBlocked) return;
+    let live = true;
+    setVisionAlt(undefined);
+    (async () => {
+      const ranked = rankVisionCandidates(models, model);
+      let guess: ModelEntry | null = null;
+      for (const m of ranked) {
+        let v = visionCache.current.get(m.key);
+        if (!v) {
+          v = await api.modelVision(m.key).catch(() => undefined);
+          if (v) visionCache.current.set(m.key, v);
+        }
+        if (!live) return;
+        if (!v?.supported) continue;
+        // A model whose server or the user says it can see beats a guess from its name.
+        if (v.source !== "name") return setVisionAlt(m);
+        guess ??= m;
+      }
+      if (live) setVisionAlt(guess);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [imagesBlocked, models, model]);
+
   // Goal mode: `/goal …` opens the Goal dialog instead of sending.
   const [goalDialog, setGoalDialog] = useState<{ open: boolean; objective: string }>({ open: false, objective: "" });
   const openGoal = (objective = "") => setGoalDialog({ open: true, objective });
@@ -1743,9 +1775,22 @@ export default function App() {
                 api
                   .setVisionMode(model, "on")
                   .then(() => api.modelVision(model))
-                  .then(setVision)
+                  .then((v) => {
+                    visionCache.current.set(model, v);
+                    setVision(v);
+                  })
                   .catch((e: unknown) => setError(String(e)));
               }}
+              alternative={visionAlt ? modelName(visionAlt.key) : null}
+              onSwitch={() => visionAlt && setModel(visionAlt.key)}
+              onFind={
+                visionAlt === null
+                  ? () => {
+                      setExploreVisionToken((t) => t + 1);
+                      go("explore");
+                    }
+                  : undefined
+              }
             />
           ) : null
         }
@@ -1980,6 +2025,7 @@ export default function App() {
             <ExploreView
               active={!learning && section === "explore"}
               openInstalledToken={exploreToken}
+              openVisionToken={exploreVisionToken}
               onCompare={(id) => {
                 setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
                 go("compare");
