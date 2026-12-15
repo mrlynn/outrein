@@ -29,6 +29,7 @@ import { api, type BackendConfig, type IndexStatus, type Permission, type PriceT
 import { rovingIndex } from "../ui/keys";
 import { BackendsSection } from "./BackendsSection";
 import { CommandRulesSection } from "./CommandRulesSection";
+import { GitSection } from "./GitSection";
 import { HooksSection } from "./HooksSection";
 import { MemorySection } from "./MemorySection";
 import MemoryTabIcon from "@mui/icons-material/PsychologyOutlined";
@@ -467,6 +468,8 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               </TableBody>
             </Table>
             <CommandRulesSection />
+            <SectionHeading id="settings-git">Git</SectionHeading>
+            <GitSection />
             <ScratchSection />
             <FoldersSection />
             <SectionHeading id="settings-skills">Skills</SectionHeading>

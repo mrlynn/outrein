@@ -348,6 +348,10 @@ struct RunCmd {
     /// default, following Settings › Memory.
     #[arg(long, value_enum)]
     memory: Option<Toggle>,
+    /// `off` leaves out the git tools, the git note and the git guardrails'
+    /// redirects. On by default in git folders, following Settings.
+    #[arg(long, value_enum)]
+    git: Option<Toggle>,
     /// `off` hides image_generate and image_edit; `on` offers them when an
     /// image backend is set up in Settings (they are Ask tools).
     #[arg(long, value_enum)]
@@ -948,6 +952,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let skills = cmd.skills.map(Toggle::on);
     let web_search = cmd.web_search.map(Toggle::on);
     let memory = cmd.memory.map(Toggle::on);
+    let git = cmd.git.map(Toggle::on);
     let image_gen = cmd.image_gen.map(Toggle::on);
     let image_review = cmd.image_review.map(Toggle::on);
     let commit = cmd.commit.clone();
@@ -980,6 +985,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = Box::pin(async {
             match memory {
                 Some(on) => agent::with_memory(on, inner).await,
+                None => inner.await,
+            }
+        });
+        let inner = Box::pin(async {
+            match git {
+                Some(on) => agent::with_git(on, inner).await,
                 None => inner.await,
             }
         });

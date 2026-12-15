@@ -334,7 +334,35 @@ export interface McpServer {
  * `approve` allows once. `alwaysAllow` sets the tool to Allow. For a folder
  * ask, `allowFolder` keeps the folder open for the chat and `alwaysFolder` for every chat.
  */
-export type Decision = "approve" | "alwaysAllow" | "allowFolder" | "alwaysFolder" | "deny";
+export type Decision = "approve" | "alwaysAllow" | "allowFolder" | "alwaysFolder" | "branch" | "stay" | "deny";
+
+/** Before the first edit on the default branch: make a branch, or stay. */
+export interface BranchAsk {
+  /** The branch the folder is on, such as main. */
+  current: string;
+  /** The branch the agent would make, such as openharness/fix-csv. */
+  proposed: string;
+  /** Uncommitted files, which come along to the new branch. */
+  changed: number;
+}
+
+/** Settings › Agent & Tools › Git. */
+export interface GitSettings {
+  /** Git note, git tools and shell guardrails in git folders. */
+  enabled: boolean;
+  /** What happens on the first edit on main or master. */
+  onMain: "ask" | "branch" | "stay";
+  /** Added to every commit the agent makes. {model} becomes the chat's model. */
+  trailer: string;
+  /** Offer git_push and open_pull_request. */
+  remote: boolean;
+}
+
+export interface GitPractices {
+  settings: GitSettings;
+  /** The GitHub CLI was found, so pull requests can be offered. */
+  gh: boolean;
+}
 
 /** A folder outside the chat's own that an allowed tool call needs. */
 export interface FolderAsk {
@@ -378,6 +406,10 @@ export interface ApprovalHint {
   subagent?: SubagentAsk;
   /** Set when the call is allowed but needs a folder outside the chat's own. */
   folder?: FolderAsk;
+  /** Why the git guardrails ask before this shell command. */
+  gitSafety?: string;
+  /** Set when the agent is about to change files on the default branch. */
+  branch?: BranchAsk;
 }
 
 export interface SubagentAsk {
@@ -2493,6 +2525,8 @@ export const api = {
   sessionGuesses: (sessionId: string) => invoke<GradedGuess[]>("session_guesses", { sessionId }),
   writeExport: (path: string, data: number[]) => invoke<void>("write_export", { path, data }),
   gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
+  getGitPractices: () => invoke<GitPractices>("get_git_practices"),
+  saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
   createWorktree: (workspace: string, name: string, conversationId: string | null) =>
     invoke<Worktree>("create_worktree", { workspace, name, conversationId }),
   removeWorktree: (workspace: string) => invoke<void>("remove_worktree", { workspace }),

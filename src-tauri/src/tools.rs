@@ -462,6 +462,10 @@ pub fn default_permission(name: &str) -> Permission {
     if crate::library::TOOLS.contains(&name) {
         return Permission::Allow;
     }
+    // Git: reading is free; commits, pushes and pull requests ask (gitops.rs).
+    if crate::gitops::TOOLS.contains(&name) {
+        return crate::gitops::default_permission(name);
+    }
     specs()
         .into_iter()
         .find(|s| s.name == name)

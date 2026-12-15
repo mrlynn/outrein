@@ -25,6 +25,7 @@ mod fingerprint;
 mod folders;
 mod fork;
 mod git;
+mod gitops;
 mod goal;
 mod goalfolder;
 pub mod headless;
@@ -1242,6 +1243,15 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, imageops::TRANSFORM_TOOL)?,
     });
+    for (name, description, risk) in gitops::describe() {
+        out.push(ToolSetting {
+            name: name.into(),
+            description: description.into(),
+            risk: risk.into(),
+            source: "Built-in".into(),
+            permission: agent::permission_for(&state, name)?,
+        });
+    }
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
             permission: agent::permission_for(&state, &t.exposed_name)?,
@@ -4206,6 +4216,30 @@ pub(crate) fn build_transcript(
     })
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitPractices {
+    settings: gitops::Settings,
+    /// The GitHub CLI was found, so open_pull_request can be offered.
+    gh: bool,
+}
+
+#[tauri::command]
+fn get_git_practices(state: State<'_, AppState>) -> AppResult<GitPractices> {
+    Ok(GitPractices {
+        settings: gitops::load(&state.db.lock().unwrap())?,
+        gh: gitops::gh_path().is_some(),
+    })
+}
+
+#[tauri::command]
+fn save_git_practices(
+    state: State<'_, AppState>,
+    settings: gitops::Settings,
+) -> AppResult<gitops::Settings> {
+    gitops::save(&state.db.lock().unwrap(), &settings)
+}
+
 #[tauri::command]
 fn git_info(workspace: String) -> git::GitInfo {
     git::info(std::path::Path::new(&workspace))
@@ -4629,6 +4663,8 @@ pub fn run() {
             remove_skill_pack,
             export_transcript,
             git_info,
+            get_git_practices,
+            save_git_practices,
             create_worktree,
             remove_worktree,
             goal_suggestions,

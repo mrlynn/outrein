@@ -88,3 +88,43 @@ describe("Folder ask", () => {
     expect(onDecide).toHaveBeenLastCalledWith("deny");
   });
 });
+
+describe("Git asks", () => {
+  const WRITE: ToolCall = { id: "c4", name: "write_file", arguments: { path: "src/csv.ts", content: "x" } };
+  const branch = { current: "main", proposed: "openharness/fix-csv-quoting", changed: 2 };
+
+  it("offers a branch off main, with branching as the default and Esc to stay", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    render(<ToolCallCard call={WRITE} result={undefined} awaitingApproval approvalHint={{ branch }} running model="qwen4" onDecide={onDecide} />);
+    expect(screen.getByText("qwen4 is about to change files on main")).toBeTruthy();
+    expect(screen.getByText("openharness/fix-csv-quoting")).toBeTruthy();
+    expect(screen.getByText(/2 uncommitted files come along/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Make branch" }));
+    await user.click(screen.getByRole("button", { name: "Stay on main" }));
+    expect(onDecide).toHaveBeenLastCalledWith("stay");
+    await user.keyboard("{Escape}");
+    expect(onDecide).toHaveBeenLastCalledWith("stay");
+    await user.click(screen.getByRole("button", { name: "Make branch" }));
+    expect(onDecide).toHaveBeenLastCalledWith("branch");
+  });
+
+  it("says why git safety asks and offers no always-allow or rule", () => {
+    const RESET: ToolCall = { id: "c5", name: "run_shell", arguments: { command: "git reset --hard HEAD~1" } };
+    render(
+      <ToolCallCard
+        call={RESET}
+        result={undefined}
+        awaitingApproval
+        approvalHint={{ suggestedPattern: "git reset *", gitSafety: "reset --hard throws away uncommitted work" }}
+        running
+        onDecide={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Git safety asks first: reset --hard throws away uncommitted work/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /save a rule/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Allow once" })).toBeTruthy();
+  });
+});

@@ -79,6 +79,13 @@ pub enum ChatEvent {
         /// chat's own. The card then offers once, for this chat, or always.
         #[serde(skip_serializing_if = "Option::is_none")]
         folder: Option<crate::folders::FolderAsk>,
+        /// Why the git guardrails ask before this shell command.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        git_safety: Option<String>,
+        /// Set when the agent is about to change files on the default branch.
+        /// The card offers a new branch or staying.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        branch: Option<BranchAsk>,
     },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
@@ -112,6 +119,18 @@ pub enum ChatEvent {
     },
 }
 
+/// "Branch off the default branch?" before the first edit in a chat.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchAsk {
+    /// The branch the folder is on, such as main.
+    pub current: String,
+    /// The branch the agent would make.
+    pub proposed: String,
+    /// Uncommitted files, which come along to the new branch.
+    pub changed: u32,
+}
+
 /// A subagent's tool call waiting for approval.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +149,10 @@ pub enum Decision {
     AllowFolder,
     /// For a folder ask: allow the folder in every chat.
     AlwaysFolder,
+    /// For a branch ask: make the new branch.
+    Branch,
+    /// For a branch ask: keep working on the current branch.
+    Stay,
     Deny,
 }
 
@@ -250,6 +273,20 @@ pub async fn with_memory<F: std::future::Future>(on: bool, fut: F) -> F::Output 
 
 fn memory_on() -> bool {
     MEMORY.try_with(|v| *v).unwrap_or(true)
+}
+
+tokio::task_local! {
+    /// Turns the git tools, note and guardrails on or off for one run.
+    static GIT: bool;
+}
+
+/// Runs `fut` with git practices forced on or off. The headless runner uses it.
+pub async fn with_git<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    GIT.scope(on, fut).await
+}
+
+fn git_override() -> Option<bool> {
+    GIT.try_with(|v| *v).ok()
 }
 
 tokio::task_local! {
@@ -657,9 +694,31 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             tool_defs.extend(crate::library::tool_defs());
         }
     }
+    // Git: tools and a short note when the chat's folder is a repository.
+    let mut git_settings = crate::gitops::load(&state.db.lock().unwrap())?;
+    if let Some(on) = git_override() {
+        git_settings.enabled = on;
+    }
+    let git_dir = workspace
+        .as_deref()
+        // A goal commits each turn itself, so it gets no git tools.
+        .filter(|_| use_tools && git_settings.enabled && !scratch && goal_guard().is_none())
+        .map(PathBuf::from)
+        .filter(|d| crate::git::info(d).is_repo);
+    if git_dir.is_some() {
+        tool_defs.extend(crate::gitops::tool_defs(
+            git_settings.remote,
+            crate::gitops::gh_path().is_some(),
+        ));
+    }
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
+    let offered = |name: &str| tool_defs.iter().any(|d| d["function"]["name"] == name);
+    let git_note = git_dir
+        .as_deref()
+        .filter(|_| offered(crate::gitops::COMMIT_TOOL))
+        .and_then(|d| crate::gitops::prompt_note(d, offered(crate::gitops::PUSH_TOOL)));
     // Subagents get the main agent's tools (already narrowed by the profile),
     // then the delegate tool is offered on top when the profile allows it.
     let subagent_tools = tool_defs.clone();
@@ -840,6 +899,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             parts.extend(started.context);
             parts.extend(skills_note.clone());
             parts.extend(image_note.clone());
+            parts.extend(git_note.clone());
             (!parts.is_empty()).then(|| parts.join("\n\n"))
         };
         if let Some((name, args)) = skills::parse_slash(&content)
@@ -2454,7 +2514,9 @@ async fn run_one(
     let library_call = crate::library::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
+    let git_call = crate::gitops::TOOLS.contains(&call.name.as_str());
     let builtin = verify
+        || git_call
         || delegate
         || skill_call
         || web_call
@@ -2543,6 +2605,48 @@ async fn run_one(
             shell_command.unwrap_or_default(),
         );
     }
+    // Git guardrails: commits and pushes go through the git tools, and
+    // commands that throw work away or rewrite history always ask.
+    // A goal's own rules and per-turn commits come first there.
+    let git_guard = match shell_command {
+        Some(_)
+            if rule_match
+                .as_ref()
+                .is_some_and(|m| m.action == Permission::Deny) =>
+        {
+            None
+        }
+        Some(cmd) => {
+            let tools_on = goal_guard().is_none()
+                && ctx.workspace.is_some_and(|w| crate::git::info(w).is_repo)
+                && match git_override() {
+                    Some(on) => on,
+                    None => crate::gitops::load(&state.db.lock().unwrap())?.enabled,
+                };
+            crate::gitops::shell_check(cmd, tools_on)
+        }
+        None => None,
+    };
+    if let Some(g) = &git_guard {
+        let title = match g.action {
+            Permission::Deny => "Git safety · blocked",
+            _ => "Git safety · ask",
+        };
+        crate::trace::record_note(state, ctx.trace_key, "permission", title, &g.reason());
+        if g.action == Permission::Deny {
+            return Ok((
+                false,
+                format!("Not run: {}. Do not run this command again.", g.reason()),
+            ));
+        }
+    }
+    let git_ask = git_guard
+        .as_ref()
+        .filter(|g| g.action == Permission::Ask)
+        .map(|g| g.reason());
+    if let Some(stop) = maybe_branch(state, ctx, call, on_event, cancel).await? {
+        return Ok((false, stop));
+    }
     // The strictest of the hooks and the rules wins; with neither, the tool's setting.
     let permission =
         match crate::hooks::combine(pre.decision, rule_match.as_ref().map(|m| m.action)) {
@@ -2564,9 +2668,30 @@ async fn run_one(
                 {
                     Permission::Allow
                 }
+                // On its own branch the agent commits without asking, as
+                // Claude Code does; on the default branch it asks.
+                Permission::Ask
+                    if perm_name == crate::gitops::COMMIT_TOOL
+                        && db::get_setting(
+                            &state.db.lock().unwrap(),
+                            &permission_key(perm_name),
+                        )?
+                        .is_none()
+                        && ctx
+                            .workspace
+                            .and_then(crate::gitops::repo)
+                            .is_some_and(|r| r.branch.is_some() && !r.on_default()) =>
+                {
+                    Permission::Allow
+                }
                 p => p,
             },
         };
+    // The git guardrails ask even when the shell is allowed.
+    let permission = match (permission, &git_ask) {
+        (Permission::Allow, Some(_)) => Permission::Ask,
+        (p, _) => p,
+    };
     match permission {
         Permission::Deny if rule_match.is_some() => {
             let patterns = rule_match
@@ -2592,6 +2717,16 @@ async fn run_one(
             ));
         }
         Permission::Allow => {}
+        // Nobody is watching, so commands the guardrails ask about don't run.
+        Permission::Ask if git_ask.is_some() && !folder_asks_possible() => {
+            return Ok((
+                false,
+                format!(
+                    "Not run: {}, and nobody is here to approve it. Find another way.",
+                    git_ask.clone().unwrap_or_default()
+                ),
+            ));
+        }
         Permission::Ask if unattended().is_some_and(|u| u.ask == AskPolicy::Allow) => {}
         Permission::Ask if unattended().is_some() => {
             let what = shell_command
@@ -2634,6 +2769,8 @@ async fn run_one(
                         .map(|m| m.patterns.join(", ")),
                     hook: (pre.decision == Some(Permission::Ask))
                         .then(|| hook_reason.clone().unwrap_or_else(|| "a hook asked".into())),
+                    git_safety: git_ask.clone(),
+                    branch: None,
                     subagent: ctx.subagent.map(|agent| SubagentAsk {
                         agent: agent.to_string(),
                         call: call.clone(),
@@ -2651,11 +2788,12 @@ async fn run_one(
                     };
                     return Ok((false, msg.into()));
                 }
-                Decision::AlwaysAllow => {
+                // "Always" never covers a command the guardrails stopped.
+                Decision::AlwaysAllow if git_ask.is_none() => {
                     let conn = state.db.lock().unwrap();
                     db::set_setting(&conn, &permission_key(perm_name), "allow")?;
                 }
-                Decision::Approve | Decision::AllowFolder | Decision::AlwaysFolder => {}
+                _ => {}
             }
         }
     }
@@ -2688,6 +2826,8 @@ async fn run_one(
             Ok(text) => (true, text),
             Err(text) => (false, text),
         }
+    } else if git_call {
+        run_git_tool(state, ctx, call, overlay).await?
     } else if memory_call {
         crate::memory::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
     } else if dream_call {
@@ -3250,6 +3390,163 @@ fn folder_refusal(ask: &crate::folders::FolderAsk) -> String {
 /// Asks the person to open a folder for a call that is otherwise allowed.
 /// Returns the folder when they allow it (and saves it for the chat or for
 /// every chat when they chose that), or `None` when it stays closed.
+/// Runs a git tool off the async runtime, since git may take a while.
+async fn run_git_tool(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    overlay: &Overlay,
+) -> AppResult<(bool, String)> {
+    let Some(ws) = ctx.workspace.map(std::path::Path::to_path_buf) else {
+        return Ok((false, "Error: no workspace folder is set.".into()));
+    };
+    let (settings, model) = {
+        let conn = state.db.lock().unwrap();
+        let model = db::conversation_title_model(&conn, ctx.conv)?
+            .map(|(_, m)| m)
+            .unwrap_or_default();
+        (crate::gitops::load(&conn)?, model)
+    };
+    let staged = tools::ReadThrough::staged_paths(overlay);
+    let name = call.name.clone();
+    let args = call.arguments.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        let ctx = crate::gitops::Ctx {
+            workspace: &ws,
+            model: &model,
+            settings: &settings,
+            staged,
+        };
+        crate::gitops::run(&ctx, &name, &args)
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))?;
+    if out.0 && call.name == crate::gitops::COMMIT_TOOL {
+        let first = out.1.lines().next().unwrap_or_default().to_string();
+        crate::trace::record_note(state, ctx.trace_key, "git", &first, &out.1);
+    }
+    Ok(out)
+}
+
+/// Before the first edit in a chat on the default branch: make a branch, as
+/// the Git setting says, asking once when it says to. Returns a message for
+/// the model when the run was stopped while asking.
+async fn maybe_branch(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    on_event: &Channel<ChatEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<Option<String>> {
+    if !crate::gitops::EDIT_TOOLS.contains(&call.name.as_str())
+        || ctx.subagent.is_some()
+        || goal_guard().is_some()
+    {
+        return Ok(None);
+    }
+    let Some(ws) = ctx.workspace else {
+        return Ok(None);
+    };
+    let (repo, settings, title) = {
+        let conn = state.db.lock().unwrap();
+        let Some(repo) = crate::gitops::needs_branch(&conn, ctx.conv, ws)? else {
+            return Ok(None);
+        };
+        let title = db::conversation_title_model(&conn, ctx.conv)?
+            .map(|(t, _)| t)
+            .unwrap_or_default();
+        (repo, crate::gitops::load(&conn)?, title)
+    };
+    let current = repo.branch.clone().unwrap_or_default();
+    let proposed = crate::gitops::branch_name_for(ws, &title);
+    use crate::gitops::{BranchChoice, OnMain};
+    let choice = if settings.on_main == OnMain::Branch {
+        BranchChoice::Branch
+    } else if !folder_asks_possible() {
+        BranchChoice::Stay
+    } else {
+        let (tx, rx) = oneshot::channel();
+        state.pending.lock().unwrap().insert(
+            call.id.clone(),
+            Pending {
+                conversation_id: ctx.conv.into(),
+                tx,
+            },
+        );
+        send(
+            on_event,
+            ChatEvent::ApprovalNeeded {
+                call_id: call.id.clone(),
+                suggested_pattern: None,
+                rule: None,
+                hook: None,
+                subagent: None,
+                folder: None,
+                git_safety: None,
+                branch: Some(BranchAsk {
+                    current: current.clone(),
+                    proposed: proposed.clone(),
+                    changed: repo.changes.len() as u32,
+                }),
+            },
+        )?;
+        match rx.await.unwrap_or(Decision::Deny) {
+            Decision::Branch | Decision::Approve => BranchChoice::Branch,
+            Decision::Deny if cancel.load(Ordering::SeqCst) => {
+                return Ok(Some(
+                    "The user stopped the run before this tool call was approved.".into(),
+                ));
+            }
+            _ => BranchChoice::Stay,
+        }
+    };
+    let choice = match choice {
+        BranchChoice::Branch => match crate::gitops::start_branch(ws, &proposed) {
+            Ok(name) => {
+                send(
+                    on_event,
+                    ChatEvent::Notice {
+                        text: format!(
+                            "Switched to a new branch, {name}, so this chat's work stays off {current}."
+                        ),
+                    },
+                )?;
+                crate::trace::record_note(
+                    state,
+                    ctx.trace_key,
+                    "git",
+                    &format!("New branch {name}"),
+                    &format!("Branched from {current} before the first edit."),
+                );
+                BranchChoice::Branch
+            }
+            Err(e) => {
+                send(
+                    on_event,
+                    ChatEvent::Notice {
+                        text: format!(
+                            "Couldn't make a branch, so this chat stays on {current}: {e}"
+                        ),
+                    },
+                )?;
+                BranchChoice::Stay
+            }
+        },
+        BranchChoice::Stay => {
+            crate::trace::record_note(
+                state,
+                ctx.trace_key,
+                "git",
+                &format!("Staying on {current}"),
+                "Commits on this branch ask first.",
+            );
+            BranchChoice::Stay
+        }
+    };
+    crate::gitops::set_branch_choice(&state.db.lock().unwrap(), ctx.conv, choice)?;
+    Ok(None)
+}
+
 async fn ask_folder(
     state: &AppState,
     ctx: &ToolCtx<'_>,
@@ -3291,13 +3588,17 @@ async fn ask_folder(
                 call: call.clone(),
             }),
             folder: Some(ask.clone()),
+            git_safety: None,
+            branch: None,
         },
     )?;
     let decision = rx.await.unwrap_or(Decision::Deny);
     let paths: Vec<std::path::PathBuf> = ask.paths.iter().map(std::path::PathBuf::from).collect();
     let (title, granted) = match decision {
         Decision::Deny => ("Folder denied", None),
-        Decision::Approve | Decision::AlwaysAllow => ("Folder allowed once", Some(paths)),
+        Decision::Approve | Decision::AlwaysAllow | Decision::Branch | Decision::Stay => {
+            ("Folder allowed once", Some(paths))
+        }
         Decision::AllowFolder => {
             let conn = state.db.lock().unwrap();
             for p in &paths {
@@ -4608,6 +4909,145 @@ mod tests {
         assert_eq!(msgs[2].tool_ok, Some(false));
         assert!(msgs[2].content.contains("denied"));
         assert_eq!(msgs[3].content, "OK, I won't.");
+    }
+
+    #[tokio::test]
+    async fn git_work_branches_off_main_commits_and_never_force_pushes() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        let ws = repo.to_string_lossy().into_owned();
+        let call = |name: &str, args: &str| {
+            format!(
+                "{{\"message\":{{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"{name}\",\"arguments\":{args}}}}}]}},\"done\":true}}\n"
+            )
+        };
+        let (url, seen) = fake_ollama(vec![
+            call("git_status", "{}"),
+            call("write_file", "{\"path\":\"b.txt\",\"content\":\"new\\n\"}"),
+            call("git_commit", "{\"message\":\"update b.\"}"),
+            call(
+                "run_shell",
+                "{\"command\":\"git push --force origin main\"}",
+            ),
+            call("run_shell", "{\"command\":\"git reset --hard HEAD~1\"}"),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let responder = async {
+            let mut answered = 0usize;
+            loop {
+                let asks: Vec<Value> = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e["event"] == "approvalNeeded")
+                    .cloned()
+                    .collect();
+                if asks.len() > answered {
+                    let e = &asks[answered];
+                    let id = e["data"]["callId"].as_str().unwrap().to_string();
+                    let d = if e["data"]["branch"].is_object() {
+                        Decision::Branch
+                    } else if e["data"]["gitSafety"].is_string() {
+                        Decision::Deny
+                    } else {
+                        Decision::Approve
+                    };
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(d).unwrap();
+                    answered += 1;
+                }
+                if events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| e["event"] == "finished")
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            answered
+        };
+        let (res, answered) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "qwen4:latest".into(),
+                    content: "change b".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        // Branch card, write_file approval, reset --hard (denied). No card
+        // for the commit on its own branch, none for the blocked force push.
+        assert_eq!(answered, 3);
+        let asks: Vec<Value> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "approvalNeeded")
+            .cloned()
+            .collect();
+        assert_eq!(asks[0]["data"]["branch"]["current"], "main");
+        assert_eq!(
+            asks[0]["data"]["branch"]["proposed"],
+            "openharness/change-b"
+        );
+        assert!(
+            asks[2]["data"]["gitSafety"]
+                .as_str()
+                .unwrap()
+                .contains("reset --hard")
+        );
+        let r = crate::gitops::repo(&repo).unwrap();
+        assert_eq!(r.branch.as_deref(), Some("openharness/change-b"));
+        let msg = std::process::Command::new("git")
+            .args(["-C", &ws, "log", "-1", "--format=%B"])
+            .output()
+            .unwrap();
+        let msg = String::from_utf8_lossy(&msg.stdout);
+        assert!(msg.starts_with("Update b\n"), "{msg}");
+        assert!(
+            msg.contains("Assisted-by: OpenHarness (qwen4:latest)"),
+            "{msg}"
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert!(
+            tools[0].content.contains("On branch main"),
+            "{}",
+            tools[0].content
+        );
+        assert_eq!(tools[2].tool_ok, Some(true), "{}", tools[2].content);
+        assert!(
+            tools[3].content.contains("never allowed"),
+            "{}",
+            tools[3].content
+        );
+        assert_eq!(tools[4].tool_ok, Some(false));
+        // The model saw the git note and the git tools.
+        let first = &seen.lock().unwrap()[0];
+        assert!(first.contains("# Git"), "no git note");
+        assert!(first.contains("\"git_commit\""), "no git tools");
+        // The answer sticks for this chat.
+        assert_eq!(
+            crate::gitops::branch_choice(&state.db.lock().unwrap(), &conv.id).unwrap(),
+            Some(crate::gitops::BranchChoice::Branch)
+        );
     }
 
     fn other_folder() -> std::path::PathBuf {

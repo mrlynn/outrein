@@ -16,7 +16,16 @@ import ImageIcon from "@mui/icons-material/ImageOutlined";
 import MemoryIcon from "@mui/icons-material/BookmarkAddedOutlined";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { toDataUrl } from "../ui/images";
-import { api, type ApprovalHint, type Decision, type Message, type Permission, type ToolCall } from "../api";
+import GitIcon from "@mui/icons-material/CallSplitOutlined";
+import {
+  api,
+  type ApprovalHint,
+  type BranchAsk,
+  type Decision,
+  type Message,
+  type Permission,
+  type ToolCall,
+} from "../api";
 
 interface Props {
   call: ToolCall;
@@ -144,6 +153,18 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Make image", object: a.prompt ?? "", Icon: ImageIcon };
     case "image_edit":
       return { verb: "Edit image", object: a.prompt ?? "", Icon: ImageIcon };
+    case "git_status":
+      return { verb: "Git status", object: "", Icon: GitIcon };
+    case "git_diff":
+      return { verb: "Git diff", object: a.path ?? a.base ?? "", Icon: GitIcon };
+    case "git_log":
+      return { verb: "Git log", object: a.path ?? "", Icon: GitIcon };
+    case "git_commit":
+      return { verb: "Commit", object: (a.message ?? "").split("\n")[0], Icon: GitIcon };
+    case "git_push":
+      return { verb: "Push", object: "this branch", Icon: GitIcon };
+    case "open_pull_request":
+      return { verb: "Open pull request", object: a.title ?? "", Icon: GitIcon };
     case "transform_image": {
       const steps = Array.isArray(call.arguments.steps) ? (call.arguments.steps as { op?: string }[]) : [];
       const ops = steps.map((s) => s.op).filter(Boolean);
@@ -168,9 +189,19 @@ function folderAskLine(folder: { display: string; reason: string }, model?: stri
     : `${who} wants to use ${folder.display}`;
 }
 
+function branchAskLine(branch: BranchAsk, model?: string | null): string {
+  return `${model ?? "The model"} is about to change files on ${branch.current}`;
+}
+
 function askLine(call: ToolCall, model?: string | null): string {
   const who = model ?? "The model";
   switch (call.name) {
+    case "git_commit":
+      return `${who} wants to commit straight to this branch`;
+    case "git_push":
+      return `${who} wants to push this branch`;
+    case "open_pull_request":
+      return `${who} wants to open a draft pull request`;
     case "run_shell":
       return call.note
         ? `${who} wants to run a shell command. ${call.note}`
@@ -301,9 +332,10 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
   const { verb, object, Icon } = describeCall(call);
   const state = awaitingApproval ? "ask" : result ? (result.toolOk ? "ok" : "fail") : running ? "running" : "idle";
 
+  // A call can be asked about twice (branch, then the edit), so refocus on each ask.
   useEffect(() => {
     if (awaitingApproval) allowRef.current?.focus();
-  }, [awaitingApproval]);
+  }, [awaitingApproval, approvalHint]);
 
   const expanded = open || awaitingApproval;
   const file = savedFile(call, result);
@@ -316,7 +348,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
       onKeyDown={(e) => {
         if (awaitingApproval && e.key === "Escape") {
           e.stopPropagation();
-          onDecide("deny");
+          onDecide(approvalHint?.branch ? "stay" : "deny");
         }
       }}
     >
@@ -343,7 +375,11 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
             <Icon sx={{ fontSize: 17, color: "var(--oh-label-2)" }} />
             <Typography sx={{ fontWeight: 600, fontSize: 15 }}>
-              {approvalHint?.folder ? folderAskLine(approvalHint.folder, model) : askLine(call, model)}
+              {approvalHint?.branch
+                ? branchAskLine(approvalHint.branch, model)
+                : approvalHint?.folder
+                  ? folderAskLine(approvalHint.folder, model)
+                  : askLine(call, model)}
             </Typography>
           </Box>
         )}
@@ -485,6 +521,23 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 Your rule <Box component="code" sx={mono}>{approvalHint.rule}</Box> asks before this command runs.
               </Typography>
             )}
+            {awaitingApproval && approvalHint?.gitSafety && (
+              <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
+                Git safety asks first: {approvalHint.gitSafety}.
+              </Typography>
+            )}
+            {awaitingApproval && approvalHint?.branch && (
+              <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
+                {approvalHint.branch.current} is the default branch. Work on a new branch,{" "}
+                <Box component="code" sx={mono}>
+                  {approvalHint.branch.proposed}
+                </Box>
+                , so this chat's commits stay off {approvalHint.branch.current} until you merge them?
+                {approvalHint.branch.changed > 0 &&
+                  ` Your ${approvalHint.branch.changed} uncommitted ${approvalHint.branch.changed === 1 ? "file comes" : "files come"} along.`}{" "}
+                You'll be asked once per chat.
+              </Typography>
+            )}
             {awaitingApproval && approvalHint?.hook && (
               <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
                 A hook asks before this call runs: {approvalHint.hook}
@@ -502,7 +555,10 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 and everything inside it.
               </Typography>
             )}
-            {awaitingApproval && !approvalHint?.folder && approvalHint?.suggestedPattern != null && (
+            {awaitingApproval &&
+              !approvalHint?.folder &&
+              !approvalHint?.gitSafety &&
+              approvalHint?.suggestedPattern != null && (
               <SaveRuleRow suggested={approvalHint.suggestedPattern} onDecide={onDecide} />
             )}
             {awaitingApproval && approvalHint?.folder && (
@@ -526,7 +582,20 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 </Button>
               </Box>
             )}
-            {awaitingApproval && !approvalHint?.folder && (
+            {awaitingApproval && approvalHint?.branch && (
+              <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
+                <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
+                  Return to branch, Esc to stay
+                </Typography>
+                <Button variant="outlined" onClick={() => onDecide("stay")}>
+                  Stay on {approvalHint.branch.current}
+                </Button>
+                <Button ref={allowRef} variant="contained" onClick={() => onDecide("branch")}>
+                  Make branch
+                </Button>
+              </Box>
+            )}
+            {awaitingApproval && !approvalHint?.folder && !approvalHint?.branch && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
                   Return to allow, Esc to deny
@@ -534,9 +603,11 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 <Button variant="outlined" onClick={() => onDecide("deny")}>
                   Deny
                 </Button>
-                <Button variant="outlined" onClick={() => onDecide("alwaysAllow")}>
-                  Always allow
-                </Button>
+                {!approvalHint?.gitSafety && (
+                  <Button variant="outlined" onClick={() => onDecide("alwaysAllow")}>
+                    Always allow
+                  </Button>
+                )}
                 <Button ref={allowRef} variant="contained" onClick={() => onDecide("approve")}>
                   Allow once
                 </Button>
