@@ -55,6 +55,7 @@ import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
+import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TestView } from "./components/TestView";
 import { PredictionFlow } from "./components/PredictionFlow";
@@ -744,6 +745,40 @@ const GIT_BRANCH_CHAT: Message[] = [
     toolCalls: [{ id: GIT_ASK_ID, name: "search_replace", arguments: { path: "src/export/csv.ts", old_string: "row.join(\",\")", new_string: "row.map(quote).join(\",\")" } }],
   },
 ];
+const CU_ASK_ID = "cr1";
+const CU_PRESS_ID = "cc5";
+const CU_OUTLINE =
+  'Calculator\nwindow "Calculator"\n  [e1] text "0"\n  [e2] button "All Clear"\n  [e3] button "Change Sign"\n  [e4] button "Percent"\n  [e5] button "Divide"\n  [e6] button "7"\n  [e7] button "8"\n  [e8] button "9"\n  [e9] button "Multiply"\n  [e10] button "4"\n  [e11] button "5"\n  [e12] button "6"\n  [e13] button "Subtract"\n  [e14] button "1"\n  [e15] button "2"\n  [e16] button "3"\n  [e17] button "Add"\n  [e18] button "0"\n  [e19] button "Decimal"\n  [e20] button "Equals"\n\nPress an element with ui_click and its ref, such as ref: "e3".';
+const CU_USER: Message = { ...IMAGE_CHAT[0], id: "cu1", images: null, content: "Use Calculator to add 7 and 2." };
+const CU_ASK_CHAT: Message[] = [
+  CU_USER,
+  {
+    ...IMAGE_CHAT[1],
+    id: "ca1",
+    model: "ollama::qwen4:latest",
+    content: "I'll look at Calculator's buttons first.",
+    toolCalls: [{ id: CU_ASK_ID, name: "ui_read", arguments: { app: "Calculator" } }],
+  },
+];
+const cuPress = (n: number, ref: string, out: string): Message[] => [
+  { ...IMAGE_CHAT[1], id: `cp${n}`, model: "ollama::qwen4:latest", content: "", toolCalls: [{ id: `cc${n}`, name: "ui_click", arguments: { ref } }] },
+  { ...GIT_STATUS_RESULT, id: `ct${n}`, toolCallId: `cc${n}`, content: out },
+];
+const CU_RUN_CHAT: Message[] = [
+  ...CU_ASK_CHAT,
+  { ...GIT_STATUS_RESULT, id: "ct0", toolCallId: CU_ASK_ID, content: CU_OUTLINE },
+  ...cuPress(1, "e6", 'Pressed e6 button "7" in Calculator. Changes:\n- [e1] text "0" → text "7"\n- [e2] button "All Clear" → button "Clear"'),
+  ...cuPress(2, "e17", 'Pressed e17 button "Add" in Calculator. Nothing visible changed.'),
+  ...cuPress(3, "e15", 'Pressed e15 button "2" in Calculator. Changes:\n- [e1] text "7" → text "2"'),
+  ...cuPress(4, "e20", 'Pressed e20 button "Equals" in Calculator. Changes:\n- [e1] text "2" → text "9"'),
+  { ...IMAGE_CHAT[1], id: "ca9", model: "ollama::qwen4:latest", content: "Calculator shows **9**: 7 + 2 = 9.", toolCalls: null },
+];
+const CU_PRESS_CHAT: Message[] = [
+  ...CU_ASK_CHAT,
+  { ...GIT_STATUS_RESULT, id: "ct0", toolCallId: CU_ASK_ID, content: CU_OUTLINE },
+  { ...IMAGE_CHAT[1], id: "cp5", model: "ollama::qwen4:latest", content: "Pressing 7.", toolCalls: [{ id: CU_PRESS_ID, name: "ui_click", arguments: { ref: "e6" } }] },
+];
+
 const GIT_COMMIT_CHAT: Message[] = [
   ...GIT_BRANCH_CHAT,
   { ...GIT_STATUS_RESULT, id: "gt2", toolCallId: GIT_ASK_ID, content: "Edited src/export/csv.ts (1 replacement)." },
@@ -1148,6 +1183,10 @@ type Screen =
   | "git-branch"
   | "git-commit"
   | "git-settings"
+  | "computer-ask"
+  | "computer-press"
+  | "computer-run"
+  | "computer-use"
   | "folders"
   | "runs-subagent"
   | "tokens"
@@ -1298,6 +1337,10 @@ function screenFromHash(): Screen {
     case "git-branch":
     case "git-commit":
     case "git-settings":
+    case "computer-ask":
+    case "computer-press":
+    case "computer-run":
+    case "computer-use":
     case "folders":
     case "runs-subagent":
     case "tokens":
@@ -1409,6 +1452,10 @@ function sectionFor(screen: Screen): Section {
     case "git-branch":
     case "git-commit":
     case "git-settings":
+    case "computer-ask":
+    case "computer-press":
+    case "computer-run":
+    case "computer-use":
     case "folders":
     case "tokens":
     case "tokens-popover":
@@ -2492,6 +2539,53 @@ function PreviewScreens() {
               onDecide={() => {}}
             />
           </ScreenFrame>
+        )}
+        {(screen === "computer-ask" || screen === "computer-press" || screen === "computer-run") && (
+          <ScreenFrame
+            title="Add 7 and 2"
+            active
+            column
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={screen !== "computer-run"}
+                placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
+                accessories={<ComposerSummary summary="Tools on · 32k context">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={screen === "computer-ask" ? CU_ASK_CHAT : screen === "computer-press" ? CU_PRESS_CHAT : CU_RUN_CHAT}
+              streamingText={screen === "computer-run" ? null : ""}
+              streamingModel="ollama::qwen4:latest"
+              awaiting={new Set(screen === "computer-ask" ? [CU_ASK_ID] : screen === "computer-press" ? [CU_PRESS_ID] : [])}
+              approvalHints={screen === "computer-ask" ? { [CU_ASK_ID]: { app: { name: "Calculator", bundleId: "com.apple.calculator" } } } : {}}
+              notices={screen === "computer-ask" ? [] : ["OpenHarness is using Calculator. Press Esc anywhere to stop."]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "computer-use" && (
+          <Box sx={{ flex: 1, overflow: "auto", p: 4, maxWidth: 760 }}>
+            <Typography variant="h6" sx={{ mb: 2 }}>
+              Computer use
+            </Typography>
+            <ComputerUseSection
+              fixture={{
+                settings: { enabled: true, apps: [{ bundleId: "com.apple.calculator", name: "Calculator" }] },
+                supported: true,
+                trusted: window.location.search.includes("trusted=1"),
+                apps: [
+                  { name: "Calculator", bundleId: "com.apple.calculator", pid: 1 },
+                  { name: "Notes", bundleId: "com.apple.Notes", pid: 2 },
+                  { name: "TextEdit", bundleId: "com.apple.TextEdit", pid: 3 },
+                ],
+              }}
+            />
+          </Box>
         )}
         {screen === "git-settings" && (
           <Box sx={{ flex: 1, overflow: "auto", p: 4, maxWidth: 760 }}>

@@ -334,7 +334,47 @@ export interface McpServer {
  * `approve` allows once. `alwaysAllow` sets the tool to Allow. For a folder
  * ask, `allowFolder` keeps the folder open for the chat and `alwaysFolder` for every chat.
  */
-export type Decision = "approve" | "alwaysAllow" | "allowFolder" | "alwaysFolder" | "branch" | "stay" | "deny";
+export type Decision =
+  | "approve"
+  | "alwaysAllow"
+  | "allowFolder"
+  | "alwaysFolder"
+  | "allowApp"
+  | "alwaysApp"
+  | "branch"
+  | "stay"
+  | "deny";
+
+/** Before the agent first uses a Mac app in a chat. */
+export interface AppAsk {
+  name: string;
+  bundleId: string;
+}
+
+/** A running Mac app. */
+export interface MacApp {
+  name: string;
+  bundleId: string;
+  pid: number;
+}
+
+/** Settings › Agent & Tools › Computer use. */
+export interface ComputerUseSettings {
+  /** Offer ui_read and ui_click in chats. */
+  enabled: boolean;
+  /** Apps allowed in every chat. */
+  apps: { bundleId: string; name: string }[];
+}
+
+export interface ComputerUseView {
+  settings: ComputerUseSettings;
+  /** Computer use works here (macOS). */
+  supported: boolean;
+  /** macOS has given OpenHarness Accessibility access. */
+  trusted: boolean;
+  /** Open apps to pick from, without ones that can never be used. */
+  apps: MacApp[];
+}
 
 /** Before the first edit on the default branch: make a branch, or stay. */
 export interface BranchAsk {
@@ -410,6 +450,8 @@ export interface ApprovalHint {
   gitSafety?: string;
   /** Set when the agent is about to change files on the default branch. */
   branch?: BranchAsk;
+  /** Set before the agent first uses a Mac app in this chat. */
+  app?: AppAsk;
 }
 
 export interface SubagentAsk {
@@ -2529,6 +2571,9 @@ export const api = {
   gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
   getGitPractices: () => invoke<GitPractices>("get_git_practices"),
   saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
+  getComputerUse: () => invoke<ComputerUseView>("get_computer_use"),
+  saveComputerUse: (settings: ComputerUseSettings) => invoke<ComputerUseSettings>("save_computer_use", { settings }),
+  requestAccessibility: () => invoke<void>("request_accessibility"),
   createWorktree: (workspace: string, name: string, conversationId: string | null) =>
     invoke<Worktree>("create_worktree", { workspace, name, conversationId }),
   removeWorktree: (workspace: string) => invoke<void>("remove_worktree", { workspace }),

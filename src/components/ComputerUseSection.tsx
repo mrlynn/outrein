@@ -1,0 +1,180 @@
+import { useCallback, useEffect, useState } from "react";
+import { Box, Button, Chip, FormControlLabel, MenuItem, Select, Switch, Typography } from "@mui/material";
+import { api, type ComputerUseSettings, type ComputerUseView } from "../api";
+
+interface Props {
+  /** Fixed state for the preview and tests. Skips the backend. */
+  fixture?: ComputerUseView;
+}
+
+const OFF: ComputerUseView = { settings: { enabled: false, apps: [] }, supported: true, trusted: false, apps: [] };
+
+/**
+ * Lets the agent read other Mac apps and press their buttons. Off until
+ * the person turns it on; each app needs their OK, and Esc stops it.
+ */
+export function ComputerUseSection({ fixture }: Props) {
+  const [view, setView] = useState<ComputerUseView>(fixture ?? OFF);
+  const [pick, setPick] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    if (fixture) return;
+    api
+      .getComputerUse()
+      .then(setView)
+      .catch(() => {});
+  }, [fixture]);
+
+  useEffect(reload, [reload]);
+  // Coming back from System Settings: check the Accessibility switch again.
+  useEffect(() => {
+    if (fixture) return;
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [fixture, reload]);
+
+  const change = async (next: ComputerUseSettings) => {
+    setError(null);
+    setView((v) => ({ ...v, settings: next }));
+    if (fixture) return;
+    try {
+      const saved = await api.saveComputerUse(next);
+      setView((v) => ({ ...v, settings: saved }));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const { settings, supported, trusted, apps } = view;
+  const allowed = new Set(settings.apps.map((a) => a.bundleId.toLowerCase()));
+  const choices = apps.filter((a) => !allowed.has(a.bundleId.toLowerCase()));
+
+  if (!supported) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        Computer use works on macOS only.
+      </Typography>
+    );
+  }
+
+  return (
+    <Box sx={{ mb: 2 }}>
+      <FormControlLabel
+        sx={{ alignItems: "flex-start", mb: 1 }}
+        control={
+          <Switch
+            checked={settings.enabled}
+            onChange={(e) => void change({ ...settings, enabled: e.target.checked })}
+            slotProps={{ input: { "aria-label": "Let the agent use other apps" } }}
+          />
+        }
+        label={
+          <Box>
+            <Typography variant="body2">Let the agent use other apps</Typography>
+            <Typography variant="body2" color="text.secondary">
+              The agent reads an open app's buttons, fields and text through macOS accessibility, and presses buttons
+              there, asking you first each time. It never reads password fields. Shells, password managers and
+              System Settings are always off limits. Press Esc anywhere to stop it. Not offered to goals, threads,
+              subagents or headless runs.
+            </Typography>
+          </Box>
+        }
+      />
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 1.5,
+          p: 1.25,
+          mb: 1.5,
+          borderRadius: "10px",
+          bgcolor: trusted ? "var(--oh-fill)" : "var(--oh-accent-soft)",
+          opacity: settings.enabled ? 1 : 0.6,
+        }}
+      >
+        <Box sx={{ flex: 1 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {trusted ? "Accessibility access is on" : "Needs Accessibility access"}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {trusted
+              ? "macOS lets OpenHarness read and press other apps' controls."
+              : "Open Privacy & Security › Accessibility and switch on OpenHarness. If it's already on after an update, switch it off and on again."}
+          </Typography>
+        </Box>
+        {!trusted && (
+          <Button
+            variant="contained"
+            size="small"
+            onClick={() => {
+              if (!fixture) void api.requestAccessibility();
+            }}
+          >
+            Open Privacy Settings
+          </Button>
+        )}
+        {!trusted && (
+          <Button size="small" onClick={reload}>
+            Check again
+          </Button>
+        )}
+      </Box>
+      <Typography variant="body2" sx={{ mb: 0.75 }}>
+        Allowed in every chat
+      </Typography>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1, minHeight: 32, alignItems: "center" }}>
+        {settings.apps.length === 0 && (
+          <Typography variant="body2" color="text.secondary">
+            None yet. The agent asks the first time it wants an app.
+          </Typography>
+        )}
+        {settings.apps.map((a) => (
+          <Chip
+            key={a.bundleId}
+            label={a.name}
+            title={a.bundleId}
+            onDelete={() => void change({ ...settings, apps: settings.apps.filter((x) => x.bundleId !== a.bundleId) })}
+          />
+        ))}
+      </Box>
+      <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+        <Select
+          size="small"
+          displayEmpty
+          value={pick}
+          onChange={(e) => setPick(e.target.value)}
+          onOpen={reload}
+          inputProps={{ "aria-label": "Open app to allow" }}
+          sx={{ minWidth: 260 }}
+        >
+          <MenuItem value="" disabled>
+            {choices.length ? "Pick an open app…" : "Open the app first"}
+          </MenuItem>
+          {choices.map((a) => (
+            <MenuItem key={a.bundleId} value={a.bundleId}>
+              {a.name}
+            </MenuItem>
+          ))}
+        </Select>
+        <Button
+          variant="outlined"
+          disabled={!pick}
+          onClick={() => {
+            const app = apps.find((a) => a.bundleId === pick);
+            if (!app) return;
+            setPick("");
+            void change({ ...settings, apps: [...settings.apps, { bundleId: app.bundleId, name: app.name }] });
+          }}
+        >
+          Allow
+        </Button>
+      </Box>
+      {error && (
+        <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+          {error}
+        </Typography>
+      )}
+    </Box>
+  );
+}
