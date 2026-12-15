@@ -33,6 +33,7 @@
   --oh-accent: #047a62;
   --oh-on-accent: #ffffff;
   --oh-engrave: #0b6650;
+  --oh-mark: #005737;
   --oh-accent-soft: color-mix(in srgb, var(--oh-accent) 18%, transparent);
   --oh-accent-ring: color-mix(in srgb, var(--oh-accent) 45%, transparent);
 
@@ -87,6 +88,7 @@
     --oh-accent: #5cc4a6;
     --oh-on-accent: #06201a;
     --oh-engrave: #8fd1bd;
+    --oh-mark: #fff9ed;
   }
 }
 
@@ -170,6 +172,7 @@ a {
 
 html[data-oh-scheme="light"] {
   color-scheme: light;
+  --oh-mark: #005737;
   --oh-content: #f4f9f9;
   --oh-sidebar: #e1ecec;
   --oh-sidebar-fallback: #e1ecec;
@@ -211,6 +214,7 @@ html[data-oh-scheme="dark"] {
   --oh-accent: #5cc4a6;
   --oh-on-accent: #06201a;
   --oh-engrave: #8fd1bd;
+  --oh-mark: #fff9ed;
 }
 
 .oh-skeleton {

@@ -529,7 +529,19 @@ export function Sidebar({
         <Logo size={28} />
         <Typography
           data-tauri-drag-region
-          sx={{ fontSize: 23, fontWeight: 500, letterSpacing: "-0.01em", color: "var(--oh-label)", lineHeight: 1 }}
+          aria-hidden
+          sx={{
+            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif',
+            fontSize: 22,
+            fontWeight: 700,
+            letterSpacing: "-0.025em",
+            color: "var(--oh-label)",
+            lineHeight: 1,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            minWidth: 0,
+          }}
         >
           OpenHarness
         </Typography>
