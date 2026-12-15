@@ -191,7 +191,7 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
         ctx.arc(q.px, q.py, q.r * 0.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = NIGHT.text2;
-        ctx.font = "italic 14px 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif";
+        ctx.font = "italic 14px -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(q.p.name, q.px, q.py + q.r * 2 + 18);
       }

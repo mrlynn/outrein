@@ -21,8 +21,6 @@ import {
 import { ChromeProvider } from "./components/frame";
 import { DrivingOverlay } from "./components/DrivingOverlay";
 import { FeaturesProvider } from "./features";
-import "@fontsource-variable/source-serif-4/opsz.css";
-import "@fontsource-variable/source-serif-4/opsz-italic.css";
 import "./styles/native.css";
 import { installExternalLinks } from "./ui/externalLinks";
 

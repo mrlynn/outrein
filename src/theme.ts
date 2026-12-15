@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createTheme } from "@mui/material/styles";
 
-const font = '"Source Serif 4 Variable", "Source Serif 4", "New York", ui-serif, Georgia, serif';
+const font = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif";
 export const FALLBACK_ACCENT = "#007aff";
 
 /** The engraved look's evergreen ink, per scheme (see docs/plan-engraved-look.md). */
