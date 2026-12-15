@@ -30,7 +30,7 @@ import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
-import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, THREADS } from "./ui/contextFixture";
+import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, THREADS } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -1001,6 +1001,7 @@ type Screen =
   | "delete-project"
   | "project-context"
   | "project-planning"
+  | "project-desk"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1142,6 +1143,7 @@ function screenFromHash(): Screen {
     case "delete-project":
     case "project-context":
     case "project-planning":
+    case "project-desk":
     case "memory":
     case "remember":
     case "artifact":
@@ -1228,6 +1230,7 @@ function sectionFor(screen: Screen): Section {
     case "delete-project":
     case "project-context":
     case "project-planning":
+    case "project-desk":
     case "memory":
     case "remember":
     case "artifact":
@@ -1633,7 +1636,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-planning";
+  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-planning" || screen === "project-desk";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2015,7 +2018,7 @@ function PreviewScreens() {
         />
         {projectsScreen && (
           <ProjectView
-            project={PREVIEW_PROJECTS[0]}
+            project={screen === "project-desk" ? { ...PREVIEW_PROJECTS[0], style: { coordinator: true, checkIn: "matters", newThreads: "ask", updates: "normal" } } : PREVIEW_PROJECTS[0]}
             chats={PROJECT_SIDEBAR_CHATS.filter((c) => c.projectId === "pp1")}
             models={MODELS}
             onSave={async () => {}}
@@ -2036,6 +2039,8 @@ function PreviewScreens() {
             onRunThread={() => setScreen("chat")}
             onMergeThread={async () => {}}
             onDiscardThread={async () => {}}
+            onSaveStyle={async () => {}}
+            deskFixture={DESK}
           />
         )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}

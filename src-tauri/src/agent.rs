@@ -2542,6 +2542,17 @@ async fn run_one(
                 {
                     Permission::Allow
                 }
+                // A thread on its own branch in a project that checks in
+                // rarely edits without asking; nothing lands until merged.
+                Permission::Ask
+                    if GOAL_EDIT_TOOLS.contains(&perm_name)
+                        && crate::desk::edits_without_asking(
+                            &state.db.lock().unwrap(),
+                            ctx.conv,
+                        ) =>
+                {
+                    Permission::Allow
+                }
                 p => p,
             },
         };
@@ -3771,6 +3782,211 @@ mod tests {
             brief.contains("Levels live in src/levels.ts. (thread \"Add a fourth level\")"),
             "{brief}"
         );
+    }
+
+    #[tokio::test]
+    async fn project_chat_searches_then_queues_threads_and_remembers() {
+        let say = |content: serde_json::Value| {
+            format!(
+                "{}\n",
+                serde_json::json!({"message": {"role": "assistant", "content": content.to_string()}, "done": true})
+            )
+        };
+        let (url, seen) = fake_ollama(vec![
+            say(serde_json::json!({"reply": "", "search": "paddle"})),
+            say(serde_json::json!({
+                "reply": "Queued the paddle fix.",
+                "actions": [
+                    {"do": "queue", "title": "Fix paddle stick", "brief": "The ball sticks to the paddle on level 3."},
+                    {"do": "remember", "text": "Release is Friday."}
+                ]
+            })),
+            say(serde_json::json!({
+                "reply": "Want sound too?",
+                "actions": [{"do": "start", "title": "Add sound", "brief": "Add hit sounds."}]
+            })),
+        ])
+        .await;
+        let mut state = state_for(&url);
+        state.data_dir = std::env::temp_dir().join(format!("oh-desk-{}", uuid::Uuid::new_v4()));
+        let p = {
+            let conn = state.db.lock().unwrap();
+            let p = crate::projects::create(
+                &conn,
+                crate::projects::ProjectDraft {
+                    name: "Breakout".into(),
+                    goal: "Ship five levels.".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            crate::wiki::set_enabled(&conn, &state.data_dir, &p.id, true).unwrap();
+            let dir = crate::wiki::dir(&state.data_dir, &p.id).unwrap();
+            std::fs::create_dir_all(dir.join("pages")).unwrap();
+            std::fs::write(
+                dir.join("pages/game.md"),
+                "The paddle is in src/paddle.ts\n",
+            )
+            .unwrap();
+            let style = crate::desk::Style {
+                coordinator: true,
+                ..Default::default()
+            };
+            crate::desk::set_style(&conn, &p.id, style, Some("m".into())).unwrap();
+            p
+        };
+
+        let turn = crate::desk::turn(&state, &p.id, "the ball sticks to the paddle", None)
+            .await
+            .unwrap();
+        assert!(turn.queued);
+        assert_eq!(turn.messages.len(), 2);
+        let answer = &turn.messages[1];
+        assert_eq!(answer.text, "Queued the paddle fix.");
+        assert!(
+            answer.actions.iter().all(|a| a.status == "done"),
+            "{answer:?}"
+        );
+        let threads = crate::threads::list(&state.db.lock().unwrap(), &p.id).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].state, crate::threads::QUEUED);
+        assert_eq!(threads[0].title, "Fix paddle stick");
+        let brief = crate::brief::read(&state.data_dir, &p.id);
+        assert!(
+            brief.contains("Release is Friday. (thread \"project chat\")"),
+            "{brief}"
+        );
+        {
+            let sent = seen.lock().unwrap();
+            assert!(sent[0].contains("Ship five levels."), "goal in the prompt");
+            assert!(!sent[0].contains("\"tools\""), "no native tools");
+            assert!(
+                sent[1].contains("src/paddle.ts"),
+                "wiki search result sent back"
+            );
+        }
+
+        // With "Only when I ask", a thread comes back as a suggestion.
+        {
+            let conn = state.db.lock().unwrap();
+            let style = crate::desk::Style {
+                coordinator: true,
+                new_threads: "ask".into(),
+                ..Default::default()
+            };
+            crate::desk::set_style(&conn, &p.id, style, Some("m".into())).unwrap();
+        }
+        let turn = crate::desk::turn(&state, &p.id, "and sound?", None)
+            .await
+            .unwrap();
+        assert!(!turn.queued);
+        let m = &turn.messages[1];
+        assert_eq!(m.actions[0].status, "proposed");
+        assert!(
+            seen.lock().unwrap()[2].contains("Fix paddle stick"),
+            "card for the first thread"
+        );
+        let (m, decided) = crate::desk::decide(
+            &state.db.lock().unwrap(),
+            &state.data_dir,
+            &m.id,
+            0,
+            true,
+            false,
+        )
+        .unwrap();
+        assert!(decided.queued);
+        assert_eq!(m.actions[0].status, "done");
+        assert!(
+            crate::desk::decide(
+                &state.db.lock().unwrap(),
+                &state.data_dir,
+                &m.id,
+                0,
+                true,
+                false
+            )
+            .is_err(),
+            "answered once"
+        );
+        let conn = state.db.lock().unwrap();
+        assert_eq!(crate::threads::list(&conn, &p.id).unwrap().len(), 2);
+        assert_eq!(crate::desk::list(&conn, &p.id).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn rarely_lets_branch_threads_edit_and_posts_updates() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        let conn = db::open_in_memory().unwrap();
+        let data = std::env::temp_dir().join(format!("oh-rarely-{}", uuid::Uuid::new_v4()));
+        let p = crate::projects::create(
+            &conn,
+            crate::projects::ProjectDraft {
+                name: "Site".into(),
+                workspace: Some(repo.to_string_lossy().into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let new = |title: &str| {
+            crate::threads::create(
+                &conn,
+                &data,
+                crate::threads::NewThread {
+                    project: &p.id,
+                    title,
+                    brief: "Do it.",
+                    queued: false,
+                    isolate: true,
+                    model: None,
+                },
+            )
+            .unwrap()
+        };
+        let t = new("One");
+        assert!(t.branch.is_some());
+        assert!(
+            !crate::desk::edits_without_asking(&conn, &t.id),
+            "default asks"
+        );
+        let rarely = crate::desk::Style {
+            coordinator: true,
+            check_in: "rarely".into(),
+            updates: "brief".into(),
+            ..Default::default()
+        };
+        crate::desk::set_style(&conn, &p.id, rarely, None).unwrap();
+        assert!(crate::desk::edits_without_asking(&conn, &t.id));
+        let plain = crate::projects::new_chat(&conn, &p.id, None).unwrap();
+        assert!(
+            !crate::desk::edits_without_asking(&conn, &plain.id),
+            "plain chats still ask"
+        );
+
+        let done = crate::threads::finish(&conn, &t.id, crate::threads::Outcome::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.state, crate::threads::DONE);
+        assert!(
+            crate::desk::post_event(&conn, &done).unwrap().is_none(),
+            "brief skips done"
+        );
+        let t2 = new("Two");
+        let failed = crate::threads::finish(
+            &conn,
+            &t2.id,
+            crate::threads::Outcome {
+                cancelled: false,
+                failed: true,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let m = crate::desk::post_event(&conn, &failed).unwrap().unwrap();
+        assert_eq!(m.text, "“Two” failed. Open it to see why.");
+        assert_eq!(m.thread_id.as_deref(), Some(t2.id.as_str()));
     }
 
     #[tokio::test]

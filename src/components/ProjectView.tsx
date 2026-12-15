@@ -28,6 +28,9 @@ import PlayIcon from "@mui/icons-material/PlayArrowRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import type { ContextReport, ProjectUsage, Thread } from "../api";
 import { ThreadList, NewThread } from "./ProjectThreads";
+import { ProjectDesk } from "./ProjectDesk";
+import { ProjectStyleCard } from "./ProjectStyle";
+import type { DeskMessage, DeskTurn, ProjectStyle } from "../api";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
 
@@ -72,6 +75,12 @@ interface Props {
   onDiscardThread?: (t: Thread) => Promise<void>;
   /** A fixed brief for the preview and tests. */
   briefFixture?: string;
+  /** Saves the working style; without it the card is hidden. */
+  onSaveStyle?: (style: ProjectStyle, coordinatorModel: string | null) => Promise<void>;
+  /** After a project chat turn, so the app can start a queued thread. */
+  onDeskTurn?: (turn: DeskTurn) => void;
+  /** Fixed project chat messages for the preview and tests. */
+  deskFixture?: DeskMessage[];
 }
 
 export function draftOf(p: Project): ProjectDraft {
@@ -98,7 +107,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -145,6 +154,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
   const tokens = project.files.reduce((n, f) => n + estimateTokens(f.text), 0);
   const over = tokens > FILES_TOKEN_BUDGET;
   const modelLabel = (key: string) => models.find((m) => m.key === key)?.name ?? modelName(key);
+  const desk = !!project.style?.coordinator;
+  const deskModel = project.coordinatorModel ?? project.model ?? currentModel ?? null;
 
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
@@ -208,45 +219,66 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
 
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 320px" }, gap: 3, mt: 2.5 }}>
           <Box>
-            <Box
-              component="button"
-              type="button"
-              onClick={onNewChat}
-              sx={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                gap: 1.25,
-                px: 2,
-                height: 52,
-                borderRadius: "12px",
-                border: "1px solid var(--oh-separator)",
-                bgcolor: "var(--oh-content)",
-                color: "var(--oh-label-3)",
-                font: "inherit",
-                fontSize: 15,
-                textAlign: "left",
-                cursor: "text",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
-                "&:hover": { borderColor: "var(--oh-accent)" },
-                "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
-              }}
-            >
-              <AddIcon sx={{ color: "var(--oh-accent)" }} />
-              <Box component="span" sx={{ flex: 1 }}>
-                New chat in {project.name}
+            {desk && (
+              <ProjectDesk
+                projectId={project.id}
+                projectName={project.name}
+                modelLabel={deskModel ? modelLabel(deskModel) : null}
+                fallbackModel={currentModel ?? null}
+                version={briefVersion}
+                onTurn={onDeskTurn}
+                onOpenThread={onOpenChat}
+                fixture={deskFixture}
+              />
+            )}
+            {!desk && (
+              <Box
+                component="button"
+                type="button"
+                onClick={onNewChat}
+                sx={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1.25,
+                  px: 2,
+                  height: 52,
+                  borderRadius: "12px",
+                  border: "1px solid var(--oh-separator)",
+                  bgcolor: "var(--oh-content)",
+                  color: "var(--oh-label-3)",
+                  font: "inherit",
+                  fontSize: 15,
+                  textAlign: "left",
+                  cursor: "text",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+                  "&:hover": { borderColor: "var(--oh-accent)" },
+                  "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                }}
+              >
+                <AddIcon sx={{ color: "var(--oh-accent)" }} />
+                <Box component="span" sx={{ flex: 1 }}>
+                  New chat in {project.name}
+                </Box>
               </Box>
-            </Box>
+            )}
 
-            {onStartThread && <NewThread projectName={project.name} onStart={onStartThread} />}
+            {onStartThread && !desk && <NewThread projectName={project.name} onStart={onStartThread} />}
 
             <FirstSteps project={project} kickoff={kickoff} onSuggest={onSuggest} onStarter={onStarter} />
 
             <ThreadList threads={threads} onOpen={onOpenChat} onRun={onRunThread} onMerge={onMergeThread} onDiscard={onDiscardThread} />
 
-            <Typography component="h2" sx={{ mt: 3, mb: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
-              {threads.length ? "Other chats" : "Chats"}
-            </Typography>
+            <Box sx={{ display: "flex", alignItems: "center", mt: 3, mb: 1 }}>
+              <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
+                {threads.length ? "Other chats" : "Chats"}
+              </Typography>
+              {desk && (
+                <Button size="small" startIcon={<AddIcon />} onClick={onNewChat}>
+                  New Chat
+                </Button>
+              )}
+            </Box>
             {plainChats.length === 0 ? (
               <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
                 No other chats. Chats you start here share this project's goal, brief, instructions and folder. You can
@@ -304,6 +336,18 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
 
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
             <ProjectBrief projectId={project.id} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}:${briefVersion}`} fixture={briefFixture} />
+
+            {onSaveStyle && (
+              <ProjectStyleCard
+                style={project.style}
+                coordinatorModel={project.coordinatorModel}
+                models={models}
+                onChange={(style, cm) => {
+                  setError(null);
+                  onSaveStyle(style, cm).catch((e: unknown) => setError(String(e).replace(/^Error: /, "")));
+                }}
+              />
+            )}
 
             <Card title="Instructions" hint="Rules every chat follows, such as style or what not to touch.">
               <InputBase
