@@ -809,3 +809,51 @@ mod tests {
         assert!(driving_label().is_none_or(|l| !l.contains("Calculator")));
     }
 }
+
+/// Against the real Calculator. Needs Accessibility access for whatever runs
+/// the tests (Terminal, or the app hosting the shell):
+/// `cargo test --lib computer::mac_e2e -- --ignored --nocapture`
+#[cfg(all(test, target_os = "macos"))]
+mod mac_e2e {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn calculator_adds_seven_and_two() {
+        let desktop = system();
+        assert!(desktop.trusted(), "give the test runner Accessibility access first");
+        std::process::Command::new("open")
+            .args(["-a", "Calculator"])
+            .status()
+            .unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let conv = "mac-e2e";
+        let app = target(desktop, conv, READ_TOOL, &json!({"app": "Calculator"})).unwrap();
+        let (ok, text) = read(desktop, conv, &app, &json!({}));
+        println!("{text}");
+        assert!(ok, "{text}");
+        let ref_of = |words: &[&str]| -> String {
+            let line = text
+                .lines()
+                .find(|l| {
+                    l.contains("button")
+                        && words.iter().any(|w| l.to_lowercase().contains(&format!("\"{w}\"")))
+                })
+                .unwrap_or_else(|| panic!("no button for {words:?} in\n{text}"));
+            line.trim().split(']').next().unwrap().trim_start_matches('[').to_string()
+        };
+        let clear = ref_of(&["all clear", "clear", "ac"]);
+        let (ok, out) = click(desktop, conv, &json!({ "ref": clear }));
+        println!("{out}");
+        assert!(ok, "{out}");
+        for key in [&["7", "seven"][..], &["add", "plus", "+"], &["2", "two"], &["equals", "="]] {
+            let (ok, out) = click(desktop, conv, &json!({ "ref": ref_of(key) }));
+            println!("{out}");
+            assert!(ok, "{out}");
+        }
+        let (_, after) = read(desktop, conv, &app, &json!({}));
+        println!("{after}");
+        assert!(after.contains("\"9\""), "display should show 9:\n{after}");
+        forget(conv);
+    }
+}
