@@ -60,10 +60,10 @@ export function ProjectBrief({ projectId, version, fixture }: Props) {
 
   return (
     <Box component="section" aria-label="Brief" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
-      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650, mb: 0.25 }}>
+      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.25 }}>
         Brief
       </Typography>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
         Status, key facts and decisions. Every chat reads it first, and chats and Sleep keep it current.
       </Typography>
       <InputBase
@@ -78,7 +78,7 @@ export function ProjectBrief({ projectId, version, fixture }: Props) {
         inputProps={{ "aria-label": "Project brief" }}
         sx={{
           width: "100%",
-          fontSize: 12.5,
+          fontSize: 13,
           lineHeight: 1.5,
           fontFamily: "var(--oh-mono)",
           p: 1,
@@ -88,7 +88,7 @@ export function ProjectBrief({ projectId, version, fixture }: Props) {
         }}
       />
       {error && (
-        <Typography role="alert" sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-red)" }}>
+        <Typography role="alert" sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-red)" }}>
           {error}
         </Typography>
       )}

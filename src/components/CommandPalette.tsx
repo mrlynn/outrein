@@ -90,7 +90,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2, height: 52 }}>
-        <SearchIcon sx={{ color: "var(--oh-label-2)", fontSize: 22 }} />
+        <SearchIcon sx={{ color: "var(--oh-label-2)", fontSize: 24 }} />
         <InputBase
           autoFocus
           fullWidth
@@ -113,7 +113,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
             }
           }}
           inputProps={{ "aria-label": "Command" }}
-          sx={{ fontSize: 20, fontWeight: 300 }}
+          sx={{ fontSize: 22, fontWeight: 300 }}
         />
       </Box>
       {results.length > 0 && (
@@ -128,7 +128,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
             return (
               <Box key={c.id}>
                 {header && (
-                  <Typography sx={{ px: 1.25, pt: i === 0 ? 0.5 : 1.25, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
+                  <Typography sx={{ px: 1.25, pt: i === 0 ? 0.5 : 1.25, pb: 0.5, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
                     {header}
                   </Typography>
                 )}
@@ -145,17 +145,17 @@ export function CommandPalette({ open, onClose, commands }: Props) {
                     px: 1.25,
                     height: 34,
                     borderRadius: "7px",
-                    color: i === active ? "#fff" : "var(--oh-label)",
+                    color: i === active ? "var(--oh-on-accent)" : "var(--oh-label)",
                     bgcolor: i === active ? "var(--oh-accent)" : "transparent",
-                    "& svg": { fontSize: 17, opacity: i === active ? 1 : 0.6 },
+                    "& svg": { fontSize: 19, opacity: i === active ? 1 : 0.6 },
                   }}
                 >
                   {c.icon}
-                  <Typography noWrap sx={{ fontSize: 13, flex: 1, color: "inherit" }}>
+                  <Typography noWrap sx={{ fontSize: 15, flex: 1, color: "inherit" }}>
                     {c.title}
                   </Typography>
                   {c.hint && (
-                    <Typography sx={{ fontSize: 12, color: i === active ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)" }}>
+                    <Typography sx={{ fontSize: 13, color: i === active ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)" }}>
                       {c.hint}
                     </Typography>
                   )}
@@ -166,7 +166,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
         </Box>
       )}
       {results.length === 0 && (
-        <Typography sx={{ px: 2, py: 2, fontSize: 13, color: "var(--oh-label-2)", borderTop: "0.5px solid var(--oh-separator)" }}>
+        <Typography sx={{ px: 2, py: 2, fontSize: 15, color: "var(--oh-label-2)", borderTop: "0.5px solid var(--oh-separator)" }}>
           Nothing matches “{q}”.
         </Typography>
       )}

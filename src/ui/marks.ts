@@ -7,10 +7,10 @@ export interface ModelMark {
 }
 
 const MARKS: { color: string; shape: MarkShape }[] = [
-  { color: "#0a84ff", shape: "circle" },
-  { color: "#ff9f0a", shape: "square" },
-  { color: "#30d158", shape: "triangle" },
-  { color: "#bf5af2", shape: "diamond" },
+  { color: "#3a78b8", shape: "circle" },
+  { color: "#c98a2b", shape: "square" },
+  { color: "#2e9e6b", shape: "triangle" },
+  { color: "#9a6bc0", shape: "diamond" },
 ];
 
 const assigned = new Map<string, number>();

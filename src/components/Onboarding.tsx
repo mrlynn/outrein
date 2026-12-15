@@ -51,16 +51,16 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
           borderRadius: "50%",
           display: "grid",
           placeItems: "center",
-          fontSize: 13,
+          fontSize: 15,
           fontWeight: 700,
-          color: done ? "#fff" : "var(--oh-label-2)",
+          color: done ? "var(--oh-on-accent)" : "var(--oh-label-2)",
           bgcolor: done ? "var(--oh-green)" : "var(--oh-fill-2)",
         }}
       >
-        {done ? <CheckIcon sx={{ fontSize: 18 }} /> : n}
+        {done ? <CheckIcon sx={{ fontSize: 20 }} /> : n}
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.75 }}>
+        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, mb: 0.75 }}>
           {title}
         </Typography>
         {children}
@@ -122,31 +122,31 @@ export function Onboarding({
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 640, mx: "auto", px: 3, py: 6 }}>
-        <Typography component="h1" sx={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.02em" }}>
+        <Typography component="h1" sx={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em" }}>
           Welcome to OpenHarness
         </Typography>
-        <Typography sx={{ mt: 1, mb: 3, fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.55 }}>
+        <Typography sx={{ mt: 1, mb: 3, fontSize: 17, color: "var(--oh-label-2)", lineHeight: 1.55 }}>
           Chat with models that run on this Mac. They can read and write files, run commands and use tools, and they
           ask before doing anything you haven't allowed.
         </Typography>
 
         <Step n={1} done={server} title={server ? `Found ${reachable.join(" and ")}` : "Find a model server"}>
           {loading && !server ? (
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "var(--oh-label-2)", fontSize: 13 }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "var(--oh-label-2)", fontSize: 15 }}>
               <CircularProgress size={14} /> Looking for Ollama, LM Studio and other servers…
             </Box>
           ) : server ? (
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
               Models on {reachable.length === 1 ? "it" : "them"} show up in the model menu. Add another server in{" "}
-              <Link component="button" onClick={onOpenSettings} sx={{ fontSize: 13, verticalAlign: "baseline" }}>
+              <Link component="button" onClick={onOpenSettings} sx={{ fontSize: 15, verticalAlign: "baseline" }}>
                 Settings › Models
               </Link>
               .
             </Typography>
           ) : (
             <>
-              <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.5 }}>
-                <WarnIcon sx={{ fontSize: 17, color: "var(--oh-orange)", mt: "1px" }} />
+              <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5 }}>
+                <WarnIcon sx={{ fontSize: 19, color: "var(--oh-orange)", mt: "1px" }} />
                 <span>
                   Nothing answered. Install{" "}
                   <Link href="https://ollama.com/download" target="_blank" rel="noreferrer">
@@ -188,7 +188,7 @@ export function Onboarding({
                       bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-content)",
                       color: on ? "var(--oh-accent)" : "var(--oh-label)",
                       font: "inherit",
-                      fontSize: 13,
+                      fontSize: 15,
                       fontWeight: on ? 600 : 400,
                       cursor: "pointer",
                       "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
@@ -196,7 +196,7 @@ export function Onboarding({
                   >
                     {m.name}
                     {m.parameterSize ? (
-                      <Box component="span" sx={{ ml: 0.75, fontSize: 11, color: "var(--oh-label-3)" }}>
+                      <Box component="span" sx={{ ml: 0.75, fontSize: 12, color: "var(--oh-label-3)" }}>
                         {m.parameterSize}
                       </Box>
                     ) : null}
@@ -205,10 +205,10 @@ export function Onboarding({
               })}
             </Box>
           ) : !server ? (
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>Once a server answers, you can download a model here.</Typography>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-3)" }}>Once a server answers, you can download a model here.</Typography>
           ) : (
             <>
-              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25 }}>
+              <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25 }}>
                 {ram ? `This Mac has ${formatGB(ram)} of memory. ` : ""}
                 {ollama ? "These fit well and handle tools:" : "Download one in your server's app. With Ollama, these fit well:"}
               </Typography>
@@ -227,15 +227,15 @@ export function Onboarding({
                     }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>
+                      <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
                         {rec.label}
                         {i === 0 && (
-                          <Box component="span" sx={{ ml: 1, fontSize: 11, fontWeight: 600, color: "var(--oh-accent)" }}>
+                          <Box component="span" sx={{ ml: 1, fontSize: 12, fontWeight: 600, color: "var(--oh-accent)" }}>
                             Recommended
                           </Box>
                         )}
                       </Typography>
-                      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                         {rec.why} {formatGB(rec.sizeBytes)} download.
                       </Typography>
                       {pulling?.name === rec.name && (
@@ -245,7 +245,7 @@ export function Onboarding({
                             value={pct ?? undefined}
                             aria-label={`Downloading ${rec.name}`}
                           />
-                          <Typography sx={{ mt: 0.5, fontSize: 11, color: "var(--oh-label-2)" }}>
+                          <Typography sx={{ mt: 0.5, fontSize: 12, color: "var(--oh-label-2)" }}>
                             {pulling.status}
                             {pulling.total ? ` · ${formatBytes(pulling.done ?? 0)} of ${formatBytes(pulling.total)}` : ""}
                           </Typography>
@@ -269,7 +269,7 @@ export function Onboarding({
                 ))}
               </Box>
               {pullError && (
-                <Typography role="alert" sx={{ mt: 1, fontSize: 12, color: "var(--oh-red)" }}>
+                <Typography role="alert" sx={{ mt: 1, fontSize: 13, color: "var(--oh-red)" }}>
                   {pullError}
                 </Typography>
               )}
@@ -300,15 +300,15 @@ export function Onboarding({
                   "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                 }}
               >
-                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
                   {s.title}
                   {s.mode === "plan" && (
-                    <Box component="span" sx={{ ml: 0.75, fontSize: 11, color: "var(--oh-accent)" }}>
+                    <Box component="span" sx={{ ml: 0.75, fontSize: 12, color: "var(--oh-accent)" }}>
                       Plan
                     </Box>
                   )}
                 </Typography>
-                <Typography sx={{ mt: 0.25, fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{s.prompt}</Typography>
+                <Typography sx={{ mt: 0.25, fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{s.prompt}</Typography>
               </Box>
             ))}
           </Box>
@@ -316,7 +316,7 @@ export function Onboarding({
             <Button variant="contained" disableElevation disabled={!hasModels} onClick={() => onStart(null)} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>
               Start a new chat
             </Button>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
               Lab and lessons for comparing and testing models are in Settings › General.
             </Typography>
           </Box>

@@ -106,10 +106,10 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
       sx={{ borderRadius: "14px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column", overflow: "hidden" }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.75, pt: 1.25, pb: 0.75 }}>
-        <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650 }}>
+        <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650 }}>
           Project chat
         </Typography>
-        {modelLabel && <Typography sx={{ flex: 1, fontSize: 12, color: "var(--oh-label-3)" }}>on {modelLabel}</Typography>}
+        {modelLabel && <Typography sx={{ flex: 1, fontSize: 13, color: "var(--oh-label-3)" }}>on {modelLabel}</Typography>}
         {!modelLabel && <Box sx={{ flex: 1 }} />}
         <IconButton size="small" aria-label="Project chat actions" onClick={(e) => setMenu(e.currentTarget)}>
           <MoreIcon fontSize="small" />
@@ -123,7 +123,7 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
 
       <Box ref={list} role="log" aria-label="Project chat messages" sx={{ px: 1.75, maxHeight: 460, minHeight: 96, overflowY: "auto", display: "flex", flexDirection: "column", gap: 1.25, pb: 1 }}>
         {messages.length === 0 && !pending && (
-          <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", lineHeight: 1.5, py: 1 }}>
+          <Typography sx={{ fontSize: 15, color: "var(--oh-label-3)", lineHeight: 1.5, py: 1 }}>
             Talk to {projectName} as a whole. Ask where things stand, or describe work and it becomes threads that run one at a time on their own branches.
           </Typography>
         )}
@@ -133,7 +133,7 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
         {pending && (
           <>
             <Bubble mine text={pending} />
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 12.5, color: "var(--oh-label-2)" }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 14, color: "var(--oh-label-2)" }}>
               <CircularProgress size={11} thickness={6} aria-hidden sx={{ color: "var(--oh-label-2)" }} />
               Thinking…
             </Box>
@@ -142,7 +142,7 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
       </Box>
 
       {error && (
-        <Typography role="alert" sx={{ px: 1.75, pb: 0.75, fontSize: 12, color: "var(--oh-red)" }}>
+        <Typography role="alert" sx={{ px: 1.75, pb: 0.75, fontSize: 13, color: "var(--oh-red)" }}>
           {error}
         </Typography>
       )}
@@ -169,7 +169,7 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
           }}
           placeholder={`Brief ${projectName}: ask, or describe work…`}
           inputProps={{ "aria-label": "Message the project" }}
-          sx={{ fontSize: 14, py: 0.25, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
+          sx={{ fontSize: 16, py: 0.25, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
         />
         <Tooltip title="Send (Return)">
           <span>
@@ -178,9 +178,9 @@ export function ProjectDesk({ projectId, projectName, modelLabel, fallbackModel,
               size="small"
               aria-label="Send to the project"
               disabled={!text.trim() || !!pending}
-              sx={{ bgcolor: "var(--oh-accent)", color: "#fff", width: 28, height: 28, "&:hover": { bgcolor: "var(--oh-accent)" }, "&.Mui-disabled": { bgcolor: "var(--oh-fill)", color: "var(--oh-label-3)" } }}
+              sx={{ bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", width: 28, height: 28, "&:hover": { bgcolor: "var(--oh-accent)" }, "&.Mui-disabled": { bgcolor: "var(--oh-fill)", color: "var(--oh-label-3)" } }}
             >
-              <SendIcon sx={{ fontSize: 17 }} />
+              <SendIcon sx={{ fontSize: 19 }} />
             </IconButton>
           </span>
         </Tooltip>
@@ -199,7 +199,7 @@ function Bubble({ mine, text }: { mine?: boolean; text: string }) {
         py: mine ? 0.75 : 0,
         borderRadius: "14px",
         bgcolor: mine ? "var(--oh-fill)" : "transparent",
-        fontSize: 13.5,
+        fontSize: 15,
         lineHeight: 1.5,
         whiteSpace: "pre-wrap",
         overflowWrap: "anywhere",
@@ -221,13 +221,13 @@ function Message({
 }) {
   if (m.role === "event") {
     return (
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
         <Box aria-hidden sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "var(--oh-label-3)", flexShrink: 0 }} />
         <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
           {m.text}
         </Box>
         {m.threadId && (
-          <Button size="small" sx={{ minWidth: 0, py: 0, fontSize: 12 }} onClick={() => onOpenThread(m.threadId!)}>
+          <Button size="small" sx={{ minWidth: 0, py: 0, fontSize: 13 }} onClick={() => onOpenThread(m.threadId!)}>
             Open
           </Button>
         )}
@@ -276,20 +276,20 @@ function ActionCard({ a, onAnswer, onOpenThread }: { a: DeskAction; onAnswer: (a
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-        <Icon sx={{ fontSize: 15, color: a.status === "failed" ? "var(--oh-red)" : "var(--oh-label-2)" }} />
-        <Typography component="span" sx={{ fontSize: 11.5, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+        <Icon sx={{ fontSize: 17, color: a.status === "failed" ? "var(--oh-red)" : "var(--oh-label-2)" }} />
+        <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
           {actionLabel(a)}
         </Typography>
-        {a.status === "dismissed" && <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-3)" }}>· dismissed</Typography>}
+        {a.status === "dismissed" && <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>· dismissed</Typography>}
       </Box>
-      {thread && a.title && <Typography sx={{ mt: 0.25, fontSize: 13.5, fontWeight: 600 }}>{a.title}</Typography>}
+      {thread && a.title && <Typography sx={{ mt: 0.25, fontSize: 15, fontWeight: 600 }}>{a.title}</Typography>}
       {(thread || a.kind === "remember") && a.brief && (
-        <Typography sx={{ mt: 0.25, fontSize: 12.5, color: "var(--oh-label-2)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+        <Typography sx={{ mt: 0.25, fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
           {a.brief}
         </Typography>
       )}
       {a.status === "failed" && a.note && (
-        <Typography role="alert" sx={{ mt: 0.25, fontSize: 12, color: "var(--oh-red)" }}>
+        <Typography role="alert" sx={{ mt: 0.25, fontSize: 13, color: "var(--oh-red)" }}>
           {a.note}
         </Typography>
       )}

@@ -3,6 +3,7 @@ import { Box, FormControlLabel, MenuItem, Switch, TextField, Typography } from "
 import { api, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
+import { setUsesSystemAccent, usesSystemAccent } from "../theme";
 
 function Setting({
   id,
@@ -29,7 +30,7 @@ function Setting({
       }
       label={
         <Box sx={{ pt: 0.75 }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{title}</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{title}</Typography>
           <Typography id={id} variant="body2" color="text.secondary" sx={{ mt: 0.25, maxWidth: 520 }}>
             {children}
           </Typography>
@@ -110,7 +111,7 @@ function QuickAskSettingsBlock() {
         </Box>
       )}
       {problem && view.enabled && (
-        <Typography role="alert" sx={{ mt: 1, ml: 7.25, fontSize: 12, color: "var(--oh-red)" }}>
+        <Typography role="alert" sx={{ mt: 1, ml: 7.25, fontSize: 13, color: "var(--oh-red)" }}>
           {problem}
         </Typography>
       )}
@@ -129,6 +130,7 @@ export function GeneralSection() {
   const { lab, setLab } = useFeatures();
   const [autoTitles, setAutoTitles] = useState(true);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled);
+  const [systemAccentOn, setSystemAccentOn] = useState(usesSystemAccent);
   useEffect(() => {
     api
       .getAutoTitles()
@@ -163,6 +165,17 @@ export function GeneralSection() {
       >
         Sends a macOS notification when a reply or agent run finishes while you are in another chat or another app.
         The chat also gets a dot in the sidebar.
+      </Setting>
+      <Setting
+        id="accent-switch-help"
+        checked={systemAccentOn}
+        onChange={(on) => {
+          setSystemAccentOn(on);
+          setUsesSystemAccent(on);
+        }}
+        title="Use the macOS accent color"
+      >
+        Buttons, links and highlights follow System Settings › Appearance instead of OpenHarness green.
       </Setting>
       <QuickAskSettingsBlock />
     </Box>

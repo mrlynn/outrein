@@ -1689,12 +1689,12 @@ function PreviewScreens() {
           }}
         >
           {chrome.hasBack && (
-            <Box component="button" type="button" onClick={chrome.pressBack} sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 13, cursor: "pointer" }}>
+            <Box component="button" type="button" onClick={chrome.pressBack} sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, cursor: "pointer" }}>
               Back
             </Box>
           )}
           {chrome.compactTitle && (
-            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{chrome.compactTitle}</Typography>
+            <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{chrome.compactTitle}</Typography>
           )}
         </Box>
         {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
@@ -1819,7 +1819,7 @@ function PreviewScreens() {
         {screen === "predict" && (
           <ScreenFrame title="Test" active layout="workspace">
             <Box sx={{ px: 5, py: 3, maxWidth: 1040, width: "100%", mx: "auto" }}>
-              <Typography component="h2" sx={{ fontSize: 22, fontWeight: 650, mb: 0.5 }}>
+              <Typography component="h2" sx={{ fontSize: 24, fontWeight: 650, mb: 0.5 }}>
                 Guess which model will pass
               </Typography>
               <PredictionFlow
@@ -2622,11 +2622,11 @@ function LensPreview({ screen }: { screen: "tokens" | "tokens-popover" | "diverg
         {screen === "diverge" && (
           <Box sx={{ display: "flex", gap: 3 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 1 }}>1. qwen2.5:7b</Typography>
+              <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 1 }}>1. qwen2.5:7b</Typography>
               <TokenView lens={sydney} divergeAt={mark?.index} divergeLabel={mark?.label} />
             </Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 1 }}>2. llama3.1:8b</Typography>
+              <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 1 }}>2. llama3.1:8b</Typography>
               <TokenView lens={canberra} divergeAt={mark?.index} divergeLabel={mark?.label} />
             </Box>
           </Box>

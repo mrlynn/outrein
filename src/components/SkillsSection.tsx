@@ -4,7 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, type PackManifest, type PackPreview, type Skill, type SkillSettings } from "../api";
 import { SkillPackDialog } from "./SkillPackDialog";
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 interface Props {
   /** The chat's workspace, whose skill folders are listed too. */
@@ -100,7 +100,7 @@ export function SkillsSection({ workspace = null, fixture, packFixture }: Props)
       />
       <Box sx={{ flex: 1, minWidth: 0, opacity: skill.enabled ? 1 : 0.55 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-          <Typography sx={{ ...mono, fontSize: 13, fontWeight: 600 }}>/{skill.name}</Typography>
+          <Typography sx={{ ...mono, fontSize: 15, fontWeight: 600 }}>/{skill.name}</Typography>
           {!compact && <Chip size="small" label={skill.source === "workspace" ? "Project" : "Library"} variant="outlined" />}
           {skill.files.length > 0 && (
             <Typography variant="caption" color="text.secondary">
@@ -117,7 +117,7 @@ export function SkillsSection({ workspace = null, fixture, packFixture }: Props)
           {skill.description}
         </Typography>
         {!compact && (
-          <Typography variant="caption" color="text.secondary" noWrap sx={{ ...mono, display: "block", fontSize: 11 }} title={skill.dir}>
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ ...mono, display: "block", fontSize: 12 }} title={skill.dir}>
             {skill.dir}
           </Typography>
         )}

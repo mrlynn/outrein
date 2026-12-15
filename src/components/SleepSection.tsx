@@ -17,7 +17,7 @@ const LENGTHS = [
 ];
 
 function Heading({ children, first }: { children: ReactNode; first?: boolean }) {
-  return <Typography sx={{ fontSize: 13, fontWeight: 700, mt: first ? 0 : 3, mb: 1 }}>{children}</Typography>;
+  return <Typography sx={{ fontSize: 15, fontWeight: 700, mt: first ? 0 : 3, mb: 1 }}>{children}</Typography>;
 }
 
 function Toggle({ checked, onChange, title, children }: { checked: boolean; onChange: (on: boolean) => void; title: string; children: ReactNode }) {
@@ -27,7 +27,7 @@ function Toggle({ checked, onChange, title, children }: { checked: boolean; onCh
       control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />}
       label={
         <Box sx={{ pt: 0.75 }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{title}</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{title}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, maxWidth: 520 }}>
             {children}
           </Typography>
@@ -100,7 +100,7 @@ export function SleepSection({ fixture }: Props) {
   const noModel = auto && !settings.model;
   return (
     <Box sx={{ maxWidth: 680 }}>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2 }}>
         While OpenHarness sleeps it reads recent chats, files project facts into wikis you've turned on, and keeps memory changes in the Dream
         Journal for you to check. You can always put it to sleep with the moon button or Go to Sleep in ⌘K.
       </Typography>
@@ -246,9 +246,9 @@ export function SleepSection({ fixture }: Props) {
         <FormControlLabel
           value="direct"
           control={<Radio size="small" />}
-          label={<Typography sx={{ fontSize: 13 }}>File facts into project wikis that are on (each night can be undone)</Typography>}
+          label={<Typography sx={{ fontSize: 15 }}>File facts into project wikis that are on (each night can be undone)</Typography>}
         />
-        <FormControlLabel value="propose" control={<Radio size="small" />} label={<Typography sx={{ fontSize: 13 }}>Hold every fact in the Dream Journal for me</Typography>} />
+        <FormControlLabel value="propose" control={<Radio size="small" />} label={<Typography sx={{ fontSize: 15 }}>Hold every fact in the Dream Journal for me</Typography>} />
       </RadioGroup>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
         Memories never change until you keep a suggestion in Morning review.
@@ -261,7 +261,7 @@ export function SleepSection({ fixture }: Props) {
         </Toggle>
         {projects.length > 0 && (
           <Box>
-            <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>Projects to dream about</Typography>
+            <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.75 }}>Projects to dream about</Typography>
             <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap" }}>
               {projects.map((p) => {
                 const on = !settings.excludedProjects.includes(p.id);
@@ -296,7 +296,7 @@ export function SleepSection({ fixture }: Props) {
         </Box>
       </Box>
       {problem && (
-        <Typography role="alert" sx={{ mt: 2, fontSize: 12, color: "var(--oh-red)" }}>
+        <Typography role="alert" sx={{ mt: 2, fontSize: 13, color: "var(--oh-red)" }}>
           {problem}
         </Typography>
       )}

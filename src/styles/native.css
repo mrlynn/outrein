@@ -1,6 +1,8 @@
 /*
- * macOS-native foundations. Semantic colours mirror AppKit's label, separator and
- * fill colours; --oh-accent is set at start-up from the system accent colour.
+ * The engraved look: evergreen ink on sea-glass paper, set in Source Serif 4.
+ * Semantic names (label, separator, fill) still mirror AppKit's roles. --oh-accent is
+ * the brand green unless Settings › General › "Use the macOS accent color" is on.
+ * See docs/plan-engraved-look.md.
  */
 :root {
   --oh-space-1: 4px;
@@ -15,70 +17,76 @@
   --oh-radius-md: 14px;
   --oh-radius-lg: 18px;
   --oh-radius-xl: 22px;
-  --oh-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-  --oh-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
-  --oh-type-caption: 11px;
-  --oh-type-body: 13px;
-  --oh-type-callout: 15px;
+  --oh-font: "Source Serif 4 Variable", "Source Serif 4", "New York", ui-serif, Georgia, serif;
+  --oh-font-display: "Source Serif 4 Variable", "Source Serif 4", "New York", ui-serif, Georgia, serif;
+  --oh-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --oh-type-caption: 12px;
+  --oh-type-small: 13px;
+  --oh-type-body: 15px;
+  --oh-type-callout: 17px;
   --oh-type-title3: 17px;
   --oh-type-title2: 22px;
   --oh-type-title1: 28px;
   --oh-type-large: 34px;
+  --oh-type-display: 44px;
 
-  --oh-accent: #007aff;
-  --oh-accent-soft: color-mix(in srgb, var(--oh-accent) 14%, transparent);
+  --oh-accent: #047a62;
+  --oh-on-accent: #ffffff;
+  --oh-engrave: #0b6650;
+  --oh-accent-soft: color-mix(in srgb, var(--oh-accent) 18%, transparent);
   --oh-accent-ring: color-mix(in srgb, var(--oh-accent) 45%, transparent);
 
-  --oh-content: #ffffff;
-  --oh-sidebar: rgba(232, 232, 236, 0.55);
-  --oh-sidebar-fallback: #ececee;
+  --oh-content: #f4f9f9;
+  --oh-sidebar: #e1ecec;
+  --oh-sidebar-fallback: #e1ecec;
   --oh-elevated: #ffffff;
-  --oh-label: rgba(0, 0, 0, 0.85);
-  --oh-label-2: rgba(0, 0, 0, 0.55);
-  --oh-label-3: rgba(0, 0, 0, 0.3);
-  --oh-separator: rgba(0, 0, 0, 0.1);
-  --oh-fill: rgba(0, 0, 0, 0.05);
-  --oh-fill-2: rgba(0, 0, 0, 0.08);
-  --oh-code: #f6f6f8;
-  --oh-menu: rgba(246, 246, 246, 0.82);
-  --oh-shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 10px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
-  --oh-shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.05);
-
-  --oh-green: #28cd41;
-  --oh-orange: #ff9500;
-  --oh-red: #ff3b30;
+  --oh-label: #0f1d24;
+  --oh-label-2: #4b5e63;
+  --oh-label-3: #8a9a9e;
+  --oh-separator: #d5dfdf;
+  --oh-fill: rgba(4, 80, 64, 0.05);
+  --oh-fill-2: rgba(4, 80, 64, 0.09);
+  --oh-code: #eaf2f1;
+  --oh-menu: rgba(250, 253, 252, 0.9);
+  --oh-shadow-pop: 0 0 0 1px rgba(15, 40, 35, 0.08), 0 10px 30px rgba(15, 40, 35, 0.12), 0 2px 6px rgba(15, 40, 35, 0.05);
+  --oh-shadow-card: 0 0 0 1px rgba(15, 40, 35, 0.06), 0 1px 2px rgba(15, 40, 35, 0.05), 0 8px 24px rgba(15, 40, 35, 0.05);
+  --oh-green: #1f9d55;
+  --oh-orange: #c27c0e;
+  --oh-red: #c4413a;
 
   --oh-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   --oh-toolbar-h: 52px;
-  --oh-lane-setup: #8e8e93;
+  --oh-lane-setup: #8a9a9e;
   --oh-lane-model: var(--oh-accent);
-  --oh-lane-tool: #5e5ce6;
+  --oh-lane-tool: #5b6bb8;
   --oh-lane-result: var(--oh-green);
   --oh-lane-repair: var(--oh-orange);
-  --oh-lane-verify: #64d2ff;
-  --oh-lane-subagent: #bf5af2;
+  --oh-lane-verify: #4aa3c7;
+  --oh-lane-subagent: #9a6bc0;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --oh-content: #1e1e1e;
-    --oh-sidebar: rgba(40, 40, 42, 0.35);
-    --oh-sidebar-fallback: #2a2a2c;
-    --oh-elevated: #2b2b2d;
-    --oh-label: rgba(255, 255, 255, 0.88);
-    --oh-label-2: rgba(255, 255, 255, 0.55);
-    --oh-label-3: rgba(255, 255, 255, 0.28);
-    --oh-separator: rgba(255, 255, 255, 0.1);
-    --oh-fill: rgba(255, 255, 255, 0.06);
-    --oh-fill-2: rgba(255, 255, 255, 0.1);
-    --oh-code: #262628;
-    --oh-menu: rgba(44, 44, 46, 0.82);
-    --oh-shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 12px 36px rgba(0, 0, 0, 0.5);
-    --oh-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.35);
-
-    --oh-green: #32d74b;
-    --oh-orange: #ff9f0a;
-    --oh-red: #ff453a;
+    --oh-content: #0f1817;
+    --oh-sidebar: #0b1312;
+    --oh-sidebar-fallback: #0b1312;
+    --oh-elevated: #172322;
+    --oh-label: #e4efec;
+    --oh-label-2: #9fb3af;
+    --oh-label-3: #5f726f;
+    --oh-separator: rgba(200, 235, 225, 0.12);
+    --oh-fill: rgba(170, 230, 210, 0.06);
+    --oh-fill-2: rgba(170, 230, 210, 0.1);
+    --oh-code: #142120;
+    --oh-menu: rgba(23, 35, 34, 0.94);
+    --oh-shadow-pop: 0 0 0 1px rgba(200, 235, 225, 0.1), 0 12px 36px rgba(0, 0, 0, 0.5);
+    --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
+    --oh-green: #4cc38a;
+    --oh-orange: #e0a33a;
+    --oh-red: #ef6b62;
+    --oh-accent: #5cc4a6;
+    --oh-on-accent: #06201a;
+    --oh-engrave: #8fd1bd;
   }
 }
 
@@ -90,7 +98,7 @@ body,
   overflow: hidden;
 }
 
-/* In the app window the sidebar material shows through; in a browser there is none. */
+/* The window keeps its vibrancy material for the Quick Ask panel; the main window paints opaque paper over it. */
 html.native,
 html.native body {
   background: transparent !important;
@@ -100,7 +108,8 @@ html:not(.native) {
 }
 
 body {
-  font: 13px/1.38 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font: 15px/1.5 var(--oh-font);
+  font-variant-numeric: proportional-nums;
   color: var(--oh-label);
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
@@ -161,44 +170,47 @@ a {
 
 html[data-oh-scheme="light"] {
   color-scheme: light;
-  --oh-content: #ffffff;
-  --oh-sidebar: rgba(232, 232, 236, 0.55);
-  --oh-sidebar-fallback: #ececee;
+  --oh-content: #f4f9f9;
+  --oh-sidebar: #e1ecec;
+  --oh-sidebar-fallback: #e1ecec;
   --oh-elevated: #ffffff;
-  --oh-label: rgba(0, 0, 0, 0.85);
-  --oh-label-2: rgba(0, 0, 0, 0.55);
-  --oh-label-3: rgba(0, 0, 0, 0.3);
-  --oh-separator: rgba(0, 0, 0, 0.1);
-  --oh-fill: rgba(0, 0, 0, 0.05);
-  --oh-fill-2: rgba(0, 0, 0, 0.08);
-  --oh-code: #f6f6f8;
-  --oh-menu: rgba(246, 246, 246, 0.82);
-  --oh-shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 10px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
-  --oh-shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 32px rgba(0, 0, 0, 0.06);
-  --oh-green: #28cd41;
-  --oh-orange: #ff9500;
-  --oh-red: #ff3b30;
+  --oh-label: #0f1d24;
+  --oh-label-2: #4b5e63;
+  --oh-label-3: #8a9a9e;
+  --oh-separator: #d5dfdf;
+  --oh-fill: rgba(4, 80, 64, 0.05);
+  --oh-fill-2: rgba(4, 80, 64, 0.09);
+  --oh-code: #eaf2f1;
+  --oh-menu: rgba(250, 253, 252, 0.9);
+  --oh-shadow-pop: 0 0 0 1px rgba(15, 40, 35, 0.08), 0 10px 30px rgba(15, 40, 35, 0.12), 0 2px 6px rgba(15, 40, 35, 0.05);
+  --oh-shadow-card: 0 0 0 1px rgba(15, 40, 35, 0.06), 0 1px 2px rgba(15, 40, 35, 0.05), 0 8px 24px rgba(15, 40, 35, 0.05);
+  --oh-green: #1f9d55;
+  --oh-orange: #c27c0e;
+  --oh-red: #c4413a;
 }
 
 html[data-oh-scheme="dark"] {
   color-scheme: dark;
-  --oh-content: #1c1c1e;
-  --oh-sidebar: rgba(40, 40, 42, 0.35);
-  --oh-sidebar-fallback: #2a2a2c;
-  --oh-elevated: #2c2c2e;
-  --oh-label: rgba(255, 255, 255, 0.92);
-  --oh-label-2: rgba(255, 255, 255, 0.55);
-  --oh-label-3: rgba(255, 255, 255, 0.28);
-  --oh-separator: rgba(255, 255, 255, 0.1);
-  --oh-fill: rgba(255, 255, 255, 0.06);
-  --oh-fill-2: rgba(255, 255, 255, 0.1);
-  --oh-code: #262628;
-  --oh-menu: rgba(44, 44, 46, 0.82);
-  --oh-shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 12px 36px rgba(0, 0, 0, 0.5);
-  --oh-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.35);
-  --oh-green: #32d74b;
-  --oh-orange: #ff9f0a;
-  --oh-red: #ff453a;
+  --oh-content: #0f1817;
+  --oh-sidebar: #0b1312;
+  --oh-sidebar-fallback: #0b1312;
+  --oh-elevated: #172322;
+  --oh-label: #e4efec;
+  --oh-label-2: #9fb3af;
+  --oh-label-3: #5f726f;
+  --oh-separator: rgba(200, 235, 225, 0.12);
+  --oh-fill: rgba(170, 230, 210, 0.06);
+  --oh-fill-2: rgba(170, 230, 210, 0.1);
+  --oh-code: #142120;
+  --oh-menu: rgba(23, 35, 34, 0.94);
+  --oh-shadow-pop: 0 0 0 1px rgba(200, 235, 225, 0.1), 0 12px 36px rgba(0, 0, 0, 0.5);
+  --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
+  --oh-green: #4cc38a;
+  --oh-orange: #e0a33a;
+  --oh-red: #ef6b62;
+  --oh-accent: #5cc4a6;
+  --oh-on-accent: #06201a;
+  --oh-engrave: #8fd1bd;
 }
 
 .oh-skeleton {
@@ -237,7 +249,7 @@ a:focus-visible,
     --oh-label-2: #1c1c1e;
     --oh-label-3: #3a3a3c;
     --oh-separator: #000;
-    --oh-accent: #0040dd;
+    --oh-accent: #00513f;
     --oh-fill: #e5e5ea;
     --oh-fill-2: #d1d1d6;
   }
@@ -248,7 +260,7 @@ a:focus-visible,
     --oh-label-2: #f2f2f7;
     --oh-label-3: #aeaeb2;
     --oh-separator: #fff;
-    --oh-accent: #64b5ff;
+    --oh-accent: #8fe8cc;
     --oh-fill: #1c1c1e;
     --oh-fill-2: #2c2c2e;
   }
@@ -343,7 +355,7 @@ a:focus-visible,
   display: inline-flex;
   gap: 8px;
   align-items: center;
-  font-size: 11px;
+  font-size: 12px;
 }
 .oh-token-legend .oh-tok { cursor: default; }
 .oh-token-pop {
@@ -442,13 +454,13 @@ a:focus-visible,
   stroke-width: 1.5;
 }
 .oh-radar-axis {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   fill: var(--oh-label);
   font-family: inherit;
 }
 .oh-radar-missing {
-  font-size: 10px;
+  font-size: 11px;
   fill: var(--oh-label-3);
   font-family: inherit;
 }
@@ -466,7 +478,7 @@ a:focus-visible,
   stroke-width: 0.5;
 }
 .oh-lineage-label {
-  font-size: 11px;
+  font-size: 12px;
   fill: var(--oh-label-2);
   font-family: inherit;
 }
@@ -579,4 +591,11 @@ html[data-oh-scheme="dark"] .oh-shiki .shiki span {
   .oh-flash {
     animation-duration: 0.01s;
   }
+}
+
+/* Numbers that sit in columns or tick over line up in the serif. */
+.oh-num,
+table,
+[role="progressbar"] {
+  font-variant-numeric: tabular-nums;
 }

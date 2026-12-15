@@ -73,9 +73,9 @@ function LabItem({
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
       }}
     >
-      <Icon sx={{ fontSize: 15, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
-      <Typography sx={{ fontSize: 13, fontWeight: active ? 600 : 400, flex: 1 }}>{label}</Typography>
-      {hint && <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>{hint}</Typography>}
+      <Icon sx={{ fontSize: 17, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+      <Typography sx={{ fontSize: 15, fontWeight: active ? 600 : 400, flex: 1 }}>{label}</Typography>
+      {hint && <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>{hint}</Typography>}
     </Box>
   );
 }
@@ -232,7 +232,7 @@ function SidebarRow({
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
       }}
     >
-      <Icon sx={{ fontSize: 15, opacity: selected ? 0.9 : 0.55, flexShrink: 0 }} />
+      <Icon sx={{ fontSize: 17, opacity: selected ? 0.9 : 0.55, flexShrink: 0 }} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         {renaming ? (
           <InputBase
@@ -246,7 +246,7 @@ function SidebarRow({
               if (e.key === "Escape") onRenameDone(null);
             }}
             sx={{
-              fontSize: 13,
+              fontSize: 15,
               width: "100%",
               bgcolor: "var(--oh-content)",
               color: "var(--oh-label)",
@@ -256,14 +256,14 @@ function SidebarRow({
             }}
           />
         ) : (
-          <Typography noWrap sx={{ fontSize: 13, lineHeight: 1.3, color: "inherit" }}>
+          <Typography noWrap sx={{ fontSize: 15, lineHeight: 1.3, color: "inherit" }}>
             {row.conv.title}
           </Typography>
         )}
         {row.snippet ? (
           <Typography
             sx={{
-              fontSize: 11,
+              fontSize: 12,
               lineHeight: 1.35,
               color: "var(--oh-label-2)",
               display: "-webkit-box",
@@ -276,7 +276,7 @@ function SidebarRow({
           </Typography>
         ) : (
           row.secondary && (
-            <Typography noWrap sx={{ fontSize: 11, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
+            <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
               {row.secondary}
             </Typography>
           )
@@ -456,18 +456,18 @@ export function Sidebar({
               boxShadow: "0 1px 1px rgba(0,0,0,0.04)",
               color: "var(--oh-label)",
               font: "inherit",
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: 500,
               cursor: "pointer",
               "&:hover": { bgcolor: "var(--oh-fill)" },
               "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <NewChatIcon sx={{ fontSize: 16, color: "var(--oh-label-2)" }} />
+            <NewChatIcon sx={{ fontSize: 18, color: "var(--oh-label-2)" }} />
             <Box component="span" sx={{ flex: 1, textAlign: "left" }}>
               New chat
             </Box>
-            <Box component="span" sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+            <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
               ⌘N
             </Box>
           </Box>
@@ -484,7 +484,7 @@ export function Sidebar({
             "&:focus-within": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
           }}
         >
-          <SearchIcon sx={{ fontSize: 16, color: "var(--oh-label-2)" }} />
+          <SearchIcon sx={{ fontSize: 18, color: "var(--oh-label-2)" }} />
           <InputBase
             inputRef={searchRef}
             value={search}
@@ -494,11 +494,11 @@ export function Sidebar({
             }}
             placeholder="Search chats"
             inputProps={{ "aria-label": "Search chats" }}
-            sx={{ flex: 1, fontSize: 13, "& input": { p: 0 } }}
+            sx={{ flex: 1, fontSize: 15, "& input": { p: 0 } }}
           />
           {search && (
             <IconButton size="small" onClick={() => onSearch("")} aria-label="Clear search" sx={{ p: 0.25 }}>
-              <CloseIcon sx={{ fontSize: 14 }} />
+              <CloseIcon sx={{ fontSize: 16 }} />
             </IconButton>
           )}
         </Box>
@@ -506,7 +506,7 @@ export function Sidebar({
 
       <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
         {conversations.length === 0 && (
-          <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ px: 2.25, py: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
             Your chats appear here. Press ⌘N to start one.
           </Typography>
         )}
@@ -528,34 +528,34 @@ export function Sidebar({
               bgcolor: "transparent",
               color: "var(--oh-accent)",
               font: "inherit",
-              fontSize: 12,
+              fontSize: 13,
               cursor: "pointer",
               "&:hover": { bgcolor: "var(--oh-fill)" },
               "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <BackIcon sx={{ fontSize: 16 }} />
+            <BackIcon sx={{ fontSize: 18 }} />
             All chats
           </Box>
         )}
         {archivedView && rowCount === 0 && (
-          <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ px: 2.25, py: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
             No archived chats.
           </Typography>
         )}
         {q && rowCount === 0 && (
-          <Typography sx={{ px: 2.25, py: 2, fontSize: 12, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ px: 2.25, py: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
             No chats match “{search}”.
           </Typography>
         )}
         {showProjects && (
           <Box component="nav" aria-label="Projects" sx={{ mb: 1 }}>
             <Box sx={{ display: "flex", alignItems: "center", px: 2.25, pr: 1.25, pt: 1, pb: 0.25 }}>
-              <Typography sx={{ flex: 1, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>Projects</Typography>
+              <Typography sx={{ flex: 1, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>Projects</Typography>
               {onNewProject && projects.length > 0 && (
                 <Tooltip title="New project">
                   <IconButton size="small" aria-label="New project" onClick={onNewProject} sx={{ p: 0.25 }}>
-                    <AddIcon sx={{ fontSize: 15 }} />
+                    <AddIcon sx={{ fontSize: 17 }} />
                   </IconButton>
                 </Tooltip>
               )}
@@ -588,19 +588,19 @@ export function Sidebar({
                     bgcolor: on ? "var(--oh-fill-2)" : "transparent",
                     color: "var(--oh-label)",
                     font: "inherit",
-                    fontSize: 13,
+                    fontSize: 15,
                     textAlign: "left",
                     cursor: "pointer",
                     "&:hover": { bgcolor: on ? "var(--oh-fill-2)" : "var(--oh-fill)" },
                     "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                   }}
                 >
-                  <FolderIcon sx={{ fontSize: 16, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+                  <FolderIcon sx={{ fontSize: 18, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
                   <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {p.name}
                   </Box>
                   {n > 0 && (
-                    <Box component="span" sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+                    <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
                       {n}
                     </Box>
                   )}
@@ -625,14 +625,14 @@ export function Sidebar({
                   bgcolor: "transparent",
                   color: "var(--oh-label-2)",
                   font: "inherit",
-                  fontSize: 13,
+                  fontSize: 15,
                   textAlign: "left",
                   cursor: "pointer",
                   "&:hover": { bgcolor: "var(--oh-fill)" },
                   "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                 }}
               >
-                <AddIcon sx={{ fontSize: 16 }} />
+                <AddIcon sx={{ fontSize: 18 }} />
                 New project
               </Box>
             )}
@@ -649,12 +649,12 @@ export function Sidebar({
                   px: 2.25,
                   pt: 1,
                   pb: 0.5,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
                   color: "var(--oh-label-2)",
                 }}
               >
-                {g.label === "Pinned" && <PinIcon sx={{ fontSize: 11, transform: "rotate(30deg)" }} />}
+                {g.label === "Pinned" && <PinIcon sx={{ fontSize: 12, transform: "rotate(30deg)" }} />}
                 {g.label}
               </Typography>
               {g.rows.map((r) => (
@@ -697,18 +697,18 @@ export function Sidebar({
               bgcolor: "transparent",
               color: "var(--oh-label-2)",
               font: "inherit",
-              fontSize: 12,
+              fontSize: 13,
               textAlign: "left",
               cursor: "pointer",
               "&:hover": { bgcolor: "var(--oh-fill)" },
               "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <ArchiveIcon sx={{ fontSize: 15, opacity: 0.7 }} />
+            <ArchiveIcon sx={{ fontSize: 17, opacity: 0.7 }} />
             <Box component="span" sx={{ flex: 1 }}>
               Archived
             </Box>
-            <Box component="span" sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+            <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
               {archivedCount}
             </Box>
           </Box>
@@ -744,7 +744,7 @@ export function Sidebar({
             gap: 0.125,
           }}
         >
-          <Typography sx={{ px: 1.25, pt: 0.25, pb: 0.25, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ px: 1.25, pt: 0.25, pb: 0.25, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
             Lab
           </Typography>
           {LAB_NAV.map((item) => (
@@ -792,7 +792,7 @@ export function Sidebar({
           }}
         />
         <Tooltip title={status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : ""}>
-          <Typography noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)", flex: 1 }}>
+          <Typography noWrap sx={{ fontSize: 12, color: "var(--oh-label-2)", flex: 1 }}>
             {statusText}
           </Typography>
         </Tooltip>

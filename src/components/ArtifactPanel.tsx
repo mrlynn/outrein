@@ -45,7 +45,7 @@ const tabSx = (on: boolean) =>
   ({
     all: "unset",
     cursor: "pointer",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: 500,
     px: 1.25,
     py: 0.25,
@@ -59,7 +59,7 @@ const tabSx = (on: boolean) =>
 const linkSx = {
   all: "unset",
   cursor: "pointer",
-  fontSize: 12,
+  fontSize: 13,
   px: 0.75,
   py: 0.25,
   borderRadius: "5px",
@@ -184,7 +184,7 @@ export function ArtifactPanel({ artifact, messages, readFile, fileActions, onClo
         }}
       />
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, pl: 2, pr: 1, height: 44, flexShrink: 0 }}>
-        <Typography noWrap sx={{ fontWeight: 600, fontSize: 13, minWidth: 0, flexShrink: 1 }} title={path ?? artifact.title}>
+        <Typography noWrap sx={{ fontWeight: 600, fontSize: 15, minWidth: 0, flexShrink: 1 }} title={path ?? artifact.title}>
           <bdi>{artifact.title}</bdi>
         </Typography>
         {versions.length > 1 && (
@@ -196,10 +196,10 @@ export function ArtifactPanel({ artifact, messages, readFile, fileActions, onClo
               onClick={() => setPicked(index - 1)}
               sx={{ p: 0.25 }}
             >
-              <PrevIcon sx={{ fontSize: 16 }} />
+              <PrevIcon sx={{ fontSize: 18 }} />
             </IconButton>
             <Tooltip title={version ? SOURCE_LABEL[version.source] : ""}>
-              <Typography sx={{ fontSize: 11, fontVariantNumeric: "tabular-nums" }} aria-live="polite">
+              <Typography sx={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }} aria-live="polite">
                 {index + 1}/{versions.length}
               </Typography>
             </Tooltip>
@@ -210,12 +210,12 @@ export function ArtifactPanel({ artifact, messages, readFile, fileActions, onClo
               onClick={() => setPicked(index + 1 >= versions.length - 1 ? null : index + 1)}
               sx={{ p: 0.25 }}
             >
-              <NextIcon sx={{ fontSize: 16 }} />
+              <NextIcon sx={{ fontSize: 18 }} />
             </IconButton>
           </Box>
         )}
         {version?.source === "disk" && (
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }} noWrap>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
             changed outside the chat
           </Typography>
         )}
@@ -232,19 +232,19 @@ export function ArtifactPanel({ artifact, messages, readFile, fileActions, onClo
         )}
         <Tooltip title={copied ? "Copied" : "Copy"}>
           <IconButton size="small" aria-label="Copy" onClick={copy}>
-            {copied ? <CheckIcon sx={{ fontSize: 16 }} /> : <ContentCopyIcon sx={{ fontSize: 16 }} />}
+            {copied ? <CheckIcon sx={{ fontSize: 18 }} /> : <ContentCopyIcon sx={{ fontSize: 18 }} />}
           </IconButton>
         </Tooltip>
         {path && readFile && (
           <Tooltip title="Reload from disk">
             <IconButton size="small" aria-label="Reload from disk" onClick={() => setReloads((n) => n + 1)}>
-              <RefreshIcon sx={{ fontSize: 16 }} />
+              <RefreshIcon sx={{ fontSize: 18 }} />
             </IconButton>
           </Tooltip>
         )}
         <Tooltip title="Close (Esc)">
           <IconButton size="small" aria-label="Close panel" onClick={onClose}>
-            <CloseIcon sx={{ fontSize: 18 }} />
+            <CloseIcon sx={{ fontSize: 20 }} />
           </IconButton>
         </Tooltip>
       </Box>
@@ -263,7 +263,7 @@ export function ArtifactPanel({ artifact, messages, readFile, fileActions, onClo
       )}
       <Box sx={{ flex: 1, minHeight: 0, borderTop: "0.5px solid var(--oh-separator)", display: "flex", flexDirection: "column" }}>
         {!version ? (
-          <Typography sx={{ p: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ p: 2, fontSize: 15, color: "var(--oh-label-2)" }}>
             {diskError ?? "Loading…"}
           </Typography>
         ) : showing === "preview" && kind === "html" ? (

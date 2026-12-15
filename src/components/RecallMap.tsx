@@ -76,7 +76,7 @@ export function RecallMap({ models, fixture = null }: Props) {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.5, maxWidth: 680 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5, maxWidth: 680 }}>
         Plants one archive code at 10, 30, 50, 70, and 90 percent of the way through prompts of 1k, 2k, and 4k tokens, then asks the model to repeat the code. Green means it recalled the fact. {SLOW}
       </Typography>
       {!fixture && (
@@ -89,7 +89,7 @@ export function RecallMap({ models, fixture = null }: Props) {
             onChange={(event) => setModel(event.target.value)}
             sx={{
               font: "inherit",
-              fontSize: 13,
+              fontSize: 15,
               borderRadius: "8px",
               border: "0.5px solid var(--oh-separator)",
               bgcolor: "var(--oh-fill)",
@@ -113,18 +113,18 @@ export function RecallMap({ models, fixture = null }: Props) {
             </Button>
           )}
           {progress && (
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} role="status">
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }} role="status">
               {progress}
             </Typography>
           )}
         </Box>
       )}
       {error && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-orange)", mt: 1 }}>{error}</Typography>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-orange)", mt: 1 }}>{error}</Typography>
       )}
       {shown && (
         <Box sx={{ mt: 2 }}>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
             {modelName(shown.model) || shown.model}
             {shown.fact ? ` · ${shown.fact}` : ""}
             {total > 0 ? ` · ${recalled} of ${total} recalled` : ""}
@@ -160,13 +160,13 @@ export function RecallGrid({ cells }: { cells: RecallCell[] }) {
     >
       <Box />
       {RECALL_DEPTHS.map((depth) => (
-        <Typography key={depth} sx={{ fontSize: 11, color: "var(--oh-label-2)", textAlign: "center" }}>
+        <Typography key={depth} sx={{ fontSize: 12, color: "var(--oh-label-2)", textAlign: "center" }}>
           {Math.round(depth * 100)}%
         </Typography>
       ))}
       {RECALL_SIZES.map((size) => (
         <Box key={size} sx={{ display: "contents" }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, alignSelf: "center" }}>{size.toLocaleString()}</Typography>
+          <Typography sx={{ fontSize: 13, fontWeight: 600, alignSelf: "center" }}>{size.toLocaleString()}</Typography>
           {RECALL_DEPTHS.map((depth) => {
             const cell = cells.find((item) => item.size === size && Math.abs(item.depth - depth) < 0.001);
             return <RecallCellView key={`${size}-${depth}`} cell={cell} />;
@@ -181,7 +181,7 @@ function RecallCellView({ cell }: { cell: RecallCell | undefined }) {
   if (!cell) {
     return (
       <Box className="oh-recall-cell oh-recall-empty" role="gridcell" aria-label="Not run">
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>—</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>—</Typography>
       </Box>
     );
   }
@@ -193,8 +193,8 @@ function RecallCellView({ cell }: { cell: RecallCell | undefined }) {
       aria-label={`${cell.size} tokens at ${Math.round(cell.depth * 100)} percent, ${word}`}
       title={cell.output || cell.error || word}
     >
-      {cell.recalled ? <CheckIcon sx={{ fontSize: 16 }} aria-hidden /> : <CloseIcon sx={{ fontSize: 16 }} aria-hidden />}
-      <Typography component="span" sx={{ fontSize: 12, fontWeight: 700 }}>
+      {cell.recalled ? <CheckIcon sx={{ fontSize: 18 }} aria-hidden /> : <CloseIcon sx={{ fontSize: 18 }} aria-hidden />}
+      <Typography component="span" sx={{ fontSize: 13, fontWeight: 700 }}>
         {word}
       </Typography>
     </Box>

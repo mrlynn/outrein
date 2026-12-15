@@ -75,11 +75,11 @@ export function GoToSleepDialog({ open, models, settings, running, firstNight, o
   const days = settings?.firstNightDays ?? 7;
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 15 }}>
+      <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 17 }}>
         <MoonIcon sx={{ color: "var(--oh-accent)" }} /> Go to Sleep
       </DialogTitle>
       <DialogContent>
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2 }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2 }}>
           {firstNight
             ? `This first night it reads your chats from the last ${days} days.`
             : "It reads the chats since it last slept."}{" "}
@@ -100,14 +100,14 @@ export function GoToSleepDialog({ open, models, settings, running, firstNight, o
             </MenuItem>
           ))}
         </TextField>
-        <Typography sx={{ fontSize: 12, fontWeight: 600, mt: 2, mb: 0.5, color: "var(--oh-label-2)" }}>Wake up after</Typography>
+        <Typography sx={{ fontSize: 13, fontWeight: 600, mt: 2, mb: 0.5, color: "var(--oh-label-2)" }}>Wake up after</Typography>
         <RadioGroup value={String(minutes)} onChange={(e) => setMinutes(Number(e.target.value))}>
           {LENGTHS.map((l) => (
             <FormControlLabel
               key={l.minutes}
               value={String(l.minutes)}
               control={<Radio size="small" />}
-              label={<Typography sx={{ fontSize: 13 }}>{l.label}</Typography>}
+              label={<Typography sx={{ fontSize: 15 }}>{l.label}</Typography>}
               sx={{ my: -0.5 }}
             />
           ))}
@@ -117,7 +117,7 @@ export function GoToSleepDialog({ open, models, settings, running, firstNight, o
             <FormControlLabel
               control={<Checkbox size="small" checked={force} onChange={(e) => setForce(e.target.checked)} />}
               label={
-                <Typography sx={{ fontSize: 13 }}>
+                <Typography sx={{ fontSize: 15 }}>
                   Don't wait for the {running} running chat{running === 1 ? "" : "s"}
                 </Typography>
               }
@@ -126,12 +126,12 @@ export function GoToSleepDialog({ open, models, settings, running, firstNight, o
           {settings?.onlyOnAc && (
             <FormControlLabel
               control={<Checkbox size="small" checked={battery} onChange={(e) => setBattery(e.target.checked)} />}
-              label={<Typography sx={{ fontSize: 13 }}>Sleep even on battery</Typography>}
+              label={<Typography sx={{ fontSize: 15 }}>Sleep even on battery</Typography>}
             />
           )}
         </Box>
         {problem && (
-          <Typography role="alert" sx={{ mt: 1, fontSize: 12, color: "var(--oh-red)" }}>
+          <Typography role="alert" sx={{ mt: 1, fontSize: 13, color: "var(--oh-red)" }}>
             {problem}
           </Typography>
         )}

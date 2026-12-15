@@ -57,7 +57,7 @@ export function ModeSwitch({
                 border: 0,
                 borderRadius: "6px",
                 font: "inherit",
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: on ? 600 : 500,
                 cursor: disabled ? "default" : "pointer",
                 color: on ? (m.id === "chat" ? "var(--oh-label)" : "var(--oh-accent)") : "var(--oh-label-2)",

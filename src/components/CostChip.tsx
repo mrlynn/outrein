@@ -50,7 +50,7 @@ export function CostChip({
           px: 1.25,
           py: 0.45,
           font: "inherit",
-          fontSize: 12.5,
+          fontSize: 14,
           lineHeight: 1.35,
           textAlign: "left",
           cursor: "pointer",
@@ -72,28 +72,28 @@ export function CostChip({
             maxWidth: 640,
           }}
         >
-          <Typography component="h3" sx={{ fontSize: 13, fontWeight: 650, mb: 0.75 }}>
+          <Typography component="h3" sx={{ fontSize: 15, fontWeight: 650, mb: 0.75 }}>
             What this figure assumes
           </Typography>
           <Box component="ul" sx={{ m: 0, pl: 2.25 }}>
             {estimate.assumptions.map((line) => (
-              <Typography key={line} component="li" sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45, mb: 0.4 }}>
+              <Typography key={line} component="li" sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.45, mb: 0.4 }}>
                 {line}
               </Typography>
             ))}
           </Box>
           {estimate.electricityUsd != null && (
-            <Typography sx={{ fontSize: 13, mt: 1, lineHeight: 1.45 }}>
+            <Typography sx={{ fontSize: 15, mt: 1, lineHeight: 1.45 }}>
               Electricity, about {money(estimate.electricityUsd)} at {estimate.usdPerKwh} $/kWh.
             </Typography>
           )}
           {estimate.cloud.length > 0 && (
             <Box sx={{ mt: 1.25 }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 0.5 }}>
+              <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 0.5 }}>
                 The same token counts at public list prices
               </Typography>
               {estimate.cloud.map((quote) => (
-                <Typography key={quote.id} sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+                <Typography key={quote.id} sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
                   {quote.name} · about {money(quote.usd)} · prices as of {quote.asOf}
                 </Typography>
               ))}

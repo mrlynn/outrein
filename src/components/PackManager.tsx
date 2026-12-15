@@ -34,24 +34,24 @@ export function PackManager({
   return (
     <Box>
       <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5, mb: 1 }}>
-        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, flex: 1 }}>
+        <Typography component="h2" sx={{ fontSize: 19, fontWeight: 650, flex: 1 }}>
           Probe packs
         </Typography>
         <Button variant="text" aria-expanded={adding} onClick={() => setAdding((on) => !on)}>
           Add a pack
         </Button>
       </Box>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2, maxWidth: 680, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, maxWidth: 680, lineHeight: 1.45 }}>
         A pack is a folder of probes: a name, a version, and a line about what each probe teaches. Packs are JSON and TOML only. OpenHarness never runs code from a pack you import. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses.
       </Typography>
       {error && (
-        <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mb: 1.5 }}>
+        <Typography role="alert" sx={{ fontSize: 15, color: "var(--oh-red)", mb: 1.5 }}>
           {error}
         </Typography>
       )}
       {adding && (
         <Box sx={{ mb: 2.5, p: 2, borderRadius: "var(--oh-radius-md)", bgcolor: "var(--oh-fill)", maxWidth: 680 }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 1 }}>From a folder</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 1 }}>From a folder</Typography>
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
             <Box
               component="input"
@@ -65,7 +65,7 @@ export function PackManager({
               Check folder
             </Button>
           </Box>
-          <Typography sx={{ fontSize: 13, fontWeight: 650, mt: 2, mb: 1 }}>From a Git URL</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 650, mt: 2, mb: 1 }}>From a Git URL</Typography>
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
             <Box
               component="input"
@@ -123,13 +123,13 @@ export function PackManager({
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography sx={{ fontSize: 15, fontWeight: 650 }}>
+                <Typography sx={{ fontSize: 17, fontWeight: 650 }}>
                   {pack.name}
                   <Box component="span" sx={{ fontWeight: 500, color: "var(--oh-label-2)" }}>
                     {` ${pack.version}`}
                   </Box>
                 </Typography>
-                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                   {pack.author} · {pack.probeCount} probes · {pack.enabled ? "enabled" : "disabled"}
                   {pack.gitUrl ? " · git" : ""}
                 </Typography>
@@ -167,7 +167,7 @@ export function PackManager({
             </Box>
             <Box component="ul" sx={{ listStyle: "none", m: 0, mt: 1, p: 0 }}>
               {pack.probes.slice(0, 3).map((probe) => (
-                <Typography component="li" key={probe.id} sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
+                <Typography component="li" key={probe.id} sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
                   {probe.id}: {probe.teaches}
                 </Typography>
               ))}
@@ -204,8 +204,8 @@ function Trust({
 }) {
   return (
     <Box role="dialog" aria-label={title} sx={{ mt: 1.5, p: 1.5, borderRadius: "var(--oh-radius-sm)", bgcolor: "var(--oh-content)", boxShadow: "var(--oh-shadow-card)" }}>
-      <Typography sx={{ fontSize: 14, fontWeight: 650 }}>{title}</Typography>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.5, lineHeight: 1.45 }}>{body}</Typography>
+      <Typography sx={{ fontSize: 16, fontWeight: 650 }}>{title}</Typography>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 0.5, lineHeight: 1.45 }}>{body}</Typography>
       <Box sx={{ display: "flex", gap: 1, mt: 1.25 }}>
         <Button variant="contained" onClick={onConfirm}>
           {confirm}
@@ -222,7 +222,7 @@ const fieldSx = {
   flex: 1,
   minWidth: 220,
   font: "inherit",
-  fontSize: 13,
+  fontSize: 15,
   px: 1.25,
   py: 0.8,
   borderRadius: "var(--oh-radius-sm)",

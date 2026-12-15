@@ -40,10 +40,10 @@ export function ProjectUsageCard({ projectId, version, onOpenChat, fixture }: Pr
   return (
     <Box component="section" aria-label="Usage" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ display: "flex", alignItems: "baseline", mb: 1 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650 }}>
+        <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650 }}>
           Usage
         </Typography>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatMinutes(fortnight)} in 14 days</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatMinutes(fortnight)} in 14 days</Typography>
       </Box>
       <Box role="img" aria-label={`Model time per day for the last 14 days, ${formatMinutes(fortnight)} in all`} sx={{ display: "flex", alignItems: "flex-end", gap: "3px", height: 40 }}>
         {b.days.map((d) => (
@@ -53,7 +53,7 @@ export function ProjectUsageCard({ projectId, version, onOpenChat, fixture }: Pr
         ))}
       </Box>
 
-      <Typography component="h3" sx={{ mt: 1.5, mb: 0.5, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
+      <Typography component="h3" sx={{ mt: 1.5, mb: 0.5, fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
         Slowest chats
       </Typography>
       <Box component="ul" aria-label="Slowest chats" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 0.6 }}>
@@ -64,11 +64,11 @@ export function ProjectUsageCard({ projectId, version, onOpenChat, fixture }: Pr
                 component="button"
                 type="button"
                 onClick={() => onOpenChat(c.key)}
-                sx={{ flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: "transparent", color: "var(--oh-label)", font: "inherit", fontSize: 12.5, textAlign: "left", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", "&:hover": { color: "var(--oh-accent)" } }}
+                sx={{ flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: "transparent", color: "var(--oh-label)", font: "inherit", fontSize: 14, textAlign: "left", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", "&:hover": { color: "var(--oh-accent)" } }}
               >
                 {c.label}
               </Box>
-              <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-2)", flexShrink: 0 }}>
+              <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)", flexShrink: 0 }}>
                 {formatMinutes(time(c))} · {c.totals.steps} {c.totals.steps === 1 ? "step" : "steps"}
               </Typography>
             </Box>
@@ -80,7 +80,7 @@ export function ProjectUsageCard({ projectId, version, onOpenChat, fixture }: Pr
       </Box>
 
       {b.models.length > 0 && (
-        <Typography sx={{ mt: 1.25, fontSize: 11.5, color: "var(--oh-label-3)", lineHeight: 1.45 }}>
+        <Typography sx={{ mt: 1.25, fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.45 }}>
           By model: {b.models.map((m) => `${modelName(m.key)} ${Math.round((time(m) / total) * 100)} %`).join(" · ")}
         </Typography>
       )}

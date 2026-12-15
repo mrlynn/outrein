@@ -32,12 +32,12 @@ interface Props {
 const STATUS: Record<GoalStatus, { label: string; tone: string }> = {
   ready: { label: "Ready", tone: "var(--oh-label-2)" },
   running: { label: "Working", tone: "var(--oh-accent)" },
-  passed: { label: "Check passed", tone: "#28a745" },
+  passed: { label: "Check passed", tone: "var(--oh-green)" },
   stopped: { label: "Stopped", tone: "var(--oh-label-2)" },
-  budget: { label: "Out of budget", tone: "#d97706" },
-  stuck: { label: "Stuck", tone: "#d97706" },
-  failed: { label: "Failed", tone: "#dc3545" },
-  merged: { label: "Merged", tone: "#28a745" },
+  budget: { label: "Out of budget", tone: "var(--oh-orange)" },
+  stuck: { label: "Stuck", tone: "var(--oh-orange)" },
+  failed: { label: "Failed", tone: "var(--oh-red)" },
+  merged: { label: "Merged", tone: "var(--oh-green)" },
   discarded: { label: "Discarded", tone: "var(--oh-label-2)" },
 };
 
@@ -90,7 +90,7 @@ export function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
-const mono = { fontFamily: "var(--oh-mono)", fontSize: 11.5 };
+const mono = { fontFamily: "var(--oh-mono)", fontSize: 12.5 };
 
 function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -110,21 +110,21 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
         }}
         sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.5, py: 0.6, cursor: "pointer" }}
       >
-        <ChevronIcon sx={{ fontSize: 16, transform: open ? "rotate(90deg)" : "none", color: "var(--oh-label-3)" }} />
+        <ChevronIcon sx={{ fontSize: 18, transform: open ? "rotate(90deg)" : "none", color: "var(--oh-label-3)" }} />
         {skipped ? (
           <Box sx={{ width: 15 }} />
         ) : entry.checkPassed ? (
-          <CheckIcon sx={{ fontSize: 15, color: "#28a745" }} aria-label="check passed" />
+          <CheckIcon sx={{ fontSize: 17, color: "var(--oh-green)" }} aria-label="check passed" />
         ) : (
-          <CrossIcon sx={{ fontSize: 15, color: "#dc3545" }} aria-label="check failed" />
+          <CrossIcon sx={{ fontSize: 17, color: "var(--oh-red)" }} aria-label="check failed" />
         )}
-        <Typography sx={{ fontSize: 12, fontWeight: 600, width: 58, flexShrink: 0 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 600, width: 58, flexShrink: 0 }}>
           {entry.turn === 0 ? "Baseline" : `Turn ${entry.turn}`}
         </Typography>
         <Typography
           sx={{
-            fontSize: 12,
-            color: entry.error ? "#dc3545" : "var(--oh-label-2)",
+            fontSize: 13,
+            color: entry.error ? "var(--oh-red)" : "var(--oh-label-2)",
             flex: 1,
             minWidth: 0,
             overflow: "hidden",
@@ -135,7 +135,7 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
           {entry.error ? `Error: ${entry.error}` : entry.note || "(no note)"}
         </Typography>
         {entry.turn > 0 && (
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)", flexShrink: 0 }}>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", flexShrink: 0 }}>
             {entry.filesChanged} {entry.filesChanged === 1 ? "file" : "files"}
             {entry.commit ? ` · ${entry.commit}` : ""} · {formatTokens(entry.tokens)} tok · {formatDuration(entry.seconds)}
           </Typography>
@@ -150,7 +150,7 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
                 onOpenTrace(entry.traceId!);
               }}
             >
-              <TimelineIcon sx={{ fontSize: 15 }} />
+              <TimelineIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
         )}
@@ -158,11 +158,11 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
       {open && (
         <Box sx={{ px: 1.5, pb: 1, pl: 5 }}>
           {entry.note && entry.turn > 0 && (
-            <Typography sx={{ fontSize: 12, whiteSpace: "pre-wrap", mb: 0.75 }}>{entry.note}</Typography>
+            <Typography sx={{ fontSize: 13, whiteSpace: "pre-wrap", mb: 0.75 }}>{entry.note}</Typography>
           )}
           {!skipped && (
             <>
-              <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mb: 0.25 }}>
+              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 0.25 }}>
                 Check exit {entry.checkCode} after {formatDuration(entry.checkSeconds)}
               </Typography>
               <Box
@@ -192,7 +192,7 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
 function DiffDialog({ diff, onClose }: { diff: GoalDiff | null; onClose: () => void }) {
   return (
     <Dialog open={!!diff} onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle sx={{ fontSize: 15 }}>Changes on the goal's branch</DialogTitle>
+      <DialogTitle sx={{ fontSize: 17 }}>Changes on the goal's branch</DialogTitle>
       <DialogContent dividers>
         {diff && (
           <>
@@ -207,9 +207,9 @@ function DiffDialog({ diff, onClose }: { diff: GoalDiff | null; onClose: () => v
                   sx={{
                     display: "block",
                     color: line.startsWith("+") && !line.startsWith("+++")
-                      ? "#1a7f37"
+                      ? "var(--oh-green)"
                       : line.startsWith("-") && !line.startsWith("---")
-                        ? "#cf222e"
+                        ? "var(--oh-red)"
                         : line.startsWith("@@")
                           ? "var(--oh-accent)"
                           : line.startsWith("diff ")
@@ -223,7 +223,7 @@ function DiffDialog({ diff, onClose }: { diff: GoalDiff | null; onClose: () => v
               ))}
             </Box>
             {diff.truncated && (
-              <Typography sx={{ fontSize: 12, mt: 1, color: "var(--oh-label-2)" }}>
+              <Typography sx={{ fontSize: 13, mt: 1, color: "var(--oh-label-2)" }}>
                 The diff is long, so only the start is shown. Open the branch in your editor for the rest.
               </Typography>
             )}
@@ -275,13 +275,13 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
       }}
     >
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, px: 1.5, pt: 1, pb: 0.75 }}>
-        <FlagIcon sx={{ fontSize: 18, mt: 0.25, color: status.tone }} />
+        <FlagIcon sx={{ fontSize: 20, mt: 0.25, color: status.tone }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: status.tone }} aria-live="polite">
+            <Typography sx={{ fontSize: 13, fontWeight: 600, color: status.tone }} aria-live="polite">
               {goalStatusLabel(goal)}
             </Typography>
-            <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
               Turn {goal.turns} of {goal.turnLimit} · {formatDuration(goal.elapsedSecs)} · {formatTokens(goal.tokens)} tokens
               {goal.spec.maxTokens ? ` of ${formatTokens(goal.spec.maxTokens)}` : ""}
             </Typography>
@@ -289,7 +289,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
           <Typography
             title={goal.spec.objective}
             sx={{
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: 500,
               display: "-webkit-box",
               WebkitLineClamp: 2,
@@ -299,7 +299,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
           >
             {goalTitle(goal.spec.objective)}
           </Typography>
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.25 }}>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25 }}>
             Check <Box component="code" sx={mono}>{goal.spec.checkCommand}</Box>
             {goal.branch ? (
               <>
@@ -308,7 +308,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
             ) : null}
           </Typography>
           {goal.reason && (
-            <Typography sx={{ fontSize: 12, mt: 0.5 }}>{goal.reason}</Typography>
+            <Typography sx={{ fontSize: 13, mt: 0.5 }}>{goal.reason}</Typography>
           )}
           {goal.setupOutput && (
             <>
@@ -316,7 +316,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
                 size="small"
                 aria-expanded={setupOpen}
                 onClick={() => setSetupOpen((o) => !o)}
-                sx={{ px: 0, minWidth: 0, fontSize: 11.5, mt: 0.25 }}
+                sx={{ px: 0, minWidth: 0, fontSize: 12.5, mt: 0.25 }}
               >
                 {setupOpen ? "Hide output" : "Show output"}
               </Button>
@@ -325,7 +325,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
                   component="pre"
                   sx={{
                     ...mono,
-                    fontSize: 11,
+                    fontSize: 12,
                     m: 0,
                     mt: 0.5,
                     p: 1,
@@ -342,7 +342,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
               )}
             </>
           )}
-          {diffError && <Typography sx={{ fontSize: 12, mt: 0.5, color: "#dc3545" }}>{diffError}</Typography>}
+          {diffError && <Typography sx={{ fontSize: 13, mt: 0.5, color: "var(--oh-red)" }}>{diffError}</Typography>}
         </Box>
         <Box sx={{ display: "flex", gap: 0.75, flexShrink: 0, alignItems: "center" }}>
           {running && (
@@ -411,7 +411,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
             }}
             sx={{ px: 1.5, pb: 0.5, cursor: "pointer" }}
           >
-            <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", fontWeight: 600 }}>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", fontWeight: 600 }}>
               {logOpen ? "Hide" : "Show"} progress log ({goal.progress.filter((p) => p.turn > 0).length} turns)
             </Typography>
           </Box>

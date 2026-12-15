@@ -94,7 +94,7 @@ export function RunDebugger({
   }
 
   if (visible.length === 0) {
-    return <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>No steps were recorded for this run.</Typography>;
+    return <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>No steps were recorded for this run.</Typography>;
   }
 
   return (
@@ -176,8 +176,8 @@ function SubagentRun({ step }: { step: TraceStep }) {
       }}
     >
       <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-        <Typography sx={{ fontSize: 12, fontWeight: 650, color: "var(--oh-lane-subagent)" }}>Inside the subagent</Typography>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-lane-subagent)" }}>Inside the subagent</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
           {modelSteps === 1 ? "1 model step" : `${modelSteps} model steps`} · {toolSteps === 1 ? "1 tool result" : `${toolSteps} tool results`} · its own context, not the main agent’s
         </Typography>
       </Box>
@@ -241,13 +241,13 @@ function Transport({
       }}
     >
       <IconButton label="Previous step" onClick={onPrev}>
-        <SkipPreviousRoundedIcon sx={{ fontSize: 18 }} />
+        <SkipPreviousRoundedIcon sx={{ fontSize: 20 }} />
       </IconButton>
       <IconButton label={playing ? "Pause" : "Play"} pressed={playing} onClick={onPlay}>
-        {playing ? <PauseRoundedIcon sx={{ fontSize: 18 }} /> : <PlayArrowRoundedIcon sx={{ fontSize: 18 }} />}
+        {playing ? <PauseRoundedIcon sx={{ fontSize: 20 }} /> : <PlayArrowRoundedIcon sx={{ fontSize: 20 }} />}
       </IconButton>
       <IconButton label="Next step" onClick={onNext}>
-        <SkipNextRoundedIcon sx={{ fontSize: 18 }} />
+        <SkipNextRoundedIcon sx={{ fontSize: 20 }} />
       </IconButton>
       <Box role="group" aria-label="Playback speed" sx={{ display: "flex", gap: 0.25, ml: 0.5 }}>
         {SPEEDS.map((value) => (
@@ -263,7 +263,7 @@ function Transport({
           </Box>
         ))}
       </Box>
-      <Typography sx={{ ml: "auto", fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }} noWrap>
+      <Typography sx={{ ml: "auto", fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }} noWrap>
         {place}
         <Box component="span" sx={{ mx: 0.75, color: "var(--oh-label-3)" }}>
           ·
@@ -296,7 +296,7 @@ function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numb
               position: "absolute",
               left: `${t * 100}%`,
               transform: t === 1 ? "translateX(-100%)" : t === 0 ? "none" : "translateX(-50%)",
-              fontSize: 10,
+              fontSize: 11,
               color: "var(--oh-label-2)",
               fontVariantNumeric: "tabular-nums",
               whiteSpace: "nowrap",
@@ -313,7 +313,7 @@ function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numb
         if (rows.length === 0) return null;
         return (
           <Box key={lane}>
-            <Typography sx={{ fontSize: 10, fontWeight: 650, letterSpacing: "0.06em", textTransform: "uppercase", color: laneVar(lane), mb: 0.35 }}>
+            <Typography sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.06em", textTransform: "uppercase", color: laneVar(lane), mb: 0.35 }}>
               {laneLabel(lane)}
             </Typography>
             {rows.map((item) => {
@@ -346,7 +346,7 @@ function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numb
                     textAlign: "left",
                   }}
                 >
-                  <Typography sx={{ fontSize: 12, pl: 0.75 }} noWrap>
+                  <Typography sx={{ fontSize: 13, pl: 0.75 }} noWrap>
                     {waterfallTitle(item.step.title)}
                   </Typography>
                   <Box sx={{ position: "relative", height: 14, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
@@ -403,9 +403,9 @@ function StepDetail({
   return (
     <Box className="oh-card" sx={{ p: 1.5, "&:hover": { transform: "none" } }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
-        <Icon sx={{ fontSize: 16, color: laneVar(lane) }} />
-        <Typography sx={{ fontSize: 13, fontWeight: 650 }}>{step.title}</Typography>
-        <Typography sx={{ ml: "auto", fontSize: 11, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
+        <Icon sx={{ fontSize: 18, color: laneVar(lane) }} />
+        <Typography sx={{ fontSize: 15, fontWeight: 650 }}>{step.title}</Typography>
+        <Typography sx={{ ml: "auto", fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
           {step.durationMs != null ? formatMs(step.durationMs) : formatMs(step.atMs)}
         </Typography>
       </Box>
@@ -418,7 +418,7 @@ function StepDetail({
         <Box sx={{ mt: 1.25 }}>
           <QuietHeading>Tool calls and results</QuietHeading>
           {calls.map((item) => (
-            <Typography key={item.index} sx={{ fontSize: 12, color: "var(--oh-label-2)", fontFamily: "var(--oh-mono)", whiteSpace: "pre-wrap" }}>
+            <Typography key={item.index} sx={{ fontSize: 13, color: "var(--oh-label-2)", fontFamily: "var(--oh-mono)", whiteSpace: "pre-wrap" }}>
               {item.step.title}
               {item.step.body ? `\n${clipText(item.step.body, 240)}` : ""}
             </Typography>
@@ -452,7 +452,7 @@ function StepDetail({
         <ForkForm request={step.request} busy={forking} onFork={(edits) => onFork(stepIndex, edits)} />
       )}
       {step.kind === "model" && !replayable && (
-        <Typography sx={{ mt: 1.25, fontSize: 12, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ mt: 1.25, fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
           This run cannot be replayed exactly. It was saved before each step kept its full request.
         </Typography>
       )}
@@ -460,12 +460,12 @@ function StepDetail({
         <Box sx={{ mt: 1.5 }}>
           <QuietHeading>Files on the temporary copy</QuietHeading>
           {forkFiles.map((file) => (
-            <Typography key={file.path} sx={{ fontSize: 12, fontFamily: "var(--oh-mono)" }}>
+            <Typography key={file.path} sx={{ fontSize: 13, fontFamily: "var(--oh-mono)" }}>
               {file.path}
               {file.deleted ? " · deleted" : ""}
             </Typography>
           ))}
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.5, lineHeight: 1.4 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.5, lineHeight: 1.4 }}>
             The original folder was not modified. Stage the changes to review them against the real workspace.
           </Typography>
           {onStage && (
@@ -473,7 +473,7 @@ function StepDetail({
               Stage for review
             </Box>
           )}
-          {stageNote && <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.75 }}>{stageNote}</Typography>}
+          {stageNote && <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.75 }}>{stageNote}</Typography>}
         </Box>
       )}
     </Box>
@@ -514,18 +514,18 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
           ))}
         </Box>
       )}
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.45, lineHeight: 1.4 }}>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.45, lineHeight: 1.4 }}>
         {parts.map((part) => `${part.label} ${part.tokens}`).join(" · ")} of {fill.numCtx.toLocaleString()}
         {counted ? `, scaled to ${fill.promptEvalCount} prompt tokens.` : ". Estimated — this step has no prompt_eval_count."}
         {magnify ? " The thin bar is the prompt inside the window. The bar under it is the mix." : ""}
       </Typography>
       {truncated && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-orange)", mt: 0.35, lineHeight: 1.4 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-orange)", mt: 0.35, lineHeight: 1.4 }}>
           Ollama dropped part of the prompt. prompt_eval_count filled num_ctx.
         </Typography>
       )}
       {fill.compacted && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>
           The harness shortened older tool output before sending this turn.
         </Typography>
       )}
@@ -552,9 +552,9 @@ export function RequestView({ request }: { request: StepRequest }) {
           <MessageBlock key={`${message.role}-${index}`} message={message} />
         ))}
       </Box>
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.6 }}>{bits.join(" · ")}</Typography>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.6 }}>{bits.join(" · ")}</Typography>
       {request.tools && request.tools.length > 0 && (
-        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{request.tools.length} tool schemas sent with this turn</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{request.tools.length} tool schemas sent with this turn</Typography>
       )}
     </Box>
   );
@@ -566,13 +566,13 @@ function MessageBlock({ message }: { message: TraceMessage }) {
   const text = long && !open ? `${message.content.slice(0, 320)}…` : message.content;
   return (
     <Box sx={{ px: 0.9, py: 0.55, borderRadius: "var(--oh-radius-xs)", bgcolor: "var(--oh-code)" }}>
-      <Typography sx={{ fontSize: 10, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)" }}>
+      <Typography sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)" }}>
         {message.role}
         {message.tool_name ? ` · ${message.tool_name}` : ""}
       </Typography>
-      <Typography sx={{ fontSize: 12, whiteSpace: "pre-wrap", fontFamily: "var(--oh-mono)", lineHeight: 1.4 }}>{text || "—"}</Typography>
+      <Typography sx={{ fontSize: 13, whiteSpace: "pre-wrap", fontFamily: "var(--oh-mono)", lineHeight: 1.4 }}>{text || "—"}</Typography>
       {message.tool_calls?.map((call, index) => (
-        <Typography key={index} sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+        <Typography key={index} sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
           tool call {call.function.name}
         </Typography>
       ))}
@@ -611,7 +611,7 @@ function ReplyView({
       </Box>
       <TokenToggle pressed={showTokens} onToggle={() => setShowTokens((value) => !value)} />
       {showTokens && <TokenView lens={tokens ?? null} />}
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.4 }}>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.4 }}>
         {reason === "length"
           ? "The server stopped because the reply hit the length limit (done_reason length)."
           : reason
@@ -690,7 +690,7 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
       </Box>
       {open && (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 0.8, mt: 1 }}>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
             Ollama chat is stateless, so this resends the saved messages up to this step, with your edits. Tools run on a temporary copy of the workspace.
           </Typography>
           <Field label="System prompt">
@@ -725,7 +725,7 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
           <Field label="Temperature">
             <Box component="input" type="number" min={0} max={2} step={0.1} value={temperature} onChange={(event) => setTemperature(event.target.value)} sx={fieldSx} />
           </Field>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
             Leave a sampling field empty to omit it. top_p is 0 to 1. top_k, seed, and num_predict are whole numbers.
           </Typography>
           <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0.8 }}>
@@ -742,7 +742,7 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
               <Box component="input" aria-label="Fork num_predict" type="number" min={1} step={1} value={numPredict} onChange={(event) => setNumPredict(event.target.value)} sx={fieldSx} />
             </Field>
           </Box>
-          <Box component="button" type="button" disabled={busy} onClick={submit} sx={{ ...quietButton, color: "#fff", bgcolor: "var(--oh-accent)" }}>
+          <Box component="button" type="button" disabled={busy} onClick={submit} sx={{ ...quietButton, color: "var(--oh-on-accent)", bgcolor: "var(--oh-accent)" }}>
             {busy ? "Forking…" : "Re-run from this step"}
           </Box>
         </Box>
@@ -764,7 +764,7 @@ function Divergence({ parent, child, parentTitle }: { parent: TraceStep[]; child
   }
   return (
     <Box sx={{ mb: 1.5 }}>
-      <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 0.35 }}>
+      <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 0.35 }}>
         {divergeAt < 0 ? "The model turns match." : `They diverge at model turn ${divergeAt}.`}
       </Typography>
       <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
@@ -778,7 +778,7 @@ function Divergence({ parent, child, parentTitle }: { parent: TraceStep[]; child
 function TurnColumn({ title, turns, other }: { title: string; turns: TraceStep[]; other: TraceStep[] }) {
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Typography sx={{ fontSize: 11, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.4 }}>{title}</Typography>
+      <Typography sx={{ fontSize: 12, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.4 }}>{title}</Typography>
       {turns.map((step, index) => {
         const differs = (other[index]?.body ?? "") !== step.body;
         return (
@@ -791,8 +791,8 @@ function TurnColumn({ title, turns, other }: { title: string; turns: TraceStep[]
               bgcolor: differs ? "color-mix(in srgb, var(--oh-orange) 12%, var(--oh-code))" : "var(--oh-code)",
             }}
           >
-            <Typography sx={{ fontSize: 11, fontWeight: 650 }}>{step.title}</Typography>
-            <Typography sx={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{clipText(step.body, 180)}</Typography>
+            <Typography sx={{ fontSize: 12, fontWeight: 650 }}>{step.title}</Typography>
+            <Typography sx={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{clipText(step.body, 180)}</Typography>
           </Box>
         );
       })}
@@ -816,7 +816,7 @@ function callsAfter(steps: TraceStep[], index: number): { step: TraceStep; index
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Box>
-      <Typography component="label" sx={{ display: "block", fontSize: 11, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.3 }}>
+      <Typography component="label" sx={{ display: "block", fontSize: 12, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.3 }}>
         {label}
       </Typography>
       {children}
@@ -826,7 +826,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function QuietHeading({ children }: { children: ReactNode }) {
   return (
-    <Typography component="h3" sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.4 }}>
+    <Typography component="h3" sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.4 }}>
       {children}
     </Typography>
   );
@@ -848,7 +848,7 @@ function IconButton({ label, pressed, onClick, children }: { label: string; pres
         border: 0,
         borderRadius: 99,
         bgcolor: pressed ? "var(--oh-accent)" : "transparent",
-        color: pressed ? "#fff" : "var(--oh-label)",
+        color: pressed ? "var(--oh-on-accent)" : "var(--oh-label)",
         p: 0,
       }}
     >
@@ -921,10 +921,10 @@ function speedChip(on: boolean) {
     px: 0.7,
     py: 0.2,
     font: "inherit",
-    fontSize: 11,
+    fontSize: 12,
     fontVariantNumeric: "tabular-nums",
     bgcolor: on ? "var(--oh-accent)" : "transparent",
-    color: on ? "#fff" : "var(--oh-label-2)",
+    color: on ? "var(--oh-on-accent)" : "var(--oh-label-2)",
   };
 }
 
@@ -934,7 +934,7 @@ const preSx = {
   borderRadius: "var(--oh-radius-xs)",
   bgcolor: "var(--oh-code)",
   fontFamily: "var(--oh-mono)",
-  fontSize: 12,
+  fontSize: 13,
   lineHeight: 1.45,
   whiteSpace: "pre-wrap",
   maxHeight: 180,
@@ -970,7 +970,7 @@ const fieldSx = {
   bgcolor: "var(--oh-content)",
   color: "inherit",
   font: "inherit",
-  fontSize: 12,
+  fontSize: 13,
   p: 0.7,
   resize: "vertical",
 };
@@ -981,7 +981,7 @@ const quietButton = {
   bgcolor: "var(--oh-fill)",
   color: "var(--oh-label)",
   font: "inherit",
-  fontSize: 12,
+  fontSize: 13,
   fontWeight: 600,
   px: 1,
   py: 0.45,

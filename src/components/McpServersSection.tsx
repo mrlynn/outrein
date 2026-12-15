@@ -56,7 +56,7 @@ function parseEnv(text: string): Record<string, string> {
   return env;
 }
 
-const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 };
+const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 };
 
 export function McpServersSection({ onToolsChanged }: Props) {
   const [servers, setServers] = useState<McpServer[]>([]);

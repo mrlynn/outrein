@@ -52,7 +52,7 @@ function Dial<K extends "checkIn" | "newThreads" | "updates">({
 }) {
   return (
     <Box sx={{ mt: 1.25 }}>
-      <Typography id={`dial-${label}`} sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>
+      <Typography id={`dial-${label}`} sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>
         {label}
       </Typography>
       <ToggleButtonGroup
@@ -62,7 +62,7 @@ function Dial<K extends "checkIn" | "newThreads" | "updates">({
         value={value}
         aria-labelledby={`dial-${label}`}
         onChange={(_, v: ProjectStyle[K] | null) => v && onChange(v)}
-        sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontSize: 12, py: 0.4, lineHeight: 1.3 } }}
+        sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontSize: 13, py: 0.4, lineHeight: 1.3 } }}
       >
         {choices.map((c) => (
           <ToggleButton key={c.value} value={c.value}>
@@ -70,7 +70,7 @@ function Dial<K extends "checkIn" | "newThreads" | "updates">({
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
-      {hint && <Typography sx={{ mt: 0.5, fontSize: 11.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>{hint}</Typography>}
+      {hint && <Typography sx={{ mt: 0.5, fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>{hint}</Typography>}
     </Box>
   );
 }
@@ -81,16 +81,16 @@ export function ProjectStyleCard({ style, coordinatorModel, models, onChange }: 
   const set = (patch: Partial<ProjectStyle>) => onChange({ ...s, ...patch }, coordinatorModel ?? null);
   return (
     <Box component="section" aria-label="Working style" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
-      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650 }}>
+      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650 }}>
         Working style
       </Typography>
       <FormControlLabel
-        sx={{ mt: 0.5, ml: 0, width: "100%", justifyContent: "space-between", "& .MuiFormControlLabel-label": { fontSize: 13 } }}
+        sx={{ mt: 0.5, ml: 0, width: "100%", justifyContent: "space-between", "& .MuiFormControlLabel-label": { fontSize: 15 } }}
         labelPlacement="start"
         label="Project chat"
         control={<Switch size="small" checked={s.coordinator} onChange={(e) => set({ coordinator: e.target.checked })} />}
       />
-      <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>
+      <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>
         {s.coordinator
           ? "Talk to the project as a whole. It reads the brief and each thread's report, never whole chats, so a small model can run it."
           : "Turn on to talk to the project as a whole and let it hand work to threads."}
@@ -118,7 +118,7 @@ export function ProjectStyleCard({ style, coordinatorModel, models, onChange }: 
               </MenuItem>
             ))}
           </TextField>
-          <Typography sx={{ mt: 0.5, fontSize: 11.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>
+          <Typography sx={{ mt: 0.5, fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>
             A small, fast model is enough: it routes work, it doesn't write code.
           </Typography>
         </>

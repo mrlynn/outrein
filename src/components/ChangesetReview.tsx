@@ -96,10 +96,10 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 1, position: "sticky", top: 0, bgcolor: "var(--oh-fill)", zIndex: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
             {pending ? "Review changes" : `Changes ${review.status}`}
           </Typography>
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
             {counts(review)}
             {review.verifyCommand ? ` · verify: ${review.verifyCommand}` : ""}
           </Typography>
@@ -121,7 +121,7 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
       {pending && canCommit && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, pb: 1 }}>
           <FormControlLabel
-            sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: 12, whiteSpace: "nowrap" } }}
+            sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: 13, whiteSpace: "nowrap" } }}
             control={
               <Checkbox
                 size="small"
@@ -145,7 +145,7 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
             inputProps={{ "aria-label": "Commit message" }}
             sx={{
               flex: 1,
-              fontSize: 12,
+              fontSize: 13,
               px: 1,
               borderRadius: "6px",
               bgcolor: "var(--oh-elevated)",
@@ -156,12 +156,12 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
         </Box>
       )}
       {!pending && review.commitSha && (
-        <Typography sx={{ mx: 1.5, mb: 1, fontSize: 12, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ mx: 1.5, mb: 1, fontSize: 13, color: "var(--oh-label-2)" }}>
           Committed the applied files as <Box component="span" sx={{ fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)" }}>{review.commitSha}</Box>.
         </Typography>
       )}
       {!pending && review.commitError && (
-        <Typography role="alert" sx={{ mx: 1.5, mb: 1, fontSize: 12, color: "var(--oh-red)", whiteSpace: "pre-wrap" }}>
+        <Typography role="alert" sx={{ mx: 1.5, mb: 1, fontSize: 13, color: "var(--oh-red)", whiteSpace: "pre-wrap" }}>
           The files were written, but the commit failed: {review.commitError}
         </Typography>
       )}
@@ -170,7 +170,7 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
           sx={{
             mx: 1.5,
             mb: 1,
-            fontSize: 12,
+            fontSize: 13,
             whiteSpace: "pre-wrap",
             color: review.verifyOk ? "var(--oh-green)" : "var(--oh-red)",
           }}
@@ -181,8 +181,8 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
       {review.files.map((file) => (
         <Box key={file.path} sx={{ px: 1.5, pb: 1.25 }}>
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-            <Typography sx={{ fontSize: 12, fontFamily: "var(--oh-mono)", fontWeight: 600 }}>{file.path}</Typography>
-            <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
+            <Typography sx={{ fontSize: 13, fontFamily: "var(--oh-mono)", fontWeight: 600 }}>{file.path}</Typography>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
               +{file.additions} −{file.deletions}
               {file.deleted ? " · delete" : file.existed ? "" : " · new"}
               {file.status !== "pending" ? ` · ${file.status}` : ""}
@@ -197,7 +197,7 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
                     [file.path]: (cur[file.path] ?? []).length ? [] : file.hunks.map((h) => h.index),
                   }))
                 }
-                sx={{ ml: "auto", minWidth: 0, fontSize: 11 }}
+                sx={{ ml: "auto", minWidth: 0, fontSize: 12 }}
               >
                 {(picked[file.path] ?? []).length ? "Reject file" : "Keep file"}
               </Button>
@@ -216,14 +216,14 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
                 />
               )}
               <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography sx={{ fontSize: 11, fontFamily: "var(--oh-mono)", color: "var(--oh-label-2)" }}>
+                <Typography sx={{ fontSize: 12, fontFamily: "var(--oh-mono)", color: "var(--oh-label-2)" }}>
                   {hunk.header} +{hunk.additions} −{hunk.deletions}
                 </Typography>
                 <Typography
                   component="pre"
                   sx={{
                     m: 0,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "var(--oh-mono)",
                     whiteSpace: "pre-wrap",
                     wordBreak: "break-word",

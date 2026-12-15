@@ -3,7 +3,7 @@ import { Box, Button, Chip, FormControlLabel, IconButton, MenuItem, Select, Swit
 import DeleteIcon from "@mui/icons-material/DeleteOutlineRounded";
 import { api, type SubagentDef, type SubagentSettings } from "../api";
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 /** The tools a subagent can be limited to when the backend list is not loaded. */
 export const BUILTIN_TOOL_NAMES = [

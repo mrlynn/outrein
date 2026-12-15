@@ -217,9 +217,9 @@ export function Composer({
               boxShadow: "var(--oh-shadow-card)",
             }}
           >
-            <UploadIcon sx={{ fontSize: 36, color: "var(--oh-accent)" }} />
-            <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Drop to attach</Typography>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>PDFs, text, code and images</Typography>
+            <UploadIcon sx={{ fontSize: 38, color: "var(--oh-accent)" }} />
+            <Typography sx={{ fontSize: 17, fontWeight: 600 }}>Drop to attach</Typography>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>PDFs, text, code and images</Typography>
           </Box>
         </Box>
       )}
@@ -284,7 +284,7 @@ export function Composer({
                       px: 1.5,
                       borderRadius: "10px",
                       border: "0.5px dashed var(--oh-separator)",
-                      fontSize: 12,
+                      fontSize: 13,
                       color: "var(--oh-label-2)",
                     }}
                   >
@@ -332,7 +332,7 @@ export function Composer({
                         bgcolor: "var(--oh-label)",
                         color: "var(--oh-content)",
                         "&:hover": { bgcolor: "var(--oh-label)", opacity: 1 },
-                        "& svg": { fontSize: 13 },
+                        "& svg": { fontSize: 15 },
                       }}
                     >
                       <CloseIcon />
@@ -343,7 +343,7 @@ export function Composer({
             )}
             {attached.length > 0 && imageNote}
             {problem && (
-              <Typography role="alert" sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-red)" }}>
+              <Typography role="alert" sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-red)" }}>
                 {problem}
               </Typography>
             )}
@@ -378,14 +378,14 @@ export function Composer({
                   bgcolor: i === active ? "var(--oh-accent-soft)" : "transparent",
                 }}
               >
-                <Typography sx={{ fontSize: 13, fontWeight: 600, fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", color: i === active ? "var(--oh-accent)" : "var(--oh-label)" }}>
+                <Typography sx={{ fontSize: 13.5, fontWeight: 600, fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", color: i === active ? "var(--oh-accent)" : "var(--oh-label)" }}>
                   /{command.name}
                 </Typography>
-                <Typography noWrap sx={{ fontSize: 12, color: "var(--oh-label-2)", flex: 1, minWidth: 0 }}>
+                <Typography noWrap sx={{ fontSize: 13, color: "var(--oh-label-2)", flex: 1, minWidth: 0 }}>
                   {command.description}
                 </Typography>
                 {command.source === "workspace" && (
-                  <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)" }}>project</Typography>
+                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>project</Typography>
                 )}
               </Box>
             ))}
@@ -399,8 +399,8 @@ export function Composer({
           >
             <Tooltip title={suggestionNote ?? "Suggested from your prompt and the last answer"}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, color: "var(--oh-accent)" }}>
-                <SuggestIcon sx={{ fontSize: 14 }} />
-                <Typography sx={{ fontSize: 11.5, fontWeight: 600 }}>Suggested next step</Typography>
+                <SuggestIcon sx={{ fontSize: 16 }} />
+                <Typography sx={{ fontSize: 12.5, fontWeight: 600 }}>Suggested next step</Typography>
               </Box>
             </Tooltip>
             <Box sx={{ flex: 1 }} />
@@ -463,7 +463,7 @@ export function Composer({
               if (canSend) onSend();
             }
           }}
-          sx={{ px: 2, pt: 1.5, pb: 0.5, fontSize: 14, lineHeight: 1.5 }}
+          sx={{ px: 2, pt: 1.5, pb: 0.5, fontSize: 16, lineHeight: 1.5 }}
           inputProps={{
             "aria-label": "Message",
             spellCheck: true,
@@ -532,7 +532,7 @@ export function Composer({
                   "&:hover": { bgcolor: "var(--oh-label)", color: "var(--oh-content)", opacity: 0.85 },
                 }}
               >
-                <StopIcon sx={{ fontSize: 16 }} />
+                <StopIcon sx={{ fontSize: 18 }} />
               </IconButton>
             </Tooltip>
           ) : (
@@ -545,14 +545,14 @@ export function Composer({
                 height: 28,
                 borderRadius: "50%",
                 bgcolor: "var(--oh-accent)",
-                color: "#fff",
+                color: "var(--oh-on-accent)",
                 transition: "transform 120ms, opacity 120ms",
-                "&:hover": { bgcolor: "var(--oh-accent)", color: "#fff", filter: "brightness(1.08)" },
+                "&:hover": { bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", filter: "brightness(1.08)" },
                 "&:active": { transform: "scale(0.92)" },
                 "&.Mui-disabled": { bgcolor: "var(--oh-fill-2)", color: "var(--oh-label-3)" },
               }}
             >
-              <ArrowUpIcon sx={{ fontSize: 18 }} />
+              <ArrowUpIcon sx={{ fontSize: 20 }} />
             </IconButton>
           )}
         </Box>
@@ -575,7 +575,7 @@ function SuggestionAction({ label, keyHint, onClick }: { label: string; keyHint:
         display: "inline-flex",
         alignItems: "center",
         gap: 0.5,
-        fontSize: 11.5,
+        fontSize: 12.5,
         color: "var(--oh-label-2)",
         borderRadius: "5px",
         px: 0.5,
@@ -588,7 +588,7 @@ function SuggestionAction({ label, keyHint, onClick }: { label: string; keyHint:
         component="kbd"
         sx={{
           fontFamily: "inherit",
-          fontSize: 10.5,
+          fontSize: 11.5,
           px: 0.5,
           borderRadius: "4px",
           border: "0.5px solid var(--oh-separator)",
@@ -629,7 +629,7 @@ export function ComposerChip({ icon, label, active, onClick, tooltip, disabled, 
         height: 26,
         px: 1,
         borderRadius: "7px",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 500,
         whiteSpace: "nowrap",
         maxWidth: 220,
@@ -639,7 +639,7 @@ export function ComposerChip({ icon, label, active, onClick, tooltip, disabled, 
         "&:hover:not(:disabled)": { bgcolor: active ? "var(--oh-accent-soft)" : "var(--oh-fill)", color: active ? "var(--oh-accent)" : "var(--oh-label)" },
         "&:disabled": { opacity: 0.5 },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
-        "& svg": { fontSize: 15 },
+        "& svg": { fontSize: 17 },
         "& .oh-chip-label": { overflow: "hidden", textOverflow: "ellipsis" },
       }}
     >
@@ -701,14 +701,14 @@ export function VisionWarning({
         : "nothing about it says it can read images";
   return (
     <Box role="note" sx={{ mt: 0.75, display: "flex", alignItems: "baseline", gap: 1, flexWrap: "wrap" }}>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
         {model} can't read images: {why}. Pick a vision model, or remove the images to send.
       </Typography>
       <Box
         component="button"
         type="button"
         onClick={onOverride}
-        sx={{ all: "unset", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--oh-accent)", "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
+        sx={{ all: "unset", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--oh-accent)", "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
       >
         This model can see
       </Box>

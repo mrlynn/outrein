@@ -181,12 +181,12 @@ export function ExploreView({
           />
         )}
         {page?.detectedVramGb != null && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
             About {page.detectedVramGb.toFixed(0)} GB detected
           </Typography>
         )}
         {page?.hubFromCache && source === "hub" && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Saved copy</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Saved copy</Typography>
         )}
       </Box>
 
@@ -245,14 +245,14 @@ export function ExploreView({
 
       {explainers.length > 0 && (
         <Box component="details" sx={{ mt: 4 }}>
-          <Box component="summary" sx={{ fontSize: 13, fontWeight: 600, cursor: "pointer", color: "var(--oh-label)" }}>
+          <Box component="summary" sx={{ fontSize: 15, fontWeight: 600, cursor: "pointer", color: "var(--oh-label)" }}>
             Learn
           </Box>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.75, mt: 1.5, maxWidth: 680 }}>
             {explainers.map((item) => (
               <Box key={item.id}>
-                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{item.title}</Typography>
-                <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label-2)", mt: 0.25 }}>{item.body}</Typography>
+                <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{item.title}</Typography>
+                <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", mt: 0.25 }}>{item.body}</Typography>
               </Box>
             ))}
           </Box>
@@ -279,7 +279,7 @@ const fieldSx = {
   border: 0,
   outline: 0,
   font: "inherit",
-  fontSize: 15,
+  fontSize: 17,
   px: 1.75,
   py: 1.15,
   borderRadius: "var(--oh-radius-md)",
@@ -308,7 +308,7 @@ function FilterSelect({
       sx={{
         border: 0,
         font: "inherit",
-        fontSize: 13,
+        fontSize: 15,
         fontWeight: 500,
         color: "var(--oh-label)",
         bgcolor: "var(--oh-fill)",
@@ -337,7 +337,7 @@ function FilterToggle({ label, on, onClick }: { label: string; on: boolean; onCl
         border: 0,
         cursor: "pointer",
         font: "inherit",
-        fontSize: 13,
+        fontSize: 15,
         fontWeight: 500,
         px: 1.2,
         py: 0.5,
@@ -346,7 +346,7 @@ function FilterToggle({ label, on, onClick }: { label: string; on: boolean; onCl
         bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)",
       }}
     >
-      {on && <CheckIcon sx={{ fontSize: 14, color: "var(--oh-accent)" }} />}
+      {on && <CheckIcon sx={{ fontSize: 16, color: "var(--oh-accent)" }} />}
       {label}
     </Box>
   );
@@ -375,12 +375,12 @@ function VariantCard({
   return (
     <Box className="oh-card" sx={{ p: 2 }}>
       <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.35 }}>
-        <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
+        <Typography sx={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
           {title}
         </Typography>
         <FitPill fit={variant.fit} />
       </Box>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1.25 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25 }}>
         {variant.publisher ?? "Hugging Face"}
         {variant.quant ? ` · ${variant.quant}` : ""}
         {variant.sizeBytes ? ` · ${formatBytes(variant.sizeBytes)}` : ""}
@@ -388,11 +388,11 @@ function VariantCard({
       <Box sx={{ display: "flex", flexDirection: "column", gap: 0.4, mb: 1.5 }}>
         {variant.files.slice(0, 6).map((file) => (
           <Box key={file.filename} sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, width: 72 }}>{file.quant}</Typography>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flex: 1 }} noWrap>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, width: 72 }}>{file.quant}</Typography>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", flex: 1 }} noWrap>
               {file.filename}
             </Typography>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
               {formatBytes(file.size)}
             </Typography>
             <FitPill fit={fileFit(file.size, detectedGb)} />
@@ -427,8 +427,8 @@ function PullErrorView({ raw, startOpen }: { raw: string; startOpen: boolean }) 
         bgcolor: "var(--oh-fill)",
       }}
     >
-      <Typography sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.4, mb: 0.5 }}>{info.message}</Typography>
-      <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{info.next}</Typography>
+      <Typography sx={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, mb: 0.5 }}>{info.message}</Typography>
+      <Typography sx={{ fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{info.next}</Typography>
       <Box
         component="button"
         type="button"
@@ -442,7 +442,7 @@ function PullErrorView({ raw, startOpen }: { raw: string; startOpen: boolean }) 
           background: "transparent",
           color: "var(--oh-accent)",
           font: "inherit",
-          fontSize: 13,
+          fontSize: 15,
           cursor: "pointer",
         }}
       >
@@ -456,7 +456,7 @@ function PullErrorView({ raw, startOpen }: { raw: string; startOpen: boolean }) 
             mt: 1,
             mb: 0,
             fontFamily: "var(--oh-mono)",
-            fontSize: 12,
+            fontSize: 13,
             lineHeight: 1.45,
             whiteSpace: "pre-wrap",
             color: "var(--oh-label-2)",
@@ -491,23 +491,23 @@ function ModelTile({ card, explainers, onOpen }: { card: ModelCard; explainers: 
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <Typography sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
+        <Typography sx={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em", flex: 1 }} noWrap>
           {card.name}
         </Typography>
         {card.vision && (
           <Tooltip title="Reads images: paste or drop one into a chat, or run the Vision probes">
-            <VisibilityIcon aria-label="Reads images" sx={{ fontSize: 15, color: "var(--oh-label-2)" }} />
+            <VisibilityIcon aria-label="Reads images" sx={{ fontSize: 17, color: "var(--oh-label-2)" }} />
           </Tooltip>
         )}
         {card.installed && (
-          <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-accent)" }}>Installed</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-accent)" }}>Installed</Typography>
         )}
       </Box>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }} noWrap>
         {card.publisher || card.source}
         {meta ? ` · ${meta}` : ""}
       </Typography>
-      <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: "var(--oh-label)", flex: 1 }}>
+      <Typography sx={{ fontSize: 15, lineHeight: 1.4, color: "var(--oh-label)", flex: 1 }}>
         {tileFacts(card)}
         {card.quantization ? (
           <>
@@ -518,15 +518,15 @@ function ModelTile({ card, explainers, onOpen }: { card: ModelCard; explainers: 
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
         {card.sizeBytes != null && card.sizeBytes > 0 && (
-          <Typography sx={{ fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
             {formatBytes(card.sizeBytes)}
           </Typography>
         )}
         {card.downloads != null && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatCount(card.downloads)} downloads</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatCount(card.downloads)} downloads</Typography>
         )}
         {card.likes != null && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatCount(card.likes)} likes</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatCount(card.likes)} likes</Typography>
         )}
       </Box>
     </Box>
@@ -703,7 +703,7 @@ function ModelDetail({
       {error && <ErrorNote>{error}</ErrorNote>}
       {profile && (
         <>
-          <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 680, mt: -1, mb: 3 }}>
+          <Typography sx={{ fontSize: 17, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 680, mt: -1, mb: 3 }}>
             {profile.summary}
           </Typography>
 
@@ -722,7 +722,7 @@ function ModelDetail({
           </Box>
 
           {profile.visionNote && (
-            <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 640, mt: -1, mb: 2.5 }}>
+            <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 640, mt: -1, mb: 2.5 }}>
               <Box component="span" sx={{ fontWeight: 600, color: "var(--oh-label)" }}>
                 {profile.vision ? "Vision. " : "No vision. "}
               </Box>
@@ -749,7 +749,7 @@ function ModelDetail({
                 bgcolor: "var(--oh-fill)",
               }}
             >
-              <Typography sx={{ fontSize: 14, lineHeight: 1.45 }}>{profile.pullNote}</Typography>
+              <Typography sx={{ fontSize: 16, lineHeight: 1.45 }}>{profile.pullNote}</Typography>
             </Box>
           )}
 
@@ -758,8 +758,8 @@ function ModelDetail({
               <Box sx={{ display: "flex", flexDirection: "column", gap: 0.35, maxWidth: 640 }}>
                 {profile.quantEstimates.map((row) => (
                   <Box key={row.quant} sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
-                    <Typography sx={{ fontSize: 13, fontWeight: 600, width: 72 }}>{row.quant}</Typography>
-                    <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", flex: 1 }}>
+                    <Typography sx={{ fontSize: 15, fontWeight: 600, width: 72 }}>{row.quant}</Typography>
+                    <Typography sx={{ fontSize: 15, fontVariantNumeric: "tabular-nums", flex: 1 }}>
                       {formatBytes(row.bytes)}
                     </Typography>
                     <FitPill fit={row.fit} />
@@ -772,7 +772,7 @@ function ModelDetail({
           {(profile.variants.length > 0 || profile.variantsNote) && (
             <Section title="GGUF versions">
               {profile.variantsNote && (
-                <Typography sx={{ fontSize: 14, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: 640, mb: 1.5 }}>
+                <Typography sx={{ fontSize: 16, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: 640, mb: 1.5 }}>
                   {profile.variantsNote}
                 </Typography>
               )}
@@ -805,13 +805,13 @@ function ModelDetail({
                 >
                   {installed ? "Installed" : "Install"}
                 </Button>
-                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                   {pulling ?? [profile.quantization, formatBytes(profile.vramBytes)].filter((part) => part && part !== "—").join(" · ")}
                 </Typography>
               </Box>
             )}
             {profile.cached && (
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Opened from the saved copy</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Opened from the saved copy</Typography>
             )}
           </Box>
 
@@ -851,7 +851,7 @@ function ModelDetail({
 
           <Section title="Benchmarks claimed on the model card">
             {profile.benchmarks.length === 0 ? (
-              <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>
+              <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)" }}>
                 This card does not state a score this app knows how to read.
               </Typography>
             ) : (
@@ -864,11 +864,11 @@ function ModelDetail({
               <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
                 {profile.gguf.slice(0, 8).map((file) => (
                   <Box key={file.filename} sx={{ display: "flex", gap: 1.5, alignItems: "baseline" }}>
-                    <Typography sx={{ fontSize: 13, fontWeight: 600, width: 72 }}>{file.quant}</Typography>
-                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", flex: 1 }} noWrap>
+                    <Typography sx={{ fontSize: 15, fontWeight: 600, width: 72 }}>{file.quant}</Typography>
+                    <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", flex: 1 }} noWrap>
                       {file.filename}
                     </Typography>
-                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatBytes(file.size)}</Typography>
+                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatBytes(file.size)}</Typography>
                   </Box>
                 ))}
               </Box>
@@ -900,7 +900,7 @@ function ModelDetail({
               </Button>
               {advanced && (
                 <>
-                  <Typography sx={{ mt: 1, mb: 1, fontSize: 13, color: "var(--oh-label-2)", maxWidth: 640 }}>
+                  <Typography sx={{ mt: 1, mb: 1, fontSize: 15, color: "var(--oh-label-2)", maxWidth: 640 }}>
                     Highlighted pieces are special tokens, role markers, and the slot where the tool list goes. The model server applies this template; the harness sends messages.
                   </Typography>
                   <HighlightedBlock text={[profile.parameters, profile.chatTemplate, profile.modelfile].filter(Boolean).join("\n\n")} />
@@ -917,8 +917,8 @@ function ModelDetail({
 function HeroStat({ label, value, term }: { label: string; value: string; term?: Explainer }) {
   return (
     <Box>
-      <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.35 }}>{label}</Typography>
-      <Typography sx={{ fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.35 }}>{label}</Typography>
+      <Typography sx={{ fontSize: 24, fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
         {term ? <Term explainer={term}>{value}</Term> : value}
       </Typography>
     </Box>
@@ -948,8 +948,8 @@ function MemoryBar({
   return (
     <Box sx={{ mb: 3, maxWidth: 640 }}>
       <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.75, gap: 2 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Memory</Typography>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Memory</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
           {formatBytes(weightBytes)} weights + {formatBytes(kv)} cache
           {detectedGb != null ? ` · ${detectedGb.toFixed(0)} GB detected` : ""}
           {over ? " · over the detected memory" : ""}
@@ -991,7 +991,7 @@ function MemoryBar({
         )}
       </Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1.25 }}>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", width: 108, fontVariantNumeric: "tabular-nums" }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", width: 108, fontVariantNumeric: "tabular-nums" }}>
           {context.toLocaleString()} tokens
         </Typography>
         <Box
@@ -1006,7 +1006,7 @@ function MemoryBar({
           sx={{ flex: 1, accentColor: "var(--oh-accent)" }}
         />
       </Box>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.75 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.75 }}>
         The orange segment is an estimate of the cache at this context length. It grows as the window grows. The mark is detected memory.
       </Typography>
     </Box>
@@ -1026,13 +1026,13 @@ function QuietFact({
 }) {
   return (
     <Box>
-      <Typography component="dt" sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+      <Typography component="dt" sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
         {label}
       </Typography>
-      <Typography component="dd" sx={{ m: 0, fontSize: 14, fontWeight: 600 }}>
+      <Typography component="dd" sx={{ m: 0, fontSize: 16, fontWeight: 600 }}>
         {term ? <Term explainer={term}>{value}</Term> : value}
       </Typography>
-      {note && <Typography sx={{ fontSize: 12, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.25 }}>{note}</Typography>}
+      {note && <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.25 }}>{note}</Typography>}
     </Box>
   );
 }
@@ -1054,7 +1054,7 @@ function FingerprintBlock({
   const label = plan?.missingProbeIds.length ? "Fingerprint this model" : "Add a sample";
   if (!local && !measured) {
     return (
-      <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", maxWidth: 640, mb: 3, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", maxWidth: 640, mb: 3, lineHeight: 1.45 }}>
         A fingerprint appears after you run probes on the installed copy of this model.
       </Typography>
     );
@@ -1068,7 +1068,7 @@ function FingerprintBlock({
           <Button variant="contained" onClick={onMeasure} disabled={measuring}>
             {measuring ? "Measuring…" : label}
           </Button>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.6 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.6 }}>
             {plan?.missingProbeIds.length
               ? `Runs ${probeIds.length} probes for the axes that have no local samples.`
               : `Runs ${probeIds.length} probes again so a dashed axis gets another sample.`}
@@ -1082,7 +1082,7 @@ function FingerprintBlock({
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Box sx={{ mb: 3.5 }}>
-      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em", mb: 1.25 }}>
+      <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600, letterSpacing: "-0.01em", mb: 1.25 }}>
         {title}
       </Typography>
       {children}
@@ -1106,7 +1106,7 @@ function BenchmarkPlot({ claims }: { claims: BenchmarkClaim[] }) {
           const pct = score == null ? 0 : Math.max(0, Math.min(100, score));
           return (
             <Box key={`${claim.name}-${claim.score}`} sx={{ display: "grid", gridTemplateColumns: "120px 1fr 48px", gap: 1.25, alignItems: "center" }}>
-              <Typography sx={{ fontSize: 13 }} noWrap>
+              <Typography sx={{ fontSize: 15 }} noWrap>
                 {claim.name}
               </Typography>
               <Box sx={{ position: "relative", height: 8, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
@@ -1122,18 +1122,18 @@ function BenchmarkPlot({ claims }: { claims: BenchmarkClaim[] }) {
                   }}
                 />
               </Box>
-              <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{claim.score}</Typography>
+              <Typography sx={{ fontSize: 15, fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{claim.score}</Typography>
             </Box>
           );
         })}
       </Box>
       <Box component="details" sx={{ mt: 1.25 }}>
-        <Box component="summary" sx={{ fontSize: 12, color: "var(--oh-label-2)", cursor: "pointer" }}>
+        <Box component="summary" sx={{ fontSize: 13, color: "var(--oh-label-2)", cursor: "pointer" }}>
           Claimed on the model card
         </Box>
         <Box sx={{ mt: 1, display: "flex", flexDirection: "column", gap: 0.6 }}>
           {claims.map((claim) => (
-            <Typography key={`${claim.name}-src`} sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+            <Typography key={`${claim.name}-src`} sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
               {claim.name}: {claim.source}
               {claim.excerpt ? ` — “${claim.excerpt}”` : ""}
             </Typography>
@@ -1156,7 +1156,7 @@ function HighlightedBlock({ text }: { text: string }) {
         overflow: "auto",
         borderRadius: "var(--oh-radius-md)",
         bgcolor: "var(--oh-code)",
-        fontSize: 12,
+        fontSize: 13,
         lineHeight: 1.55,
         whiteSpace: "pre-wrap",
       }}

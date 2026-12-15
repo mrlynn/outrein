@@ -163,7 +163,7 @@ export function ScreenFrame({
         ref={headRef}
         sx={{
           fontFamily: "var(--oh-font-display)",
-          fontSize: 32,
+          fontSize: 34,
           fontWeight: 600,
           letterSpacing: "-0.022em",
           lineHeight: 1.1,
@@ -303,7 +303,7 @@ export function TabBar<T extends string>({
               border: 0,
               cursor: "pointer",
               font: "inherit",
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: 600,
               px: 1.4,
               py: 0.55,
@@ -369,16 +369,16 @@ export function ChoiceRow({
       }}
     >
       <Box sx={{ width: 16, height: 18, display: "grid", placeItems: "center", color: "var(--oh-accent)", flexShrink: 0 }}>
-        {selected ? <CheckIcon sx={{ fontSize: 16 }} /> : mark ? <MarkGlyph mark={mark} /> : null}
+        {selected ? <CheckIcon sx={{ fontSize: 18 }} /> : mark ? <MarkGlyph mark={mark} /> : null}
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35 }}>{title}</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>{title}</Typography>
         {detail && (
-          <Typography sx={{ fontSize: 12, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.15 }}>{detail}</Typography>
+          <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.15 }}>{detail}</Typography>
         )}
       </Box>
       {meta && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
           {meta}
         </Typography>
       )}
@@ -430,8 +430,8 @@ export function Term({
         slotProps={{ paper: { sx: { mt: 0.75, maxWidth: 320 } } }}
       >
         <Box sx={{ p: 1.5 }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{explainer.title}</Typography>
-          <Typography sx={{ mt: 0.5, fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{explainer.body}</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{explainer.title}</Typography>
+          <Typography sx={{ mt: 0.5, fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{explainer.body}</Typography>
         </Box>
       </Popover>
     </>
@@ -457,7 +457,7 @@ export function BackButton({ onClick }: { onClick: () => void }) {
         bgcolor: "transparent",
         color: "var(--oh-accent)",
         font: "inherit",
-        fontSize: 13,
+        fontSize: 15,
         fontWeight: 500,
         cursor: "pointer",
         px: 0.5,
@@ -466,7 +466,7 @@ export function BackButton({ onClick }: { onClick: () => void }) {
         "&:hover": { bgcolor: "var(--oh-fill)" },
       }}
     >
-      <ArrowBackIcon sx={{ fontSize: 16 }} />
+      <ArrowBackIcon sx={{ fontSize: 18 }} />
       Back
     </Box>
   );

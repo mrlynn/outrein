@@ -91,7 +91,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         }}
         sx={{ p: 0.5 }}
       >
-        {done ? <CheckIcon sx={{ fontSize: 14 }} /> : <ContentCopyIcon sx={{ fontSize: 14 }} />}
+        {done ? <CheckIcon sx={{ fontSize: 16 }} /> : <ContentCopyIcon sx={{ fontSize: 16 }} />}
       </IconButton>
     </Tooltip>
   );
@@ -128,20 +128,20 @@ export function MarkdownText({ text }: { text: string }) {
     <Box
       className="selectable"
       sx={{
-        fontSize: 14,
+        fontSize: 16,
         lineHeight: 1.6,
         wordBreak: "break-word",
         "& > :first-of-type": { mt: 0 },
         "& p": { my: 1 },
         "& ul, & ol": { pl: 2.5, my: 1 },
-        "& h1": { fontSize: 22, fontWeight: 600, mt: 2, mb: 1 },
-        "& h2": { fontSize: 18, fontWeight: 600, mt: 2, mb: 0.75 },
-        "& h3": { fontSize: 15, fontWeight: 600, mt: 2, mb: 0.75 },
+        "& h1": { fontSize: 24, fontWeight: 600, mt: 2, mb: 1 },
+        "& h2": { fontSize: 20, fontWeight: 600, mt: 2, mb: 0.75 },
+        "& h3": { fontSize: 17, fontWeight: 600, mt: 2, mb: 0.75 },
         "& a": { color: "var(--oh-accent)", textDecoration: "none" },
         "& code": { fontFamily: "var(--oh-mono)", fontSize: "0.88em" },
         "& :not(pre) > code": { px: 0.5, py: 0.1, borderRadius: "4px", bgcolor: "var(--oh-fill)" },
         "& blockquote": { m: 0, pl: 1.5, borderLeft: "3px solid var(--oh-separator)", color: "var(--oh-label-2)" },
-        "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 13 },
+        "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 15 },
         "& th, & td": { borderBottom: "0.5px solid var(--oh-separator)", px: 1, py: 0.5, textAlign: "left" },
         "& img": { maxWidth: "100%" },
       }}
@@ -169,7 +169,7 @@ function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) 
           alignItems: "center",
           gap: 0.25,
           cursor: "pointer",
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: 600,
           color: "var(--oh-label-2)",
           borderRadius: "6px",
@@ -178,7 +178,7 @@ function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) 
           "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
         }}
       >
-        <ChevronRightIcon sx={{ fontSize: 16, transform: open ? "rotate(90deg)" : "none", transition: "transform 160ms" }} />
+        <ChevronRightIcon sx={{ fontSize: 18, transform: open ? "rotate(90deg)" : "none", transition: "transform 160ms" }} />
         {streaming && !open ? "Reasoning…" : "Reasoning"}
       </Box>
       <Collapse in={open} timeout={160}>
@@ -194,7 +194,7 @@ function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) 
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",
             fontFamily: "var(--oh-mono)",
-            fontSize: 12,
+            fontSize: 13,
             lineHeight: 1.5,
             color: "var(--oh-label-2)",
             bgcolor: "var(--oh-code)",
@@ -229,7 +229,7 @@ export function ModelLabel({ model, route }: { model: string; route?: string | n
           <Typography
             component="span"
             sx={{
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 700,
               letterSpacing: 0.2,
               px: 0.6,
@@ -313,10 +313,10 @@ export function MessageBubble({
               }
             }}
             inputProps={{ "aria-label": "Edit message" }}
-            sx={{ fontSize: 14, lineHeight: 1.5 }}
+            sx={{ fontSize: 16, lineHeight: 1.5 }}
           />
           <Box sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 1, mt: 0.75 }}>
-            <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)", mr: "auto" }}>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", mr: "auto" }}>
               Sends again from here. The old version stays one click away.
             </Typography>
             <Button size="small" onClick={() => setEditing(null)}>
@@ -384,7 +384,7 @@ export function MessageBubble({
             py: 1,
             borderRadius: "16px 16px 4px 16px",
             bgcolor: "var(--oh-accent-soft)",
-            fontSize: 14,
+            fontSize: 16,
             lineHeight: 1.5,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",
@@ -408,7 +408,7 @@ export function MessageBubble({
                   aria-label="Edit message"
                   sx={{ p: 0.5, color: "var(--oh-label-2)" }}
                 >
-                  <EditIcon sx={{ fontSize: 14 }} />
+                  <EditIcon sx={{ fontSize: 16 }} />
                 </IconButton>
               </span>
             </Tooltip>
@@ -419,7 +419,7 @@ export function MessageBubble({
             <Button
               size="small"
               onClick={onRevert}
-              sx={{ mt: 0.25, minWidth: 0, px: 1, fontSize: 12, fontWeight: 500, textTransform: "none", color: "var(--oh-label-2)" }}
+              sx={{ mt: 0.25, minWidth: 0, px: 1, fontSize: 13, fontWeight: 500, textTransform: "none", color: "var(--oh-label-2)" }}
             >
               {reverted ? "Restore again" : "Revert this turn"}
             </Button>
@@ -452,7 +452,7 @@ export function MessageBubble({
       {empty && streaming && !thought && (
         <Typography
           sx={{
-            fontSize: 14,
+            fontSize: 16,
             fontWeight: 500,
             color: "transparent",
             background:
@@ -476,7 +476,7 @@ export function MessageBubble({
         <Box
           className="selectable"
           sx={{
-            fontSize: 14,
+            fontSize: 16,
             lineHeight: 1.6,
             maxWidth: "72ch",
             wordBreak: "break-word",
@@ -485,12 +485,12 @@ export function MessageBubble({
             "& p": { my: 1 },
             "& ul, & ol": { pl: 2.5, my: 1 },
             "& li": { my: 0.25 },
-            "& h1, & h2, & h3": { fontSize: 15, fontWeight: 600, mt: 2, mb: 0.75 },
+            "& h1, & h2, & h3": { fontSize: 17, fontWeight: 600, mt: 2, mb: 0.75 },
             "& a": { color: "var(--oh-accent)", textDecoration: "none" },
             "& code": { fontFamily: "var(--oh-mono)", fontSize: "0.88em" },
             "& :not(pre) > code": { px: 0.5, py: 0.1, borderRadius: "4px", bgcolor: "var(--oh-fill)" },
             "& blockquote": { m: 0, pl: 1.5, borderLeft: "3px solid var(--oh-separator)", color: "var(--oh-label-2)" },
-            "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 13 },
+            "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 15 },
             "& th, & td": { borderBottom: "0.5px solid var(--oh-separator)", px: 1, py: 0.5, textAlign: "left" },
             ...(streaming && {
               "& > :last-child::after": {

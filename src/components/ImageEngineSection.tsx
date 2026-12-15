@@ -94,7 +94,7 @@ function Chip({ children, tone }: { children: React.ReactNode; tone?: "warn" | "
         py: "1px",
         mr: 0.75,
         borderRadius: "var(--oh-radius-xs, 6px)",
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 500,
         color,
         bgcolor: `color-mix(in srgb, ${color} 12%, transparent)`,
@@ -464,7 +464,7 @@ export function ImageEngineSection({ settings, update, onSaved, onStatus, fixtur
       )}
 
       <Dialog open={confirm !== null} onClose={() => setConfirm(null)}>
-        <DialogTitle sx={{ fontSize: 15 }}>
+        <DialogTitle sx={{ fontSize: 17 }}>
           {confirm?.kind === "model" ? `Remove ${confirm.model.name} ${confirm.model.quant}?` : "Remove the image engine?"}
         </DialogTitle>
         <DialogContent>

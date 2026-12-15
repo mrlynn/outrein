@@ -18,12 +18,12 @@ export function GuessBoard({
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
       {probes.map((probe) => (
         <Box key={probe.id} role="radiogroup" aria-label={`Which model will pass ${probe.title}?`}>
-          <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 0.4 }}>{probe.title}</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 0.4 }}>{probe.title}</Typography>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.25 }}>
             {models.map((model) => {
               const id = `guess-${probe.id}-${model}`;
               return (
-                <Box component="label" key={model} htmlFor={id} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: 13, cursor: "pointer" }}>
+                <Box component="label" key={model} htmlFor={id} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: 15, cursor: "pointer" }}>
                   <input
                     id={id}
                     type="radio"
@@ -62,16 +62,16 @@ export function GuessReport({
   const titleFor = (id: string) => probes.find((probe) => probe.id === id)?.title ?? id;
   return (
     <Box component="section" aria-label="Your guesses" sx={{ mt: 2 }}>
-      <Typography sx={{ fontSize: 15, fontWeight: 650 }}>
+      <Typography sx={{ fontSize: 17, fontWeight: 650 }}>
         Intuition {score.correct} of {score.total}
         {score.score != null ? ` · ${Math.round(score.score * 100)}%` : ""}
       </Typography>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>
         A guess is right when the model you picked passed that probe. This is a running score across your runs on this machine.
       </Typography>
       <Box component="ul" sx={{ listStyle: "none", m: 0, mt: 1, p: 0 }}>
         {graded.map((row) => (
-          <Typography component="li" key={`${row.probeId}-${row.model}`} sx={{ fontSize: 13, py: 0.3 }}>
+          <Typography component="li" key={`${row.probeId}-${row.model}`} sx={{ fontSize: 15, py: 0.3 }}>
             {titleFor(row.probeId)}: you picked {modelName(row.model)} · {row.correct ? "right" : "missed"}
           </Typography>
         ))}
@@ -102,7 +102,7 @@ export function PredictionFlow({
   }
   return (
     <Box>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25, maxWidth: 640 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25, maxWidth: 640 }}>
         For each probe, tap the model you think will pass. You can look at the score after the run.
       </Typography>
       <GuessBoard

@@ -236,7 +236,7 @@ export function Hypnogram({ spans, now, height = 44, light = true }: { spans: St
             sx={{
               flex: `${ends[i] - Date.parse(s.startedAt)} 1 0`,
               visibility: (ends[i] - Date.parse(s.startedAt)) / (t1 - t0) < 0.08 ? "hidden" : "visible",
-              fontSize: 10,
+              fontSize: 11,
               color: light ? "rgba(200,210,240,0.6)" : "var(--oh-label-3)",
               minWidth: 0,
             }}
@@ -309,12 +309,12 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
           gap: 1,
         }}
       >
-        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 34, fontWeight: 600, letterSpacing: 0.2 }}>{title}</Typography>
-        <Typography aria-live="polite" sx={{ fontSize: 15, color: "rgba(220,228,255,0.85)" }}>
+        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 36, fontWeight: 600, letterSpacing: 0.2 }}>{title}</Typography>
+        <Typography aria-live="polite" sx={{ fontSize: 17, color: "rgba(220,228,255,0.85)" }}>
           {stageLine(status)}
         </Typography>
         {status.detail && status.state === "asleep" && (
-          <Typography noWrap sx={{ fontSize: 13, fontStyle: "italic", color: "rgba(255,220,160,0.8)", maxWidth: 560 }}>
+          <Typography noWrap sx={{ fontSize: 15, fontStyle: "italic", color: "rgba(255,220,160,0.8)", maxWidth: 560 }}>
             dreaming about {status.detail}
           </Typography>
         )}
@@ -336,7 +336,7 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
           >
             {status.state === "drowsy" ? "Stay Awake" : "Wake Up"}
           </Button>
-          <Typography sx={{ fontSize: 12, color: "rgba(200,210,240,0.6)" }}>
+          <Typography sx={{ fontSize: 13, color: "rgba(200,210,240,0.6)" }}>
             {status.state === "drowsy" ? "Esc cancels." : `${since ? `Asleep for ${since} · ` : ""}Esc wakes it. What it learned so far is kept.`}
           </Typography>
         </Box>

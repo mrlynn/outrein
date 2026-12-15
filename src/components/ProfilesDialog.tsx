@@ -109,7 +109,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
           <List dense>
             {profiles.map((p) => (
               <ListItemButton key={p.id} selected={p.id === editing?.id} onClick={() => setEditing(p)}>
-              <Box component="span" aria-hidden sx={{ width: 26, fontSize: 18, flexShrink: 0 }}>
+              <Box component="span" aria-hidden sx={{ width: 26, fontSize: 20, flexShrink: 0 }}>
                 {p.icon || "🤖"}
               </Box>
               <ListItemText
@@ -153,7 +153,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
                     sx={{
                       width: 30,
                       height: 30,
-                      fontSize: 17,
+                      fontSize: 19,
                       border: 0,
                       borderRadius: "7px",
                       cursor: "pointer",
@@ -266,7 +266,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               }
               label="Review edits before writing"
             />
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: -1 }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: -1 }}>
               write_file and search_replace stay pending until you apply them. The model still sees the proposed files. Chats can override this.
             </Typography>
             <FormControlLabel
@@ -278,7 +278,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
               }
               label="Plan first"
             />
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: -1 }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: -1 }}>
               Each turn starts in plan mode. The model may only read until you approve, edit, or reject its plan. Chats can override this.
             </Typography>
             <FormControlLabel
@@ -306,7 +306,7 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
                         <FormControlLabel
                           key={t.name}
                           control={<Checkbox size="small" checked={allowed(t.name)} onChange={(e) => toggleTool(t.name, e.target.checked)} />}
-                          label={<Typography sx={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12 }}>{t.name}</Typography>}
+                          label={<Typography sx={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 13 }}>{t.name}</Typography>}
                         />
                       ))}
                     {servers.map((s) => {

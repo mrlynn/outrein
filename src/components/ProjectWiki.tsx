@@ -5,7 +5,7 @@ import { api, type WikiInfo, type WikiPage } from "../api";
 import { addFiles, type ReadFile } from "../ui/files";
 import { MarkdownText } from "./MessageBubble";
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 /** What "Check the wiki" asks the model to do: Karpathy's lint pass. */
 export const LINT_PROMPT =
@@ -118,10 +118,10 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
   if (!wiki.enabled) {
     return (
       <Box component="section" aria-label="Wiki" sx={box}>
-        <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650, mb: 0.25 }}>
+        <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.25 }}>
           Wiki
         </Typography>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
           Give the project a memory that grows. The model reads the wiki before it works and files what it learns into short
           Markdown pages: how things work, what was decided and why. A small model pays for an index and a few pages instead of
           rereading everything. You can add documents for it to digest.
@@ -130,7 +130,7 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
           Start a wiki
         </Button>
         {error && (
-          <Typography role="alert" sx={{ mt: 1, fontSize: 12, color: "var(--oh-red)" }}>
+          <Typography role="alert" sx={{ mt: 1, fontSize: 13, color: "var(--oh-red)" }}>
             {error}
           </Typography>
         )}
@@ -140,7 +140,7 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
 
   return (
     <Box component="section" aria-label="Wiki" sx={box}>
-      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650 }}>
+      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650 }}>
         Wiki · {wiki.pages.length} {wiki.pages.length === 1 ? "page" : "pages"}
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, mx: -0.75, flexWrap: "wrap", "& .MuiButton-root": { minWidth: 0, px: 0.75 } }}>
@@ -174,13 +174,13 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
           }}
         />
       </Box>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
         Chats in this project read the index and update pages as they learn. Open a page to read or edit it.
       </Typography>
 
       {added.length > 0 && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1, p: 1, borderRadius: "8px", bgcolor: "var(--oh-fill, rgba(0,0,0,0.04))" }}>
-          <Typography sx={{ flex: 1, fontSize: 12 }}>
+          <Typography sx={{ flex: 1, fontSize: 13 }}>
             Added {added.length === 1 ? added[0] : `${added.length} sources`}. Ingesting reads {added.length === 1 ? "it" : "them"}{" "}
             and files what matters into pages.
           </Typography>
@@ -199,14 +199,14 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
       )}
 
       {wiki.pages.length === 0 ? (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
           No pages yet. Start a chat in the project, or add sources and ingest them.
         </Typography>
       ) : (
         <Box role="list" aria-label="Wiki pages" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
           {groups.map(([category, pages]) => (
             <Box key={category}>
-              <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4 }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4 }}>
                 {category}
               </Typography>
               {pages.map((p) => (
@@ -230,11 +230,11 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
                     "&:hover": { bgcolor: "var(--oh-fill, rgba(0,0,0,0.05))" },
                   }}
                 >
-                  <Typography component="span" sx={{ fontSize: 13, fontWeight: 550 }}>
+                  <Typography component="span" sx={{ fontSize: 15, fontWeight: 550 }}>
                     {p.title}
                   </Typography>
                   {p.summary && (
-                    <Typography component="span" sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                    <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                       {" "}
                       · {p.summary}
                     </Typography>
@@ -248,7 +248,7 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
 
       {wiki.sources.length > 0 && (
         <Box sx={{ mt: 1.25 }}>
-          <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4, mb: 0.5 }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4, mb: 0.5 }}>
             Source files
           </Typography>
           <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap" }}>
@@ -261,11 +261,11 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
 
       {wiki.log.length > 0 && (
         <Box sx={{ mt: 1.25 }} aria-label="Recent wiki changes">
-          <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4, mb: 0.25 }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4, mb: 0.25 }}>
             Recent changes
           </Typography>
           {wiki.log.slice(0, 5).map((l, i) => (
-            <Typography key={i} noWrap sx={{ ...mono, fontSize: 11, color: "var(--oh-label-2)" }} title={l}>
+            <Typography key={i} noWrap sx={{ ...mono, fontSize: 12, color: "var(--oh-label-2)" }} title={l}>
               {l}
             </Typography>
           ))}
@@ -273,13 +273,13 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
       )}
 
       <Box sx={{ mt: 1.25 }}>
-        <Button size="small" color="inherit" onClick={() => void toggle(false)} sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+        <Button size="small" color="inherit" onClick={() => void toggle(false)} sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
           Turn off the wiki (keeps its pages)
         </Button>
       </Box>
 
       {error && (
-        <Typography role="alert" sx={{ mt: 1, fontSize: 12, color: "var(--oh-red)" }}>
+        <Typography role="alert" sx={{ mt: 1, fontSize: 13, color: "var(--oh-red)" }}>
           {error}
         </Typography>
       )}
@@ -300,7 +300,7 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, read
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               inputProps={{ "aria-label": "Page text", spellCheck: false }}
-              sx={{ ...mono, fontSize: 12.5, alignItems: "flex-start" }}
+              sx={{ ...mono, fontSize: 14, alignItems: "flex-start" }}
             />
           ) : open?.path.startsWith("sources/") ? (
             <Box component="pre" sx={{ ...mono, whiteSpace: "pre-wrap", m: 0 }}>

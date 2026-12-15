@@ -17,7 +17,7 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type PackCandidate, type PackManifest, type PackPreview } from "../api";
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 /** Packs people ask for by name. Any GitHub repository with SKILL.md folders works. */
 export const SUGGESTED_PACKS: { label: string; source: string; note: string }[] = [
@@ -302,7 +302,7 @@ export function SkillPackDialog({ open, onClose, onInstalled, workspace = null, 
                   />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
-                      <Typography sx={{ ...mono, fontSize: 13, fontWeight: 600 }}>/{c.name}</Typography>
+                      <Typography sx={{ ...mono, fontSize: 15, fontWeight: 600 }}>/{c.name}</Typography>
                       {c.kind === "command" && <Chip size="small" label="Command" variant="outlined" />}
                       {c.new && <Chip size="small" label="New" color="success" variant="outlined" />}
                       {c.scripts.length > 0 && (

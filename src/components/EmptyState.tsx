@@ -40,7 +40,7 @@ export function EmptyState({ model, workspace, useTools, onSuggest }: Props) {
     <Box sx={{ maxWidth: 560, mx: "auto", pt: "12vh", px: 1 }}>
       <Typography
         sx={{
-          fontSize: 15,
+          fontSize: 17,
           fontWeight: 600,
           lineHeight: 1.3,
           wordBreak: "break-word",
@@ -52,19 +52,19 @@ export function EmptyState({ model, workspace, useTools, onSuggest }: Props) {
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1, color: "var(--oh-label-2)" }}>
         {model ? (
           details.map((d) => (
-            <Typography key={d} sx={{ fontSize: 13 }}>
+            <Typography key={d} sx={{ fontSize: 15 }}>
               {d}
             </Typography>
           ))
         ) : (
-          <Typography sx={{ fontSize: 13 }}>
+          <Typography sx={{ fontSize: 15 }}>
             Start Ollama, LM Studio or an MLX server, then choose a model from the toolbar.
           </Typography>
         )}
       </Box>
       {model && (
         <>
-          <Typography sx={{ mt: 5, mb: 1, fontSize: 12, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ mt: 5, mb: 1, fontSize: 13, color: "var(--oh-label-2)" }}>
             {workspace && useTools
               ? "It can read and change files in this folder. Tools set to Ask wait for your OK first."
               : useTools
@@ -83,7 +83,7 @@ export function EmptyState({ model, workspace, useTools, onSuggest }: Props) {
                   px: 1.5,
                   py: 1,
                   borderRadius: "8px",
-                  fontSize: 13,
+                  fontSize: 15,
                   color: "var(--oh-label)",
                   boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
                   "&:hover": { bgcolor: "var(--oh-fill)" },

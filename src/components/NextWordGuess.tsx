@@ -39,7 +39,7 @@ export function NextWordGuess({
             }}
             sx={{
               font: "inherit",
-              fontSize: 13,
+              fontSize: 15,
               px: 1.1,
               py: 0.6,
               borderRadius: "var(--oh-radius-xs)",
@@ -64,7 +64,7 @@ export function NextWordGuess({
       )}
       {revealed != null && (
         <Box>
-          <Typography sx={{ fontSize: 13 }}>
+          <Typography sx={{ fontSize: 15 }}>
             You guessed “{revealed}”. {hit ? "That is among the model’s top choices." : "That is not among the model’s top choices."}
           </Typography>
           <Box component="ul" aria-label="Top choices" sx={{ listStyle: "none", m: 0, mt: 0.5, p: 0, display: "flex", gap: 1, flexWrap: "wrap" }}>
@@ -73,7 +73,7 @@ export function NextWordGuess({
                 component="li"
                 key={choice}
                 sx={{
-                  fontSize: 13,
+                  fontSize: 15,
                   px: 1,
                   py: 0.3,
                   borderRadius: 99,

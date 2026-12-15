@@ -1736,7 +1736,7 @@ export default function App() {
                   bgcolor: "transparent",
                   color: "var(--oh-accent)",
                   font: "inherit",
-                  fontSize: 13,
+                  fontSize: 15,
                   fontWeight: 500,
                   cursor: "pointer",
                   px: 0.5,
@@ -1746,7 +1746,7 @@ export default function App() {
               </Box>
             )}
             {chrome.compactTitle && (
-              <Typography data-tauri-drag-region noWrap sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25 }}>
+              <Typography data-tauri-drag-region noWrap sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.25 }}>
                 {chrome.compactTitle}
               </Typography>
             )}
@@ -2223,7 +2223,7 @@ export default function App() {
                 setMenuAnchor(null);
                 fileActions?.open(f.path);
               }}
-              sx={{ fontFamily: "var(--oh-mono)", fontSize: 12 }}
+              sx={{ fontFamily: "var(--oh-mono)", fontSize: 13 }}
             >
               {f.path}
             </MenuItem>
@@ -2269,7 +2269,7 @@ export default function App() {
         ]}
         {menuAnchor?.kind === "folders" && [
           ...folders.flatMap((f) => [
-            <ListSubheader key={`h-${f.path}`} sx={{ fontFamily: "var(--oh-mono)", fontSize: 12 }}>
+            <ListSubheader key={`h-${f.path}`} sx={{ fontFamily: "var(--oh-mono)", fontSize: 13 }}>
               {f.display}
               {f.scope === "always" ? " · every chat" : ""}
               {f.exists ? "" : " · not created yet"}
@@ -2305,15 +2305,15 @@ export default function App() {
         ]}
         {menuAnchor?.kind === "review" && [
           <MenuItem key="inherit" onClick={() => setReviewMode(null)}>
-            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === null && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === null && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
             Inherit from profile
           </MenuItem>,
           <MenuItem key="on" onClick={() => setReviewMode(true)}>
-            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === true && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === true && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
             Review edits
           </MenuItem>,
           <MenuItem key="off" onClick={() => setReviewMode(false)}>
-            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === false && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+            <Box sx={{ width: 14, display: "grid" }}>{reviewMode === false && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
             Write immediately
           </MenuItem>,
         ]}
@@ -2327,7 +2327,7 @@ export default function App() {
               }}
               sx={{ gap: 1 }}
             >
-              <Box sx={{ width: 14, display: "grid" }}>{p.id === profileId && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+              <Box sx={{ width: 14, display: "grid" }}>{p.id === profileId && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
               {p.id && (
                 <Box component="span" aria-hidden sx={{ width: 20 }}>
                   {p.icon || "🤖"}
@@ -2364,7 +2364,7 @@ export default function App() {
               }}
               sx={{ gap: 1, alignItems: "flex-start", py: 0.75 }}
             >
-              <Box sx={{ width: 14, pt: "2px" }}>{toolMode === value && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+              <Box sx={{ width: 14, pt: "2px" }}>{toolMode === value && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
               <Box>
                 <Box>{label}</Box>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>

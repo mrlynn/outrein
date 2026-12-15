@@ -167,14 +167,14 @@ function TurnFiles({ files, onPreview }: { files: string[]; onPreview: (path: st
             bgcolor: "var(--oh-fill)",
             color: "var(--oh-label)",
             font: "inherit",
-            fontSize: 12,
+            fontSize: 13,
             fontFamily: "var(--oh-mono)",
             cursor: "pointer",
             "&:hover": { bgcolor: "var(--oh-fill-2)" },
             "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
           }}
         >
-          <FileIcon sx={{ fontSize: 13, color: "var(--oh-label-2)" }} />
+          <FileIcon sx={{ fontSize: 15, color: "var(--oh-label-2)" }} />
           {baseName(f)}
         </Box>
       ))}
@@ -217,14 +217,14 @@ function WorkLine({
         bgcolor: "transparent",
         color: "var(--oh-label-2)",
         font: "inherit",
-        fontSize: 12.5,
+        fontSize: 14,
         cursor: "pointer",
         textAlign: "left",
         "&:hover": { bgcolor: "var(--oh-fill)", color: "var(--oh-label)" },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
       }}
     >
-      <WorkIcon sx={{ fontSize: 15, opacity: 0.8 }} />
+      <WorkIcon sx={{ fontSize: 17, opacity: 0.8 }} />
       <span>
         {`${time} · ${work.text}${work.failed > 0 ? " · " : ""}`}
         {work.failed > 0 && (
@@ -233,7 +233,7 @@ function WorkLine({
           </Box>
         )}
       </span>
-      <ChevronIcon sx={{ fontSize: 16, transition: "transform 160ms", transform: open ? "rotate(90deg)" : "none" }} />
+      <ChevronIcon sx={{ fontSize: 18, transition: "transform 160ms", transform: open ? "rotate(90deg)" : "none" }} />
     </Box>
   );
 }
@@ -270,13 +270,13 @@ export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"
         px: 1.5,
         py: 1,
         borderRadius: "8px",
-        fontSize: 12,
+        fontSize: 13,
         color: tone === "error" ? "var(--oh-red)" : "var(--oh-label-2)",
         bgcolor: tone === "error" ? "color-mix(in srgb, var(--oh-red) 8%, transparent)" : "var(--oh-fill)",
       }}
     >
-      <Icon sx={{ fontSize: 16, mt: "1px" }} />
-      <Typography sx={{ fontSize: 12, color: "inherit", flex: 1 }}>{children}</Typography>
+      <Icon sx={{ fontSize: 18, mt: "1px" }} />
+      <Typography sx={{ fontSize: 13, color: "inherit", flex: 1 }}>{children}</Typography>
     </Box>
   );
 }
@@ -378,7 +378,7 @@ export function MessageList({
           <Box key={m.id} data-message-id={m.id}>
             {workLine}
             {silentEnd && (!work || i === work.final) && (
-              <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)", mb: 2 }}>
+              <Typography sx={{ fontSize: 14, color: "var(--oh-label-3)", mb: 2 }}>
                 {fullName ?? "The model"} ended this step without writing anything.
               </Typography>
             )}
@@ -462,7 +462,7 @@ export function MessageList({
         .filter((item): item is { id: string; ask: NonNullable<ApprovalHint["subagent"]> } => !!item.ask)
         .map(({ id, ask }) => (
           <Box key={id} aria-label={`Subagent ${ask.agent} asks to run ${ask.call.name}`} sx={{ mb: 2, pl: 1.5, borderLeft: "2px solid var(--oh-lane-subagent)" }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-lane-subagent)", mb: 0.5 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-lane-subagent)", mb: 0.5 }}>
               Subagent {ask.agent} asks to run a tool
             </Typography>
             <ToolCallCard
@@ -485,7 +485,7 @@ export function MessageList({
           <Button size="small" variant="contained" disableElevation onClick={onContinue}>
             Continue
           </Button>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
             Gives the agent another {stepLimit} steps. Change the limit in Settings › Tools.
           </Typography>
         </Box>
@@ -549,7 +549,7 @@ function BridgeButton({ children, onClick }: { children: string; onClick: () => 
         color: "var(--oh-accent)",
         cursor: "pointer",
         font: "inherit",
-        fontSize: 13,
+        fontSize: 15,
         fontWeight: 500,
       }}
     >

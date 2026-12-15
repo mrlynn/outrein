@@ -74,13 +74,13 @@ export function FileChip({
               color: file.kind === "pdf" ? "var(--oh-red)" : "var(--oh-accent)",
             }}
           >
-            <Icon sx={{ fontSize: 18 }} />
+            <Icon sx={{ fontSize: 20 }} />
           </Box>
           <Box sx={{ minWidth: 0 }}>
-            <Typography noWrap sx={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.3 }}>
+            <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}>
               {file.name}
             </Typography>
-            <Typography noWrap sx={{ fontSize: 11, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
+            <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
               {detail}
             </Typography>
           </Box>
@@ -100,7 +100,7 @@ export function FileChip({
               bgcolor: "var(--oh-label)",
               color: "var(--oh-content)",
               "&:hover": { bgcolor: "var(--oh-label)", opacity: 1 },
-              "& svg": { fontSize: 13 },
+              "& svg": { fontSize: 15 },
             }}
           >
             <CloseIcon />
@@ -109,12 +109,12 @@ export function FileChip({
       </Box>
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, pr: 6 }}>
-          <Icon sx={{ fontSize: 20, color: "var(--oh-label-2)" }} />
+          <Icon sx={{ fontSize: 22, color: "var(--oh-label-2)" }} />
           <Box sx={{ minWidth: 0 }}>
-            <Typography noWrap sx={{ fontSize: 15, fontWeight: 600 }}>
+            <Typography noWrap sx={{ fontSize: 17, fontWeight: 600 }}>
               {file.name}
             </Typography>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
               {detail}. This is the text the model reads.
             </Typography>
           </Box>
@@ -128,7 +128,7 @@ export function FileChip({
             className="selectable"
             sx={{
               m: 0,
-              fontSize: 12,
+              fontSize: 13,
               lineHeight: 1.55,
               fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)",
               whiteSpace: "pre-wrap",

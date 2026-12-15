@@ -285,10 +285,10 @@ export function InspectorView({
             px: 1.2,
             py: 0.45,
             font: "inherit",
-            fontSize: 12,
+            fontSize: 13,
             fontWeight: 600,
             bgcolor: gallery ? "var(--oh-accent)" : "var(--oh-fill)",
-            color: gallery ? "#fff" : "var(--oh-label)",
+            color: gallery ? "var(--oh-on-accent)" : "var(--oh-label)",
           }}
         >
           Failures
@@ -321,7 +321,7 @@ export function InspectorView({
                     }}
                     sx={chip(on)}
                   >
-                    {on && <CheckIcon sx={{ fontSize: 13, color: "var(--oh-accent)" }} />}
+                    {on && <CheckIcon sx={{ fontSize: 15, color: "var(--oh-accent)" }} />}
                     {item.label}
                   </Box>
                 );
@@ -330,7 +330,7 @@ export function InspectorView({
             {gallery ? (
               <Box role="listbox" aria-label="Failures" sx={{ display: "flex", flexDirection: "column", gap: 0.4 }}>
                 {failures.length === 0 && (
-                  <Typography sx={{ px: 1.25, fontSize: 13, color: "var(--oh-label-2)" }}>No named failures yet.</Typography>
+                  <Typography sx={{ px: 1.25, fontSize: 15, color: "var(--oh-label-2)" }}>No named failures yet.</Typography>
                 )}
                 {failures.map((hit) => {
                   const on = trace?.id === hit.traceId && focusStep === hit.stepIndex;
@@ -344,10 +344,10 @@ export function InspectorView({
                       onClick={() => openFailure(hit)}
                       sx={rowButton(on)}
                     >
-                      <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+                      <Typography sx={{ fontSize: 15, fontWeight: 600 }} noWrap>
                         {hit.label}
                       </Typography>
-                      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+                      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }} noWrap>
                         {hit.title}
                       </Typography>
                     </Box>
@@ -365,7 +365,7 @@ export function InspectorView({
               >
                 {groups.map((group) => (
                   <Box key={group.label}>
-                    <Typography sx={{ px: 1.25, pb: 0.4, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
+                    <Typography sx={{ px: 1.25, pb: 0.4, fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
                       {group.label}
                     </Typography>
                     {group.rows.map((run) => {
@@ -387,10 +387,10 @@ export function InspectorView({
                           }}
                           sx={rowButton(on)}
                         >
-                          <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+                          <Typography sx={{ fontSize: 15, fontWeight: 600 }} noWrap>
                             {run.title}
                           </Typography>
-                          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+                          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }} noWrap>
                             {kindLabel(run.kind)} · {run.subtitle} · {formatWhen(run.createdAt)}
                           </Typography>
                         </Box>
@@ -419,7 +419,7 @@ export function InspectorView({
               <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
                 {probe.results.map((result) => (
                   <Box key={result.id}>
-                    <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.75 }}>
+                    <Typography sx={{ fontSize: 16, fontWeight: 600, mb: 0.75 }}>
                       {result.title} · {result.model}
                     </Typography>
                     <RunDebugger steps={result.steps} replayable={result.steps.some((step) => step.request)} />
@@ -429,12 +429,12 @@ export function InspectorView({
             )}
             {bakeoff && (
               <Box>
-                <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.5 }}>Bake-off</Typography>
-                <Typography sx={{ fontSize: 14, lineHeight: 1.5, mb: 2 }}>{bakeoff.prompt}</Typography>
+                <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.5 }}>Bake-off</Typography>
+                <Typography sx={{ fontSize: 16, lineHeight: 1.5, mb: 2 }}>{bakeoff.prompt}</Typography>
                 {bakeoff.runs.map((run) => (
                   <Box key={run.id} sx={{ py: 1, borderTop: "0.5px solid var(--oh-separator)" }}>
-                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{run.model}</Typography>
-                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                    <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{run.model}</Typography>
+                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                       {run.steps} steps · {run.toolCalls} tool calls · {formatDuration(run.wallMs)}
                       {run.tokensPerSecond != null ? ` · ${run.tokensPerSecond.toFixed(1)} tok/s` : ""}
                       {run.verifyOk === true ? " · verify passed" : run.verifyOk === false ? " · verify failed" : ""}
@@ -445,7 +445,7 @@ export function InspectorView({
             )}
             {compared && (
               <Box sx={{ mt: 2 }}>
-                <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>Compared run</Typography>
+                <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>Compared run</Typography>
                 <RunDebugger steps={compared.steps} replayable={Boolean(compared.replayable)} />
               </Box>
             )}
@@ -481,7 +481,7 @@ function TracePane({
       <Origin note={trace.origin} model={trace.model} replayable={replayable} />
       <CostChip estimate={trace.estimate} open={costOpen ? true : undefined} />
       {trace.branches && trace.branches.length > 0 && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
           {trace.branches.length} fork{trace.branches.length === 1 ? "" : "s"} from this run
         </Typography>
       )}
@@ -503,7 +503,7 @@ function TracePane({
           component="button"
           type="button"
           onClick={() => onOpenChat(trace.conversationId!)}
-          sx={{ mt: 2, border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 13, p: 0 }}
+          sx={{ mt: 2, border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0 }}
         >
           Open this chat
         </Box>
@@ -519,7 +519,7 @@ function chip(on: boolean) {
     gap: 0.4,
     border: 0,
     font: "inherit",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: 600,
     px: 0.9,
     py: 0.35,
@@ -580,7 +580,7 @@ function Origin({ note, model, replayable }: { note: string; model: string | nul
         ? "Recorded while this run happened."
         : note;
   return (
-    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.5, lineHeight: 1.45 }}>
+    <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5, lineHeight: 1.45 }}>
       {model ? `${model}. ` : ""}
       {text}
     </Typography>

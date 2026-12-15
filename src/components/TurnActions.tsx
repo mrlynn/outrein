@@ -41,7 +41,7 @@ const actionSx = {
   bgcolor: "transparent",
   color: "var(--oh-label-2)",
   font: "inherit",
-  fontSize: 12,
+  fontSize: 13,
   cursor: "pointer",
   "&:hover:not(:disabled)": { bgcolor: "var(--oh-fill)", color: "var(--oh-label)" },
   "&:disabled": { opacity: 0.45, cursor: "default" },
@@ -64,7 +64,7 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
           <Tooltip title={latest ? "Retry (⌘R)" : "Retry from here"}>
             <span>
               <Box component="button" type="button" disabled={disabled} onClick={() => onRetry()} sx={actionSx} aria-label="Retry">
-                <RetryIcon sx={{ fontSize: 15 }} />
+                <RetryIcon sx={{ fontSize: 17 }} />
                 Retry
               </Box>
             </span>
@@ -81,7 +81,7 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
                   aria-label="Retry with another model"
                   aria-haspopup="menu"
                 >
-                  <ArrowDownIcon sx={{ fontSize: 16 }} />
+                  <ArrowDownIcon sx={{ fontSize: 18 }} />
                 </Box>
               </span>
             </Tooltip>
@@ -92,7 +92,7 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
         <Tooltip title="Continue this chat in a new chat, from this reply">
           <span>
             <Box component="button" type="button" disabled={disabled} onClick={onBranch} sx={actionSx} aria-label="Branch into a new chat">
-              <BranchIcon sx={{ fontSize: 15 }} />
+              <BranchIcon sx={{ fontSize: 17 }} />
               Branch
             </Box>
           </span>
@@ -111,9 +111,9 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
             aria-label="Previous version"
             sx={{ p: 0.25 }}
           >
-            <PrevIcon sx={{ fontSize: 18 }} />
+            <PrevIcon sx={{ fontSize: 20 }} />
           </IconButton>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", minWidth: 34, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", minWidth: 34, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
             {versions.current} / {versions.total}
           </Typography>
           <IconButton
@@ -123,12 +123,12 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
             aria-label="Next version"
             sx={{ p: 0.25 }}
           >
-            <NextIcon sx={{ fontSize: 18 }} />
+            <NextIcon sx={{ fontSize: 20 }} />
           </IconButton>
         </Box>
       )}
       {stats && (
-        <Typography sx={{ ml: "auto", fontSize: 11, color: "var(--oh-label-3)", fontVariantNumeric: "tabular-nums" }}>
+        <Typography sx={{ ml: "auto", fontSize: 12, color: "var(--oh-label-3)", fontVariantNumeric: "tabular-nums" }}>
           {stats}
         </Typography>
       )}
@@ -147,7 +147,7 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
             }}
             sx={{ gap: 1 }}
           >
-            <CheckIcon sx={{ fontSize: 14 }} />
+            <CheckIcon sx={{ fontSize: 16 }} />
             <Box sx={{ flex: 1 }}>{current.name}</Box>
           </MenuItem>
         )}

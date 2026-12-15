@@ -83,8 +83,8 @@ export function ContextMeter({ projectId, model, version, fixture }: Props) {
   }, [projectId, model, version, fixture]);
 
   const body = () => {
-    if (error) return <Typography sx={{ fontSize: 12, color: "var(--oh-red)" }}>{error}</Typography>;
-    if (!report) return <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Measuring…</Typography>;
+    if (error) return <Typography sx={{ fontSize: 13, color: "var(--oh-red)" }}>{error}</Typography>;
+    if (!report) return <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>Measuring…</Typography>;
     const w = report.window;
     const trimmed = report.layers.filter((l) => l.trimmed);
     return (
@@ -110,32 +110,32 @@ export function ContextMeter({ projectId, model, version, fixture }: Props) {
           {report.layers.map((l) => (
             <Box component="li" key={l.key} sx={{ display: "contents" }}>
               <Box sx={{ width: 8, height: 8, borderRadius: "2px", bgcolor: COLOURS[l.key] ?? "var(--oh-label-3)" }} />
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                 {l.label}
                 {!l.measured && " (estimate)"}
               </Typography>
-              <Typography sx={{ fontSize: 12, fontVariantNumeric: "tabular-nums", textAlign: "right", color: l.trimmed ? "var(--oh-orange)" : "var(--oh-label-2)" }}>
+              <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", textAlign: "right", color: l.trimmed ? "var(--oh-orange)" : "var(--oh-label-2)" }}>
                 {l.trimmed ? `${formatTokens(l.tokens)} of ${formatTokens(l.full)}` : formatTokens(l.tokens)}
               </Typography>
             </Box>
           ))}
           <Box component="li" sx={{ display: "contents" }}>
             <Box sx={{ width: 8, height: 8, borderRadius: "2px", bgcolor: report.tight ? "var(--oh-orange)" : "var(--oh-green)" }} />
-            <Typography sx={{ fontSize: 12, fontWeight: 600 }}>Left for the chat</Typography>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{formatTokens(report.chatRoom)}</Typography>
+            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Left for the chat</Typography>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{formatTokens(report.chatRoom)}</Typography>
           </Box>
         </Box>
         {report.tight && (
-          <Typography role="status" sx={{ mt: 1, fontSize: 11.5, color: "var(--oh-orange)", lineHeight: 1.45 }}>
+          <Typography role="status" sx={{ mt: 1, fontSize: 12.5, color: "var(--oh-orange)", lineHeight: 1.45 }}>
             Less than half the window is left for the conversation, so long tasks will be summarized early. A model with a bigger window helps, or move long files into the wiki.
           </Typography>
         )}
         {trimmed.length > 0 && (
-          <Typography sx={{ mt: 1, fontSize: 11.5, color: "var(--oh-label-3)", lineHeight: 1.45 }}>
+          <Typography sx={{ mt: 1, fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.45 }}>
             Cut to fit this window: {trimmed.map((l) => l.label.toLowerCase()).join(", ")}. A bigger window sends more.
           </Typography>
         )}
-        {usageLine(usage) && <Typography sx={{ mt: 1, fontSize: 11.5, color: "var(--oh-label-3)" }}>{usageLine(usage)}</Typography>}
+        {usageLine(usage) && <Typography sx={{ mt: 1, fontSize: 12.5, color: "var(--oh-label-3)" }}>{usageLine(usage)}</Typography>}
       </>
     );
   };
@@ -146,10 +146,10 @@ export function ContextMeter({ projectId, model, version, fixture }: Props) {
 
   return (
     <Box component="section" aria-label="Context" sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}>
-      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650, mb: 0.25 }}>
+      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.25 }}>
         Context
       </Typography>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45 }}>{hint}</Typography>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45 }}>{hint}</Typography>
       {body()}
     </Box>
   );

@@ -111,7 +111,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 920, mx: "auto", px: 3, py: 2, display: "flex", flexDirection: "column", gap: 1.5 }}>
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
           Each model gets a temporary copy of the workspace and runs on its own, so the runs never touch the real folder or each other.
           Applying a result opens it in changeset review.
         </Typography>
@@ -148,12 +148,12 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
             }
             onClick={() => {}}
           />
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
             {useTools ? "Tools on" : "Tools off"}
           </Typography>
         </Box>
         <Box>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, mb: 0.5 }}>Models</Typography>
+          <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>Models</Typography>
           <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 2 }}>
             {models.map((m) => (
               <FormControlLabel
@@ -166,12 +166,12 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                     onChange={(e) => toggleModel(m.key, e.target.checked)}
                   />
                 }
-                label={<Typography sx={{ fontSize: 13 }}>{m.name}</Typography>}
+                label={<Typography sx={{ fontSize: 15 }}>{m.name}</Typography>}
               />
             ))}
           </Box>
           {models.length < 2 && (
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
               Two models need to be available before a bake-off can run.
             </Typography>
           )}
@@ -186,11 +186,11 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
             {busy ? "Running…" : "Run bake-off"}
           </Button>
           {progress && (
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{progress}</Typography>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{progress}</Typography>
           )}
         </Box>
         {error && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-red)", whiteSpace: "pre-wrap" }}>{error}</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-red)", whiteSpace: "pre-wrap" }}>{error}</Typography>
         )}
         {review && (
           <ChangesetReview
@@ -217,7 +217,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
               Save as card
             </Button>
             {cardNote && (
-              <Typography role="status" sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+              <Typography role="status" sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                 {cardNote}
               </Typography>
             )}
@@ -232,7 +232,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                 gap: 1,
                 px: 1.5,
                 py: 0.75,
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--oh-label-2)",
                 borderBottom: "0.5px solid var(--oh-separator)",
               }}
@@ -257,7 +257,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                     px: 1.5,
                     py: 0.75,
                     alignItems: "center",
-                    fontSize: 12,
+                    fontSize: 13,
                     fontVariantNumeric: "tabular-nums",
                     borderTop: "0.5px solid var(--oh-separator)",
                   }}
@@ -287,7 +287,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                   </Box>
                 </Box>
                 {run.error && (
-                  <Typography sx={{ px: 1.5, pb: 0.5, fontSize: 11, color: "var(--oh-red)" }}>{run.error}</Typography>
+                  <Typography sx={{ px: 1.5, pb: 0.5, fontSize: 12, color: "var(--oh-red)" }}>{run.error}</Typography>
                 )}
                 {openDiff === run.id && (
                   <Typography
@@ -296,7 +296,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                       m: 0,
                       px: 1.5,
                       pb: 1,
-                      fontSize: 11,
+                      fontSize: 12,
                       fontFamily: "var(--oh-mono)",
                       whiteSpace: "pre-wrap",
                       wordBreak: "break-word",
@@ -311,7 +311,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
         )}
         {history.length > 0 && (
           <Box>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, mb: 0.5 }}>History</Typography>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>History</Typography>
             {history.map((item) => (
               <Button
                 key={item.id}
@@ -322,7 +322,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                 }}
                 sx={{ display: "flex", justifyContent: "flex-start", textTransform: "none", color: "inherit" }}
               >
-                <Typography noWrap sx={{ fontSize: 12 }}>
+                <Typography noWrap sx={{ fontSize: 13 }}>
                   {item.createdAt.slice(0, 16).replace("T", " ")} · {item.prompt}
                 </Typography>
               </Button>

@@ -175,19 +175,19 @@ export function LineageGraph({
 
   return (
     <Box data-testid="lineage-graph">
-      <Typography component="h3" sx={{ fontSize: 13, fontWeight: 650, mb: 0.5 }}>
+      <Typography component="h3" sx={{ fontSize: 15, fontWeight: 650, mb: 0.5 }}>
         {heading}
       </Typography>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25, maxWidth: 680, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25, maxWidth: 680, lineHeight: 1.45 }}>
         A solid line is named on the model card or by Ollama. A dashed line is inferred. Installed models are highlighted.
       </Typography>
       {graph.note && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label)", mb: 1.25, maxWidth: 680, lineHeight: 1.45 }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label)", mb: 1.25, maxWidth: 680, lineHeight: 1.45 }}>
           {graph.note}
         </Typography>
       )}
       {layout.nodes.length === 0 ? (
-        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>Nothing to draw yet.</Typography>
+        <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)" }}>Nothing to draw yet.</Typography>
       ) : (
         <Box sx={{ overflowX: "auto", pb: 1 }}>
           <Box role="group" aria-label={heading} sx={{ position: "relative", width: layout.width, height: layout.height }}>
@@ -254,10 +254,10 @@ export function LineageGraph({
                     py: 0.75,
                   }}
                 >
-                  <Typography sx={{ fontSize: 13, fontWeight: 650, lineHeight: 1.25 }} noWrap>
+                  <Typography sx={{ fontSize: 15, fontWeight: 650, lineHeight: 1.25 }} noWrap>
                     {item.node.label.split("/").pop()}
                   </Typography>
-                  <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.25 }} noWrap>
+                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25 }} noWrap>
                     {[item.node.installed ? "Installed" : null, count ? `${count} downloads` : null, item.node.family]
                       .filter(Boolean)
                       .join(" · ") || "No extra facts"}
@@ -277,14 +277,14 @@ function LineageTable({ graph, onOpen }: { graph: LineageGraphData; onOpen: (id:
   const label = (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id;
   return (
     <Box sx={{ overflowX: "auto", mt: 1 }}>
-      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-        <Box component="caption" sx={{ captionSide: "top", textAlign: "left", fontWeight: 650, fontSize: 13, mb: 0.5 }}>
+      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 15 }}>
+        <Box component="caption" sx={{ captionSide: "top", textAlign: "left", fontWeight: 650, fontSize: 15, mb: 0.5 }}>
           Links
         </Box>
         <Box component="thead">
           <Box component="tr">
             {["Parent", "Relation", "Child", "Source"].map((heading) => (
-              <Box component="th" scope="col" key={heading} sx={{ textAlign: "left", fontWeight: 600, fontSize: 12, color: "var(--oh-label-2)", py: 0.4, pr: 1.5 }}>
+              <Box component="th" scope="col" key={heading} sx={{ textAlign: "left", fontWeight: 600, fontSize: 13, color: "var(--oh-label-2)", py: 0.4, pr: 1.5 }}>
                 {heading}
               </Box>
             ))}
@@ -327,7 +327,7 @@ function LinkButton({ id, label, onOpen }: { id: string; label: string; onOpen: 
       component="button"
       type="button"
       onClick={() => onOpen(id)}
-      sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 13, cursor: "pointer", p: 0, textAlign: "left" }}
+      sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, cursor: "pointer", p: 0, textAlign: "left" }}
     >
       {label}
     </Box>

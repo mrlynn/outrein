@@ -50,7 +50,7 @@ export function NewThread({ projectName, onStart }: { projectName: string; onSta
         }}
         placeholder={`Give ${projectName} a job: it runs as a thread on its own branch`}
         inputProps={{ "aria-label": "What should the thread do?" }}
-        sx={{ fontSize: 14, px: 0.75, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
+        sx={{ fontSize: 16, px: 0.75, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
       />
       {brief.trim() && (
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mt: 1 }}>
@@ -97,7 +97,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
 
   return (
     <Box component="section" aria-label="Threads" sx={{ mt: 3 }}>
-      <Typography component="h2" sx={{ mb: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
+      <Typography component="h2" sx={{ mb: 1, fontSize: 15, fontWeight: 650, color: "var(--oh-label-2)" }}>
         Threads
       </Typography>
       <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 0.75 }}>
@@ -121,30 +121,30 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
                   component="button"
                   type="button"
                   onClick={() => onOpen(t.id)}
-                  sx={{ flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: "transparent", color: "var(--oh-label)", font: "inherit", fontSize: 13.5, fontWeight: 600, textAlign: "left", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", "&:hover": { color: "var(--oh-accent)" }, "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
+                  sx={{ flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: "transparent", color: "var(--oh-label)", font: "inherit", fontSize: 15, fontWeight: 600, textAlign: "left", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", "&:hover": { color: "var(--oh-accent)" }, "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
                 >
                   {t.title}
                 </Box>
-                <Typography component="span" sx={{ fontSize: 12, color: st.colour === "var(--oh-label-3)" ? "var(--oh-label-2)" : st.colour, flexShrink: 0 }}>
+                <Typography component="span" sx={{ fontSize: 13, color: st.colour === "var(--oh-label-3)" ? "var(--oh-label-2)" : st.colour, flexShrink: 0 }}>
                   {st.label}
                   {t.state !== "working" && t.state !== "queued" ? ` · ${formatWhen(t.updatedAt)}` : ""}
                 </Typography>
               </Box>
               {t.report && t.state !== "queued" && (
-                <Typography sx={{ mt: 0.5, ml: 2, fontSize: 12.5, color: "var(--oh-label-2)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                <Typography sx={{ mt: 0.5, ml: 2, fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                   {t.report}
                 </Typography>
               )}
               {t.state === "queued" && (
-                <Typography sx={{ mt: 0.5, ml: 2, fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.45, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <Typography sx={{ mt: 0.5, ml: 2, fontSize: 14, color: "var(--oh-label-3)", lineHeight: 1.45, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {t.brief}
                 </Typography>
               )}
               {(t.branch || t.state === "review" || (t.state === "queued" && !anyWorking && onRun)) && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.75, ml: 2 }}>
                   {t.branch && (
-                    <Typography component="span" sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: 11.5, fontFamily: "var(--oh-mono)", color: "var(--oh-label-3)", flex: 1, minWidth: 0 }}>
-                      <BranchIcon sx={{ fontSize: 13 }} />
+                    <Typography component="span" sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: 12.5, fontFamily: "var(--oh-mono)", color: "var(--oh-label-3)", flex: 1, minWidth: 0 }}>
+                      <BranchIcon sx={{ fontSize: 15 }} />
                       {t.branch}
                       {t.state === "review" && ` · ${t.changed.length} ${t.changed.length === 1 ? "file" : "files"} changed`}
                     </Typography>
@@ -168,7 +168,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
                 </Box>
               )}
               {problem?.id === t.id && (
-                <Typography role="alert" sx={{ mt: 0.5, ml: 2, fontSize: 12, color: "var(--oh-red)" }}>
+                <Typography role="alert" sx={{ mt: 0.5, ml: 2, fontSize: 13, color: "var(--oh-red)" }}>
                   {problem.text}
                 </Typography>
               )}

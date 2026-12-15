@@ -242,7 +242,7 @@ export function TestView({
               bgcolor: "var(--oh-content)",
             }}
           >
-            <Typography sx={{ flex: 1, fontSize: 13, color: "var(--oh-label-2)" }}>
+            <Typography sx={{ flex: 1, fontSize: 15, color: "var(--oh-label-2)" }}>
               {pickedProbes.length} probes · {pickedModels.length} models · {estimate}
             </Typography>
             <Button variant="contained" disabled={!!running || !!fixtureSession || pickedModels.length < 1 || pickedProbes.length < 1 || !guessesReady} onClick={run}>
@@ -281,11 +281,11 @@ export function TestView({
           {live && skipped.length > 0 && <SkippedNote skipped={skipped} />}
           {!live && (
             <>
-              <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>
+              <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, mb: 0.5 }}>
                 Models
               </Typography>
               {models.length === 0 && (
-                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1 }}>
                   No installed models yet. Pull one from Explore, then run the probes.
                 </Typography>
               )}
@@ -309,12 +309,12 @@ export function TestView({
                 })}
               </Box>
 
-              <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>
+              <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, mb: 0.75 }}>
                 Probes
               </Typography>
               {groups.map(([label, list]) => (
                 <Box key={label} sx={{ mb: 1.5 }}>
-                  <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", px: 1.25, mb: 0.25 }}>
+                  <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", px: 1.25, mb: 0.25 }}>
                     {label}
                   </Typography>
                   {list.map((probe) => {
@@ -334,9 +334,9 @@ export function TestView({
                 </Box>
               ))}
               {directory && (
-                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1 }}>Your probes: {directory}</Typography>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1 }}>Your probes: {directory}</Typography>
               )}
-              <Box component="label" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, mt: 2, fontSize: 13 }}>
+              <Box component="label" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, mt: 2, fontSize: 15 }}>
                 <input type="checkbox" checked={predictOn} onChange={(event) => setPredictOn(event.target.checked)} />
                 Guess which model will pass
               </Box>
@@ -349,7 +349,7 @@ export function TestView({
                     onChange={(probeId, model) => setGuesses((current) => ({ ...current, [probeId]: model }))}
                   />
                   {!guessesReady && (
-                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1 }}>
+                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1 }}>
                       Pick a model for each probe, then run.
                     </Typography>
                   )}
@@ -362,7 +362,7 @@ export function TestView({
             <>
               <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5, mb: 1 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
+                  <Typography sx={{ fontSize: 17, fontWeight: 600 }}>
                     {winnerLine(live) ?? (running ? `Running · ${running}` : "Scorecard")}
                   </Typography>
                   {live.estimate && <CostChip estimate={live.estimate} />}
@@ -392,7 +392,7 @@ export function TestView({
                 )}
               </Box>
               {cardNote && (
-                <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mb: 1 }}>
+                <Typography role="alert" sx={{ fontSize: 15, color: "var(--oh-red)", mb: 1 }}>
                   {cardNote}
                 </Typography>
               )}
@@ -423,7 +423,7 @@ export function TestView({
 
           {history.length > 0 && (
             <Box sx={{ mt: 4 }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>Earlier runs</Typography>
+              <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.75 }}>Earlier runs</Typography>
               {history.slice(0, 6).map((item) => (
                 <Box
                   key={item.id}
@@ -447,8 +447,8 @@ export function TestView({
                     px: 0.25,
                   }}
                 >
-                  <Typography sx={{ fontSize: 13 }}>{item.title}</Typography>
-                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                  <Typography sx={{ fontSize: 15 }}>{item.title}</Typography>
+                  <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                     {[winnerLine(item)?.replace(/\.$/, ""), `${item.models.length} models`, formatWhen(item.createdAt)]
                       .filter(Boolean)
                       .join(" · ")}
@@ -503,7 +503,7 @@ export function TestView({
           />
         )}
         {fixtureSession && (
-          <Typography sx={{ px: 5, py: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ px: 5, py: 2, fontSize: 15, color: "var(--oh-label-2)" }}>
             A bake-off runs one task on isolated copies of a workspace.
           </Typography>
         )}
@@ -593,11 +593,11 @@ function Scorecard({
           />
         ))}
         <Cell>
-          <Typography sx={{ fontSize: 12, fontWeight: 600 }}>Mean</Typography>
+          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Mean</Typography>
         </Cell>
         {means.map((row) => (
           <Cell key={row.model}>
-            <Typography sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+            <Typography sx={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
               {results.some((result) => result.model === row.model) ? Math.round(row.score * 100) : "—"}
             </Typography>
           </Cell>
@@ -627,8 +627,8 @@ function ProbeCells({
   return (
     <>
       <Cell>
-        <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{probe.title}</Typography>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{probe.category.split("_").join(" ")}</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{probe.title}</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{probe.category.split("_").join(" ")}</Typography>
       </Cell>
       {models.map((model) => {
         const hit = results.find((result) => result.probeId === probe.id && result.model === model);
@@ -636,7 +636,7 @@ function ProbeCells({
           const pending = activeCell === `${probe.id}::${model}`;
           return (
             <Cell key={model}>
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{pending ? "Running" : "—"}</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{pending ? "Running" : "—"}</Typography>
             </Cell>
           );
         }
@@ -659,19 +659,19 @@ function ProbeCells({
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
-              <Typography sx={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{pct}</Typography>
+              <Typography sx={{ fontSize: 17, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{pct}</Typography>
               {hit.passed ? (
-                <CheckIcon sx={{ fontSize: 16, color: "var(--oh-green)" }} aria-label="Passed" />
+                <CheckIcon sx={{ fontSize: 18, color: "var(--oh-green)" }} aria-label="Passed" />
               ) : (
-                <CloseIcon sx={{ fontSize: 16, color: "var(--oh-orange)" }} aria-label="Missed" />
+                <CloseIcon sx={{ fontSize: 18, color: "var(--oh-orange)" }} aria-label="Missed" />
               )}
             </Box>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>
               {guessed === model ? "Your guess · " : ""}
               {hit.tokensPerSecond != null ? `${hit.tokensPerSecond.toFixed(1)} tok/s · ` : ""}
               {formatDuration(hit.latencyMs)}
             </Typography>
-            <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>Repair rate {repairRateText(hit.steps)}</Typography>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Repair rate {repairRateText(hit.steps)}</Typography>
           </Box>
         );
       })}
@@ -681,7 +681,7 @@ function ProbeCells({
 
 function Cell({ children, head }: { children: ReactNode; head?: boolean }) {
   return (
-    <Box sx={{ p: 1.25, bgcolor: head ? "var(--oh-fill)" : "var(--oh-content)", fontSize: 12, fontWeight: head ? 600 : 400 }}>
+    <Box sx={{ p: 1.25, bgcolor: head ? "var(--oh-fill)" : "var(--oh-content)", fontSize: 13, fontWeight: head ? 600 : 400 }}>
       {children}
     </Box>
   );
@@ -691,12 +691,12 @@ function DrillDown({ result }: { result: ProbeResult | null }) {
   if (!result) return null;
   return (
     <Box className="oh-card" sx={{ p: 2.25, "&:hover": { transform: "none" } }}>
-      <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.4 }}>
+      <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.4 }}>
         {result.title} · {modelName(result.model)}
       </Typography>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.5 }}>{result.detail}</Typography>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>{result.detail}</Typography>
       {result.error && <ErrorNote>{result.error}</ErrorNote>}
-      <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Model output</Typography>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Model output</Typography>
       <Box
         component="pre"
         sx={{
@@ -705,7 +705,7 @@ function DrillDown({ result }: { result: ProbeResult | null }) {
           p: 1.5,
           borderRadius: "var(--oh-radius-sm)",
           bgcolor: "var(--oh-code)",
-          fontSize: 12,
+          fontSize: 13,
           whiteSpace: "pre-wrap",
           maxHeight: 180,
           overflow: "auto",
@@ -713,7 +713,7 @@ function DrillDown({ result }: { result: ProbeResult | null }) {
       >
         {result.output || "—"}
       </Box>
-      <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 1 }}>Harness trace</Typography>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1 }}>Harness trace</Typography>
       <TraceList steps={result.steps} />
     </Box>
   );
@@ -738,14 +738,14 @@ function stepStyle(kind: string): { tint: string; Icon: typeof SettingsIcon } {
 
 export function TraceList({ steps }: { steps: TraceStep[] }) {
   if (!steps.length) {
-    return <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>No steps were recorded for this run.</Typography>;
+    return <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>No steps were recorded for this run.</Typography>;
   }
   const end = Math.max(...steps.map((step) => step.atMs + (step.durationMs ?? 0)), 1);
   return (
     <Box>
       <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.75 }}>
-        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>0 s</Typography>
-        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{formatDuration(end)}</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>0 s</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatDuration(end)}</Typography>
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 0 }}>
         {steps.map((step, index) => (
@@ -767,7 +767,7 @@ function TraceRow({ step, last, end }: { step: TraceStep; last: boolean; end: nu
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: "22px 1fr", columnGap: 1.25 }}>
       <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <Icon sx={{ fontSize: 16, color: style.tint, mt: 0.3 }} />
+        <Icon sx={{ fontSize: 18, color: style.tint, mt: 0.3 }} />
         {!last && <Box sx={{ width: "1px", flex: 1, bgcolor: "var(--oh-separator)", minHeight: 16 }} />}
       </Box>
       <Box sx={{ pb: last ? 0 : 1.5 }}>
@@ -788,9 +788,9 @@ function TraceRow({ step, last, end }: { step: TraceStep; last: boolean; end: nu
           }}
         >
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{step.title}</Typography>
+            <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{step.title}</Typography>
             {step.durationMs != null && (
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{formatDuration(step.durationMs)}</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatDuration(step.durationMs)}</Typography>
             )}
           </Box>
           <Box sx={{ position: "relative", height: 6, mt: 0.55, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
@@ -816,7 +816,7 @@ function TraceRow({ step, last, end }: { step: TraceStep; last: boolean; end: nu
               p: 1.25,
               borderRadius: "var(--oh-radius-sm)",
               bgcolor: "var(--oh-code)",
-              fontSize: 12,
+              fontSize: 13,
               whiteSpace: "pre-wrap",
               maxHeight: 220,
               overflow: "auto",
@@ -842,11 +842,11 @@ function SkippedNote({ skipped }: { skipped: SkippedProbe[] }) {
   for (const item of skipped) byModel.set(item.model, [...(byModel.get(item.model) ?? []), item.title]);
   return (
     <Box role="note" sx={{ mb: 2, px: 1.75, py: 1.25, borderRadius: "var(--oh-radius-sm)", bgcolor: "var(--oh-fill)" }}>
-      <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.25 }}>
+      <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 0.25 }}>
         Skipped {skipped.length} vision {skipped.length === 1 ? "probe" : "probes"}
       </Typography>
       {[...byModel.entries()].map(([model, titles]) => (
-        <Typography key={model} sx={{ fontSize: 12, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
+        <Typography key={model} sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
           {modelName(model)} can't read images, so it did not take {titles.join(", ")}. Skipped probes are not scored.
         </Typography>
       ))}

@@ -217,18 +217,18 @@ export function GoalDialog({
         }
       }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 15 }}>
+      <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 17 }}>
         <FlagIcon fontSize="small" sx={{ color: "var(--oh-accent)" }} />
         Start a goal
       </DialogTitle>
       <DialogContent>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 2 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2 }}>
           {modelLabel} keeps working, turn after turn, until the check command passes. Done means the check exits 0,
           not that the model says so.
         </Typography>
         {!workspace ? (
           <Box sx={{ p: 2, borderRadius: "8px", bgcolor: "var(--oh-fill)", mb: 1 }}>
-            <Typography sx={{ fontSize: 13, mb: 1 }}>
+            <Typography sx={{ fontSize: 15, mb: 1 }}>
               Goal mode works on a project folder, ideally a git repository, so the work lands on its own branch.
             </Typography>
             <Button size="small" variant="contained" onClick={onChooseWorkspace}>
@@ -249,12 +249,12 @@ export function GoalDialog({
               size="small"
             />
             <Box>
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 0.75 }}>Folder</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 0.75 }}>Folder</Typography>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}>
                 {(choices?.choices ?? (workspace ? [{ path: workspace, source: "chat" as const, recommended: true }] : [])).map((c) => (
                   <Chip
                     key={c.path}
-                    icon={<FolderIcon sx={{ fontSize: 14 }} />}
+                    icon={<FolderIcon sx={{ fontSize: 16 }} />}
                     label={tildePath(c.path)}
                     size="small"
                     variant={c.path === folder ? "filled" : "outlined"}
@@ -262,14 +262,14 @@ export function GoalDialog({
                     onClick={() => setFolder(c.path)}
                     aria-pressed={c.path === folder}
                     title={SOURCE_LABEL[c.source]}
-                    sx={{ fontFamily: "var(--oh-mono)", fontSize: 11 }}
+                    sx={{ fontFamily: "var(--oh-mono)", fontSize: 12 }}
                   />
                 ))}
-                <Button size="small" onClick={onChooseWorkspace} sx={{ minWidth: 0, fontSize: 12 }}>
+                <Button size="small" onClick={onChooseWorkspace} sx={{ minWidth: 0, fontSize: 13 }}>
                   Other…
                 </Button>
               </Box>
-              <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-2)", mt: 0.5 }}>
+              <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)", mt: 0.5 }}>
                 {folderNote(choices, folder, workspace)}
                 {hints?.repoRoot ? ` It sits inside the repository ${tildePath(hints.repoRoot)}, so the branch is made there.` : ""}
               </Typography>
@@ -278,7 +278,7 @@ export function GoalDialog({
                   sx={{ mt: 0.25 }}
                   control={<Checkbox size="small" checked={fixProject} onChange={(e) => setFixProject(e.target.checked)} />}
                   label={
-                    <Typography sx={{ fontSize: 12.5 }}>
+                    <Typography sx={{ fontSize: 14 }}>
                       Make {tildePath(folder)} the folder of the {choices.projectName} project
                       {choices.projectFolder ? ` (now ${tildePath(choices.projectFolder)})` : ""}
                     </Typography>
@@ -301,7 +301,7 @@ export function GoalDialog({
                       ? `A build or lint can pass with a runtime error still in the code. If it passes now, the goal stops at once. A test that reproduces the problem is a better check.`
                       : `Runs in ${tildePath(here)} after every turn. Exit 0 means the goal is met.`
                 }
-                slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: "var(--oh-mono)", fontSize: 12.5 } } }}
+                slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: "var(--oh-mono)", fontSize: 13 } } }}
               />
               {!!hints?.checks.length && (
                 <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.75 }}>
@@ -312,7 +312,7 @@ export function GoalDialog({
                       size="small"
                       variant={c === check ? "filled" : "outlined"}
                       onClick={() => setCheck(c)}
-                      sx={{ fontFamily: "var(--oh-mono)", fontSize: 11 }}
+                      sx={{ fontFamily: "var(--oh-mono)", fontSize: 12 }}
                     />
                   ))}
                 </Box>
@@ -326,7 +326,7 @@ export function GoalDialog({
               placeholder="npm ci"
               size="small"
               helperText="Runs once before the first turn. A new worktree has no installed packages."
-              slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: "var(--oh-mono)", fontSize: 12.5 } } }}
+              slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: "var(--oh-mono)", fontSize: 13 } } }}
             />
             <Stack direction="row" spacing={1.5}>
               <TextField
@@ -356,7 +356,7 @@ export function GoalDialog({
               <FormControlLabel
                 control={<Switch size="small" checked={isRepo && worktree} disabled={!isRepo} onChange={(e) => setWorktree(e.target.checked)} />}
                 label={
-                  <Typography sx={{ fontSize: 13 }}>
+                  <Typography sx={{ fontSize: 15 }}>
                     {isRepo
                       ? `Work on a new branch off ${hints?.branch ?? "HEAD"}, in its own worktree`
                       : `${basename(here)} is not a git repository, so the goal works in place`}
@@ -365,14 +365,14 @@ export function GoalDialog({
               />
               <FormControlLabel
                 control={<Switch size="small" checked={planFirst} onChange={(e) => setPlanFirst(e.target.checked)} />}
-                label={<Typography sx={{ fontSize: 13 }}>Plan first, and approve the plan once</Typography>}
+                label={<Typography sx={{ fontSize: 15 }}>Plan first, and approve the plan once</Typography>}
               />
               <FormControlLabel
                 control={<Switch size="small" checked={allowAsk} onChange={(e) => setAllowAsk(e.target.checked)} />}
-                label={<Typography sx={{ fontSize: 13 }}>Run other tools set to Ask without asking</Typography>}
+                label={<Typography sx={{ fontSize: 15 }}>Run other tools set to Ask without asking</Typography>}
               />
             </Box>
-            <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-2)" }}>
+            <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)" }}>
               Pushes, branch switches, merges, <code>rm -rf</code> and <code>sudo</code> are blocked. File edits, cargo,
               npm and <code>git commit</code> run without asking. Your own command rules and hooks still apply. The goal
               stops when the check passes, the budget runs out, or {DEFAULTS.stuckTurns} turns in a row make no progress.

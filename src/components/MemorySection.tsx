@@ -9,10 +9,10 @@ const MAX_ABOUT = 4000;
 function PersonalField({ label, help, value, onChange, onBlur, placeholder }: { label: string; help: string; value: string; onChange: (v: string) => void; onBlur: () => void; placeholder: string }) {
   return (
     <Box>
-      <Typography component="label" htmlFor={`mem-${label}`} sx={{ display: "block", fontSize: 13, fontWeight: 600 }}>
+      <Typography component="label" htmlFor={`mem-${label}`} sx={{ display: "block", fontSize: 15, fontWeight: 600 }}>
         {label}
       </Typography>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 0.75 }}>{help}</Typography>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 0.75 }}>{help}</Typography>
       <InputBase
         id={`mem-${label}`}
         multiline
@@ -24,7 +24,7 @@ function PersonalField({ label, help, value, onChange, onBlur, placeholder }: { 
         placeholder={placeholder}
         sx={{
           width: "100%",
-          fontSize: 13,
+          fontSize: 15,
           lineHeight: 1.5,
           p: 1.25,
           borderRadius: "8px",
@@ -55,9 +55,9 @@ function MemoryRow({ memory, onSave, onDelete }: { memory: Memory; onSave: (text
           if (e.key === "Escape") setText(memory.text);
         }}
         inputProps={{ "aria-label": `Memory: ${memory.text}` }}
-        sx={{ flex: 1, fontSize: 13 }}
+        sx={{ flex: 1, fontSize: 15 }}
       />
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-3)", flexShrink: 0 }}>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", flexShrink: 0 }}>
         {memory.conversationId ? "Suggested" : "Added"} {formatWhen(memory.createdAt)}
       </Typography>
       <Tooltip title="Forget">
@@ -142,21 +142,21 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
       />
 
       <Box sx={{ pt: 1, borderTop: "0.5px solid var(--oh-separator)" }}>
-        <Typography component="h3" sx={{ fontSize: 15, fontWeight: 700, mb: 1 }}>
+        <Typography component="h3" sx={{ fontSize: 17, fontWeight: 700, mb: 1 }}>
           Memories
         </Typography>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
           <FormControlLabel
             control={<Switch checked={settings.useMemories} onChange={(e) => save({ ...settings, useMemories: e.target.checked })} />}
-            label={<Typography sx={{ fontSize: 13 }}>Use memories in chats</Typography>}
+            label={<Typography sx={{ fontSize: 15 }}>Use memories in chats</Typography>}
           />
           <FormControlLabel
             disabled={!settings.useMemories}
             control={<Switch checked={settings.suggest} onChange={(e) => save({ ...settings, suggest: e.target.checked })} />}
             label={
               <Box>
-                <Typography sx={{ fontSize: 13 }}>Let models suggest memories</Typography>
-                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                <Typography sx={{ fontSize: 15 }}>Let models suggest memories</Typography>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                   When you mention something lasting, the model can ask to remember it. You approve each one.
                 </Typography>
               </Box>
@@ -166,7 +166,7 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
 
         <Box role="list" aria-label="Memories" sx={{ mt: 1.5 }}>
           {memories.length === 0 && (
-            <Typography sx={{ py: 1.5, fontSize: 13, color: "var(--oh-label-3)" }}>
+            <Typography sx={{ py: 1.5, fontSize: 15, color: "var(--oh-label-3)" }}>
               No memories yet. Add one below, or approve one when a model suggests it.
             </Typography>
           )}
@@ -188,14 +188,14 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
             onChange={(e) => setAdding(e.target.value)}
             placeholder="Add a memory, such as: Prefers metric units."
             inputProps={{ "aria-label": "New memory" }}
-            sx={{ flex: 1, fontSize: 13, px: 1.25, py: 0.5, borderRadius: "8px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
+            sx={{ flex: 1, fontSize: 15, px: 1.25, py: 0.5, borderRadius: "8px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
           />
           <Button type="submit" size="small" variant="contained" disableElevation disabled={!adding.trim()}>
             Add
           </Button>
         </Box>
         {error && (
-          <Typography role="alert" sx={{ mt: 1, fontSize: 12, color: "var(--oh-red)" }}>
+          <Typography role="alert" sx={{ mt: 1, fontSize: 13, color: "var(--oh-red)" }}>
             {error}
           </Typography>
         )}
@@ -203,7 +203,7 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
           <Box sx={{ mt: 2 }}>
             {confirmClear ? (
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <Typography sx={{ fontSize: 12 }}>Forget all {memories.length} memories?</Typography>
+                <Typography sx={{ fontSize: 13 }}>Forget all {memories.length} memories?</Typography>
                 <Button size="small" color="error" onClick={() => void act(api.clearMemories()).then(() => setConfirmClear(false))}>
                   Forget All
                 </Button>

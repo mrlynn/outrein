@@ -72,7 +72,7 @@ export function RadarChart({
 
   if (count === 0) {
     return (
-      <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>
+      <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)" }}>
         No fingerprint yet. It is drawn from probes and recall maps run on this machine.
       </Typography>
     );
@@ -83,16 +83,16 @@ export function RadarChart({
 
   return (
     <Box data-testid="fingerprint-radar" sx={{ maxWidth: 720 }}>
-      <Typography component="h3" id={labelId} sx={{ fontSize: 13, fontWeight: 650, mb: 0.5 }}>
+      <Typography component="h3" id={labelId} sx={{ fontSize: 15, fontWeight: 650, mb: 0.5 }}>
         {heading}
       </Typography>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.5, maxWidth: 640, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5, maxWidth: 640, lineHeight: 1.45 }}>
         Each axis is your own runs. A dashed stroke is a single sample. An empty axis was not measured.
       </Typography>
       {fingerprints.length > 1 && (
         <Box component="ul" aria-label="Models" sx={{ listStyle: "none", display: "flex", flexWrap: "wrap", gap: 1.5, m: 0, mb: 1, p: 0 }}>
           {fingerprints.map((item, index) => (
-            <Box component="li" key={item.model} sx={{ display: "inline-flex", alignItems: "center", gap: 0.6, fontSize: 13, fontWeight: 600 }}>
+            <Box component="li" key={item.model} sx={{ display: "inline-flex", alignItems: "center", gap: 0.6, fontSize: 15, fontWeight: 600 }}>
               <MarkGlyph mark={marks[index]} size={10} />
               {displayName(item.model)}
             </Box>
@@ -151,7 +151,7 @@ export function RadarChart({
                 bgcolor: "transparent",
                 color: "inherit",
                 font: "inherit",
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: active === index ? 700 : 550,
                 cursor: "pointer",
                 maxWidth: 108,
@@ -244,31 +244,31 @@ function Provenance({
 }) {
   return (
     <Box aria-live="polite" sx={{ mt: 1, minHeight: 72 }}>
-      <Typography sx={{ fontSize: 13, fontWeight: 650 }}>{axes[index]?.label}</Typography>
+      <Typography sx={{ fontSize: 15, fontWeight: 650 }}>{axes[index]?.label}</Typography>
       {fingerprints.map((item) => {
         const axis = item.axes.find((candidate) => candidate.id === current.id) ?? item.axes[index];
         if (!axis) return null;
         return (
           <Box key={item.model} sx={{ mt: 0.75 }}>
             {fingerprints.length > 1 && (
-              <Typography sx={{ fontSize: 12, fontWeight: 650 }}>{displayName(item.model)}</Typography>
+              <Typography sx={{ fontSize: 13, fontWeight: 650 }}>{displayName(item.model)}</Typography>
             )}
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
               {axis.value == null
                 ? "Not measured on this machine."
                 : `${percent(axis.value)} · ${confidenceLabel(axis.confidence, axis.samples)}${axis.latest ? ` · ${formatWhen(axis.latest)}` : ""}`}
             </Typography>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{axis.note}</Typography>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{axis.note}</Typography>
             {axis.sources.length > 0 && (
               <Box component="ul" sx={{ m: 0, mt: 0.4, pl: 2 }}>
                 {axis.sources.slice(0, 4).map((source) => (
-                  <Box component="li" key={`${source.sessionId}-${source.probeId}-${source.createdAt}`} sx={{ fontSize: 12, color: "var(--oh-label)", lineHeight: 1.4 }}>
+                  <Box component="li" key={`${source.sessionId}-${source.probeId}-${source.createdAt}`} sx={{ fontSize: 13, color: "var(--oh-label)", lineHeight: 1.4 }}>
                     {source.title} · {Math.round(source.score * 100)} · {formatWhen(source.createdAt)}
                     {source.sessionId ? ` · run ${source.sessionId.slice(0, 8)}` : ""}
                   </Box>
                 ))}
                 {axis.samples > axis.sources.length && (
-                  <Box component="li" sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
+                  <Box component="li" sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
                     {axis.samples} samples in total
                   </Box>
                 )}
@@ -285,8 +285,8 @@ function ScoreTable({ fingerprints }: { fingerprints: Fingerprint[] }) {
   const axes = fingerprints[0]?.axes ?? [];
   return (
     <Box sx={{ overflowX: "auto", mt: 1.5 }}>
-      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-        <Box component="caption" sx={{ captionSide: "top", textAlign: "left", fontWeight: 650, fontSize: 13, mb: 0.5 }}>
+      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 15 }}>
+        <Box component="caption" sx={{ captionSide: "top", textAlign: "left", fontWeight: 650, fontSize: 15, mb: 0.5 }}>
           Scores
         </Box>
         <Box component="thead">
@@ -330,7 +330,7 @@ function ScoreTable({ fingerprints }: { fingerprints: Fingerprint[] }) {
 const headCell = {
   textAlign: "left" as const,
   fontWeight: 600,
-  fontSize: 12,
+  fontSize: 13,
   color: "var(--oh-label-2)",
   py: 0.4,
   pr: 1.5,
