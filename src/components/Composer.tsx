@@ -3,7 +3,8 @@ import { Box, IconButton, InputBase, Popover, Tooltip, Typography } from "@mui/m
 import ArrowUpIcon from "@mui/icons-material/ArrowUpwardRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
-import AttachIcon from "@mui/icons-material/AttachFileRounded";
+import AttachIcon from "@mui/icons-material/AddRounded";
+import ExpandIcon from "@mui/icons-material/ExpandMoreRounded";
 import UploadIcon from "@mui/icons-material/FileUploadOutlined";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import SuggestIcon from "@mui/icons-material/AutoAwesomeOutlined";
@@ -64,6 +65,10 @@ interface Props {
   suggesting?: boolean;
   onAcceptSuggestion?: () => void;
   onDismissSuggestion?: () => void;
+  /** The model menu button, shown after the attach button. */
+  modelControl?: ReactNode;
+  /** "home" is the larger field in the middle of the new-chat screen. */
+  variant?: "chat" | "home";
 }
 
 /** The floating message field at the bottom of a chat. */
@@ -91,7 +96,10 @@ export function Composer({
   suggesting,
   onAcceptSuggestion,
   onDismissSuggestion,
+  modelControl,
+  variant = "chat",
 }: Props) {
+  const home = variant === "home";
   const offering = !!suggestion && !value && !busy && !disabled;
   const [dragging, setDragging] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -241,9 +249,9 @@ export function Composer({
           void take(takesFiles ? droppedFiles(e.dataTransfer) : imageFiles(e.dataTransfer));
         }}
         sx={{
-          maxWidth: 800,
+          maxWidth: home ? "none" : 800,
           mx: "auto",
-          borderRadius: "14px",
+          borderRadius: home ? "18px" : "16px",
           bgcolor: "var(--oh-elevated)",
           boxShadow: dragging
             ? "0 0 0 2px var(--oh-accent), 0 0 0 5px var(--oh-accent-ring), var(--oh-shadow-card)"
@@ -413,7 +421,7 @@ export function Composer({
           fullWidth
           multiline
           maxRows={12}
-          minRows={1}
+          minRows={home ? 2 : 1}
           placeholder={offering ? suggestion! : busy && suggesting ? "Thinking of a next step…" : placeholder}
           value={value}
           disabled={disabled}
@@ -463,7 +471,7 @@ export function Composer({
               if (canSend) onSend();
             }
           }}
-          sx={{ px: 2, pt: 1.5, pb: 0.5, fontSize: 16, lineHeight: 1.5 }}
+          sx={{ px: home ? 2.5 : 2, pt: home ? 2 : 1.5, pb: 0.5, fontSize: home ? 18 : 16, lineHeight: 1.5 }}
           inputProps={{
             "aria-label": "Message",
             spellCheck: true,
@@ -473,24 +481,21 @@ export function Composer({
             "aria-activedescendant": matches.length > 0 ? `oh-slash-${matches[active].name}` : undefined,
           }}
         />
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 1, pb: 1, minHeight: 36 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: home ? 1.75 : 1.25, pb: home ? 1.75 : 1.25, minHeight: 40 }}>
           {(onImagesChange || takesFiles) && (
             <>
               {takesFiles ? (
-                <ComposerChip
-                  icon={<AttachIcon />}
-                  label={attached.length + attachedFiles.length ? `${attached.length + attachedFiles.length}` : "Attach"}
-                  active={attached.length + attachedFiles.length > 0}
+                <AttachButton
+                  count={attached.length + attachedFiles.length}
                   disabled={!canAttach || attachedFiles.length >= MAX_FILES}
                   ariaLabel="Attach files"
                   tooltip="Attach PDFs, text, code or images. You can also paste them or drop them anywhere."
                   onClick={() => fileRef.current?.click()}
                 />
               ) : (
-                <ComposerChip
-                  icon={<ImageIcon />}
-                  label={attached.length ? `${attached.length}` : "Image"}
-                  active={attached.length > 0}
+                <AttachButton
+                  count={attached.length}
+                  image
                   disabled={!canAttach || attached.length >= MAX_IMAGES}
                   ariaLabel="Attach images"
                   tooltip="Attach images. You can also paste or drop them here."
@@ -511,6 +516,10 @@ export function Composer({
               />
             </>
           )}
+          {modelControl}
+          {modelControl && accessories && (
+            <Box sx={{ width: "1px", height: 22, mx: 0.5, bgcolor: "var(--oh-separator)", flexShrink: 0 }} />
+          )}
           {accessories}
           <Box sx={{ flex: 1 }} />
           {!busy && value.includes("\n") === false && value.length > 0 && (
@@ -524,8 +533,8 @@ export function Composer({
                 onClick={onStop}
                 aria-label="Stop"
                 sx={{
-                  width: 28,
-                  height: 28,
+                  width: home ? 40 : 34,
+                  height: home ? 40 : 34,
                   borderRadius: "50%",
                   bgcolor: "var(--oh-label)",
                   color: "var(--oh-content)",
@@ -541,10 +550,11 @@ export function Composer({
               disabled={!canSend}
               aria-label="Send"
               sx={{
-                width: 28,
-                height: 28,
+                width: home ? 40 : 34,
+                height: home ? 40 : 34,
                 borderRadius: "50%",
                 bgcolor: "var(--oh-accent)",
+                boxShadow: "0 1px 2px rgba(8,40,32,0.2)",
                 color: "var(--oh-on-accent)",
                 transition: "transform 120ms, opacity 120ms",
                 "&:hover": { bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", filter: "brightness(1.08)" },
@@ -552,12 +562,74 @@ export function Composer({
                 "&.Mui-disabled": { bgcolor: "var(--oh-fill-2)", color: "var(--oh-label-3)" },
               }}
             >
-              <ArrowUpIcon sx={{ fontSize: 20 }} />
+              <ArrowUpIcon sx={{ fontSize: home ? 24 : 21 }} />
             </IconButton>
           )}
         </Box>
       </Box>
     </Box>
+  );
+}
+
+/** The round + that attaches files, with a count once some are attached. */
+function AttachButton({
+  count,
+  image = false,
+  disabled,
+  ariaLabel,
+  tooltip,
+  onClick,
+}: {
+  count: number;
+  image?: boolean;
+  disabled: boolean;
+  ariaLabel: string;
+  tooltip: string;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip title={tooltip}>
+      <span style={{ position: "relative", display: "inline-flex" }}>
+        <IconButton
+          onClick={onClick}
+          disabled={disabled}
+          aria-label={count ? `${ariaLabel}, ${count} attached` : ariaLabel}
+          sx={{
+            width: 34,
+            height: 34,
+            borderRadius: "50%",
+            border: "1px solid var(--oh-separator)",
+            color: count ? "var(--oh-accent)" : "var(--oh-label)",
+            bgcolor: count ? "var(--oh-accent-soft)" : "transparent",
+            "&:hover": { bgcolor: "var(--oh-fill)", color: "var(--oh-label)" },
+          }}
+        >
+          {image ? <ImageIcon sx={{ fontSize: 19 }} /> : <AttachIcon sx={{ fontSize: 22 }} />}
+        </IconButton>
+        {count > 0 && (
+          <Box
+            component="span"
+            aria-hidden
+            sx={{
+              position: "absolute",
+              top: -4,
+              right: -4,
+              minWidth: 16,
+              height: 16,
+              px: 0.4,
+              borderRadius: 8,
+              bgcolor: "var(--oh-accent)",
+              color: "var(--oh-on-accent)",
+              fontSize: 11,
+              lineHeight: "16px",
+              textAlign: "center",
+            }}
+          >
+            {count}
+          </Box>
+        )}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -656,30 +728,98 @@ export function ComposerChip({ icon, label, active, onClick, tooltip, disabled, 
   );
 }
 
-/** One summary line that opens the composer options, instead of a row of chips. */
-export function ComposerSummary({ summary, children }: { summary: string; children: ReactNode }) {
+/** The Tools button: opens the composer options (mode, tools, context, workspace, profile). */
+export function ComposerSummary({
+  summary,
+  label = "Tools",
+  highlight = false,
+  children,
+}: {
+  /** What the options are set to, as one line: shown as the button's tooltip. */
+  summary: string;
+  label?: string;
+  /** Accent the button, for a mode other than plain chat. */
+  highlight?: boolean;
+  children: ReactNode;
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
-      <ComposerChip
-        icon={null}
-        label={summary}
-        active={!!anchor}
-        ariaLabel="Chat options"
-        tooltip="Tools, context, workspace, and profile"
-        onClick={(event) => setAnchor(event.currentTarget)}
-      />
+      <Tooltip title={summary}>
+        <Box
+          component="button"
+          type="button"
+          aria-label="Chat options"
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor}
+          onClick={(event: React.MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}
+          sx={{
+            all: "unset",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 0.5,
+            height: 34,
+            px: 1.25,
+            borderRadius: "10px",
+            fontSize: 16,
+            whiteSpace: "nowrap",
+            color: highlight ? "var(--oh-accent)" : "var(--oh-label)",
+            bgcolor: highlight || anchor ? "var(--oh-accent-soft)" : "transparent",
+            cursor: "pointer",
+            "&:hover": { bgcolor: highlight || anchor ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
+            "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+          }}
+        >
+          {label}
+          <ExpandIcon sx={{ fontSize: 20, color: highlight ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+        </Box>
+      </Tooltip>
       <Popover
         open={!!anchor}
         anchorEl={anchor}
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: "top", horizontal: "left" }}
         transformOrigin={{ vertical: "bottom", horizontal: "left" }}
-        slotProps={{ paper: { sx: { mt: -0.75, p: 1, display: "flex", flexWrap: "wrap", gap: 0.5, maxWidth: 360 } } }}
+        slotProps={{ paper: { sx: { mt: -0.75, p: 1.25, display: "flex", flexWrap: "wrap", gap: 0.75, maxWidth: 380 } } }}
       >
+        <Typography sx={{ width: "100%", fontSize: 13, color: "var(--oh-label-2)", px: 0.5 }}>{summary}</Typography>
         {children}
       </Popover>
     </>
+  );
+}
+
+/** A compact model button for inside the composer: the model's name and a chevron. */
+export function ComposerModelButton({ name, onClick, disabled }: { name: string; onClick: (el: HTMLElement) => void; disabled?: boolean }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-label={`Model: ${name}. Choose model`}
+      disabled={disabled}
+      onClick={(e: React.MouseEvent<HTMLElement>) => onClick(e.currentTarget)}
+      sx={{
+        all: "unset",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.5,
+        height: 34,
+        px: 1.25,
+        maxWidth: 260,
+        borderRadius: "10px",
+        fontSize: 16,
+        color: "var(--oh-label)",
+        cursor: "pointer",
+        "&:hover:not(:disabled)": { bgcolor: "var(--oh-fill)" },
+        "&:disabled": { opacity: 0.55 },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {name}
+      </Box>
+      <ExpandIcon sx={{ fontSize: 20, color: "var(--oh-label-2)" }} />
+    </Box>
   );
 }
 
