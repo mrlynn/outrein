@@ -34,6 +34,7 @@ import {
   type Profile,
   type Project,
   type Thread,
+  type DeskTurn,
   type FolderView,
   type ScratchInfo,
   type LessonFeature,
@@ -888,14 +889,18 @@ export default function App() {
       void unlisten.then((u) => u());
     };
   }, []);
-  /** Opens a thread's chat and sends its brief. */
-  const runThread = async (t: Thread) => {
+  /**
+   * Opens a thread's chat and sends its brief. With `stay`, the person stays
+   * on the project page (the project chat started it) and the thread runs
+   * behind it.
+   */
+  const runThread = async (t: Thread, stay = false) => {
     const p = projects.find((x) => x.id === t.projectId);
     const useModel = p?.model && models.some((m) => m.key === p.model) ? p.model : model;
     try {
       if (t.state !== "working") await api.resumeThread(t.id);
       await loadConversations();
-      selectChat(t.id);
+      if (!stay) selectChat(t.id);
       bumpThreads();
       await run.send(useModel, t.brief, useTools, t.id);
     } catch (e) {
@@ -921,6 +926,18 @@ export default function App() {
   };
   const projectPageRef = useRef<string | null>(null);
   projectPageRef.current = projectPage;
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+  /**
+   * After a project chat turn: refresh threads (a stopped thread's run ends
+   * on its own), and start what it queued if nothing is working.
+   */
+  const deskTurn = async (projectId: string, turn: DeskTurn) => {
+    bumpThreads();
+    if (!turn.queued) return;
+    const next = await api.nextThread(projectId).catch(() => null);
+    if (next) await runThreadRef.current(next, projectPageRef.current === projectId);
+  };
   // When a thread's run ends: record its state and report, then start the
   // next queued one if the person is watching (the project page or that thread).
   useEffect(
@@ -931,10 +948,12 @@ export default function App() {
           if (!t) return;
           bumpThreads();
           if (f.cancelled) return;
-          const watching = projectPageRef.current === t.projectId || selectedIdRef.current === t.id;
+          const onPage = projectPageRef.current === t.projectId;
+          const watching = onPage || selectedIdRef.current === t.id;
           if (!watching) return;
           const next = await api.nextThread(t.projectId).catch(() => null);
-          if (next) await runThreadRef.current(next);
+          const desk = projectsRef.current.find((p) => p.id === t.projectId)?.style?.coordinator;
+          if (next) await runThreadRef.current(next, onPage && !!desk);
         })();
       }),
     [],
@@ -1906,6 +1925,11 @@ export default function App() {
                   await api.discardThread(t.id);
                   bumpThreads();
                 }}
+                onSaveStyle={async (style, coordinatorModel) => {
+                  const saved = await api.setProjectStyle(pageProject.id, style, coordinatorModel);
+                  setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
+                }}
+                onDeskTurn={(turn) => void deskTurn(pageProject.id, turn)}
               />
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>

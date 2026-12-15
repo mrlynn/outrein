@@ -14,6 +14,7 @@ mod compact;
 mod context;
 mod cost;
 mod db;
+mod desk;
 mod diff;
 mod dreams;
 mod error;
@@ -2498,8 +2499,9 @@ fn start_thread(
     isolate: Option<bool>,
     model: Option<String>,
 ) -> AppResult<threads::Thread> {
-    threads::create(
-        &state.db.lock().unwrap(),
+    let conn = state.db.lock().unwrap();
+    let t = threads::create(
+        &conn,
         &state.data_dir,
         threads::NewThread {
             project: &project,
@@ -2509,13 +2511,85 @@ fn start_thread(
             isolate: isolate.unwrap_or(true),
             model,
         },
-    )
+    )?;
+    if desk::plan_first_for(&desk::style_of(&conn, &project)?) {
+        db::set_plan_first(&conn, &t.id, Some(true))?;
+    }
+    Ok(t)
+}
+
+/// The project chat's messages, oldest first.
+#[tauri::command]
+fn desk_messages(state: State<'_, AppState>, project: String) -> AppResult<Vec<desk::DeskMessage>> {
+    desk::list(&state.db.lock().unwrap(), &project)
+}
+
+/// One turn of the project chat. Working threads it stops are cancelled here;
+/// the app starts the next queued thread when `queued` and nothing works.
+#[tauri::command]
+async fn desk_send(
+    state: State<'_, AppState>,
+    project: String,
+    text: String,
+    model: Option<String>,
+) -> AppResult<desk::Turn> {
+    let turn = desk::turn(&state, &project, &text, model.as_deref()).await?;
+    for id in &turn.stop {
+        cancel_generation(state.clone(), id.clone());
+    }
+    Ok(turn)
+}
+
+/// Runs or dismisses a suggestion in the project chat.
+#[tauri::command]
+fn desk_decide(
+    state: State<'_, AppState>,
+    message: String,
+    index: usize,
+    accept: bool,
+    queue_only: Option<bool>,
+) -> AppResult<desk::DeskMessage> {
+    let (m, turn) = desk::decide(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &message,
+        index,
+        accept,
+        queue_only.unwrap_or(false),
+    )?;
+    for id in &turn.stop {
+        cancel_generation(state.clone(), id.clone());
+    }
+    Ok(m)
+}
+
+/// Empties the project chat. Threads and the brief stay.
+#[tauri::command]
+fn clear_desk(state: State<'_, AppState>, project: String) -> AppResult<()> {
+    desk::clear(&state.db.lock().unwrap(), &project)
+}
+
+/// Saves the project's working style and the project chat's model.
+#[tauri::command]
+fn set_project_style(
+    state: State<'_, AppState>,
+    project: String,
+    style: desk::Style,
+    coordinator_model: Option<String>,
+) -> AppResult<projects::Project> {
+    let conn = state.db.lock().unwrap();
+    desk::set_style(&conn, &project, style, coordinator_model)?;
+    projects::get(&conn, &project)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))
 }
 
 /// Marks a queued (or finished) thread as working, before the app sends to it.
 #[tauri::command]
 fn resume_thread(state: State<'_, AppState>, id: String) -> AppResult<threads::Thread> {
-    threads::start(&state.db.lock().unwrap(), &id)
+    let conn = state.db.lock().unwrap();
+    let t = threads::start(&conn, &id)?;
+    desk::post_event(&conn, &t)?;
+    Ok(t)
 }
 
 /// The next queued thread, when nothing in the project is working.
@@ -2541,6 +2615,9 @@ fn finish_thread(
         &id,
         threads::Outcome { cancelled, failed },
     )?;
+    if let Some(t) = &t {
+        desk::post_event(&state.db.lock().unwrap(), t)?;
+    }
     if let Some(t) = &t
         && !cancelled
         && !failed
@@ -4420,6 +4497,11 @@ pub fn run() {
             list_threads,
             start_thread,
             resume_thread,
+            desk_messages,
+            desk_send,
+            desk_decide,
+            clear_desk,
+            set_project_style,
             next_thread,
             finish_thread,
             merge_thread,

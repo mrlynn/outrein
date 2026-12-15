@@ -1,4 +1,4 @@
-import type { ContextReport, ProjectUsage, Thread } from "../api";
+import type { DeskMessage, ContextReport, ProjectUsage, Thread } from "../api";
 
 const usage: ProjectUsage = {
   week: { steps: 184, promptTokens: 2_412_000, outputTokens: 96_400, modelMs: 41 * 60_000, wallMs: 58 * 60_000 },
@@ -81,4 +81,31 @@ export const THREADS: Thread[] = [
   { id: "th2", projectId: "pp1", title: "Draw up the bed plan", state: "review", brief: "Propose what goes in each bed.", report: "Wrote beds-2026.md: tomatoes and basil in bed 1, beans and squash in bed 2, roots in bed 3, with spacing in centimetres. Left the greenhouse plan for a later thread.", branch: "openharness/draw-up-the-bed-plan", workspace: null, changed: ["beds-2026.md", "README.md"], queuePos: null, updatedAt: ago(25) },
   { id: "th3", projectId: "pp1", title: "Price the drip irrigation", state: "queued", brief: "Find a drip irrigation kit for three 1.2 × 2.4 m beds and list the parts and prices.", report: null, branch: null, workspace: null, changed: [], queuePos: 1, updatedAt: ago(20) },
   { id: "pc7", projectId: "pp1", title: "Compost ratios for raised beds", state: "done", brief: "Work out compost ratios.", report: "Use 60 % topsoil, 30 % compost and 10 % grit; top up 5 cm of compost each spring.", branch: null, workspace: null, changed: [], queuePos: null, updatedAt: ago(60 * 26) },
+];
+
+export const DESK: DeskMessage[] = [
+  { id: "dm1", projectId: "pp1", role: "person", text: "Where are we? And I want to know what drip irrigation will cost before I order seeds.", actions: [], threadId: null, createdAt: ago(22) },
+  {
+    id: "dm2",
+    projectId: "pp1",
+    role: "coordinator",
+    text: "The sowing calendar is being written now, and the bed plan is ready for you to review: tomatoes and basil in bed 1, beans and squash in bed 2. I queued the irrigation pricing behind the calendar.",
+    actions: [{ kind: "queue", title: "Price the drip irrigation", brief: "Find a drip irrigation kit for three 1.2 × 2.4 m beds and list the parts and prices.", threadId: "th3", status: "done", note: "Queued." }],
+    threadId: null,
+    createdAt: ago(21),
+  },
+  { id: "dm3", projectId: "pp1", role: "event", text: "“Draw up the bed plan” is ready for review (2 files changed). It says: Wrote beds-2026.md.", actions: [], threadId: "th2", createdAt: ago(20) },
+  { id: "dm4", projectId: "pp1", role: "person", text: "We're skipping the greenhouse this year. Could someone also check which tomatoes resist blight?", actions: [], threadId: null, createdAt: ago(3) },
+  {
+    id: "dm5",
+    projectId: "pp1",
+    role: "coordinator",
+    text: "Noted: no greenhouse this year. Here's a thread for blight-resistant tomatoes; start it when you're ready.",
+    actions: [
+      { kind: "remember", title: "", brief: "No greenhouse this year (decided 15 Dec).", threadId: null, status: "done", note: "Added to the brief." },
+      { kind: "start", title: "Find blight-resistant tomatoes", brief: "List five tomato varieties that resist late blight and suit zone 7a, with days to harvest and where to buy seed.", threadId: null, status: "proposed", note: null },
+    ],
+    threadId: null,
+    createdAt: ago(2),
+  },
 ];

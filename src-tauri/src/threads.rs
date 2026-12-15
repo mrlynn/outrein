@@ -222,6 +222,11 @@ pub fn start(conn: &Connection, id: &str) -> AppResult<Thread> {
     get(conn, id)?.ok_or_else(|| AppError::Other("That thread no longer exists.".into()))
 }
 
+/// Takes a queued thread out of the queue without running it.
+pub fn unqueue(conn: &Connection, id: &str) -> AppResult<()> {
+    set_state(conn, id, STOPPED)
+}
+
 /// The next queued thread to run, when no thread in the project is working.
 pub fn next(conn: &Connection, project: &str) -> AppResult<Option<Thread>> {
     let list = list(conn, project)?;

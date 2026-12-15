@@ -1186,6 +1186,45 @@ export interface ProjectDraft {
 
 export type ThreadState = "queued" | "working" | "review" | "done" | "failed" | "stopped";
 
+/** How the person wants a project run (desk.rs Style). */
+export interface ProjectStyle {
+  /** The project chat (coordinator) is on. Off by default. */
+  coordinator: boolean;
+  checkIn: "rarely" | "matters" | "often";
+  newThreads: "ask" | "helps" | "freely";
+  updates: "brief" | "normal" | "detailed";
+}
+
+export const DEFAULT_STYLE: ProjectStyle = { coordinator: false, checkIn: "matters", newThreads: "helps", updates: "normal" };
+
+/** Something the coordinator did, or proposes. */
+export interface DeskAction {
+  kind: "start" | "queue" | "stop" | "remember";
+  title: string;
+  brief: string;
+  threadId: string | null;
+  status: "proposed" | "done" | "dismissed" | "failed";
+  note: string | null;
+}
+
+/** A message in the project chat. */
+export interface DeskMessage {
+  id: string;
+  projectId: string;
+  role: "person" | "coordinator" | "event";
+  text: string;
+  actions: DeskAction[];
+  threadId: string | null;
+  createdAt: string;
+}
+
+export interface DeskTurn {
+  messages: DeskMessage[];
+  /** Threads were queued: start the next one if nothing is working. */
+  queued: boolean;
+  stop: string[];
+}
+
 /** A project's piece of work: a chat with a brief, a state and a report (threads.rs). */
 export interface Thread {
   id: string;
@@ -1213,6 +1252,10 @@ export interface Project extends ProjectDraft {
   id: string;
   /** First steps suggested for the goal, until started or dismissed. */
   starters: Starter[];
+  /** Working style: the project chat and its dials (desk.rs). Missing on old fixtures. */
+  style?: ProjectStyle;
+  /** The project chat's model; the project model when null. */
+  coordinatorModel?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2237,6 +2280,13 @@ export const api = {
   finishThread: (id: string, cancelled: boolean, failed: boolean) => invoke<Thread | null>("finish_thread", { id, cancelled, failed }),
   mergeThread: (id: string) => invoke<Thread>("merge_thread", { id }),
   discardThread: (id: string) => invoke<Thread>("discard_thread", { id }),
+  deskMessages: (project: string) => invoke<DeskMessage[]>("desk_messages", { project }),
+  deskSend: (project: string, text: string, model: string | null) => invoke<DeskTurn>("desk_send", { project, text, model }),
+  deskDecide: (message: string, index: number, accept: boolean, queueOnly = false) =>
+    invoke<DeskMessage>("desk_decide", { message, index, accept, queueOnly }),
+  clearDesk: (project: string) => invoke<void>("clear_desk", { project }),
+  setProjectStyle: (project: string, style: ProjectStyle, coordinatorModel: string | null) =>
+    invoke<Project>("set_project_style", { project, style, coordinatorModel }),
   dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
   getBrief: (id: string) => invoke<string>("get_brief", { id }),
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),

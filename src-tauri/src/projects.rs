@@ -29,6 +29,12 @@ pub struct Project {
     pub goal: String,
     /// First steps suggested for the goal, until started or dismissed.
     pub starters: Vec<crate::starters::Starter>,
+    /// Working style: the project chat and its dials (desk.rs).
+    #[serde(default)]
+    pub style: crate::desk::Style,
+    /// The project chat's model; the project model when unset.
+    #[serde(default)]
+    pub coordinator_model: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -93,13 +99,14 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Project> {
         files: serde_json::from_str(&files).unwrap_or_default(),
         goal: r.get(8)?,
         starters: serde_json::from_str(&starters).unwrap_or_default(),
+        style: crate::desk::Style::parse(r.get::<_, Option<String>>(10)?.as_deref()),
+        coordinator_model: r.get(11)?,
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
     })
 }
 
-const COLUMNS: &str =
-    "id, name, instructions, workspace, model, files, created_at, updated_at, goal, starters";
+const COLUMNS: &str = "id, name, instructions, workspace, model, files, created_at, updated_at, goal, starters, style, coordinator_model";
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Project>> {
     let mut stmt = conn.prepare(&format!(
@@ -135,6 +142,8 @@ pub fn create(conn: &Connection, draft: ProjectDraft) -> AppResult<Project> {
         files: d.files,
         goal: d.goal,
         starters: Vec::new(),
+        style: crate::desk::Style::default(),
+        coordinator_model: None,
         created_at: ts.clone(),
         updated_at: ts,
     };
@@ -453,6 +462,8 @@ mod tests {
             files: vec![],
             goal: String::new(),
             starters: vec![],
+            style: Default::default(),
+            coordinator_model: None,
             created_at: String::new(),
             updated_at: String::new(),
         };

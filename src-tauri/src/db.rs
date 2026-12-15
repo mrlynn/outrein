@@ -594,6 +594,23 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE conversations ADD COLUMN thread_root TEXT;
     ALTER TABLE conversations ADD COLUMN queue_pos INTEGER;
     "#,
+    // v33: the project chat (desk.rs): working-style dials and the
+    // coordinator's model on the project, and the chat's own messages, kept
+    // apart from conversations so it never shows up as a chat.
+    r#"
+    ALTER TABLE projects ADD COLUMN style TEXT;
+    ALTER TABLE projects ADD COLUMN coordinator_model TEXT;
+    CREATE TABLE desk_messages (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        actions TEXT NOT NULL DEFAULT '[]',
+        thread_id TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX desk_messages_project ON desk_messages(project_id, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
