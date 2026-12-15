@@ -12,7 +12,37 @@ export async function renderMermaid(code: string, dark: boolean): Promise<string
   const mermaid = await ready;
   const want = dark ? "dark" : "default";
   if (theme !== want) {
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: want, fontFamily: "inherit" });
+    // The "base" theme takes our inks: sea-glass nodes, evergreen lines.
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: "base",
+      fontFamily: "inherit",
+      themeVariables: dark
+        ? {
+            darkMode: true,
+            background: "#142120",
+            primaryColor: "#172322",
+            primaryBorderColor: "#5cc4a6",
+            primaryTextColor: "#e4efec",
+            secondaryColor: "#1d2d2b",
+            tertiaryColor: "#0f1817",
+            lineColor: "#9fb3af",
+            textColor: "#e4efec",
+            edgeLabelBackground: "#142120",
+          }
+        : {
+            background: "#eaf2f1",
+            primaryColor: "#ffffff",
+            primaryBorderColor: "#0b6650",
+            primaryTextColor: "#0f1d24",
+            secondaryColor: "#e1ecec",
+            tertiaryColor: "#f4f9f9",
+            lineColor: "#4b5e63",
+            textColor: "#0f1d24",
+            edgeLabelBackground: "#eaf2f1",
+          },
+    });
     theme = want;
   }
   counter += 1;

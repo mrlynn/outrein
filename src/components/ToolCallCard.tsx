@@ -264,14 +264,14 @@ function StatusGlyph({ state }: { state: "ask" | "ok" | "fail" | "running" | "id
   switch (state) {
     case "ok":
       return (
-        <Box sx={{ ...base, bgcolor: "var(--oh-green)" }}>
-          <CheckIcon sx={{ fontSize: 15 }} />
+        <Box sx={{ ...base, color: "var(--oh-green)", bgcolor: "var(--oh-content)", boxShadow: "inset 0 0 0 1.25px var(--oh-green)" }}>
+          <CheckIcon sx={{ fontSize: 13 }} />
         </Box>
       );
     case "fail":
       return (
-        <Box sx={{ ...base, bgcolor: "var(--oh-red)" }}>
-          <CloseIcon sx={{ fontSize: 15 }} />
+        <Box sx={{ ...base, color: "var(--oh-red)", bgcolor: "var(--oh-content)", boxShadow: "inset 0 0 0 1.25px var(--oh-red)" }}>
+          <CloseIcon sx={{ fontSize: 13 }} />
         </Box>
       );
     case "ask":
