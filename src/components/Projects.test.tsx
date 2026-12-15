@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Sidebar } from "./Sidebar";
@@ -6,6 +6,7 @@ import { ProjectView, draftOf } from "./ProjectView";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { NewProjectDialog, folderName } from "./NewProjectDialog";
 import { StaticFeatures } from "../features";
+import { runState } from "../runState";
 import type { Attachment, Conversation, ModelEntry, Project } from "../api";
 
 const status = { modelCount: 1, reachable: ["Ollama"], unreachable: [], loading: false };
@@ -161,6 +162,27 @@ describe("Project page", () => {
     await user.click(screen.getByRole("button", { name: "Project actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete Project…" }));
     expect(h.onDelete).toHaveBeenCalled();
+  });
+  it("says which chats are still working and which have a new reply", () => {
+    runState.reset();
+    act(() => runState.start("c1"));
+    render(
+      <ProjectView
+        project={garden}
+        chats={[chat("c1", "Bed layout", "p1"), chat("c2", "Watering", "p1")]}
+        models={[model]}
+        onSave={vi.fn(async () => {})}
+        onDelete={vi.fn()}
+        onNewChat={vi.fn()}
+        onOpenChat={vi.fn()}
+        onChooseFolder={vi.fn(async () => null)}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Bed layout/ }).textContent).toContain("Working…");
+    expect(screen.getByRole("button", { name: /Watering/ }).textContent).not.toContain("Working…");
+    act(() => runState.finish({ conversationId: "c1", background: true, cancelled: false, failed: false }));
+    expect(screen.getByRole("button", { name: /Bed layout/ }).textContent).toContain("New reply");
+    runState.reset();
   });
 });
 

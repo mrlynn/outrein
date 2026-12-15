@@ -1,0 +1,178 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatEvent, Message } from "./api";
+import { mergeMessages, useAgentRun } from "./useAgentRun";
+import { runState } from "./runState";
+
+/** What the database holds, by chat. Runs save their messages here as they go. */
+const db = new Map<string, Message[]>();
+/** The event stream and finish of the run in progress, by chat. */
+const runs = new Map<string, { emit: (e: ChatEvent) => void; done: () => void }>();
+
+vi.mock("./api", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./api")>();
+  return {
+    ...real,
+    api: {
+      listMessages: vi.fn(async (id: string) => [...(db.get(id) ?? [])]),
+      goalForConversation: vi.fn(async () => null),
+      listTurnEdits: vi.fn(async () => []),
+      pendingChangeset: vi.fn(async () => null),
+      turnVersions: vi.fn(async () => []),
+      getStepLimit: vi.fn(async () => ({ maxSteps: 0 })),
+      respondToolCall: vi.fn(async () => {}),
+      cancelGeneration: vi.fn(async () => {}),
+      sendMessage: vi.fn(
+        (id: string, _model: string, _content: string, _tools: boolean, onEvent: (e: ChatEvent) => void) =>
+          new Promise<void>((resolve) => runs.set(id, { emit: onEvent, done: resolve })),
+      ),
+    },
+  };
+});
+
+function msg(id: string, conversationId: string, role: Message["role"], content: string): Message {
+  return {
+    id,
+    conversationId,
+    role,
+    content,
+    model: null,
+    createdAt: "",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  } as Message;
+}
+
+/** The run saves a message and tells the chat, as the Rust side does. */
+function save(m: Message, event: "started" | "assistant") {
+  db.set(m.conversationId, [...(db.get(m.conversationId) ?? []), m]);
+  const run = runs.get(m.conversationId)!;
+  act(() =>
+    run.emit(
+      event === "started"
+        ? ({ event, data: { userMessage: m } } as unknown as ChatEvent)
+        : ({ event, data: { message: m } } as unknown as ChatEvent),
+    ),
+  );
+}
+
+function emit(id: string, e: ChatEvent) {
+  act(() => runs.get(id)!.emit(e));
+}
+
+async function finish(id: string) {
+  emit(id, { event: "finished", data: { cancelled: false, tokensPerSecond: null } } as unknown as ChatEvent);
+  await act(async () => runs.get(id)!.done());
+}
+
+beforeEach(() => {
+  db.clear();
+  runs.clear();
+  runState.reset();
+});
+
+/** The hook as App uses it: the chat on screen, or null on a project page. */
+function mount() {
+  return renderHook(({ id }: { id: string | null }) => useAgentRun(id), { initialProps: { id: null as string | null } });
+}
+
+/** Sends the first message of a new chat, as App does: select it, then send with its id. */
+function startNewChat(hook: ReturnType<typeof mount>, id: string) {
+  db.set(id, []);
+  let pending!: Promise<void>;
+  act(() => {
+    pending = hook.result.current.send("ollama::qwen3:8b", "Build the game", true, id);
+    hook.rerender({ id });
+  });
+  return pending;
+}
+
+describe("returning to a chat", () => {
+  it("shows its history after leaving a chat that was just created", async () => {
+    const hook = mount();
+    const pending = startNewChat(hook, "c1");
+    save(msg("u1", "c1", "user", "Build the game"), "started");
+    save(msg("a1", "c1", "assistant", "Done, the game is in index.html."), "assistant");
+    await finish("c1");
+    await act(() => pending);
+    expect(hook.result.current.messages.map((m) => m.id)).toEqual(["u1", "a1"]);
+
+    hook.rerender({ id: null }); // the project page
+    expect(hook.result.current.messages).toEqual([]);
+
+    hook.rerender({ id: "c1" }); // its row on the project page
+    await waitFor(() => expect(hook.result.current.messages.map((m) => m.id)).toEqual(["u1", "a1"]));
+  });
+
+  it("doesn't show another chat's messages when switching back", async () => {
+    db.set("c2", [msg("x1", "c2", "user", "Other chat")]);
+    const hook = mount();
+    const pending = startNewChat(hook, "c1");
+    save(msg("u1", "c1", "user", "Build the game"), "started");
+    await finish("c1");
+    await act(() => pending);
+
+    hook.rerender({ id: "c2" });
+    await waitFor(() => expect(hook.result.current.messages.map((m) => m.id)).toEqual(["x1"]));
+    hook.rerender({ id: "c1" });
+    await waitFor(() => expect(hook.result.current.messages.map((m) => m.id)).toEqual(["u1"]));
+  });
+
+  it("shows a run that is still going, with what happened while away", async () => {
+    const hook = mount();
+    const pending = startNewChat(hook, "c1");
+    save(msg("u1", "c1", "user", "Build the game"), "started");
+    emit("c1", { event: "delta", data: { text: "Reading " } } as ChatEvent);
+
+    hook.rerender({ id: null });
+    expect(hook.result.current.busy).toBe(false);
+    expect(runState.get().running.has("c1")).toBe(true);
+
+    // The run carries on in the background.
+    save(msg("a1", "c1", "assistant", "Reading the folder."), "assistant");
+    emit("c1", { event: "delta", data: { text: "Now writing " } } as ChatEvent);
+    emit("c1", { event: "approvalNeeded", data: { callId: "call-1" } } as unknown as ChatEvent);
+
+    hook.rerender({ id: "c1" });
+    await waitFor(() => expect(hook.result.current.messages.map((m) => m.id)).toEqual(["u1", "a1"]));
+    expect(hook.result.current.busy).toBe(true);
+    expect(hook.result.current.streamingText).toBe("Now writing ");
+    expect([...hook.result.current.awaiting]).toEqual(["call-1"]);
+
+    // And keeps streaming into the chat now that it is back on screen.
+    emit("c1", { event: "delta", data: { text: "index.html" } } as ChatEvent);
+    await waitFor(() => expect(hook.result.current.streamingText).toBe("Now writing index.html"));
+    save(msg("a2", "c1", "assistant", "Wrote index.html."), "assistant");
+    await finish("c1");
+    await act(() => pending);
+    expect(hook.result.current.busy).toBe(false);
+    expect(hook.result.current.messages.map((m) => m.id)).toEqual(["u1", "a1", "a2"]);
+    expect(runState.get().running.has("c1")).toBe(false);
+  });
+
+  it("doesn't mark another chat busy while a run goes on elsewhere", async () => {
+    db.set("c2", [msg("x1", "c2", "user", "Other chat")]);
+    const hook = mount();
+    const pending = startNewChat(hook, "c1");
+    save(msg("u1", "c1", "user", "Build the game"), "started");
+
+    hook.rerender({ id: "c2" });
+    await waitFor(() => expect(hook.result.current.messages.map((m) => m.id)).toEqual(["x1"]));
+    expect(hook.result.current.busy).toBe(false);
+
+    // The background run ending leaves the chat on screen alone.
+    await finish("c1");
+    await act(() => pending);
+    expect(hook.result.current.messages.map((m) => m.id)).toEqual(["x1"]);
+  });
+});
+
+describe("mergeMessages", () => {
+  it("keeps stored messages and adds ones that arrived while reading", () => {
+    const stored = [msg("a", "c1", "user", "hi")];
+    const shown = [msg("a", "c1", "user", "hi"), msg("b", "c1", "assistant", "yo"), msg("z", "c9", "user", "other")];
+    expect(mergeMessages("c1", stored, shown).map((m) => m.id)).toEqual(["a", "b"]);
+  });
+});

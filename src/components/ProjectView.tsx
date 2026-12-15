@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box,
   Button,
+  CircularProgress,
   IconButton,
   InputBase,
   Menu,
@@ -21,6 +22,7 @@ import { FileChip } from "./FileChip";
 import { formatWhen } from "../ui/format";
 import { ProjectWiki } from "./ProjectWiki";
 import type { WikiInfo } from "../api";
+import { useRunMarks } from "../runState";
 
 /** Project files share this many tokens of every chat's prompt (projects.rs FILES_BUDGET / 4). */
 export const FILES_TOKEN_BUDGET = 15_000;
@@ -75,6 +77,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const marks = useRunMarks();
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -221,9 +224,21 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                     <Box component="span" sx={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {c.title}
                     </Box>
-                    <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)", flexShrink: 0 }}>
-                      {formatWhen(c.updatedAt)}
-                    </Box>
+                    {marks.running.has(c.id) ? (
+                      <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>
+                        <CircularProgress size={11} thickness={6} aria-hidden sx={{ color: "var(--oh-label-2)" }} />
+                        Working…
+                      </Box>
+                    ) : marks.unseen.has(c.id) ? (
+                      <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 12, color: "var(--oh-accent)", flexShrink: 0 }}>
+                        <Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "var(--oh-accent)" }} />
+                        New reply
+                      </Box>
+                    ) : (
+                      <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)", flexShrink: 0 }}>
+                        {formatWhen(c.updatedAt)}
+                      </Box>
+                    )}
                   </Box>
                 ))}
               </Box>
