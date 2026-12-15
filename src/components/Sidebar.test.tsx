@@ -58,6 +58,40 @@ describe("Sidebar", () => {
     expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
   });
 
+  it("names the connected model server and opens model settings from it", async () => {
+    const user = userEvent.setup();
+    const onOpenModels = vi.fn();
+    render(
+      <Sidebar
+        conversations={[]}
+        selectedId={null}
+        search=""
+        onSearch={() => {}}
+        onSelect={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onOpenSettings={() => {}}
+        onOpenModels={onOpenModels}
+        status={status}
+        section="chat"
+        onSection={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /Ollama connected/ }));
+    expect(onOpenModels).toHaveBeenCalled();
+  });
+
+  it("opens and closes Model Lab", async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem("openharness.labOpen");
+    renderSidebar("chat");
+    const toggle = screen.getByRole("button", { name: "Model Lab" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    await user.click(toggle);
+    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+  });
+
   it("starts a new chat from the button", async () => {
     const user = userEvent.setup();
     const onNewChat = vi.fn();

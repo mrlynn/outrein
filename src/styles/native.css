@@ -55,7 +55,7 @@
   --oh-red: #c4413a;
 
   --oh-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-  --oh-toolbar-h: 52px;
+  --oh-toolbar-h: 56px;
   --oh-lane-setup: #8a9a9e;
   --oh-lane-model: var(--oh-accent);
   --oh-lane-tool: #5b6bb8;

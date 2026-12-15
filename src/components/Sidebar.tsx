@@ -9,19 +9,49 @@ import ExploreIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import ScienceIcon from "@mui/icons-material/ScienceOutlined";
 import TimelineIcon from "@mui/icons-material/AccountTreeOutlined";
 import SchoolIcon from "@mui/icons-material/SchoolOutlined";
-import NewChatIcon from "@mui/icons-material/EditOutlined";
 import PinIcon from "@mui/icons-material/PushPinRounded";
 import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import BackIcon from "@mui/icons-material/ChevronLeftRounded";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import AddIcon from "@mui/icons-material/AddRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
-import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
+import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
+import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
+import { Logo } from "../art/Logo";
+
+const LAB_OPEN_KEY = "openharness.labOpen";
+
+/** Small-caps group label: PROJECTS, RECENTS. */
+function Eyebrow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 2.25, pr: 1.25, pt: 2, pb: 0.75, minHeight: 20 }}>
+      <Typography
+        component="h2"
+        sx={{
+          flex: 1,
+          m: 0,
+          display: "flex",
+          alignItems: "center",
+          gap: 0.5,
+          fontSize: 11.5,
+          fontWeight: 600,
+          letterSpacing: "0.14em",
+          textTransform: "uppercase",
+          color: "var(--oh-label-2)",
+        }}
+      >
+        {children}
+      </Typography>
+      {action}
+    </Box>
+  );
+}
+
 
 export type Section = "explore" | "compare" | "test" | "runs" | "chat";
 
@@ -33,13 +63,17 @@ const LAB_NAV: { id: Section; label: string; hint: string; Icon: typeof ChatIcon
   { id: "runs", label: "Runs", hint: "⌘4", Icon: TimelineIcon },
 ];
 
-function LabItem({
+function NavRow({
   label,
   ariaLabel,
   hint,
   Icon,
   active,
   onClick,
+  dot = false,
+  indent = false,
+  expanded,
+  trailing,
 }: {
   label: string;
   ariaLabel?: string;
@@ -47,35 +81,81 @@ function LabItem({
   Icon: typeof ChatIcon;
   active: boolean;
   onClick: () => void;
+  /** An accent dot after the label: something new to look at. */
+  dot?: boolean;
+  indent?: boolean;
+  /** Set for a row that opens and closes a group. */
+  expanded?: boolean;
+  /** A control shown at the end of the row, outside its button. */
+  trailing?: React.ReactNode;
 }) {
   return (
     <Box
-      component="button"
-      type="button"
-      aria-current={active ? "page" : undefined}
-      aria-label={ariaLabel ?? label}
-      onClick={onClick}
       sx={{
+        position: "relative",
         display: "flex",
         alignItems: "center",
-        gap: 1,
-        mx: 0.5,
-        px: 0.75,
-        py: 0.5,
-        border: 0,
-        borderRadius: "var(--oh-radius-xs)",
-        bgcolor: active ? "var(--oh-fill-2)" : "transparent",
-        color: "var(--oh-label)",
-        font: "inherit",
-        textAlign: "left",
-        cursor: "pointer",
-        "&:hover": { bgcolor: active ? "var(--oh-fill-2)" : "var(--oh-fill)" },
-        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+        "& .oh-nav-trailing": { opacity: 0 },
+        "&:hover .oh-nav-trailing, &:focus-within .oh-nav-trailing": { opacity: 1 },
       }}
     >
-      <Icon sx={{ fontSize: 17, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
-      <Typography sx={{ fontSize: 15, fontWeight: active ? 600 : 400, flex: 1 }}>{label}</Typography>
-      {hint && <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>{hint}</Typography>}
+      <Box
+        component="button"
+        type="button"
+        aria-current={active ? "page" : undefined}
+        aria-expanded={expanded}
+        aria-label={ariaLabel ?? label}
+        onClick={onClick}
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          display: "flex",
+          alignItems: "center",
+          gap: 1.25,
+          mx: 1,
+          pl: indent ? 4.5 : 1.25,
+          pr: 1,
+          height: indent ? 32 : 36,
+          border: 0,
+          borderRadius: "10px",
+          bgcolor: active ? "var(--oh-accent-soft)" : "transparent",
+          color: "var(--oh-label)",
+          font: "inherit",
+          textAlign: "left",
+          cursor: "pointer",
+          "&:hover": { bgcolor: active ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
+          "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+        }}
+      >
+        {!indent && <Icon sx={{ fontSize: 20, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />}
+        <Typography noWrap sx={{ fontSize: indent ? 14 : 15, fontWeight: active ? 600 : 400 }}>
+          {label}
+        </Typography>
+        {dot && (
+          <Box
+            component="span"
+            aria-hidden
+            sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "var(--oh-accent)", flexShrink: 0, mt: -1 }}
+          />
+        )}
+        <Box sx={{ flex: 1 }} />
+        {hint && <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>{hint}</Typography>}
+        {expanded !== undefined && (
+          <ChevronIcon
+            sx={{
+              fontSize: 18,
+              color: "var(--oh-label-3)",
+              transform: expanded ? "rotate(90deg)" : "none",
+              transition: "transform 160ms ease",
+            }}
+          />
+        )}
+      </Box>
+      {trailing && (
+        <Box className="oh-nav-trailing" sx={{ position: "absolute", right: 14, transition: "opacity 120ms" }}>
+          {trailing}
+        </Box>
+      )}
     </Box>
   );
 }
@@ -108,6 +188,8 @@ interface Props {
   /** Save the chat as Markdown. */
   onExport?: (id: string) => void;
   onOpenSettings: () => void;
+  /** Opens Settings › Models, from the model server status line. */
+  onOpenModels?: () => void;
   status: BackendStatus;
   section: Section;
   onSection: (section: Section) => void;
@@ -164,19 +246,6 @@ function collapseGroups(conversations: Conversation[]): Row[] {
   return out;
 }
 
-function bucket(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const day = 86_400_000;
-  const t = d.getTime();
-  if (t >= today.getTime()) return "Today";
-  if (t >= today.getTime() - day) return "Yesterday";
-  if (t >= today.getTime() - 7 * day) return "Previous 7 days";
-  if (t >= today.getTime() - 30 * day) return "Previous 30 days";
-  return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-}
-
 function SidebarRow({
   row,
   selected,
@@ -218,21 +287,23 @@ function SidebarRow({
           onSelect();
         }
       }}
+      title={row.secondary && !row.compare ? row.secondary : undefined}
       sx={{
         display: "flex",
         alignItems: "center",
-        gap: 1,
-        px: 1,
-        py: 0.625,
+        gap: 1.25,
+        px: 1.25,
+        minHeight: 34,
+        py: row.snippet || row.compare ? 0.5 : 0,
         mx: 1,
-        borderRadius: "6px",
+        borderRadius: "10px",
         color: "var(--oh-label)",
-        bgcolor: selected ? "var(--oh-fill-2)" : "transparent",
-        "&:hover": { bgcolor: selected ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+        bgcolor: selected ? "var(--oh-accent-soft)" : "transparent",
+        "&:hover": { bgcolor: selected ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
       }}
     >
-      <Icon sx={{ fontSize: 17, opacity: selected ? 0.9 : 0.55, flexShrink: 0 }} />
+      <Icon sx={{ fontSize: 18, color: selected ? "var(--oh-accent)" : "var(--oh-label-2)", flexShrink: 0 }} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         {renaming ? (
           <InputBase
@@ -275,6 +346,7 @@ function SidebarRow({
             <Snippet snippet={row.snippet} />
           </Typography>
         ) : (
+          row.compare &&
           row.secondary && (
             <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
               {row.secondary}
@@ -315,6 +387,7 @@ export function Sidebar({
   onRename,
   onExport,
   onOpenSettings,
+  onOpenModels,
   status,
   section,
   onSection,
@@ -410,7 +483,7 @@ export function Sidebar({
       .filter((r) => r.conv.pinnedAt)
       .sort((a, b) => (b.conv.pinnedAt ?? "").localeCompare(a.conv.pinnedAt ?? ""))
       .forEach((r) => add("Pinned", r));
-    live.filter((r) => !r.conv.pinnedAt).forEach((r) => add(bucket(r.conv.updatedAt), r));
+    live.filter((r) => !r.conv.pinnedAt).forEach((r) => add("Recents", r));
   }
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const chatCount = (id: string) => conversations.filter((c) => c.projectId === id && !c.archivedAt).length;
@@ -422,8 +495,24 @@ export function Sidebar({
   const statusText = status.loading
     ? "Looking for models…"
     : ok
-      ? `${status.modelCount} model${status.modelCount === 1 ? "" : "s"} on ${status.reachable.join(", ")}`
-      : "No model server found";
+      ? `${status.reachable.join(" and ")} connected`
+      : status.reachable.length
+        ? `${status.reachable.join(" and ")} has no models`
+        : "No model server found";
+  const statusDetail = [
+    ok ? `${status.modelCount} model${status.modelCount === 1 ? "" : "s"}` : "",
+    status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  // Model Lab opens and closes; it opens by itself when a Lab section is shown.
+  const labSection = learnActive || section !== "chat";
+  const [labOpen, setLabOpen] = useState(() => localStorage.getItem(LAB_OPEN_KEY) === "1");
+  useEffect(() => {
+    if (labSection) setLabOpen(true);
+  }, [labSection]);
+  useEffect(() => localStorage.setItem(LAB_OPEN_KEY, labOpen ? "1" : "0"), [labOpen]);
 
   return (
     <Box
@@ -435,56 +524,33 @@ export function Sidebar({
         bgcolor: "var(--oh-sidebar)",
       }}
     >
-      <Box data-tauri-drag-region sx={{ height: "var(--oh-toolbar-h)", flexShrink: 0 }} />
+      <Box data-tauri-drag-region sx={{ height: 44, flexShrink: 0 }} />
+      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 2, flexShrink: 0 }}>
+        <Logo size={28} />
+        <Typography
+          data-tauri-drag-region
+          sx={{ fontSize: 23, fontWeight: 500, letterSpacing: "-0.01em", color: "var(--oh-label)", lineHeight: 1 }}
+        >
+          OpenHarness
+        </Typography>
+      </Box>
 
-      <Box sx={{ px: 1.25, pb: 1, display: "flex", flexDirection: "column", gap: 1 }}>
-        {onNewChat && (
-          <Box
-            component="button"
-            type="button"
-            onClick={onNewChat}
-            aria-label="New chat"
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              height: 30,
-              px: 1,
-              border: "0.5px solid var(--oh-separator)",
-              borderRadius: "8px",
-              bgcolor: "var(--oh-content)",
-              boxShadow: "0 1px 1px rgba(0,0,0,0.04)",
-              color: "var(--oh-label)",
-              font: "inherit",
-              fontSize: 15,
-              fontWeight: 500,
-              cursor: "pointer",
-              "&:hover": { bgcolor: "var(--oh-fill)" },
-              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
-            }}
-          >
-            <NewChatIcon sx={{ fontSize: 18, color: "var(--oh-label-2)" }} />
-            <Box component="span" sx={{ flex: 1, textAlign: "left" }}>
-              New chat
-            </Box>
-            <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
-              ⌘N
-            </Box>
-          </Box>
-        )}
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flexShrink: 0 }}>
+        {onNewChat && <NavRow label="New chat" hint="⌘N" Icon={ChatIcon} active={false} onClick={onNewChat} />}
         <Box
           sx={{
             display: "flex",
             alignItems: "center",
-            gap: 0.5,
-            height: 28,
-            px: 0.75,
-            borderRadius: "7px",
-            bgcolor: "var(--oh-fill)",
-            "&:focus-within": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
+            gap: 1.25,
+            mx: 1,
+            px: 1.25,
+            height: 36,
+            borderRadius: "10px",
+            "&:hover": { bgcolor: "var(--oh-fill)" },
+            "&:focus-within": { bgcolor: "var(--oh-elevated)", boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
           }}
         >
-          <SearchIcon sx={{ fontSize: 18, color: "var(--oh-label-2)" }} />
+          <SearchIcon sx={{ fontSize: 20, color: "var(--oh-label-2)" }} />
           <InputBase
             inputRef={searchRef}
             value={search}
@@ -492,9 +558,15 @@ export function Sidebar({
             onKeyDown={(e) => {
               if (e.key === "Escape") onSearch("");
             }}
-            placeholder="Search chats"
+            placeholder="Search"
             inputProps={{ "aria-label": "Search chats" }}
-            sx={{ flex: 1, fontSize: 15, "& input": { p: 0 } }}
+            sx={{
+              flex: 1,
+              fontSize: 15,
+              "& input": { p: 0 },
+              "& input::placeholder": { color: "var(--oh-label)", opacity: 1 },
+              "& input:focus::placeholder": { color: "var(--oh-label-3)" },
+            }}
           />
           {search && (
             <IconButton size="small" onClick={() => onSearch("")} aria-label="Clear search" sx={{ p: 0.25 }}>
@@ -502,6 +574,62 @@ export function Sidebar({
             </IconButton>
           )}
         </Box>
+        {lab && (
+          <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
+            <NavRow
+              label="Model Lab"
+              Icon={ScienceIcon}
+              active={false}
+              expanded={labOpen}
+              onClick={() => setLabOpen((o) => !o)}
+            />
+            {labOpen && (
+              <>
+                {LAB_NAV.map((item) => (
+                  <NavRow
+                    key={item.id}
+                    indent
+                    label={item.label}
+                    hint={item.hint}
+                    Icon={item.Icon}
+                    active={!learnActive && section === item.id}
+                    onClick={() => onSection(item.id)}
+                  />
+                ))}
+                {onLearn && (
+                  <NavRow
+                    indent
+                    label="Lessons"
+                    ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
+                    hint={learnProgress}
+                    Icon={SchoolIcon}
+                    active={learnActive}
+                    onClick={onLearn}
+                  />
+                )}
+              </>
+            )}
+          </Box>
+        )}
+        {onOpenJournal && (
+          <NavRow
+            label="Dream Journal"
+            ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
+            Icon={MoonIcon}
+            dot={journalBadge > 0}
+            active={journalActive}
+            onClick={onOpenJournal}
+            trailing={
+              onSleep && (
+                <Tooltip title="Go to Sleep…">
+                  <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
+                    <SleepIcon sx={{ fontSize: 17 }} />
+                  </IconButton>
+                </Tooltip>
+              )
+            }
+          />
+        )}
       </Box>
 
       <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
@@ -550,16 +678,20 @@ export function Sidebar({
         )}
         {showProjects && (
           <Box component="nav" aria-label="Projects" sx={{ mb: 1 }}>
-            <Box sx={{ display: "flex", alignItems: "center", px: 2.25, pr: 1.25, pt: 1, pb: 0.25 }}>
-              <Typography sx={{ flex: 1, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>Projects</Typography>
-              {onNewProject && projects.length > 0 && (
-                <Tooltip title="New project">
-                  <IconButton size="small" aria-label="New project" onClick={onNewProject} sx={{ p: 0.25 }}>
-                    <AddIcon sx={{ fontSize: 17 }} />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </Box>
+            <Eyebrow
+              action={
+                onNewProject &&
+                projects.length > 0 && (
+                  <Tooltip title="New project">
+                    <IconButton size="small" aria-label="New project" onClick={onNewProject} sx={{ p: 0.25 }}>
+                      <AddIcon sx={{ fontSize: 17 }} />
+                    </IconButton>
+                  </Tooltip>
+                )
+              }
+            >
+              Projects
+            </Eyebrow>
             {projects.map((p) => {
               const on = currentProject === p.id;
               const n = chatCount(p.id);
@@ -578,24 +710,24 @@ export function Sidebar({
                   sx={{
                     display: "flex",
                     alignItems: "center",
-                    gap: 1,
+                    gap: 1.25,
                     mx: 1,
                     px: 1.25,
-                    py: 0.625,
+                    height: 34,
                     width: "calc(100% - 16px)",
                     border: 0,
-                    borderRadius: "6px",
-                    bgcolor: on ? "var(--oh-fill-2)" : "transparent",
+                    borderRadius: "10px",
+                    bgcolor: on ? "var(--oh-accent-soft)" : "transparent",
                     color: "var(--oh-label)",
                     font: "inherit",
                     fontSize: 15,
                     textAlign: "left",
                     cursor: "pointer",
-                    "&:hover": { bgcolor: on ? "var(--oh-fill-2)" : "var(--oh-fill)" },
+                    "&:hover": { bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
                     "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                   }}
                 >
-                  <FolderIcon sx={{ fontSize: 18, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+                  <FolderIcon sx={{ fontSize: 19, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
                   <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {p.name}
                   </Box>
@@ -615,13 +747,13 @@ export function Sidebar({
                 sx={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 1,
+                  gap: 1.25,
                   mx: 1,
                   px: 1.25,
-                  py: 0.625,
+                  height: 34,
                   width: "calc(100% - 16px)",
                   border: 0,
-                  borderRadius: "6px",
+                  borderRadius: "10px",
                   bgcolor: "transparent",
                   color: "var(--oh-label-2)",
                   font: "inherit",
@@ -640,23 +772,11 @@ export function Sidebar({
         )}
         <Box component="nav" aria-label="Chats">
           {groups.map((g) => (
-            <Box key={g.label} sx={{ mb: 1 }}>
-              <Typography
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.5,
-                  px: 2.25,
-                  pt: 1,
-                  pb: 0.5,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: "var(--oh-label-2)",
-                }}
-              >
+            <Box key={g.label} sx={{ mb: 0.5 }}>
+              <Eyebrow>
                 {g.label === "Pinned" && <PinIcon sx={{ fontSize: 12, transform: "rotate(30deg)" }} />}
                 {g.label}
-              </Typography>
+              </Eyebrow>
               {g.rows.map((r) => (
                 <SidebarRow
                   key={`${g.label}:${r.conv.id}`}
@@ -715,97 +835,61 @@ export function Sidebar({
         )}
       </Box>
 
-      {onOpenJournal && (
-        <Box sx={{ mx: 1, mb: 1, flexShrink: 0, display: "flex", flexDirection: "column" }}>
-          <LabItem
-            label="Dream Journal"
-            ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
-            hint={journalBadge ? `${journalBadge} to review` : undefined}
-            Icon={BookIcon}
-            active={journalActive}
-            onClick={onOpenJournal}
-          />
-        </Box>
-      )}
-
-      {lab && (
-        <Box
-          component="nav"
-          aria-label="Lab"
-          sx={{
-            mx: 1,
-            mb: 1,
-            py: 0.5,
-            flexShrink: 0,
-            borderRadius: "9px",
-            bgcolor: "var(--oh-fill)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 0.125,
-          }}
-        >
-          <Typography sx={{ px: 1.25, pt: 0.25, pb: 0.25, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
-            Lab
-          </Typography>
-          {LAB_NAV.map((item) => (
-            <LabItem
-              key={item.id}
-              label={item.label}
-              hint={item.hint}
-              Icon={item.Icon}
-              active={!learnActive && section === item.id}
-              onClick={() => onSection(item.id)}
-            />
-          ))}
-          {onLearn && (
-            <LabItem
-              label="Lessons"
-              ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
-              hint={learnProgress}
-              Icon={SchoolIcon}
-              active={learnActive}
-              onClick={onLearn}
-            />
-          )}
-        </Box>
-      )}
-
       <Box
         sx={{
           display: "flex",
           alignItems: "center",
           gap: 1,
-          px: 2,
-          height: 40,
+          mx: 1.5,
+          pl: 0.75,
+          height: 48,
           flexShrink: 0,
-          borderTop: "0.5px solid var(--oh-separator)",
+          borderTop: "1px solid var(--oh-separator)",
         }}
       >
-        <Box
-          sx={{
-            width: 7,
-            height: 7,
-            borderRadius: "50%",
-            flexShrink: 0,
-            bgcolor: status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
-            boxShadow: ok ? "0 0 6px color-mix(in srgb, var(--oh-green) 60%, transparent)" : "none",
-          }}
-        />
-        <Tooltip title={status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : ""}>
-          <Typography noWrap sx={{ fontSize: 12, color: "var(--oh-label-2)", flex: 1 }}>
-            {statusText}
-          </Typography>
+        <Tooltip title={statusDetail}>
+          <Box
+            component="button"
+            type="button"
+            onClick={onOpenModels ?? onOpenSettings}
+            aria-label={`${statusText}. Model settings`}
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              p: 0.5,
+              border: 0,
+              borderRadius: "8px",
+              bgcolor: "transparent",
+              color: "var(--oh-label)",
+              font: "inherit",
+              fontSize: 14,
+              textAlign: "left",
+              cursor: "pointer",
+              "&:hover": { bgcolor: "var(--oh-fill)" },
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+            }}
+          >
+            <Box
+              component="span"
+              sx={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                flexShrink: 0,
+                bgcolor: status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
+              }}
+            />
+            <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {statusText}
+            </Box>
+          </Box>
         </Tooltip>
-        {onSleep && (
-          <Tooltip title="Go to Sleep…">
-            <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep">
-              <MoonIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        )}
         <Tooltip title="Settings (⌘,)">
           <IconButton size="small" onClick={onOpenSettings} aria-label="Settings">
-            <SettingsIcon fontSize="small" />
+            <SettingsIcon sx={{ fontSize: 20 }} />
           </IconButton>
         </Tooltip>
       </Box>
