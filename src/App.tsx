@@ -59,6 +59,7 @@ import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
+import { ProjectPicker } from "./components/ProjectPicker";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
@@ -91,7 +92,7 @@ import { useStickToBottom } from "./useStickToBottom";
 const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
 const SIDEBAR_KEY = "openharness.sidebar";
-const SIDEBAR_W = 252;
+const SIDEBAR_W = 272;
 const CONTINUE_PROMPT =
   "Continue the task from where you stopped. Don't redo finished steps or re-read files you already have; pick up with what is left to do.";
 /** Built in, so `/goal` is offered even when no skills are installed. */
@@ -1672,6 +1673,7 @@ export default function App() {
             }}
             onMoveToProject={(chat, project) => void moveToProject(chat, project)}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenModels={() => openSettings("models")}
             onSleep={() => void openSleepDialog()}
             onOpenJournal={() => openJournal()}
             journalActive={section === "chat" && !!journal}
@@ -1721,10 +1723,10 @@ export default function App() {
             pl: sidebarOpen ? 2 : 15,
             pr: 1.5,
             transition: "padding-left 240ms cubic-bezier(0.2, 0.9, 0.3, 1)",
-            borderBottom: "0.5px solid var(--oh-separator)",
+            borderBottom: "1px solid var(--oh-separator)",
           }}
         >
-          <Box data-tauri-drag-region sx={{ minWidth: 0, display: "flex", alignItems: "center", gap: 1 }}>
+          <Box data-tauri-drag-region sx={{ minWidth: 0, display: "flex", alignItems: "center", gap: 1.25 }}>
             {chrome.hasBack && (
               <Box
                 component="button"
@@ -1744,6 +1746,45 @@ export default function App() {
               >
                 Back
               </Box>
+            )}
+            {section === "chat" && !chrome.hasBack && (
+              <>
+                <ProjectPicker
+                  projects={projects}
+                  currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : null)}
+                  onOpen={openProject}
+                  onNew={newProject}
+                />
+                <Box sx={{ width: "1px", height: 22, bgcolor: "var(--oh-separator)", flexShrink: 0 }} />
+                <Tooltip title="New chat (⌘N)">
+                  <Box
+                    component="button"
+                    type="button"
+                    onClick={newChat}
+                    aria-label="New chat"
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                      height: 32,
+                      px: 1,
+                      flexShrink: 0,
+                      border: 0,
+                      borderRadius: "8px",
+                      bgcolor: "transparent",
+                      color: "var(--oh-label)",
+                      font: "inherit",
+                      fontSize: 16,
+                      cursor: "pointer",
+                      "&:hover": { bgcolor: "var(--oh-fill)" },
+                      "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                    }}
+                  >
+                    <ChatIcon sx={{ fontSize: 20, color: "var(--oh-label-2)" }} />
+                    New chat
+                  </Box>
+                </Tooltip>
+              </>
             )}
             {chrome.compactTitle && (
               <Typography data-tauri-drag-region noWrap sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.25 }}>
@@ -1765,13 +1806,6 @@ export default function App() {
             )}
           </Box>
           <Box data-tauri-drag-region sx={{ display: "flex", justifyContent: "flex-end", gap: 0.25 }}>
-            {section === "chat" && (
-              <Tooltip title="New chat (⌘N)">
-                <IconButton size="small" onClick={newChat} aria-label="New chat">
-                  <NewChatIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
             {section === "compare" && (
               <Tooltip title="New comparison (⇧⌘N)">
                 <IconButton size="small" onClick={newComparison} aria-label="New comparison">

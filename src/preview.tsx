@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { ProjectPicker } from "./components/ProjectPicker";
+import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { Box, Typography } from "@mui/material";
 import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
@@ -1641,7 +1643,7 @@ function PreviewScreens() {
   const chrome = useChromeState();
   return (
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
-      <Box sx={{ width: 252, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)" }}>
+      <Box sx={{ width: 272, flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
         <Sidebar
           conversations={projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
           projects={projectsScreen ? PREVIEW_PROJECTS : []}
@@ -1683,11 +1685,26 @@ function PreviewScreens() {
             flexShrink: 0,
             display: "flex",
             alignItems: "center",
-            gap: 1,
+            gap: 1.25,
             px: 2,
-            borderBottom: "0.5px solid var(--oh-separator)",
+            borderBottom: "1px solid var(--oh-separator)",
           }}
         >
+          {sectionFor(screen) === "chat" && !chrome.hasBack && (
+            <>
+              <ProjectPicker
+                projects={projectsScreen ? PREVIEW_PROJECTS : []}
+                currentId={projectsScreen ? "pp1" : null}
+                onOpen={() => setScreen("projects")}
+                onNew={() => setScreen("new-project")}
+              />
+              <Box sx={{ width: "1px", height: 22, bgcolor: "var(--oh-separator)" }} />
+              <Box component="button" type="button" onClick={() => setScreen("chat")} sx={{ display: "flex", alignItems: "center", gap: 1, height: 32, px: 1, border: 0, borderRadius: "8px", bgcolor: "transparent", color: "var(--oh-label)", font: "inherit", fontSize: 16, cursor: "pointer", "&:hover": { bgcolor: "var(--oh-fill)" } }}>
+                <ChatBubbleOutlineRounded sx={{ fontSize: 20, color: "var(--oh-label-2)" }} />
+                New chat
+              </Box>
+            </>
+          )}
           {chrome.hasBack && (
             <Box component="button" type="button" onClick={chrome.pressBack} sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, cursor: "pointer" }}>
               Back
