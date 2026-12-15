@@ -66,7 +66,7 @@ function Stats({
       {faster && (
         <Typography
           sx={{
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 600,
             px: 0.75,
             borderRadius: "4px",
@@ -89,7 +89,7 @@ function Stats({
             color: "var(--oh-accent)",
             cursor: "pointer",
             font: "inherit",
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 600,
           }}
         >
@@ -97,7 +97,7 @@ function Stats({
         </Box>
       )}
       {parts.map((p) => (
-        <Typography key={p} sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+        <Typography key={p} sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
           {p}
         </Typography>
       ))}
@@ -164,7 +164,7 @@ function Pane({
     <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
       <Box sx={{ px: 2, height: 44, display: "flex", alignItems: "center", gap: 1.5, flexShrink: 0 }}>
         <MarkGlyph mark={mark} />
-        <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>{index + 1}</Typography>
+        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>{index + 1}</Typography>
         <ModelPill
           model={model}
           models={models}
@@ -180,7 +180,7 @@ function Pane({
       </Box>
       <Box ref={scroll.ref} sx={{ flex: 1, overflowY: "auto", px: 2.5, pt: 1, pb: 2 }}>
         {run.messages.length === 0 && !run.busy && (
-          <Typography sx={{ mt: 6, textAlign: "center", fontSize: 13, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ mt: 6, textAlign: "center", fontSize: 15, color: "var(--oh-label-2)" }}>
             {model ? `${modelName(model)} answers here` : "Choose a model"}
           </Typography>
         )}
@@ -406,7 +406,7 @@ function CompareLive({
                 border: 0,
                 cursor: "pointer",
                 font: "inherit",
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: 600,
                 px: 1,
                 py: 0.45,
@@ -523,7 +523,7 @@ export function SpecTable({ rows, names, marks }: { rows: SpecRow[]; names: stri
   const identity = marks ?? marksInOrder(names);
   if (rows.length === 0) {
     return (
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", px: 0.5, pb: 1 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", px: 0.5, pb: 1 }}>
         Specifications appear once two models are selected.
       </Typography>
     );
@@ -532,7 +532,7 @@ export function SpecTable({ rows, names, marks }: { rows: SpecRow[]; names: stri
     <Box sx={{ overflowX: "auto", maxHeight: 220, mb: 0.5 }}>
       <Box
         component="table"
-        sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12, "& td, & th": { textAlign: "left", py: 0.55, pr: 1.5, fontWeight: 400 } }}
+        sx={{ width: "100%", borderCollapse: "collapse", fontSize: 13, "& td, & th": { textAlign: "left", py: 0.55, pr: 1.5, fontWeight: 400 } }}
       >
         <Box component="thead">
           <Box component="tr">
@@ -567,7 +567,7 @@ export function SpecTable({ rows, names, marks }: { rows: SpecRow[]; names: stri
                     <Box component="td" key={`${row.key}-${index}`} sx={{ fontVariantNumeric: "tabular-nums" }}>
                       <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
                         {value}
-                        {larger && <ArrowUpwardIcon sx={{ fontSize: 13, color: "var(--oh-label-2)" }} aria-label="Larger" />}
+                        {larger && <ArrowUpwardIcon sx={{ fontSize: 15, color: "var(--oh-label-2)" }} aria-label="Larger" />}
                       </Box>
                     </Box>
                   );
@@ -606,14 +606,14 @@ function CompareStatic({ preview }: { preview: { names: string[]; rows: SpecRow[
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
               <MarkGlyph mark={marks[index]} />
-              <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+              <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
                 {index + 1}. {preview.names[index]}
               </Typography>
               {index === 0 && (
-                <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-green)", ml: 0.5 }}>Fastest</Typography>
+                <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-green)", ml: 0.5 }}>Fastest</Typography>
               )}
             </Box>
-            <Typography sx={{ fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{reply}</Typography>
+            <Typography sx={{ fontSize: 16, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{reply}</Typography>
           </Box>
         ))}
       </Box>

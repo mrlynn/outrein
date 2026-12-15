@@ -12,7 +12,7 @@ const fieldSx = {
   width: "100%",
   px: 1,
   py: 0.75,
-  fontSize: 12.5,
+  fontSize: 14,
   lineHeight: 1.5,
   borderRadius: "6px",
   border: "0.5px solid var(--oh-separator)",
@@ -66,10 +66,10 @@ export function PlanReview({ plan, disabled, onDecide }: Props) {
         }}
       >
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
             {plan.round > 1 ? `Revised plan (round ${plan.round})` : "Approve the plan"}
           </Typography>
-          <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
             The model has only read so far. Edit the steps if you like, then approve to let it act.
           </Typography>
         </Box>
@@ -98,7 +98,7 @@ export function PlanReview({ plan, disabled, onDecide }: Props) {
             }
           }}
           inputProps={{ "aria-label": "Plan steps", spellCheck: false }}
-          sx={{ ...fieldSx, fontFamily: "var(--oh-mono)", fontSize: 12 }}
+          sx={{ ...fieldSx, fontFamily: "var(--oh-mono)", fontSize: 13 }}
         />
         {revising && (
           <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>

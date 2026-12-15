@@ -260,7 +260,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
   }
 
   const intro = (
-    <Typography sx={{ fontSize: 14, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 640, mb: 0.5 }}>
+    <Typography sx={{ fontSize: 16, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 640, mb: 0.5 }}>
       Most of what a model does in an agent comes from the harness around it. This lab holds the model still and changes one dial.
     </Typography>
   );
@@ -273,7 +273,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
           <>
             {intro}
             <StepHeading n="1" title="Model" />
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1 }}>
               Both variants call this model. The digest is saved with the experiment so a later pull of the same name is visible.
             </Typography>
             {models.map((item) => (
@@ -287,14 +287,14 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
               />
             ))}
             {models.length === 0 && (
-              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>No model is available yet.</Typography>
+              <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>No model is available yet.</Typography>
             )}
 
             <StepHeading n="2" title="Dial" />
             <DialStep profiles={profiles} state={dialState} onChange={setDialState} />
 
             <StepHeading n="3" title="Run" />
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>{SEED_NOTE}</Typography>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>{SEED_NOTE}</Typography>
             {probes.map((probe) => (
               <ChoiceRow
                 key={probe.id}
@@ -308,7 +308,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
               />
             ))}
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 2 }}>
-              <Typography component="label" htmlFor="lab-reps" sx={{ fontSize: 13, fontWeight: 600 }}>
+              <Typography component="label" htmlFor="lab-reps" sx={{ fontSize: 15, fontWeight: 600 }}>
                 Repetitions
               </Typography>
               <Box
@@ -322,13 +322,13 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
                 onChange={(event) => setRepetitions(Number(event.target.value))}
                 sx={{ ...fieldSx, width: 72 }}
               />
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Default 3. Each probe runs this many times on A and on B.</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Default 3. Each probe runs this many times on A and on B.</Typography>
             </Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 2 }}>
               <Button variant="contained" onClick={run} disabled={!!running}>
                 {running ? "Running…" : "Run"}
               </Button>
-              {running && <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{running}</Typography>}
+              {running && <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>{running}</Typography>}
             </Box>
           </>
         )}
@@ -337,7 +337,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
           <ResultsHeader experiment={shown} running={running} />
         )}
         {!showSetup && !shown && running && (
-          <Typography sx={{ fontSize: 14, mb: 2 }}>{running}</Typography>
+          <Typography sx={{ fontSize: 16, mb: 2 }}>{running}</Typography>
         )}
 
         {showScore && (
@@ -367,23 +367,23 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
           </Box>
         )}
         {cardNote && (
-          <Typography role="status" sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1 }}>
+          <Typography role="status" sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 1 }}>
             {cardNote}
           </Typography>
         )}
 
         {!quiet && history.length > 0 && (
           <Box sx={{ mt: 4 }}>
-            <Typography component="h2" sx={{ fontSize: 13, fontWeight: 650, mb: 0.75 }}>
+            <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.75 }}>
               Saved experiments
             </Typography>
             {history.map((item) => (
               <Box key={item.id} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.6 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+                  <Typography sx={{ fontSize: 15, fontWeight: 600 }} noWrap>
                     {item.title}
                   </Typography>
-                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }} noWrap>
+                  <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }} noWrap>
                     {modelName(item.model)}
                     {item.confounded ? " · confounded" : item.dial ? ` · ${dialCopy(item.dial).label}` : ""}
                     {` · ${item.trialCount} trials`}
@@ -409,18 +409,18 @@ function ResultsHeader({ experiment, running }: { experiment: LabExperiment; run
         <MarkGlyph mark={modelMark(experiment.model)} size={10} />
       </Box>
       <Box>
-        <Typography component="h2" sx={{ fontSize: 20, fontWeight: 650, letterSpacing: "-0.02em" }}>
+        <Typography component="h2" sx={{ fontSize: 22, fontWeight: 650, letterSpacing: "-0.02em" }}>
           {experiment.title}
         </Typography>
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
           {modelName(experiment.model)} · {experiment.confounded ? "Confounded" : dial} · {experiment.repetitions} repetitions
           {running ? ` · ${running}` : ""}
         </Typography>
         {experiment.modelDigest && (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25 }}>Model digest {experiment.modelDigest}</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.25 }}>Model digest {experiment.modelDigest}</Typography>
         )}
         {experiment.confounded && (
-          <Typography sx={{ fontSize: 13, color: "var(--oh-orange)", mt: 0.6, lineHeight: 1.45 }}>{CONFOUND_BANNER}</Typography>
+          <Typography sx={{ fontSize: 15, color: "var(--oh-orange)", mt: 0.6, lineHeight: 1.45 }}>{CONFOUND_BANNER}</Typography>
         )}
         <CostChip estimate={experiment.estimate} />
       </Box>
@@ -459,7 +459,7 @@ export function DialStep({
 
   return (
     <Box>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45, maxWidth: 640 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45, maxWidth: 640 }}>
         {ONE_DIAL_NOTE}
       </Typography>
       <Box aria-label="Dial" sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mb: 1.5 }}>
@@ -480,9 +480,9 @@ export function DialStep({
         })}
       </Box>
       <Box sx={{ px: 1.25, py: 1.1, borderRadius: "12px", bgcolor: "var(--oh-fill)", mb: 1.5, maxWidth: 680 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 0.35 }}>{copy.label}</Typography>
-        <Typography sx={{ fontSize: 13, lineHeight: 1.45 }}>{copy.about}</Typography>
-        <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)", mt: 0.6 }}>
+        <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 0.35 }}>{copy.label}</Typography>
+        <Typography sx={{ fontSize: 15, lineHeight: 1.45 }}>{copy.about}</Typography>
+        <Typography sx={{ fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)", mt: 0.6 }}>
           What to expect. {copy.expect}
         </Typography>
       </Box>
@@ -503,12 +503,12 @@ export function DialStep({
         />
       ))}
       {!confounded && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1.25, lineHeight: 1.45 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1.25, lineHeight: 1.45 }}>
           Held constant: {heldConstant(a, dial)}
         </Typography>
       )}
       <Box sx={{ mt: 2 }}>
-        <Box component="label" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, fontSize: 13, fontWeight: 600 }}>
+        <Box component="label" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, fontSize: 15, fontWeight: 600 }}>
           <Box
             component="input"
             type="checkbox"
@@ -524,13 +524,13 @@ export function DialStep({
           />
           Confounded override
         </Box>
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.4, maxWidth: 640, lineHeight: 1.45 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.4, maxWidth: 640, lineHeight: 1.45 }}>
           {CONFOUND_NOTE}
         </Typography>
       </Box>
       {differCount > 1 && (
         <Box role="status" sx={{ mt: 1.25, px: 1.25, py: 1, borderRadius: "10px", bgcolor: "color-mix(in srgb, var(--oh-orange) 14%, transparent)" }}>
-          <Typography sx={{ fontSize: 13, lineHeight: 1.45 }}>{CONFOUND_BANNER}</Typography>
+          <Typography sx={{ fontSize: 15, lineHeight: 1.45 }}>{CONFOUND_BANNER}</Typography>
         </Box>
       )}
       <Box sx={{ mt: 1.25 }}>
@@ -544,8 +544,8 @@ function SideHeading({ mark, label, value }: { mark: ReturnType<typeof modelMark
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.4 }}>
       <MarkGlyph mark={mark} />
-      <Typography sx={{ fontSize: 13, fontWeight: 650 }}>{label}</Typography>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{value}</Typography>
+      <Typography sx={{ fontSize: 15, fontWeight: 650 }}>{label}</Typography>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{value}</Typography>
     </Box>
   );
 }
@@ -570,7 +570,7 @@ function DialPair({
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2, maxWidth: 680, mt: showLabel ? 1.25 : 0 }}>
       {showLabel && (
-        <Typography sx={{ gridColumn: "1 / -1", fontSize: 12, fontWeight: 650, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ gridColumn: "1 / -1", fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
           {dialCopy(dial).label}
         </Typography>
       )}
@@ -871,7 +871,7 @@ export function LabScorecard({
   }, [trials, probeOrder]);
 
   if (rows.length === 0) {
-    return <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>No trials yet.</Typography>;
+    return <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>No trials yet.</Typography>;
   }
 
   return (
@@ -881,7 +881,7 @@ export function LabScorecard({
         const canOpen = !!(pair.a && pair.b && onOpenTraces);
         return (
           <Box key={row.id} sx={{ mb: 2.5 }}>
-            <Typography component="h3" sx={{ fontSize: 14, fontWeight: 650, mb: 0.6 }}>
+            <Typography component="h3" sx={{ fontSize: 16, fontWeight: 650, mb: 0.6 }}>
               {row.title}
             </Typography>
             <Box component="table" sx={{ width: "100%", borderCollapse: "collapse" }}>
@@ -892,7 +892,7 @@ export function LabScorecard({
                       component="th"
                       key={heading || "metric"}
                       scope="col"
-                      sx={{ textAlign: "left", fontSize: 11, fontWeight: 650, color: "var(--oh-label-2)", pb: 0.4, pr: 1.5 }}
+                      sx={{ textAlign: "left", fontSize: 12, fontWeight: 650, color: "var(--oh-label-2)", pb: 0.4, pr: 1.5 }}
                     >
                       {heading}
                     </Box>
@@ -945,7 +945,7 @@ export function LabScorecard({
           </Box>
         );
       })}
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.45, maxWidth: 680 }}>{NOISE_NOTE}</Typography>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45, maxWidth: 680 }}>{NOISE_NOTE}</Typography>
     </Box>
   );
 }
@@ -988,7 +988,7 @@ function CellButton({
         bgcolor: "transparent",
         color: "inherit",
         font: "inherit",
-        fontSize: 13,
+        fontSize: 15,
         textAlign: "left",
         p: 0,
         cursor: canOpen ? "pointer" : "default",
@@ -1016,10 +1016,10 @@ function DiffBlock({ trials }: { trials: LabTrial[] }) {
   if (!a || !b) return null;
   return (
     <Box sx={{ mt: 3 }}>
-      <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.4 }}>
+      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, mb: 0.4 }}>
         Request diff
       </Typography>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45 }}>
         The messages, tools, and options that were actually sent. This is the first repetition of each side.
       </Typography>
       {probeIds.length > 1 && (
@@ -1047,7 +1047,7 @@ export function RequestDiff({ a, b }: { a: StepRequest; b: StepRequest }) {
   const [markA, markB] = marksInOrder(["variant-a", "variant-b"]);
   return (
     <Box>
-      <Typography sx={{ fontSize: 13, mb: 1.25, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 15, mb: 1.25, lineHeight: 1.45 }}>
         {changes.length === 0 ? "The requests match." : changes.join(" · ")}
       </Typography>
       <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2 }}>
@@ -1063,7 +1063,7 @@ function RequestColumn({ mark, title, request }: { mark: ReturnType<typeof model
     <Box sx={{ minWidth: 0 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.75 }}>
         <MarkGlyph mark={mark} />
-        <Typography sx={{ fontSize: 13, fontWeight: 650 }}>{title}</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 650 }}>{title}</Typography>
       </Box>
       <RequestView request={request} />
       {request.tools && request.tools.length > 0 && (
@@ -1078,8 +1078,8 @@ function RequestColumn({ mark, title, request }: { mark: ReturnType<typeof model
 function StepHeading({ n, title }: { n: string; title: string }) {
   return (
     <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mt: 3.25, mb: 0.75 }}>
-      <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-accent)", fontVariantNumeric: "tabular-nums" }}>{n}</Typography>
-      <Typography component="h2" sx={{ fontSize: 16, fontWeight: 650, letterSpacing: "-0.01em" }}>
+      <Typography sx={{ fontSize: 15, fontWeight: 650, color: "var(--oh-accent)", fontVariantNumeric: "tabular-nums" }}>{n}</Typography>
+      <Typography component="h2" sx={{ fontSize: 18, fontWeight: 650, letterSpacing: "-0.01em" }}>
         {title}
       </Typography>
     </Box>
@@ -1104,7 +1104,7 @@ function dialButton(on: boolean) {
     border: 0,
     cursor: "pointer",
     font: "inherit",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: 600,
     px: 1.15,
     py: 0.5,
@@ -1123,14 +1123,14 @@ const fieldSx = {
   bgcolor: "var(--oh-content)",
   color: "inherit",
   font: "inherit",
-  fontSize: 13,
+  fontSize: 15,
   p: 0.8,
   resize: "vertical" as const,
 };
 
 const cellSx = {
   textAlign: "left" as const,
-  fontSize: 13,
+  fontSize: 15,
   fontWeight: 500,
   py: 0.7,
   pr: 1.5,
@@ -1142,7 +1142,7 @@ const quietButton = {
   bgcolor: "var(--oh-fill)",
   color: "var(--oh-label)",
   font: "inherit",
-  fontSize: 12,
+  fontSize: 13,
   fontWeight: 600,
   px: 1.1,
   py: 0.45,
@@ -1156,7 +1156,7 @@ const preSx = {
   borderRadius: "8px",
   bgcolor: "var(--oh-code)",
   fontFamily: "var(--oh-mono)",
-  fontSize: 11,
+  fontSize: 12,
   lineHeight: 1.4,
   whiteSpace: "pre-wrap" as const,
   overflowX: "auto" as const,

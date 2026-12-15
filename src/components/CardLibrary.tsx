@@ -51,14 +51,14 @@ export function CardLibrary({
   return (
     <Box>
       <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5, mb: 1.5 }}>
-        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, flex: 1 }}>
+        <Typography component="h2" sx={{ fontSize: 19, fontWeight: 650, flex: 1 }}>
           Cards
         </Typography>
         <Button variant="text" onClick={() => setImporting((on) => !on)} aria-expanded={importing}>
           Open card
         </Button>
       </Box>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2, maxWidth: 640, lineHeight: 1.45 }}>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, maxWidth: 640, lineHeight: 1.45 }}>
         A card is one result you can hand to someone else: the question, the dials, the verdict, and the facts needed to run it again. A re-run on this machine is compared as similar or different. The same numbers are not identical.
       </Typography>
       {importing && (
@@ -72,7 +72,7 @@ export function CardLibrary({
             sx={{
               minHeight: 96,
               font: "inherit",
-              fontSize: 13,
+              fontSize: 15,
               p: 1.25,
               borderRadius: "var(--oh-radius-sm)",
               border: "0.5px solid var(--oh-separator)",
@@ -100,7 +100,7 @@ export function CardLibrary({
         </Box>
       )}
       {error && (
-        <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mb: 1.5 }}>
+        <Typography role="alert" sx={{ fontSize: 15, color: "var(--oh-red)", mb: 1.5 }}>
           {error}
         </Typography>
       )}
@@ -120,7 +120,7 @@ export function CardLibrary({
           />
         </Box>
       ) : cards.length === 0 ? (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
           No cards yet. Save one from a probe scorecard, a bake-off, or a lab result.
         </Typography>
       ) : (
@@ -146,10 +146,10 @@ export function CardLibrary({
                   py: 1.5,
                 }}
               >
-                <Typography sx={{ fontSize: 12, fontWeight: 650, color: "var(--oh-accent)" }}>{kindLabel(card.kind)}</Typography>
-                <Typography sx={{ fontSize: 16, fontWeight: 650, mt: 0.25 }}>{card.title}</Typography>
-                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>{card.question}</Typography>
-                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.75 }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-accent)" }}>{kindLabel(card.kind)}</Typography>
+                <Typography sx={{ fontSize: 18, fontWeight: 650, mt: 0.25 }}>{card.title}</Typography>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 0.35 }}>{card.question}</Typography>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.75 }}>
                   {card.verdict} · {formatWhen(card.createdAt)}
                 </Typography>
               </Box>

@@ -28,7 +28,7 @@ import {
   type NextStepSettings,
 } from "../api";
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 export const HOOK_EVENTS: { value: HookEvent; label: string; help: string }[] = [
   {

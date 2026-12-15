@@ -16,7 +16,7 @@ import {
 import DeleteIcon from "@mui/icons-material/DeleteOutlineRounded";
 import { api, type CommandRule, type Permission } from "../api";
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 interface Props {
   /** Fixed rules for the preview and tests. Skips loading from the backend. */

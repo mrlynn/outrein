@@ -78,12 +78,12 @@ function FileRow({ file, actions }: { file: string; actions: FileActions }) {
       aria-label={`Saved file ${name}`}
       role="group"
     >
-      <InsertDriveFileIcon sx={{ fontSize: 14, color: "var(--oh-label-2)" }} />
+      <InsertDriveFileIcon sx={{ fontSize: 16, color: "var(--oh-label-2)" }} />
       <Typography noWrap sx={{ ...mono, maxWidth: 260 }} title={file}>
         {name}
       </Typography>
       {actions.scratch && (
-        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>in scratch</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>in scratch</Typography>
       )}
       <Box sx={{ flex: 1 }} />
       {actions.preview && isPanelFile(file) && (
@@ -104,7 +104,7 @@ function FileRow({ file, actions }: { file: string; actions: FileActions }) {
   );
 }
 
-const mono = { fontFamily: "var(--oh-mono)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono)", fontSize: 13 };
 
 type Arg = Record<string, string | undefined>;
 
@@ -259,25 +259,25 @@ function StatusGlyph({ state }: { state: "ask" | "ok" | "fail" | "running" | "id
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    color: "#fff",
+    color: "var(--oh-on-accent)",
   } as const;
   switch (state) {
     case "ok":
       return (
         <Box sx={{ ...base, bgcolor: "var(--oh-green)" }}>
-          <CheckIcon sx={{ fontSize: 13 }} />
+          <CheckIcon sx={{ fontSize: 15 }} />
         </Box>
       );
     case "fail":
       return (
         <Box sx={{ ...base, bgcolor: "var(--oh-red)" }}>
-          <CloseIcon sx={{ fontSize: 13 }} />
+          <CloseIcon sx={{ fontSize: 15 }} />
         </Box>
       );
     case "ask":
       return (
         <Box sx={{ ...base, bgcolor: "var(--oh-orange)", animation: "oh-pulse 1.6s ease-in-out infinite" }}>
-          <PanToolIcon sx={{ fontSize: 10 }} />
+          <PanToolIcon sx={{ fontSize: 11 }} />
         </Box>
       );
     case "running":
@@ -341,8 +341,8 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
       >
         {awaitingApproval && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
-            <Icon sx={{ fontSize: 15, color: "var(--oh-label-2)" }} />
-            <Typography sx={{ fontWeight: 600, fontSize: 13 }}>
+            <Icon sx={{ fontSize: 17, color: "var(--oh-label-2)" }} />
+            <Typography sx={{ fontWeight: 600, fontSize: 15 }}>
               {approvalHint?.folder ? folderAskLine(approvalHint.folder, model) : askLine(call, model)}
             </Typography>
           </Box>
@@ -370,20 +370,20 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
               "&:hover": awaitingApproval ? {} : { bgcolor: "var(--oh-fill)", color: "var(--oh-label)" },
             }}
           >
-            <Icon sx={{ fontSize: 15, flexShrink: 0 }} />
-            <Typography sx={{ fontSize: 13, fontWeight: 500, color: "var(--oh-label)", flexShrink: 0 }}>
+            <Icon sx={{ fontSize: 17, flexShrink: 0 }} />
+            <Typography sx={{ fontSize: 15, fontWeight: 500, color: "var(--oh-label)", flexShrink: 0 }}>
               {verb}
             </Typography>
             <Typography noWrap sx={{ ...mono, flex: 1, minWidth: 0 }}>
               {object}
             </Typography>
             {call.name === "verify" && result && (
-              <Typography sx={{ fontSize: 12, fontWeight: 700, color: result.toolOk ? "var(--oh-green)" : "var(--oh-red)" }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, color: result.toolOk ? "var(--oh-green)" : "var(--oh-red)" }}>
                 {result.toolOk ? "Passed" : "Failed"}
               </Typography>
             )}
             <ChevronRightIcon
-              sx={{ fontSize: 16, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 160ms" }}
+              sx={{ fontSize: 18, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 160ms" }}
             />
           </Box>
         )}
@@ -430,7 +430,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
         <Collapse in={expanded} timeout={180}>
           <Box sx={{ px: 1.25, pb: 1.25 }}>
             {call.note && (call.name === "run_shell" || call.name === "verify") && (
-              <Typography sx={{ mb: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>{call.note}</Typography>
+              <Typography sx={{ mb: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>{call.note}</Typography>
             )}
             {typeof call.diff === "string" ? (
               <DiffBlock diff={call.diff} />
@@ -454,7 +454,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
               </Box>
             )}
             {call.name === "verify" && result && (
-              <Typography sx={{ mt: 0.75, fontSize: 12, fontWeight: 700, color: result.toolOk ? "var(--oh-green)" : "var(--oh-red)" }}>
+              <Typography sx={{ mt: 0.75, fontSize: 13, fontWeight: 700, color: result.toolOk ? "var(--oh-green)" : "var(--oh-red)" }}>
                 {result.toolOk ? "Passed" : "Failed"}
               </Typography>
             )}
@@ -481,17 +481,17 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
               </Box>
             )}
             {awaitingApproval && approvalHint?.rule && (
-              <Typography sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+              <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
                 Your rule <Box component="code" sx={mono}>{approvalHint.rule}</Box> asks before this command runs.
               </Typography>
             )}
             {awaitingApproval && approvalHint?.hook && (
-              <Typography sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+              <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
                 A hook asks before this call runs: {approvalHint.hook}
               </Typography>
             )}
             {awaitingApproval && approvalHint?.folder && (
-              <Typography sx={{ mt: 0.75, fontSize: 12, color: "var(--oh-label-2)" }}>
+              <Typography sx={{ mt: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>
                 {approvalHint.folder.reason === "write"
                   ? "The sandbox stopped this command from writing outside the chat's folder. Allow the folder and the command runs again."
                   : "This path is outside the chat's folder."}{" "}

@@ -48,16 +48,16 @@ export function CardView({
   const max = Math.max(1, ...card.chart.map((bar) => bar.value));
   return (
     <Box component="article" className="oh-experiment-card" aria-label={card.title}>
-      <Typography sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", color: "var(--oh-accent)", textTransform: "uppercase" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 650, letterSpacing: "0.04em", color: "var(--oh-accent)", textTransform: "uppercase" }}>
         {kindLabel(card.kind)} · {formatWhen(card.createdAt)}
       </Typography>
-      <Typography component="h2" sx={{ fontFamily: "var(--oh-font-display)", fontSize: 28, fontWeight: 650, letterSpacing: "-0.02em", mt: 0.5, lineHeight: 1.15 }}>
+      <Typography component="h2" sx={{ fontFamily: "var(--oh-font-display)", fontSize: 30, fontWeight: 650, letterSpacing: "-0.02em", mt: 0.5, lineHeight: 1.15 }}>
         {card.title}
       </Typography>
-      <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1, lineHeight: 1.45, maxWidth: 640 }}>
+      <Typography sx={{ fontSize: 18, color: "var(--oh-label-2)", mt: 1, lineHeight: 1.45, maxWidth: 640 }}>
         {card.question}
       </Typography>
-      <Typography sx={{ fontSize: 15, fontWeight: 550, mt: 2, lineHeight: 1.45 }}>{card.verdict}</Typography>
+      <Typography sx={{ fontSize: 17, fontWeight: 550, mt: 2, lineHeight: 1.45 }}>{card.verdict}</Typography>
       <CostChip estimate={card.estimate} />
 
       {card.fingerprints && card.fingerprints.length > 0 && (
@@ -72,13 +72,13 @@ export function CardView({
           const width = `${Math.max(4, (Math.max(0, bar.value) / max) * 100)}%`;
           return (
             <Box key={`${bar.model}-${bar.label}`} sx={{ display: "grid", gridTemplateColumns: "148px 1fr 36px", gap: 1.25, alignItems: "center" }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+              <Typography sx={{ fontSize: 15, fontWeight: 600 }} noWrap>
                 {modelName(bar.label)}
               </Typography>
               <Box sx={{ height: 10, borderRadius: 99, bgcolor: "var(--oh-fill)", overflow: "hidden" }}>
                 <Box sx={{ width, height: "100%", borderRadius: 99, bgcolor: mark.color }} />
               </Box>
-              <Typography sx={{ fontSize: 12, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)" }}>
+              <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)" }}>
                 {Math.round(bar.value * 100)}
               </Typography>
             </Box>
@@ -92,7 +92,7 @@ export function CardView({
             component="li"
             key={dial.name}
             sx={{
-              fontSize: 12,
+              fontSize: 13,
               px: 1.1,
               py: 0.45,
               borderRadius: 99,
@@ -119,7 +119,7 @@ export function CardView({
             bgcolor: "transparent",
             color: "var(--oh-accent)",
             font: "inherit",
-            fontSize: 13,
+            fontSize: 15,
             fontWeight: 600,
             cursor: "pointer",
             p: 0,
@@ -128,7 +128,7 @@ export function CardView({
           {metaOpen ? "Hide reproducibility" : "Reproducibility"}
         </Box>
         {metaOpen && (
-          <Box component="dl" sx={{ m: 0, mt: 1, display: "grid", gridTemplateColumns: "140px 1fr", gap: "4px 12px", fontSize: 13 }}>
+          <Box component="dl" sx={{ m: 0, mt: 1, display: "grid", gridTemplateColumns: "140px 1fr", gap: "4px 12px", fontSize: 15 }}>
             <Meta term="Digest" value={shortDigest(card.repro.digest)} title={card.repro.digest} />
             <Meta term="Quantization" value={card.repro.quantization} />
             <Meta term="Harness" value={card.repro.harnessVariant} />
@@ -140,15 +140,15 @@ export function CardView({
         )}
       </Box>
 
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 2, lineHeight: 1.45, maxWidth: 640 }}>{card.note}</Typography>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 2, lineHeight: 1.45, maxWidth: 640 }}>{card.note}</Typography>
 
       {comparison && (
         <Box sx={{ mt: 2.5 }}>
-          <Typography component="h3" sx={{ fontSize: 13, fontWeight: 650, mb: 0.5 }}>
+          <Typography component="h3" sx={{ fontSize: 15, fontWeight: 650, mb: 0.5 }}>
             This machine
           </Typography>
-          <Typography sx={{ fontSize: 13, mb: 1 }}>{comparison.summary}</Typography>
-          <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <Typography sx={{ fontSize: 15, mb: 1 }}>{comparison.summary}</Typography>
+          <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 15 }}>
             <Box component="thead">
               <Box component="tr">
                 {["Probe", "Model", "Card", "Here", "Relation"].map((heading) => (
@@ -170,12 +170,12 @@ export function CardView({
               ))}
             </Box>
           </Box>
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1 }}>{comparison.note}</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1 }}>{comparison.note}</Typography>
         </Box>
       )}
 
       {error && (
-        <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mt: 1.5 }}>
+        <Typography role="alert" sx={{ fontSize: 15, color: "var(--oh-red)", mt: 1.5 }}>
           {error}
         </Typography>
       )}
@@ -198,10 +198,10 @@ export function CardView({
 function Meta({ term, value, title }: { term: string; value: string; title?: string }) {
   return (
     <>
-      <Typography component="dt" sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+      <Typography component="dt" sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
         {term}
       </Typography>
-      <Typography component="dd" title={title} sx={{ fontSize: 13, m: 0 }}>
+      <Typography component="dd" title={title} sx={{ fontSize: 15, m: 0 }}>
         {value || "unknown"}
       </Typography>
     </>

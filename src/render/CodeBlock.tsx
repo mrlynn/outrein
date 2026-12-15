@@ -37,7 +37,7 @@ const headerSx = {
 const toggleSx = {
   all: "unset",
   cursor: "pointer",
-  fontSize: 11,
+  fontSize: 12,
   px: 0.75,
   borderRadius: "5px",
   color: "var(--oh-label-2)",
@@ -136,11 +136,11 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
       ) : html ? (
         <Box
           className="oh-shiki"
-          sx={{ "& pre": { m: 0, p: 1.5, overflowX: "auto", fontSize: 12, lineHeight: 1.55 } }}
+          sx={{ "& pre": { m: 0, p: 1.5, overflowX: "auto", fontSize: 13, lineHeight: 1.55 } }}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <Box component="pre" sx={{ m: 0, p: 1.5, overflowX: "auto", fontSize: 12, lineHeight: 1.55 }}>
+        <Box component="pre" sx={{ m: 0, p: 1.5, overflowX: "auto", fontSize: 13, lineHeight: 1.55 }}>
           {children}
         </Box>
       )}

@@ -103,12 +103,12 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
       sx={{ p: 1.75, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
     >
       <Box sx={{ display: "flex", alignItems: "center", mb: hint ? 0.25 : 1 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650 }}>
+        <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650 }}>
           {title}
         </Typography>
         {action}
       </Box>
-      {hint && <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>{hint}</Typography>}
+      {hint && <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>{hint}</Typography>}
       {children}
     </Box>
   );
@@ -170,7 +170,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 980, mx: "auto", px: 4, py: 5 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
-          <FolderIcon sx={{ fontSize: 26, color: "var(--oh-accent)" }} />
+          <FolderIcon sx={{ fontSize: 28, color: "var(--oh-accent)" }} />
           <InputBase
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -180,9 +180,9 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               if (e.key === "Escape") setName(project.name);
             }}
             inputProps={{ "aria-label": "Project name" }}
-            sx={{ flex: 1, fontSize: 26, fontWeight: 700, letterSpacing: "-0.01em" }}
+            sx={{ flex: 1, fontSize: 28, fontWeight: 700, letterSpacing: "-0.01em" }}
           />
-          <Typography aria-live="polite" sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>
+          <Typography aria-live="polite" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
             {saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}
           </Typography>
           <IconButton aria-label="Project actions" onClick={(e) => setMenu(e.currentTarget)}>
@@ -201,7 +201,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
           </Menu>
         </Box>
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, ml: 0.25, mb: 1 }}>
-          <FlagIcon aria-hidden sx={{ fontSize: 18, mt: "3px", color: goal.trim() ? "var(--oh-label-2)" : "var(--oh-label-3)" }} />
+          <FlagIcon aria-hidden sx={{ fontSize: 20, mt: "3px", color: goal.trim() ? "var(--oh-label-2)" : "var(--oh-label-3)" }} />
           <InputBase
             multiline
             maxRows={4}
@@ -217,11 +217,11 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             }}
             placeholder="Add a goal: what are you trying to get done?"
             inputProps={{ "aria-label": "Project goal", maxLength: 1000 }}
-            sx={{ flex: 1, fontSize: 14, lineHeight: 1.45, color: "var(--oh-label-2)", "& textarea::placeholder": { color: "var(--oh-accent)", opacity: 1 } }}
+            sx={{ flex: 1, fontSize: 16, lineHeight: 1.45, color: "var(--oh-label-2)", "& textarea::placeholder": { color: "var(--oh-accent)", opacity: 1 } }}
           />
         </Box>
         {error && (
-          <Typography role="alert" sx={{ fontSize: 12, color: "var(--oh-red)", mb: 1 }}>
+          <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mb: 1 }}>
             {error}
           </Typography>
         )}
@@ -257,7 +257,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                   bgcolor: "var(--oh-content)",
                   color: "var(--oh-label-3)",
                   font: "inherit",
-                  fontSize: 15,
+                  fontSize: 17,
                   textAlign: "left",
                   cursor: "text",
                   boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
@@ -279,7 +279,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             <ThreadList threads={threads} onOpen={onOpenChat} onRun={onRunThread} onMerge={onMergeThread} onDiscard={onDiscardThread} />
 
             <Box sx={{ display: "flex", alignItems: "center", mt: 3, mb: 1 }}>
-              <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
+              <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650, color: "var(--oh-label-2)" }}>
                 {threads.length ? "Other chats" : "Chats"}
               </Typography>
               {desk && (
@@ -289,7 +289,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               )}
             </Box>
             {plainChats.length === 0 ? (
-              <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
+              <Typography sx={{ fontSize: 15, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
                 No other chats. Chats you start here share this project's goal, brief, instructions and folder. You can
                 also move a chat in from its menu in the sidebar.
               </Typography>
@@ -318,22 +318,22 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                       "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
                     }}
                   >
-                    <ChatIcon sx={{ fontSize: 16, color: "var(--oh-label-3)" }} />
-                    <Box component="span" sx={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <ChatIcon sx={{ fontSize: 18, color: "var(--oh-label-3)" }} />
+                    <Box component="span" sx={{ flex: 1, minWidth: 0, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {c.title}
                     </Box>
                     {marks.running.has(c.id) ? (
-                      <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>
+                      <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 13, color: "var(--oh-label-2)", flexShrink: 0 }}>
                         <CircularProgress size={11} thickness={6} aria-hidden sx={{ color: "var(--oh-label-2)" }} />
                         Working…
                       </Box>
                     ) : marks.unseen.has(c.id) ? (
-                      <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 12, color: "var(--oh-accent)", flexShrink: 0 }}>
+                      <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontSize: 13, color: "var(--oh-accent)", flexShrink: 0 }}>
                         <Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "var(--oh-accent)" }} />
                         New reply
                       </Box>
                     ) : (
-                      <Box component="span" sx={{ fontSize: 12, color: "var(--oh-label-3)", flexShrink: 0 }}>
+                      <Box component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)", flexShrink: 0 }}>
                         {formatWhen(c.updatedAt)}
                       </Box>
                     )}
@@ -370,7 +370,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 inputProps={{ "aria-label": "Project instructions" }}
                 sx={{
                   width: "100%",
-                  fontSize: 13,
+                  fontSize: 15,
                   lineHeight: 1.5,
                   p: 1,
                   borderRadius: "8px",
@@ -417,13 +417,13 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 }}
               >
                 {project.files.length === 0 ? (
-                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Drop PDFs, text or code here</Typography>
+                  <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>Drop PDFs, text or code here</Typography>
                 ) : (
                   project.files.map((f, i) => (
                     <Box key={`${f.name}-${i}`} sx={{ display: "inline-flex", alignItems: "center", gap: 0.25 }}>
                       <Tooltip title={f.unpinned ? "In the library: chats search it. Click to pin it into every chat." : "Pinned: every chat gets it whole. Click to keep it in the library instead."}>
                         <IconButton size="small" aria-label={f.unpinned ? `Pin ${f.name}` : `Unpin ${f.name}`} aria-pressed={!f.unpinned} onClick={() => togglePin(f)} sx={{ p: 0.25 }}>
-                          {f.unpinned ? <PinOffIcon sx={{ fontSize: 15, color: "var(--oh-label-3)" }} /> : <PinIcon sx={{ fontSize: 15, color: "var(--oh-accent)" }} />}
+                          {f.unpinned ? <PinOffIcon sx={{ fontSize: 17, color: "var(--oh-label-3)" }} /> : <PinIcon sx={{ fontSize: 17, color: "var(--oh-accent)" }} />}
                         </IconButton>
                       </Tooltip>
                       <FileChip file={f} dim={f.unpinned} onRemove={() => removeFile(f)} />
@@ -432,7 +432,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 )}
               </Box>
               {project.files.length > 0 && (
-                <Typography sx={{ mt: 1, fontSize: 11.5, color: over ? "var(--oh-orange)" : "var(--oh-label-3)" }}>
+                <Typography sx={{ mt: 1, fontSize: 12.5, color: over ? "var(--oh-orange)" : "var(--oh-label-3)" }}>
                   Pinned: about {formatTokens(tokens)}
                   {over ? ` of ${formatTokens(FILES_TOKEN_BUDGET)} at most. Files past this model's share are named but not sent; see Context.` : ". Small windows send less; see Context."}
                 </Typography>
@@ -460,7 +460,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 <Typography
                   noWrap
                   title={project.workspace ?? undefined}
-                  sx={{ flex: 1, minWidth: 0, fontSize: 12.5, fontFamily: project.workspace ? "var(--oh-mono)" : "inherit", color: project.workspace ? "var(--oh-label)" : "var(--oh-label-3)", direction: project.workspace ? "rtl" : "ltr", textAlign: "left" }}
+                  sx={{ flex: 1, minWidth: 0, fontSize: project.workspace ? 13 : 14, fontFamily: project.workspace ? "var(--oh-mono)" : "inherit", color: project.workspace ? "var(--oh-label)" : "var(--oh-label-3)", direction: project.workspace ? "rtl" : "ltr", textAlign: "left" }}
                 >
                   {project.workspace ? <bdi>{project.workspace}</bdi> : "None. Each chat gets its own scratch folder."}
                 </Typography>
@@ -514,7 +514,7 @@ function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "pro
   return (
     <Box component="section" aria-label="First steps" sx={{ mt: 3 }}>
       <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
+        <Typography component="h2" sx={{ flex: 1, fontSize: 15, fontWeight: 650, color: "var(--oh-label-2)" }}>
           First steps
         </Typography>
         {!pending && project.goal.trim() && onSuggest && (
@@ -524,18 +524,18 @@ function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "pro
         )}
       </Box>
       {pending && (
-        <Box role="status" sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 13, color: "var(--oh-label-2)", py: 1 }}>
+        <Box role="status" sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 15, color: "var(--oh-label-2)", py: 1 }}>
           <CircularProgress size={12} thickness={6} sx={{ color: "var(--oh-label-2)" }} />
           Reading the goal{project.workspace ? " and the folder" : ""} to plan where to start…
         </Box>
       )}
       {kickoff?.error && !pending && (
-        <Typography role="alert" sx={{ fontSize: 12, color: "var(--oh-red)", mb: 1 }}>
+        <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mb: 1 }}>
           {kickoff.error}
         </Typography>
       )}
       {!pending && project.starters.length === 0 && !kickoff?.error && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
           No suggestions yet. The project can read the goal{project.workspace ? " and the folder" : ""} and suggest two or three places to start.
         </Typography>
       )}
@@ -547,8 +547,8 @@ function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "pro
               sx={{ display: "flex", alignItems: "flex-start", gap: 1.25, p: 1.5, borderRadius: "12px", border: "0.5px solid var(--oh-separator)", bgcolor: "var(--oh-content)" }}
             >
               <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{s.title}</Typography>
-                <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)", lineHeight: 1.45, mt: 0.25 }}>{s.brief}</Typography>
+                <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{s.title}</Typography>
+                <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45, mt: 0.25 }}>{s.brief}</Typography>
               </Box>
               <Button size="small" variant="contained" disableElevation startIcon={<PlayIcon />} onClick={() => onStarter?.(i, "start")} aria-label={`Start ${s.title}`}>
                 Start

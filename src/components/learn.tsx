@@ -22,7 +22,7 @@ export function Page({
             component="h1"
             sx={{
               fontFamily: "var(--oh-font-display)",
-              fontSize: 32,
+              fontSize: 34,
               fontWeight: 600,
               letterSpacing: "-0.022em",
               lineHeight: 1.1,
@@ -34,7 +34,7 @@ export function Page({
           {actions}
         </Box>
         {subtitle && (
-          <Typography sx={{ fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: 640, mb: 3.5 }}>
+          <Typography sx={{ fontSize: 17, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: 640, mb: 3.5 }}>
             {subtitle}
           </Typography>
         )}
@@ -80,7 +80,7 @@ export function FitPill({ fit }: { fit: VramFit | null }) {
     <Box
       component="span"
       sx={{
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 600,
         px: 0.75,
         py: 0.15,
@@ -128,7 +128,7 @@ export function Explainers({ items }: { items: Explainer[] }) {
   const current = items.find((e) => e.id === open) ?? null;
   return (
     <Box sx={{ mb: 3.5 }}>
-      <Typography sx={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", color: "var(--oh-label-3)", mb: 1 }}>
+      <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", color: "var(--oh-label-3)", mb: 1 }}>
         WHILE YOU LOOK
       </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }} role="tablist" aria-label="Concepts">
@@ -145,12 +145,12 @@ export function Explainers({ items }: { items: Explainer[] }) {
                 border: 0,
                 cursor: "pointer",
                 font: "inherit",
-                fontSize: 13,
+                fontSize: 15,
                 fontWeight: 500,
                 px: 1.25,
                 py: 0.55,
                 borderRadius: "999px",
-                color: selected ? "#fff" : "var(--oh-label)",
+                color: selected ? "var(--oh-on-accent)" : "var(--oh-label)",
                 bgcolor: selected ? "var(--oh-accent)" : "var(--oh-fill)",
               }}
             >
@@ -160,7 +160,7 @@ export function Explainers({ items }: { items: Explainer[] }) {
         })}
       </Box>
       {current && (
-        <Typography sx={{ mt: 1.5, maxWidth: 680, fontSize: 14, lineHeight: 1.55, color: "var(--oh-label)" }}>
+        <Typography sx={{ mt: 1.5, maxWidth: 680, fontSize: 16, lineHeight: 1.55, color: "var(--oh-label)" }}>
           {current.body}
         </Typography>
       )}
@@ -171,8 +171,8 @@ export function Explainers({ items }: { items: Explainer[] }) {
 export function EmptyNote({ title, body }: { title: string; body: string }) {
   return (
     <Box sx={{ py: 8, textAlign: "center" }}>
-      <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.75 }}>{title}</Typography>
-      <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", maxWidth: 420, mx: "auto", lineHeight: 1.5 }}>{body}</Typography>
+      <Typography sx={{ fontSize: 19, fontWeight: 600, mb: 0.75 }}>{title}</Typography>
+      <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", maxWidth: 420, mx: "auto", lineHeight: 1.5 }}>{body}</Typography>
     </Box>
   );
 }
@@ -188,7 +188,7 @@ export function ErrorNote({ children }: { children: string }) {
         borderRadius: "var(--oh-radius-sm)",
         bgcolor: "color-mix(in srgb, var(--oh-red) 12%, transparent)",
         color: "var(--oh-label)",
-        fontSize: 13,
+        fontSize: 15,
         lineHeight: 1.45,
       }}
     >

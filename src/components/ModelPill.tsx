@@ -93,16 +93,16 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
       }}
     >
       <EngineBars active={busy} />
-      <Typography noWrap sx={{ fontSize: 13, fontWeight: 600, minWidth: 0 }}>
+      <Typography noWrap sx={{ fontSize: 15, fontWeight: 600, minWidth: 0 }}>
         {model ? modelName(model) : "No model"}
       </Typography>
       {entry?.parameterSize && (
-        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
       )}
       {entry?.loaded && (
         <Typography
           title={loadedTitle(entry)}
-          sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-green)", flexShrink: 0 }}
+          sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-green)", flexShrink: 0 }}
         >
           Loaded
         </Typography>
@@ -110,14 +110,14 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
       {entry?.fit && (
         <Typography
           title={modelFitTitle(entry.fit) ?? ""}
-          sx={{ fontSize: 11, color: fitColor(entry.fit), flexShrink: 0 }}
+          sx={{ fontSize: 12, color: fitColor(entry.fit), flexShrink: 0 }}
         >
           {modelFitLabel(entry.fit)}
         </Typography>
       )}
       {context && context.window > 0 && (
         <Typography
-          sx={{ fontSize: 11, fontVariantNumeric: "tabular-nums", color: truncated ? "var(--oh-orange)" : "var(--oh-label-2)", flexShrink: 0 }}
+          sx={{ fontSize: 12, fontVariantNumeric: "tabular-nums", color: truncated ? "var(--oh-orange)" : "var(--oh-label-2)", flexShrink: 0 }}
           title={
             truncated
               ? "Ollama dropped the front of the prompt. prompt_eval_count filled the context window."
@@ -133,7 +133,7 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
       {rate !== null && (
         <Typography
           sx={{
-            fontSize: 11,
+            fontSize: 12,
             fontVariantNumeric: "tabular-nums",
             color: live ? "var(--oh-accent)" : "var(--oh-label-2)",
             flexShrink: 0,
@@ -145,7 +145,7 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
           {rate.toFixed(1)} tok/s
         </Typography>
       )}
-      <ExpandIcon sx={{ fontSize: 14, color: "var(--oh-label-2)" }} />
+      <ExpandIcon sx={{ fontSize: 16, color: "var(--oh-label-2)" }} />
       {context && context.window > 0 && (
         <Box
           aria-hidden
@@ -199,7 +199,7 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
       slotProps={{ paper: { sx: { mt: 0.75, minWidth: 300, maxHeight: 480 } } }}
     >
       {models.length === 0 && (
-        <MenuItem disabled sx={{ fontSize: 12 }}>
+        <MenuItem disabled sx={{ fontSize: 13 }}>
           No models found
         </MenuItem>
       )}
@@ -218,7 +218,7 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
               sx={{ gap: 1 }}
             >
               <Box sx={{ width: 14, display: "grid", placeItems: "center" }}>
-                {m.key === value && <CheckIcon sx={{ fontSize: 14 }} />}
+                {m.key === value && <CheckIcon sx={{ fontSize: 16 }} />}
               </Box>
               <Box sx={{ flex: 1 }}>{m.name}</Box>
               <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>
@@ -317,7 +317,7 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
   };
 
   const mark = (on: boolean) => (
-    <Box sx={{ width: 14, display: "grid" }}>{on && <CheckIcon sx={{ fontSize: 14 }} />}</Box>
+    <Box sx={{ width: 14, display: "grid" }}>{on && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
   );
 
   return (
@@ -395,12 +395,12 @@ function AdvancedSampling({
         if (event.key !== "Escape") event.stopPropagation();
       }}
     >
-      <Typography sx={{ fontSize: 12, fontWeight: 650, color: "var(--oh-label-2)" }}>Advanced</Typography>
+      <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>Advanced</Typography>
       <AdvField label="top_p" value={prefs.topP} onSave={(value) => onSave("topP", value)} />
       <AdvField label="top_k" value={prefs.topK} onSave={(value) => onSave("topK", value)} />
       <AdvField label="seed" value={prefs.seed} onSave={(value) => onSave("seed", value)} />
       <AdvField label="num_predict" value={prefs.numPredict} onSave={(value) => onSave("numPredict", value)} />
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
         Empty uses the model default. A field is saved when it loses focus.
       </Typography>
     </Box>
@@ -415,7 +415,7 @@ function AdvField({ label, value, onSave }: { label: string; value: number | nul
   const shown = value == null ? "" : String(value);
   return (
     <Box>
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mb: 0.2 }}>{label}</Typography>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 0.2 }}>{label}</Typography>
       <Box
         component="input"
         aria-label={label}
@@ -433,7 +433,7 @@ function AdvField({ label, value, onSave }: { label: string; value: number | nul
           bgcolor: "var(--oh-content)",
           color: "inherit",
           font: "inherit",
-          fontSize: 12,
+          fontSize: 13,
           px: 0.7,
           py: 0.4,
         }}

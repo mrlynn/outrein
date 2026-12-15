@@ -30,7 +30,7 @@ const DEFAULT_URL: Record<ImageBackend, string> = {
   comfyui: "http://127.0.0.1:8188",
 };
 
-const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 12 };
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
 interface Props {
   /** Fixed settings for the preview and tests. Skips loading from the backend. */
@@ -366,7 +366,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture, engi
                 {models.map((m) => (
                   <MenuItem key={m.key} value={m.key}>
                     {m.name}
-                    <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 12 }}>
+                    <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 13 }}>
                       {m.backendName}
                     </Box>
                   </MenuItem>

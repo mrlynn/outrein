@@ -57,7 +57,7 @@ function Sources({ p, onOpenChat }: { p: SleepProposal; onOpenChat: Props["onOpe
           variant="outlined"
           label={`${c.title} · ${c.date}`}
           onClick={() => onOpenChat(c.id, i === 0 ? p.sources[0] : undefined)}
-          sx={{ fontSize: 11, height: 22 }}
+          sx={{ fontSize: 12, height: 22 }}
         />
       ))}
     </Box>
@@ -99,13 +99,13 @@ export function ReviewCard({
         opacity: answered ? 0.6 : 1,
       }}
     >
-      <Typography sx={{ fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4 }}>
+      <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: 0.4 }}>
         {OP_LABEL[p.op] ?? p.op}
       </Typography>
       {p.memories.length > 0 && (
         <Box sx={{ mt: 0.75 }}>
           {p.memories.map((m) => (
-            <Typography key={m.id} sx={{ fontSize: 13, color: "var(--oh-label-2)", textDecoration: p.op === "add" ? "none" : "line-through" }}>
+            <Typography key={m.id} sx={{ fontSize: 15, color: "var(--oh-label-2)", textDecoration: p.op === "add" ? "none" : "line-through" }}>
               {m.text ?? "(a memory that is gone now)"}
             </Typography>
           ))}
@@ -123,13 +123,13 @@ export function ReviewCard({
           slotProps={{ htmlInput: { "aria-label": "Memory text" } }}
         />
       ) : (
-        p.op !== "retire" && <Typography sx={{ fontSize: 15, mt: 0.75 }}>{p.text}</Typography>
+        p.op !== "retire" && <Typography sx={{ fontSize: 17, mt: 0.75 }}>{p.text}</Typography>
       )}
-      {p.reason && <Typography sx={{ fontSize: 12, mt: 0.5, color: "var(--oh-label-2)" }}>{p.reason}</Typography>}
+      {p.reason && <Typography sx={{ fontSize: 13, mt: 0.5, color: "var(--oh-label-2)" }}>{p.reason}</Typography>}
       <Sources p={p} onOpenChat={onOpenChat} />
       <Box sx={{ display: "flex", gap: 1, mt: 1.5, alignItems: "center" }}>
         {answered ? (
-          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{STATUS_LABEL[p.status] ?? p.status}</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{STATUS_LABEL[p.status] ?? p.status}</Typography>
         ) : editing ? (
           <>
             <Button size="small" variant="contained" disabled={busy || !text.trim()} onClick={() => void act("edit", text)}>
@@ -168,8 +168,8 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
   if (value == null) return null;
   return (
     <Box>
-      <Typography sx={{ fontSize: 20, fontWeight: 600 }}>{value}</Typography>
-      <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{label}</Typography>
+      <Typography sx={{ fontSize: 22, fontWeight: 600 }}>{value}</Typography>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{label}</Typography>
     </Box>
   );
 }
@@ -274,9 +274,9 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
     return (
       <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", p: 4 }}>
         <Box sx={{ maxWidth: 440, textAlign: "center" }}>
-          <BookIcon sx={{ fontSize: 40, color: "var(--oh-label-3)" }} />
-          <Typography sx={{ fontSize: 20, fontWeight: 600, mt: 1 }}>No dreams yet</Typography>
-          <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mt: 1 }}>
+          <BookIcon sx={{ fontSize: 44, color: "var(--oh-label-3)" }} />
+          <Typography sx={{ fontSize: 22, fontWeight: 600, mt: 1 }}>No dreams yet</Typography>
+          <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1 }}>
             While OpenHarness sleeps, it reads your recent chats, files what it learned into project wikis, and keeps memory changes here for
             you to check in the morning.
           </Typography>
@@ -303,7 +303,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
         aria-label="Nights"
         sx={{ width: 220, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)", overflowY: "auto", py: 2 }}
       >
-        <Typography sx={{ px: 2, pb: 1, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>Nights</Typography>
+        <Typography sx={{ px: 2, pb: 1, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>Nights</Typography>
         {(nights ?? []).map((night) => (
           <Box
             key={night.id}
@@ -328,16 +328,16 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-              <Typography noWrap sx={{ fontSize: 13, fontWeight: night.seen ? 400 : 600, flex: 1 }}>
+              <Typography noWrap sx={{ fontSize: 15, fontWeight: night.seen ? 400 : 600, flex: 1 }}>
                 {nightTitle(night)}
               </Typography>
               {night.pending > 0 && (
-                <Box sx={{ minWidth: 18, px: 0.5, borderRadius: 9, bgcolor: "var(--oh-accent)", color: "#fff", fontSize: 11, textAlign: "center" }}>
+                <Box sx={{ minWidth: 18, px: 0.5, borderRadius: 9, bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", fontSize: 12, textAlign: "center" }}>
                   {night.pending}
                 </Box>
               )}
             </Box>
-            <Typography noWrap sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>
+            <Typography noWrap sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
               {night.status === "done" ? formatWhen(night.startedAt) : `${greeting(night)} · ${formatWhen(night.startedAt)}`}
             </Typography>
           </Box>
@@ -349,11 +349,11 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
           <Box sx={{ maxWidth: 820, mx: "auto", px: 4, py: 5 }}>
             <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
               <Box sx={{ flex: 1 }}>
-                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{nightTitle(n)}</Typography>
-                <Typography component="h1" sx={{ fontSize: 28, fontWeight: 700, letterSpacing: "-0.01em" }}>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>{nightTitle(n)}</Typography>
+                <Typography component="h1" sx={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.01em" }}>
                   {greeting(n)}
                 </Typography>
-                <Typography sx={{ fontSize: 15, mt: 0.5 }}>{n.summary || n.error || ""}</Typography>
+                <Typography sx={{ fontSize: 17, mt: 0.5 }}>{n.summary || n.error || ""}</Typography>
               </Box>
               <IconButton aria-label="Night actions" onClick={(e) => setMenu(e.currentTarget)}>
                 <MoreIcon />
@@ -363,17 +363,17 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
               </Menu>
             </Box>
             {note && (
-              <Typography role="status" sx={{ mt: 1.5, fontSize: 13, color: "var(--oh-accent)" }}>
+              <Typography role="status" sx={{ mt: 1.5, fontSize: 15, color: "var(--oh-accent)" }}>
                 {note}
               </Typography>
             )}
 
             {memory.length > 0 && (
               <Box component="section" aria-label="Morning review" sx={{ mt: 4 }}>
-                <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+                <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600 }}>
                   Morning review
                 </Typography>
-                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.5 }}>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
                   {pending.length
                     ? `${pending.length} change${pending.length === 1 ? "" : "s"} to your memories. Nothing changes until you keep it.`
                     : "All answered."}
@@ -388,7 +388,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
 
             {projectIds.length > 0 && (
               <Box component="section" aria-label="What it learned" sx={{ mt: 4 }}>
-                <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, mb: 1.5 }}>
+                <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600, mb: 1.5 }}>
                   What it learned, by project
                 </Typography>
                 <Stack spacing={2}>
@@ -402,24 +402,24 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
                     return (
                       <Box key={pid} sx={{ p: 2, borderRadius: "var(--oh-radius-md)", border: "0.5px solid var(--oh-separator)" }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                          <Typography sx={{ fontSize: 15, fontWeight: 600, flex: 1 }}>{detail.projects[pid] ?? "A project"}</Typography>
+                          <Typography sx={{ fontSize: 17, fontWeight: 600, flex: 1 }}>{detail.projects[pid] ?? "A project"}</Typography>
                           {canUndo && (
                             <Button size="small" onClick={() => void undo(pid)}>
                               Undo This Night
                             </Button>
                           )}
                           {!canUndo && writes.length > 0 && (
-                            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Undone</Typography>
+                            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Undone</Typography>
                           )}
                         </Box>
-                        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
+                        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
                           {held.length
                             ? `${held.length} fact${held.length === 1 ? "" : "s"} for ${pages.length} page${pages.length === 1 ? "" : "s"}, waiting because this project's wiki is off.`
                             : `${filed.length} fact${filed.length === 1 ? "" : "s"} filed on ${pages.length} page${pages.length === 1 ? "" : "s"}.`}
                         </Typography>
                         <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
                           {facts.slice(0, 12).map((f) => (
-                            <Typography component="li" key={f.id} sx={{ fontSize: 13, mb: 0.5 }}>
+                            <Typography component="li" key={f.id} sx={{ fontSize: 15, mb: 0.5 }}>
                               {f.text}{" "}
                               <Box component="span" sx={{ color: "var(--oh-label-3)" }}>
                                 {f.title ? `· ${f.title}` : ""}
@@ -428,7 +428,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
                           ))}
                         </Box>
                         {facts.length > 12 && (
-                          <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>and {facts.length - 12} more</Typography>
+                          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>and {facts.length - 12} more</Typography>
                         )}
                         {held.length > 0 && (
                           <Button size="small" variant="contained" sx={{ mt: 1 }} onClick={() => void fileHeld(pid)}>
@@ -443,7 +443,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
             )}
 
             <Box component="section" aria-label="The night" sx={{ mt: 4 }}>
-              <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, mb: 1 }}>
+              <Typography component="h2" sx={{ fontSize: 19, fontWeight: 600, mb: 1 }}>
                 The night
               </Typography>
               <Box sx={{ p: 2, borderRadius: "var(--oh-radius-md)", bgcolor: "var(--oh-fill)" }}>
@@ -463,7 +463,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
                   <Stat value={detail.stats?.redactions} label="secrets hidden" />
                   <Stat value={n.endedAt ? elapsed(Date.parse(n.endedAt) - Date.parse(n.startedAt)) : undefined} label="asleep" />
                 </Box>
-                <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 1.5 }}>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1.5 }}>
                   {modelName(n.model)} · {n.trigger === "manual" ? "put to sleep by you" : n.trigger}
                   {detail.since ? ` · chats since ${formatWhen(detail.since)}` : ""}
                 </Typography>

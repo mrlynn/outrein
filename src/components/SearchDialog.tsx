@@ -103,7 +103,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
   };
 
   const section = (label: string) => (
-    <Typography sx={{ px: 1.25, pt: 1, pb: 0.5, fontSize: 11, fontWeight: 600, color: "var(--oh-label-2)" }}>{label}</Typography>
+    <Typography sx={{ px: 1.25, pt: 1, pb: 0.5, fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>{label}</Typography>
   );
 
   const row = (r: Result, i: number) => {
@@ -125,27 +125,27 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
           py: 0.75,
           borderRadius: "7px",
           cursor: "default",
-          color: on ? "#fff" : "var(--oh-label)",
+          color: on ? "var(--oh-on-accent)" : "var(--oh-label)",
           bgcolor: on ? "var(--oh-accent)" : "transparent",
         }}
       >
-        <Icon sx={{ fontSize: 16, mt: "2px", opacity: on ? 1 : 0.55 }} />
+        <Icon sx={{ fontSize: 18, mt: "2px", opacity: on ? 1 : 0.55 }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-            <Typography noWrap sx={{ fontSize: 13, fontWeight: r.snippet ? 500 : 400, flex: 1, color: "inherit" }}>
+            <Typography noWrap sx={{ fontSize: 15, fontWeight: r.snippet ? 500 : 400, flex: 1, color: "inherit" }}>
               {r.conv.title}
             </Typography>
             {r.conv.archivedAt && (
-              <Typography sx={{ fontSize: 11, color: on ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)" }}>Archived</Typography>
+              <Typography sx={{ fontSize: 12, color: on ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)" }}>Archived</Typography>
             )}
-            <Typography sx={{ fontSize: 11, color: on ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)", flexShrink: 0 }}>
+            <Typography sx={{ fontSize: 12, color: on ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)", flexShrink: 0 }}>
               {when(r.conv.updatedAt)}
             </Typography>
           </Box>
           {r.snippet && (
             <Typography
               sx={{
-                fontSize: 12,
+                fontSize: 13,
                 lineHeight: 1.45,
                 color: on ? "rgba(255,255,255,0.92)" : "var(--oh-label-2)",
                 display: "-webkit-box",
@@ -191,7 +191,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2, height: 52 }}>
-        <SearchIcon sx={{ color: "var(--oh-label-2)", fontSize: 22 }} />
+        <SearchIcon sx={{ color: "var(--oh-label-2)", fontSize: 24 }} />
         <InputBase
           autoFocus
           fullWidth
@@ -214,7 +214,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
             }
           }}
           inputProps={{ "aria-label": "Search all chats" }}
-          sx={{ fontSize: 20, fontWeight: 300 }}
+          sx={{ fontSize: 22, fontWeight: 300 }}
         />
       </Box>
       {flat.length > 0 && (
@@ -226,7 +226,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
         </Box>
       )}
       {flat.length === 0 && query && (
-        <Typography sx={{ px: 2, py: 2, fontSize: 13, color: "var(--oh-label-2)", borderTop: "0.5px solid var(--oh-separator)" }}>
+        <Typography sx={{ px: 2, py: 2, fontSize: 15, color: "var(--oh-label-2)", borderTop: "0.5px solid var(--oh-separator)" }}>
           Nothing matches “{query}”.
         </Typography>
       )}

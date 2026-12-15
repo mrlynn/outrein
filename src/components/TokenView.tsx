@@ -74,7 +74,7 @@ function Alternatives({
         }
       }}
     >
-      <Typography id={labelId} sx={{ fontSize: 12, fontWeight: 650, mb: 0.75 }}>
+      <Typography id={labelId} sx={{ fontSize: 13, fontWeight: 650, mb: 0.75 }}>
         Alternatives for “{token.token.trim() || "space"}”
       </Typography>
       <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 0.6 }}>
@@ -84,7 +84,7 @@ function Alternatives({
           return (
             <Box component="li" key={`${alt.token}-${alt.logprob}`} sx={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 1, alignItems: "center" }}>
               <Box>
-                <Typography sx={{ fontSize: 12, fontFamily: "var(--oh-mono)", fontWeight: chosen ? 700 : 450 }}>
+                <Typography sx={{ fontSize: 13, fontFamily: "var(--oh-mono)", fontWeight: chosen ? 700 : 450 }}>
                   {alt.token.trim() || "space"}
                   {chosen ? " · chosen" : ""}
                 </Typography>
@@ -92,7 +92,7 @@ function Alternatives({
                   <Box className="oh-token-bar-fill" sx={{ width: `${Math.max(6, (p / max) * 100)}%` }} />
                 </Box>
               </Box>
-              <Typography sx={{ fontSize: 12, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)" }}>
+              <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)" }}>
                 {percentLabel(p)}
               </Typography>
             </Box>
@@ -100,7 +100,7 @@ function Alternatives({
         })}
       </Box>
       {token.hint && (
-        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)", mt: 0.8 }}>
+        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.8 }}>
           Hesitation looks like a {token.hint}.
         </Typography>
       )}
@@ -129,7 +129,7 @@ export function TokenView({ lens, divergeAt, divergeLabel, pinnedPopover = null 
 
   if (!ready) {
     return (
-      <Typography className="oh-token-note" sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.45, mt: 0.75 }}>
+      <Typography className="oh-token-note" sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45, mt: 0.75 }}>
         {missingNote(lens)}
       </Typography>
     );
@@ -149,10 +149,10 @@ export function TokenView({ lens, divergeAt, divergeLabel, pinnedPopover = null 
     <Box className="oh-token-view" sx={{ mt: 0.75 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
         <Legend />
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.4 }}>{LOGPROB_EXPLAINER}</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.4 }}>{LOGPROB_EXPLAINER}</Typography>
       </Box>
       {stats && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.6, lineHeight: 1.45 }}>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.6, lineHeight: 1.45 }}>
           Mean confidence {percentLabel(stats.meanConfidence)}. Perplexity {stats.perplexity.toFixed(1)}.
           {lowest.length > 0
             ? ` Lowest: ${lowest
@@ -170,17 +170,17 @@ export function TokenView({ lens, divergeAt, divergeLabel, pinnedPopover = null 
         />
       )}
       {lens?.note && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>{lens.note}</Typography>
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>{lens.note}</Typography>
       )}
       {divergeAt != null && divergeLabel && (
-        <Typography className="oh-diverge-note" sx={{ fontSize: 12, fontWeight: 600, mt: 0.7, lineHeight: 1.4 }}>
+        <Typography className="oh-diverge-note" sx={{ fontSize: 13, fontWeight: 600, mt: 0.7, lineHeight: 1.4 }}>
           First difference · {divergeLabel}
         </Typography>
       )}
       <Box
         role="group"
         aria-label="Tokens"
-        sx={{ mt: 0.8, lineHeight: 1.85, fontSize: 14, whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+        sx={{ mt: 0.8, lineHeight: 1.85, fontSize: 16, whiteSpace: "pre-wrap", wordBreak: "break-word" }}
         onKeyDown={(event) => {
           if (event.key === "ArrowRight") {
             event.preventDefault();
@@ -254,7 +254,7 @@ export function TokenToggle({
         border: 0,
         cursor: "pointer",
         font: "inherit",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 600,
         color: "var(--oh-label)",
         bgcolor: pressed ? "var(--oh-fill-2)" : "transparent",

@@ -72,7 +72,7 @@ export function FoldersSection({ fixture }: Props) {
               sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.25, py: 0.5, "& + &": { borderTop: "0.5px solid var(--oh-separator)" } }}
             >
               <Tooltip title={f.path}>
-                <Typography sx={{ flex: 1, fontFamily: "var(--oh-mono)", fontSize: 12 }}>{f.display}</Typography>
+                <Typography sx={{ flex: 1, fontFamily: "var(--oh-mono)", fontSize: 13 }}>{f.display}</Typography>
               </Tooltip>
               {!f.exists && (
                 <Typography variant="caption" sx={{ color: "var(--oh-label-3)" }}>
@@ -80,7 +80,7 @@ export function FoldersSection({ fixture }: Props) {
                 </Typography>
               )}
               <IconButton size="small" aria-label={`Stop allowing ${f.display}`} onClick={() => void remove(f)}>
-                <CloseIcon sx={{ fontSize: 14 }} />
+                <CloseIcon sx={{ fontSize: 16 }} />
               </IconButton>
             </Box>
           ))}

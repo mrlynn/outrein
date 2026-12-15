@@ -80,11 +80,11 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="new-project-title">
-      <DialogTitle id="new-project-title" sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 15 }}>
+      <DialogTitle id="new-project-title" sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 17 }}>
         <FolderIcon sx={{ color: "var(--oh-accent)" }} /> New Project
       </DialogTitle>
       <DialogContent>
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
           A project keeps related work together. Tell it what you're trying to get done, and it will suggest where to start. Every chat in it knows the goal and works in its folder.
         </Typography>
         <Box
@@ -122,10 +122,10 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
             }}
             placeholder="For example: Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad."
             helperText="The goal. Every chat reads it, and it's what first steps are planned from. You can change it later."
-            slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 1000 }, formHelperText: { sx: { mx: 0, fontSize: 11.5 } } }}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 1000 }, formHelperText: { sx: { mx: 0, fontSize: 12.5 } } }}
           />
           <Box>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Folder</Typography>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Folder</Typography>
             <Box
               sx={{
                 display: "flex",
@@ -144,7 +144,7 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
                 sx={{
                   flex: 1,
                   minWidth: 0,
-                  fontSize: 12.5,
+                  fontSize: folder ? 13 : 14,
                   fontFamily: folder ? "var(--oh-mono)" : "inherit",
                   color: folder ? "var(--oh-label)" : "var(--oh-label-3)",
                   direction: folder ? "rtl" : "ltr",
@@ -166,7 +166,7 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
           <button type="submit" hidden aria-hidden tabIndex={-1} />
         </Box>
         {problem && (
-          <Typography role="alert" sx={{ mt: 1.5, fontSize: 12, color: "var(--oh-red)" }}>
+          <Typography role="alert" sx={{ mt: 1.5, fontSize: 13, color: "var(--oh-red)" }}>
             {problem}
           </Typography>
         )}

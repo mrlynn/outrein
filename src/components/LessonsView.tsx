@@ -66,7 +66,7 @@ export function LessonsView({
   if (!pack) {
     return (
       <Page title="Lessons" subtitle="Short lessons that open the screens already in the app.">
-        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>{error ?? "Loading lessons…"}</Typography>
+        <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)" }}>{error ?? "Loading lessons…"}</Typography>
       </Page>
     );
   }
@@ -79,7 +79,7 @@ export function LessonsView({
       >
         <ProgressLine label={progressLabel(pack, rows)} done={pack.lessons.filter((item) => rowFor(rows, item.id)?.progress.completed).length} total={pack.lessons.length} />
         {modelCount === 0 && (
-          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2, maxWidth: 560, lineHeight: 1.45 }}>
+          <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, maxWidth: 560, lineHeight: 1.45 }}>
             No model is installed. You can still read every lesson. A try step opens the screen and waits.
           </Typography>
         )}
@@ -116,19 +116,19 @@ export function LessonsView({
           component="button"
           type="button"
           onClick={() => setLessonId(null)}
-          sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", p: 0 }}
+          sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, fontWeight: 600, cursor: "pointer", p: 0 }}
         >
           All lessons
         </Box>
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
           Step {cursor + 1} of {lesson.steps.length}
           {saved?.progress.completed ? " · finished" : ""}
         </Typography>
       </Box>
-      <Typography component="h2" sx={{ fontSize: 20, fontWeight: 650, letterSpacing: "-0.02em" }}>
+      <Typography component="h2" sx={{ fontSize: 22, fontWeight: 650, letterSpacing: "-0.02em" }}>
         {step.title}
       </Typography>
-      <Typography sx={{ fontSize: 15, lineHeight: 1.5, maxWidth: 640, mt: 1 }}>{step.body}</Typography>
+      <Typography sx={{ fontSize: 17, lineHeight: 1.5, maxWidth: 640, mt: 1 }}>{step.body}</Typography>
       {step.tryIt && (
         <Box sx={{ mt: 2 }}>
           <Box
@@ -140,7 +140,7 @@ export function LessonsView({
               bgcolor: "var(--oh-accent)",
               color: "var(--oh-content)",
               font: "inherit",
-              fontSize: 14,
+              fontSize: 16,
               fontWeight: 650,
               borderRadius: 99,
               px: 1.75,
@@ -151,7 +151,7 @@ export function LessonsView({
             {step.tryIt.label}
           </Box>
           {modelCount === 0 && (
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1, maxWidth: 560, lineHeight: 1.45 }}>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 1, maxWidth: 560, lineHeight: 1.45 }}>
               No model is installed. The screen still opens. Pull one from Explore when you want to run it.
             </Typography>
           )}
@@ -159,7 +159,7 @@ export function LessonsView({
       )}
       {step.check && (
         <Box role="radiogroup" aria-label={step.check.prompt} sx={{ mt: 2, maxWidth: 640 }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 1 }}>{step.check.prompt}</Typography>
+          <Typography sx={{ fontSize: 17, fontWeight: 650, mb: 1 }}>{step.check.prompt}</Typography>
           {step.check.choices.map((choice) => {
             const selected = picked === choice.id;
             return (
@@ -178,7 +178,7 @@ export function LessonsView({
                   bgcolor: selected ? "var(--oh-fill-2)" : "transparent",
                   color: "inherit",
                   font: "inherit",
-                  fontSize: 14,
+                  fontSize: 16,
                   borderRadius: "var(--oh-radius-xs)",
                   px: 1.25,
                   py: 0.85,
@@ -191,7 +191,7 @@ export function LessonsView({
             );
           })}
           {picked && (
-            <Typography role="status" sx={{ fontSize: 14, lineHeight: 1.45, mt: 1 }}>
+            <Typography role="status" sx={{ fontSize: 16, lineHeight: 1.45, mt: 1 }}>
               {gradeChoice(step.check.answer, picked) === "right" ? "That’s the one. " : "Not quite. "}
               {step.check.explain}
             </Typography>
@@ -199,7 +199,7 @@ export function LessonsView({
         </Box>
       )}
       {error && (
-        <Typography role="status" sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1.5 }}>
+        <Typography role="status" sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 1.5 }}>
           {error}
         </Typography>
       )}
@@ -236,7 +236,7 @@ function ProgressLine({ label, done, total }: { label: string; done: number; tot
   const width = total === 0 ? 0 : (done / total) * 100;
   return (
     <Box sx={{ mb: 2.5, maxWidth: 280 }} aria-label={`Progress ${label}`}>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 0.6 }}>{label} finished</Typography>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 0.6 }}>{label} finished</Typography>
       <Box sx={{ height: 4, borderRadius: 99, bgcolor: "var(--oh-fill)", overflow: "hidden" }}>
         <Box sx={{ width: `${width}%`, height: "100%", bgcolor: "var(--oh-accent)" }} />
       </Box>
@@ -297,9 +297,9 @@ function LessonList({
               cursor: "pointer",
             }}
           >
-            <Typography sx={{ fontSize: 16, fontWeight: 650 }}>{lesson.title}</Typography>
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.25 }}>{lesson.summary}</Typography>
-            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.35 }}>{status}</Typography>
+            <Typography sx={{ fontSize: 18, fontWeight: 650 }}>{lesson.title}</Typography>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 0.25 }}>{lesson.summary}</Typography>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>{status}</Typography>
           </Box>
         );
       })}
@@ -319,7 +319,7 @@ function StepButton({ label, disabled, onClick }: { label: string; disabled: boo
         bgcolor: "var(--oh-fill)",
         color: "inherit",
         font: "inherit",
-        fontSize: 13,
+        fontSize: 15,
         fontWeight: 650,
         borderRadius: 99,
         px: 1.5,

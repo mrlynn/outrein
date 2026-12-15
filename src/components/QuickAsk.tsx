@@ -220,7 +220,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
           {busy ? (
             <CircularProgress size={20} aria-label="Answering" />
           ) : (
-            <SparkIcon sx={{ fontSize: 22, color: "var(--oh-accent)" }} />
+            <SparkIcon sx={{ fontSize: 24, color: "var(--oh-accent)" }} />
           )}
           <InputBase
             inputRef={input}
@@ -231,7 +231,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
             onChange={(e) => setDraft(e.target.value)}
             placeholder={models.length === 0 ? "No models found. Open OpenHarness to add one." : answered ? "Ask a follow-up" : "Ask anything"}
             inputProps={{ "aria-label": "Question" }}
-            sx={{ flex: 1, fontSize: 19, lineHeight: 1.4, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
+            sx={{ flex: 1, fontSize: 21, lineHeight: 1.4, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
           />
           <ButtonBase
             onClick={(e) => setMenuAnchor(e.currentTarget)}
@@ -241,7 +241,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
               py: 0.5,
               gap: 0.25,
               borderRadius: "6px",
-              fontSize: 12,
+              fontSize: 13,
               color: "var(--oh-label-2)",
               bgcolor: "var(--oh-fill)",
               maxWidth: 180,
@@ -251,13 +251,13 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
             <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {current?.name ?? "No model"}
             </Box>
-            <ExpandIcon sx={{ fontSize: 14 }} />
+            <ExpandIcon sx={{ fontSize: 16 }} />
           </ButtonBase>
           <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)} slotProps={{ paper: { sx: { maxHeight: 320 } } }}>
             {models.map((m) => (
               <MenuItem key={m.key} selected={m.key === model} onClick={() => chooseModel(m.key)} dense>
                 {m.name}
-                <Box component="span" sx={{ ml: 1.5, fontSize: 11, color: "var(--oh-label-3)" }}>
+                <Box component="span" sx={{ ml: 1.5, fontSize: 12, color: "var(--oh-label-3)" }}>
                   {m.parameterSize ?? m.backendName}
                 </Box>
               </MenuItem>
@@ -274,7 +274,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
             >
               {messages.map((m, i) =>
                 m.role === "user" ? (
-                  <Typography key={i} sx={{ mt: 1.75, mb: 0.5, fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
+                  <Typography key={i} sx={{ mt: 1.75, mb: 0.5, fontSize: 15, fontWeight: 600, color: "var(--oh-label-2)" }}>
                     {m.content}
                   </Typography>
                 ) : (
@@ -288,12 +288,12 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
                   {streaming ? (
                     <MessageBubble role="assistant" content={streaming} streaming />
                   ) : (
-                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>Thinking…</Typography>
+                    <Typography sx={{ fontSize: 15, color: "var(--oh-label-3)" }}>Thinking…</Typography>
                   )}
                 </Box>
               )}
               {error && (
-                <Typography role="alert" sx={{ my: 1, fontSize: 13, color: "var(--oh-red)" }}>
+                <Typography role="alert" sx={{ my: 1, fontSize: 15, color: "var(--oh-red)" }}>
                   {error}
                 </Typography>
               )}
@@ -304,7 +304,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
                 gap: 2,
                 px: 2.5,
                 py: 0.875,
-                fontSize: 11.5,
+                fontSize: 12.5,
                 color: "var(--oh-label-3)",
                 borderTop: "0.5px solid var(--oh-separator)",
                 flexShrink: 0,

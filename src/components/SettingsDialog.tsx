@@ -79,7 +79,7 @@ export type SettingsTab = (typeof tabs)[number]["id"];
 function SectionHeading({ id, children, first }: { id: string; children: string; first?: boolean }) {
   const rule = first ? {} : { mt: 4, pt: 2.5, borderTop: "0.5px solid var(--oh-separator)" };
   return (
-    <Typography id={id} component="h3" sx={{ fontSize: 15, fontWeight: 700, mb: 1, ...rule }}>
+    <Typography id={id} component="h3" sx={{ fontSize: 17, fontWeight: 700, mb: 1, ...rule }}>
       {children}
     </Typography>
   );
@@ -255,14 +255,14 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               width: 84,
               py: 0.75,
               borderRadius: "7px",
-              fontSize: 11,
+              fontSize: 12,
               color: tab === id ? "var(--oh-accent)" : "var(--oh-label-2)",
               bgcolor: tab === id ? "var(--oh-fill)" : "transparent",
               "&:hover": { bgcolor: "var(--oh-fill)" },
               "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <Icon sx={{ fontSize: 22 }} />
+            <Icon sx={{ fontSize: 24 }} />
             {label}
           </Box>
         ))}
@@ -495,7 +495,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
         )}
         {tab === "advanced" && (
           <Stack spacing={2} sx={{ pt: 2 }}>
-            <Typography sx={{ fontSize: 14, lineHeight: 1.5, maxWidth: 640 }}>
+            <Typography sx={{ fontSize: 16, lineHeight: 1.5, maxWidth: 640 }}>
               Energy is duration times a wattage. The wattage is a powermetrics sample when that tool can run without administrator rights, otherwise a per-chip default you can replace. Hosted prices are a local table. Nothing here is fetched.
             </Typography>
             <TextField
@@ -512,7 +512,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               onChange={(event) => setUsdPerKwh(event.target.value)}
               fullWidth
             />
-            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
               {powerSource === "measured" ? "Measured" : "Estimated"}
               {effectiveWatts != null ? ` · ${effectiveWatts} W` : ""}. {powerDetail}
             </Typography>
@@ -524,7 +524,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
                 Use the built-in tables
               </Button>
             </Stack>
-            <Typography sx={{ fontSize: 13, fontWeight: 650 }}>
+            <Typography sx={{ fontSize: 15, fontWeight: 650 }}>
               Hosted prices {prices ? `as of ${prices.asOf}` : ""}
               {pricesCustom ? " · your edits" : " · built in"}
             </Typography>
@@ -542,7 +542,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
                     <TableRow key={row.id}>
                       <TableCell>
                         {row.name}
-                        <Typography sx={{ fontSize: 11, color: "var(--oh-label-2)" }}>{row.asOf}</Typography>
+                        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{row.asOf}</Typography>
                       </TableCell>
                       <TableCell>
                         <TextField
@@ -584,7 +584,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               </Table>
             )}
             {prices && (
-              <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{prices.note}</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{prices.note}</Typography>
             )}
           </Stack>
         )}

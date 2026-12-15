@@ -10,11 +10,11 @@ export function FailureAtlas({ failure }: { failure: FailureRecord }) {
   return (
     <Box className="oh-atlas" sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 650, letterSpacing: "-0.01em" }}>{failure.label}</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 650, letterSpacing: "-0.01em" }}>{failure.label}</Typography>
         <Box
           component="span"
           sx={{
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 600,
             px: 0.8,
             py: 0.2,
@@ -34,8 +34,8 @@ export function FailureAtlas({ failure }: { failure: FailureRecord }) {
       <AtlasPane title="What the schema expected">{failure.expected}</AtlasPane>
       <AtlasPane title="What the harness sent back">{failure.sentBack}</AtlasPane>
       <Box>
-        <Typography sx={{ fontSize: 12, fontWeight: 650, mb: 0.35 }}>Why did the harness send this back?</Typography>
-        <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{failure.why}</Typography>
+        <Typography sx={{ fontSize: 13, fontWeight: 650, mb: 0.35 }}>Why did the harness send this back?</Typography>
+        <Typography sx={{ fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{failure.why}</Typography>
       </Box>
     </Box>
   );
@@ -44,7 +44,7 @@ export function FailureAtlas({ failure }: { failure: FailureRecord }) {
 function AtlasPane({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Box>
-      <Typography component="h3" sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.4 }}>
+      <Typography component="h3" sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.4 }}>
         {title}
       </Typography>
       <Box
@@ -55,7 +55,7 @@ function AtlasPane({ title, children }: { title: string; children: ReactNode }) 
           borderRadius: "var(--oh-radius-sm)",
           bgcolor: "var(--oh-code)",
           fontFamily: "var(--oh-mono)",
-          fontSize: 12,
+          fontSize: 13,
           lineHeight: 1.45,
           whiteSpace: "pre-wrap",
           wordBreak: "break-word",
