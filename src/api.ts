@@ -763,6 +763,8 @@ export interface Attachment {
   pages?: number | null;
   /** True when the text was cut because the file is very long. */
   truncated?: boolean;
+  /** Project files only: kept in the library for search, not pasted into every chat. */
+  unpinned?: boolean;
 }
 
 export type VisionMode = "auto" | "on" | "off";
@@ -1296,6 +1298,37 @@ export interface UsageTotals {
 export interface ProjectUsage {
   week: UsageTotals;
   all: UsageTotals;
+}
+
+/** One chat's or model's share of a project's model time (usage.rs). */
+export interface UsageShare {
+  key: string;
+  label: string;
+  threadState: ThreadState | null;
+  totals: UsageTotals;
+}
+
+export interface UsageBreakdown {
+  /** Slowest chats first, at most 10. */
+  chats: UsageShare[];
+  models: UsageShare[];
+  /** The last 14 days, oldest first. */
+  days: { date: string; modelMs: number; steps: number }[];
+}
+
+/** Something in a project's library (library.rs). */
+export interface LibraryItem {
+  kind: "file" | "made" | "image" | "source";
+  name: string;
+  /** Relative to the chat's folder for made files and images. */
+  path: string | null;
+  chatId: string | null;
+  chatTitle: string | null;
+  when: string | null;
+  pinned: boolean;
+  size: number;
+  summary: string;
+  edits: number;
 }
 
 export interface MemorySettings {
@@ -2292,6 +2325,8 @@ export const api = {
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),
   projectContext: (id: string, model: string | null) => invoke<ContextReport>("project_context", { id, model }),
   projectUsage: (id: string) => invoke<ProjectUsage>("project_usage", { id }),
+  projectUsageBreakdown: (id: string) => invoke<UsageBreakdown>("project_usage_breakdown", { id }),
+  projectLibrary: (id: string) => invoke<LibraryItem[]>("project_library", { id }),
   getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
   setWikiEnabled: (project: string, enabled: boolean) => invoke<WikiInfo>("set_wiki_enabled", { project, enabled }),
   readWikiPage: (project: string, path: string) => invoke<string>("read_wiki_page", { project, path }),

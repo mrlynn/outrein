@@ -30,7 +30,7 @@ import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
-import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, THREADS } from "./ui/contextFixture";
+import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -1303,7 +1303,7 @@ const PREVIEW_PROJECTS: Project[] = [
     model: "ollama::gemma3:12b",
     files: [
       { name: "bed-plan-2026.md", kind: "text", size: 4200, text: "Bed 1: tomatoes, basil\n".repeat(60), truncated: false },
-      { name: "Seed catalogue.pdf", kind: "pdf", size: 2_400_000, pages: 18, text: "Tomato 'Sungold' — 60 days\n".repeat(400), truncated: false },
+      { name: "Seed catalogue.pdf", kind: "pdf", size: 2_400_000, pages: 18, text: "Tomato 'Sungold' — 60 days\n".repeat(400), truncated: false, unpinned: true },
     ],
     createdAt: new Date(PREVIEW_NOW).toISOString(),
     updatedAt: new Date(PREVIEW_NOW).toISOString(),
@@ -2041,6 +2041,8 @@ function PreviewScreens() {
             onDiscardThread={async () => {}}
             onSaveStyle={async () => {}}
             deskFixture={DESK}
+            libraryFixture={LIBRARY}
+            usageFixture={USAGE}
           />
         )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}

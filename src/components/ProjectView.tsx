@@ -30,6 +30,11 @@ import type { ContextReport, ProjectUsage, Thread } from "../api";
 import { ThreadList, NewThread } from "./ProjectThreads";
 import { ProjectDesk } from "./ProjectDesk";
 import { ProjectStyleCard } from "./ProjectStyle";
+import { LibraryMade } from "./ProjectLibrary";
+import { ProjectUsageCard } from "./ProjectUsage";
+import PinIcon from "@mui/icons-material/PushPin";
+import PinOffIcon from "@mui/icons-material/PushPinOutlined";
+import type { LibraryItem, UsageBreakdown } from "../api";
 import type { DeskMessage, DeskTurn, ProjectStyle } from "../api";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
@@ -81,6 +86,9 @@ interface Props {
   onDeskTurn?: (turn: DeskTurn) => void;
   /** Fixed project chat messages for the preview and tests. */
   deskFixture?: DeskMessage[];
+  /** Fixed library and usage for the preview and tests. */
+  libraryFixture?: LibraryItem[];
+  usageFixture?: UsageBreakdown;
 }
 
 export function draftOf(p: Project): ProjectDraft {
@@ -107,7 +115,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -151,7 +159,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
 
   const threadIds = new Set(threads.map((t) => t.id));
   const plainChats = chats.filter((c) => !threadIds.has(c.id));
-  const tokens = project.files.reduce((n, f) => n + estimateTokens(f.text), 0);
+  const tokens = project.files.filter((f) => !f.unpinned).reduce((n, f) => n + estimateTokens(f.text), 0);
+  const togglePin = (f: Attachment) => void save({ files: project.files.map((x) => (x === f ? { ...x, unpinned: !x.unpinned } : x)) });
   const over = tokens > FILES_TOKEN_BUDGET;
   const modelLabel = (key: string) => models.find((m) => m.key === key)?.name ?? modelName(key);
   const desk = !!project.style?.coordinator;
@@ -374,8 +383,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             <ProjectWiki projectId={project.id} onStartChat={onStartChat} fixture={wikiFixture} fixturePage={wikiFixturePage} readFile={readFile} />
 
             <Card
-              title="Files"
-              hint="Reference material every chat can read, such as specs, notes or style guides."
+              title="Library"
+              hint="Reference material for every chat. Pinned files go into each chat whole; unpinned ones stay here and chats search them, which saves room on small models."
               action={
                 <Tooltip title="Add files">
                   <IconButton size="small" aria-label="Add files" onClick={() => fileInput.current?.click()}>
@@ -410,12 +419,21 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 {project.files.length === 0 ? (
                   <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Drop PDFs, text or code here</Typography>
                 ) : (
-                  project.files.map((f, i) => <FileChip key={`${f.name}-${i}`} file={f} onRemove={() => removeFile(f)} />)
+                  project.files.map((f, i) => (
+                    <Box key={`${f.name}-${i}`} sx={{ display: "inline-flex", alignItems: "center", gap: 0.25 }}>
+                      <Tooltip title={f.unpinned ? "In the library: chats search it. Click to pin it into every chat." : "Pinned: every chat gets it whole. Click to keep it in the library instead."}>
+                        <IconButton size="small" aria-label={f.unpinned ? `Pin ${f.name}` : `Unpin ${f.name}`} aria-pressed={!f.unpinned} onClick={() => togglePin(f)} sx={{ p: 0.25 }}>
+                          {f.unpinned ? <PinOffIcon sx={{ fontSize: 15, color: "var(--oh-label-3)" }} /> : <PinIcon sx={{ fontSize: 15, color: "var(--oh-accent)" }} />}
+                        </IconButton>
+                      </Tooltip>
+                      <FileChip file={f} dim={f.unpinned} onRemove={() => removeFile(f)} />
+                    </Box>
+                  ))
                 )}
               </Box>
               {project.files.length > 0 && (
                 <Typography sx={{ mt: 1, fontSize: 11.5, color: over ? "var(--oh-orange)" : "var(--oh-label-3)" }}>
-                  About {formatTokens(tokens)}
+                  Pinned: about {formatTokens(tokens)}
                   {over ? ` of ${formatTokens(FILES_TOKEN_BUDGET)} at most. Files past this model's share are named but not sent; see Context.` : ". Small windows send less; see Context."}
                 </Typography>
               )}
@@ -430,9 +448,12 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                   e.target.value = "";
                 }}
               />
+              <LibraryMade projectId={project.id} version={`${project.updatedAt}:${briefVersion}`} onOpenChat={onOpenChat} fixture={libraryFixture} />
             </Card>
 
             <ContextMeter projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={contextFixture} />
+
+            <ProjectUsageCard projectId={project.id} version={`${project.updatedAt}:${briefVersion}`} onOpenChat={onOpenChat} fixture={usageFixture} />
 
             <Card title="Folder" hint="New chats in the project work here.">
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>

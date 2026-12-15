@@ -1,4 +1,4 @@
-import type { DeskMessage, ContextReport, ProjectUsage, Thread } from "../api";
+import type { DeskMessage, LibraryItem, UsageBreakdown, ContextReport, ProjectUsage, Thread } from "../api";
 
 const usage: ProjectUsage = {
   week: { steps: 184, promptTokens: 2_412_000, outputTokens: 96_400, modelMs: 41 * 60_000, wallMs: 58 * 60_000 },
@@ -109,3 +109,28 @@ export const DESK: DeskMessage[] = [
     createdAt: ago(2),
   },
 ];
+
+export const LIBRARY: LibraryItem[] = [
+  { kind: "made", name: "beds-2026.md", path: "beds-2026.md", chatId: "th2", chatTitle: "Draw up the bed plan", when: ago(25), pinned: false, size: 2_300, summary: "Bed plan 2026", edits: 3 },
+  { kind: "image", name: "bed-layout.png", path: "images/bed-layout.png", chatId: "th2", chatTitle: "Draw up the bed plan", when: ago(24), pinned: false, size: 412_000, summary: "", edits: 1 },
+  { kind: "made", name: "sowing-calendar.md", path: "sowing-calendar.md", chatId: "pc6", chatTitle: "Make a sowing calendar", when: ago(3), pinned: false, size: 5_100, summary: "Sowing calendar, zone 7a", edits: 2 },
+  { kind: "made", name: "compost.md", path: "notes/compost.md", chatId: "pc7", chatTitle: "Compost ratios for raised beds", when: ago(60 * 26), pinned: false, size: 900, summary: "Compost ratios", edits: 1 },
+  { kind: "source", name: "rhs-tomatoes.md", path: "sources/rhs-tomatoes.md", chatId: null, chatTitle: null, when: null, pinned: false, size: 8_000, summary: "Tomatoes", edits: 0 },
+];
+
+const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+const MIN = 60_000;
+
+export const USAGE: UsageBreakdown = {
+  chats: [
+    { key: "pc6", label: "Make a sowing calendar", threadState: "working", totals: { steps: 46, promptTokens: 610_000, outputTokens: 21_000, modelMs: 19 * MIN, wallMs: 24 * MIN } },
+    { key: "th2", label: "Draw up the bed plan", threadState: "review", totals: { steps: 31, promptTokens: 402_000, outputTokens: 15_000, modelMs: 12 * MIN, wallMs: 15 * MIN } },
+    { key: "pc1", label: "Which tomatoes grow well in pots?", threadState: null, totals: { steps: 9, promptTokens: 61_000, outputTokens: 4_000, modelMs: 4 * MIN, wallMs: 5 * MIN } },
+    { key: "pc7", label: "Compost ratios for raised beds", threadState: "done", totals: { steps: 6, promptTokens: 30_000, outputTokens: 2_000, modelMs: 2 * MIN, wallMs: 3 * MIN } },
+  ],
+  models: [
+    { key: "ollama::qwen3:30b-a3b", label: "", threadState: null, totals: { steps: 77, promptTokens: 1_000_000, outputTokens: 36_000, modelMs: 31 * MIN, wallMs: 39 * MIN } },
+    { key: "ollama::gemma3:12b", label: "", threadState: null, totals: { steps: 15, promptTokens: 100_000, outputTokens: 6_000, modelMs: 6 * MIN, wallMs: 8 * MIN } },
+  ],
+  days: [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((b, i) => ({ date: day(b), modelMs: [0, 0, 3, 0, 1, 0, 0, 2, 6, 0, 4, 9, 7, 5][i] * MIN, steps: [0, 0, 8, 0, 3, 0, 0, 5, 14, 0, 9, 22, 17, 12][i] })),
+};

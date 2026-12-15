@@ -648,6 +648,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if use_tools && wiki_dir.is_some() {
         tool_defs.extend(crate::wiki::tool_defs());
     }
+    // A project's library: offered when it holds more than the pinned files.
+    if use_tools {
+        let conn = state.db.lock().unwrap();
+        if let Some(p) = crate::projects::for_chat(&conn, &conv)?
+            && crate::library::worth_offering(&conn, &state.data_dir, &p)
+        {
+            tool_defs.extend(crate::library::tool_defs());
+        }
+    }
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
@@ -2442,6 +2451,7 @@ async fn run_one(
     let memory_call = call.name == crate::memory::REMEMBER_TOOL;
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
+    let library_call = crate::library::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let builtin = verify
@@ -2451,6 +2461,7 @@ async fn run_one(
         || memory_call
         || dream_call
         || wiki_call
+        || library_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool = if builtin {
@@ -2681,6 +2692,15 @@ async fn run_one(
         crate::memory::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
     } else if dream_call {
         crate::dreams::run(&state.db.lock().unwrap(), &call.arguments)
+    } else if library_call {
+        let conn = state.db.lock().unwrap();
+        match crate::projects::for_chat(&conn, ctx.conv)? {
+            Some(p) => crate::library::run(&conn, &state.data_dir, &p, &call.name, &call.arguments),
+            None => (
+                false,
+                "Error: this chat isn't in a project, so it has no library.".into(),
+            ),
+        }
     } else if wiki_call {
         let dir = {
             let conn = state.db.lock().unwrap();

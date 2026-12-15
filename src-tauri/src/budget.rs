@@ -371,6 +371,7 @@ mod tests {
             text: "spec ".repeat(8_000),
             pages: None,
             truncated: false,
+            unpinned: false,
         };
         let p = crate::projects::create(
             &conn,

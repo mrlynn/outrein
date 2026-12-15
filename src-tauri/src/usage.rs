@@ -81,6 +81,114 @@ pub fn for_project(conn: &Connection, project: &str) -> AppResult<ProjectUsage> 
     })
 }
 
+/// One chat's or model's share of a project's model time.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Share {
+    /// The chat id, or the model key.
+    pub key: String,
+    /// The chat's title, or the model key.
+    pub label: String,
+    /// The chat's thread state, if it is a thread.
+    pub thread_state: Option<String>,
+    pub totals: Totals,
+}
+
+/// Model time per day, oldest first.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Day {
+    /// YYYY-MM-DD, UTC.
+    pub date: String,
+    pub model_ms: u64,
+    pub steps: u64,
+}
+
+/// Where a project's model time went: slowest chats first, per model, and
+/// per day for the last 14 days.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Breakdown {
+    pub chats: Vec<Share>,
+    pub models: Vec<Share>,
+    pub days: Vec<Day>,
+}
+
+const TOP: usize = 10;
+const DAYS: i64 = 14;
+
+fn shares(conn: &Connection, sql: &str, project: &str) -> AppResult<Vec<Share>> {
+    let mut st = conn.prepare(sql)?;
+    let rows = st.query_map(params![project, TOP as i64], |r| {
+        Ok(Share {
+            key: r.get(0)?,
+            label: r.get(1)?,
+            thread_state: r.get(2)?,
+            totals: Totals {
+                steps: r.get::<_, i64>(3)? as u64,
+                prompt_tokens: r.get::<_, i64>(4)? as u64,
+                output_tokens: r.get::<_, i64>(5)? as u64,
+                model_ms: r.get::<_, i64>(6)? as u64,
+                wall_ms: r.get::<_, i64>(7)? as u64,
+            },
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+const SUMS: &str = "COUNT(*), COALESCE(SUM(u.prompt_tokens), 0), COALESCE(SUM(u.output_tokens), 0), COALESCE(SUM(u.model_ms), 0), COALESCE(SUM(u.wall_ms), 0)";
+
+pub fn breakdown(conn: &Connection, project: &str) -> AppResult<Breakdown> {
+    let chats = shares(
+        conn,
+        &format!(
+            "SELECT c.id, c.title, c.thread_state, {SUMS} FROM usage u JOIN conversations c ON c.id = u.conversation_id
+             WHERE c.project_id = ?1 GROUP BY c.id ORDER BY SUM(u.model_ms) DESC, COUNT(*) DESC LIMIT ?2"
+        ),
+        project,
+    )?;
+    let models = shares(
+        conn,
+        &format!(
+            "SELECT u.model, u.model, NULL, {SUMS} FROM usage u JOIN conversations c ON c.id = u.conversation_id
+             WHERE c.project_id = ?1 GROUP BY u.model ORDER BY SUM(u.model_ms) DESC LIMIT ?2"
+        ),
+        project,
+    )?;
+    let today = chrono::Utc::now().date_naive();
+    let since = (today - chrono::Duration::days(DAYS - 1)).to_string();
+    let mut st = conn.prepare(
+        "SELECT substr(u.created_at, 1, 10) AS d, COALESCE(SUM(u.model_ms), 0), COUNT(*)
+         FROM usage u JOIN conversations c ON c.id = u.conversation_id
+         WHERE c.project_id = ?1 AND u.created_at >= ?2 GROUP BY d",
+    )?;
+    let found: std::collections::HashMap<String, (u64, u64)> = st
+        .query_map(params![project, since], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                (r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)? as u64),
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    let days = (0..DAYS)
+        .rev()
+        .map(|back| {
+            let date = (today - chrono::Duration::days(back)).to_string();
+            let (model_ms, steps) = found.get(&date).copied().unwrap_or_default();
+            Day {
+                date,
+                model_ms,
+                steps,
+            }
+        })
+        .collect();
+    Ok(Breakdown {
+        chats,
+        models,
+        days,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,5 +226,14 @@ mod tests {
         assert_eq!(u.week, u.all);
         let empty = for_project(&conn, "nope").unwrap();
         assert_eq!(empty.all.steps, 0);
+
+        let b = breakdown(&conn, &p.id).unwrap();
+        assert_eq!(b.chats.len(), 1);
+        assert_eq!(b.chats[0].key, inside.id);
+        assert_eq!(b.chats[0].totals.model_ms, 3_000);
+        assert_eq!(b.models[0].key, "m");
+        assert_eq!(b.days.len(), 14);
+        assert_eq!(b.days.last().unwrap().steps, 2, "today");
+        assert_eq!(b.days.iter().map(|d| d.steps).sum::<u64>(), 2);
     }
 }
