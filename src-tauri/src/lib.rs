@@ -2415,8 +2415,21 @@ fn list_projects(state: State<'_, AppState>) -> AppResult<Vec<projects::Project>
 fn create_project(
     state: State<'_, AppState>,
     draft: projects::ProjectDraft,
+    wiki: Option<bool>,
 ) -> AppResult<projects::Project> {
-    projects::create(&state.db.lock().unwrap(), draft)
+    let conn = state.db.lock().unwrap();
+    let p = projects::create(&conn, draft)?;
+    if wiki.unwrap_or(false) {
+        wiki::seed_overview(
+            &conn,
+            &state.data_dir,
+            &p.id,
+            &p.name,
+            &p.instructions,
+            p.workspace.as_deref(),
+        )?;
+    }
+    Ok(p)
 }
 
 #[tauri::command]
@@ -2429,8 +2442,17 @@ fn update_project(
 }
 
 #[tauri::command]
-fn delete_project(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    projects::delete(&state.db.lock().unwrap(), &id)
+fn delete_project(
+    state: State<'_, AppState>,
+    id: String,
+    delete_chats: Option<bool>,
+) -> AppResult<projects::Removed> {
+    projects::remove(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &id,
+        delete_chats.unwrap_or(false),
+    )
 }
 
 #[tauri::command]

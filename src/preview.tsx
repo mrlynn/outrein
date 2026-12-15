@@ -4,6 +4,8 @@ import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, 
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
+import { NewProjectDialog } from "./components/NewProjectDialog";
+import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { MemorySection } from "./components/MemorySection";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerSummary, VisionWarning } from "./components/Composer";
@@ -994,6 +996,8 @@ type Screen =
   | "quick-ask"
   | "quick-ask-empty"
   | "projects"
+  | "new-project"
+  | "delete-project"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1131,6 +1135,8 @@ function screenFromHash(): Screen {
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
+    case "new-project":
+    case "delete-project":
     case "memory":
     case "remember":
     case "artifact":
@@ -1213,6 +1219,8 @@ function sectionFor(screen: Screen): Section {
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
+    case "new-project":
+    case "delete-project":
     case "memory":
     case "remember":
     case "artifact":
@@ -1611,17 +1619,20 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
+  const projectsScreen = screen === "projects" || screen === "new-project" || screen === "delete-project";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: 252, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)" }}>
         <Sidebar
-          conversations={screen === "projects" ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
-          projects={screen === "projects" ? PREVIEW_PROJECTS : []}
-          activeProjectId={screen === "projects" ? "pp1" : null}
+          conversations={projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
+          projects={projectsScreen ? PREVIEW_PROJECTS : []}
+          activeProjectId={projectsScreen ? "pp1" : null}
           onOpenProject={() => setScreen("projects")}
-          onNewProject={() => setScreen("projects")}
+          onNewProject={() => setScreen("new-project")}
+          onDeleteProject={() => setScreen("delete-project")}
+          onNewChatInProject={() => setScreen("chat")}
           onMoveToProject={() => {}}
           onSleep={() => setScreen("go-to-sleep")}
           onOpenJournal={() => setScreen("journal")}
@@ -1970,7 +1981,26 @@ function PreviewScreens() {
           onClose={() => setScreen("chat")}
           onSleep={async () => setScreen("sleep")}
         />
-        {screen === "projects" && (
+        <NewProjectDialog
+          open={screen === "new-project"}
+          onClose={() => setScreen("projects")}
+          onCreate={async () => setScreen("projects")}
+          onChooseFolder={async () => "/Users/michael/code/breakout"}
+          initial={{
+            name: "Breakout game",
+            about:
+              "A browser Breakout game in TypeScript and Canvas, with 4 levels and power-ups. I want it playable on an iPad, and the Vitest suite must keep passing.",
+            folder: "/Users/michael/code/breakout",
+          }}
+        />
+        <DeleteProjectDialog
+          project={screen === "delete-project" ? { ...PREVIEW_PROJECTS[0], workspace: PREVIEW_PROJECTS[0].workspace ?? "/Users/michael/code/garden" } : null}
+          chatCount={PROJECT_SIDEBAR_CHATS.filter((c) => c.projectId === "pp1").length}
+          wikiPages={WIKI.pages.length}
+          onClose={() => setScreen("projects")}
+          onDelete={() => setScreen("projects")}
+        />
+        {projectsScreen && (
           <ProjectView
             project={PREVIEW_PROJECTS[0]}
             chats={PROJECT_SIDEBAR_CHATS.filter((c) => c.projectId === "pp1")}

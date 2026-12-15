@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Sidebar } from "./Sidebar";
 import { ProjectView, draftOf } from "./ProjectView";
+import { DeleteProjectDialog } from "./DeleteProjectDialog";
+import { NewProjectDialog, folderName } from "./NewProjectDialog";
 import { StaticFeatures } from "../features";
 import type { Attachment, Conversation, ModelEntry, Project } from "../api";
 
@@ -149,7 +151,7 @@ describe("Project page", () => {
     await waitFor(() => expect(h.onSave).toHaveBeenLastCalledWith({ ...draftOf(garden), files: [file] }));
   });
 
-  it("shows save errors and asks before deleting", async () => {
+  it("shows save errors and asks to delete from the actions menu", async () => {
     const user = userEvent.setup();
     const h = page(garden, { onSave: vi.fn(async () => Promise.reject(new Error("A project needs a name."))) });
     const name = screen.getByRole("textbox", { name: "Project name" });
@@ -158,8 +160,74 @@ describe("Project page", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("A project needs a name.");
     await user.click(screen.getByRole("button", { name: "Project actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete Project…" }));
-    expect(screen.getByText(/1 chat stays|chat stays/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Delete Project" }));
     expect(h.onDelete).toHaveBeenCalled();
+  });
+});
+
+describe("Deleting a project", () => {
+  it("is offered on right-click in the sidebar", async () => {
+    const onDeleteProject = vi.fn();
+    const onNewChatInProject = vi.fn();
+    sidebar({ onDeleteProject, onNewChatInProject });
+    const row = within(screen.getByRole("navigation", { name: "Projects" })).getByRole("button", { name: /Garden/ });
+    fireEvent.contextMenu(row);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete Project…" }));
+    expect(onDeleteProject).toHaveBeenCalledWith("p1");
+    fireEvent.contextMenu(row);
+    await userEvent.click(screen.getByRole("menuitem", { name: "New Chat in Project" }));
+    expect(onNewChatInProject).toHaveBeenCalledWith("p1");
+  });
+
+  it("keeps chats by default, can delete them too, and says the folder is untouched", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const p = { ...garden, workspace: "/Users/me/code/garden" };
+    const { rerender } = render(<DeleteProjectDialog project={p} chatCount={3} wikiPages={2} onClose={() => {}} onDelete={onDelete} />);
+    expect(screen.getByText(/so is its wiki \(2 pages\)/)).toBeTruthy();
+    expect(screen.getByText(/is touched/).textContent).toContain("/Users/me/code/garden");
+    await user.click(screen.getByRole("button", { name: "Delete Project" }));
+    expect(onDelete).toHaveBeenLastCalledWith(false);
+    await user.click(screen.getByRole("radio", { name: "Delete them too" }));
+    await user.click(screen.getByRole("button", { name: "Delete Project and 3 Chats" }));
+    expect(onDelete).toHaveBeenLastCalledWith(true);
+    rerender(<DeleteProjectDialog project={garden} chatCount={0} onClose={() => {}} onDelete={onDelete} />);
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/is touched/)).toBeNull();
+  });
+});
+
+describe("Creating a project", () => {
+  it("asks for a name, what it's about and a folder before creating it", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn(async () => {});
+    const onChooseFolder = vi.fn(async () => "/Users/me/code/breakout");
+    render(<NewProjectDialog open onClose={() => {}} onCreate={onCreate} onChooseFolder={onChooseFolder} />);
+    const create = screen.getByRole("button", { name: "Create Project" });
+    expect((create as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("breakout");
+    await user.type(screen.getByRole("textbox", { name: "What's it about?" }), "A Breakout game in TypeScript.");
+    await user.click(create);
+    expect(onCreate).toHaveBeenCalledWith({
+      draft: { name: "breakout", instructions: "A Breakout game in TypeScript.", workspace: "/Users/me/code/breakout", model: null, files: [] },
+      wiki: true,
+    });
+  });
+
+  it("keeps a typed name, lets the wiki be skipped and shows errors", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn(async () => Promise.reject(new Error("A project needs a name.")));
+    render(<NewProjectDialog open onClose={() => {}} onCreate={onCreate} onChooseFolder={async () => "/x/y"} />);
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Taxes");
+    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Taxes");
+    await user.click(screen.getByRole("checkbox", { name: /Start a project wiki/ }));
+    await user.click(screen.getByRole("button", { name: "Create Project" }));
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ wiki: false }));
+    expect((await screen.findByRole("alert")).textContent).toContain("A project needs a name.");
+  });
+
+  it("names a project after its folder", () => {
+    expect(folderName("/Users/me/code/breakout/")).toBe("breakout");
   });
 });

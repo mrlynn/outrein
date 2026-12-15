@@ -2206,9 +2206,12 @@ export const api = {
   deleteMemory: (id: string) => invoke<void>("delete_memory", { id }),
   clearMemories: () => invoke<void>("clear_memories"),
   listProjects: () => invoke<Project[]>("list_projects"),
-  createProject: (draft: ProjectDraft) => invoke<Project>("create_project", { draft }),
+  /** With `wiki`, also starts the project's wiki, its overview page taken from the instructions. */
+  createProject: (draft: ProjectDraft, wiki = false) => invoke<Project>("create_project", { draft, wiki }),
   updateProject: (id: string, draft: ProjectDraft) => invoke<Project>("update_project", { id, draft }),
-  deleteProject: (id: string) => invoke<void>("delete_project", { id }),
+  /** Deletes the project and its wiki, and its chats with `deleteChats`. Never touches its folder on disk. */
+  deleteProject: (id: string, deleteChats = false) =>
+    invoke<{ chatsDeleted: number; chatsKept: number }>("delete_project", { id, deleteChats }),
   setChatProject: (chat: string, project: string | null) => invoke<void>("set_chat_project", { chat, project }),
   newProjectChat: (project: string, model: string | null) => invoke<Conversation>("new_project_chat", { project, model }),
   getQuickAsk: () => invoke<QuickAskView>("get_quick_ask"),
