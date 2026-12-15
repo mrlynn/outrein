@@ -197,7 +197,7 @@ fn normalize(s: &str) -> String {
 }
 
 /// Splits on `&&`, `||`, `;`, `|`, `&` and newlines that are not inside quotes.
-fn split_command(command: &str) -> Vec<String> {
+pub(crate) fn split_command(command: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
@@ -248,7 +248,7 @@ fn split_command(command: &str) -> Vec<String> {
 
 /// Takes off leading `FOO=bar` assignments and wrappers such as `sudo`, so a
 /// deny rule for `rm -rf*` also catches `sudo rm -rf /`.
-fn strip_wrappers(part: &str) -> String {
+pub(crate) fn strip_wrappers(part: &str) -> String {
     const WRAPPERS: &[&str] = &[
         "sudo", "env", "command", "exec", "nohup", "time", "nice", "xargs", "builtin",
     ];

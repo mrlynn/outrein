@@ -881,6 +881,20 @@ pub fn touch_conversation(conn: &Connection, id: &str, model: &str) -> AppResult
     Ok(())
 }
 
+/// A chat's title and last model, for naming a branch and crediting a commit.
+pub fn conversation_title_model(
+    conn: &Connection,
+    id: &str,
+) -> AppResult<Option<(String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT title, COALESCE(model, '') FROM conversations WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
 pub fn conversation_exists(conn: &Connection, id: &str) -> AppResult<bool> {
     Ok(conn
         .query_row(

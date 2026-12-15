@@ -52,6 +52,7 @@ import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { StaticFeatures } from "./features";
+import { GitSection } from "./components/GitSection";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TestView } from "./components/TestView";
 import { PredictionFlow } from "./components/PredictionFlow";
@@ -711,6 +712,62 @@ const FOLDER_CHAT: Message[] = [
   },
 ];
 
+const GIT_ASK_ID = "gw1";
+const GIT_RESET_ID = "gr1";
+const GIT_USER: Message = { ...IMAGE_CHAT[0], id: "gu1", images: null, content: "The CSV export breaks on names with commas. Can you fix it and commit?" };
+const GIT_STATUS_CALL: Message = {
+  ...IMAGE_CHAT[1],
+  id: "ga1",
+  model: "ollama::qwen4:latest",
+  content: "Checking the branch and uncommitted files before I change anything.",
+  toolCalls: [{ id: "gs1", name: "git_status", arguments: {} }],
+};
+const GIT_STATUS_RESULT: Message = {
+  ...IMAGE_CHAT[1],
+  id: "gt1",
+  role: "tool",
+  toolCallId: "gs1",
+  toolOk: true,
+  content: "On branch main (the default branch), tracking origin/main: 0 ahead, 0 behind\nLast commit: 4be21c0 Add CSV export\nNo uncommitted changes.",
+};
+const GIT_BRANCH_CHAT: Message[] = [
+  GIT_USER,
+  GIT_STATUS_CALL,
+  GIT_STATUS_RESULT,
+  {
+    ...IMAGE_CHAT[1],
+    id: "ga2",
+    model: "ollama::qwen4:latest",
+    content: "Quoting fields that contain commas in the CSV writer.",
+    toolCalls: [{ id: GIT_ASK_ID, name: "search_replace", arguments: { path: "src/export/csv.ts", old_string: "row.join(\",\")", new_string: "row.map(quote).join(\",\")" } }],
+  },
+];
+const GIT_COMMIT_CHAT: Message[] = [
+  ...GIT_BRANCH_CHAT,
+  { ...GIT_STATUS_RESULT, id: "gt2", toolCallId: GIT_ASK_ID, content: "Edited src/export/csv.ts (1 replacement)." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "ga3",
+    model: "ollama::qwen4:latest",
+    content: "Tests pass, so committing the fix.",
+    toolCalls: [{ id: "gc1", name: "git_commit", arguments: { message: "Quote CSV fields that contain commas" } }],
+  },
+  {
+    ...GIT_STATUS_RESULT,
+    id: "gt3",
+    toolCallId: "gc1",
+    content:
+      "Committed 9f3a1d2 on openharness/fix-the-csv-export: Quote CSV fields that contain commas\n src/export/csv.ts      | 6 +++++-\n src/export/csv.test.ts | 9 +++++++++\n 2 files changed, 14 insertions(+), 1 deletion(-)\n\nLeft out `.env.local`: its name says it holds secrets. Never commit it; add it to .gitignore if it should stay local.",
+  },
+  {
+    ...IMAGE_CHAT[1],
+    id: "ga4",
+    model: "ollama::qwen4:latest",
+    content: "Cleaning up the scratch output from the test run.",
+    toolCalls: [{ id: GIT_RESET_ID, name: "run_shell", arguments: { command: "git checkout -- . && git clean -fd" } }],
+  },
+];
+
 const REMEMBER_ID = "rm1";
 const REMEMBER_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "ru1", images: null, content: "Can you sketch a planting plan for my beds? We're in zone 7a, and I only use organic fertilizer." },
@@ -976,6 +1033,9 @@ type Screen =
   | "slash"
   | "subagent-ask"
   | "folder-ask"
+  | "git-branch"
+  | "git-commit"
+  | "git-settings"
   | "folders"
   | "runs-subagent"
   | "tokens"
@@ -1118,6 +1178,9 @@ function screenFromHash(): Screen {
     case "slash":
     case "subagent-ask":
     case "folder-ask":
+    case "git-branch":
+    case "git-commit":
+    case "git-settings":
     case "folders":
     case "runs-subagent":
     case "tokens":
@@ -1221,6 +1284,9 @@ function sectionFor(screen: Screen): Section {
     case "slash":
     case "subagent-ask":
     case "folder-ask":
+    case "git-branch":
+    case "git-commit":
+    case "git-settings":
     case "folders":
     case "tokens":
     case "tokens-popover":
@@ -2252,6 +2318,56 @@ function PreviewScreens() {
               onDecide={() => {}}
             />
           </ScreenFrame>
+        )}
+        {(screen === "git-branch" || screen === "git-commit") && (
+          <ScreenFrame
+            title="Fix the CSV export"
+            active
+            column
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy
+                placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
+                accessories={<ComposerSummary summary="Tools on · 32k context · ~/code/ledger">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={screen === "git-branch" ? GIT_BRANCH_CHAT : GIT_COMMIT_CHAT}
+              streamingText=""
+              streamingModel="ollama::qwen4:latest"
+              awaiting={new Set([screen === "git-branch" ? GIT_ASK_ID : GIT_RESET_ID])}
+              approvalHints={
+                screen === "git-branch"
+                  ? { [GIT_ASK_ID]: { branch: { current: "main", proposed: "openharness/fix-the-csv-export", changed: 0 } } }
+                  : {
+                      [GIT_RESET_ID]: {
+                        suggestedPattern: "git checkout *",
+                        gitSafety: "it throws away changes to files; git clean deletes untracked files",
+                      },
+                    }
+              }
+              notices={screen === "git-commit" ? ["Switched to a new branch, openharness/fix-the-csv-export, so this chat's work stays off main."] : []}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
+        {screen === "git-settings" && (
+          <Box sx={{ flex: 1, overflow: "auto", p: 4, maxWidth: 760 }}>
+            <Typography variant="h6" sx={{ mb: 2 }}>
+              Git
+            </Typography>
+            <GitSection
+              fixture={{
+                settings: { enabled: true, onMain: "ask", trailer: "Assisted-by: OpenHarness ({model})", remote: true },
+                gh: true,
+              }}
+            />
+          </Box>
         )}
         {screen === "artifact" && (
           <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
