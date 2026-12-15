@@ -2752,6 +2752,14 @@ async fn run_one(
                 permission = Permission::Allow;
             }
         }
+        // Settings › Computer use › Ask before: each action, risky ones, or none.
+        let mode = crate::computer::load(&state.db.lock().unwrap())?.approve;
+        if permission == Permission::Ask
+            && db::get_setting(&state.db.lock().unwrap(), &permission_key(&call.name))?.is_none()
+            && !crate::computer::needs_ok(mode, ctx.conv, &call.name, &call.arguments)
+        {
+            permission = Permission::Allow;
+        }
         computer_app = Some(app);
     }
     match permission {
@@ -3743,7 +3751,7 @@ async fn ask_app(
     Ok(ok)
 }
 
-/// Runs `ui_read` or `ui_click` off the async threads (the accessibility
+/// Runs a computer tool off the async threads (the accessibility
 /// API blocks), after telling the person how to stop it.
 async fn run_computer(
     state: &AppState,
@@ -3752,7 +3760,11 @@ async fn run_computer(
     app: crate::computer::AppInfo,
     on_event: &Channel<ChatEvent>,
 ) -> AppResult<(bool, String)> {
-    if crate::computer::start_driving(ctx.conv, &app.name) {
+    if let Some(paused) = crate::computer::interrupted(ctx.conv) {
+        return Ok((false, paused));
+    }
+    let overlay = crate::computer::load(&state.db.lock().unwrap())?.overlay;
+    if crate::computer::start_driving(ctx.conv, &app.name, overlay) {
         send(
             on_event,
             ChatEvent::Notice {
@@ -3768,11 +3780,16 @@ async fn run_computer(
     let name = call.name.clone();
     let args = call.arguments.clone();
     let out = tokio::task::spawn_blocking(move || {
-        let desktop = crate::computer::system();
-        if name == crate::computer::READ_TOOL {
-            crate::computer::read(desktop, &conv, &app, &args)
-        } else {
-            crate::computer::click(desktop, &conv, &args)
+        use crate::computer::{self as cu, actions};
+        let desktop = cu::system();
+        match name.as_str() {
+            cu::READ_TOOL => cu::read(desktop, &conv, &app, &args),
+            cu::CLICK_TOOL => cu::click(desktop, &conv, &args),
+            cu::TYPE_TOOL => actions::type_text(desktop, &conv, &app, &args),
+            cu::KEY_TOOL => actions::key(desktop, &conv, &app, &args),
+            cu::SCROLL_TOOL => actions::scroll(desktop, &conv, &app, &args),
+            cu::MENU_TOOL => actions::menu(desktop, &conv, &app, &args),
+            _ => actions::open(desktop, &app),
         }
     })
     .await

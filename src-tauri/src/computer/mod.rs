@@ -9,7 +9,9 @@
 //! chat, or once); a fixed list of apps that can never be used; nothing for
 //! headless runs, goals, threads or subagents; Esc anywhere stops the run.
 
+pub mod actions;
 pub mod outline;
+mod overlay;
 
 #[cfg(test)]
 pub mod fake;
@@ -31,12 +33,25 @@ use outline::Outline;
 
 pub const READ_TOOL: &str = "ui_read";
 pub const CLICK_TOOL: &str = "ui_click";
-pub const TOOLS: &[&str] = &[READ_TOOL, CLICK_TOOL];
+pub const TYPE_TOOL: &str = "ui_type";
+pub const KEY_TOOL: &str = "ui_key";
+pub const SCROLL_TOOL: &str = "ui_scroll";
+pub const MENU_TOOL: &str = "ui_menu";
+pub const OPEN_TOOL: &str = "open_app";
+pub const TOOLS: &[&str] = &[
+    READ_TOOL,
+    CLICK_TOOL,
+    TYPE_TOOL,
+    KEY_TOOL,
+    SCROLL_TOOL,
+    MENU_TOOL,
+    OPEN_TOOL,
+];
 pub const SETTING: &str = "computer_use";
 /// Apps allowed for one chat: `computer_apps.<chat id>`, a JSON list of bundle ids.
 const CHAT_PREFIX: &str = "computer_apps.";
 /// How long the app gets to update after a press before it is read again.
-const SETTLE: Duration = Duration::from_millis(350);
+pub(crate) const SETTLE: Duration = Duration::from_millis(350);
 
 /// Bundle ids the agent may never use, whatever the person allows, and why.
 /// Shells and script runners would get round the command sandbox and rules;
@@ -110,13 +125,42 @@ pub fn never_allowed(bundle_id: &str) -> Option<&'static str> {
 // ---------------------------------------------------------------------------
 // Settings
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     /// Offer the computer tools in chats.
     pub enabled: bool,
     /// Apps allowed in every chat.
     pub apps: Vec<AllowedApp>,
+    /// When an action in an allowed app asks first.
+    pub approve: Approve,
+    /// Draw a border and a "using" label around the app's window.
+    pub overlay: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            enabled: false,
+            apps: Vec::new(),
+            approve: Approve::Each,
+            overlay: true,
+        }
+    }
+}
+
+/// When an action (anything but reading) asks first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Approve {
+    /// Every press, keystroke, scroll and menu pick.
+    #[default]
+    Each,
+    /// Typing, shortcuts, Return, and presses whose name sounds final
+    /// (Send, Delete, Buy…).
+    Risky,
+    /// Never: only the app grant.
+    None,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -212,7 +256,25 @@ pub struct Node {
     /// Has an `AXPress` action.
     pub pressable: bool,
     pub size: Option<(f64, f64)>,
+    /// Top-left corner in screen points.
+    pub position: Option<(f64, f64)>,
     pub children: Vec<Node>,
+}
+
+impl Node {
+    /// The middle of the element on screen, if it has a frame.
+    pub fn center(&self) -> Option<(f64, f64)> {
+        let (x, y) = self.position?;
+        let (w, h) = self.size?;
+        (w > 0.0 && h > 0.0).then_some((x + w / 2.0, y + h / 2.0))
+    }
+
+    /// x, y, width, height.
+    pub fn frame(&self) -> Option<(f64, f64, f64, f64)> {
+        let (x, y) = self.position?;
+        let (w, h) = self.size?;
+        Some((x, y, w, h))
+    }
 }
 
 impl Default for Node {
@@ -228,6 +290,7 @@ impl Default for Node {
             secure: false,
             pressable: false,
             size: None,
+            position: None,
             children: Vec::new(),
         }
     }
@@ -247,6 +310,31 @@ pub trait Desktop: Send + Sync {
     /// Presses the element at `path` (from `read` with menus on), after
     /// checking it still has `role`.
     fn press(&self, app: &AppInfo, path: &[usize], role: &str) -> Result<(), String>;
+    /// Gives the element keyboard focus.
+    fn focus(&self, app: &AppInfo, path: &[usize], role: &str) -> Result<(), String>;
+    /// Replaces a field's text.
+    fn set_value(
+        &self,
+        app: &AppInfo,
+        path: &[usize],
+        role: &str,
+        text: &str,
+    ) -> Result<(), String>;
+    /// The app's focused element is a password field.
+    fn focused_secure(&self, app: &AppInfo) -> bool;
+    /// Types text into the app, at its focused element.
+    fn type_text(&self, app: &AppInfo, text: &str) -> Result<(), String>;
+    /// Presses a key, with modifiers, in the app.
+    fn key(&self, app: &AppInfo, key: &actions::Key) -> Result<(), String>;
+    /// Scrolls at a point on screen, in lines (down and right are positive).
+    fn scroll(&self, app: &AppInfo, at: (f64, f64), dx: i32, dy: i32) -> Result<(), String>;
+    /// Brings the app forward and clicks a point on screen, then puts the
+    /// pointer back.
+    fn click_at(&self, app: &AppInfo, at: (f64, f64)) -> Result<(), String>;
+    /// An installed app by name or bundle id, running or not (pid 0 if not).
+    fn installed(&self, query: &str) -> Option<AppInfo>;
+    /// Opens the app and waits for it.
+    fn launch(&self, app: &AppInfo) -> Result<AppInfo, String>;
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -267,9 +355,39 @@ impl Desktop for Unsupported {
         Err("Computer use only works on macOS.".into())
     }
     fn press(&self, _: &AppInfo, _: &[usize], _: &str) -> Result<(), String> {
-        Err("Computer use only works on macOS.".into())
+        Err(MAC_ONLY.into())
+    }
+    fn focus(&self, _: &AppInfo, _: &[usize], _: &str) -> Result<(), String> {
+        Err(MAC_ONLY.into())
+    }
+    fn set_value(&self, _: &AppInfo, _: &[usize], _: &str, _: &str) -> Result<(), String> {
+        Err(MAC_ONLY.into())
+    }
+    fn focused_secure(&self, _: &AppInfo) -> bool {
+        false
+    }
+    fn type_text(&self, _: &AppInfo, _: &str) -> Result<(), String> {
+        Err(MAC_ONLY.into())
+    }
+    fn key(&self, _: &AppInfo, _: &actions::Key) -> Result<(), String> {
+        Err(MAC_ONLY.into())
+    }
+    fn scroll(&self, _: &AppInfo, _: (f64, f64), _: i32, _: i32) -> Result<(), String> {
+        Err(MAC_ONLY.into())
+    }
+    fn click_at(&self, _: &AppInfo, _: (f64, f64)) -> Result<(), String> {
+        Err(MAC_ONLY.into())
+    }
+    fn installed(&self, _: &str) -> Option<AppInfo> {
+        None
+    }
+    fn launch(&self, _: &AppInfo) -> Result<AppInfo, String> {
+        Err(MAC_ONLY.into())
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+const MAC_ONLY: &str = "Computer use only works on macOS.";
 
 /// The real desktop on macOS; elsewhere one that refuses politely.
 pub fn system() -> &'static dyn Desktop {
@@ -325,6 +443,66 @@ struct Read {
     menus: bool,
 }
 
+/// The app's last read, or a fresh one when there is none yet, so an
+/// action can report what it changed.
+pub(crate) fn baseline(
+    desktop: &dyn Desktop,
+    conv: &str,
+    app: &AppInfo,
+) -> Result<(Outline, bool), String> {
+    {
+        let reads = reads().lock().unwrap();
+        if let Some(r) = reads.get(conv)
+            && r.app.bundle_id == app.bundle_id
+        {
+            return Ok((r.outline.clone(), r.menus));
+        }
+    }
+    let roots = desktop.read(app, false)?;
+    note_window(app, &roots);
+    let mut next_id = 0;
+    let o = outline::build(
+        &app.name,
+        &roots,
+        &[],
+        &mut next_id,
+        None,
+        outline::MAX_CHARS,
+    );
+    reads().lock().unwrap().insert(
+        conv.to_string(),
+        Read {
+            app: app.clone(),
+            outline: o.clone(),
+            next_id,
+            menus: false,
+        },
+    );
+    Ok((o, false))
+}
+
+/// The entry for a ref from the chat's last read.
+pub(crate) fn entry_for(conv: &str, raw: &str) -> Result<outline::Entry, String> {
+    let raw = raw
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_lowercase();
+    let reads = reads().lock().unwrap();
+    let Some(r) = reads.get(conv) else {
+        return Err("Error: call ui_read first, then use a ref from it.".into());
+    };
+    let id: Option<u32> = raw.strip_prefix('e').unwrap_or(&raw).parse().ok();
+    id.and_then(|id| r.outline.entries.iter().find(|e| e.id == id))
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "Error: there is no ref \"{raw}\" in the last read of {}. Use a ref from it, such as e3, or read again.",
+                r.app.name
+            )
+        })
+}
+
 fn reads() -> &'static Mutex<HashMap<String, Read>> {
     static READS: OnceLock<Mutex<HashMap<String, Read>>> = OnceLock::new();
     READS.get_or_init(Default::default)
@@ -347,18 +525,30 @@ pub fn target(
     if !desktop.trusted() {
         return Err(NOT_TRUSTED.into());
     }
-    let app = match name {
-        READ_TOOL => {
-            let query = args.get("app").and_then(Value::as_str).unwrap_or_default();
-            find_app(&desktop.apps(), query)?
+    let named = args
+        .get("app")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|a| !a.is_empty());
+    let app = match (name, named) {
+        (OPEN_TOOL, query) => {
+            let query = query.unwrap_or_default();
+            match find_app(&desktop.apps(), query) {
+                Ok(app) => app,
+                Err(_) => desktop
+                    .installed(query)
+                    .ok_or_else(|| format!("Error: no app called \"{query}\" is installed."))?,
+            }
         }
+        (READ_TOOL, query) => find_app(&desktop.apps(), query.unwrap_or_default())?,
+        (_, Some(query)) => find_app(&desktop.apps(), query)?,
         _ => {
             let reads = reads().lock().unwrap();
             match reads.get(conv) {
                 Some(r) => r.app.clone(),
                 None => {
                     return Err(
-                        "Error: call ui_read first, then press an element by its ref.".into(),
+                        "Error: call ui_read first to see the app, then act on it by ref.".into(),
                     );
                 }
             }
@@ -370,7 +560,7 @@ pub fn target(
             app.name
         ));
     }
-    if app.pid == std::process::id() as i32 {
+    if app.pid != 0 && app.pid == std::process::id() as i32 {
         return Err("Error: OpenHarness can't drive itself.".into());
     }
     Ok(app)
@@ -391,6 +581,7 @@ pub fn read(desktop: &dyn Desktop, conv: &str, app: &AppInfo, args: &Value) -> (
         Some(r) if r.app.bundle_id == app.bundle_id => (r.outline.entries.clone(), r.next_id),
         _ => (Vec::new(), 0),
     };
+    note_window(app, &roots);
     let o = outline::build(
         &app.name,
         &roots,
@@ -449,7 +640,8 @@ pub fn click(desktop: &dyn Desktop, conv: &str, args: &Value) -> (bool, String) 
         return (
             false,
             format!(
-                "Error: {} is a text field. Typing comes in a later version; press buttons for now.",
+                "Error: {} is a text field. To type in it, call ui_type with ref \"{}\".",
+                entry.tag(),
                 entry.tag()
             ),
         );
@@ -469,21 +661,42 @@ pub fn click(desktop: &dyn Desktop, conv: &str, args: &Value) -> (bool, String) 
             format!("Error: {} ({}) is disabled.", entry.tag(), entry.line),
         );
     }
-    if !node.is_some_and(|n| n.pressable) {
+    let how = if node.is_some_and(|n| n.pressable) {
+        if let Err(e) = desktop.press(&app, &path, &entry.role) {
+            return (false, format!("Error: {e}"));
+        }
+        "Pressed"
+    } else if let Some(at) = node.and_then(Node::center) {
+        // No press action (a row, a cell, a picture): click its middle.
+        if let Err(e) = desktop.click_at(&app, at) {
+            return (false, format!("Error: {e}"));
+        }
+        "Clicked"
+    } else {
         return (
             false,
             format!(
-                "Error: {} ({}) can't be pressed. Pick a button, checkbox or menu item.",
+                "Error: {} ({}) can't be pressed or clicked. Pick a button, checkbox or menu item.",
                 entry.tag(),
                 entry.line
             ),
         );
-    }
-    if let Err(e) = desktop.press(&app, &path, &entry.role) {
-        return (false, format!("Error: {e}"));
-    }
+    };
+    let out = format!("{how} {} {} in {}.", entry.tag(), entry.line, app.name);
+    finish(desktop, conv, app, &before, menus, out)
+}
+
+/// After an action: waits for the app to settle, reads it again and adds
+/// what changed. Refs keep their numbers.
+pub(crate) fn finish(
+    desktop: &dyn Desktop,
+    conv: &str,
+    app: AppInfo,
+    before: &Outline,
+    menus: bool,
+    mut out: String,
+) -> (bool, String) {
     std::thread::sleep(SETTLE);
-    let mut out = format!("Pressed {} {} in {}.", entry.tag(), entry.line, app.name);
     let after_roots = match desktop.read(&app, menus) {
         Ok(r) => r,
         Err(_) => {
@@ -502,7 +715,8 @@ pub fn click(desktop: &dyn Desktop, conv: &str, args: &Value) -> (bool, String) 
         None,
         outline::MAX_CHARS,
     );
-    let changes = outline::diff(&before, &after);
+    let changes = outline::diff(before, &after);
+    note_window(&app, &after_roots);
     if changes.is_empty() {
         out.push_str(" Nothing visible changed.");
     } else {
@@ -552,11 +766,12 @@ pub fn tool_defs(settings: &Settings) -> Vec<Value> {
                 .join(", ")
         )
     };
+    let app = json!({ "type": "string", "description": "Optional app name; defaults to the app you read last" });
     vec![
         def(
             READ_TOOL,
             &format!(
-                "Read a Mac app that is open on the person's screen: its windows, buttons, fields and text, as a numbered outline from the accessibility tree. Each control gets a ref like e12; press it with ui_click. Read again after things change. Use filter to find something in a long window. {allowed}"
+                "Read a Mac app that is open on the person's screen: its windows, buttons, fields and text, as a numbered outline from the accessibility tree. Each control gets a ref like e12 to use with the other ui_ tools. Read again after things change. Use filter to find something in a long window. {allowed}"
             ),
             json!({
                 "type": "object",
@@ -570,12 +785,75 @@ pub fn tool_defs(settings: &Settings) -> Vec<Value> {
         ),
         def(
             CLICK_TOOL,
-            "Press a button, checkbox, tab or menu item by its ref from the latest ui_read, such as \"e12\". Returns what changed in the app, such as a display showing a new value.",
+            "Press a button, checkbox, tab, row or menu item by its ref from the latest ui_read, such as \"e12\". Returns what changed in the app.",
             json!({
                 "type": "object",
                 "required": ["ref"],
                 "properties": {
                     "ref": { "type": "string", "description": "A ref from the latest ui_read, such as \"e12\"" }
+                }
+            }),
+        ),
+        def(
+            TYPE_TOOL,
+            "Type text into a field in the app. Pass the field's ref to type there; without one, the text goes where the app's cursor is. replace: true swaps the field's whole text for yours. Never types into password fields. Returns what changed.",
+            json!({
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string", "description": "What to type. Use ui_key for Return, Tab and shortcuts." },
+                    "ref": { "type": "string", "description": "Optional ref of a text field from the latest ui_read" },
+                    "replace": { "type": "boolean", "description": "Replace the field's text instead of adding to it. Needs ref." },
+                    "app": app
+                }
+            }),
+        ),
+        def(
+            KEY_TOOL,
+            "Press a key or shortcut in the app, such as \"return\", \"tab\", \"escape\", \"down\", \"cmd+s\" or \"cmd+shift+z\". Returns what changed.",
+            json!({
+                "type": "object",
+                "required": ["keys"],
+                "properties": {
+                    "keys": { "type": "string", "description": "Modifiers (cmd, shift, option, ctrl) and one key, joined with +" },
+                    "app": app
+                }
+            }),
+        ),
+        def(
+            SCROLL_TOOL,
+            "Scroll the app's window, or the list or area with the given ref, to see more. Then call ui_read to see what came into view.",
+            json!({
+                "type": "object",
+                "required": ["direction"],
+                "properties": {
+                    "direction": { "type": "string", "enum": ["up", "down", "left", "right"] },
+                    "amount": { "type": "integer", "description": "Lines to scroll, 1 to 30. Defaults to 5." },
+                    "ref": { "type": "string", "description": "Optional ref of the area to scroll" },
+                    "app": app
+                }
+            }),
+        ),
+        def(
+            MENU_TOOL,
+            "Pick an item from the app's menu bar by its path, such as \"File > Export…\" or \"Format > Font > Bold\". Returns what changed.",
+            json!({
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": { "type": "string", "description": "Menu names from the menu bar down, joined with >" },
+                    "app": app
+                }
+            }),
+        ),
+        def(
+            OPEN_TOOL,
+            "Open an installed Mac app, or bring it forward if it is already open. Then call ui_read to see it.",
+            json!({
+                "type": "object",
+                "required": ["app"],
+                "properties": {
+                    "app": { "type": "string", "description": "The app's name, such as \"Notes\", or its bundle id" }
                 }
             }),
         ),
@@ -587,6 +865,16 @@ pub fn default_permission(name: &str) -> Permission {
         Permission::Allow
     } else {
         Permission::Ask
+    }
+}
+
+/// Whether an action asks first under the approve setting. Reading never
+/// does; the tool's own permission still decides when this says yes.
+pub fn needs_ok(mode: Approve, conv: &str, name: &str, args: &Value) -> bool {
+    match mode {
+        Approve::Each => true,
+        Approve::None => false,
+        Approve::Risky => actions::risky(conv, name, args),
     }
 }
 
@@ -602,6 +890,31 @@ pub fn describe() -> Vec<(&'static str, &'static str, &'static str)> {
             CLICK_TOOL,
             "Press a button or menu item in an open Mac app.",
             "Acts in an allowed app as if you pressed it, such as Send or Delete.",
+        ),
+        (
+            TYPE_TOOL,
+            "Type text into a field in an open Mac app.",
+            "Types into an allowed app as if you did. Never into password fields.",
+        ),
+        (
+            KEY_TOOL,
+            "Press a key or shortcut in an open Mac app.",
+            "Shortcuts can save, send or close things in an allowed app.",
+        ),
+        (
+            SCROLL_TOOL,
+            "Scroll an open Mac app's window.",
+            "Scrolls an allowed app. Changes nothing in it.",
+        ),
+        (
+            MENU_TOOL,
+            "Pick an item from an open Mac app's menu bar.",
+            "Menu items can do anything the app can, such as Delete or Quit.",
+        ),
+        (
+            OPEN_TOOL,
+            "Open an installed Mac app.",
+            "Launches an allowed app.",
         ),
     ]
 }
@@ -642,14 +955,15 @@ pub fn driving_label() -> Option<String> {
 
 /// Marks the chat as using `app`. True the first time in a run, so the
 /// caller can tell the person how to stop it.
-pub fn start_driving(conv: &str, app: &str) -> bool {
+pub fn start_driving(conv: &str, app: &str, overlay: bool) -> bool {
     let first = driving()
         .lock()
         .unwrap()
         .insert(conv.to_string(), app.to_string())
         .is_none();
+    OVERLAY_ON.store(overlay, std::sync::atomic::Ordering::SeqCst);
     #[cfg(target_os = "macos")]
-    macos::watch_escape();
+    macos::watch_input();
     if first {
         refresh_menu_bar();
     }
@@ -658,9 +972,97 @@ pub fn start_driving(conv: &str, app: &str) -> bool {
 
 /// The run ended.
 pub fn stop_driving(conv: &str) {
-    if driving().lock().unwrap().remove(conv).is_some() {
-        refresh_menu_bar();
+    interrupts().lock().unwrap().remove(conv);
+    let none_left = {
+        let mut d = driving().lock().unwrap();
+        let removed = d.remove(conv).is_some();
+        if !removed {
+            return;
+        }
+        d.is_empty()
+    };
+    if none_left {
+        *window().lock().unwrap() = None;
+        overlay::hide(APP.get());
     }
+    refresh_menu_bar();
+}
+
+/// The window being driven: the app's pid, name and frame on screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Driven {
+    pub pid: i32,
+    pub app: String,
+    pub frame: (f64, f64, f64, f64),
+}
+
+fn window() -> &'static Mutex<Option<Driven>> {
+    static WINDOW: OnceLock<Mutex<Option<Driven>>> = OnceLock::new();
+    WINDOW.get_or_init(Default::default)
+}
+
+static OVERLAY_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The window the agent is acting in now, if any chat is using an app.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn driven() -> Option<Driven> {
+    if driving().lock().unwrap().is_empty() {
+        return None;
+    }
+    window().lock().unwrap().clone()
+}
+
+/// After each read: where the app's front window is, so the overlay can
+/// frame it and a click of the person's inside it pauses the agent.
+fn note_window(app: &AppInfo, roots: &[Node]) {
+    let Some(frame) = roots
+        .iter()
+        .find(|r| r.role != "AXMenuBar")
+        .and_then(Node::frame)
+    else {
+        return;
+    };
+    let next = Driven {
+        pid: app.pid,
+        app: app.name.clone(),
+        frame,
+    };
+    let changed = {
+        let mut w = window().lock().unwrap();
+        let changed = w.as_ref() != Some(&next);
+        *w = Some(next.clone());
+        changed
+    };
+    if changed
+        && OVERLAY_ON.load(std::sync::atomic::Ordering::SeqCst)
+        && !driving().lock().unwrap().is_empty()
+    {
+        overlay::show(APP.get(), &next);
+    }
+}
+
+fn interrupts() -> &'static Mutex<HashMap<String, String>> {
+    static INTERRUPTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    INTERRUPTS.get_or_init(Default::default)
+}
+
+/// The person clicked or typed in the app the agent is using: every chat
+/// using an app stops acting until the person says to go on.
+pub fn interrupt_all(what: &str) {
+    let convs: Vec<String> = driving().lock().unwrap().keys().cloned().collect();
+    let mut i = interrupts().lock().unwrap();
+    for c in convs {
+        i.entry(c).or_insert_with(|| what.to_string());
+    }
+}
+
+/// Why the agent should stop acting in this run, if the person took over.
+pub fn interrupted(conv: &str) -> Option<String> {
+    interrupts().lock().unwrap().get(conv).map(|what| {
+        format!(
+            "Paused: the person {what} in the app you are using, so they may be working in it. Don't act in it again this turn. Tell them where you stopped and ask whether to go on."
+        )
+    })
 }
 
 /// Esc or the menu bar's Stop: stops every chat that is using an app.
@@ -728,6 +1130,7 @@ mod tests {
                         name: "Calculator".into(),
                     },
                 ],
+                ..Settings::default()
             },
         )
         .unwrap();
@@ -871,8 +1274,9 @@ mod tests {
                 bundle_id: "com.apple.calculator".into(),
                 name: "Calculator".into(),
             }],
+            ..Settings::default()
         });
-        assert_eq!(defs.len(), 2);
+        assert_eq!(defs.len(), TOOLS.len());
         assert!(
             defs[0]["function"]["description"]
                 .as_str()
@@ -883,11 +1287,153 @@ mod tests {
         assert_eq!(default_permission(CLICK_TOOL), Permission::Ask);
     }
 
+    fn notes_app() -> AppInfo {
+        AppInfo {
+            name: "Notes".into(),
+            bundle_id: "com.apple.Notes".into(),
+            pid: 5151,
+        }
+    }
+
+    fn ref_in(text: &str, line_end: &str) -> String {
+        let line = text
+            .lines()
+            .find(|l| l.contains(line_end))
+            .unwrap_or_else(|| panic!("{line_end} in {text}"));
+        line.trim()
+            .split(']')
+            .next()
+            .unwrap()
+            .trim_start_matches('[')
+            .to_string()
+    }
+
+    #[test]
+    fn types_into_a_field_and_refuses_passwords() {
+        let fake = Fake::new(vec![notes_app()]);
+        let conv = "notes-type";
+        let app = notes_app();
+        let (_, text) = read(&fake, conv, &app, &json!({}));
+        let body = ref_in(&text, "text area \"Note body\"");
+        let (ok, out) =
+            actions::type_text(&fake, conv, &app, &json!({"text": "Milk", "ref": body}));
+        assert!(ok, "{out}");
+        assert_eq!(fake.body(), "Milk");
+        assert!(
+            out.contains("→ text area \"Note body\" = \"Milk\""),
+            "{out}"
+        );
+        let (ok, _) = actions::type_text(
+            &fake,
+            conv,
+            &app,
+            &json!({"text": "Eggs", "ref": body, "replace": true}),
+        );
+        assert!(ok);
+        assert_eq!(fake.body(), "Eggs");
+        let pw = ref_in(&text, "password field");
+        let (ok, out) =
+            actions::type_text(&fake, conv, &app, &json!({"text": "hunter2", "ref": pw}));
+        assert!(!ok && out.contains("password"), "{out}");
+        // Focus moved to the password field some other way: typing blind refuses too.
+        *fake.focused_secure.lock().unwrap() = true;
+        let (ok, out) = actions::type_text(&fake, conv, &app, &json!({"text": "hunter2"}));
+        assert!(!ok && out.contains("password"), "{out}");
+        assert_eq!(fake.body(), "Eggs");
+        forget(conv);
+    }
+
+    #[test]
+    fn keys_menus_scroll_and_click_fallback() {
+        let fake = Fake::new(vec![notes_app()]);
+        let conv = "notes-keys";
+        let app = notes_app();
+        // No read first: the action reads a baseline itself.
+        let (ok, out) = actions::key(&fake, conv, &app, &json!({"keys": "cmd+b"}));
+        assert!(ok, "{out}");
+        assert!(fake.log().contains(&format!("key 11+{}", actions::COMMAND)));
+        let (ok, out) = actions::key(&fake, conv, &app, &json!({"keys": "cmd+tab"}));
+        assert!(!ok && out.contains("switches apps"));
+        let (ok, out) = actions::menu(&fake, conv, &app, &json!({"path": "Format > Bold"}));
+        assert!(ok, "{out}");
+        assert!(fake.log().contains(&"press Bold".to_string()));
+        let (ok, out) = actions::scroll(
+            &fake,
+            conv,
+            &app,
+            &json!({"direction": "down", "amount": 3}),
+        );
+        assert!(ok, "{out}");
+        // The window's middle: 300 + 800/2, 80 + 600/2.
+        assert!(
+            fake.log().contains(&"scroll 0,3 at 700,380".to_string()),
+            "{:?}",
+            fake.log()
+        );
+        let (_, text) = read(&fake, conv, &app, &json!({}));
+        assert!(
+            !text.contains("image \"Attachment\""),
+            "pictures get no ref:\n{text}"
+        );
+        forget(conv);
+    }
+
+    #[test]
+    fn open_app_finds_installed_apps() {
+        let mut fake = Fake::new(vec![calc()]);
+        fake.installed.push(AppInfo {
+            pid: 0,
+            ..notes_app()
+        });
+        let app = target(&fake, "open", OPEN_TOOL, &json!({"app": "Notes"})).unwrap();
+        assert_eq!(app.pid, 0);
+        let (ok, out) = actions::open(&fake, &app);
+        assert!(ok && out.contains("Notes is open"), "{out}");
+        assert!(
+            target(&fake, "open", OPEN_TOOL, &json!({"app": "Nope"}))
+                .unwrap_err()
+                .contains("installed")
+        );
+    }
+
+    #[test]
+    fn approve_modes() {
+        let args = json!({"keys": "down"});
+        assert!(needs_ok(Approve::Each, "c", KEY_TOOL, &args));
+        assert!(!needs_ok(Approve::Risky, "c", KEY_TOOL, &args));
+        assert!(needs_ok(
+            Approve::Risky,
+            "c",
+            KEY_TOOL,
+            &json!({"keys": "cmd+s"})
+        ));
+        assert!(!needs_ok(
+            Approve::None,
+            "c",
+            TYPE_TOOL,
+            &json!({"text": "x"})
+        ));
+        let s: Settings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(s.approve, Approve::Each);
+        assert!(s.overlay);
+    }
+
+    #[test]
+    fn taking_over_pauses_the_run() {
+        start_driving("take1", "Notes", false);
+        assert!(interrupted("take1").is_none());
+        interrupt_all("clicked");
+        let msg = interrupted("take1").unwrap();
+        assert!(msg.starts_with("Paused: the person clicked"), "{msg}");
+        stop_driving("take1");
+        assert!(interrupted("take1").is_none());
+    }
+
     #[test]
     fn driving_label_lists_apps() {
-        assert!(start_driving("d1", "Calculator"));
-        assert!(!start_driving("d1", "Calculator"));
-        start_driving("d2", "TextEdit");
+        assert!(start_driving("d1", "Calculator", false));
+        assert!(!start_driving("d1", "Calculator", false));
+        start_driving("d2", "TextEdit", false);
         let label = driving_label().unwrap();
         assert!(
             label.contains("Calculator") && label.contains("TextEdit"),
