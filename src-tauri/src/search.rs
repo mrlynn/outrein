@@ -175,13 +175,13 @@ pub fn title_prompt(ask: &str, answer: &str) -> String {
          Name the topic, not the assistant. No quotes, no ending punctuation, no emoji. \
          Reply with the title only.\n\nMessage:\n{}\n\nReply:\n{}",
         clip(ask.trim(), 1200),
-        clip(crate::think::strip(answer).trim(), 800)
+        clip(crate::llmjson::strip_reasoning(answer).trim(), 800)
     )
 }
 
 /// Cleans what the model wrote into a title, or None when nothing usable is left.
 pub fn clean_title(raw: &str) -> Option<String> {
-    let text = crate::think::strip(raw);
+    let text = crate::llmjson::strip_reasoning(raw);
     let line = text
         .lines()
         .map(str::trim)
@@ -221,8 +221,8 @@ pub async fn write_title(state: &AppState, id: &str) -> AppResult<Option<String>
     let params = crate::context::GenParams {
         temperature: Some(0.2),
         think: Some(false),
-        num_predict: Some(40),
-        max_tokens: 40,
+        num_predict: Some(crate::llmjson::budget(40)),
+        max_tokens: crate::llmjson::budget(40),
         ..crate::context::GenParams::default()
     };
     let cancel = AtomicBool::new(false);

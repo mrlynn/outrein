@@ -486,8 +486,8 @@ fn str_of(v: Option<&Value>) -> String {
 /// Reads the model's answer. Anything that isn't the JSON becomes a plain
 /// reply with no actions.
 pub fn parse(raw: &str) -> Reply {
-    let text = strip_thinking(raw);
-    let json = find_object(&text).and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let text = crate::llmjson::strip_reasoning(raw);
+    let json = crate::llmjson::extract(raw, &["reply", "actions"]);
     let Some(v) = json.filter(|v| v.get("reply").is_some() || v.get("actions").is_some()) else {
         return Reply {
             text: text.trim().to_string(),
@@ -576,51 +576,6 @@ pub fn parse(raw: &str) -> Reply {
         search,
         structured: true,
     }
-}
-
-fn strip_thinking(raw: &str) -> String {
-    let mut s = raw.to_string();
-    while let (Some(a), Some(b)) = (s.find("<think>"), s.find("</think>")) {
-        if b < a {
-            break;
-        }
-        s.replace_range(a..b + "</think>".len(), "");
-    }
-    if let Some(b) = s.find("</think>") {
-        s = s[b + "</think>".len()..].to_string();
-    }
-    s
-}
-
-/// The outermost `{…}` in the text, skipping fences and chatter around it.
-fn find_object(text: &str) -> Option<&str> {
-    let start = text.find('{')?;
-    let mut depth = 0i32;
-    let mut in_str = false;
-    let mut escaped = false;
-    for (i, c) in text[start..].char_indices() {
-        if in_str {
-            match c {
-                _ if escaped => escaped = false,
-                '\\' => escaped = true,
-                '"' => in_str = false,
-                _ => {}
-            }
-            continue;
-        }
-        match c {
-            '"' => in_str = true,
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&text[start..start + i + 1]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 // --- Acting ---------------------------------------------------------------
@@ -772,28 +727,65 @@ pub fn model_for(
         .filter(|m| !m.trim().is_empty())
 }
 
+/// The reply's shape, sent as structured output so a model that can be
+/// constrained always answers in it.
+fn schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "reply": {"type": "string"},
+            "actions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "do": {"type": "string", "enum": ["start", "queue", "stop", "remember"]},
+                        "title": {"type": "string"},
+                        "brief": {"type": "string"},
+                        "thread": {"type": "string"},
+                        "text": {"type": "string"}
+                    },
+                    "required": ["do"]
+                }
+            },
+            "search": {"type": "string"}
+        },
+        "required": ["reply", "actions"]
+    })
+}
+
 async fn ask(state: &AppState, model: &str, messages: &[ChatMessage]) -> AppResult<String> {
     let (client, name) = state.client_for(model)?;
-    let params = crate::context::GenParams {
+    // Room for thinking a reasoning model does even when asked not to.
+    let budget = crate::llmjson::budget(REPLY_TOKENS);
+    let mut params = crate::context::GenParams {
         temperature: Some(0.3),
         think: Some(false),
-        num_predict: Some(REPLY_TOKENS),
-        max_tokens: REPLY_TOKENS,
+        num_predict: Some(budget),
+        max_tokens: budget,
         num_ctx: crate::effective_prefs(state, model).await?.num_ctx,
+        logprobs: false,
+        format: Some(schema()),
         ..crate::context::GenParams::default()
     };
-    let cancel = AtomicBool::new(false);
-    let mut text = String::new();
-    client
-        .chat_stream(&name, messages, None, &params, &cancel, |chunk| {
-            if let Some(m) = chunk.message {
-                text.push_str(&m.content);
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|e| AppError::Other(format!("The model did not answer: {e}")))?;
-    Ok(text)
+    loop {
+        let cancel = AtomicBool::new(false);
+        let mut text = String::new();
+        let result = client
+            .chat_stream(&name, messages, None, &params, &cancel, |chunk| {
+                if let Some(m) = chunk.message {
+                    text.push_str(&m.content);
+                }
+                Ok(())
+            })
+            .await;
+        match result {
+            Ok(()) => return Ok(text),
+            // A server that refuses structured output still gets asked.
+            Err(_) if params.format.is_some() => params.format = None,
+            Err(e) => return Err(AppError::Other(format!("The model did not answer: {e}"))),
+        }
+    }
 }
 
 /// One turn of the project chat: saves the person's message, asks the

@@ -64,6 +64,10 @@ pub struct GenParams {
     pub keep_alive: Option<crate::ollama::KeepAlive>,
     /// Ask the server for per-token log probabilities. Off skips the field.
     pub logprobs: bool,
+    /// Structured output: a JSON schema, or the string "json" for any JSON
+    /// object. Ollama's `format`; OpenAI-compatible servers get
+    /// `response_format`. Unset leaves the reply free.
+    pub format: Option<serde_json::Value>,
 }
 
 impl Default for GenParams {
@@ -79,6 +83,7 @@ impl Default for GenParams {
             think: None,
             keep_alive: None,
             logprobs: true,
+            format: None,
         }
     }
 }
@@ -97,6 +102,7 @@ impl GenParams {
             think: prefs.think,
             keep_alive: None,
             logprobs: true,
+            format: None,
         }
     }
 }

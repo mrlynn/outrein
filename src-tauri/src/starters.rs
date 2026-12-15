@@ -38,6 +38,10 @@ pub struct Kickoff {
     pub facts: Vec<String>,
     pub check: Option<String>,
     pub starters: Vec<Starter>,
+    /// How the plan was read: "json", "repaired" (after one follow-up turn),
+    /// "list" (from a numbered list in prose) or "goal" (written from the
+    /// goal alone). For logs and tests.
+    pub source: &'static str,
 }
 
 /// A quick look at the folder: its map, `package.json` scripts and the top
@@ -102,31 +106,81 @@ Give 2 or 3 starters, smallest useful step first. Only state facts the folder or
 }
 
 fn str_of(v: &Value) -> String {
-    v.as_str().unwrap_or("").trim().to_string()
+    match v {
+        Value::String(s) => s.trim().to_string(),
+        _ => String::new(),
+    }
 }
 
-/// Reads the model's reply. Tolerates thinking, code fences and text
-/// around the object.
+/// The shape the call asks for, sent to the server as structured output so
+/// models that can be constrained always answer in it.
+pub fn schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"},
+            "facts": {"type": "array", "items": {"type": "string"}},
+            "check": {"type": "string"},
+            "starters": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"title": {"type": "string"}, "brief": {"type": "string"}},
+                    "required": ["title", "brief"]
+                }
+            }
+        },
+        "required": ["status", "facts", "check", "starters"]
+    })
+}
+
+const EXAMPLE: &str = "{\"status\": \"...\", \"facts\": [\"...\"], \"check\": \"\", \"starters\": [{\"title\": \"...\", \"brief\": \"...\"}]}";
+
+/// Reads the model's reply. Tolerates thinking, code fences, text around
+/// the object, small JSON slips, a reply cut off part way, renamed fields
+/// and a bare list of steps.
 pub fn parse(text: &str) -> Option<Kickoff> {
-    let text = crate::think::strip(text);
-    let start = text.find('{')?;
-    let end = text.rfind('}')?;
-    let v: Value = serde_json::from_str(text.get(start..=end)?).ok()?;
-    let starters: Vec<Starter> = v["starters"]
-        .as_array()
+    let v = crate::llmjson::extract(text, &["starters", "status", "steps"])?;
+    from_value(&v)
+}
+
+fn from_value(v: &Value) -> Option<Kickoff> {
+    use crate::llmjson::field;
+    let list = match v {
+        Value::Array(_) => Some(v),
+        _ => field(
+            v,
+            "starters",
+            &["steps", "first_steps", "firstSteps", "tasks", "plan"],
+        ),
+    };
+    let starters: Vec<Starter> = list
+        .and_then(Value::as_array)
         .map(|a| {
             a.iter()
-                .map(|s| Starter {
-                    title: str_of(&s["title"]).chars().take(80).collect(),
-                    brief: str_of(&s["brief"]).chars().take(600).collect(),
+                .filter_map(|s| match s {
+                    Value::String(text) => Some(starter_from(String::new(), text.clone())),
+                    Value::Object(_) => Some(starter_from(
+                        field(s, "title", &["name", "step", "summary"])
+                            .map(str_of)
+                            .unwrap_or_default(),
+                        field(
+                            s,
+                            "brief",
+                            &["description", "message", "prompt", "details", "detail"],
+                        )
+                        .map(str_of)
+                        .unwrap_or_default(),
+                    )),
+                    _ => None,
                 })
                 .filter(|s| !s.title.is_empty() && !s.brief.is_empty())
                 .take(MAX_STARTERS)
                 .collect()
         })
         .unwrap_or_default();
-    let facts: Vec<String> = v["facts"]
-        .as_array()
+    let facts: Vec<String> = field(v, "facts", &["key_facts", "keyFacts"])
+        .and_then(Value::as_array)
         .map(|a| {
             a.iter()
                 .map(str_of)
@@ -136,9 +190,15 @@ pub fn parse(text: &str) -> Option<Kickoff> {
                 .collect()
         })
         .unwrap_or_default();
-    let check =
-        Some(str_of(&v["check"])).filter(|c| !c.is_empty() && c.len() < 200 && !c.contains('\n'));
-    let status: String = str_of(&v["status"]).chars().take(500).collect();
+    let check = field(v, "check", &["test", "test_command", "command"])
+        .map(str_of)
+        .filter(|c| !c.is_empty() && c.len() < 200 && !c.contains('\n'));
+    let status: String = field(v, "status", &["summary", "state"])
+        .map(str_of)
+        .unwrap_or_default()
+        .chars()
+        .take(500)
+        .collect();
     if starters.is_empty() && status.is_empty() {
         return None;
     }
@@ -147,7 +207,94 @@ pub fn parse(text: &str) -> Option<Kickoff> {
         facts,
         check,
         starters,
+        source: "json",
     })
+}
+
+/// A starter from whatever the model gave: a missing title comes from the
+/// first words of the brief, a missing brief from the title.
+fn starter_from(title: String, brief: String) -> Starter {
+    let mut title = title.trim().trim_end_matches(['.', ':']).to_string();
+    let mut brief = brief.trim().to_string();
+    if title.is_empty() && !brief.is_empty() {
+        title = short_title(&brief);
+    }
+    if brief.is_empty() && !title.is_empty() {
+        brief = format!("{title}.");
+    }
+    Starter {
+        title: title.chars().take(80).collect(),
+        brief: brief.chars().take(600).collect(),
+    }
+}
+
+fn short_title(text: &str) -> String {
+    let first = text
+        .split(['.', '!', '?', ':', ';', ','])
+        .next()
+        .unwrap_or(text);
+    let words: Vec<&str> = first.split_whitespace().take(6).collect();
+    words.join(" ")
+}
+
+/// A plan read from a prose answer's numbered or bulleted list, for a model
+/// that never wrote JSON.
+pub fn from_list(text: &str) -> Option<Kickoff> {
+    let starters: Vec<Starter> = crate::llmjson::list_items(text)
+        .into_iter()
+        .map(|i| starter_from(i.title, i.body))
+        .filter(|s| !s.title.is_empty() && !s.brief.is_empty())
+        .take(MAX_STARTERS)
+        .collect();
+    if starters.is_empty() {
+        return None;
+    }
+    Some(Kickoff {
+        starters,
+        source: "list",
+        ..Kickoff::default()
+    })
+}
+
+/// First steps written from the goal alone, for when the model's answer
+/// can't be used at all. Plain but always a real place to start.
+pub fn from_goal(goal: &str, has_folder_files: bool) -> Kickoff {
+    let goal = goal.trim();
+    let first = if has_folder_files {
+        Starter {
+            title: "Map the project folder".into(),
+            brief: format!(
+                "Look through the project folder and write a short overview: what's there, how to run it, and what's missing for this goal: {goal}"
+            ),
+        }
+    } else {
+        Starter {
+            title: "Choose the stack and plan".into(),
+            brief: format!(
+                "Propose the simplest stack and a short plan of steps for this goal, then wait for my go-ahead: {goal}"
+            ),
+        }
+    };
+    Kickoff {
+        status: "Just started.".into(),
+        starters: vec![
+            first,
+            Starter {
+                title: "Build the smallest working piece".into(),
+                brief: format!(
+                    "Build the smallest piece of this that runs end to end, and tell me how to try it: {goal}"
+                ),
+            },
+        ]
+        .into_iter()
+        .map(|s| Starter {
+            brief: s.brief.chars().take(600).collect(),
+            ..s
+        })
+        .collect(),
+        source: "goal",
+        ..Kickoff::default()
+    }
 }
 
 /// The brief a kickoff writes.
@@ -191,31 +338,107 @@ pub async fn suggest(state: &AppState, model_key: &str, project: &Project) -> Ap
         ));
     }
     let (client, name) = state.client_for(model_key)?;
-    let message = ChatMessage::text("user", prompt(&project.name, goal, folder, &look));
-    let params = crate::context::GenParams {
+    let num_ctx = crate::effective_prefs(state, model_key).await?.num_ctx;
+    let k = plan(
+        &client,
+        &name,
+        num_ctx,
+        &prompt(&project.name, goal, folder, &look),
+        goal,
+        !look.trim().is_empty(),
+    )
+    .await?;
+    if k.source != "json" {
+        eprintln!(
+            "first steps: {model_key} gave no JSON; read the plan from: {}",
+            k.source
+        );
+    }
+    Ok(k)
+}
+
+/// Asks for the plan and never comes back empty while the model answers:
+/// structured output first, then one turn asking the model to rewrite its
+/// answer as JSON, then a list in its prose, then steps from the goal alone.
+pub async fn plan(
+    client: &crate::backend::Client,
+    name: &str,
+    num_ctx: u32,
+    prompt: &str,
+    goal: &str,
+    has_folder_files: bool,
+) -> AppResult<Kickoff> {
+    let first = ChatMessage::text("user", prompt);
+    let reply = ask_model(client, name, std::slice::from_ref(&first), num_ctx).await?;
+    if let Some(k) = parse(&reply) {
+        return Ok(k);
+    }
+    let said = crate::llmjson::strip_reasoning(&reply);
+    let said: String = said.chars().take(4_000).collect();
+    let repaired = if said.trim().is_empty() {
+        ask_model(client, name, &[first], num_ctx).await
+    } else {
+        let turn = [
+            first,
+            ChatMessage::text("assistant", said),
+            ChatMessage::text("user", crate::llmjson::repair_prompt(EXAMPLE)),
+        ];
+        ask_model(client, name, &turn, num_ctx).await
+    };
+    if let Ok(r) = &repaired
+        && let Some(k) = parse(r)
+    {
+        return Ok(Kickoff {
+            source: "repaired",
+            ..k
+        });
+    }
+    Ok(from_list(&reply)
+        .or_else(|| repaired.ok().as_deref().and_then(from_list))
+        .unwrap_or_else(|| from_goal(goal, has_folder_files)))
+}
+
+/// One call with structured output. If the server refuses the format, asks
+/// again without it, so an older or different server still answers.
+async fn ask_model(
+    client: &crate::backend::Client,
+    name: &str,
+    messages: &[ChatMessage],
+    num_ctx: u32,
+) -> AppResult<String> {
+    let budget = crate::llmjson::budget(900);
+    let mut params = crate::context::GenParams {
         temperature: Some(0.3),
         think: Some(false),
-        num_predict: Some(700),
-        max_tokens: 700,
-        num_ctx: crate::effective_prefs(state, model_key).await?.num_ctx,
+        num_predict: Some(budget),
+        max_tokens: budget,
+        num_ctx,
+        logprobs: false,
+        format: Some(crate::llmjson::format_for(Some(&schema()))),
         ..crate::context::GenParams::default()
     };
-    let cancel = AtomicBool::new(false);
-    let mut text = String::new();
-    client
-        .chat_stream(&name, &[message], None, &params, &cancel, |chunk| {
-            if let Some(m) = chunk.message {
-                text.push_str(&m.content);
+    let mut tried_plain = false;
+    loop {
+        let cancel = AtomicBool::new(false);
+        let mut text = String::new();
+        let result = client
+            .chat_stream(name, messages, None, &params, &cancel, |chunk| {
+                if let Some(m) = chunk.message {
+                    text.push_str(&m.content);
+                }
+                Ok(())
+            })
+            .await;
+        match result {
+            Ok(()) => return Ok(text),
+            Err(e) if !tried_plain && params.format.is_some() => {
+                eprintln!("first steps: structured output refused ({e}); asking without it");
+                params.format = None;
+                tried_plain = true;
             }
-            Ok(())
-        })
-        .await
-        .map_err(|e| AppError::Other(format!("The model did not answer: {e}")))?;
-    parse(&text).ok_or_else(|| {
-        AppError::Other(
-            "The model's answer wasn't a plan I could read. Try again, or another model.".into(),
-        )
-    })
+            Err(e) => return Err(AppError::Other(format!("The model did not answer: {e}"))),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -231,8 +454,12 @@ mod tests {
         assert_eq!(k.status, "A Vite app with 3 levels.");
         assert_eq!(k.facts, ["TypeScript + Vite"]);
         assert_eq!(k.check.as_deref(), Some("npm test"));
-        assert_eq!(k.starters.len(), 3, "empty dropped, capped at three");
-        assert_eq!(k.starters[1].title, "Add sound");
+        assert_eq!(k.starters.len(), 3, "capped at three");
+        assert_eq!(
+            k.starters[1].title, "x",
+            "a missing title comes from the brief"
+        );
+        assert_eq!(k.starters[2].title, "Add sound");
     }
 
     #[test]
@@ -244,12 +471,48 @@ mod tests {
     }
 
     #[test]
+    fn reads_renamed_fields_bare_lists_and_cut_replies() {
+        let k = parse("{\"Status\": \"Empty folder.\", \"steps\": [{\"name\": \"Pick a stack\", \"description\": \"Choose Swift.\"}, \"Draw the menu bar item\"]}").unwrap();
+        assert_eq!(k.status, "Empty folder.");
+        assert_eq!(k.starters[0].title, "Pick a stack");
+        assert_eq!(k.starters[1].title, "Draw the menu bar item");
+        assert_eq!(k.starters[1].brief, "Draw the menu bar item");
+        let k = parse("[{\"title\": \"A\", \"brief\": \"b\"}]").unwrap();
+        assert_eq!(k.starters.len(), 1);
+        // Cut off by the token limit part way through the second starter.
+        let k = parse("```json\n{\"status\": \"New.\", \"facts\": [], \"check\": \"\", \"starters\": [{\"title\": \"One\", \"brief\": \"Do one.\"}, {\"title\": \"Two\", \"brief\": \"Do t").unwrap();
+        assert_eq!(k.starters.len(), 2);
+        assert_eq!(k.starters[1].brief, "Do t");
+    }
+
+    #[test]
+    fn falls_back_to_a_list_then_to_the_goal() {
+        let k = from_list("Here's a plan:\n1. Scaffold a SwiftUI menu bar app.\n2. **Read disk space**: use statfs.\n").unwrap();
+        assert_eq!(k.starters[0].title, "Scaffold a SwiftUI menu bar app");
+        assert_eq!(k.starters[1].title, "Read disk space");
+        assert_eq!(k.starters[1].brief, "use statfs.");
+        assert!(from_list("No list here.").is_none());
+        let k = from_goal("Show free disk space", false);
+        assert_eq!(k.starters.len(), 2);
+        assert!(
+            k.starters
+                .iter()
+                .all(|s| s.brief.contains("Show free disk space"))
+        );
+        assert_eq!(
+            from_goal("x", true).starters[0].title,
+            "Map the project folder"
+        );
+    }
+
+    #[test]
     fn brief_lists_folder_facts_and_check() {
         let k = Kickoff {
             status: "Builds; no tests yet.".into(),
             facts: vec!["Uses Vite.".into()],
             check: Some("npm run build".into()),
             starters: vec![],
+            source: "json",
         };
         let b = brief_text("Breakout", Some("/code/breakout"), &k);
         assert!(b.contains("Builds; no tests yet."));
@@ -277,5 +540,42 @@ mod tests {
         assert_eq!(look(None), "");
         let p = prompt("Breakout", "Ship it", Some("/x"), &l);
         assert!(p.contains("<folder>") && p.contains("Their goal: Ship it"));
+    }
+
+    /// Against a real Ollama: `OH_LIVE_MODELS="deepseek-r1:32b qwen4:latest"
+    /// cargo test --lib live_first_steps -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_first_steps() {
+        let models = std::env::var("OH_LIVE_MODELS").unwrap_or_else(|_| "qwen4:latest".into());
+        let goal = "Let's create a convenience utility that reports total disk space, disk space used/available and offers ways to continuously clean up common areas of large scale disk consumption. This should come with a menu bar item that displays free disk space and indicates when below a certain threshold, with a drop down menu for cleanup and utilities.";
+        let client = crate::backend::Client::for_config(&crate::backend::BackendConfig {
+            id: "ollama".into(),
+            name: "Ollama".into(),
+            kind: crate::backend::Kind::Ollama,
+            base_url: std::env::var("OH_LIVE_URL")
+                .unwrap_or_else(|_| "http://localhost:11434".into()),
+            api_key: None,
+            enabled: true,
+            builtin: true,
+        });
+        let p = prompt(
+            "Disk Space Utility",
+            goal,
+            Some("/Users/me/code/diskspace"),
+            "",
+        );
+        for model in models.split_whitespace() {
+            let started = std::time::Instant::now();
+            let k = plan(&client, model, 8192, &p, goal, false).await.unwrap();
+            println!(
+                "== {model}: {} starters via {} in {:.0}s\n{:#?}",
+                k.starters.len(),
+                k.source,
+                started.elapsed().as_secs_f32(),
+                k.starters
+            );
+            assert!(!k.starters.is_empty(), "{model} gave no first steps");
+        }
     }
 }

@@ -821,6 +821,9 @@ struct ChatRequest<'a> {
     logprobs: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     top_logprobs: Option<u32>,
+    /// Structured output: a JSON schema or "json". Omitted when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<&'a serde_json::Value>,
     options: ChatOptions,
 }
 
@@ -1216,6 +1219,7 @@ impl Ollama {
                     keep_alive: params.keep_alive.as_ref(),
                     logprobs: use_logprobs,
                     top_logprobs: use_logprobs.then_some(crate::tokens::TOP_LOGPROBS),
+                    format: params.format.as_ref(),
                     options: ChatOptions {
                         num_ctx: params.num_ctx,
                         temperature: params.temperature,
@@ -1592,6 +1596,7 @@ mod tests {
             keep_alive: None,
             logprobs: true,
             top_logprobs: Some(crate::tokens::TOP_LOGPROBS),
+            format: None,
             options: ChatOptions {
                 num_ctx: 4096,
                 temperature: Some(0.2),
@@ -1627,6 +1632,7 @@ mod tests {
             keep_alive,
             logprobs: false,
             top_logprobs: None,
+            format: None,
             options: ChatOptions {
                 num_ctx: 8192,
                 temperature: None,

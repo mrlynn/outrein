@@ -57,7 +57,7 @@ pub fn prompt(request: &str, edit: bool) -> String {
 /// Reads PASS or REDO from the first word that is one of them. Anything else
 /// counts as PASS, so an unclear reviewer never makes the agent loop.
 pub fn parse(text: &str) -> Verdict {
-    let clean = crate::think::strip(text);
+    let clean = crate::llmjson::strip_reasoning(text);
     let trimmed = clean.trim();
     let first = trimmed
         .split(|c: char| !c.is_ascii_alphabetic())
@@ -139,8 +139,8 @@ pub async fn ask(
     let params = crate::context::GenParams {
         temperature: Some(0.0),
         think: Some(false),
-        num_predict: Some(300),
-        max_tokens: 300,
+        num_predict: Some(crate::llmjson::budget(300)),
+        max_tokens: crate::llmjson::budget(300),
         ..crate::context::GenParams::default()
     };
     let cancel = AtomicBool::new(false);

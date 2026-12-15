@@ -196,7 +196,7 @@ fn strip_label<'a>(line: &'a str, label: &str) -> Option<&'a str> {
 /// Reads `SUMMARY:` and `NEXT:` from the model's reply. Returns `None` when
 /// the model said there is no next step or wrote nothing usable.
 pub fn parse(reply: &str) -> Option<(String, Option<String>)> {
-    let text = crate::think::strip(reply);
+    let text = crate::llmjson::strip_reasoning(reply);
     let mut summary: Option<String> = None;
     let mut next: Option<String> = None;
     let mut in_next = false;
@@ -280,8 +280,8 @@ pub async fn suggest(
         let params = crate::context::GenParams {
             temperature: Some(0.3),
             think: Some(false),
-            num_predict: Some(220),
-            max_tokens: 220,
+            num_predict: Some(crate::llmjson::budget(220)),
+            max_tokens: crate::llmjson::budget(220),
             ..crate::context::GenParams::default()
         };
         let mut text = String::new();
