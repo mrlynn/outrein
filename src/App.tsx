@@ -62,6 +62,8 @@ import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
+import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
+import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal } from "./components/DreamJournal";
 import { SleepScreen } from "./components/SleepScreen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
@@ -849,13 +851,38 @@ export default function App() {
     }
   };
 
-  const newProject = async () => {
+  const [creatingProject, setCreatingProject] = useState(false);
+  const newProject = () => setCreatingProject(true);
+  const createProject = async ({ draft, wiki }: NewProject) => {
+    const p = await api.createProject(draft, wiki);
+    setCreatingProject(false);
+    await loadProjects();
+    openProject(p.id);
+  };
+  const chooseProjectFolder = async () => {
+    const picked = await openDialog({ directory: true, multiple: false, title: "Choose the project's folder" });
+    return typeof picked === "string" ? picked : null;
+  };
+
+  const [deletingProject, setDeletingProject] = useState<{ project: Project; wikiPages: number } | null>(null);
+  const askDeleteProject = async (id: string) => {
+    const project = projects.find((p) => p.id === id);
+    if (!project) return;
+    const wiki = await api.getWiki(id).catch(() => null);
+    setDeletingProject({ project, wikiPages: wiki?.pages.length ?? 0 });
+  };
+  const deleteProject = async (deleteChats: boolean) => {
+    if (!deletingProject) return;
+    const id = deletingProject.project.id;
     try {
-      const p = await api.createProject({ name: "New project", instructions: "", workspace: null, model: null, files: [] });
-      await loadProjects();
-      openProject(p.id);
+      await api.deleteProject(id, deleteChats);
+      setDeletingProject(null);
+      if (projectPage === id) setProjectPage(null);
+      if (deleteChats && selectedId && conversations.some((c) => c.id === selectedId && c.projectId === id)) newChat();
+      await Promise.all([loadProjects(), loadConversations()]);
     } catch (e) {
-      setError(`Couldn't create the project: ${e}`);
+      setDeletingProject(null);
+      setError(`Couldn't delete the project: ${e}`);
     }
   };
 
@@ -1283,8 +1310,18 @@ export default function App() {
         title: "New Project",
         icon: <FolderIcon />,
         keywords: "project folder instructions files group",
-        run: () => void newProject(),
+        run: () => newProject(),
       },
+      ...projects
+        .filter((p) => p.id === projectPage)
+        .map((p) => ({
+          id: "a-delete-project",
+          section: "Actions",
+          title: `Delete Project “${p.name}”…`,
+          icon: <FolderIcon />,
+          keywords: "project remove delete trash",
+          run: () => void askDeleteProject(p.id),
+        })),
       ...projects.map((p) => ({
         id: `project-${p.id}`,
         section: "Projects",
@@ -1380,7 +1417,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab, projects],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab, projects, projectPage],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -1520,7 +1557,12 @@ export default function App() {
             projects={projects}
             activeProjectId={section === "chat" ? projectPage : null}
             onOpenProject={openProject}
-            onNewProject={() => void newProject()}
+            onNewProject={newProject}
+            onDeleteProject={(id) => void askDeleteProject(id)}
+            onNewChatInProject={(id) => {
+              const p = projects.find((x) => x.id === id);
+              if (p) newChatInProject(p);
+            }}
             onMoveToProject={(chat, project) => void moveToProject(chat, project)}
             onOpenSettings={() => setSettingsOpen(true)}
             onSleep={() => void openSleepDialog()}
@@ -1746,11 +1788,7 @@ export default function App() {
                   const saved = await api.updateProject(pageProject.id, d);
                   setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })));
                 }}
-                onDelete={async () => {
-                  await api.deleteProject(pageProject.id).catch((e) => setError(`Couldn't delete the project: ${e}`));
-                  setProjectPage(null);
-                  await Promise.all([loadProjects(), loadConversations()]);
-                }}
+                onDelete={() => void askDeleteProject(pageProject.id)}
                 onNewChat={() => newChatInProject(pageProject)}
                 onStartChat={(prompt) => {
                   newChatInProject(pageProject);
@@ -1758,10 +1796,7 @@ export default function App() {
                   focusComposer();
                 }}
                 onOpenChat={(id) => selectChat(id)}
-                onChooseFolder={async () => {
-                  const picked = await openDialog({ directory: true, multiple: false, title: "Choose the project's folder" });
-                  return typeof picked === "string" ? picked : null;
-                }}
+                onChooseFolder={chooseProjectFolder}
               />
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
@@ -2225,6 +2260,19 @@ export default function App() {
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
+      <NewProjectDialog
+        open={creatingProject}
+        onClose={() => setCreatingProject(false)}
+        onCreate={createProject}
+        onChooseFolder={chooseProjectFolder}
+      />
+      <DeleteProjectDialog
+        project={deletingProject?.project ?? null}
+        chatCount={deletingProject ? conversations.filter((c) => c.projectId === deletingProject.project.id).length : 0}
+        wikiPages={deletingProject?.wikiPages ?? 0}
+        onClose={() => setDeletingProject(null)}
+        onDelete={deleteProject}
+      />
       <GoToSleepDialog
         open={sleepDialog}
         models={models}

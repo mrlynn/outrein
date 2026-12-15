@@ -120,6 +120,10 @@ interface Props {
   activeProjectId?: string | null;
   onOpenProject?: (id: string) => void;
   onNewProject?: () => void;
+  /** Asks to delete a project (the caller confirms). */
+  onDeleteProject?: (id: string) => void;
+  /** Starts a chat in a project. */
+  onNewChatInProject?: (id: string) => void;
   /** Moves a chat into a project, or out with null. */
   onMoveToProject?: (chatId: string, projectId: string | null) => void;
   /** Opens the Go to Sleep dialog. */
@@ -321,6 +325,8 @@ export function Sidebar({
   activeProjectId = null,
   onOpenProject,
   onNewProject,
+  onDeleteProject,
+  onNewChatInProject,
   onMoveToProject,
   onSleep,
   onOpenJournal,
@@ -342,6 +348,7 @@ export function Sidebar({
   const selected = conversations.find((c) => c.id === selectedId);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [projectMenu, setProjectMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const inChat = section === "chat" && !learnActive;
 
   const [showArchived, setShowArchived] = useState(false);
@@ -563,6 +570,11 @@ export function Sidebar({
                   type="button"
                   aria-current={on ? "page" : undefined}
                   onClick={() => onOpenProject?.(p.id)}
+                  onContextMenu={(e: React.MouseEvent) => {
+                    if (!onDeleteProject && !onNewChatInProject) return;
+                    e.preventDefault();
+                    setProjectMenu({ x: e.clientX, y: e.clientY, id: p.id });
+                  }}
                   sx={{
                     display: "flex",
                     alignItems: "center",
@@ -797,6 +809,36 @@ export function Sidebar({
           </IconButton>
         </Tooltip>
       </Box>
+
+      <Menu
+        open={!!projectMenu}
+        onClose={() => setProjectMenu(null)}
+        anchorReference="anchorPosition"
+        anchorPosition={projectMenu ? { top: projectMenu.y, left: projectMenu.x } : undefined}
+        slotProps={{ paper: { sx: { minWidth: 160 } } }}
+      >
+        {onNewChatInProject && (
+          <MenuItem
+            onClick={() => {
+              onNewChatInProject(projectMenu!.id);
+              setProjectMenu(null);
+            }}
+          >
+            New Chat in Project
+          </MenuItem>
+        )}
+        {onDeleteProject && (
+          <MenuItem
+            onClick={() => {
+              onDeleteProject(projectMenu!.id);
+              setProjectMenu(null);
+            }}
+            sx={{ color: "var(--oh-red)" }}
+          >
+            Delete Project…
+          </MenuItem>
+        )}
+      </Menu>
 
       <Menu
         open={!!menu}

@@ -2,10 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   InputBase,
   Menu,
@@ -35,6 +31,7 @@ interface Props {
   chats: Conversation[];
   models: ModelEntry[];
   onSave: (draft: ProjectDraft) => Promise<void>;
+  /** Asks to delete the project; the caller confirms. */
   onDelete: () => void;
   onNewChat: () => void;
   onOpenChat: (id: string) => void;
@@ -78,7 +75,6 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -142,8 +138,9 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             <MenuItem
               onClick={() => {
                 setMenu(null);
-                setConfirmDelete(true);
+                onDelete();
               }}
+              sx={{ color: "var(--oh-red)" }}
             >
               Delete Project…
             </MenuItem>
@@ -365,29 +362,6 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
         </Box>
       </Box>
 
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
-        <DialogTitle>Delete “{project.name}”?</DialogTitle>
-        <DialogContent>
-          <Typography sx={{ fontSize: 13 }}>
-            Its instructions and files are removed. Its {chats.length === 1 ? "chat stays" : `${chats.length} chats stay`} in
-            your chat list, outside any project.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button
-            color="error"
-            variant="contained"
-            disableElevation
-            onClick={() => {
-              setConfirmDelete(false);
-              onDelete();
-            }}
-          >
-            Delete Project
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 }

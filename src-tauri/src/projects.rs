@@ -138,7 +138,6 @@ pub fn update(conn: &Connection, id: &str, draft: ProjectDraft) -> AppResult<Pro
     get(conn, id)?.ok_or_else(|| AppError::Other("That project no longer exists.".into()))
 }
 
-/// Deletes the project. Its chats stay, outside any project.
 /// Points the project at another folder. New chats in it start there.
 pub fn set_folder(conn: &Connection, id: &str, folder: &str) -> AppResult<Project> {
     let folder = folder.trim();
@@ -155,6 +154,7 @@ pub fn set_folder(conn: &Connection, id: &str, folder: &str) -> AppResult<Projec
     get(conn, id)?.ok_or_else(|| AppError::Other("That project no longer exists.".into()))
 }
 
+/// Deletes the project. Its chats stay, outside any project.
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE conversations SET project_id = NULL WHERE project_id = ?1",
@@ -162,6 +162,53 @@ pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     )?;
     conn.execute("DELETE FROM projects WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/// The chats in the project, archived ones included.
+pub fn chat_ids(conn: &Connection, id: &str) -> AppResult<Vec<String>> {
+    let mut st = conn.prepare("SELECT id FROM conversations WHERE project_id = ?1")?;
+    let ids = st
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(ids)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    /// Chats deleted with the project.
+    pub chats_deleted: usize,
+    /// Chats that stay, now outside any project.
+    pub chats_kept: usize,
+}
+
+/// Deletes the project, its wiki, and its chats when `delete_chats` is set
+/// (with their scratch folders). Otherwise its chats stay, outside any
+/// project. The project's own folder on disk is never touched: it is the
+/// person's, not the app's.
+pub fn remove(
+    conn: &Connection,
+    data_dir: &std::path::Path,
+    id: &str,
+    delete_chats: bool,
+) -> AppResult<Removed> {
+    if get(conn, id)?.is_none() {
+        return Err(AppError::Other("That project no longer exists.".into()));
+    }
+    let chats = chat_ids(conn, id)?;
+    let mut out = Removed::default();
+    if delete_chats {
+        for chat in &chats {
+            db::delete_conversation(conn, chat)?;
+            crate::scratch::remove(data_dir, chat);
+        }
+        out.chats_deleted = chats.len();
+    } else {
+        out.chats_kept = chats.len();
+    }
+    delete(conn, id)?;
+    crate::wiki::forget(conn, data_dir, id)?;
+    Ok(out)
 }
 
 /// Moves a chat into a project, or out of one with `None`.
@@ -383,5 +430,88 @@ mod tests {
             ..Default::default()
         };
         assert!(create(&conn, many).is_err());
+    }
+
+    #[test]
+    fn remove_keeps_or_deletes_chats_and_never_touches_the_folder() {
+        let data = std::env::temp_dir().join(format!("oh-proj-{}", uuid::Uuid::new_v4()));
+        let folder = data.join("my-code");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("main.rs"), "fn main() {}").unwrap();
+        let conn = db::open_in_memory().unwrap();
+        let ws = Some(folder.to_string_lossy().to_string());
+
+        let keep = create(
+            &conn,
+            ProjectDraft {
+                name: "Keep".into(),
+                instructions: "A game.".into(),
+                workspace: ws.clone(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        crate::wiki::seed_overview(
+            &conn,
+            &data,
+            &keep.id,
+            &keep.name,
+            &keep.instructions,
+            keep.workspace.as_deref(),
+        )
+        .unwrap();
+        let wiki_dir = crate::wiki::dir(&data, &keep.id).unwrap();
+        let overview = std::fs::read_to_string(wiki_dir.join("pages/overview.md")).unwrap();
+        assert!(overview.starts_with("# Keep\n\nA game."));
+        assert!(crate::wiki::enabled(&conn, &keep.id).unwrap());
+        let a = new_chat(&conn, &keep.id, None).unwrap();
+
+        let r = remove(&conn, &data, &keep.id, false).unwrap();
+        assert_eq!(
+            r,
+            Removed {
+                chats_deleted: 0,
+                chats_kept: 1
+            }
+        );
+        assert!(get(&conn, &keep.id).unwrap().is_none());
+        assert!(
+            db::list_conversations(&conn)
+                .unwrap()
+                .iter()
+                .any(|c| c.id == a.id && c.project_id.is_none())
+        );
+        assert!(!wiki_dir.exists());
+        assert!(!crate::wiki::enabled(&conn, &keep.id).unwrap());
+        assert!(folder.join("main.rs").exists());
+
+        let gone = create(
+            &conn,
+            ProjectDraft {
+                name: "Gone".into(),
+                workspace: ws,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let b = new_chat(&conn, &gone.id, None).unwrap();
+        let c = new_chat(&conn, &gone.id, None).unwrap();
+        let r = remove(&conn, &data, &gone.id, true).unwrap();
+        assert_eq!(
+            r,
+            Removed {
+                chats_deleted: 2,
+                chats_kept: 0
+            }
+        );
+        let left: Vec<String> = db::list_conversations(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert!(!left.contains(&b.id) && !left.contains(&c.id) && left.contains(&a.id));
+        assert!(folder.join("main.rs").exists());
+        assert!(remove(&conn, &data, &gone.id, true).is_err());
+        let _ = std::fs::remove_dir_all(&data);
     }
 }
