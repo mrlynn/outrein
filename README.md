@@ -1,4 +1,10 @@
-# OpenHarness
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/01A/lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="brand/01A/lockup-light.svg" />
+    <img src="brand/01A/lockup-light.svg" alt="OpenHarness" height="64" />
+  </picture>
+</h1>
 
 A native Mac app for learning how an agent harness and a local model behave together. Point it at Ollama, or at LM Studio, MLX, or any OpenAI-compatible server such as llama.cpp or vLLM. The probes, the cards, and the leaderboard stay on this machine. Nothing from those tools is uploaded.
 
