@@ -605,6 +605,9 @@ table,
 }
 
 /* An engraved plate's rays and stars open out from the sun or moon. */
+@keyframes oh-turn {
+  to { transform: rotate(360deg); }
+}
 @keyframes oh-twinkle {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.25; }

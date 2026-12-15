@@ -5,7 +5,7 @@ import ForkRightRounded from "@mui/icons-material/ForkRightRounded";
 import { ProjectPicker } from "./components/ProjectPicker";
 import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { Box, Typography } from "@mui/material";
-import { Engraving, Vignette } from "./art/Engraving";
+import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
@@ -2739,6 +2739,11 @@ function PlatesScreen() {
         <Box key={k} sx={{ textAlign: "center" }}>
           <Vignette kind={k} sx={{ width: 240 }} />
           <Typography variant="caption">{k}</Typography>
+        </Box>
+      ))}
+      {(["fields", "windmill", "dusk", "window", "harbor"] as const).map((k) => (
+        <Box key={k} sx={{ gridColumn: "1 / -1" }}>
+          <StoryPlate kind={k} />
         </Box>
       ))}
       {(["dawn", "night", "dreaming"] as const).map((k) => (

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Box, type SxProps, type Theme } from "@mui/material";
 import { engrave, type Plate, type Scene } from "./engrave";
 import { vignette, type Vignette as VignetteKind } from "./vignette";
+import { story, type Story } from "./scenes";
 
 /** Motion a plate may have beyond the first draw-in. Both stop under Reduce motion. */
 export type PlateMotion = "none" | "twinkle" | "drift";
@@ -31,6 +32,16 @@ export function Engraving({
       {scenes.map((s) => (
         <EngravedSvg key={s} scene={s} seed={seed} motion={motion} />
       ))}
+    </PlateFrame>
+  );
+}
+
+/** A story plate: the landscape with something on it that matches the greeting. */
+export function StoryPlate({ kind, seed = 11, label, sx }: { kind: Story; seed?: number; label?: string; sx?: SxProps<Theme> }) {
+  const plate = useMemo(() => story(kind, seed), [kind, seed]);
+  return (
+    <PlateFrame label={label} sx={sx} paired={false}>
+      <PlateSvg plate={plate} className={`oh-story-${kind}`} motion="none" />
     </PlateFrame>
   );
 }
@@ -113,6 +124,10 @@ function PlateSvg({ plate, className, motion }: { plate: Plate; className: strin
           transformOrigin: origin,
           animation: "oh-rays 900ms cubic-bezier(0.2, 0.9, 0.3, 1) both",
         },
+        "& .oh-layer-sails": {
+          transformOrigin: `${plate.sailHub?.x ?? 0}px ${plate.sailHub?.y ?? 0}px`,
+          animation: "oh-turn 40s linear infinite",
+        },
         "& .oh-layer-cloud": {
           animation:
             motion === "drift"
@@ -135,9 +150,9 @@ function PlateSvg({ plate, className, motion }: { plate: Plate; className: strin
           key={i}
           className={`oh-layer-${s.layer}`}
           d={s.d}
-          strokeWidth={s.fill ? undefined : s.width}
-          stroke={s.fill ? "none" : undefined}
-          fill={s.fill ? "currentColor" : undefined}
+          strokeWidth={s.fill || s.knock ? undefined : s.width}
+          stroke={s.fill || s.knock ? "none" : undefined}
+          fill={s.knock ? "var(--oh-content)" : s.fill ? "currentColor" : undefined}
           opacity={s.opacity}
           vectorEffect="non-scaling-stroke"
         />
