@@ -8,6 +8,7 @@
   ],
   "permissions": [
     "core:default",
+    "core:app:allow-set-app-theme",
     "opener:default",
     "dialog:allow-open",
     "dialog:allow-save",

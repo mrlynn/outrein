@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -64,6 +64,10 @@ import BalanceIcon from "@mui/icons-material/BalanceRounded";
 import ForkIcon from "@mui/icons-material/ForkRightRounded";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { CommandPalette, type Command } from "./components/CommandPalette";
+import { setAppearance, useAppearance, type Appearance } from "./theme";
+import AppearanceSystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
+import AppearanceLightIcon from "@mui/icons-material/LightModeOutlined";
+import AppearanceDarkIcon from "@mui/icons-material/DarkModeOutlined";
 import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, nextMode, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
@@ -266,6 +270,7 @@ export default function App() {
   // A message to scroll to once its chat has loaded, from a search result.
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(localStorage.getItem(SIDEBAR_KEY) !== "false");
+  const appearanceNow = useAppearance();
   const [search, setSearch] = useState("");
   const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
@@ -1471,6 +1476,21 @@ export default function App() {
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
+      ...(
+        [
+          ["light", "Use Light Appearance", <AppearanceLightIcon />],
+          ["dark", "Use Dark Appearance", <AppearanceDarkIcon />],
+          ["system", "Match macOS Appearance", <AppearanceSystemIcon />],
+        ] as [Appearance, string, ReactNode][]
+      ).map(([value, title, icon]) => ({
+        id: `appearance-${value}`,
+        section: "Appearance",
+        title,
+        icon,
+        hint: appearanceNow === value ? "Current" : undefined,
+        keywords: "theme dark mode light mode night day colors system auto",
+        run: () => setAppearance(value),
+      })),
       ...(selectedId
         ? [
             { id: "a-export", section: "Actions", title: "Export Chat as Markdown…", hint: "⇧⌘E", icon: <DownloadIcon />, run: () => exportChat(selectedId) },
@@ -1528,7 +1548,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab, projects, projectPage],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab, projects, projectPage, appearanceNow],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 

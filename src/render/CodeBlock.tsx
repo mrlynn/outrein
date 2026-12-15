@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box, Typography, useColorScheme } from "@mui/material";
 import { highlight, resolveLang } from "./highlight";
 import { renderMermaid } from "./mermaid";
 import { worthAPanel } from "../ui/artifacts";
@@ -70,11 +70,14 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
     };
   }, [code, lang, streaming, mermaid]);
 
+  // Re-draw diagrams when the app switches between light and dark.
+  const { colorScheme } = useColorScheme();
+  const dark = colorScheme ? colorScheme === "dark" : isDark();
   useEffect(() => {
     if (streaming || !mermaid) return;
     let live = true;
     setDiagramError(null);
-    renderMermaid(code, isDark())
+    renderMermaid(code, dark)
       .then((out) => live && setSvg(out))
       .catch((e: unknown) => {
         if (!live) return;
@@ -84,7 +87,7 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
     return () => {
       live = false;
     };
-  }, [code, streaming, mermaid]);
+  }, [code, streaming, mermaid, dark]);
 
   const diagram = mermaid && svg && !showCode;
   return (

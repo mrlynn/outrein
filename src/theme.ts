@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { createTheme } from "@mui/material/styles";
 
 const font = '"Source Serif 4 Variable", "Source Serif 4", "New York", ui-serif, Georgia, serif';
@@ -41,10 +42,56 @@ export function systemAccent(): string {
   return FALLBACK_ACCENT;
 }
 
-/** Light or dark for this load: a `?scheme=` override, otherwise the system appearance. */
-export function initialScheme(): "light" | "dark" {
+/** Settings › General › Appearance: follow macOS, or always light, or always dark. */
+export type Appearance = "system" | "light" | "dark";
+/** localStorage key for the Appearance setting. index.html reads it too, before first paint. */
+export const APPEARANCE_KEY = "openharness.appearance";
+/** Fired on window when the Appearance setting changes in this window. */
+export const APPEARANCE_EVENT = "oh-appearance-change";
+
+/** A `?scheme=` override in the URL (the preview and screenshots use it), if any. */
+export function forcedScheme(): "light" | "dark" | null {
   const forced = new URLSearchParams(window.location.search).get("scheme");
-  if (forced === "dark" || forced === "light") return forced;
+  return forced === "dark" || forced === "light" ? forced : null;
+}
+
+export function appearance(): Appearance {
+  const stored = localStorage.getItem(APPEARANCE_KEY);
+  return stored === "light" || stored === "dark" ? stored : "system";
+}
+
+export function setAppearance(next: Appearance) {
+  if (next === "system") localStorage.removeItem(APPEARANCE_KEY);
+  else localStorage.setItem(APPEARANCE_KEY, next);
+  window.dispatchEvent(new Event(APPEARANCE_EVENT));
+}
+
+/** Calls `onChange` when the Appearance setting changes here or in another window (the Quick Ask panel). */
+export function onAppearanceChange(onChange: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === APPEARANCE_KEY || e.key === null) onChange();
+  };
+  window.addEventListener(APPEARANCE_EVENT, onChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(APPEARANCE_EVENT, onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/** The Appearance setting, kept current as it changes. */
+export function useAppearance(): Appearance {
+  const [value, setValue] = useState(appearance);
+  useEffect(() => onAppearanceChange(() => setValue(appearance())), []);
+  return value;
+}
+
+/** Light or dark for this load: a `?scheme=` override, then the Appearance setting, then macOS. */
+export function initialScheme(): "light" | "dark" {
+  const forced = forcedScheme();
+  if (forced) return forced;
+  const chosen = appearance();
+  if (chosen !== "system") return chosen;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 

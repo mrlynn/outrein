@@ -9,7 +9,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script>
       (function () {
+        // ?scheme= (preview), then Settings › General › Appearance, then macOS. Runs before first paint.
         var forced = new URLSearchParams(location.search).get("scheme");
+        var chosen = null;
+        try {
+          chosen = localStorage.getItem("openharness.appearance");
+        } catch (e) {}
+        if (forced !== "light" && forced !== "dark") forced = chosen === "light" || chosen === "dark" ? chosen : null;
         var dark = forced ? forced === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
         var scheme = dark ? "dark" : "light";
         document.documentElement.setAttribute("data-oh-scheme", scheme);
