@@ -190,6 +190,10 @@ html[data-oh-scheme="light"] {
   --oh-green: #1f9d55;
   --oh-orange: #c27c0e;
   --oh-red: #c4413a;
+  /* Restated so a Light choice in Settings wins over a dark Mac (the media block above). */
+  --oh-accent: #047a62;
+  --oh-on-accent: #ffffff;
+  --oh-engrave: #0b6650;
 }
 
 html[data-oh-scheme="dark"] {

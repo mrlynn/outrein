@@ -1,13 +1,23 @@
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
-import { CssBaseline, ThemeProvider } from "@mui/material";
+import { CssBaseline, ThemeProvider, useColorScheme } from "@mui/material";
 import { isTauri } from "@tauri-apps/api/core";
 import App from "./App";
 import { NotInTauri } from "./components/NotInTauri";
 import { PreviewApp } from "./preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ACCENT_EVENT, initialScheme, makeTheme, systemAccent, usesSystemAccent } from "./theme";
+import { setTheme as setNativeTheme } from "@tauri-apps/api/app";
+import {
+  ACCENT_EVENT,
+  appearance,
+  forcedScheme,
+  initialScheme,
+  makeTheme,
+  onAppearanceChange,
+  systemAccent,
+  usesSystemAccent,
+} from "./theme";
 import { ChromeProvider } from "./components/frame";
 import { FeaturesProvider } from "./features";
 import "@fontsource-variable/source-serif-4/opsz.css";
@@ -24,8 +34,33 @@ if (quickPanel) document.documentElement.classList.add("quick-panel");
 const scheme = initialScheme();
 document.documentElement.setAttribute("data-oh-scheme", scheme);
 document.documentElement.style.colorScheme = scheme;
-const forcedScheme = new URLSearchParams(window.location.search).get("scheme");
-const colorMode = forcedScheme === "dark" || forcedScheme === "light" ? forcedScheme : "system";
+const colorMode = forcedScheme() ?? appearance();
+
+/**
+ * Settings › General › Appearance on the native side: the traffic lights, the
+ * sidebar material and every window's web view follow it. "System" hands
+ * control back to macOS.
+ */
+function applyNativeAppearance() {
+  if (!isTauri()) return;
+  const chosen = appearance();
+  setNativeTheme(chosen === "system" ? null : chosen).catch(() => {});
+}
+applyNativeAppearance();
+
+/** Switches light and dark live when the Appearance setting changes, in this window or another. */
+function AppearanceSync() {
+  const { setMode } = useColorScheme();
+  useEffect(
+    () =>
+      onAppearanceChange(() => {
+        applyNativeAppearance();
+        if (!forcedScheme()) setMode(appearance());
+      }),
+    [setMode],
+  );
+  return null;
+}
 
 /** Rebuilds the theme when Settings › General › "Use the macOS accent color" changes. */
 function Themed({ children }: { children: ReactNode }) {
@@ -38,6 +73,7 @@ function Themed({ children }: { children: ReactNode }) {
   const theme = useMemo(() => makeTheme(system ? systemAccent() : null), [system]);
   return (
     <ThemeProvider theme={theme} defaultMode={colorMode} storageManager={null} disableTransitionOnChange>
+      <AppearanceSync />
       {children}
     </ThemeProvider>
   );

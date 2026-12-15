@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Box, FormControlLabel, MenuItem, Switch, TextField, Typography } from "@mui/material";
+import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import SystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
+import LightIcon from "@mui/icons-material/LightModeOutlined";
+import DarkIcon from "@mui/icons-material/DarkModeOutlined";
 import { api, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
-import { setUsesSystemAccent, usesSystemAccent } from "../theme";
+import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 
 function Setting({
   id,
@@ -125,6 +128,46 @@ function QuickAskSettingsBlock() {
   );
 }
 
+const APPEARANCES: { value: Appearance; label: string; Icon: typeof SystemIcon }[] = [
+  { value: "system", label: "System", Icon: SystemIcon },
+  { value: "light", label: "Light", Icon: LightIcon },
+  { value: "dark", label: "Dark", Icon: DarkIcon },
+];
+
+/** Light, dark, or whatever macOS is set to. Applies at once, in every window. */
+function AppearanceSetting() {
+  const value = useAppearance();
+  return (
+    <Box>
+      <Typography id="appearance-label" sx={{ fontSize: 15, fontWeight: 600 }}>
+        Appearance
+      </Typography>
+      <Typography id="appearance-help" variant="body2" color="text.secondary" sx={{ mt: 0.25, mb: 1.25, maxWidth: 520 }}>
+        System follows macOS and switches with it, for example at sunset with Auto. Light and Dark keep OpenHarness that way.
+      </Typography>
+      <ToggleButtonGroup
+        exclusive
+        size="small"
+        value={value}
+        aria-labelledby="appearance-label"
+        aria-describedby="appearance-help"
+        onChange={(_, v: Appearance | null) => v && setAppearance(v)}
+        sx={{
+          "& .MuiToggleButton-root": { textTransform: "none", fontSize: 14, px: 2, py: 0.5, gap: 0.75, lineHeight: 1.3 },
+          "& .MuiToggleButton-root.Mui-selected": { color: "var(--oh-accent)" },
+        }}
+      >
+        {APPEARANCES.map(({ value: v, label, Icon }) => (
+          <ToggleButton key={v} value={v}>
+            <Icon sx={{ fontSize: 18 }} aria-hidden />
+            {label}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+    </Box>
+  );
+}
+
 /** Settings › General: switches that shape the whole app. */
 export function GeneralSection() {
   const { lab, setLab } = useFeatures();
@@ -139,6 +182,7 @@ export function GeneralSection() {
   }, []);
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
+      <AppearanceSetting />
       <Setting id="lab-switch-help" checked={lab} onChange={setLab} title="Show Lab and learning">
         Adds Models, Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it
         off hides them and keeps everything they saved.
