@@ -362,87 +362,91 @@ function CompareLive({
 
   return (
     <ScreenFrame title="Compare" active={active} layout="workspace">
-      <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto", pb: 1, flexShrink: 0 }}>
-        <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
-          <Button variant="text" onClick={() => setSpecsOpen((v) => !v)} aria-expanded={specsOpen}>
-            {specsOpen ? "Hide" : "Show"} specifications
-          </Button>
-          <Button variant="text" aria-pressed={differencesOnly} onClick={() => setDifferencesOnly((v) => !v)}>
-            Differences only
-          </Button>
-          {crowded && (
-            <Button variant="text" onClick={() => setShowAll((v) => !v)}>
-              {showAll ? "Focus one" : "Show all"}
+      {/* The fingerprint and specs can be taller than a short window, so they
+          scroll together with the panes; the composer stays pinned below. */}
+      <Box data-testid="compare-scroll" sx={COMPARE_SCROLL_SX}>
+        <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto", pb: 1, flexShrink: 0 }}>
+          <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+            <Button variant="text" onClick={() => setSpecsOpen((v) => !v)} aria-expanded={specsOpen}>
+              {specsOpen ? "Hide" : "Show"} specifications
             </Button>
+            <Button variant="text" aria-pressed={differencesOnly} onClick={() => setDifferencesOnly((v) => !v)}>
+              Differences only
+            </Button>
+            {crowded && (
+              <Button variant="text" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? "Focus one" : "Show all"}
+              </Button>
+            )}
+          </Box>
+          {fingerprints.length > 0 && (
+            <Box sx={{ mb: 1.5 }}>
+              <RadarChart fingerprints={fingerprints.slice(0, 4)} heading="Fingerprint" />
+            </Box>
+          )}
+          {specsOpen && (
+            <SpecTable
+              rows={differencesOnly ? rows.filter((row) => row.differs) : rows}
+              names={specIds.map((id) => modelName(id))}
+              marks={specIds.map((id, index) => marks[Math.max(0, chosen.indexOf(id))] ?? marks[index % marks.length])}
+            />
           )}
         </Box>
-        {fingerprints.length > 0 && (
-          <Box sx={{ mb: 1.5 }}>
-            <RadarChart fingerprints={fingerprints.slice(0, 4)} heading="Fingerprint" />
+        {crowded && !showAll && (
+          <Box sx={{ display: "flex", gap: 0.75, px: 2, pb: 1, flexShrink: 0 }} role="tablist" aria-label="Reply panes">
+            {chosen.map((model, index) => (
+              <Box
+                key={ids[index] ?? `tab-${index}`}
+                component="button"
+                type="button"
+                role="tab"
+                aria-selected={focused === index}
+                onClick={() => setFocused(index)}
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.6,
+                  border: 0,
+                  cursor: "pointer",
+                  font: "inherit",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  px: 1,
+                  py: 0.45,
+                  borderRadius: "999px",
+                  color: "var(--oh-label)",
+                  bgcolor: focused === index ? "var(--oh-accent-soft)" : "var(--oh-fill)",
+                }}
+              >
+                <MarkGlyph mark={marks[index]} />
+                {index + 1}. {modelName(model)}
+              </Box>
+            ))}
           </Box>
         )}
-        {specsOpen && (
-          <SpecTable
-            rows={differencesOnly ? rows.filter((row) => row.differs) : rows}
-            names={specIds.map((id) => modelName(id))}
-            marks={specIds.map((id, index) => marks[Math.max(0, chosen.indexOf(id))] ?? marks[index % marks.length])}
-          />
-        )}
-      </Box>
-      {crowded && !showAll && (
-        <Box sx={{ display: "flex", gap: 0.75, px: 2, pb: 1, flexShrink: 0 }} role="tablist" aria-label="Reply panes">
-          {chosen.map((model, index) => (
+        <Box sx={{ ...COMPARE_PANES_SX, overflowX: crowded && showAll ? "auto" : "hidden" }}>
+          {visible.map((index, position) => (
             <Box
-              key={ids[index] ?? `tab-${index}`}
-              component="button"
-              type="button"
-              role="tab"
-              aria-selected={focused === index}
-              onClick={() => setFocused(index)}
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 0.6,
-                border: 0,
-                cursor: "pointer",
-                font: "inherit",
-                fontSize: 13,
-                fontWeight: 600,
-                px: 1,
-                py: 0.45,
-                borderRadius: "999px",
-                color: "var(--oh-label)",
-                bgcolor: focused === index ? "var(--oh-accent-soft)" : "var(--oh-fill)",
-              }}
+              key={ids[index] ?? `slot-${index}`}
+              sx={{ display: "flex", flex: 1, minWidth: crowded && showAll ? 320 : 0 }}
             >
-              <MarkGlyph mark={marks[index]} />
-              {index + 1}. {modelName(model)}
+              {position > 0 && <Box sx={{ width: "0.5px", bgcolor: "var(--oh-separator)" }} />}
+              <Pane
+                run={runs[index]}
+                model={chosen[index]}
+                models={models}
+                onModel={(next) => setPick((cur) => cur.map((value, i) => (i === index ? next : value)))}
+                locked={locked}
+                faster={best !== null && runs[index].stats?.seconds === best}
+                mark={marks[index]}
+                index={index}
+                prompt={sentPrompt}
+                onSaveProbe={onSaveProbe}
+                divergence={divergenceFor(runs, chosen, index)}
+              />
             </Box>
           ))}
         </Box>
-      )}
-      <Box sx={{ display: "flex", flex: 1, minHeight: 0, overflowX: crowded && showAll ? "auto" : "hidden" }}>
-        {visible.map((index, position) => (
-          <Box
-            key={ids[index] ?? `slot-${index}`}
-            sx={{ display: "flex", flex: 1, minWidth: crowded && showAll ? 320 : 0 }}
-          >
-            {position > 0 && <Box sx={{ width: "0.5px", bgcolor: "var(--oh-separator)" }} />}
-            <Pane
-              run={runs[index]}
-              model={chosen[index]}
-              models={models}
-              onModel={(next) => setPick((cur) => cur.map((value, i) => (i === index ? next : value)))}
-              locked={locked}
-              faster={best !== null && runs[index].stats?.seconds === best}
-              mark={marks[index]}
-              index={index}
-              prompt={sentPrompt}
-              onSaveProbe={onSaveProbe}
-              divergence={divergenceFor(runs, chosen, index)}
-            />
-          </Box>
-        ))}
       </Box>
       <Composer
         value={draft}
@@ -581,41 +585,52 @@ export function SpecTable({ rows, names, marks }: { rows: SpecRow[]; names: stri
   );
 }
 
+/** Fingerprint, specs and reply panes scroll as one column above the composer. */
+const COMPARE_SCROLL_SX = { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" } as const;
+/**
+ * The reply panes fill the space left over, but never get shorter than this,
+ * so a tall fingerprint pushes them down instead of squeezing them away. The
+ * explicit basis and min-height keep long replies scrolling inside each pane.
+ */
+const COMPARE_PANES_SX = { display: "flex", flex: "1 0 440px", minHeight: 440 } as const;
+
 function CompareStatic({ preview }: { preview: { names: string[]; rows: SpecRow[]; replies: string[]; fingerprints?: Fingerprint[] } }) {
   const marks = marksInOrder(preview.names);
   return (
     <ScreenFrame title="Compare" layout="workspace">
-      <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto" }}>
-        {preview.fingerprints && preview.fingerprints.length > 0 && (
-          <Box sx={{ mb: 2 }}>
-            <RadarChart fingerprints={preview.fingerprints} />
-          </Box>
-        )}
-        <SpecTable rows={preview.rows} names={preview.names} marks={marks} />
-      </Box>
-      <Box sx={{ display: "flex", flex: 1, minHeight: 0, overflowX: preview.replies.length > 2 ? "auto" : "hidden", borderTop: "0.5px solid var(--oh-separator)" }}>
-        {preview.replies.map((reply, index) => (
-          <Box
-            key={preview.names[index]}
-            sx={{
-              flex: "1 0 280px",
-              minWidth: preview.replies.length > 2 ? 280 : 0,
-              p: 2.5,
-              borderLeft: index ? "0.5px solid var(--oh-separator)" : "none",
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
-              <MarkGlyph mark={marks[index]} />
-              <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
-                {index + 1}. {preview.names[index]}
-              </Typography>
-              {index === 0 && (
-                <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-green)", ml: 0.5 }}>Fastest</Typography>
-              )}
+      <Box data-testid="compare-scroll" sx={COMPARE_SCROLL_SX}>
+        <Box sx={{ px: 5, maxWidth: 1040, width: "100%", mx: "auto", flexShrink: 0 }}>
+          {preview.fingerprints && preview.fingerprints.length > 0 && (
+            <Box sx={{ mb: 2 }}>
+              <RadarChart fingerprints={preview.fingerprints} />
             </Box>
-            <Typography sx={{ fontSize: 16, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{reply}</Typography>
-          </Box>
-        ))}
+          )}
+          <SpecTable rows={preview.rows} names={preview.names} marks={marks} />
+        </Box>
+        <Box sx={{ ...COMPARE_PANES_SX, overflowX: preview.replies.length > 2 ? "auto" : "hidden", borderTop: "0.5px solid var(--oh-separator)" }}>
+          {preview.replies.map((reply, index) => (
+            <Box
+              key={preview.names[index]}
+              sx={{
+                flex: "1 0 280px",
+                minWidth: preview.replies.length > 2 ? 280 : 0,
+                p: 2.5,
+                borderLeft: index ? "0.5px solid var(--oh-separator)" : "none",
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
+                <MarkGlyph mark={marks[index]} />
+                <Typography sx={{ fontSize: 15, fontWeight: 600 }}>
+                  {index + 1}. {preview.names[index]}
+                </Typography>
+                {index === 0 && (
+                  <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-green)", ml: 0.5 }}>Fastest</Typography>
+                )}
+              </Box>
+              <Typography sx={{ fontSize: 16, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{reply}</Typography>
+            </Box>
+          ))}
+        </Box>
       </Box>
     </ScreenFrame>
   );

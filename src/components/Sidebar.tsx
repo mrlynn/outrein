@@ -513,6 +513,9 @@ export function Sidebar({
     if (labSection) setLabOpen(true);
   }, [labSection]);
   useEffect(() => localStorage.setItem(LAB_OPEN_KEY, labOpen ? "1" : "0"), [labOpen]);
+  // A hairline under the fixed nav once the list scrolls beneath it, so a
+  // half-hidden group label reads as scrolled away, not as overlapping rows.
+  const [listScrolled, setListScrolled] = useState(false);
 
   return (
     <Box
@@ -644,7 +647,20 @@ export function Sidebar({
         )}
       </Box>
 
-      <Box sx={{ flex: 1, overflowY: "auto", pb: 1 }}>
+      <Box
+        data-testid="sidebar-list"
+        onScroll={(e) => setListScrolled(e.currentTarget.scrollTop > 0)}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          pb: 1,
+          mt: 0.75,
+          borderTop: "1px solid",
+          borderColor: listScrolled ? "var(--oh-separator)" : "transparent",
+          transition: "border-color 120ms",
+        }}
+      >
         {conversations.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
             Your chats appear here. Press ⌘N to start one.
