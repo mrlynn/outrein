@@ -30,7 +30,7 @@ import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
-import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT } from "./ui/contextFixture";
+import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, THREADS } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -2031,6 +2031,11 @@ function PreviewScreens() {
             kickoff={screen === "project-planning" ? { pending: true, error: null } : undefined}
             onSuggest={() => {}}
             onStarter={() => setScreen("chat")}
+            threads={screen === "project-planning" ? [] : THREADS}
+            onStartThread={async () => {}}
+            onRunThread={() => setScreen("chat")}
+            onMergeThread={async () => {}}
+            onDiscardThread={async () => {}}
           />
         )}
         {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}

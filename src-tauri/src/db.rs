@@ -583,6 +583,17 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE projects ADD COLUMN goal TEXT NOT NULL DEFAULT '';
     ALTER TABLE projects ADD COLUMN starters TEXT NOT NULL DEFAULT '[]';
     "#,
+    // v32: threads (threads.rs). A thread is a project chat with a state;
+    // plain chats keep thread_state NULL.
+    r#"
+    ALTER TABLE conversations ADD COLUMN thread_state TEXT;
+    ALTER TABLE conversations ADD COLUMN thread_brief TEXT;
+    ALTER TABLE conversations ADD COLUMN thread_report TEXT;
+    ALTER TABLE conversations ADD COLUMN thread_branch TEXT;
+    ALTER TABLE conversations ADD COLUMN thread_base TEXT;
+    ALTER TABLE conversations ADD COLUMN thread_root TEXT;
+    ALTER TABLE conversations ADD COLUMN queue_pos INTEGER;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

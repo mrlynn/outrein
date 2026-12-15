@@ -1,4 +1,4 @@
-import type { ContextReport, ProjectUsage } from "../api";
+import type { ContextReport, ProjectUsage, Thread } from "../api";
 
 const usage: ProjectUsage = {
   week: { steps: 184, promptTokens: 2_412_000, outputTokens: 96_400, modelMs: 41 * 60_000, wallMs: 58 * 60_000 },
@@ -72,3 +72,13 @@ _None yet._
 
 - Brief started from the goal and a look at the folder.
 `;
+
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+
+/** Garden's threads: one working, one waiting for review, one queued, one done. */
+export const THREADS: Thread[] = [
+  { id: "pc6", projectId: "pp1", title: "Make a sowing calendar", state: "working", brief: "Using the seed catalogue and zone 7a frost dates, list what to sow indoors and outdoors each week from February to June.", report: null, branch: "openharness/make-a-sowing-calendar", workspace: null, changed: [], queuePos: null, updatedAt: ago(2) },
+  { id: "th2", projectId: "pp1", title: "Draw up the bed plan", state: "review", brief: "Propose what goes in each bed.", report: "Wrote beds-2026.md: tomatoes and basil in bed 1, beans and squash in bed 2, roots in bed 3, with spacing in centimetres. Left the greenhouse plan for a later thread.", branch: "openharness/draw-up-the-bed-plan", workspace: null, changed: ["beds-2026.md", "README.md"], queuePos: null, updatedAt: ago(25) },
+  { id: "th3", projectId: "pp1", title: "Price the drip irrigation", state: "queued", brief: "Find a drip irrigation kit for three 1.2 × 2.4 m beds and list the parts and prices.", report: null, branch: null, workspace: null, changed: [], queuePos: 1, updatedAt: ago(20) },
+  { id: "pc7", projectId: "pp1", title: "Compost ratios for raised beds", state: "done", brief: "Work out compost ratios.", report: "Use 60 % topsoil, 30 % compost and 10 % grit; top up 5 cm of compost each spring.", branch: null, workspace: null, changed: [], queuePos: null, updatedAt: ago(60 * 26) },
+];

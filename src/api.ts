@@ -1184,6 +1184,25 @@ export interface ProjectDraft {
   goal: string;
 }
 
+export type ThreadState = "queued" | "working" | "review" | "done" | "failed" | "stopped";
+
+/** A project's piece of work: a chat with a brief, a state and a report (threads.rs). */
+export interface Thread {
+  id: string;
+  projectId: string;
+  title: string;
+  state: ThreadState;
+  brief: string;
+  report: string | null;
+  /** Its own branch, when it works in a worktree. */
+  branch: string | null;
+  workspace: string | null;
+  /** Files changed on its branch, while it waits for review. */
+  changed: string[];
+  queuePos: number | null;
+  updatedAt: string;
+}
+
 /** A suggested first step: a title, and the message a chat starts with. */
 export interface Starter {
   title: string;
@@ -2210,6 +2229,14 @@ export const api = {
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   /** Plans the start from the goal and folder: a brief and up to three first steps. */
   kickoffProject: (id: string, model: string | null) => invoke<{ project: Project; brief: string }>("kickoff_project", { id, model }),
+  listThreads: (project: string) => invoke<Thread[]>("list_threads", { project }),
+  startThread: (project: string, title: string | null, brief: string, queued: boolean, model: string | null) =>
+    invoke<Thread>("start_thread", { project, title, brief, queued, isolate: true, model }),
+  resumeThread: (id: string) => invoke<Thread>("resume_thread", { id }),
+  nextThread: (project: string) => invoke<Thread | null>("next_thread", { project }),
+  finishThread: (id: string, cancelled: boolean, failed: boolean) => invoke<Thread | null>("finish_thread", { id, cancelled, failed }),
+  mergeThread: (id: string) => invoke<Thread>("merge_thread", { id }),
+  discardThread: (id: string) => invoke<Thread>("discard_thread", { id }),
   dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
   getBrief: (id: string) => invoke<string>("get_brief", { id }),
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),

@@ -3724,6 +3724,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_finished_thread_files_what_it_learned_in_the_brief() {
+        let reply = serde_json::json!({"message": {"role": "assistant", "content": "- Levels live in src/levels.ts."}, "done": true});
+        let (url, _) = fake_ollama(vec![format!("{reply}\n")]).await;
+        let mut state = state_for(&url);
+        state.data_dir = std::env::temp_dir().join(format!("oh-learn-{}", uuid::Uuid::new_v4()));
+        let t = {
+            let conn = state.db.lock().unwrap();
+            let p = crate::projects::create(
+                &conn,
+                crate::projects::ProjectDraft {
+                    name: "Breakout".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let t = crate::threads::create(
+                &conn,
+                &state.data_dir,
+                crate::threads::NewThread {
+                    project: &p.id,
+                    title: "",
+                    brief: "Add a fourth level.",
+                    queued: false,
+                    isolate: true,
+                    model: Some("m".into()),
+                },
+            )
+            .unwrap();
+            db::insert_message(&conn, &t.id, "user", "Add a fourth level.", None).unwrap();
+            db::insert_message(
+                &conn,
+                &t.id,
+                "assistant",
+                "Added level 4 in src/levels.ts.",
+                Some("m"),
+            )
+            .unwrap();
+            crate::threads::finish(&conn, &t.id, crate::threads::Outcome::default()).unwrap();
+            t
+        };
+        let lines = crate::threads::learn(&state, &t.id).await.unwrap();
+        assert_eq!(lines, ["Levels live in src/levels.ts."]);
+        let brief = crate::brief::read(&state.data_dir, &t.project_id);
+        assert!(
+            brief.contains("Levels live in src/levels.ts. (thread \"Add a fourth level\")"),
+            "{brief}"
+        );
+    }
+
+    #[tokio::test]
     async fn goal_runs_until_its_check_passes_on_its_own_branch() {
         let Some(repo) = crate::git::tests::repo() else {
             return;

@@ -26,7 +26,8 @@ import { ProjectBrief } from "./ProjectBrief";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import PlayIcon from "@mui/icons-material/PlayArrowRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
-import type { ContextReport, ProjectUsage } from "../api";
+import type { ContextReport, ProjectUsage, Thread } from "../api";
+import { ThreadList, NewThread } from "./ProjectThreads";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
 
@@ -59,8 +60,16 @@ interface Props {
   kickoff?: { pending: boolean; error: string | null };
   /** Plans first steps from the goal and folder. */
   onSuggest?: () => void;
-  /** Drops a first step; with `start`, also opens a chat with its message ready. */
-  onStarter?: (index: number, start: boolean) => void;
+  /** Drops a first step, after starting it as a thread, queuing it, or just dismissing it. */
+  onStarter?: (index: number, action: "start" | "queue" | "dismiss") => void;
+  /** The project's threads, working first. */
+  threads?: Thread[];
+  /** Changes when threads may have updated the brief. */
+  briefVersion?: number;
+  onStartThread?: (brief: string, queued: boolean) => Promise<void>;
+  onRunThread?: (t: Thread) => void;
+  onMergeThread?: (t: Thread) => Promise<void>;
+  onDiscardThread?: (t: Thread) => Promise<void>;
   /** A fixed brief for the preview and tests. */
   briefFixture?: string;
 }
@@ -89,7 +98,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -131,6 +140,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
 
   const removeFile = (f: Attachment) => void save({ files: project.files.filter((x) => x !== f) });
 
+  const threadIds = new Set(threads.map((t) => t.id));
+  const plainChats = chats.filter((c) => !threadIds.has(c.id));
   const tokens = project.files.reduce((n, f) => n + estimateTokens(f.text), 0);
   const over = tokens > FILES_TOKEN_BUDGET;
   const modelLabel = (key: string) => models.find((m) => m.key === key)?.name ?? modelName(key);
@@ -227,19 +238,23 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               </Box>
             </Box>
 
+            {onStartThread && <NewThread projectName={project.name} onStart={onStartThread} />}
+
             <FirstSteps project={project} kickoff={kickoff} onSuggest={onSuggest} onStarter={onStarter} />
 
+            <ThreadList threads={threads} onOpen={onOpenChat} onRun={onRunThread} onMerge={onMergeThread} onDiscard={onDiscardThread} />
+
             <Typography component="h2" sx={{ mt: 3, mb: 1, fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
-              Chats
+              {threads.length ? "Other chats" : "Chats"}
             </Typography>
-            {chats.length === 0 ? (
+            {plainChats.length === 0 ? (
               <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", lineHeight: 1.5 }}>
-                No chats yet. Chats you start here share this project's instructions, files and folder. You can also
-                move a chat in from its menu in the sidebar.
+                No other chats. Chats you start here share this project's goal, brief, instructions and folder. You can
+                also move a chat in from its menu in the sidebar.
               </Typography>
             ) : (
               <Box component="nav" aria-label={`Chats in ${project.name}`} sx={{ display: "flex", flexDirection: "column" }}>
-                {chats.map((c) => (
+                {plainChats.map((c) => (
                   <Box
                     key={c.id}
                     component="button"
@@ -288,7 +303,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
           </Box>
 
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-            <ProjectBrief projectId={project.id} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}`} fixture={briefFixture} />
+            <ProjectBrief projectId={project.id} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}:${briefVersion}`} fixture={briefFixture} />
 
             <Card title="Instructions" hint="Rules every chat follows, such as style or what not to touch.">
               <InputBase
@@ -470,11 +485,14 @@ function FirstSteps({ project, kickoff, onSuggest, onStarter }: Pick<Props, "pro
                 <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{s.title}</Typography>
                 <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)", lineHeight: 1.45, mt: 0.25 }}>{s.brief}</Typography>
               </Box>
-              <Button size="small" variant="contained" disableElevation startIcon={<PlayIcon />} onClick={() => onStarter?.(i, true)} aria-label={`Start ${s.title}`}>
+              <Button size="small" variant="contained" disableElevation startIcon={<PlayIcon />} onClick={() => onStarter?.(i, "start")} aria-label={`Start ${s.title}`}>
                 Start
               </Button>
+              <Button size="small" onClick={() => onStarter?.(i, "queue")} aria-label={`Queue ${s.title}`}>
+                Queue
+              </Button>
               <Tooltip title="Dismiss">
-                <IconButton size="small" aria-label={`Dismiss ${s.title}`} onClick={() => onStarter?.(i, false)}>
+                <IconButton size="small" aria-label={`Dismiss ${s.title}`} onClick={() => onStarter?.(i, "dismiss")}>
                   <CloseIcon fontSize="small" />
                 </IconButton>
               </Tooltip>

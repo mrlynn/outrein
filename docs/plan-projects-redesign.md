@@ -1,6 +1,6 @@
 # Plan: Projects, redesigned
 
-**Status:** Approved 2026-12-15. Phase 0 built (`budget.rs`, `usage.rs`, migration v30, context meter). Phase 1 built (`brief.rs`, `starters.rs`, migration v31). Threads take v32.
+**Status:** Approved 2026-12-15. Phase 0 built (`budget.rs`, `usage.rs`, migration v30, context meter). Phase 1 built (`brief.rs`, `starters.rs`, migration v31). Phase 2 built (`threads.rs`, migration v32).
 **Owner:** Michael Lynn
 **Date:** 2026-12-15
 **Inspiration:** Anthropic, "Projects, redesigned" (claude.com/resources/articles/projects-redesigned)
@@ -266,7 +266,7 @@ Each phase is one PR unless noted, has a preview route for screenshots, and leav
 
 **Phase 1: goal-first projects and the brief.** ✅ Built. Goal field and starter suggestions in the New Project dialog (§5.1); wiki on for every project; `brief.md` seeded from the goal and always in the prompt; Memory tab replaces the wiki card. Existing projects get an "Add a goal" line under the name; once a goal is set, **Suggest First Steps** plans from it. Built as: goal and starters on the project, `kickoff_project` (one JSON call, no tools), the brief in every project chat's prompt within its 5 % share (cap 1.5k tokens), a Brief card on the project page. The Wiki card stays as it is for now; it becomes part of a Memory view with Phase 2.
 
-**Phase 2: threads.** Thread fields (migration v30), states, the thread list on the project page, report capture at stop, live "Recent" memory lines, worktree per code thread with Merge / Open PR / Discard. Starter cards from Phase 1 start threads. No coordinator yet: you start threads yourself, and the queue runs them one at a time.
+**Phase 2: threads.** ✅ Built. Thread fields (migration v32), states, the thread list on the project page, report capture at stop, live "Recent" memory lines, worktree per code thread with Merge / Open PR / Discard. Starter cards from Phase 1 start threads. No coordinator yet: you start threads yourself, and the queue runs them one at a time. As built: a thread is a project chat with `thread_state`, `thread_brief`, `thread_report` and, in a git folder, its own worktree and branch. The app sends the brief when a thread starts; when its run ends the report is its last reply, a thread with changes on its branch waits as *Ready for review* (Merge / Discard), and the model is asked once for up to three facts, which go under "Recent" in the brief. The next queued thread starts on its own only while you're on the project page or watching the thread that finished; otherwise it waits with **Run Now**. "Needs you" and Open PR are not built yet.
 
 **Phase 3: the project chat (coordinator).** `desk.rs`, cards-only prompt, thread tools, suggest-mode fallback for weak models, working-style dials, coordinator model setting. Bench: routing accuracy on scripted briefs with qwen4 and a 9B model.
 
