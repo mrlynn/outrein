@@ -43,18 +43,51 @@ const SETTLE: Duration = Duration::from_millis(350);
 /// the rest hold passwords or change the system.
 pub const NEVER: &[(&str, &str)] = &[
     ("dev.openharness.app", "OpenHarness can't drive itself"),
-    ("com.apple.systempreferences", "System Settings changes the whole Mac"),
-    ("com.apple.SystemSettings", "System Settings changes the whole Mac"),
-    ("com.apple.keychainaccess", "Keychain Access holds passwords"),
+    (
+        "com.apple.systempreferences",
+        "System Settings changes the whole Mac",
+    ),
+    (
+        "com.apple.SystemSettings",
+        "System Settings changes the whole Mac",
+    ),
+    (
+        "com.apple.keychainaccess",
+        "Keychain Access holds passwords",
+    ),
     ("com.apple.Passwords", "Passwords holds passwords"),
-    ("com.apple.securityagent", "security prompts are for you to answer"),
-    ("com.apple.Terminal", "a terminal would get round the command sandbox"),
-    ("com.googlecode.iterm2", "a terminal would get round the command sandbox"),
-    ("com.mitchellh.ghostty", "a terminal would get round the command sandbox"),
-    ("dev.warp.Warp-Stable", "a terminal would get round the command sandbox"),
-    ("net.kovidgoyal.kitty", "a terminal would get round the command sandbox"),
-    ("org.alacritty", "a terminal would get round the command sandbox"),
-    ("com.github.wez.wezterm", "a terminal would get round the command sandbox"),
+    (
+        "com.apple.securityagent",
+        "security prompts are for you to answer",
+    ),
+    (
+        "com.apple.Terminal",
+        "a terminal would get round the command sandbox",
+    ),
+    (
+        "com.googlecode.iterm2",
+        "a terminal would get round the command sandbox",
+    ),
+    (
+        "com.mitchellh.ghostty",
+        "a terminal would get round the command sandbox",
+    ),
+    (
+        "dev.warp.Warp-Stable",
+        "a terminal would get round the command sandbox",
+    ),
+    (
+        "net.kovidgoyal.kitty",
+        "a terminal would get round the command sandbox",
+    ),
+    (
+        "org.alacritty",
+        "a terminal would get round the command sandbox",
+    ),
+    (
+        "com.github.wez.wezterm",
+        "a terminal would get round the command sandbox",
+    ),
     ("com.apple.ScriptEditor2", "Script Editor runs scripts"),
     ("com.apple.Automator", "Automator runs scripts"),
     ("com.apple.shortcuts", "Shortcuts runs scripts"),
@@ -149,9 +182,7 @@ pub fn grant_always(conn: &Connection, app: &AppInfo) -> AppResult<()> {
 /// Whether to offer the tools in this chat. Threads run with nobody
 /// watching, so they get none.
 pub fn offered(conn: &Connection, conv: &str) -> AppResult<bool> {
-    Ok(load(conn)?.enabled
-        && system().supported()
-        && crate::threads::get(conn, conv)?.is_none())
+    Ok(load(conn)?.enabled && system().supported() && crate::threads::get(conn, conv)?.is_none())
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +391,14 @@ pub fn read(desktop: &dyn Desktop, conv: &str, app: &AppInfo, args: &Value) -> (
         Some(r) if r.app.bundle_id == app.bundle_id => (r.outline.entries.clone(), r.next_id),
         _ => (Vec::new(), 0),
     };
-    let o = outline::build(&app.name, &roots, &prior, &mut next_id, filter, outline::MAX_CHARS);
+    let o = outline::build(
+        &app.name,
+        &roots,
+        &prior,
+        &mut next_id,
+        filter,
+        outline::MAX_CHARS,
+    );
     let mut text = o.text.clone();
     if !o.entries.is_empty() {
         text.push_str("\nPress an element with ui_click and its ref, such as ref: \"e3\".");
@@ -677,9 +715,18 @@ mod tests {
             &Settings {
                 enabled: true,
                 apps: vec![
-                    AllowedApp { bundle_id: "com.apple.calculator".into(), name: "Calculator".into() },
-                    AllowedApp { bundle_id: "com.apple.Terminal".into(), name: "Terminal".into() },
-                    AllowedApp { bundle_id: "COM.APPLE.CALCULATOR".into(), name: "Calculator".into() },
+                    AllowedApp {
+                        bundle_id: "com.apple.calculator".into(),
+                        name: "Calculator".into(),
+                    },
+                    AllowedApp {
+                        bundle_id: "com.apple.Terminal".into(),
+                        name: "Terminal".into(),
+                    },
+                    AllowedApp {
+                        bundle_id: "COM.APPLE.CALCULATOR".into(),
+                        name: "Calculator".into(),
+                    },
                 ],
             },
         )
@@ -704,7 +751,13 @@ mod tests {
 
     #[test]
     fn never_list_covers_shells_and_passwords() {
-        for id in ["com.apple.Terminal", "com.googlecode.iterm2", "com.apple.keychainaccess", "dev.openharness.app", "com.apple.systempreferences"] {
+        for id in [
+            "com.apple.Terminal",
+            "com.googlecode.iterm2",
+            "com.apple.keychainaccess",
+            "dev.openharness.app",
+            "com.apple.systempreferences",
+        ] {
             assert!(never_allowed(id).is_some(), "{id}");
         }
         assert!(never_allowed("com.apple.calculator").is_none());
@@ -713,32 +766,52 @@ mod tests {
 
     #[test]
     fn find_app_by_name_bundle_or_prefix() {
-        let apps = vec![calc(), AppInfo { name: "TextEdit".into(), bundle_id: "com.apple.TextEdit".into(), pid: 7 }];
+        let apps = vec![
+            calc(),
+            AppInfo {
+                name: "TextEdit".into(),
+                bundle_id: "com.apple.TextEdit".into(),
+                pid: 7,
+            },
+        ];
         assert_eq!(find_app(&apps, "calculator").unwrap().pid, 4242);
         assert_eq!(find_app(&apps, "com.apple.textedit").unwrap().pid, 7);
         assert_eq!(find_app(&apps, "Calculator.app").unwrap().pid, 4242);
         assert_eq!(find_app(&apps, "Text").unwrap().pid, 7);
         let err = find_app(&apps, "Notes").unwrap_err();
-        assert!(err.contains("isn't open") && err.contains("Calculator, TextEdit"), "{err}");
+        assert!(
+            err.contains("isn't open") && err.contains("Calculator, TextEdit"),
+            "{err}"
+        );
     }
 
     #[test]
     fn target_refuses_never_allowed_and_untrusted() {
         let fake = Fake::new(vec![
             calc(),
-            AppInfo { name: "Terminal".into(), bundle_id: "com.apple.Terminal".into(), pid: 9 },
+            AppInfo {
+                name: "Terminal".into(),
+                bundle_id: "com.apple.Terminal".into(),
+                pid: 9,
+            },
         ]);
         let err = target(&fake, "t1", READ_TOOL, &json!({"app": "Terminal"})).unwrap_err();
         assert!(err.contains("can never be used"), "{err}");
         assert_eq!(
-            target(&fake, "t1", READ_TOOL, &json!({"app": "Calculator"})).unwrap().pid,
+            target(&fake, "t1", READ_TOOL, &json!({"app": "Calculator"}))
+                .unwrap()
+                .pid,
             4242
         );
         let err = target(&fake, "t1-none", CLICK_TOOL, &json!({"ref": "e1"})).unwrap_err();
         assert!(err.contains("ui_read first"));
         let mut untrusted = Fake::new(vec![calc()]);
         untrusted.trusted = false;
-        assert!(target(&untrusted, "t1", READ_TOOL, &json!({"app": "Calculator"})).unwrap_err().contains("Accessibility"));
+        assert!(
+            target(&untrusted, "t1", READ_TOOL, &json!({"app": "Calculator"}))
+                .unwrap_err()
+                .contains("Accessibility")
+        );
     }
 
     #[test]
@@ -753,7 +826,12 @@ mod tests {
                 .lines()
                 .find(|l| l.ends_with(&format!("button \"{label}\"")))
                 .unwrap_or_else(|| panic!("{label} in {text}"));
-            line.trim().split(']').next().unwrap().trim_start_matches('[').to_string()
+            line.trim()
+                .split(']')
+                .next()
+                .unwrap()
+                .trim_start_matches('[')
+                .to_string()
         };
         for key in ["7", "Add", "2", "Equals"] {
             let (ok, out) = click(&fake, conv, &json!({ "ref": ref_of(key) }));
@@ -789,10 +867,18 @@ mod tests {
     fn tools_and_permissions() {
         let defs = tool_defs(&Settings {
             enabled: true,
-            apps: vec![AllowedApp { bundle_id: "com.apple.calculator".into(), name: "Calculator".into() }],
+            apps: vec![AllowedApp {
+                bundle_id: "com.apple.calculator".into(),
+                name: "Calculator".into(),
+            }],
         });
         assert_eq!(defs.len(), 2);
-        assert!(defs[0]["function"]["description"].as_str().unwrap().contains("Allowed without asking: Calculator"));
+        assert!(
+            defs[0]["function"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("Allowed without asking: Calculator")
+        );
         assert_eq!(default_permission(READ_TOOL), Permission::Allow);
         assert_eq!(default_permission(CLICK_TOOL), Permission::Ask);
     }
@@ -803,7 +889,10 @@ mod tests {
         assert!(!start_driving("d1", "Calculator"));
         start_driving("d2", "TextEdit");
         let label = driving_label().unwrap();
-        assert!(label.contains("Calculator") && label.contains("TextEdit"), "{label}");
+        assert!(
+            label.contains("Calculator") && label.contains("TextEdit"),
+            "{label}"
+        );
         stop_driving("d1");
         stop_driving("d2");
         assert!(driving_label().is_none_or(|l| !l.contains("Calculator")));
@@ -821,7 +910,10 @@ mod mac_e2e {
     #[ignore]
     fn calculator_adds_seven_and_two() {
         let desktop = system();
-        assert!(desktop.trusted(), "give the test runner Accessibility access first");
+        assert!(
+            desktop.trusted(),
+            "give the test runner Accessibility access first"
+        );
         std::process::Command::new("open")
             .args(["-a", "Calculator"])
             .status()
@@ -837,16 +929,28 @@ mod mac_e2e {
                 .lines()
                 .find(|l| {
                     l.contains("button")
-                        && words.iter().any(|w| l.to_lowercase().contains(&format!("\"{w}\"")))
+                        && words
+                            .iter()
+                            .any(|w| l.to_lowercase().contains(&format!("\"{w}\"")))
                 })
                 .unwrap_or_else(|| panic!("no button for {words:?} in\n{text}"));
-            line.trim().split(']').next().unwrap().trim_start_matches('[').to_string()
+            line.trim()
+                .split(']')
+                .next()
+                .unwrap()
+                .trim_start_matches('[')
+                .to_string()
         };
         let clear = ref_of(&["all clear", "clear", "ac"]);
         let (ok, out) = click(desktop, conv, &json!({ "ref": clear }));
         println!("{out}");
         assert!(ok, "{out}");
-        for key in [&["7", "seven"][..], &["add", "plus", "+"], &["2", "two"], &["equals", "="]] {
+        for key in [
+            &["7", "seven"][..],
+            &["add", "plus", "+"],
+            &["2", "two"],
+            &["equals", "="],
+        ] {
             let (ok, out) = click(desktop, conv, &json!({ "ref": ref_of(key) }));
             println!("{out}");
             assert!(ok, "{out}");

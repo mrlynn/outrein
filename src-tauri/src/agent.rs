@@ -2734,7 +2734,8 @@ async fn run_one(
             Ok(app) => app,
             Err(e) => return Ok((false, e)),
         };
-        let granted = crate::computer::granted(&state.db.lock().unwrap(), ctx.conv, &app.bundle_id)?;
+        let granted =
+            crate::computer::granted(&state.db.lock().unwrap(), ctx.conv, &app.bundle_id)?;
         if !granted {
             if !ask_app(state, ctx, call, &app, on_event, cancel).await? {
                 let msg = if cancel.load(Ordering::SeqCst) {

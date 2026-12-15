@@ -158,7 +158,11 @@ pub fn name_of(n: &Node) -> String {
         return clip(desc, MAX_NAME);
     }
     if n.role == "AXStaticText" && !n.secure {
-        return n.value.as_deref().map(|v| clip(v, MAX_NAME)).unwrap_or_default();
+        return n
+            .value
+            .as_deref()
+            .map(|v| clip(v, MAX_NAME))
+            .unwrap_or_default();
     }
     String::new()
 }
@@ -184,18 +188,18 @@ pub fn line_of(n: &Node) -> String {
         line.push_str(" (value hidden)");
     } else if let Some(v) = n.value.as_deref() {
         match n.role.as_str() {
-            "AXCheckBox" | "AXRadioButton" => {
-                line.push_str(if v == "1" || v == "true" { " (on)" } else { " (off)" })
-            }
+            "AXCheckBox" | "AXRadioButton" => line.push_str(if v == "1" || v == "true" {
+                " (on)"
+            } else {
+                " (off)"
+            }),
             "AXStaticText" if !n.title.trim().is_empty() || !n.description.trim().is_empty() => {
                 if !v.trim().is_empty() {
                     line.push_str(&format!(" = \"{}\"", clip(v, MAX_VALUE)));
                 }
             }
             "AXStaticText" => {}
-            _ if !v.trim().is_empty() => {
-                line.push_str(&format!(" = \"{}\"", clip(v, MAX_VALUE)))
-            }
+            _ if !v.trim().is_empty() => line.push_str(&format!(" = \"{}\"", clip(v, MAX_VALUE))),
             _ => {}
         }
     }
@@ -211,8 +215,7 @@ pub fn line_of(n: &Node) -> String {
 /// A subtree that is not drawn: zero size (collapsed, offscreen) and not part
 /// of a menu, whose items report no size until opened.
 fn hidden(n: &Node) -> bool {
-    matches!(n.size, Some((w, h)) if w <= 0.0 && h <= 0.0)
-        && !n.role.starts_with("AXMenu")
+    matches!(n.size, Some((w, h)) if w <= 0.0 && h <= 0.0) && !n.role.starts_with("AXMenu")
 }
 
 struct Walk<'a> {
@@ -225,11 +228,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn id_for(&mut self, path: &[usize], role: &str) -> u32 {
-        if let Some(e) = self
-            .prior
-            .iter()
-            .find(|e| e.path == path && e.role == role)
-        {
+        if let Some(e) = self.prior.iter().find(|e| e.path == path && e.role == role) {
             return e.id;
         }
         *self.next_id += 1;
@@ -474,8 +473,19 @@ mod tests {
     #[test]
     fn outline_numbers_controls_and_names_windows() {
         let mut next = 0;
-        let o = build("Calculator", &calculator("0"), &[], &mut next, None, MAX_CHARS);
-        assert!(o.text.starts_with("Calculator\nwindow \"Calculator\"\n"), "{}", o.text);
+        let o = build(
+            "Calculator",
+            &calculator("0"),
+            &[],
+            &mut next,
+            None,
+            MAX_CHARS,
+        );
+        assert!(
+            o.text.starts_with("Calculator\nwindow \"Calculator\"\n"),
+            "{}",
+            o.text
+        );
         assert!(o.text.contains("[e1] text \"0\""), "{}", o.text);
         assert!(o.text.contains("button \"7\""));
         assert!(o.text.contains("button \"Equals\""));
@@ -488,9 +498,29 @@ mod tests {
     #[test]
     fn refs_stay_put_across_reads() {
         let mut next = 0;
-        let a = build("Calculator", &calculator("0"), &[], &mut next, None, MAX_CHARS);
-        let b = build("Calculator", &calculator("7"), &a.entries, &mut next, None, MAX_CHARS);
-        let seven = |o: &Outline| o.entries.iter().find(|e| e.name == "7" && e.role == "AXButton").unwrap().id;
+        let a = build(
+            "Calculator",
+            &calculator("0"),
+            &[],
+            &mut next,
+            None,
+            MAX_CHARS,
+        );
+        let b = build(
+            "Calculator",
+            &calculator("7"),
+            &a.entries,
+            &mut next,
+            None,
+            MAX_CHARS,
+        );
+        let seven = |o: &Outline| {
+            o.entries
+                .iter()
+                .find(|e| e.name == "7" && e.role == "AXButton")
+                .unwrap()
+                .id
+        };
         assert_eq!(seven(&a), seven(&b));
         assert_eq!(a.entries.len(), b.entries.len());
         let changes = diff(&a, &b);
@@ -500,12 +530,26 @@ mod tests {
     #[test]
     fn filter_lists_only_matches() {
         let mut next = 0;
-        let o = build("Calculator", &calculator("0"), &[], &mut next, Some("equ"), MAX_CHARS);
+        let o = build(
+            "Calculator",
+            &calculator("0"),
+            &[],
+            &mut next,
+            Some("equ"),
+            MAX_CHARS,
+        );
         assert!(o.text.contains("button \"Equals\""));
         assert!(!o.text.contains("button \"7\""));
         // Refs of hidden elements still resolve.
         assert!(o.entries.iter().any(|e| e.name == "7"));
-        let none = build("Calculator", &calculator("0"), &[], &mut next, Some("zebra"), MAX_CHARS);
+        let none = build(
+            "Calculator",
+            &calculator("0"),
+            &[],
+            &mut next,
+            Some("zebra"),
+            MAX_CHARS,
+        );
         assert!(none.text.contains("Nothing matches \"zebra\""));
     }
 
@@ -554,14 +598,24 @@ mod tests {
         assert_eq!(locate(&roots, &seven).unwrap(), seven.path);
         // Move the keypad one place down: the button is found by role and name.
         let mut moved = roots.clone();
-        moved[0].children.insert(0, Node { role: "AXGroup".into(), ..Node::default() });
+        moved[0].children.insert(
+            0,
+            Node {
+                role: "AXGroup".into(),
+                ..Node::default()
+            },
+        );
         let path = locate(&moved, &seven).unwrap();
         assert_ne!(path, seven.path);
         assert_eq!(at(&moved, &path).unwrap().title, "7");
         // Gone entirely.
         let mut gone = roots.clone();
         gone[0].children.clear();
-        assert!(locate(&gone, &seven).unwrap_err().contains("no longer in the window"));
+        assert!(
+            locate(&gone, &seven)
+                .unwrap_err()
+                .contains("no longer in the window")
+        );
     }
 
     #[test]

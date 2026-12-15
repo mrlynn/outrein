@@ -93,7 +93,9 @@ impl El {
         if let Some(b) = v.downcast::<CFBoolean>() {
             return Some(b.into());
         }
-        v.downcast::<CFNumber>().and_then(|n| n.to_i64()).map(|n| n != 0)
+        v.downcast::<CFNumber>()
+            .and_then(|n| n.to_i64())
+            .map(|n| n != 0)
     }
 
     /// A value as text: strings as is, numbers and booleans spelled out.
@@ -301,7 +303,10 @@ impl Desktop for Mac {
 pub fn request_access() {
     unsafe {
         let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
-        let opts = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
+        let opts = CFDictionary::from_CFType_pairs(&[(
+            key.as_CFType(),
+            CFBoolean::true_value().as_CFType(),
+        )]);
         AXIsProcessTrustedWithOptions(opts.as_CFTypeRef());
     }
     let _ = std::process::Command::new("open")
@@ -316,8 +321,7 @@ pub fn request_access() {
 
 type CGEventRef = *mut c_void;
 type CGEventTapProxy = *mut c_void;
-type TapCallback =
-    extern "C" fn(CGEventTapProxy, u32, CGEventRef, *mut c_void) -> CGEventRef;
+type TapCallback = extern "C" fn(CGEventTapProxy, u32, CGEventRef, *mut c_void) -> CGEventRef;
 
 const SESSION_TAP: u32 = 1;
 const HEAD_INSERT: u32 = 0;

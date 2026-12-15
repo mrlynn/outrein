@@ -14,7 +14,19 @@ pub fn calculator(display: &str) -> Vec<Node> {
         size: Some((40.0, 40.0)),
         ..Node::default()
     };
-    let keys = ["All Clear", "7", "8", "9", "Subtract", "1", "2", "3", "Add", "0", "Equals"];
+    let keys = [
+        "All Clear",
+        "7",
+        "8",
+        "9",
+        "Subtract",
+        "1",
+        "2",
+        "3",
+        "Add",
+        "0",
+        "Equals",
+    ];
     vec![Node {
         role: "AXWindow".into(),
         title: "Calculator".into(),
@@ -98,7 +110,12 @@ impl Desktop for Fake {
             c.op = None;
         };
         match node.title.as_str() {
-            "All Clear" => *c = Calc { display: "0".into(), ..Calc::default() },
+            "All Clear" => {
+                *c = Calc {
+                    display: "0".into(),
+                    ..Calc::default()
+                }
+            }
             "Add" | "Subtract" => {
                 apply(&mut c);
                 c.acc = c.display.parse().ok();
