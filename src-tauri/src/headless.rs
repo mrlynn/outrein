@@ -48,6 +48,7 @@ const COMMANDS: &[&str] = &[
     "skills",
     "sleep",
     "wiki",
+    "art",
     "help",
     "--help",
     "-h",
@@ -184,6 +185,9 @@ enum Command {
     /// Start, show or feed a project's wiki.
     #[command(subcommand)]
     Wiki(WikiCmd),
+    /// Print the logo, a plate or a vignette as terminal art. Not JSON.
+    /// Colour follows NO_COLOR; OPENHARNESS_ASCII=1 keeps it to plain ASCII.
+    Art(ArtCmd),
     /// Export a chat as Markdown. Use `list chats` for ids.
     Transcript {
         /// The chat's id, as `run` and `list chats` print it.
@@ -198,6 +202,19 @@ enum Command {
         #[arg(long, short = 'o', value_name = "FILE")]
         out: Option<String>,
     },
+}
+
+#[derive(Args, Debug)]
+struct ArtCmd {
+    /// What to print. Without it, every piece in turn.
+    #[arg(value_enum)]
+    piece: Option<crate::art::Piece>,
+    /// Plain ASCII only, with no block glyphs.
+    #[arg(long)]
+    ascii: bool,
+    /// Columns to fit, instead of the terminal's width.
+    #[arg(long, value_name = "COLUMNS")]
+    width: Option<usize>,
 }
 
 #[derive(Args, Debug)]
@@ -591,6 +608,53 @@ fn result_line(command: &str, outcome: AppResult<Outcome>) -> (Value, i32) {
     }
 }
 
+/// True for `openharness help`, `--help` or `-h` with nothing after it but
+/// global flags, so the banner tops the main help and not each command's.
+fn is_top_level_help(args: &[OsString]) -> bool {
+    let rest: Vec<&str> = args
+        .iter()
+        .skip(1)
+        .map(|a| a.to_str().unwrap_or(""))
+        .filter(|a| !matches!(*a, "--jsonl" | "--pretty"))
+        .collect();
+    matches!(rest.as_slice(), ["help"] | ["--help"] | ["-h"])
+}
+
+/// The logo above the main help, when stdout is a terminal.
+fn print_help_banner() {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        return;
+    }
+    let style = crate::art::Style::detect(true, crate::art::Fd::Stdout);
+    print_line(&crate::art::render(crate::art::Piece::Logo, &style));
+}
+
+/// `openharness art`: prints to stdout, coloured only on a terminal.
+fn run_art(cmd: &ArtCmd) -> i32 {
+    use crate::art::{Fd, Piece, Style, render};
+    use std::io::IsTerminal;
+    let mut style = Style::detect(std::io::stdout().is_terminal(), Fd::Stdout);
+    if cmd.ascii {
+        style.unicode = false;
+    }
+    if let Some(width) = cmd.width {
+        style.width = width;
+    }
+    let pieces: Vec<Piece> = match cmd.piece {
+        Some(piece) => vec![piece],
+        None => Piece::ALL
+            .into_iter()
+            .filter(|p| *p != Piece::Logo)
+            .collect(),
+    };
+    let text: Vec<String> = pieces.iter().map(|p| render(*p, &style)).collect();
+    let mut out = std::io::stdout().lock();
+    let _ = write!(out, "{}", text.join("\n"));
+    let _ = out.flush();
+    0
+}
+
 fn print_line(text: &str) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{text}");
@@ -598,14 +662,23 @@ fn print_line(text: &str) {
 }
 
 fn run_cli(args: Vec<OsString>) -> i32 {
+    let args_for_help = args.clone();
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(err) => {
             // --help and --version land here too and exit 0.
+            if err.kind() == clap::error::ErrorKind::DisplayHelp
+                && is_top_level_help(&args_for_help)
+            {
+                print_help_banner();
+            }
             let _ = err.print();
             return err.exit_code();
         }
     };
+    if let Command::Art(cmd) = &cli.command {
+        return run_art(cmd);
+    }
     let command = match &cli.command {
         Command::Run(_) => "run",
         Command::Goal(_) => "goal",
@@ -617,6 +690,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Skills(_) => "skills",
         Command::Sleep(_) => "sleep",
         Command::Wiki(_) => "wiki",
+        Command::Art(_) => "art",
     };
     let out = Out {
         jsonl: cli.jsonl,
@@ -669,6 +743,8 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
         Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
         Command::Wiki(cmd) => run_wiki(state, cmd),
+        // Handled in run_cli before the data opens; nothing to do here.
+        Command::Art(_) => Err(AppError::Other("art needs no app data".into())),
         Command::Transcript {
             conversation,
             no_tools,
@@ -991,6 +1067,7 @@ struct GoalResult {
 }
 
 async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome> {
+    crate::art::eprint_if_tty(crate::art::Piece::Path);
     let (goal_id, model) = {
         let conn = state.db.lock().unwrap();
         let profile = cmd
@@ -1267,6 +1344,8 @@ fn difference_gate(comparison: &cards::Comparison) -> Gate {
 }
 
 async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outcome> {
+    // A plate on stderr while the night runs, as the app's Sleep screen shows one.
+    crate::art::eprint_if_tty(crate::art::Piece::Dreaming);
     if !cmd.dry_run {
         if cmd.from.is_some()
             || cmd.raw
@@ -1533,6 +1612,30 @@ mod tests {
     fn identifier_matches_tauri_config() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["identifier"], APP_IDENTIFIER);
+    }
+
+    #[test]
+    fn art_parses_and_the_banner_tops_only_the_main_help() {
+        assert!(wants_cli(&os(&["openharness", "art"])));
+        let cli = Cli::try_parse_from(os(&[
+            "openharness",
+            "art",
+            "dawn",
+            "--ascii",
+            "--width",
+            "60",
+        ]))
+        .unwrap();
+        let Command::Art(cmd) = cli.command else {
+            panic!("not art")
+        };
+        assert_eq!(cmd.piece, Some(crate::art::Piece::Dawn));
+        assert!(cmd.ascii);
+        assert_eq!(cmd.width, Some(60));
+        assert!(is_top_level_help(&os(&["openharness", "--help"])));
+        assert!(is_top_level_help(&os(&["openharness", "--jsonl", "help"])));
+        assert!(!is_top_level_help(&os(&["openharness", "run", "--help"])));
+        assert!(!is_top_level_help(&os(&["openharness", "help", "run"])));
     }
 
     #[test]

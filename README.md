@@ -222,6 +222,7 @@ src-tauri/src/
   imagereview.rs     See-and-redo: a vision model checks generated images
   subagent.rs        Subagents: definitions, the delegate tool, model choice and tool allow-lists
   headless.rs        `openharness run|probes|lab|card|list`: the window-less runner and its JSON output
+  art.rs, art/       terminal logo and ASCII plates for the CLI (`openharness art`)
   mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture
   backend.rs         Model servers config, `backend::model` keys, listing across servers
   ollama.rs          Ollama client (model list, loaded models, embeddings, NDJSON chat, keep_alive)

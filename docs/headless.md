@@ -37,6 +37,14 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 
 `probes` and `lab` take `--save-card` to save the result as an experiment card.
 
+## Terminal art
+
+`art [logo|banner|compact|dawn|night|dreaming|tree|path|lantern]` prints the 01A mark and wordmark, or an ASCII take on one of the app's engraved plates and empty-state vignettes. It is the one command that prints no JSON. Without a piece it prints them all. `--ascii` keeps to plain ASCII and `--width N` fits N columns (plates crop from both sides; `logo` picks the big banner, the compact lockup or one line).
+
+Elsewhere art never touches stdout's JSON. `openharness --help` shows the logo above the help when stdout is a terminal, `sleep` shows the dreaming plate and `goal` the path vignette on stderr when stderr is a terminal, so pipes, CI logs and `--jsonl` readers see nothing new.
+
+Colour is the brand green, 24-bit when `COLORTERM` says so and 256-colour otherwise. `NO_COLOR` (any non-empty value) turns it off, and `CLICOLOR_FORCE` or `FORCE_COLOR` turn it on without a terminal. The block-glyph logo needs a UTF-8 locale (`LANG`, `LC_CTYPE` or `LC_ALL`); without one, or with `OPENHARNESS_ASCII=1`, the plain-ASCII outline takes its place. The art lives in `src-tauri/src/art/*.txt`.
+
 Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OPENHARNESS_DATA_DIR`) to use another data folder, for example a throwaway one in CI.
 
 ## Sleep Phase 0

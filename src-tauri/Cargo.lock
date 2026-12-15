@@ -3221,6 +3221,7 @@ dependencies = [
  "http",
  "image",
  "imageproc",
+ "libc",
  "pdf-extract",
  "regex",
  "reqwest",

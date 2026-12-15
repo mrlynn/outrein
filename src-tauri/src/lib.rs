@@ -1,4 +1,5 @@
 mod agent;
+pub mod art;
 mod attach;
 mod backend;
 mod bakeoff;
