@@ -5,6 +5,7 @@ import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialo
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
+import FilesPaneIcon from "@mui/icons-material/VerticalSplitOutlined";
 import NewChatIcon from "@mui/icons-material/EditNoteRounded";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
@@ -91,9 +92,10 @@ import { LessonsView } from "./components/LessonsView";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
-import { ArtifactPanel } from "./components/ArtifactPanel";
+import { FilesPane } from "./components/ArtifactPanel";
 import { ArtifactContext } from "./render/CodeBlock";
-import { baseName, type ArtifactRef } from "./ui/artifacts";
+import { baseName, chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
+import type { LibraryItem } from "./api";
 import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
@@ -101,6 +103,7 @@ import { rankVisionCandidates } from "./ui/vision";
 const LAST_MODEL_KEY = "openharness.lastModel";
 const USE_TOOLS_KEY = "openharness.useTools";
 const SIDEBAR_KEY = "openharness.sidebar";
+const FILES_PANE_KEY = "openharness.filesPane";
 const SIDEBAR_W = 272;
 const CONTINUE_PROMPT =
   "Continue the task from where you stopped. Don't redo finished steps or re-read files you already have; pick up with what is left to do.";
@@ -133,6 +136,7 @@ type CommandId =
   | "settings"
   | "palette"
   | "toggle-sidebar"
+  | "toggle-files"
   | "stop"
   | "focus-composer"
   | "find"
@@ -170,6 +174,7 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (!e.metaKey) return null;
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === "s") return "toggle-sidebar";
+  if (e.ctrlKey && k === "i") return "toggle-files";
   if (e.altKey && e.key === "ArrowUp") return "prev-chat";
   if (e.altKey && e.key === "ArrowDown") return "next-chat";
   if (e.ctrlKey || e.altKey) return null;
@@ -245,9 +250,16 @@ export default function App() {
   const [compareKey, setCompareKey] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** What the artifacts panel shows beside the chat, if it is open. */
+  /** The file the files pane shows; null shows the pane's list. */
   const [artifact, setArtifact] = useState<ArtifactRef | null>(null);
   useEffect(() => setArtifact(null), [selectedId]);
+  /** Whether the files pane is open beside the chat. Kept across launches. */
+  const [filesOpen, setFilesOpen] = useState(localStorage.getItem(FILES_PANE_KEY) === "true");
+  useEffect(() => localStorage.setItem(FILES_PANE_KEY, String(filesOpen)), [filesOpen]);
+  const showFile = useCallback((ref: ArtifactRef) => {
+    setArtifact(ref);
+    setFilesOpen(true);
+  }, []);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [draft, setDraft] = useState("");
@@ -584,17 +596,27 @@ export default function App() {
           setError(`Couldn't save the file: ${e}`);
         }
       },
-      preview: (path) => setArtifact({ path, title: baseName(path) }),
+      preview: (path) => showFile({ path, title: baseName(path) }),
     };
   }, [selectedId, workspace]);
 
   const readChatFile = useCallback(
-    (path: string) => (selectedId ? api.readChatFile(selectedId, path) : Promise.reject(new Error("No chat"))),
+    (path: string, chatId?: string) => {
+      const id = chatId ?? selectedId;
+      return id ? api.readChatFile(id, path) : Promise.reject(new Error("No chat"));
+    },
+    [selectedId],
+  );
+  const readChatImage = useCallback(
+    (path: string, chatId?: string) => {
+      const id = chatId ?? selectedId;
+      return id ? api.readChatImage(id, path) : Promise.reject(new Error("No chat"));
+    },
     [selectedId],
   );
   const openCodeArtifact = useCallback(
-    (code: string, lang?: string) => setArtifact({ code, lang, title: lang ? `${lang.toUpperCase()} snippet` : "Snippet" }),
-    [],
+    (code: string, lang?: string) => showFile({ code, lang, title: lang ? `${lang.toUpperCase()} snippet` : "Snippet" }),
+    [showFile],
   );
 
   /** Moves the scratch files into a folder the user picks, which becomes the workspace. */
@@ -1351,6 +1373,10 @@ export default function App() {
     settings: () => setSettingsOpen(true),
     palette: () => setPaletteOpen((o) => !o),
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
+    "toggle-files": () => {
+      go("chat");
+      setFilesOpen((o) => !o);
+    },
     stop: () => run.stop(),
     "focus-composer": focusComposer,
     "search-all": () => setSearchOpen(true),
@@ -1426,6 +1452,15 @@ export default function App() {
       { id: "go-chat", section: "Go", title: "Chat", hint: "⌘5", icon: <NewChatIcon />, run: () => { go("chat"); setView("chat"); } },
       { id: "go-learn", section: "Go", title: "Lessons", icon: <SchoolIcon />, keywords: "learn temperature tokens quantization context tools fingerprint", run: () => setLearning(true) },
       { id: "a-new", section: "Actions", title: "New Chat", hint: "⌘N", icon: <NewChatIcon />, run: newChat },
+      {
+        id: "a-files",
+        section: "Actions",
+        title: filesOpen ? "Hide Files Pane" : "Show Files Pane",
+        hint: "⌃⌘I",
+        icon: <FilesPaneIcon />,
+        keywords: "artifacts preview viewer right panel diff images attachments library",
+        run: () => setFilesOpen((o) => !o),
+      },
       {
         id: "a-sleep",
         section: "Actions",
@@ -1581,7 +1616,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, busy, lab, projects, projectPage, appearanceNow],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, busy, lab, projects, projectPage, appearanceNow],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -1598,6 +1633,29 @@ export default function App() {
   };
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
   const empty = run.messages.length === 0 && !busy;
+
+  /** The project the open chat belongs to, for the files pane's project list. */
+  const chatProject = useMemo(() => {
+    const pid = selectedId ? conversations.find((c) => c.id === selectedId)?.projectId : null;
+    return pid ? (projects.find((p) => p.id === pid) ?? null) : null;
+  }, [selectedId, conversations, projects]);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  useEffect(() => {
+    setLibrary([]);
+    if (!filesOpen || !chatProject) return;
+    let live = true;
+    api
+      .projectLibrary(chatProject.id)
+      .then((items) => live && setLibrary(items))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [filesOpen, chatProject, run.messages.length]);
+  const paneFiles = useMemo(
+    () => [...chatFiles(run.messages), ...projectFiles(library, chatProject?.files ?? [], selectedId)],
+    [run.messages, library, chatProject, selectedId],
+  );
   // The newest night with something new to read, for the home screen's Dream Journal line.
   const [latestNight, setLatestNight] = useState<NightSummary | null>(null);
   // A project thread whose changes wait for review, for the home screen's Review changes.
@@ -2010,6 +2068,30 @@ export default function App() {
             )}
           </Box>
           <Box data-tauri-drag-region sx={{ display: "flex", justifyContent: "flex-end", gap: 0.25 }}>
+            {section === "chat" && view === "chat" && !pageProject && !empty && (
+              <Tooltip title={filesOpen ? "Hide files (⌃⌘I)" : `Show files${paneFiles.length ? ` · ${paneFiles.length}` : ""} (⌃⌘I)`}>
+                <IconButton
+                  size="small"
+                  onClick={() => setFilesOpen((o) => !o)}
+                  aria-label={filesOpen ? "Hide files" : "Show files"}
+                  aria-pressed={filesOpen}
+                  sx={{
+                    position: "relative",
+                    color: filesOpen ? "var(--oh-accent)" : "var(--oh-label-2)",
+                    bgcolor: filesOpen ? "var(--oh-accent-soft)" : "transparent",
+                    "&:hover": { bgcolor: filesOpen ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
+                  }}
+                >
+                  <FilesPaneIcon fontSize="small" sx={{ transform: "scaleX(-1)" }} />
+                  {!filesOpen && paneFiles.some((f) => f.group === "chat") && (
+                    <Box
+                      aria-hidden
+                      sx={{ position: "absolute", top: 5, right: 5, width: 6, height: 6, borderRadius: "50%", bgcolor: "var(--oh-accent)", boxShadow: "0 0 0 1.5px var(--oh-content)" }}
+                    />
+                  )}
+                </IconButton>
+              </Tooltip>
+            )}
             {section === "compare" && (
               <Tooltip title="New comparison (⇧⌘N)">
                 <IconButton size="small" onClick={newComparison} aria-label="New comparison">
@@ -2288,13 +2370,18 @@ export default function App() {
               )}
             </ScreenFrame>
             )}
-            {artifact && (
-              <ArtifactPanel
+            {filesOpen && !empty && (
+              <FilesPane
                 artifact={artifact}
                 messages={run.messages}
-                readFile={artifact.path ? readChatFile : undefined}
+                files={paneFiles}
+                onOpen={setArtifact}
+                onBack={() => setArtifact(null)}
+                readFile={readChatFile}
+                readImage={readChatImage}
                 fileActions={fileActions}
-                onClose={() => setArtifact(null)}
+                scratch={fileActions?.scratch}
+                onClose={() => setFilesOpen(false)}
               />
             )}
             </Box>

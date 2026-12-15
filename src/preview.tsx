@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
 import BalanceRounded from "@mui/icons-material/BalanceRounded";
 import ForkRightRounded from "@mui/icons-material/ForkRightRounded";
@@ -7,7 +7,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, LibraryItem, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -20,7 +20,9 @@ import { ExploreView } from "./components/ExploreView";
 import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { MessageList } from "./components/MessageList";
-import { ArtifactPanel } from "./components/ArtifactPanel";
+import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
+import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
+import VerticalSplitOutlined from "@mui/icons-material/VerticalSplitOutlined";
 import { SearchDialog } from "./components/SearchDialog";
 import { ModeSwitch, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
@@ -842,6 +844,115 @@ const ARTIFACT_CHAT: Message[] = [
   },
 ];
 
+const FILES_README = `# Tip calculator
+
+A one-page tip calculator that splits the bill.
+
+## How it works
+
+- Type the **bill**, the **tip %** and how many **people**.
+- The total and each share update as you type.
+- Nothing leaves the page: no network, no storage.
+
+| Field  | Default |
+| ------ | ------- |
+| Bill   | 86.40   |
+| Tip %  | 20      |
+| People | 3       |
+`;
+
+const FILES_CHAT: Message[] = [
+  {
+    ...ARTIFACT_CHAT[0],
+    attachments: [
+      { name: "brief.md", kind: "text", size: 412, text: "# Brief\n\nA tip calculator that splits the bill between friends.\n" },
+      { name: "receipt.pdf", kind: "pdf", size: 48213, pages: 1, text: "Harbor Grill\nTable 12\nSubtotal 72.00\nTax 14.40\nTotal 86.40" },
+    ],
+  },
+  ...ARTIFACT_CHAT.slice(1, 5),
+  {
+    ...IMAGE_CHAT[1],
+    id: "fa1",
+    model: "ollama::qwen2.5-coder:14b",
+    content: "",
+    toolCalls: [{ id: "fw1", name: "write_file", arguments: { path: "README.md", content: FILES_README } }],
+  },
+  { ...IMAGE_CHAT[1], id: "ft1", role: "tool", model: null, content: "Wrote 402 bytes to `README.md`.", toolCalls: null, toolCallId: "fw1", toolName: "write_file", toolOk: true },
+  {
+    ...IMAGE_CHAT[1],
+    id: "fa2",
+    model: "ollama::qwen2.5-coder:14b",
+    content: "",
+    toolCalls: [{ id: "fi1", name: "image_generate", arguments: { prompt: "an app icon for a tip calculator" } }],
+  },
+  { ...IMAGE_CHAT[1], id: "fti1", role: "tool", model: null, content: "Saved icons/tip-icon.png (512×512).", toolCalls: null, toolCallId: "fi1", toolName: "image_generate", toolOk: true },
+  {
+    ...IMAGE_CHAT[1],
+    id: "fa3",
+    model: "ollama::qwen2.5-coder:14b",
+    content: "Done. **tip.html** has the calculator, **README.md** explains it, and I made an icon in **icons/tip-icon.png**.",
+    toolCalls: null,
+  },
+];
+
+const FILES_LIBRARY: LibraryItem[] = [
+  { kind: "made", name: "split.js", path: "split.js", chatId: "other-chat", chatTitle: "Rounding rules", when: null, pinned: false, size: 820, summary: "", edits: 2 },
+  { kind: "image", name: "receipt-scan.png", path: "receipt-scan.png", chatId: "other-chat-2", chatTitle: "Scan a receipt", when: null, pinned: false, size: 90000, summary: "", edits: 1 },
+];
+
+function FilesPreview({ screen }: { screen: "files" | "files-changes" | "files-image" | "files-empty" }) {
+  const messages = screen === "files-empty" ? ARTIFACT_CHAT.slice(0, 1).map((m) => ({ ...m, attachments: null })) : FILES_CHAT;
+  const first: ArtifactRef | null =
+    screen === "files-changes"
+      ? { path: "tip.html", title: "tip.html" }
+      : screen === "files-image"
+        ? { path: "icons/tip-icon.png", title: "tip-icon.png" }
+        : null;
+  const [artifact, setArtifact] = useState<ArtifactRef | null>(first);
+  const files = useMemo(
+    () =>
+      screen === "files-empty"
+        ? []
+        : [
+            ...chatFiles(messages),
+            ...projectFiles(FILES_LIBRARY, [{ name: "house-rules.md", kind: "text", size: 1200, text: "# House rules\n\nRound each share up to the next 50 cents." }], "chat-files"),
+          ],
+    [messages, screen],
+  );
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+      <ScreenFrame
+        title="Tip calculator"
+        active
+        column
+        footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen2.5-coder:14b" modelControl={<ComposerModelButton name="qwen2.5-coder:14b" onClick={() => {}} />} />}
+      >
+        <MessageList
+          messages={messages}
+          streamingText={null}
+          streamingModel="ollama::qwen2.5-coder:14b"
+          awaiting={new Set()}
+          notices={[]}
+          onDecide={() => {}}
+          fileActions={{ scratch: true, open: () => {}, reveal: () => {}, saveAs: () => {}, preview: (path) => setArtifact({ path, title: path.split("/").pop() ?? path }) }}
+        />
+      </ScreenFrame>
+      <FilesPane
+        artifact={artifact}
+        messages={messages}
+        files={files}
+        onOpen={setArtifact}
+        onBack={() => setArtifact(null)}
+        readFile={async (path) => (path.endsWith("README.md") ? FILES_README : path.endsWith("split.js") ? "export const split = (total, n) => Math.ceil((total / n) * 2) / 2;\n" : ARTIFACT_HTML)}
+        readImage={async () => "/apple-touch-icon.png"}
+        fileActions={{ scratch: true, open: () => {}, reveal: () => {}, saveAs: () => {} }}
+        scratch
+        onClose={() => setArtifact(null)}
+      />
+    </Box>
+  );
+}
+
 const CHAT: Message[] = [
   {
     id: "u1",
@@ -1082,7 +1193,11 @@ type Screen =
   | "sleep-settings"
   | "memory"
   | "remember"
-  | "artifact";
+  | "artifact"
+  | "files"
+  | "files-changes"
+  | "files-image"
+  | "files-empty";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1225,6 +1340,10 @@ function screenFromHash(): Screen {
     case "memory":
     case "remember":
     case "artifact":
+    case "files":
+    case "files-changes":
+    case "files-image":
+    case "files-empty":
     case "sleep":
     case "sleep-dream":
     case "drowsy":
@@ -1319,6 +1438,10 @@ function sectionFor(screen: Screen): Section {
     case "memory":
     case "remember":
     case "artifact":
+    case "files":
+    case "files-changes":
+    case "files-image":
+    case "files-empty":
     case "sleep":
     case "sleep-dream":
     case "drowsy":
@@ -1846,6 +1969,17 @@ function PreviewScreens() {
           )}
           {chrome.compactTitle && (
             <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{chrome.compactTitle}</Typography>
+          )}
+          {screen.startsWith("files") && (
+            <>
+              <Box sx={{ flex: 1 }} />
+              <Box
+                aria-label="Hide files"
+                sx={{ width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--oh-accent)", bgcolor: "var(--oh-accent-soft)" }}
+              >
+                <VerticalSplitOutlined fontSize="small" sx={{ transform: "scaleX(-1)" }} />
+              </Box>
+            </>
           )}
         </Box>
         {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
@@ -2398,6 +2532,9 @@ function PreviewScreens() {
               onClose={() => {}}
             />
           </Box>
+        )}
+        {screen.startsWith("files") && (
+          <FilesPreview screen={screen as "files" | "files-changes" | "files-image" | "files-empty"} />
         )}
         {screen === "remember" && (
           <ScreenFrame

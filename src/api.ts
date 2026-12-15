@@ -2229,6 +2229,8 @@ export const api = {
   openChatFile: (id: string, path: string, reveal: boolean) => invoke<void>("open_chat_file", { id, path, reveal }),
   /** A text file from the chat's folder, for the artifacts panel (2 MB at most). */
   readChatFile: (id: string, path: string) => invoke<string>("read_chat_file", { id, path }),
+  /** One of the chat's images as a data URL, for the files pane. */
+  readChatImage: (id: string, path: string) => invoke<string>("read_chat_image", { id, path }),
   getStepLimit: () => invoke<StepLimitSettings>("get_step_limit"),
   setStepLimit: (settings: StepLimitSettings) => invoke<StepLimitSettings>("set_step_limit", { settings }),
   getScratchSettings: () => invoke<ScratchSettings>("get_scratch_settings"),

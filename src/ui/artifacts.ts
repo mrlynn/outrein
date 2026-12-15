@@ -1,13 +1,22 @@
-import type { Message } from "../api";
+import type { Attachment, LibraryItem, Message } from "../api";
+import { fileDetail } from "./files";
+import { toDataUrl } from "./images";
 
-/** Something the artifacts panel shows: a file in the chat's folder, or a code block from a reply. */
+/**
+ * Something the files pane shows: a file in a chat's folder, a code block
+ * from a reply, a file someone attached, or an image.
+ */
 export interface ArtifactRef {
   /** The file's path as the model wrote it. Absent for a code block. */
   path?: string;
-  /** A code block's text. Absent for a file. */
+  /** The chat whose folder holds `path`, when it is not the open chat (a project file). */
+  chatId?: string;
+  /** A code block's or an attached file's text. Absent for a file on disk. */
   code?: string;
   /** A code block's language, from its fence. */
   lang?: string;
+  /** An image to show as it is, as a data URL (an attached image). */
+  image?: string;
   /** What the header shows. */
   title: string;
 }
@@ -18,7 +27,7 @@ export interface ArtifactVersion {
   source: "write" | "edit" | "disk" | "reply";
 }
 
-export type ArtifactKind = "html" | "svg" | "markdown" | "code";
+export type ArtifactKind = "html" | "svg" | "markdown" | "image" | "code";
 
 const EXT_LANG: Record<string, string> = {
   htm: "html",
@@ -36,8 +45,16 @@ export function langOf(ref: Pick<ArtifactRef, "path" | "lang">): string | undefi
   return ext ? (EXT_LANG[ext] ?? ext) : undefined;
 }
 
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+
+/** True for image files the pane draws as pictures. */
+export function isImageFile(path: string): boolean {
+  return IMAGE_FILE.test(path);
+}
+
 /** What Preview can draw. Anything else only has Code. */
-export function kindOf(ref: Pick<ArtifactRef, "path" | "lang">, content = ""): ArtifactKind {
+export function kindOf(ref: Pick<ArtifactRef, "path" | "lang" | "image">, content = ""): ArtifactKind {
+  if (ref.image || (ref.path && isImageFile(ref.path))) return "image";
   const lang = langOf(ref);
   if (lang === "html") return "html";
   if (lang === "svg" || (lang === "xml" && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(content))) return "svg";
@@ -45,9 +62,9 @@ export function kindOf(ref: Pick<ArtifactRef, "path" | "lang">, content = ""): A
   return "code";
 }
 
-/** True for files worth opening in the panel: text the app can show, not images or binaries. */
+/** True for files worth opening in the pane: text the app can show, or an image. Not binaries. */
 export function isPanelFile(path: string): boolean {
-  return !/\.(png|jpe?g|gif|webp|heic|ico|pdf|zip|gz|tar|dmg|bin|exe|so|dylib|wasm|mp3|mp4|mov|wav)$/i.test(path);
+  return !/\.(heic|pdf|zip|gz|tar|dmg|bin|exe|so|dylib|wasm|mp3|mp4|mov|wav)$/i.test(path);
 }
 
 /** A code block in a reply is worth a panel when it is long or is something Preview can draw. */
@@ -136,4 +153,124 @@ export function sandboxHtml(html: string): string {
 /** The name the header shows for a file. */
 export function baseName(path: string): string {
   return norm(path).split("/").pop() || path;
+}
+
+/** One row in the files pane's list. */
+export interface PaneFile {
+  ref: ArtifactRef;
+  /** Which list it sits in. */
+  group: "chat" | "attached" | "project";
+  /** The small line under the name. */
+  detail: string;
+  /** Picks the row's icon. */
+  icon: "code" | "doc" | "image" | "web";
+}
+
+function iconFor(name: string, image = false): PaneFile["icon"] {
+  if (image || isImageFile(name)) return "image";
+  const lang = langOf({ path: name });
+  if (lang === "html" || lang === "svg") return "web";
+  if (lang === "markdown" || lang === "txt" || lang === "text" || lang === "pdf") return "doc";
+  return "code";
+}
+
+const IMAGE_TOOLS = new Set(["image_generate", "image_edit", "transform_image"]);
+
+/**
+ * The files a chat touched, for the pane's list: what its tool calls wrote,
+ * edited or saved (newest first, once each), then what the person attached.
+ */
+export function chatFiles(messages: Message[]): PaneFile[] {
+  const results = new Map<string, Message>();
+  for (const m of messages) if (m.role === "tool" && m.toolCallId) results.set(m.toolCallId, m);
+
+  const made = new Map<string, { path: string; writes: number; edits: number; image: boolean; order: number }>();
+  let order = 0;
+  for (const m of messages) {
+    if (m.role !== "assistant" || !m.toolCalls) continue;
+    for (const call of m.toolCalls) {
+      const result = results.get(call.id);
+      if (!result?.toolOk) continue;
+      const a = call.arguments as Record<string, unknown>;
+      let path: string | null = null;
+      let how: "write" | "edit" | "image" | null = null;
+      if (call.name === "write_file" && typeof a.path === "string" && result.content.startsWith("Wrote ")) {
+        path = a.path;
+        how = "write";
+      } else if (call.name === "search_replace" && typeof a.path === "string" && result.content.startsWith("Replaced ")) {
+        path = a.path;
+        how = "edit";
+      } else if (IMAGE_TOOLS.has(call.name)) {
+        const hit = /^Saved (\S+?\.(?:png|jpe?g|webp|gif))\b/i.exec(result.content);
+        if (hit) {
+          path = hit[1];
+          how = "image";
+        }
+      }
+      if (!path || !how) continue;
+      const key = [...made.keys()].find((k) => samePath(k, path)) ?? norm(path);
+      const entry = made.get(key) ?? { path, writes: 0, edits: 0, image: false, order: 0 };
+      if (how === "edit") entry.edits++;
+      else entry.writes++;
+      entry.image ||= how === "image";
+      entry.order = ++order;
+      made.set(key, entry);
+    }
+  }
+
+  const out: PaneFile[] = [...made.values()]
+    .sort((x, y) => y.order - x.order)
+    .map((f) => {
+      const parts: string[] = [];
+      if (f.image) parts.push("Image the chat saved");
+      else if (f.writes && f.edits) parts.push(`Written, edited ${f.edits === 1 ? "once" : `${f.edits} times`}`);
+      else if (f.edits) parts.push(f.edits === 1 ? "Edited once" : `Edited ${f.edits} times`);
+      else parts.push(f.writes > 1 ? `Written ${f.writes} times` : "Written");
+      const dir = norm(f.path).split("/").slice(0, -1).join("/");
+      if (dir) parts.push(dir);
+      return { ref: { path: f.path, title: baseName(f.path) }, group: "chat", detail: parts.join(" · "), icon: iconFor(f.path, f.image) };
+    });
+
+  let shot = 0;
+  for (const m of messages) {
+    if (m.role !== "user") continue;
+    for (const a of m.attachments ?? []) {
+      if (out.some((f) => f.group === "attached" && f.ref.title === a.name && f.ref.code === a.text)) continue;
+      out.push(attachedFile(a));
+    }
+    for (const img of m.images ?? []) {
+      shot++;
+      out.push({ ref: { image: toDataUrl(img), title: `Image ${shot}` }, group: "attached", detail: "Attached image", icon: "image" });
+    }
+  }
+  return out;
+}
+
+/** A file someone attached, shown from the text the app read out of it. */
+export function attachedFile(a: Attachment, group: PaneFile["group"] = "attached"): PaneFile {
+  const lang = a.kind === "pdf" ? "text" : langOf({ path: a.name });
+  return { ref: { code: a.text, lang, title: a.name }, group, detail: fileDetail(a), icon: iconFor(a.kind === "pdf" ? "x.pdf" : a.name) };
+}
+
+/** The project's library as pane rows: files other chats made, then files added to the project. */
+export function projectFiles(items: LibraryItem[], added: Attachment[], currentChat: string | null): PaneFile[] {
+  const out: PaneFile[] = [];
+  for (const i of items) {
+    if ((i.kind !== "made" && i.kind !== "image") || !i.path || !i.chatId || i.chatId === currentChat) continue;
+    out.push({
+      ref: { path: i.path, chatId: i.chatId, title: i.name || baseName(i.path) },
+      group: "project",
+      detail: i.chatTitle ? `From “${i.chatTitle}”` : "From another chat",
+      icon: iconFor(i.path, i.kind === "image"),
+    });
+  }
+  for (const a of added) out.push({ ...attachedFile(a, "project"), detail: `Project file · ${fileDetail(a)}` });
+  return out;
+}
+
+/** The same file twice in the list? Compares by what the row opens. */
+export function sameRef(a: ArtifactRef, b: ArtifactRef): boolean {
+  if (a.path || b.path) return !!a.path && !!b.path && (a.chatId ?? "") === (b.chatId ?? "") && samePath(a.path, b.path);
+  if (a.image || b.image) return a.image === b.image;
+  return a.title === b.title && a.code === b.code;
 }

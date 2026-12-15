@@ -105,7 +105,7 @@ describe("ArtifactPanel", () => {
     render(
       <ArtifactPanel artifact={{ path: "site/index.html", title: "index.html" }} messages={chat} readFile={readFile} onClose={onClose} />,
     );
-    await waitFor(() => expect(readFile).toHaveBeenCalledWith("site/index.html"));
+    await waitFor(() => expect(readFile).toHaveBeenCalledWith("site/index.html", undefined));
     const frame = screen.getByTitle("Preview of index.html");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
