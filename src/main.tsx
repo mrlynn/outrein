@@ -11,8 +11,12 @@ import { initialScheme, makeTheme, systemAccent } from "./theme";
 import { ChromeProvider } from "./components/frame";
 import { FeaturesProvider } from "./features";
 import "./styles/native.css";
+import { installExternalLinks } from "./ui/externalLinks";
 
-if (isTauri()) document.documentElement.classList.add("native");
+if (isTauri()) {
+  document.documentElement.classList.add("native");
+  installExternalLinks();
+}
 const quickPanel = isTauri() && getCurrentWindow().label === "quick";
 if (quickPanel) document.documentElement.classList.add("quick-panel");
 const scheme = initialScheme();
