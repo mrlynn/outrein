@@ -1,6 +1,6 @@
 # Plan: Projects, redesigned
 
-**Status:** Draft v1, for review. Planning only, nothing is built yet.
+**Status:** Approved 2026-12-15. Phase 0 built (`budget.rs`, `usage.rs`, migration v30, context meter); the threads migration moves to v31.
 **Owner:** Michael Lynn
 **Date:** 2026-12-15
 **Inspiration:** Anthropic, "Projects, redesigned" (claude.com/resources/articles/projects-redesigned)
@@ -197,12 +197,12 @@ Replace the fixed caps with one **context plan** computed from the real window (
 | Layer | Share of window | At 8k | At 32k | At 128k |
 |---|---|---|---|---|
 | Tools and harness notes | measured | ~4.7k | ~4.7k | ~4.7k |
-| Personal memory | 5% | 400 | 1.6k | 4k (cap) |
-| Project instructions | 5% | 400 | 1.6k | 2k (cap) |
+| Personal memory | 5%, cap 4k | 400 | 1.6k | 4k |
+| Project instructions | 5%, cap 2k | 400 | 1.6k | 2k |
 | Project brief | 5% | 400 | 1.5k (cap) | 1.5k (cap) |
-| Wiki index + library list | 5% | 400 | 1.6k | 3k (cap) |
-| Pinned files | 0–10% | 0 | 3.2k | 12k |
-| Chat, tool results, reply | the rest, at least 50% | ~1.3k ⚠ | ~18k | ~100k |
+| Wiki index + library list | 5%, cap 3k | 400 | 1.6k | 3k |
+| Project files (pinned files from Phase 4) | 10%, cap 15k | 800 | 3.2k | 13k |
+| Chat, tool results, reply | the rest, at least 50% | ~0 ⚠ | ~18k | ~100k |
 
 When a layer is over its share, the harness trims it the way the wiki index already works: titles and summaries stay, bodies go behind a tool. At 8k the plan says plainly that the project won't fit well and suggests a bigger window or a smaller tool set, instead of silently truncating. A **context meter** in the project's Settings shows this table for the chosen model.
 
@@ -238,12 +238,12 @@ Thread reports and live memory lines go through the same guards as Sleep: scrubb
 
 ## 7. Data model
 
-One migration, **v30** (v29 is Sleep's facts, so v30 is next free), plus settings JSON where we can:
+Phase 0 took **v30** for the `usage` table (below). The rest is one migration, **v31**, plus settings JSON where we can:
 
 - `projects`: add `goal TEXT`, `style TEXT` (JSON: checkIn, newThreads, updates, maxParallel), `coordinator_model TEXT`, `desk_id TEXT` (the project chat's conversation id).
 - `conversations`: add `thread_state TEXT`, `thread_brief TEXT`, `thread_report TEXT`, `thread_kind TEXT`, `queue_pos INTEGER`. A project chat (desk) is a conversation with `thread_kind = 'desk'`. Old project chats get `thread_kind = 'chat'`, state from what `runState` shows today.
 - `library_items`: `id, project_id, kind (file|artifact|image|diff|source), name, path, from_chat, created_at, pinned, summary`. Text lives on disk under `<data>/library/<project id>/`; chunks go in the existing code-index tables with a `library:` scope.
-- `message_usage`: per assistant message: `model, prompt_tokens, output_tokens, model_ms, wall_ms`.
+- `usage` (v30, built in Phase 0): one row per model step: `conversation_id, model, prompt_tokens, output_tokens, model_ms, wall_ms`. Subagent steps count toward the chat that started them.
 - Brief = `pages/brief.md` in the wiki folder; no table.
 - Project files (`projects.files` JSON) migrate to `library_items` on first open, pinned if the total fits today's budget, so nothing a project relied on disappears.
 
@@ -262,7 +262,7 @@ One migration, **v30** (v29 is Sleep's facts, so v30 is next free), plus setting
 
 Each phase is one PR unless noted, has a preview route for screenshots, and leaves the app better even if we stop there.
 
-**Phase 0: budgets and measurement (no new UI).** Replace fixed caps with the context plan (§6.1), add `message_usage`, and add the context meter to the project page. Bench: today's prompt size per layer for Michael's real projects at 8k / 32k. Fixes the "files eat half the window" problem on its own.
+**Phase 0: budgets and measurement.** ✅ Built. Replace fixed caps with the context plan (§6.1), record usage per model step, and add the context meter to the project page. Bench: today's prompt size per layer for Michael's real projects at 8k / 32k. Fixes the "files eat half the window" problem on its own.
 
 **Phase 1: goal-first projects and the brief.** Goal field and starter suggestions in the New Project dialog (§5.1); wiki on for every project; `brief.md` seeded from the goal and always in the prompt; Memory tab replaces the wiki card. Existing projects get a "Add a goal" banner.
 
@@ -299,7 +299,7 @@ Each phase is one PR unless noted, has a preview route for screenshots, and leav
 ## 12. Open questions
 
 1. **Threads for non-code projects.** Without a git folder, should a thread still get an isolated scratch copy, or just work in place?
-2. **Coordinator default.** Is it on for every project, or opt-in until Phase 3 benches well on 9B models?
+2. ~~**Coordinator default.**~~ Decided 2026-12-15: opt-in per project until Phase 3 benches well on 9B models.
 3. **Brief ownership.** May threads edit brief sections other than "Recent", or only Sleep and you?
 4. **PRs.** Should "Open PR" use `gh` on your Mac, or stay with Merge / Discard only?
 5. **Personal memory vs. project memory.** When you say "remember…" in a project chat, does it go to the project brief by default, or ask each time?

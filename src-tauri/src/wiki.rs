@@ -611,7 +611,15 @@ pub fn delete_page(dir: &Path, raw_path: &str) -> AppResult<()> {
 }
 
 /// The wiki's part of the system prompt: how to use it, the schema and the index.
+#[cfg(test)]
 pub fn prompt_note(dir: &Path) -> String {
+    prompt_note_within(dir, usize::MAX)
+}
+
+/// The same within about `budget` characters (see `budget.rs`): the how-to
+/// is always sent, then the schema and the index share what is left, and a
+/// cut index points the model at `index.md` and `wiki_search`.
+pub fn prompt_note_within(dir: &Path, budget: usize) -> String {
     let schema = std::fs::read_to_string(dir.join("SCHEMA.md")).unwrap_or_default();
     let index = std::fs::read_to_string(dir.join("index.md")).unwrap_or_default();
     let pages = parse_index(&index).len();
@@ -631,7 +639,10 @@ pub fn prompt_note(dir: &Path) -> String {
     if !schema.trim().is_empty() && schema.trim() != DEFAULT_SCHEMA.trim() {
         note.push_str(&format!(
             "\n## The wiki's own rules (SCHEMA.md)\n\n{}\n",
-            truncate(schema.trim(), SCHEMA_BUDGET)
+            truncate(
+                schema.trim(),
+                SCHEMA_BUDGET.min(budget.saturating_sub(note.chars().count()) / 3)
+            )
         ));
     }
     if pages == 0 {
@@ -644,10 +655,24 @@ pub fn prompt_note(dir: &Path) -> String {
             .skip_while(|l| !l.starts_with("## "))
             .collect::<Vec<_>>()
             .join("\n");
-        note.push_str(&format!(
-            "\n## Index ({pages} pages)\n\n{}\n",
-            truncate(&body, INDEX_BUDGET)
-        ));
+        let room = INDEX_BUDGET.min(budget.saturating_sub(note.chars().count() + 40));
+        let shown = if body.chars().count() <= room {
+            body
+        } else {
+            let mut kept = String::new();
+            for line in body.lines() {
+                if kept.chars().count() + line.chars().count() + 1 > room {
+                    break;
+                }
+                kept.push_str(line);
+                kept.push('\n');
+            }
+            format!(
+                "{}…(more pages: read `index.md` or use `wiki_search`)",
+                kept
+            )
+        };
+        note.push_str(&format!("\n## Index ({pages} pages)\n\n{shown}\n"));
     }
     note
 }

@@ -253,3 +253,29 @@ describe("Creating a project", () => {
     expect(folderName("/Users/me/code/breakout/")).toBe("breakout");
   });
 });
+
+describe("Context meter", () => {
+  it("shows each layer, what was cut, and what is left for the chat", async () => {
+    const { CONTEXT_ROOMY, CONTEXT_TIGHT } = await import("../ui/contextFixture");
+    const h = {
+      onSave: vi.fn(async () => {}),
+      onDelete: vi.fn(),
+      onNewChat: vi.fn(),
+      onOpenChat: vi.fn(),
+      onChooseFolder: vi.fn(async () => null),
+    };
+    const { unmount } = render(<ProjectView project={garden} chats={[]} models={[model]} {...h} contextFixture={CONTEXT_ROOMY} />);
+    const meter = screen.getByRole("region", { name: "Context" });
+    expect(within(meter).getByText(/qwen4/)).toBeTruthy();
+    expect(within(meter).getByText("3.2k tokens of 11k tokens")).toBeTruthy();
+    expect(within(meter).getByText("19k tokens")).toBeTruthy();
+    expect(within(meter).getByText(/Cut to fit this window: project files/)).toBeTruthy();
+    expect(within(meter).getByText(/This week: 41 min of model time over 184 steps/)).toBeTruthy();
+    expect(within(meter).queryByRole("status")).toBeNull();
+    unmount();
+    render(<ProjectView project={garden} chats={[]} models={[model]} {...h} contextFixture={CONTEXT_TIGHT} />);
+    const tight = screen.getByRole("region", { name: "Context" });
+    expect(within(tight).getByRole("status").textContent).toMatch(/Less than half the window/);
+    expect(within(tight).getByText(/Tools \(estimate\)/)).toBeTruthy();
+  });
+});

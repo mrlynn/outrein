@@ -1188,6 +1188,44 @@ export interface Project extends ProjectDraft {
   updatedAt: string;
 }
 
+/** One layer of a project chat's prompt on the context meter (budget.rs). */
+export interface ContextLayer {
+  key: string;
+  label: string;
+  /** Tokens it takes after trimming. */
+  tokens: number;
+  /** Tokens it would take in full. */
+  full: number;
+  /** Its share of the window; null for layers without one. */
+  budget: number | null;
+  trimmed: boolean;
+  /** False when the number is an estimate. */
+  measured: boolean;
+}
+
+export interface ContextReport {
+  model: string | null;
+  window: number;
+  windowAuto: boolean;
+  layers: ContextLayer[];
+  reply: number;
+  chatRoom: number;
+  tight: boolean;
+}
+
+export interface UsageTotals {
+  steps: number;
+  promptTokens: number;
+  outputTokens: number;
+  modelMs: number;
+  wallMs: number;
+}
+
+export interface ProjectUsage {
+  week: UsageTotals;
+  all: UsageTotals;
+}
+
 export interface MemorySettings {
   /** What every model should know about the person. */
   aboutYou: string;
@@ -2160,6 +2198,8 @@ export const api = {
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
   sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
+  projectContext: (id: string, model: string | null) => invoke<ContextReport>("project_context", { id, model }),
+  projectUsage: (id: string) => invoke<ProjectUsage>("project_usage", { id }),
   getWiki: (project: string) => invoke<WikiInfo>("get_wiki", { project }),
   setWikiEnabled: (project: string, enabled: boolean) => invoke<WikiInfo>("set_wiki_enabled", { project, enabled }),
   readWikiPage: (project: string, path: string) => invoke<string>("read_wiki_page", { project, path }),

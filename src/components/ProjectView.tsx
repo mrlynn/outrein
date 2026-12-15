@@ -21,6 +21,8 @@ import { addFiles, droppedFiles, estimateTokens, formatTokens, type ReadFile } f
 import { FileChip } from "./FileChip";
 import { formatWhen } from "../ui/format";
 import { ProjectWiki } from "./ProjectWiki";
+import { ContextMeter } from "./ContextMeter";
+import type { ContextReport, ProjectUsage } from "../api";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
 
@@ -45,6 +47,10 @@ interface Props {
   /** A fixed wiki for the preview and tests. */
   wikiFixture?: WikiInfo;
   wikiFixturePage?: string;
+  /** The model a new chat uses when the project has none. */
+  currentModel?: string | null;
+  /** A fixed context meter for the preview and tests. */
+  contextFixture?: { report: ContextReport; usage: ProjectUsage };
 }
 
 export function draftOf(p: Project): ProjectDraft {
@@ -71,7 +77,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
@@ -313,7 +319,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               {project.files.length > 0 && (
                 <Typography sx={{ mt: 1, fontSize: 11.5, color: over ? "var(--oh-orange)" : "var(--oh-label-3)" }}>
                   About {formatTokens(tokens)}
-                  {over ? ` of ${formatTokens(FILES_TOKEN_BUDGET)}. Files past that are named but not sent.` : " in every chat's prompt."}
+                  {over ? ` of ${formatTokens(FILES_TOKEN_BUDGET)} at most. Files past this model's share are named but not sent; see Context.` : ". Small windows send less; see Context."}
                 </Typography>
               )}
               <input
@@ -328,6 +334,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 }}
               />
             </Card>
+
+            <ContextMeter projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={contextFixture} />
 
             <Card title="Folder" hint="New chats in the project work here.">
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
