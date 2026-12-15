@@ -4,7 +4,7 @@ A project can keep a wiki: Markdown pages that the model reads before it works a
 
 ## Turning it on
 
-Open the project page and click **Start a wiki** on the Wiki card. It stays off until you do, and **Turn off the wiki** keeps its pages. From the command line:
+New projects start with their wiki on and a brief (`pages/brief.md`) that every chat reads first (see `docs/plan-projects-redesign.md`). For an older project, open its page and click **Start a wiki** on the Wiki card; saving its brief also starts it. **Turn off the wiki** keeps its pages. From the command line:
 
 ```sh
 openharness wiki on "Breakout Game."

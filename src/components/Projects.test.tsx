@@ -36,6 +36,8 @@ const garden: Project = {
   workspace: null,
   model: null,
   files: [],
+  goal: "",
+  starters: [],
   createdAt: "",
   updatedAt: "",
 };
@@ -122,7 +124,7 @@ describe("Project page", () => {
       onOpenChat: vi.fn(),
       onChooseFolder: vi.fn(async () => "/Users/me/garden"),
     };
-    render(<ProjectView project={project} chats={[chat("c1", "Bed layout", "p1")]} models={[model]} {...h} {...extra} />);
+    render(<ProjectView project={project} chats={[chat("c1", "Bed layout", "p1")]} models={[model]} briefFixture="" {...h} {...extra} />);
     return h;
   }
 
@@ -219,7 +221,7 @@ describe("Deleting a project", () => {
 });
 
 describe("Creating a project", () => {
-  it("asks for a name, what it's about and a folder before creating it", async () => {
+  it("asks for a name, the goal and a folder before creating it", async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn(async () => {});
     const onChooseFolder = vi.fn(async () => "/Users/me/code/breakout");
@@ -228,24 +230,22 @@ describe("Creating a project", () => {
     expect((create as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Choose…" }));
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("breakout");
-    await user.type(screen.getByRole("textbox", { name: "What's it about?" }), "A Breakout game in TypeScript.");
+    await user.type(screen.getByRole("textbox", { name: "What are you trying to get done?" }), "Ship a Breakout game. ");
     await user.click(create);
     expect(onCreate).toHaveBeenCalledWith({
-      draft: { name: "breakout", instructions: "A Breakout game in TypeScript.", workspace: "/Users/me/code/breakout", model: null, files: [] },
-      wiki: true,
+      draft: { name: "breakout", goal: "Ship a Breakout game.", instructions: "", workspace: "/Users/me/code/breakout", model: null, files: [] },
     });
   });
 
-  it("keeps a typed name, lets the wiki be skipped and shows errors", async () => {
+  it("keeps a typed name and shows errors", async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn(async () => Promise.reject(new Error("A project needs a name.")));
     render(<NewProjectDialog open onClose={() => {}} onCreate={onCreate} onChooseFolder={async () => "/x/y"} />);
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Taxes");
     await user.click(screen.getByRole("button", { name: "Choose…" }));
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Taxes");
-    await user.click(screen.getByRole("checkbox", { name: /Start a project wiki/ }));
     await user.click(screen.getByRole("button", { name: "Create Project" }));
-    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ wiki: false }));
+    expect(onCreate).toHaveBeenCalled();
     expect((await screen.findByRole("alert")).textContent).toContain("A project needs a name.");
   });
 
@@ -269,6 +269,7 @@ describe("Context meter", () => {
     expect(within(meter).getByText(/qwen4/)).toBeTruthy();
     expect(within(meter).getByText("3.2k tokens of 11k tokens")).toBeTruthy();
     expect(within(meter).getByText("19k tokens")).toBeTruthy();
+    expect(within(meter).getByText("Project brief")).toBeTruthy();
     expect(within(meter).getByText(/Cut to fit this window: project files/)).toBeTruthy();
     expect(within(meter).getByText(/This week: 41 min of model time over 184 steps/)).toBeTruthy();
     expect(within(meter).queryByRole("status")).toBeNull();
@@ -277,5 +278,62 @@ describe("Context meter", () => {
     const tight = screen.getByRole("region", { name: "Context" });
     expect(within(tight).getByRole("status").textContent).toMatch(/Less than half the window/);
     expect(within(tight).getByText(/Tools \(estimate\)/)).toBeTruthy();
+  });
+});
+
+describe("Goal, first steps and brief", () => {
+  const h = () => ({
+    onSave: vi.fn(async () => {}),
+    onDelete: vi.fn(),
+    onNewChat: vi.fn(),
+    onOpenChat: vi.fn(),
+    onChooseFolder: vi.fn(async () => null),
+  });
+
+  it("saves the goal, and starts or dismisses first steps", async () => {
+    const user = userEvent.setup();
+    const handlers = h();
+    const onStarter = vi.fn();
+    const onSuggest = vi.fn();
+    const project: Project = {
+      ...garden,
+      goal: "Grow tomatoes.",
+      starters: [
+        { title: "Plan the beds", brief: "Propose what goes in each bed." },
+        { title: "Sowing calendar", brief: "List sowing weeks." },
+      ],
+    };
+    render(<ProjectView project={project} chats={[]} models={[model]} {...handlers} onStarter={onStarter} onSuggest={onSuggest} briefFixture="## Status\nJust started." />);
+    const steps = screen.getByRole("region", { name: "First steps" });
+    expect(within(steps).getByText("Propose what goes in each bed.")).toBeTruthy();
+    await user.click(within(steps).getByRole("button", { name: "Start Plan the beds" }));
+    expect(onStarter).toHaveBeenCalledWith(0, true);
+    await user.click(within(steps).getByRole("button", { name: "Dismiss Sowing calendar" }));
+    expect(onStarter).toHaveBeenCalledWith(1, false);
+    await user.click(within(steps).getByRole("button", { name: "Suggest Again" }));
+    expect(onSuggest).toHaveBeenCalled();
+
+    const goal = screen.getByRole("textbox", { name: "Project goal" });
+    await user.clear(goal);
+    await user.type(goal, "Grow more tomatoes.{Enter}");
+    expect(handlers.onSave).toHaveBeenCalledWith(expect.objectContaining({ goal: "Grow more tomatoes." }));
+
+    const brief = screen.getByRole("textbox", { name: "Project brief" }) as HTMLTextAreaElement;
+    expect(brief.value).toContain("Just started.");
+  });
+
+  it("shows planning in progress and plan errors", () => {
+    const project: Project = { ...garden, goal: "Grow tomatoes." };
+    const { unmount } = render(<ProjectView project={project} chats={[]} models={[model]} {...h()} kickoff={{ pending: true, error: null }} onSuggest={() => {}} briefFixture="" />);
+    expect(within(screen.getByRole("region", { name: "First steps" })).getByRole("status").textContent).toMatch(/Reading the goal/);
+    unmount();
+    render(<ProjectView project={project} chats={[]} models={[model]} {...h()} kickoff={{ pending: false, error: "Pick a model for the project first." }} onSuggest={() => {}} briefFixture="" />);
+    expect(screen.getByRole("alert").textContent).toBe("Pick a model for the project first.");
+    expect(screen.getByRole("button", { name: "Suggest First Steps" })).toBeTruthy();
+  });
+
+  it("hides first steps when there is no goal and nothing suggested", () => {
+    render(<ProjectView project={garden} chats={[]} models={[model]} {...h()} briefFixture="" />);
+    expect(screen.queryByRole("region", { name: "First steps" })).toBeNull();
   });
 });

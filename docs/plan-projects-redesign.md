@@ -1,6 +1,6 @@
 # Plan: Projects, redesigned
 
-**Status:** Approved 2026-12-15. Phase 0 built (`budget.rs`, `usage.rs`, migration v30, context meter); the threads migration moves to v31.
+**Status:** Approved 2026-12-15. Phase 0 built (`budget.rs`, `usage.rs`, migration v30, context meter). Phase 1 built (`brief.rs`, `starters.rs`, migration v31). Threads take v32.
 **Owner:** Michael Lynn
 **Date:** 2026-12-15
 **Inspiration:** Anthropic, "Projects, redesigned" (claude.com/resources/articles/projects-redesigned)
@@ -238,9 +238,9 @@ Thread reports and live memory lines go through the same guards as Sleep: scrubb
 
 ## 7. Data model
 
-Phase 0 took **v30** for the `usage` table (below). The rest is one migration, **v31**, plus settings JSON where we can:
+Phase 0 took **v30** for the `usage` table and Phase 1 took **v31** for `projects.goal` and `projects.starters`. Threads are one migration, **v32**, plus settings JSON where we can:
 
-- `projects`: add `goal TEXT`, `style TEXT` (JSON: checkIn, newThreads, updates, maxParallel), `coordinator_model TEXT`, `desk_id TEXT` (the project chat's conversation id).
+- `projects`: `goal` and `starters` (v31, built); add `style TEXT` (JSON: checkIn, newThreads, updates, maxParallel), `coordinator_model TEXT`, `desk_id TEXT` (the project chat's conversation id).
 - `conversations`: add `thread_state TEXT`, `thread_brief TEXT`, `thread_report TEXT`, `thread_kind TEXT`, `queue_pos INTEGER`. A project chat (desk) is a conversation with `thread_kind = 'desk'`. Old project chats get `thread_kind = 'chat'`, state from what `runState` shows today.
 - `library_items`: `id, project_id, kind (file|artifact|image|diff|source), name, path, from_chat, created_at, pinned, summary`. Text lives on disk under `<data>/library/<project id>/`; chunks go in the existing code-index tables with a `library:` scope.
 - `usage` (v30, built in Phase 0): one row per model step: `conversation_id, model, prompt_tokens, output_tokens, model_ms, wall_ms`. Subagent steps count toward the chat that started them.
@@ -264,7 +264,7 @@ Each phase is one PR unless noted, has a preview route for screenshots, and leav
 
 **Phase 0: budgets and measurement.** ✅ Built. Replace fixed caps with the context plan (§6.1), record usage per model step, and add the context meter to the project page. Bench: today's prompt size per layer for Michael's real projects at 8k / 32k. Fixes the "files eat half the window" problem on its own.
 
-**Phase 1: goal-first projects and the brief.** Goal field and starter suggestions in the New Project dialog (§5.1); wiki on for every project; `brief.md` seeded from the goal and always in the prompt; Memory tab replaces the wiki card. Existing projects get a "Add a goal" banner.
+**Phase 1: goal-first projects and the brief.** ✅ Built. Goal field and starter suggestions in the New Project dialog (§5.1); wiki on for every project; `brief.md` seeded from the goal and always in the prompt; Memory tab replaces the wiki card. Existing projects get an "Add a goal" line under the name; once a goal is set, **Suggest First Steps** plans from it. Built as: goal and starters on the project, `kickoff_project` (one JSON call, no tools), the brief in every project chat's prompt within its 5 % share (cap 1.5k tokens), a Brief card on the project page. The Wiki card stays as it is for now; it becomes part of a Memory view with Phase 2.
 
 **Phase 2: threads.** Thread fields (migration v30), states, the thread list on the project page, report capture at stop, live "Recent" memory lines, worktree per code thread with Merge / Open PR / Discard. Starter cards from Phase 1 start threads. No coordinator yet: you start threads yourself, and the queue runs them one at a time.
 

@@ -4,6 +4,7 @@ mod backend;
 mod bakeoff;
 mod board;
 mod branches;
+mod brief;
 mod budget;
 mod cards;
 mod catalog;
@@ -62,6 +63,7 @@ mod skillpacks;
 mod skills;
 mod sleep;
 mod sleepwhen;
+mod starters;
 mod steplimit;
 mod subagent;
 mod think;
@@ -2413,6 +2415,8 @@ fn list_projects(state: State<'_, AppState>) -> AppResult<Vec<projects::Project>
     projects::list(&state.db.lock().unwrap())
 }
 
+/// Creates a project with its wiki on and a seed brief. `wiki: false` is
+/// still honoured for callers that don't want the wiki (tests, headless).
 #[tauri::command]
 fn create_project(
     state: State<'_, AppState>,
@@ -2421,17 +2425,91 @@ fn create_project(
 ) -> AppResult<projects::Project> {
     let conn = state.db.lock().unwrap();
     let p = projects::create(&conn, draft)?;
-    if wiki.unwrap_or(false) {
-        wiki::seed_overview(
-            &conn,
+    if wiki.unwrap_or(true) {
+        wiki::set_enabled(&conn, &state.data_dir, &p.id, true)?;
+        brief::write(
             &state.data_dir,
             &p.id,
-            &p.name,
-            &p.instructions,
-            p.workspace.as_deref(),
+            &brief::seed(&p.name, p.workspace.as_deref()),
         )?;
     }
     Ok(p)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KickoffResult {
+    project: projects::Project,
+    brief: String,
+}
+
+/// Plans a project's start from its goal and folder: a first brief (only
+/// over an untouched seed) and up to three first steps (starters.rs).
+#[tauri::command]
+async fn kickoff_project(
+    state: State<'_, AppState>,
+    id: String,
+    model: Option<String>,
+) -> AppResult<KickoffResult> {
+    let project = projects::get(&state.db.lock().unwrap(), &id)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    let model = project
+        .model
+        .clone()
+        .or(model)
+        .ok_or_else(|| AppError::Other("Pick a model for the project first.".into()))?;
+    let k = starters::suggest(&state, &model, &project).await?;
+    let conn = state.db.lock().unwrap();
+    if !wiki::enabled(&conn, &id)? {
+        wiki::set_enabled(&conn, &state.data_dir, &id, true)?;
+    }
+    let current = brief::read(&state.data_dir, &id);
+    if current.trim().is_empty() || brief::is_seed(&current) {
+        brief::write(
+            &state.data_dir,
+            &id,
+            &starters::brief_text(&project.name, project.workspace.as_deref(), &k),
+        )?;
+    }
+    let project = projects::set_starters(&conn, &id, &k.starters)?;
+    Ok(KickoffResult {
+        project,
+        brief: brief::read(&state.data_dir, &id),
+    })
+}
+
+/// Drops one first step, after it was started or dismissed.
+#[tauri::command]
+fn dismiss_starter(
+    state: State<'_, AppState>,
+    id: String,
+    index: usize,
+) -> AppResult<projects::Project> {
+    let conn = state.db.lock().unwrap();
+    let mut p = projects::get(&conn, &id)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    if index < p.starters.len() {
+        p.starters.remove(index);
+    }
+    projects::set_starters(&conn, &id, &p.starters)
+}
+
+/// The project's brief, or empty when it has none yet (saving starts one).
+#[tauri::command]
+fn get_brief(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    let conn = state.db.lock().unwrap();
+    let p = projects::get(&conn, &id)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    Ok(brief::read(&state.data_dir, &p.id))
+}
+
+#[tauri::command]
+fn save_brief(state: State<'_, AppState>, id: String, text: String) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    if !wiki::enabled(&conn, &id)? {
+        wiki::set_enabled(&conn, &state.data_dir, &id, true)?;
+    }
+    brief::write(&state.data_dir, &id, &text)
 }
 
 #[tauri::command]
@@ -4246,6 +4324,10 @@ pub fn run() {
             set_chat_project,
             new_project_chat,
             project_context,
+            kickoff_project,
+            dismiss_starter,
+            get_brief,
+            save_brief,
             project_usage,
             get_quick_ask,
             set_quick_ask,

@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box,
   Button,
-  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   TextField,
   Typography,
 } from "@mui/material";
@@ -16,8 +14,6 @@ import type { ProjectDraft } from "../api";
 
 export interface NewProject {
   draft: ProjectDraft;
-  /** Start the project's wiki with an overview page from `about`. */
-  wiki: boolean;
 }
 
 interface Props {
@@ -28,7 +24,7 @@ interface Props {
   /** Opens a folder picker; null when the person cancels. */
   onChooseFolder: () => Promise<string | null>;
   /** Values to open with, for the preview and tests. */
-  initial?: { name?: string; about?: string; folder?: string | null };
+  initial?: { name?: string; goal?: string; folder?: string | null };
 }
 
 /** The last part of a path, for a project name taken from its folder. */
@@ -38,15 +34,15 @@ export function folderName(path: string): string {
 }
 
 /**
- * Asks what a new project is before it exists: a name, what it's about and,
- * if it has one, its folder. What it's about becomes the instructions every
- * chat reads first, and the first page of its wiki.
+ * Asks what a new project is for before it exists: a name, the goal and, if
+ * it has one, its folder. Every chat reads the goal, and right after the
+ * project is created the model reads the goal and the folder to write a
+ * first brief and suggest first steps.
  */
 export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, initial }: Props) {
   const [name, setName] = useState("");
-  const [about, setAbout] = useState("");
+  const [goal, setGoal] = useState("");
   const [folder, setFolder] = useState<string | null>(null);
-  const [wiki, setWiki] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const nameTouched = useRef(false);
@@ -54,13 +50,12 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
   useEffect(() => {
     if (!open) return;
     setName(initial?.name ?? "");
-    setAbout(initial?.about ?? "");
+    setGoal(initial?.goal ?? "");
     setFolder(initial?.folder ?? null);
-    setWiki(true);
     setBusy(false);
     setProblem(null);
     nameTouched.current = !!initial?.name;
-  }, [open, initial?.name, initial?.about, initial?.folder]);
+  }, [open, initial?.name, initial?.goal, initial?.folder]);
 
   const choose = async () => {
     const picked = await onChooseFolder();
@@ -75,8 +70,7 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
     setProblem(null);
     try {
       await onCreate({
-        draft: { name: name.trim(), instructions: about.trim(), workspace: folder, model: null, files: [] },
-        wiki,
+        draft: { name: name.trim(), goal: goal.trim(), instructions: "", workspace: folder, model: null, files: [] },
       });
     } catch (e) {
       setProblem(String(e).replace(/^Error: /, ""));
@@ -91,7 +85,7 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
       </DialogTitle>
       <DialogContent>
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
-          A project keeps related chats together. Each chat in it starts in its folder and knows what it's about.
+          A project keeps related work together. Tell it what you're trying to get done, and it will suggest where to start. Every chat in it knows the goal and works in its folder.
         </Typography>
         <Box
           component="form"
@@ -120,15 +114,15 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
             minRows={3}
             maxRows={10}
             size="small"
-            label="What's it about?"
-            value={about}
-            onChange={(e) => setAbout(e.target.value)}
+            label="What are you trying to get done?"
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void create();
             }}
-            placeholder="For example: A browser Breakout game in TypeScript with 4 levels. I want it playable on an iPad, and I keep the tests passing."
-            helperText="Every chat in the project reads this first. You can change it later under Instructions."
-            slotProps={{ inputLabel: { shrink: true }, formHelperText: { sx: { mx: 0, fontSize: 11.5 } } }}
+            placeholder="For example: Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad."
+            helperText="The goal. Every chat reads it, and it's what first steps are planned from. You can change it later."
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 1000 }, formHelperText: { sx: { mx: 0, fontSize: 11.5 } } }}
           />
           <Box>
             <Typography sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Folder</Typography>
@@ -169,20 +163,6 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
               )}
             </Box>
           </Box>
-          <FormControlLabel
-            sx={{ alignItems: "flex-start", mx: 0 }}
-            control={<Checkbox size="small" checked={wiki} onChange={(e) => setWiki(e.target.checked)} sx={{ mt: -0.5, ml: -0.75 }} />}
-            label={
-              <Box>
-                <Typography sx={{ fontSize: 13 }}>Start a project wiki</Typography>
-                <Typography sx={{ fontSize: 11.5, color: "var(--oh-label-3)", lineHeight: 1.45 }}>
-                  {about.trim()
-                    ? "Its first page is what you wrote above. Chats add to it as they learn the project."
-                    : "Chats file what they learn about the project, so later chats don't start from scratch."}
-                </Typography>
-              </Box>
-            }
-          />
           <button type="submit" hidden aria-hidden tabIndex={-1} />
         </Box>
         {problem && (

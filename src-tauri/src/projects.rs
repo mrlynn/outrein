@@ -14,6 +14,7 @@ use crate::error::{AppError, AppResult};
 pub const FILES_BUDGET: usize = 60_000;
 pub const MAX_FILES: usize = 20;
 pub const MAX_INSTRUCTIONS: usize = 8_000;
+pub const MAX_GOAL: usize = 1_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,10 @@ pub struct Project {
     pub workspace: Option<String>,
     pub model: Option<String>,
     pub files: Vec<Attachment>,
+    /// What the person is trying to get done. Every chat reads it.
+    pub goal: String,
+    /// First steps suggested for the goal, until started or dismissed.
+    pub starters: Vec<crate::starters::Starter>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -41,6 +46,8 @@ pub struct ProjectDraft {
     pub model: Option<String>,
     #[serde(default)]
     pub files: Vec<Attachment>,
+    #[serde(default)]
+    pub goal: String,
 }
 
 fn clean(d: ProjectDraft) -> AppResult<ProjectDraft> {
@@ -51,6 +58,11 @@ fn clean(d: ProjectDraft) -> AppResult<ProjectDraft> {
     if d.instructions.chars().count() > MAX_INSTRUCTIONS {
         return Err(AppError::Other(format!(
             "Instructions can be up to {MAX_INSTRUCTIONS} characters. Put longer material in a project file."
+        )));
+    }
+    if d.goal.chars().count() > MAX_GOAL {
+        return Err(AppError::Other(format!(
+            "A goal can be up to {MAX_GOAL} characters. Put the detail in the brief or instructions."
         )));
     }
     if d.files.len() > MAX_FILES {
@@ -65,11 +77,13 @@ fn clean(d: ProjectDraft) -> AppResult<ProjectDraft> {
         workspace: blank(d.workspace),
         model: blank(d.model),
         files: d.files,
+        goal: d.goal.trim().to_string(),
     })
 }
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Project> {
     let files: String = r.get(5)?;
+    let starters: String = r.get(9)?;
     Ok(Project {
         id: r.get(0)?,
         name: r.get(1)?,
@@ -77,12 +91,15 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Project> {
         workspace: r.get(3)?,
         model: r.get(4)?,
         files: serde_json::from_str(&files).unwrap_or_default(),
+        goal: r.get(8)?,
+        starters: serde_json::from_str(&starters).unwrap_or_default(),
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
     })
 }
 
-const COLUMNS: &str = "id, name, instructions, workspace, model, files, created_at, updated_at";
+const COLUMNS: &str =
+    "id, name, instructions, workspace, model, files, created_at, updated_at, goal, starters";
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Project>> {
     let mut stmt = conn.prepare(&format!(
@@ -116,12 +133,14 @@ pub fn create(conn: &Connection, draft: ProjectDraft) -> AppResult<Project> {
         workspace: d.workspace,
         model: d.model,
         files: d.files,
+        goal: d.goal,
+        starters: Vec::new(),
         created_at: ts.clone(),
         updated_at: ts,
     };
     conn.execute(
-        "INSERT INTO projects (id, name, instructions, workspace, model, files, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![p.id, p.name, p.instructions, p.workspace, p.model, files_json(&p.files)?, p.created_at, p.updated_at],
+        "INSERT INTO projects (id, name, instructions, workspace, model, files, created_at, updated_at, goal) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![p.id, p.name, p.instructions, p.workspace, p.model, files_json(&p.files)?, p.created_at, p.updated_at, p.goal],
     )?;
     Ok(p)
 }
@@ -129,8 +148,8 @@ pub fn create(conn: &Connection, draft: ProjectDraft) -> AppResult<Project> {
 pub fn update(conn: &Connection, id: &str, draft: ProjectDraft) -> AppResult<Project> {
     let d = clean(draft)?;
     let n = conn.execute(
-        "UPDATE projects SET name = ?2, instructions = ?3, workspace = ?4, model = ?5, files = ?6, updated_at = ?7 WHERE id = ?1",
-        params![id, d.name, d.instructions, d.workspace, d.model, files_json(&d.files)?, db::now()],
+        "UPDATE projects SET name = ?2, instructions = ?3, workspace = ?4, model = ?5, files = ?6, updated_at = ?7, goal = ?8 WHERE id = ?1",
+        params![id, d.name, d.instructions, d.workspace, d.model, files_json(&d.files)?, db::now(), d.goal],
     )?;
     if n == 0 {
         return Err(AppError::Other("That project no longer exists.".into()));
@@ -155,6 +174,20 @@ pub fn set_folder(conn: &Connection, id: &str, folder: &str) -> AppResult<Projec
 }
 
 /// Deletes the project. Its chats stay, outside any project.
+/// Replaces the suggested first steps (after a suggestion, a start or a dismiss).
+pub fn set_starters(
+    conn: &Connection,
+    id: &str,
+    starters: &[crate::starters::Starter],
+) -> AppResult<Project> {
+    let json = serde_json::to_string(starters).map_err(|e| AppError::Other(e.to_string()))?;
+    conn.execute(
+        "UPDATE projects SET starters = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, json, db::now()],
+    )?;
+    get(conn, id)?.ok_or_else(|| AppError::Other("That project no longer exists.".into()))
+}
+
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE conversations SET project_id = NULL WHERE project_id = ?1",
@@ -265,10 +298,13 @@ pub fn prompt(p: &Project) -> Option<String> {
 /// sharing `files` characters (see `budget.rs`). Files that don't fit are
 /// named, so the model knows they exist.
 pub fn prompt_within(p: &Project, instructions: usize, files: usize) -> Option<String> {
-    if p.instructions.trim().is_empty() && p.files.is_empty() {
+    if p.instructions.trim().is_empty() && p.files.is_empty() && p.goal.trim().is_empty() {
         return None;
     }
     let mut out = format!("This chat is part of the project \"{}\".", p.name);
+    if !p.goal.trim().is_empty() {
+        out.push_str(&format!("\nThe project's goal: {}", p.goal.trim()));
+    }
     if !p.instructions.trim().is_empty() {
         out.push_str("\n\nThe person's instructions for every chat in this project:\n");
         out.push_str(&crate::budget::clip(
@@ -336,9 +372,22 @@ mod tests {
                 workspace: Some(" ".into()),
                 model: Some("ollama::qwen3:8b".into()),
                 files: vec![file("notes.md", "hello")],
+                goal: "  Ship the site.  ".into(),
             },
         )
         .unwrap();
+        assert_eq!(a.goal, "Ship the site.");
+        let a = set_starters(
+            &conn,
+            &a.id,
+            &[crate::starters::Starter {
+                title: "Map it".into(),
+                brief: "Read the code.".into(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(get(&conn, &a.id).unwrap().unwrap().starters, a.starters);
+        assert_eq!(a.starters.len(), 1);
         assert_eq!(a.name, "Alpha");
         assert_eq!(a.instructions, "Use British spelling.");
         assert_eq!(a.workspace, None);
@@ -402,10 +451,18 @@ mod tests {
             workspace: None,
             model: None,
             files: vec![],
+            goal: String::new(),
+            starters: vec![],
             created_at: String::new(),
             updated_at: String::new(),
         };
         assert!(prompt(&p).is_none());
+        p.goal = "Grow tomatoes.".into();
+        assert!(
+            prompt(&p)
+                .unwrap()
+                .contains("The project's goal: Grow tomatoes.")
+        );
         p.instructions = "Answer in metric units.".into();
         p.files = vec![
             file("beds.md", "Three raised beds, 1.2 m by 2.4 m."),
@@ -463,18 +520,16 @@ mod tests {
             },
         )
         .unwrap();
-        crate::wiki::seed_overview(
-            &conn,
+        crate::wiki::set_enabled(&conn, &data, &keep.id, true).unwrap();
+        crate::brief::write(
             &data,
             &keep.id,
-            &keep.name,
-            &keep.instructions,
-            keep.workspace.as_deref(),
+            &crate::brief::seed(&keep.name, keep.workspace.as_deref()),
         )
         .unwrap();
         let wiki_dir = crate::wiki::dir(&data, &keep.id).unwrap();
-        let overview = std::fs::read_to_string(wiki_dir.join("pages/overview.md")).unwrap();
-        assert!(overview.starts_with("# Keep\n\nA game."));
+        let brief = std::fs::read_to_string(wiki_dir.join("pages/brief.md")).unwrap();
+        assert!(brief.starts_with("# Keep brief"));
         assert!(crate::wiki::enabled(&conn, &keep.id).unwrap());
         let a = new_chat(&conn, &keep.id, None).unwrap();
 
