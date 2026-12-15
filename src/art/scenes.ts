@@ -2,11 +2,11 @@
  * Story plates: the landscape plates with something on the land that says what
  * the greeting says. A windmill turning while threads work, cottages lighting
  * up at dusk, a field in rows for a garden project, a boat on a weekend, a
- * window and a candle late at night.
+ * window and a candle late at night, a gate standing open for a return.
  */
 import { Batch, cloud, engrave, rng, type Ground, type Plate } from "./engrave";
 
-export type Story = "fields" | "windmill" | "dusk" | "window" | "harbor";
+export type Story = "fields" | "windmill" | "dusk" | "window" | "harbor" | "gate";
 
 type Pt = [number, number];
 
@@ -264,6 +264,53 @@ function harbor(b: Batch, g: Ground) {
   void cloud;
 }
 
+/** A path through a fence, its gate swung open toward us. */
+function gate(b: Batch, g: Ground) {
+  const { w, h, r } = g;
+  const cx = w * 0.5;
+  const fy = h * 0.86;
+  // The path: two edges from the foot of the plate to a point below the sun.
+  const edge = (side: number) => (t: number): Pt => [cx + side * (5 + t * t * 105) + Math.sin(t * 3) * 14 * t, h * 0.64 + (h - h * 0.64) * t];
+  const ground: Pt[] = [];
+  for (let t = 0.12; t <= 1.001; t += 0.04) ground.push(edge(-1)(t));
+  for (let t = 1; t >= 0.12; t -= 0.04) ground.push(edge(1)(t));
+  b.knock("things", ground);
+  b.line("things", ground.slice(0, ground.length / 2), 0.9);
+  b.line("things", ground.slice(ground.length / 2), 0.9);
+  for (let t = 0.3; t < 1; t += 0.07) {
+    const [x0, y] = edge(-1)(t);
+    const [x1] = edge(1)(t);
+    if (r() < 0.6) b.line("things", [[x0 + 6 + r() * 10, y], [x0 + 10 + r() * 16, y]], 0.4, 0.7);
+    if (r() < 0.6) b.line("things", [[x1 - 10 - r() * 16, y], [x1 - 6 - r() * 10, y]], 0.4, 0.7);
+  }
+  // The fence: posts and two rails each side, stopping at the gateposts.
+  const [lgx] = edge(-1)(0.86);
+  const [rgx] = edge(1)(0.86);
+  for (const side of [-1, 1]) {
+    const gx = side < 0 ? lgx - 6 : rgx + 6;
+    const far = side < 0 ? w * 0.08 : w * 0.92;
+    for (let k = 0; k <= 7; k++) {
+      const x = gx + ((far - gx) * k) / 7;
+      const ph = k === 0 ? 40 : 30 - k * 1.6;
+      body(b, [[x - 3, fy + 4], [x - 3, fy - ph], [x + 3, fy - ph - 2], [x + 3, fy + 4]], 2, 0.5);
+    }
+    for (const rail of [18, 6]) b.line("things", [[gx, fy - rail], [far, fy - rail + 2]], 0.9);
+  }
+  // The gate, swung open on the right post: a parallelogram seen from its edge.
+  const hx = rgx + 6;
+  const gw = 64;
+  const leaf: Pt[] = [
+    [hx, fy - 34],
+    [hx + gw * 0.55, fy - 26],
+    [hx + gw * 0.55, fy + 10],
+    [hx, fy + 2],
+  ];
+  b.knock("things", leaf);
+  b.line("things", [...leaf, leaf[0]], 1);
+  for (const t of [0.2, 0.55, 0.85]) b.line("things", [[hx, fy - 34 + 36 * t], [hx + gw * 0.55, fy - 26 + 36 * t]], 0.8);
+  b.line("things", [[hx, fy + 2], [hx + gw * 0.55, fy - 26]], 0.8);
+}
+
 /** Draws a story plate. */
 export function story(kind: Story, seed = 11): Plate {
   switch (kind) {
@@ -275,6 +322,8 @@ export function story(kind: Story, seed = 11): Plate {
       return engrave({ scene: "dawn", seed: seed + 7, sunX: 0.74, sunScale: 1.35, rays: "short", dayStars: 26, clouds: [[0.55, 0.22, 0.7], [0.92, 0.42, 0.8]], decorate: dusk });
     case "window":
       return windowScene(seed);
+    case "gate":
+      return engrave({ scene: "dawn", seed: seed + 9, sunX: 0.5, decorate: gate });
     case "harbor":
       return engrave({ scene: "dawn", seed: seed + 5, sunX: HARBOR_SUN, sunScale: 1.1, rays: "short", clouds: [[0.15, 0.3, 0.8], [0.5, 0.2, 0.7]], decorate: harbor });
   }

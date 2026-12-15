@@ -14,12 +14,15 @@ const KEY: &str = "memory";
 pub const REMEMBER_TOOL: &str = "remember";
 pub const MAX_ABOUT: usize = 4_000;
 pub const MAX_MEMORY: usize = 500;
+pub const MAX_NAME: usize = 60;
 /// Memories share this many characters of the prompt, newest first.
 pub const MEMORY_BUDGET: usize = 6_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MemorySettings {
+    /// What the person likes to be called. Greetings use it, and so do models.
+    pub name: String,
     /// What the person wants every model to know about them.
     pub about_you: String,
     /// How they like answers: tone, length, format.
@@ -33,6 +36,7 @@ pub struct MemorySettings {
 impl Default for MemorySettings {
     fn default() -> Self {
         Self {
+            name: String::new(),
             about_you: String::new(),
             style: String::new(),
             use_memories: true,
@@ -48,8 +52,14 @@ pub fn load(conn: &Connection) -> AppResult<MemorySettings> {
 }
 
 pub fn save(conn: &Connection, mut s: MemorySettings) -> AppResult<MemorySettings> {
+    s.name = s.name.split_whitespace().collect::<Vec<_>>().join(" ");
     s.about_you = s.about_you.trim().to_string();
     s.style = s.style.trim().to_string();
+    if s.name.chars().count() > MAX_NAME {
+        return Err(AppError::Other(format!(
+            "Keep the name under {MAX_NAME} characters."
+        )));
+    }
     if s.about_you.chars().count() > MAX_ABOUT || s.style.chars().count() > MAX_ABOUT {
         return Err(AppError::Other(format!(
             "Keep each box under {MAX_ABOUT} characters."
@@ -167,6 +177,14 @@ pub fn prompt_within(
 ) -> Option<String> {
     let mut parts = Vec::new();
     let mut left = budget;
+    if !settings.name.is_empty() {
+        let line = format!(
+            "The person you are helping likes to be called {}.",
+            settings.name
+        );
+        left = left.saturating_sub(line.chars().count());
+        parts.push(line);
+    }
     if !settings.about_you.is_empty() {
         let about =
             crate::budget::clip(&settings.about_you, left.saturating_mul(2) / 3, "About you");
@@ -267,6 +285,7 @@ mod tests {
         let saved = save(
             &conn,
             MemorySettings {
+                name: "  Michael   ".into(),
                 about_you: "  I'm a developer advocate. ".into(),
                 style: "Short answers.".into(),
                 use_memories: true,
@@ -275,6 +294,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved.about_you, "I'm a developer advocate.");
+        assert_eq!(saved.name, "Michael");
         assert_eq!(load(&conn).unwrap(), saved);
         assert!(!offered(&conn).unwrap());
         assert!(

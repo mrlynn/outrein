@@ -5,8 +5,26 @@ import { api, type Memory, type MemorySettings } from "../api";
 import { formatWhen } from "../ui/format";
 
 const MAX_ABOUT = 4000;
+const MAX_NAME = 60;
 
-function PersonalField({ label, help, value, onChange, onBlur, placeholder }: { label: string; help: string; value: string; onChange: (v: string) => void; onBlur: () => void; placeholder: string }) {
+function PersonalField({
+  label,
+  help,
+  value,
+  onChange,
+  onBlur,
+  placeholder,
+  single = false,
+}: {
+  label: string;
+  help: string;
+  value: string;
+  onChange: (v: string) => void;
+  onBlur: () => void;
+  placeholder: string;
+  /** One line, such as a name. */
+  single?: boolean;
+}) {
   return (
     <Box>
       <Typography component="label" htmlFor={`mem-${label}`} sx={{ display: "block", fontSize: 15, fontWeight: 600 }}>
@@ -15,15 +33,17 @@ function PersonalField({ label, help, value, onChange, onBlur, placeholder }: { 
       <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 0.75 }}>{help}</Typography>
       <InputBase
         id={`mem-${label}`}
-        multiline
-        minRows={3}
-        maxRows={10}
+        multiline={!single}
+        minRows={single ? undefined : 3}
+        maxRows={single ? undefined : 10}
         value={value}
-        onChange={(e) => onChange(e.target.value.slice(0, MAX_ABOUT))}
+        onChange={(e) => onChange(e.target.value.slice(0, single ? MAX_NAME : MAX_ABOUT))}
+        onKeyDown={single ? (e) => e.key === "Enter" && (e.target as HTMLInputElement).blur() : undefined}
         onBlur={onBlur}
         placeholder={placeholder}
         sx={{
-          width: "100%",
+          width: single ? 320 : "100%",
+          maxWidth: "100%",
           fontSize: 15,
           lineHeight: 1.5,
           p: 1.25,
@@ -124,6 +144,15 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
         Every chat, Quick Ask included, reads this before your first message. It stays on this Mac and goes only to the
         model you are chatting with.
       </Typography>
+      <PersonalField
+        single
+        label="What should I call you?"
+        help="The home screen greets you by it now and then, and models use it."
+        placeholder="Your first name"
+        value={settings.name ?? ""}
+        onChange={(v) => setSettings({ ...settings, name: v })}
+        onBlur={() => save(settings)}
+      />
       <PersonalField
         label="About you"
         help="What should every model know about you?"

@@ -57,6 +57,7 @@ import FlagIcon from "@mui/icons-material/FlagOutlined";
 import { GoalDialog } from "./components/GoalDialog";
 import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
+import { NIGHT_FRESH_MS, lastSeen, pickGreeting } from "./ui/greeting";
 import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
@@ -1569,19 +1570,29 @@ export default function App() {
   const [latestNight, setLatestNight] = useState<NightSummary | null>(null);
   // A project thread whose changes wait for review, for the home screen's Review changes.
   const [reviewThread, setReviewThread] = useState<Thread | null>(null);
+  // What the greeting knows: threads at work and in review, last night, the person's name.
+  const [homeFacts, setHomeFacts] = useState<{ threads: Thread[]; night: NightSummary | null; name: string }>({ threads: [], night: null, name: "" });
   useEffect(() => {
     if (!empty || !isTauri()) return;
     let live = true;
     api
       .sleepNights()
       .then((nights) => {
-        if (live) setLatestNight(nights.find((n) => n.summary && (n.pending > 0 || !n.seen)) ?? null);
+        if (!live) return;
+        setLatestNight(nights.find((n) => n.summary && (n.pending > 0 || !n.seen)) ?? null);
+        setHomeFacts((f) => ({ ...f, night: nights.find((n) => n.status === "done") ?? null }));
       })
       .catch(() => {});
     Promise.all(projects.map((p) => api.listThreads(p.id).catch(() => [] as Thread[])))
       .then((all) => {
-        if (live) setReviewThread(all.flat().find((t) => t.state === "review") ?? null);
+        if (!live) return;
+        setReviewThread(all.flat().find((t) => t.state === "review") ?? null);
+        setHomeFacts((f) => ({ ...f, threads: all.flat() }));
       })
+      .catch(() => {});
+    api
+      .getMemorySettings()
+      .then((m) => live && setHomeFacts((f) => ({ ...f, name: m.name ?? "" })))
       .catch(() => {});
     return () => {
       live = false;
@@ -1753,6 +1764,25 @@ export default function App() {
         }
       />
   );
+
+  // The greeting and its plate, from what the app knows right now.
+  const greeting = useMemo(() => {
+    const now = new Date();
+    const reviews = homeFacts.threads.filter((t) => t.state === "review");
+    const night = homeFacts.night;
+    const fresh = night?.endedAt && now.getTime() - Date.parse(night.endedAt) < NIGHT_FRESH_MS;
+    const project = draftProject ?? [...projects].filter((p) => p.goal.trim()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    return pickGreeting({
+      now,
+      name: homeFacts.name,
+      working: homeFacts.threads.filter((t) => t.state === "working").length,
+      review: reviews.length ? { count: reviews.length, title: reviews[0].title } : null,
+      night: fresh && night ? { pending: night.pending, endedAt: night.endedAt } : null,
+      lastSeen: lastSeen(now),
+      project: project ? { name: project.name, goal: project.goal } : null,
+    });
+    // A new chat screen picks again; the hour is read when it does.
+  }, [homeFacts, draftProject, projects, empty]);
 
   // What the home screen offers besides the composer.
   const dreamTeaser: DreamTeaser | null = latestNight
@@ -2097,7 +2127,7 @@ export default function App() {
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             {empty ? (
-              <HomeView composer={composerEl} actions={homeActions} dream={dreamTeaser}>
+              <HomeView greeting={greeting.text} plate={greeting.plate} composer={composerEl} actions={homeActions} dream={dreamTeaser}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}

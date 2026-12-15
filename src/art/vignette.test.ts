@@ -29,3 +29,20 @@ describe("dreaming plate", () => {
     expect(clouds(dreaming)).toBeGreaterThan(clouds(engrave({ scene: "night" })));
   });
 });
+
+describe("story plates", () => {
+  it.each(["fields", "windmill", "dusk", "window", "harbor", "gate"] as const)("draws %s the same way every time", async (kind) => {
+    const { story } = await import("./scenes");
+    const plate = story(kind);
+    expect(plate).toEqual(story(kind));
+    expect(plate.strokes.some((s) => s.knock)).toBe(true);
+    expect(plate.strokes.length).toBeLessThan(80);
+  });
+
+  it("gives the windmill a hub to turn its sails about", async () => {
+    const { story } = await import("./scenes");
+    const plate = story("windmill");
+    expect(plate.sailHub).toBeDefined();
+    expect(plate.strokes.some((s) => s.layer === "sails")).toBe(true);
+  });
+});

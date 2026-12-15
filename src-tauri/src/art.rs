@@ -23,6 +23,12 @@ const DREAMING: &str = include_str!("art/dreaming.txt");
 const TREE: &str = include_str!("art/tree.txt");
 const PATH: &str = include_str!("art/path.txt");
 const LANTERN: &str = include_str!("art/lantern.txt");
+const FIELDS: &str = include_str!("art/fields.txt");
+const WINDMILL: &str = include_str!("art/windmill.txt");
+const DUSK: &str = include_str!("art/dusk.txt");
+const WINDOW: &str = include_str!("art/window.txt");
+const HARBOR: &str = include_str!("art/harbor.txt");
+const GATE: &str = include_str!("art/gate.txt");
 
 const TAGLINE: &str = "open-weight agent harness";
 
@@ -47,10 +53,22 @@ pub enum Piece {
     Path,
     /// Empty-state vignette: a lantern on a post.
     Lantern,
+    /// Greeting plate: a field in rows under the sun, for a project under way.
+    Fields,
+    /// Greeting plate: a windmill turning, while threads work.
+    Windmill,
+    /// Greeting plate: cottages at dusk with smoke rising, for the evening.
+    Dusk,
+    /// Greeting plate: a night window with a cup and a candle, for late hours.
+    Window,
+    /// Greeting plate: a sailboat on a lake, for the weekend.
+    Harbor,
+    /// Greeting plate: a gate open on a path, for a return after days away.
+    Gate,
 }
 
 impl Piece {
-    pub const ALL: [Piece; 9] = [
+    pub const ALL: [Piece; 15] = [
         Piece::Logo,
         Piece::Banner,
         Piece::Compact,
@@ -60,6 +78,12 @@ impl Piece {
         Piece::Tree,
         Piece::Path,
         Piece::Lantern,
+        Piece::Fields,
+        Piece::Windmill,
+        Piece::Dusk,
+        Piece::Window,
+        Piece::Harbor,
+        Piece::Gate,
     ];
 }
 
@@ -312,6 +336,12 @@ pub fn render(piece: Piece, style: &Style) -> String {
         Piece::Tree => plate(style, TREE),
         Piece::Path => plate(style, PATH),
         Piece::Lantern => plate(style, LANTERN),
+        Piece::Fields => plate(style, FIELDS),
+        Piece::Windmill => plate(style, WINDMILL),
+        Piece::Dusk => plate(style, DUSK),
+        Piece::Window => plate(style, WINDOW),
+        Piece::Harbor => plate(style, HARBOR),
+        Piece::Gate => plate(style, GATE),
     }
 }
 
