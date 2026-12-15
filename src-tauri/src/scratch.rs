@@ -314,7 +314,8 @@ pub fn image_mime(path: &str) -> Option<&'static str> {
 /// the chat's folder only, at most [`MAX_PANEL_IMAGE_BYTES`].
 pub fn read_image(conn: &Connection, data_dir: &Path, conv: &str, path: &str) -> AppResult<String> {
     use base64::Engine;
-    let mime = image_mime(path).ok_or_else(|| AppError::Other(format!("{path} is not an image the app can show")))?;
+    let mime = image_mime(path)
+        .ok_or_else(|| AppError::Other(format!("{path} is not an image the app can show")))?;
     let full = resolve_file(conn, data_dir, conv, path)?;
     let meta = std::fs::metadata(&full)?;
     if !meta.is_file() {
