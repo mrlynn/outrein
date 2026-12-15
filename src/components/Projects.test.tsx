@@ -7,7 +7,7 @@ import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { NewProjectDialog, folderName } from "./NewProjectDialog";
 import { StaticFeatures } from "../features";
 import { runState } from "../runState";
-import type { Attachment, Conversation, ModelEntry, Project } from "../api";
+import type { Attachment, Conversation, ModelEntry, Project, Thread } from "../api";
 
 const status = { modelCount: 1, reachable: ["Ollama"], unreachable: [], loading: false };
 
@@ -307,9 +307,11 @@ describe("Goal, first steps and brief", () => {
     const steps = screen.getByRole("region", { name: "First steps" });
     expect(within(steps).getByText("Propose what goes in each bed.")).toBeTruthy();
     await user.click(within(steps).getByRole("button", { name: "Start Plan the beds" }));
-    expect(onStarter).toHaveBeenCalledWith(0, true);
+    expect(onStarter).toHaveBeenCalledWith(0, "start");
+    await user.click(within(steps).getByRole("button", { name: "Queue Plan the beds" }));
+    expect(onStarter).toHaveBeenCalledWith(0, "queue");
     await user.click(within(steps).getByRole("button", { name: "Dismiss Sowing calendar" }));
-    expect(onStarter).toHaveBeenCalledWith(1, false);
+    expect(onStarter).toHaveBeenCalledWith(1, "dismiss");
     await user.click(within(steps).getByRole("button", { name: "Suggest Again" }));
     expect(onSuggest).toHaveBeenCalled();
 
@@ -335,5 +337,88 @@ describe("Goal, first steps and brief", () => {
   it("hides first steps when there is no goal and nothing suggested", () => {
     render(<ProjectView project={garden} chats={[]} models={[model]} {...h()} briefFixture="" />);
     expect(screen.queryByRole("region", { name: "First steps" })).toBeNull();
+  });
+});
+
+describe("Threads", () => {
+  const thread = (id: string, state: Thread["state"], extra: Partial<Thread> = {}): Thread => ({
+    id,
+    projectId: "p1",
+    title: `Thread ${id}`,
+    state,
+    brief: `Brief ${id}`,
+    report: null,
+    branch: null,
+    workspace: null,
+    changed: [],
+    queuePos: null,
+    updatedAt: new Date().toISOString(),
+    ...extra,
+  });
+  const h = () => ({
+    onSave: vi.fn(async () => {}),
+    onDelete: vi.fn(),
+    onNewChat: vi.fn(),
+    onOpenChat: vi.fn(),
+    onChooseFolder: vi.fn(async () => null),
+  });
+
+  it("starts or queues a new thread from the page", async () => {
+    const user = userEvent.setup();
+    const onStartThread = vi.fn(async () => {});
+    render(<ProjectView project={garden} chats={[]} models={[model]} {...h()} briefFixture="" onStartThread={onStartThread} />);
+    const box = screen.getByRole("textbox", { name: "What should the thread do?" });
+    await user.type(box, "Add sound effects");
+    await user.click(screen.getByRole("button", { name: "Queue" }));
+    expect(onStartThread).toHaveBeenCalledWith("Add sound effects", true);
+    await user.type(box, "Fix the paddle");
+    await user.click(screen.getByRole("button", { name: "Start Thread" }));
+    expect(onStartThread).toHaveBeenCalledWith("Fix the paddle", false);
+  });
+
+  it("lists threads by state, offers review actions, and keeps other chats apart", async () => {
+    const user = userEvent.setup();
+    const handlers = h();
+    const onMerge = vi.fn(async () => {});
+    const onDiscard = vi.fn(async () => Promise.reject(new Error("the main checkout has uncommitted changes")));
+    const onRun = vi.fn();
+    const threads = [
+      thread("t1", "review", { report: "Added beep.wav.", branch: "openharness/add-sound", changed: ["src/sound.ts", "beep.wav"] }),
+      thread("t2", "queued"),
+      thread("t3", "done", { report: "Paddle is faster." }),
+    ];
+    render(
+      <ProjectView
+        project={garden}
+        chats={[chat("t1", "Thread t1", "p1"), chat("c9", "Just asking", "p1")]}
+        models={[model]}
+        {...handlers}
+        briefFixture=""
+        threads={threads}
+        onRunThread={onRun}
+        onMergeThread={onMerge}
+        onDiscardThread={onDiscard}
+      />,
+    );
+    const list = screen.getByRole("region", { name: "Threads" });
+    const review = within(list).getByRole("listitem", { name: "Thread t1, Ready for review" });
+    expect(within(review).getByText(/openharness\/add-sound · 2 files changed/)).toBeTruthy();
+    await user.click(within(review).getByRole("button", { name: "Merge" }));
+    expect(onMerge).toHaveBeenCalledWith(threads[0]);
+    await user.click(within(review).getByRole("button", { name: "Discard" }));
+    expect((await within(review).findByRole("alert")).textContent).toContain("uncommitted changes");
+    await user.click(within(list).getByRole("button", { name: "Run Now" }));
+    expect(onRun).toHaveBeenCalledWith(threads[1]);
+    expect(within(list).getByText("Paddle is faster.")).toBeTruthy();
+    await user.click(within(list).getByRole("button", { name: "Thread t3" }));
+    expect(handlers.onOpenChat).toHaveBeenCalledWith("t3");
+    const others = screen.getByRole("navigation", { name: "Chats in Garden" });
+    expect(within(others).queryByText("Thread t1")).toBeNull();
+    expect(within(others).getByText("Just asking")).toBeTruthy();
+  });
+
+  it("offers Run Now only when nothing is working", () => {
+    render(<ProjectView project={garden} chats={[]} models={[model]} {...h()} briefFixture="" threads={[thread("a", "working"), thread("b", "queued")]} onRunThread={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Run Now" })).toBeNull();
   });
 });

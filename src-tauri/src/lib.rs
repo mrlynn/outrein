@@ -67,6 +67,7 @@ mod starters;
 mod steplimit;
 mod subagent;
 mod think;
+mod threads;
 mod tokens;
 mod tools;
 mod trace;
@@ -2478,6 +2479,95 @@ async fn kickoff_project(
     })
 }
 
+#[tauri::command]
+fn list_threads(state: State<'_, AppState>, project: String) -> AppResult<Vec<threads::Thread>> {
+    threads::list(&state.db.lock().unwrap(), &project)
+}
+
+/// Creates a thread in a project. With `queued` it waits its turn; without,
+/// the app sends its brief straight away. `isolate` gives it its own git
+/// worktree when the project folder is a repository.
+#[tauri::command]
+fn start_thread(
+    state: State<'_, AppState>,
+    project: String,
+    title: Option<String>,
+    brief: String,
+    queued: bool,
+    isolate: Option<bool>,
+    model: Option<String>,
+) -> AppResult<threads::Thread> {
+    threads::create(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        threads::NewThread {
+            project: &project,
+            title: title.as_deref().unwrap_or(""),
+            brief: &brief,
+            queued,
+            isolate: isolate.unwrap_or(true),
+            model,
+        },
+    )
+}
+
+/// Marks a queued (or finished) thread as working, before the app sends to it.
+#[tauri::command]
+fn resume_thread(state: State<'_, AppState>, id: String) -> AppResult<threads::Thread> {
+    threads::start(&state.db.lock().unwrap(), &id)
+}
+
+/// The next queued thread, when nothing in the project is working.
+#[tauri::command]
+fn next_thread(state: State<'_, AppState>, project: String) -> AppResult<Option<threads::Thread>> {
+    threads::next(&state.db.lock().unwrap(), &project)
+}
+
+/// Records how a thread's run ended and, in the background, asks its model
+/// what a later thread must know and files that in the brief (emits
+/// `thread-learned` with the project id when lines were filed). `None` when
+/// the chat isn't a working thread.
+#[tauri::command]
+fn finish_thread(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    cancelled: bool,
+    failed: bool,
+) -> AppResult<Option<threads::Thread>> {
+    let t = threads::finish(
+        &state.db.lock().unwrap(),
+        &id,
+        threads::Outcome { cancelled, failed },
+    )?;
+    if let Some(t) = &t
+        && !cancelled
+        && !failed
+    {
+        let project = t.project_id.clone();
+        let id = t.id.clone();
+        tauri::async_runtime::spawn(async move {
+            let st = app.state::<AppState>();
+            if let Ok(lines) = threads::learn(&st, &id).await
+                && !lines.is_empty()
+            {
+                let _ = app.emit("thread-learned", project);
+            }
+        });
+    }
+    Ok(t)
+}
+
+#[tauri::command]
+fn merge_thread(state: State<'_, AppState>, id: String) -> AppResult<threads::Thread> {
+    threads::merge(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn discard_thread(state: State<'_, AppState>, id: String) -> AppResult<threads::Thread> {
+    threads::discard(&state.db.lock().unwrap(), &id)
+}
+
 /// Drops one first step, after it was started or dismissed.
 #[tauri::command]
 fn dismiss_starter(
@@ -4325,6 +4415,13 @@ pub fn run() {
             new_project_chat,
             project_context,
             kickoff_project,
+            list_threads,
+            start_thread,
+            resume_thread,
+            next_thread,
+            finish_thread,
+            merge_thread,
+            discard_thread,
             dismiss_starter,
             get_brief,
             save_brief,

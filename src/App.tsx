@@ -33,6 +33,7 @@ import {
   type ModelEntry,
   type Profile,
   type Project,
+  type Thread,
   type FolderView,
   type ScratchInfo,
   type LessonFeature,
@@ -866,6 +867,79 @@ export default function App() {
       })
       .catch((e: unknown) => setKickoffs((k) => ({ ...k, [p.id]: { pending: false, error: String(e).replace(/^Error: /, "") } })));
   };
+  // Threads: a project's pieces of work, run one at a time (threads.rs).
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [threadsVersion, setThreadsVersion] = useState(0);
+  const bumpThreads = () => setThreadsVersion((v) => v + 1);
+  useEffect(() => {
+    if (!projectPage) return;
+    let live = true;
+    api
+      .listThreads(projectPage)
+      .then((t) => live && setThreads(t))
+      .catch(() => live && setThreads([]));
+    return () => {
+      live = false;
+    };
+  }, [projectPage, threadsVersion]);
+  useEffect(() => {
+    const unlisten = listen<string>("thread-learned", () => bumpThreads());
+    return () => {
+      void unlisten.then((u) => u());
+    };
+  }, []);
+  /** Opens a thread's chat and sends its brief. */
+  const runThread = async (t: Thread) => {
+    const p = projects.find((x) => x.id === t.projectId);
+    const useModel = p?.model && models.some((m) => m.key === p.model) ? p.model : model;
+    try {
+      if (t.state !== "working") await api.resumeThread(t.id);
+      await loadConversations();
+      selectChat(t.id);
+      bumpThreads();
+      await run.send(useModel, t.brief, useTools, t.id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      void loadConversations();
+      bumpThreads();
+    }
+  };
+  const runThreadRef = useRef(runThread);
+  runThreadRef.current = runThread;
+  /** Starts a thread now, or queues it when another one in the project is working. */
+  const startThread = async (p: Project, brief: string, title: string | null, queued: boolean) => {
+    try {
+      const busyNow = (await api.listThreads(p.id)).some((t) => t.state === "working");
+      const t = await api.startThread(p.id, title, brief, queued || busyNow, p.model ?? (model || null));
+      bumpThreads();
+      if (t.state === "working") await runThreadRef.current(t);
+      else void loadConversations();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const projectPageRef = useRef<string | null>(null);
+  projectPageRef.current = projectPage;
+  // When a thread's run ends: record its state and report, then start the
+  // next queued one if the person is watching (the project page or that thread).
+  useEffect(
+    () =>
+      runState.onFinish((f) => {
+        void (async () => {
+          const t = await api.finishThread(f.conversationId, f.cancelled, f.failed).catch(() => null);
+          if (!t) return;
+          bumpThreads();
+          if (f.cancelled) return;
+          const watching = projectPageRef.current === t.projectId || selectedIdRef.current === t.id;
+          if (!watching) return;
+          const next = await api.nextThread(t.projectId).catch(() => null);
+          if (next) await runThreadRef.current(next);
+        })();
+      }),
+    [],
+  );
+
   const createProject = async ({ draft }: NewProject) => {
     const p = await api.createProject(draft);
     setCreatingProject(false);
@@ -1814,15 +1888,23 @@ export default function App() {
                 currentModel={model || null}
                 kickoff={kickoffs[pageProject.id]}
                 onSuggest={() => kickoff(pageProject)}
-                onStarter={async (index, start) => {
+                onStarter={async (index, action) => {
                   const s = pageProject.starters[index];
                   const saved = await api.dismissStarter(pageProject.id, index);
                   setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
-                  if (start && s) {
-                    newChatInProject(pageProject);
-                    setDraft(s.brief);
-                    focusComposer();
-                  }
+                  if (action !== "dismiss" && s) await startThread(pageProject, s.brief, s.title, action === "queue");
+                }}
+                threads={threads.filter((t) => t.projectId === pageProject.id)}
+                briefVersion={threadsVersion}
+                onStartThread={(brief, queued) => startThread(pageProject, brief, null, queued)}
+                onRunThread={(t) => void runThread(t)}
+                onMergeThread={async (t) => {
+                  await api.mergeThread(t.id);
+                  bumpThreads();
+                }}
+                onDiscardThread={async (t) => {
+                  await api.discardThread(t.id);
+                  bumpThreads();
                 }}
               />
             ) : (
