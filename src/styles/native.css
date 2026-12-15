@@ -17,8 +17,8 @@
   --oh-radius-md: 14px;
   --oh-radius-lg: 18px;
   --oh-radius-xl: 22px;
-  --oh-font: "Source Serif 4 Variable", "Source Serif 4", "New York", ui-serif, Georgia, serif;
-  --oh-font-display: "Source Serif 4 Variable", "Source Serif 4", "New York", ui-serif, Georgia, serif;
+  --oh-font: var(--oh-font-ui);
+  --oh-font-display: var(--oh-font-ui);
   --oh-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --oh-type-caption: 12px;
   --oh-type-small: 13px;
