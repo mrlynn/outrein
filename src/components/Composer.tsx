@@ -194,8 +194,35 @@ export function Composer({
     };
   }, [dropAnywhere, canAttach]);
 
+  // Paste anywhere: ⌘V with nothing editable focused, such as after clicking
+  // in the transcript, still attaches a copied screenshot or image. The field
+  // handles its own pastes, and other fields keep theirs.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!dropAnywhere || !canAttach) return;
+    // WebKit enables Edit > Paste (and so ⌘V) outside a text field only when
+    // a beforepaste handler cancels the event.
+    const before = (e: Event) => {
+      if (!isEditable(e.target)) e.preventDefault();
+    };
+    const paste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || isEditable(e.target)) return;
+      const files = takesFiles ? droppedFiles(e.clipboardData) : imageFiles(e.clipboardData);
+      if (!files.length) return;
+      e.preventDefault();
+      rootRef.current?.querySelector("textarea")?.focus();
+      void takeRef.current(files);
+    };
+    window.addEventListener("beforepaste", before);
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("beforepaste", before);
+      window.removeEventListener("paste", paste);
+    };
+  }, [dropAnywhere, canAttach, takesFiles]);
+
   return (
-    <Box sx={{ px: 3, pb: 2.5, pt: 1, flexShrink: 0 }}>
+    <Box ref={rootRef} sx={{ px: 3, pb: 2.5, pt: 1, flexShrink: 0 }}>
       {windowDrag && (
         <Box
           aria-hidden
@@ -823,15 +850,35 @@ export function ComposerModelButton({ name, onClick, disabled }: { name: string;
   );
 }
 
+/** True for a text field, a text area or editable content, which take their own pastes. */
+export function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly && !target.disabled;
+  if (target instanceof HTMLInputElement) {
+    const textual = ["text", "search", "url", "email", "password", "number", "tel", ""].includes(target.type);
+    return textual && !target.readOnly && !target.disabled;
+  }
+  return false;
+}
+
 /** Shown in the composer when images are attached and the chosen model can't see. */
 export function VisionWarning({
   model,
   source,
   onOverride,
+  alternative,
+  onSwitch,
+  onFind,
 }: {
   model: string;
   source: Vision["source"];
   onOverride: () => void;
+  /** An installed model that can read images, offered in place of this one. */
+  alternative?: string | null;
+  onSwitch?: () => void;
+  /** Opens the model library filtered to models that read images. */
+  onFind?: () => void;
 }) {
   const why =
     source === "server"
@@ -839,19 +886,42 @@ export function VisionWarning({
       : source === "setting"
         ? "image input is turned off for it"
         : "nothing about it says it can read images";
+  const next = alternative
+    ? `Switch to ${alternative}, which can, or remove the images to send.`
+    : onFind
+      ? "None of your installed models can either. Get one that can, or remove the images to send."
+      : "Pick a vision model, or remove the images to send.";
   return (
-    <Box role="note" sx={{ mt: 0.75, display: "flex", alignItems: "baseline", gap: 1, flexWrap: "wrap" }}>
-      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
-        {model} can't read images: {why}. Pick a vision model, or remove the images to send.
+    <Box role="note" sx={{ mt: 0.75, display: "flex", alignItems: "baseline", columnGap: 1.5, rowGap: 0.5, flexWrap: "wrap" }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", flexBasis: "100%" }}>
+        {model} can't read images: {why}. {next}
       </Typography>
-      <Box
-        component="button"
-        type="button"
-        onClick={onOverride}
-        sx={{ all: "unset", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--oh-accent)", "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
-      >
-        This model can see
-      </Box>
+      {alternative && onSwitch && <LinkButton onClick={onSwitch}>Use {alternative}</LinkButton>}
+      {!alternative && onFind && <LinkButton onClick={onFind}>Find a vision model</LinkButton>}
+      <LinkButton onClick={onOverride} quiet={!!(alternative || onFind)}>
+        {model} can see
+      </LinkButton>
+    </Box>
+  );
+}
+
+function LinkButton({ onClick, quiet = false, children }: { onClick: () => void; quiet?: boolean; children: ReactNode }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      sx={{
+        all: "unset",
+        cursor: "pointer",
+        fontSize: 13,
+        fontWeight: 600,
+        color: quiet ? "var(--oh-label-2)" : "var(--oh-accent)",
+        "&:hover": { textDecoration: "underline" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+      }}
+    >
+      {children}
     </Box>
   );
 }

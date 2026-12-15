@@ -38,6 +38,8 @@ interface Props {
   startOnFamily?: boolean;
   /** Opens the first installed model, for the fingerprint lesson. */
   openInstalledToken?: number;
+  /** Changes to open the library filtered to models that read images. */
+  openVisionToken?: number;
   fixturePullError?: string;
   fixtureErrorOpen?: boolean;
 }
@@ -53,6 +55,7 @@ export function ExploreView({
   startOnDetail,
   startOnFamily,
   openInstalledToken = 0,
+  openVisionToken = 0,
   fixturePullError,
   fixtureErrorOpen,
 }: Props) {
@@ -100,6 +103,14 @@ export function ExploreView({
     const first = page?.installed[0];
     if (first) setDetailId(first.id);
   }, [openInstalledToken, page]);
+
+  useEffect(() => {
+    if (!openVisionToken) return;
+    setDetailId(null);
+    setLibraryView("models");
+    setSource("hub");
+    setVisionOnly(true);
+  }, [openVisionToken]);
 
   const cards = source === "installed" ? (page?.installed ?? []) : (page?.hub ?? []);
   const families = useMemo(() => {

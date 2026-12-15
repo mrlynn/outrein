@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { Composer } from "./Composer";
-import { MAX_IMAGES, rejectReason, toDataUrl } from "../ui/images";
+import { Composer, VisionWarning } from "./Composer";
+import { addImages, MAX_IMAGES, rejectReason, toDataUrl } from "../ui/images";
 
 const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) =>
   c.charCodeAt(0),
@@ -13,7 +13,15 @@ function png(name = "dot.png") {
   return new File([PNG], name, { type: "image/png" });
 }
 
-function Harness({ onSend, allowed = true }: { onSend: (images: string[]) => void; allowed?: boolean }) {
+function Harness({
+  onSend,
+  allowed = true,
+  anywhere = false,
+}: {
+  onSend: (images: string[]) => void;
+  allowed?: boolean;
+  anywhere?: boolean;
+}) {
   const [value, setValue] = useState("");
   const [images, setImages] = useState<string[]>([]);
   return (
@@ -28,6 +36,7 @@ function Harness({ onSend, allowed = true }: { onSend: (images: string[]) => voi
       onImagesChange={setImages}
       imagesAllowed={allowed}
       imageNote={allowed ? null : <span>can't read images</span>}
+      dropAnywhere={anywhere}
     />
   );
 }
@@ -65,6 +74,33 @@ describe("Composer images", () => {
     const box = field.closest("div[class*=MuiInputBase]")!.parentElement!;
     fireEvent.drop(box, { dataTransfer: { items: [], files: [png("dropped.png")], types: ["Files"] } });
     expect(await screen.findByAltText("Attached image 2")).toBeTruthy();
+  });
+
+  it("takes a pasted screenshot with nothing focused, and leaves other fields' pastes alone", async () => {
+    render(
+      <>
+        <input aria-label="Search" />
+        <Harness onSend={() => {}} anywhere />
+      </>,
+    );
+    const clip = () => ({ clipboardData: { items: [{ kind: "file", getAsFile: () => png("image.png") }], files: [] } });
+    fireEvent.paste(screen.getByRole("textbox", { name: "Search" }), clip());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByAltText("Attached image 1")).toBeNull();
+
+    fireEvent.paste(document.body, clip());
+    expect(await screen.findByAltText("Attached image 1")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message" }));
+  });
+
+  it("lets WebKit offer Paste outside a text field", () => {
+    render(<Harness onSend={() => {}} anywhere />);
+    const before = new Event("beforepaste", { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(before);
+    expect(before.defaultPrevented).toBe(true);
+    const inField = new Event("beforepaste", { bubbles: true, cancelable: true });
+    screen.getByRole("textbox", { name: "Message" }).dispatchEvent(inField);
+    expect(inField.defaultPrevented).toBe(false);
   });
 
   it("removes an image", async () => {
@@ -155,5 +191,62 @@ describe("next-step suggestion", () => {
       <Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy suggesting placeholder="Message" />,
     );
     expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("placeholder")).toBe("Thinking of a next step…");
+  });
+});
+
+describe("pasted image types", () => {
+  it("turns a TIFF from the macOS clipboard into a PNG", async () => {
+    const close = vi.fn();
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 2, height: 1, close })));
+    const ctx = { drawImage: vi.fn() };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    const toBlob = vi
+      .spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation((cb) => cb(new Blob([PNG], { type: "image/png" })));
+    try {
+      const tiff = new File([new Uint8Array([0x4d, 0x4d, 0, 42])], "image.tiff", { type: "image/tiff" });
+      const out = await addImages([], [tiff]);
+      expect(out.problems).toEqual([]);
+      expect(out.images[0]).toMatch(/^data:image\/png;base64,/);
+      expect(ctx.drawImage).toHaveBeenCalled();
+      expect(close).toHaveBeenCalled();
+    } finally {
+      getContext.mockRestore();
+      toBlob.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says why when a TIFF can't be decoded", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => Promise.reject(new Error("bad"))));
+    try {
+      const tiff = new File([new Uint8Array([1])], "scan.tiff", { type: "image/tiff" });
+      const out = await addImages([], [tiff]);
+      expect(out.images).toEqual([]);
+      expect(out.problems[0]).toContain("scan.tiff is not a PNG");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("VisionWarning", () => {
+  it("offers an installed model that can see", async () => {
+    const onSwitch = vi.fn();
+    const onOverride = vi.fn();
+    render(<VisionWarning model="qwen3:8b" source="server" alternative="gemma3:4b" onSwitch={onSwitch} onOverride={onOverride} />);
+    expect(screen.getByRole("note").textContent).toContain("Switch to gemma3:4b, which can");
+    await userEvent.click(screen.getByRole("button", { name: "Use gemma3:4b" }));
+    expect(onSwitch).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "qwen3:8b can see" }));
+    expect(onOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it("points to the library when no installed model can see", async () => {
+    const onFind = vi.fn();
+    render(<VisionWarning model="qwen3:8b" source="name" alternative={null} onFind={onFind} onOverride={() => {}} />);
+    expect(screen.getByRole("note").textContent).toContain("None of your installed models can either");
+    await userEvent.click(screen.getByRole("button", { name: "Find a vision model" }));
+    expect(onFind).toHaveBeenCalledTimes(1);
   });
 });
