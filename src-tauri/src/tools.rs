@@ -458,6 +458,10 @@ pub fn default_permission(name: &str) -> Permission {
     if crate::wiki::TOOLS.contains(&name) {
         return Permission::Allow;
     }
+    // The project library is read only: files the person gave the project.
+    if crate::library::TOOLS.contains(&name) {
+        return Permission::Allow;
+    }
     specs()
         .into_iter()
         .find(|s| s.name == name)

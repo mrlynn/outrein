@@ -38,6 +38,7 @@ mod imagereview;
 mod index;
 mod lab;
 mod lessons;
+mod library;
 mod lineage;
 mod links;
 mod mcp;
@@ -2739,6 +2740,21 @@ fn project_usage(state: State<'_, AppState>, id: String) -> AppResult<usage::Pro
     usage::for_project(&state.db.lock().unwrap(), &id)
 }
 
+/// Where a project's model time went: per chat, per model, per day.
+#[tauri::command]
+fn project_usage_breakdown(state: State<'_, AppState>, id: String) -> AppResult<usage::Breakdown> {
+    usage::breakdown(&state.db.lock().unwrap(), &id)
+}
+
+/// Everything in a project's library: added files, what chats made, wiki sources.
+#[tauri::command]
+fn project_library(state: State<'_, AppState>, id: String) -> AppResult<Vec<library::Item>> {
+    let conn = state.db.lock().unwrap();
+    let p = projects::get(&conn, &id)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    library::list(&conn, &state.data_dir, &p)
+}
+
 /// Starts a chat in a project: its folder and its model, unless it has none.
 #[tauri::command]
 fn new_project_chat(
@@ -4510,6 +4526,8 @@ pub fn run() {
             get_brief,
             save_brief,
             project_usage,
+            project_usage_breakdown,
+            project_library,
             get_quick_ask,
             set_quick_ask,
             quick_ask,

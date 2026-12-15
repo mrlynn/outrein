@@ -124,7 +124,7 @@ describe("Project page", () => {
       onOpenChat: vi.fn(),
       onChooseFolder: vi.fn(async () => "/Users/me/garden"),
     };
-    render(<ProjectView project={project} chats={[chat("c1", "Bed layout", "p1")]} models={[model]} briefFixture="" {...h} {...extra} />);
+    render(<ProjectView project={project} chats={[chat("c1", "Bed layout", "p1")]} models={[model]} briefFixture="" libraryFixture={[]} usageFixture={{ chats: [], models: [], days: [] }} {...h} {...extra} />);
     return h;
   }
 
@@ -152,6 +152,14 @@ describe("Project page", () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File(["Three raised beds"], "beds.md", { type: "text/markdown" }));
     await waitFor(() => expect(h.onSave).toHaveBeenLastCalledWith({ ...draftOf(garden), files: [file] }));
+  });
+
+  it("unpins a file so chats search it instead of getting it whole", async () => {
+    const user = userEvent.setup();
+    const file: Attachment = { name: "spec.pdf", kind: "pdf", size: 900, text: "Long spec", truncated: false };
+    const h = page({ ...garden, files: [file] });
+    await user.click(screen.getByRole("button", { name: "Unpin spec.pdf" }));
+    expect(h.onSave).toHaveBeenLastCalledWith({ ...draftOf(garden), files: [{ ...file, unpinned: true }] });
   });
 
   it("shows save errors and asks to delete from the actions menu", async () => {

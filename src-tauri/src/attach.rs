@@ -29,6 +29,10 @@ pub struct Attachment {
     /// True when the text was cut at `MAX_CHARS`.
     #[serde(default)]
     pub truncated: bool,
+    /// On project files: kept in the library and found by search, not pasted
+    /// into every prompt (library.rs). False on everything else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unpinned: bool,
 }
 
 /// Extensions read as text even when they are not in a MIME table.
@@ -214,6 +218,7 @@ pub fn read(name: &str, bytes: &[u8]) -> AppResult<Attachment> {
             text,
             pages: Some(pages),
             truncated,
+            unpinned: false,
         });
     }
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -236,6 +241,7 @@ pub fn read(name: &str, bytes: &[u8]) -> AppResult<Attachment> {
         text,
         pages: None,
         truncated,
+        unpinned: false,
     })
 }
 

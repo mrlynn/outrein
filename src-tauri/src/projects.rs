@@ -323,10 +323,13 @@ pub fn prompt_within(p: &Project, instructions: usize, files: usize) -> Option<S
         ));
     }
     if !p.files.is_empty() {
-        out.push_str("\n\nProject files the person added for reference:\n");
+        if p.files.iter().any(|f| !f.unpinned) {
+            out.push_str("\n\nProject files the person added for reference:\n");
+        }
         let mut left = files.min(FILES_BUDGET);
         let mut skipped = Vec::new();
-        for f in &p.files {
+        let library: Vec<&Attachment> = p.files.iter().filter(|f| f.unpinned).collect();
+        for f in p.files.iter().filter(|f| !f.unpinned) {
             let len = f.text.chars().count();
             if len > left {
                 skipped.push(f.name.as_str());
@@ -341,6 +344,19 @@ pub fn prompt_within(p: &Project, instructions: usize, files: usize) -> Option<S
                 "\n[Not included, to keep room for the chat: {}.]",
                 skipped.join(", ")
             ));
+        }
+        if !library.is_empty() {
+            out.push_str("\n\nMore files in the project's library (find passages with library_search, read with library_read):\n");
+            for f in library {
+                let first = f
+                    .text
+                    .lines()
+                    .map(|l| l.trim().trim_start_matches('#').trim())
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("");
+                let first: String = first.chars().take(100).collect();
+                out.push_str(&format!("- {}: {first}\n", f.name));
+            }
         }
     }
     Some(out.trim_end().to_string())
@@ -358,6 +374,7 @@ mod tests {
             text: text.into(),
             pages: None,
             truncated: false,
+            unpinned: false,
         }
     }
 
@@ -449,6 +466,34 @@ mod tests {
         set_chat_project(&conn, &chat.id, None).unwrap();
         assert!(for_chat(&conn, &chat.id).unwrap().is_none());
         assert!(set_chat_project(&conn, &chat.id, Some("gone")).is_err());
+    }
+
+    #[test]
+    fn unpinned_files_are_named_not_pasted() {
+        let mut spec = file("spec.md", "# Garden spec\nBeds are 1.2 m wide.");
+        spec.unpinned = true;
+        let p = Project {
+            id: "p".into(),
+            name: "Garden".into(),
+            instructions: String::new(),
+            workspace: None,
+            model: None,
+            files: vec![file("notes.md", "pinned text"), spec],
+            goal: String::new(),
+            starters: vec![],
+            style: Default::default(),
+            coordinator_model: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let out = prompt(&p).unwrap();
+        assert!(out.contains("pinned text"));
+        assert!(
+            !out.contains("Beds are 1.2 m wide"),
+            "unpinned text stays out"
+        );
+        assert!(out.contains("- spec.md: Garden spec"), "{out}");
+        assert!(out.contains("library_search"));
     }
 
     #[test]
