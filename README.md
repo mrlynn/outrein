@@ -1,8 +1,8 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/01A/lockup-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="brand/01A/lockup-light.svg" />
-    <img src="brand/01A/lockup-light.svg" alt="Outrein" height="64" />
+    <source media="(prefers-color-scheme: dark)" srcset="brand/outrein/lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="brand/outrein/lockup-light.svg" />
+    <img src="brand/outrein/lockup-light.svg" alt="Outrein" height="64" />
   </picture>
 </h1>
 
