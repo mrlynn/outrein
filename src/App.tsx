@@ -59,7 +59,7 @@ import FlagIcon from "@mui/icons-material/FlagOutlined";
 import { GoalDialog } from "./components/GoalDialog";
 import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
-import { NIGHT_FRESH_MS, lastSeen, pickGreeting } from "./ui/greeting";
+import { NIGHT_FRESH_MS, greetingPip, lastSeen, pickGreeting } from "./ui/greeting";
 import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
@@ -2382,7 +2382,7 @@ export default function App() {
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             {empty ? (
-              <HomeView greeting={greeting.text} plate={greeting.plate} composer={composerEl} actions={homeActions} dream={dreamTeaser} news={releaseNews}>
+              <HomeView greeting={greeting.text} plate={greeting.plate} pip={draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} news={releaseNews}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}

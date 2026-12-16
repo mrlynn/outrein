@@ -279,7 +279,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
     return (
       <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", p: 4 }}>
         <Box sx={{ maxWidth: 440, textAlign: "center" }}>
-          <Vignette kind="lantern" sx={{ width: 220 }} />
+          <Vignette kind="lantern" pip="dreaming" sx={{ width: 220 }} />
           <Typography sx={{ fontSize: 24, fontWeight: 600, mt: 1.5 }}>No dreams yet</Typography>
           <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1 }}>
             While OpenHarness sleeps, it reads your recent chats, files what it learned into project wikis, and keeps memory changes here for

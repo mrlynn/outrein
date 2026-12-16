@@ -146,3 +146,10 @@ export function liveStatus(turn: Message[], maxSteps?: number | null): string {
   const near = maxSteps && maxSteps - steps <= 3 && maxSteps - steps >= 0 ? " · wrapping up" : "";
   return `${text} · ${count}${near}`;
 }
+
+/** Pip's pose for a running turn: working while a tool runs, thinking otherwise. */
+export function livePip(turn: Message[]): "thinking" | "working" {
+  const results = new Set(turn.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+  const lastAssistant = [...turn].reverse().find((m) => m.role === "assistant");
+  return lastAssistant?.toolCalls?.some((c) => !results.has(c.id)) ? "working" : "thinking";
+}

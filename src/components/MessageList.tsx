@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import WorkIcon from "@mui/icons-material/HandymanOutlined";
@@ -11,7 +11,8 @@ import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCal
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
-import { formatDuration, liveStatus, summarizeWork } from "../ui/work";
+import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
+import { Pip, type PipState } from "../art/pip/Pip";
 
 interface Props {
   messages: Message[];
@@ -498,6 +499,7 @@ export function MessageList({
           model={showStreamingModel ? modelName(streamingModel) : null}
           route={showStreamingModel ? streamingRoute : null}
           status={lastUser >= 0 ? liveStatus(messages.slice(lastUser + 1), maxSteps) : null}
+          pip={lastUser >= 0 ? livePip(messages.slice(lastUser + 1)) : "thinking"}
           streaming
         />
       )}
@@ -507,8 +509,68 @@ export function MessageList({
           {error}
         </InlineNote>
       )}
+      <PipFoot
+        busy={busy}
+        error={!!error}
+        waiting={awaiting.size > 0}
+        writing={!!(streamingText || streamingThink)}
+        turn={lastUser >= 0 ? messages.slice(lastUser + 1) : []}
+        answered={messages.some((m) => m.role === "assistant")}
+      />
     </>
   );
+}
+
+/**
+ * Pip at the foot of the conversation, the way a chat app keeps a small mark under
+ * its latest reply: at work while a reply streams, listening while a step waits on
+ * the person, a short cheer when a run ends, then resting. While nothing has been
+ * written yet the reply's own status line carries Pip instead.
+ */
+function PipFoot({
+  busy,
+  error,
+  waiting,
+  writing,
+  turn,
+  answered,
+}: {
+  busy: boolean;
+  error: boolean;
+  waiting: boolean;
+  writing: boolean;
+  turn: Message[];
+  answered: boolean;
+}) {
+  const cheer = useCheer(busy, error);
+  let state: PipState | null = null;
+  if (busy) state = waiting ? "listening" : writing ? livePip(turn) : null;
+  else if (error) state = "error";
+  else if (answered) state = cheer ? "done" : "idle";
+  if (!state) return null;
+  return (
+    <Box data-testid="pip-foot" data-pip={state} sx={{ display: "flex", mt: -1, mb: 2, ml: "-4px" }}>
+      <Pip state={state} size={32} />
+    </Box>
+  );
+}
+
+/** True for a moment after a run finishes cleanly in front of the person. */
+function useCheer(busy: boolean, error: boolean): boolean {
+  const was = useRef(busy);
+  const [cheer, setCheer] = useState(false);
+  useEffect(() => {
+    const ended = was.current && !busy && !error;
+    was.current = busy;
+    if (!ended) {
+      if (busy) setCheer(false);
+      return;
+    }
+    setCheer(true);
+    const id = window.setTimeout(() => setCheer(false), 2400);
+    return () => window.clearTimeout(id);
+  }, [busy, error]);
+  return cheer;
 }
 
 function RunBridge({

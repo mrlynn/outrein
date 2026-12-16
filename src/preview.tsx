@@ -11,7 +11,7 @@ import { ProjectPicker } from "./components/ProjectPicker";
 import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
-import { pickGreeting, type GreetingContext } from "./ui/greeting";
+import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
 import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, LibraryItem, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
@@ -2100,6 +2100,7 @@ function HomeScreen() {
     <HomeView
       greeting={g?.text}
       plate={g?.plate}
+      pip={draft.trim() ? "listening" : g ? greetingPip(g.why) : "idle"}
       composer={
         <Composer
           value={draft}

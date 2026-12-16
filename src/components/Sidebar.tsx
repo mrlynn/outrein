@@ -1,5 +1,6 @@
 import { useEffect, useState, type Ref } from "react";
-import { Box, CircularProgress, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Pip } from "../art/pip/Pip";
+import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
@@ -356,7 +357,9 @@ function SidebarRow({
       </Box>
       {mark === "running" && (
         <Tooltip title="Working…">
-          <CircularProgress size={11} thickness={6} aria-label="Working" sx={{ color: "var(--oh-label-2)", flexShrink: 0 }} />
+          <Box component="span" sx={{ display: "flex", flexShrink: 0, mr: "-3px" }}>
+            <Pip state="working" size={16} label="Working" />
+          </Box>
         </Tooltip>
       )}
       {mark === "done" && (
