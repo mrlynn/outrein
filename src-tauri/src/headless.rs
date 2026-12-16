@@ -157,6 +157,35 @@ enum RatchetCmd {
         #[arg(long = "file")]
         files: Vec<String>,
     },
+    /// Run self-improvement cycles: each takes the top approved tune item,
+    /// proposes a settings change and measures it on the bench against your
+    /// current settings. Kept changes wait for `ratchet apply`.
+    Run {
+        project: String,
+        /// The most cycles this run.
+        #[arg(long, default_value_t = 3)]
+        cycles: u32,
+        /// Wall-clock hours (default: the charter's hours per night).
+        #[arg(long)]
+        hours: Option<f32>,
+        /// Fitness tiers 1 up to this one; tier 3 runs only with held-out tasks.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(1..=3))]
+        tier: u8,
+        /// Bench runs of each task per side in tiers 2 and 3.
+        #[arg(long, default_value_t = 3)]
+        repeat: u32,
+        /// The bench folder or checkout (default: the project's folder).
+        #[arg(long, value_name = "DIR")]
+        bench: Option<PathBuf>,
+    },
+    /// Stop a running loop: it ends its bench run and records the cycle.
+    Stop,
+    /// What is running, what waits for review, and recent cycles.
+    Status { project: String },
+    /// Write a kept change into your settings.
+    Apply { cycle: String },
+    /// Turn down a kept change.
+    Discard { cycle: String },
     /// Act on a backlog item: approve, park, drop, reopen, top, up, down or delete.
     Item {
         id: String,
@@ -976,6 +1005,15 @@ fn run_cli(args: Vec<OsString>) -> i32 {
             )));
         }
     };
+    // The fitness harness runs a tune-lane candidate with its settings in a
+    // file; only settings the tune lane may change are taken from it.
+    let overlaid = crate::ratchet::install_overlay_from_env();
+    if overlaid > 0 {
+        eprintln!(
+            "outrein: {overlaid} settings from {}",
+            crate::fitness::OVERLAY_ENV
+        );
+    }
     let state = match AppState::open(dir) {
         Ok(state) => state,
         Err(err) => {
@@ -1935,6 +1973,39 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
                 )?)
             }
         }
+        RatchetCmd::Run {
+            project,
+            cycles,
+            hours,
+            tier,
+            repeat,
+            bench,
+        } => {
+            let id = project_id(&project)?;
+            let opts = crate::ratchet::RunOptions {
+                max_cycles: cycles.max(1),
+                hours,
+                tier,
+                repeat: repeat.max(1),
+                bin: None,
+                bench,
+            };
+            Outcome::plain(crate::ratchet::run(state, &id, opts).await?)
+        }
+        RatchetCmd::Stop => {
+            crate::ratchet::request_stop(&state.data_dir)?;
+            Outcome::plain(json!({ "stopRequested": true }))
+        }
+        RatchetCmd::Status { project } => {
+            let id = project_id(&project)?;
+            Outcome::plain(crate::ratchet::status(state, &id)?)
+        }
+        RatchetCmd::Apply { cycle } => {
+            Outcome::plain(crate::ratchet::apply(&state.db.lock().unwrap(), &cycle)?)
+        }
+        RatchetCmd::Discard { cycle } => {
+            Outcome::plain(crate::ratchet::discard(&state.db.lock().unwrap(), &cycle)?)
+        }
         RatchetCmd::Reset { project } => {
             let id = project_id(&project)?;
             charter::remove(&state.db.lock().unwrap(), &id)?;
@@ -1984,6 +2055,9 @@ async fn run_fitness(state: &AppState, cmd: FitnessCmd) -> AppResult<Outcome> {
         tiers: &tiers,
         metric,
         use_cache: !cmd.no_cache,
+        baseline_overlay: None,
+        candidate_overlay: None,
+        stop: None,
     };
     // The bench runs for minutes; keep the runtime's other workers free.
     let results = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req))?;

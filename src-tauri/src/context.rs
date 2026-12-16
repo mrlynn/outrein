@@ -157,6 +157,20 @@ pub fn seed_key(model: &str) -> String {
 pub fn num_predict_key(model: &str) -> String {
     format!("num_predict.{model}")
 }
+/// Extra guidance for one model, added to the agent's system prompt. The
+/// tune lane's main lever; also settable by hand.
+pub fn model_note_key(model: &str) -> String {
+    format!("model_note.{model}")
+}
+/// The longest model note the prompt takes.
+pub const MODEL_NOTE_MAX: usize = 800;
+
+/// The note for `model`, trimmed and capped, or `None`.
+pub fn model_note(conn: &rusqlite::Connection, model: &str) -> Option<String> {
+    let note = crate::db::get_setting(conn, &model_note_key(model)).ok()??;
+    let note = note.trim();
+    (!note.is_empty()).then(|| note.chars().take(MODEL_NOTE_MAX).collect())
+}
 
 /// Strings stored in settings. Missing fields stay at the model default.
 #[derive(Clone, Copy, Default)]

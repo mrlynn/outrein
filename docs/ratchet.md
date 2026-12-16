@@ -47,4 +47,4 @@ outrein ratchet approve "My Project"
 outrein ratchet reset "My Project"
 ```
 
-Next: [fitness](fitness.md), how a candidate build is judged against the current one, and the [backlog](backlog.md), what the loop may try.
+Next: [fitness](fitness.md), how a candidate build is judged against the current one, the [backlog](backlog.md), what the loop may try, and [cycles](ratchet-cycle.md), how it tries them.

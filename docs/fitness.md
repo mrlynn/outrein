@@ -25,7 +25,7 @@ Held-out tasks stay anonymous (`held-out-NN`) and their logs and answers are nev
 
 ## Cache
 
-Each side's bench rows are saved in the `fitness_runs` table (migration v35), keyed by the binary's SHA-256, the model and its build (size and date from the backend, so a re-pulled model starts fresh), the tasks folder's hash, the held-out folder's hash, the tier and the repeat count. The baseline is measured once and reused for every candidate after it. `--no-cache` runs both sides again.
+Each side's bench rows are saved in the `fitness_runs` table (migration v35), keyed by the binary's SHA-256, the model and its build (size and date from the backend, so a re-pulled model starts fresh), the tasks folder's hash, the held-out folder's hash, the tier and the repeat count. The baseline is measured once and reused for every candidate after it. `--no-cache` runs both sides again. When a side runs with a settings overlay (the tune lane, see [cycles](ratchet-cycle.md)), the overlay file's hash is part of its key too, and the row is marked in `fitness_runs.settings` (migration v37).
 
 ## Headless
 

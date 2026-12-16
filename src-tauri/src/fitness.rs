@@ -542,6 +542,10 @@ pub struct RunKey {
     pub held_out: Option<String>,
     pub tier: u8,
     pub repeat: u32,
+    /// Hash of a settings overlay the run used (the tune lane). Left out of
+    /// the key when there is none, so plain runs keep their old ids.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
 }
 
 impl RunKey {
@@ -564,8 +568,8 @@ pub fn cached(conn: &Connection, key: &RunKey) -> AppResult<Option<Vec<Row>>> {
 
 pub fn store(conn: &Connection, key: &RunKey, rows: &[Row]) -> AppResult<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO fitness_runs (key, binary_hash, model, tier, repeat, rows, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT OR REPLACE INTO fitness_runs (key, binary_hash, model, tier, repeat, rows, created_at, settings)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             key.id(),
             key.binary,
@@ -573,7 +577,8 @@ pub fn store(conn: &Connection, key: &RunKey, rows: &[Row]) -> AppResult<()> {
             key.tier,
             key.repeat,
             serde_json::to_string(rows).unwrap_or_else(|_| "[]".into()),
-            chrono::Utc::now().to_rfc3339()
+            chrono::Utc::now().to_rfc3339(),
+            key.settings
         ],
     )?;
     Ok(())
@@ -636,16 +641,42 @@ impl Bench {
     }
 
     /// Runs the bench once and reads its rows. Progress goes to stderr.
-    pub fn run(&self, bin: &Path, model: &str, tier: &Tier) -> AppResult<Vec<Row>> {
+    /// `overlay` is a settings file the app under test reads (the tune lane);
+    /// `stop` is polled while the bench runs and kills it when true.
+    pub fn run(
+        &self,
+        bin: &Path,
+        model: &str,
+        tier: &Tier,
+        overlay: Option<&Path>,
+        stop: Option<&StopFn>,
+    ) -> AppResult<Vec<Row>> {
         let out = std::env::temp_dir().join(format!("outrein-fitness-{}", uuid::Uuid::new_v4()));
-        let status = Command::new(&self.node)
-            .args(self.args(bin, model, tier, &out))
+        let mut cmd = Command::new(&self.node);
+        cmd.args(self.args(bin, model, tier, &out))
             // run.mjs reads OUTREIN_BENCH_HELD_OUT itself; only --held-out
             // decides here, so a tier without held-out tasks never gets them.
             .env_remove("OUTREIN_BENCH_HELD_OUT")
-            .stdout(std::process::Stdio::null())
-            .status()
+            .env_remove(OVERLAY_ENV)
+            .stdout(std::process::Stdio::null());
+        if let Some(o) = overlay {
+            cmd.env(OVERLAY_ENV, o);
+        }
+        let mut child = cmd
+            .spawn()
             .map_err(|e| AppError::Other(format!("could not start {}: {e}", self.node)))?;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if stop.is_some_and(|f| f()) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&out);
+                return Err(AppError::Other(STOPPED.into()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        };
         let text = std::fs::read_to_string(out.join("results.json")).map_err(|_| {
             AppError::Other(format!(
                 "the bench wrote no results (exit {}); is {} a working build?",
@@ -677,11 +708,24 @@ pub struct TierResult {
     pub candidate: Vec<Side>,
 }
 
+/// The variable that points the app under test at a settings overlay file.
+pub const OVERLAY_ENV: &str = "OUTREIN_SETTINGS_OVERLAY";
+/// The error a stopped run returns.
+pub const STOPPED: &str = "stopped";
+
+pub type StopFn = dyn Fn() -> bool + Sync;
+
 /// What a fitness run needs to know.
 pub struct Request<'a> {
     pub bench: &'a Bench,
     pub baseline: &'a Path,
     pub candidate: &'a Path,
+    /// Settings each side runs with, on top of a fresh app's defaults (the
+    /// tune lane: the person's current settings, and those plus the change).
+    pub baseline_overlay: Option<&'a Path>,
+    pub candidate_overlay: Option<&'a Path>,
+    /// Polled during bench runs; true stops the whole request.
+    pub stop: Option<&'a StopFn>,
     pub models: &'a [String],
     /// model key → its build string (see [`RunKey::model_build`]).
     pub builds: &'a BTreeMap<String, String>,
@@ -703,6 +747,9 @@ pub fn run_tiers(
     };
     let base_hash = hash_file(req.baseline)?;
     let cand_hash = hash_file(req.candidate)?;
+    let hash_of = |o: Option<&Path>| -> AppResult<Option<String>> { o.map(hash_file).transpose() };
+    let base_overlay_hash = hash_of(req.baseline_overlay)?;
+    let overlay_hash = hash_of(req.candidate_overlay)?;
     let mut out = Vec::new();
     for tier in req.tiers {
         let mut base_rows = Vec::new();
@@ -710,9 +757,23 @@ pub fn run_tiers(
         let mut base_sides = Vec::new();
         let mut cand_sides = Vec::new();
         for model in req.models {
-            for (bin, hash, rows, sides) in [
-                (req.baseline, &base_hash, &mut base_rows, &mut base_sides),
-                (req.candidate, &cand_hash, &mut cand_rows, &mut cand_sides),
+            for (bin, hash, overlay, settings, rows, sides) in [
+                (
+                    req.baseline,
+                    &base_hash,
+                    req.baseline_overlay,
+                    base_overlay_hash.clone(),
+                    &mut base_rows,
+                    &mut base_sides,
+                ),
+                (
+                    req.candidate,
+                    &cand_hash,
+                    req.candidate_overlay,
+                    overlay_hash.clone(),
+                    &mut cand_rows,
+                    &mut cand_sides,
+                ),
             ] {
                 let key = RunKey {
                     binary: hash.clone(),
@@ -726,6 +787,7 @@ pub fn run_tiers(
                     },
                     tier: tier.level,
                     repeat: tier.repeat,
+                    settings,
                 };
                 let hit = if req.use_cache {
                     cached(&conn.lock().unwrap(), &key)?
@@ -742,7 +804,7 @@ pub fn run_tiers(
                             short(model),
                             bin.display()
                         );
-                        let r = req.bench.run(bin, model, tier)?;
+                        let r = req.bench.run(bin, model, tier, overlay, req.stop)?;
                         store(&conn.lock().unwrap(), &key, &r)?;
                         r
                     }
@@ -956,6 +1018,7 @@ mod tests {
             held_out: None,
             tier: 2,
             repeat: 3,
+            settings: None,
         };
         assert!(cached(&conn, &key).unwrap().is_none());
         store(&conn, &key, &runs("01", 3, 2)).unwrap();
@@ -1022,6 +1085,9 @@ writeFileSync(out + "/results.json", JSON.stringify({ results }));
             tiers: &tiers,
             metric: Metric::Pass,
             use_cache: true,
+            baseline_overlay: None,
+            candidate_overlay: None,
+            stop: None,
         };
         let out = run_tiers(&conn, &req).unwrap();
         assert_eq!(out.len(), 2, "smoke passed, so tier 2 ran");

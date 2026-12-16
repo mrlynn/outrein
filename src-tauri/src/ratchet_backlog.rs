@@ -378,7 +378,9 @@ pub fn from_repairs(counts: &BTreeMap<(String, String), (u32, u32)>) -> Vec<Cand
 pub fn latest_bench(conn: &Connection) -> AppResult<Vec<crate::fitness::Row>> {
     let mut stmt = conn.prepare(
         "SELECT model, rows FROM fitness_runs f
-         WHERE created_at = (SELECT MAX(created_at) FROM fitness_runs g WHERE g.model = f.model)",
+         WHERE settings IS NULL AND created_at = (
+             SELECT MAX(created_at) FROM fitness_runs g WHERE g.model = f.model AND g.settings IS NULL
+         )",
     )?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
     let mut out = Vec::new();

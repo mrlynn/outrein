@@ -650,6 +650,21 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_ratchet_items_project ON ratchet_items(project_id, state, rank);
     "#,
+    // v37: self-improvement cycles (ratchet.rs), and which fitness runs used
+    // a settings overlay, so the backlog reads only plain baseline runs.
+    r#"
+    CREATE TABLE ratchet_cycles (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        item_id TEXT,
+        status TEXT NOT NULL,
+        data TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_ratchet_cycles_project ON ratchet_cycles(project_id, started_at);
+    ALTER TABLE fitness_runs ADD COLUMN settings TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -1163,7 +1178,21 @@ pub fn ui_lab(conn: &Connection) -> AppResult<bool> {
     Ok(get_setting(conn, SETTING_UI_LAB)?.as_deref() == Some("on"))
 }
 
+/// Settings this process reads instead of the stored ones, without saving
+/// them: how the fitness harness runs the app with a tune-lane candidate.
+/// Set once, at headless start-up, from a vetted file.
+static OVERLAY: std::sync::OnceLock<std::collections::HashMap<String, String>> =
+    std::sync::OnceLock::new();
+
+/// Installs the overlay. Returns false if one was already set.
+pub fn set_overlay(values: std::collections::HashMap<String, String>) -> bool {
+    OVERLAY.set(values).is_ok()
+}
+
 pub fn get_setting(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    if let Some(v) = OVERLAY.get().and_then(|m| m.get(key)) {
+        return Ok(Some(v.clone()));
+    }
     Ok(conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",
