@@ -2430,6 +2430,7 @@ export default function App() {
             ) : pageProject ? (
               <ProjectView
                 project={pageProject}
+                onSuggestName={(text, goal) => api.shortProjectName(text, goal, pageProject.model ?? (model || null))}
                 onOpenLogbook={() => openJournal("latest", "logbook")}
                 chats={conversations.filter((c) => c.projectId === pageProject.id && !c.archivedAt)}
                 models={models}
@@ -2899,6 +2900,8 @@ export default function App() {
         onClose={() => setCreatingProject(false)}
         onCreate={createProject}
         onChooseFolder={chooseProjectFolder}
+        onSuggestName={(text, goal) => api.shortProjectName(text, goal, model || null)}
+        modelLabel={model ? modelName(model) : undefined}
       />
       <DeleteProjectDialog
         project={deletingProject?.project ?? null}

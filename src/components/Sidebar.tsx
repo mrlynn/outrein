@@ -759,7 +759,7 @@ export function Sidebar({
                   }}
                 >
                   <FolderIcon sx={{ fontSize: 19, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
-                  <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <Box component="span" title={p.name} sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {p.name}
                   </Box>
                   {n > 0 && (

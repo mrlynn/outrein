@@ -1380,6 +1380,9 @@ type Screen =
   | "quick-ask-empty"
   | "projects"
   | "new-project"
+  | "new-project-long"
+  | "project-long-name"
+  | "project-shorten"
   | "delete-project"
   | "project-context"
   | "project-plugins"
@@ -1559,6 +1562,9 @@ function screenFromHash(): Screen {
     case "quick-ask-empty":
     case "projects":
     case "new-project":
+    case "new-project-long":
+    case "project-long-name":
+    case "project-shorten":
     case "delete-project":
     case "project-context":
     case "project-plugins":
@@ -1690,6 +1696,9 @@ function sectionFor(screen: Screen): Section {
     case "quick-ask-empty":
     case "projects":
     case "new-project":
+    case "new-project-long":
+    case "project-long-name":
+    case "project-shorten":
     case "delete-project":
     case "project-context":
     case "project-plugins":
@@ -1764,6 +1773,9 @@ const SIDEBAR_CHATS: Conversation[] = [
   { ...previewChat("pc8", "Tax checklist 2025", 24 * 200), archivedAt: new Date(PREVIEW_NOW).toISOString() },
 ];
 SIDEBAR_CHATS[4] = { ...SIDEBAR_CHATS[4], pinnedAt: new Date(PREVIEW_NOW).toISOString() };
+
+/** A project named with a whole sentence, for the short-name screens. */
+const LONG_PROJECT_NAME = "Plan and run this year's vegetable garden on weekends, with three raised beds";
 
 const PREVIEW_PROJECTS: Project[] = [
   {
@@ -2180,7 +2192,8 @@ function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   // `?project=1#home`: the new chat opened by "New chat in Garden".
   const newChatInProject = screen === "home" && new URLSearchParams(window.location.search).get("project") === "1";
-  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review";
+  const longName = screen === "project-long-name" || screen === "project-shorten";
+  const projectsScreen = longName || screen === "new-project-long" || screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2188,7 +2201,7 @@ function PreviewScreens() {
       <Box sx={{ width: 272, flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
         <Sidebar
           conversations={projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
-          projects={projectsScreen ? PREVIEW_PROJECTS : []}
+          projects={projectsScreen ? (longName ? [{ ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }, ...PREVIEW_PROJECTS.slice(1)] : PREVIEW_PROJECTS) : []}
           activeProjectId={projectsScreen ? "pp1" : null}
           onOpenProject={() => setScreen("projects")}
           onNewProject={() => setScreen("new-project")}
@@ -2660,15 +2673,26 @@ function PreviewScreens() {
           onSleep={async () => setScreen("sleep")}
         />
         <NewProjectDialog
-          open={screen === "new-project"}
+          open={screen === "new-project" || screen === "new-project-long"}
           onClose={() => setScreen("projects")}
           onCreate={async () => setScreen("projects")}
           onChooseFolder={async () => "/Users/michael/code/breakout"}
-          initial={{
-            name: "Breakout game",
-            goal: "Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad.",
-            folder: "/Users/michael/code/breakout",
-          }}
+          onSuggestName={() => new Promise((resolve) => setTimeout(() => resolve({ name: "Breakout iPad Game", source: "model" }), 250))}
+          modelLabel="Gemma 3 12B"
+          initial={
+            screen === "new-project-long"
+              ? {
+                  name: "A browser Breakout game my kids can play on the iPad, with levels and a high-score table",
+                  goal: "",
+                  folder: "/Users/michael/code/breakout",
+                  shorten: true,
+                }
+              : {
+                  name: "Breakout game",
+                  goal: "Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad.",
+                  folder: "/Users/michael/code/breakout",
+                }
+          }
         />
         <DeleteProjectDialog
           project={screen === "delete-project" ? { ...PREVIEW_PROJECTS[0], workspace: PREVIEW_PROJECTS[0].workspace ?? "/Users/michael/code/garden" } : null}
@@ -2680,7 +2704,9 @@ function PreviewScreens() {
         {projectsScreen && (
           <ProjectView
             project={
-              screen === "project-desk"
+              longName
+                ? { ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }
+                : screen === "project-desk"
                 ? { ...PREVIEW_PROJECTS[0], style: { coordinator: true, checkIn: "matters", newThreads: "ask", updates: "normal" } }
                 : screen === "project-empty"
                   ? { ...PREVIEW_PROJECTS[0], name: "Recipes", goal: "", starters: [], files: [], workspace: null }
@@ -2716,6 +2742,8 @@ function PreviewScreens() {
             backlogFixture={screen === "project-backlog" || screen === "project-runs" || screen === "project-review" ? BACKLOG : undefined}
             runFixture={screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : undefined}
             onOpenLogbook={() => setScreen("journal-logbook")}
+            onSuggestName={() => new Promise((resolve) => setTimeout(() => resolve({ name: "Weekend Vegetable Garden", source: "model" }), 250))}
+            initialShorten={screen === "project-shorten"}
           />
         )}
         {screen === "home" && <HomeScreen />}

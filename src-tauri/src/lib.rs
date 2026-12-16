@@ -77,6 +77,7 @@ mod rules;
 mod scratch;
 mod search;
 mod secrets;
+mod shortname;
 mod skillpacks;
 mod skills;
 mod sleep;
@@ -3051,6 +3052,24 @@ fn create_project(
     Ok(p)
 }
 
+/// Proposes a short name (2 to 4 words) for a long project name, with the
+/// model when one is set up and a heuristic when not (shortname.rs). Never fails.
+#[tauri::command]
+async fn short_project_name(
+    state: State<'_, AppState>,
+    text: String,
+    goal: Option<String>,
+    model: Option<String>,
+) -> AppResult<shortname::ShortName> {
+    Ok(shortname::suggest(
+        &state,
+        model.as_deref(),
+        &text,
+        goal.as_deref().unwrap_or(""),
+    )
+    .await)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct KickoffResult {
@@ -5465,6 +5484,7 @@ pub fn run() {
             new_project_chat,
             project_context,
             kickoff_project,
+            short_project_name,
             ratchet_menu,
             ratchet_get,
             ratchet_begin,
