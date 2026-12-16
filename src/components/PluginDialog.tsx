@@ -22,6 +22,7 @@ import {
   type InstalledPlugin,
   type PluginConfig,
   type PluginFormat,
+  type PluginHook,
   type PluginPreview,
   type PluginServer,
   type TriedServer,
@@ -49,6 +50,23 @@ interface Props {
   fixtureTried?: Record<string, TriedServer>;
 }
 
+/** A hook in plain words: "Before Bash", "When you send a message". */
+export function hookLabel(h: PluginHook) {
+  const tools = h.matcher && h.matcher !== "*" ? h.matcher.split("|").join(", ") : "any tool";
+  switch (h.event) {
+    case "PreToolUse":
+      return `Before ${tools}`;
+    case "PostToolUse":
+      return `After ${tools}`;
+    case "UserPromptSubmit":
+      return "When you send a message";
+    case "Stop":
+      return "When a turn ends";
+    default:
+      return h.event;
+  }
+}
+
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -63,6 +81,8 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState<PluginPreview | null>(fixture ?? null);
   const [skillsOn, setSkillsOn] = useState(true);
+  const [agentsOn, setAgentsOn] = useState(true);
+  const [hooksOn, setHooksOn] = useState(fixture?.hooksOn ?? false);
   const [servers, setServers] = useState<Set<string>>(() => new Set(fixture?.serversOn ?? []));
   const [tried, setTried] = useState<Record<string, TriedServer | "busy">>(fixtureTried ?? {});
   const [busy, setBusy] = useState<string | null>(null);
@@ -76,6 +96,8 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
     setPreview(p);
     setServers(new Set(p.serversOn));
     setSkillsOn(true);
+    setAgentsOn(true);
+    setHooksOn(p.hooksOn);
     setTried({});
     setConfig(initialConfig(p.plugin.userConfig, p.savedConfig));
   };
@@ -156,6 +178,8 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
       const installed = await api.installPlugin(preview.staging, preview.local, {
         skills: skillsOn,
         servers: [...servers],
+        agents: agentsOn,
+        hooks: hooksOn,
         config,
       });
       onInstalled?.(installed);
@@ -180,6 +204,8 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
   const commands = p?.skills.filter((s) => s.kind === "command") ?? [];
   const skillList = p?.skills.filter((s) => s.kind === "skill") ?? [];
   const runs = servers.size;
+  const runningHooks = p?.hooks.filter((h) => h.runsOn) ?? [];
+  const hooksRun = hooksOn && runningHooks.length > 0;
   const savedSecrets = preview?.savedSecrets ?? [];
   // Ticked servers that name a setting with no value: they won't start yet.
   const unfilled = (s: PluginServer) =>
@@ -306,6 +332,28 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
                   </Typography>
                 </>
               )}
+              {p.agents.length > 0 && (
+                <>
+                  <FormControlLabel
+                    control={<Checkbox checked={agentsOn} onChange={(e) => setAgentsOn(e.target.checked)} />}
+                    label={`${plural(p.agents.length, "helper agent")}. Offered to the model when Subagents are on.`}
+                  />
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, pl: 4 }}>
+                    {p.agents.map((a) => (
+                      <Chip
+                        key={a.name}
+                        size="small"
+                        variant="outlined"
+                        color={a.notes.length ? "warning" : "default"}
+                        label={`${preview.id}:${a.name}`}
+                        title={[a.description, a.tools.length ? `Tools: ${a.tools.join(", ")}` : "All tools", ...a.notes].join("\n")}
+                        onClick={() => void view(a.path)}
+                        sx={mono}
+                      />
+                    ))}
+                  </Box>
+                </>
+              )}
             </Box>
 
             {p.userConfig.length > 0 && (
@@ -321,7 +369,7 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
               <Typography variant="subtitle2">What it runs</Typography>
               {p.servers.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
-                  Nothing. This plugin has no MCP servers.
+                  {p.hooks.length ? "No MCP servers." : "Nothing. This plugin has no MCP servers or hooks."}
                 </Typography>
               ) : (
                 <>
@@ -392,6 +440,33 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
                   </Box>
                 </>
               )}
+              {p.hooks.length > 0 && (
+                <Box className="oh-card" sx={{ p: 1.25, mt: 1, "&:hover": { transform: "none" } }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Checkbox
+                      checked={hooksOn}
+                      disabled={runningHooks.length === 0}
+                      onChange={(e) => setHooksOn(e.target.checked)}
+                      slotProps={{ input: { "aria-label": "Run its hooks" } }}
+                    />
+                    <Typography sx={{ fontWeight: 600 }}>Hooks</Typography>
+                    <Chip size="small" variant="outlined" label={`${runningHooks.length} of ${p.hooks.length} run here`} />
+                  </Box>
+                  <Typography variant="body2" color="text.secondary" sx={{ pl: 5.5, mb: 0.5 }}>
+                    Commands that run on this Mac at points in a turn, written for Claude Code. They can block a tool call, ask
+                    first, or add context. If they change later, they stop until you approve them again.
+                  </Typography>
+                  {p.hooks.map((h, i) => (
+                    <Box key={i} sx={{ pl: 5.5, mt: 0.5, opacity: h.runsOn ? 1 : 0.55 }}>
+                      <Typography variant="body2">
+                        {hookLabel(h)}
+                        {!h.runsOn && " · won’t run here"}
+                      </Typography>
+                      <Typography sx={{ ...mono, wordBreak: "break-all" }}>{h.command}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+              )}
             </Box>
 
             {(p.unsupported.length > 0 || p.problems.length > 0 || preview.skipped.length > 0) && (
@@ -441,16 +516,18 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
       <DialogActions>
         {preview && (
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1, pl: 2 }}>
-            {runs === 0
+            {runs === 0 && !hooksRun
               ? "Nothing will run."
+              : runs === 0
+                ? "Its hooks will run while the plugin is on."
               : waiting.length > 0
                 ? `${waiting.map((s) => s.name).join(", ")} will wait for its settings.`
-                : `${plural(runs, "server")} will run while the plugin is on.`}
+                : `${plural(runs, "server")}${hooksRun ? " and its hooks" : ""} will run while the plugin is on.`}
           </Typography>
         )}
         <Button onClick={close}>Cancel</Button>
         {preview && (
-          <Button variant="contained" onClick={() => void install()} disabled={!!busy || (!skillsOn && runs === 0)}>
+          <Button variant="contained" onClick={() => void install()} disabled={!!busy || (!skillsOn && !(agentsOn && p?.agents.length) && runs === 0 && !hooksRun)}>
             {preview.updateOf ? "Update" : "Install"}
           </Button>
         )}

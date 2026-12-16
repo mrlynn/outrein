@@ -300,6 +300,8 @@ pub(crate) struct Meta {
     pub tools: Vec<String>,
     /// `disable-model-invocation: true`.
     pub manual: bool,
+    /// `model`, in an agent file: `haiku`, `sonnet`, `opus`, `inherit` or a model id.
+    pub model: Option<String>,
 }
 
 /// Splits YAML front matter from the body. Reads `name`, `description`
@@ -373,6 +375,7 @@ pub(crate) fn parse(text: &str) -> (Meta, &str) {
                 meta.tools = items.into_iter().filter(|t| !t.is_empty()).collect();
             }
             "disable-model-invocation" => meta.manual = unquote(value) == "true",
+            "model" if !text_value.is_empty() => meta.model = Some(text_value),
             _ => {}
         }
     }

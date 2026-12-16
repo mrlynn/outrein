@@ -18,10 +18,30 @@ The plan behind this, and what comes next, is in [plan-plugins.md](plan-plugins.
 | `skills/*/SKILL.md`, manifest `skills` | Skills. They start as slash commands only; switch on "Model can pick" in Agent & Tools › Skills |
 | `commands/*.md`, manifest `commands` | Slash-only skills. `$ARGUMENTS` is what you type after `/name` |
 | `.mcp.json`, `mcp.json`, manifest `mcpServers` | MCP servers (stdio and HTTP). Their tools are named `<plugin>-<server>__<tool>` and ask before each use, like any MCP tool |
+| `agents/*.md`, manifest `agents` | Helper agents named `<plugin>:<agent>`, offered to the model through `delegate` when Subagents are on. `tools` is mapped to this app's tools (`Read` → `read_file`, `Bash` → `run_shell`, `mcp__<server>__<tool>` → the plugin's server tool); `model: haiku` uses the assistant's fast model, `sonnet`/`opus` the heavy one, anything else the chat's model |
+| `hooks/hooks.json`, manifest `hooks` | Hooks, run through an adapter for Claude Code's format (below). Off until you turn them on |
 
 `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PROJECT_DIR}` are filled in for servers and skills, and are set in each server's environment (with `OPENHARNESS_PLUGIN_ROOT` and `OPENHARNESS_PLUGIN_DATA` as aliases). `${VAR}` and `${VAR:-default}` read your environment. The data folder (`<data dir>/plugin-data/<id>/`) survives updates.
 
-Not used yet, and listed in the install dialog: agents, hooks, `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
+Not used yet, and listed in the install dialog: hooks on other events (such as `SessionStart`), `prompt`/`agent`/`http` hooks, `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
+
+## Hooks
+
+Plugin hooks are written for Claude Code and run through an adapter, so existing scripts work unchanged:
+
+| Claude event | Runs here |
+| --- | --- |
+| `PreToolUse` | before a tool call (can allow, ask, deny or change the arguments) |
+| `PostToolUse` | after a tool call (can add context or flag the result) |
+| `UserPromptSubmit` | when you send a message (can block it or add context) |
+| `Stop` | when a turn ends (it can't keep the turn going here) |
+
+- A hook gets Claude's stdin (`hook_event_name`, `tool_name` in Claude's names, `tool_input` with `file_path`, `cwd`, `session_id` = the chat id) and may answer with exit 2, `decision: "block"`, `continue: false`, or `hookSpecificOutput` (`permissionDecision`, `permissionDecisionReason`, `updatedInput`, `additionalContext`).
+- Matchers use Claude's tool names (`Bash`, `Write|Edit`, `mcp__server__.*`) and are mapped to this app's tools.
+- `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR` (the chat's folder) and `CLAUDE_PLUGIN_OPTION_<KEY>` for each setting are set.
+- They run after your own hooks for the same event; the strictest answer wins. Each run shows in Runs as **Hook · <plugin> · …**.
+- Turning hooks on approves the hook list and every script a hook names under `${CLAUDE_PLUGIN_ROOT}`. If either changes, the hooks stop and show **Changed** until you turn them on again.
+- The Hooks master switch in Agent & Tools turns plugin hooks off too.
 
 ## Settings
 
@@ -52,11 +72,14 @@ Settings › **Plugins** › **Add plugin…**, then paste `owner/repo`, a `gith
 openharness plugins add owner/repo --dry-run          # look, install nothing
 openharness plugins add owner/repo                    # skills only, no servers
 openharness plugins add ~/code/my-plugin --servers db # a local folder, one server on
+openharness plugins add ~/code/my-plugin --hooks [--no-agents]
 openharness plugins add ~/code/my-plugin --set api_token=… --set limit=50
 openharness plugins configure my-plugin               # show settings (secrets by name only)
 openharness plugins configure my-plugin limit=10      # change some, keep the rest
 openharness plugins list
 openharness plugins server my-plugin db off
+openharness plugins hooks my-plugin on                # approve and run its hooks
+openharness plugins agents my-plugin off
 openharness plugins disable my-plugin
 openharness plugins update my-plugin
 openharness plugins remove my-plugin [--keep-data]
@@ -68,7 +91,8 @@ GitHub plugins are downloaded at one commit into `<data dir>/plugins/<id>/files/
 
 ## Trust
 
-- Skills and commands are text; nothing runs when they load.
+- Skills, commands and agents are text; nothing runs when they load.
+- Hooks start **off**, and are approved as a whole, with the scripts they name.
 - Every MCP server starts **off**. The dialog shows exactly what it runs, flags servers that download code when they start (`npx`, `uvx` …), and **Try it** starts one in a throwaway process to list its tools.
 - Turning a server on approves what it runs at that moment. If the command, arguments, environment or URL change later (an update, or an edit to a local plugin), the server stays stopped and shows **Changed** until you switch it on again.
 - Plugin tools go through the normal permission chain and default to Ask.

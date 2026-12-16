@@ -197,7 +197,7 @@ pub async fn run(
         None => None,
     };
     let work = copy.as_ref().map(|copy| copy.path.clone());
-    let hook_list = crate::hooks::active(&state.db.lock().unwrap())?;
+    let hook_list = crate::hooks::for_run(state)?;
     let shell = shell_policy(state);
     let mut overlay = Overlay::new();
     let mut messages = request.messages.clone();

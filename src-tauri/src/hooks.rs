@@ -109,6 +109,17 @@ pub struct Hook {
     pub enabled: bool,
     #[serde(default)]
     pub created_at: String,
+    /// The plugin that brought it. Plugin hooks aren't saved in settings;
+    /// they are read from the plugin each run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    /// Written for Claude Code: it gets Claude's input and answers in
+    /// Claude's output format.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub claude: bool,
+    /// More environment for the command (a plugin's paths and settings).
+    #[serde(skip)]
+    pub env: Vec<(String, String)>,
 }
 
 fn default_timeout() -> u32 {
@@ -241,6 +252,9 @@ pub fn save(conn: &Connection, draft: HookDraft) -> AppResult<Hook> {
                 timeout_secs,
                 enabled: draft.enabled.unwrap_or(true),
                 created_at: chrono::Utc::now().to_rfc3339(),
+                plugin: None,
+                claude: false,
+                env: Vec::new(),
             };
             hooks.push(hook.clone());
             hook
@@ -280,6 +294,8 @@ pub struct HookReply {
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookRun {
     pub event: HookEvent,
+    /// The plugin the hook came from.
+    pub plugin: Option<String>,
     pub tool: Option<String>,
     pub command: String,
     /// The exit code, or `None` when the hook did not finish.
@@ -328,7 +344,10 @@ impl HookRun {
                 parts.join(", ")
             }
         };
-        format!("Hook · {what} · {verdict}")
+        match &self.plugin {
+            Some(p) => format!("Hook · {p} · {what} · {verdict}"),
+            None => format!("Hook · {what} · {verdict}"),
+        }
     }
 
     pub fn body(&self) -> String {
@@ -462,6 +481,16 @@ fn hook_argv(command: &str) -> (String, Vec<String>) {
     }
 }
 
+/// The hooks a run uses: the person's own, then those of enabled plugins
+/// whose hooks were approved. None when the master switch is off.
+pub fn for_run(state: &crate::AppState) -> AppResult<Vec<Hook>> {
+    let mut out = active(&state.db.lock().unwrap())?;
+    if enabled(&state.db.lock().unwrap())? {
+        out.extend(crate::plugins::hooks(&state.data_dir));
+    }
+    Ok(out)
+}
+
 /// Runs one hook with `input` on stdin.
 pub async fn run_hook(
     hook: &Hook,
@@ -472,6 +501,7 @@ pub async fn run_hook(
     let started = Instant::now();
     let mut run = HookRun {
         event: hook.event,
+        plugin: hook.plugin.clone(),
         tool: tool.map(str::to_string),
         command: hook.command.clone(),
         exit_code: None,
@@ -493,6 +523,14 @@ pub async fn run_hook(
     if let Some(tool) = tool {
         command.env("OPENHARNESS_TOOL_NAME", tool);
     }
+    for (k, v) in &hook.env {
+        command.env(k, v);
+    }
+    if hook.claude
+        && let Some(ws) = env.workspace
+    {
+        command.env("CLAUDE_PROJECT_DIR", ws);
+    }
     match env.workspace {
         Some(ws) => {
             command.current_dir(ws).env("OPENHARNESS_WORKSPACE", ws);
@@ -504,7 +542,11 @@ pub async fn run_hook(
         }
     }
     let timeout = Duration::from_secs(u64::from(hook.timeout_secs.clamp(1, MAX_TIMEOUT_SECS)));
-    let payload = input.to_string();
+    let payload = if hook.claude {
+        crate::claudehooks::input(hook.event, env, input).to_string()
+    } else {
+        input.to_string()
+    };
     let result = tokio::time::timeout(timeout, async {
         let mut child = command
             .spawn()
@@ -531,7 +573,12 @@ pub async fn run_hook(
                 None => run.error = Some("stopped by a signal".into()),
                 Some(code) => {
                     run.exit_code = Some(code);
-                    match parse_reply(hook.event, code, &stdout, &run.stderr) {
+                    let parsed = if hook.claude {
+                        crate::claudehooks::parse_reply(hook.event, code, &stdout, &run.stderr)
+                    } else {
+                        parse_reply(hook.event, code, &stdout, &run.stderr)
+                    };
+                    match parsed {
                         Ok(reply) => run.reply = reply,
                         Err(e) => run.error = Some(e),
                     }
@@ -872,6 +919,9 @@ mod tests {
             timeout_secs: 5,
             enabled: true,
             created_at: String::new(),
+            plugin: None,
+            claude: false,
+            env: Vec::new(),
         }
     }
 

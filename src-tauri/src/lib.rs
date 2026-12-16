@@ -11,6 +11,7 @@ mod cards;
 mod catalog;
 mod changeset;
 mod checkpoint;
+mod claudehooks;
 mod compact;
 mod computer;
 mod context;
@@ -1983,6 +1984,10 @@ struct PluginView {
     plugin: Option<plugins::Plugin>,
     error: Option<String>,
     servers: Vec<PluginServerView>,
+    /// Its hooks are approved for what they run now.
+    hooks_on: bool,
+    /// Its hooks were approved, but have changed since: they don't run.
+    hooks_changed: bool,
 }
 
 #[derive(Serialize)]
@@ -2048,11 +2053,15 @@ async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> 
                 }
             })
             .collect();
+        let hooks_on = plugin.as_ref().is_some_and(|p| installed.hooks_approved(p));
+        let hooks_changed = plugin.as_ref().is_some_and(|p| installed.hooks_changed(p));
         out.push(PluginView {
             installed,
             plugin,
             error,
             servers,
+            hooks_on,
+            hooks_changed,
         });
     }
     Ok(out)
@@ -2187,6 +2196,17 @@ async fn set_plugin_enabled(
 #[tauri::command]
 fn set_plugin_skills(state: State<'_, AppState>, id: String, enabled: bool) -> AppResult<()> {
     plugins::set_skills(&state.data_dir, &id, enabled).map(|_| ())
+}
+
+#[tauri::command]
+fn set_plugin_agents(state: State<'_, AppState>, id: String, enabled: bool) -> AppResult<()> {
+    plugins::set_agents(&state.data_dir, &id, enabled).map(|_| ())
+}
+
+/// Turns a plugin's hooks on (approving what they run now) or off.
+#[tauri::command]
+fn set_plugin_hooks(state: State<'_, AppState>, id: String, enabled: bool) -> AppResult<()> {
+    plugins::set_hooks(&state.data_dir, &id, enabled).map(|_| ())
 }
 
 /// Turns one of a plugin's servers on (approving what it runs now) or off.
@@ -5048,6 +5068,8 @@ pub fn run() {
             set_plugin_enabled,
             set_plugin_skills,
             set_plugin_server,
+            set_plugin_agents,
+            set_plugin_hooks,
             restart_plugin,
             remove_plugin,
             check_plugin_update,
