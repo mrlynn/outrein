@@ -3274,22 +3274,68 @@ fn ratchet_run(
         hours: options.hours,
         ..Default::default()
     };
+    spawn_ratchet(&app, project, opts, false);
+    Ok(())
+}
+
+/// Runs self-improvement in the background. The end goes out as a
+/// `ratchet-changed` event with `ended` (and `night` for a scheduled run).
+fn spawn_ratchet(app: &tauri::AppHandle, project: String, opts: ratchet::RunOptions, night: bool) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = handle.state::<AppState>();
+        if night {
+            ratchet::set_night_running(true);
+        }
         let result = ratchet::run(&state, &project, opts).await;
-        let ended = match result {
-            Ok(r) => r.ended,
-            Err(e) => e.to_string(),
+        if night {
+            ratchet::set_night_running(false);
+        }
+        let (ended, cycles, kept) = match &result {
+            Ok(r) => (
+                r.ended.clone(),
+                r.cycles.len(),
+                r.cycles.iter().filter(|c| c.status == "kept").count(),
+            ),
+            Err(e) => (e.to_string(), 0, 0),
         };
+        if night && let Err(e) = ratchet::weekly_digest(&state, &project) {
+            eprintln!("ratchet: the weekly digest wasn't written: {e}");
+        }
         let _ = handle.emit(
             "ratchet-changed",
-            serde_json::json!({ "project": project, "ended": ended }),
+            serde_json::json!({ "project": project, "ended": ended, "night": night, "cycles": cycles, "kept": kept }),
         );
         quickask::rebuild_tray(&handle);
     });
     let _ = app.emit("ratchet-changed", serde_json::json!({ "project": "" }));
-    Ok(())
+}
+
+#[tauri::command]
+fn ratchet_digest(
+    state: State<'_, AppState>,
+    project: String,
+    days: Option<u32>,
+) -> AppResult<ratchet::Digest> {
+    ratchet::digest(&state.db.lock().unwrap(), &project, days.unwrap_or(7))
+}
+
+/// When this project's nights run, and whether they are on.
+#[tauri::command]
+fn ratchet_night_plan(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<Option<ratchet::NightPlan>> {
+    let conn = state.db.lock().unwrap();
+    let Some(charter) = charter::get(&conn, &project)?.and_then(|r| r.charter) else {
+        return Ok(None);
+    };
+    ratchet::night_plan(&conn, &project, &charter).map(Some)
+}
+
+#[tauri::command]
+fn ratchet_set_nightly(state: State<'_, AppState>, project: String, on: bool) -> AppResult<()> {
+    ratchet::set_nightly(&state.db.lock().unwrap(), &project, on)
 }
 
 #[tauri::command]
@@ -5394,11 +5440,40 @@ pub fn run() {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
                     tick.tick().await;
-                    let why = {
+                    let (why, night) = {
                         let state = handle.state::<AppState>();
                         let conn = state.db.lock().unwrap();
-                        sleepwhen::check(&conn).unwrap_or(None)
+                        // Sleep and self-improvement take turns with the model.
+                        if ratchet::run_active(&state.data_dir) {
+                            if ratchet::yield_to_person(&conn, &state.data_dir).unwrap_or(false) {
+                                eprintln!("ratchet: you started chatting, so tonight's run stops after this step");
+                            }
+                            (None, None)
+                        } else {
+                            match sleepwhen::check(&conn).unwrap_or(None) {
+                                Some(why) => (Some(why), None),
+                                None => {
+                                    let p = ratchet::check_nights(&conn, &state.data_dir)
+                                        .unwrap_or(None);
+                                    if let Some(p) = &p {
+                                        let _ = ratchet::mark_night(&conn, p);
+                                    }
+                                    (None, p)
+                                }
+                            }
+                        }
                     };
+                    if let Some(project) = night {
+                        spawn_ratchet(
+                            &handle,
+                            project,
+                            ratchet::RunOptions {
+                                max_cycles: 50,
+                                ..Default::default()
+                            },
+                            true,
+                        );
+                    }
                     if let Some(why) = why {
                         spawn_night(
                             &handle,
@@ -5486,6 +5561,9 @@ pub fn run() {
             ratchet_stop,
             ratchet_apply,
             ratchet_discard,
+            ratchet_digest,
+            ratchet_night_plan,
+            ratchet_set_nightly,
             list_threads,
             start_thread,
             resume_thread,

@@ -1,6 +1,6 @@
 # Self-improvement (Ratchet): the backlog
 
-The backlog is the list of things the loop could work on next. It sits under the charter on the project page. [Cycles](ratchet-cycle.md) work through approved items: tune items as settings changes, fix and tool items as code changes on a branch.
+The backlog is the list of things the loop could work on next. It sits under the charter on the project page. [Cycles](ratchet-cycle.md) work through approved items: tune items as settings changes, fix and tool items as code changes on a branch, bench items as draft bench tasks for you to finish.
 
 ## Where ideas come from
 
@@ -10,7 +10,7 @@ The backlog is the list of things the loop could work on next. It sits under the
 | --- | --- | --- |
 | Tool-call repairs (trace steps) | one model needed the same kind of repair 3+ times in the last 14 days | `fix` for invalid JSON; `tune` for unknown tools, bad arguments, truncation, repetition, ignored instructions |
 | Bench misses (the fitness cache) | a visible task didn't pass every run in the model's latest fitness run | `fix` if it never passed, `tune` if it sometimes did |
-| Goals | a goal in this project's chats ended stuck, failed or out of budget in the last 14 days | `fix` |
+| Goals | a goal in this project's chats ended stuck, failed or out of budget in the last 14 days | `fix`, plus a `bench` item to turn the failure into a bench task |
 | You | you add it | your choice; it goes on top |
 
 Held-out bench tasks are never used: the loop must not learn what they are.

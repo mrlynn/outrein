@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { RatchetRun } from "./RatchetRun";
 import { RatchetLogbook, byDay } from "./RatchetLogbook";
 import { HomeView } from "./HomeView";
-import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, LOGBOOK, OVERVIEW, RUN_IDLE, RUN_STATUS } from "../ratchet/fixture";
-import { changeLine, overviewLine, scoreLines } from "../ratchet/cycles";
+import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "../ratchet/fixture";
+import { changeLine, dayRange, nightNotice, overviewLine, scoreLines } from "../ratchet/cycles";
 
 describe("RatchetRun", () => {
   it("shows what a run is trying, and stops it", async () => {
@@ -72,5 +72,35 @@ describe("cycle text", () => {
   it("shows on Home under the Dream Journal", () => {
     render(<HomeView composer={null} dream={{ line: "A dream.", onOpen: () => {} }} ratchet={{ line: "2 ready for review.", onOpen: () => {} }} />);
     expect(screen.getByRole("button", { name: "Self-improvement: 2 ready for review." })).toBeTruthy();
+  });
+});
+
+describe("nights and digests", () => {
+  it("turns nights on and off and shows the week", async () => {
+    render(<RatchetRun projectId="p1" approved fixture={RUN_NIGHTS} nightFixture={{ ...NIGHT_PLAN, enabled: false }} digestFixture={DIGEST} />);
+    expect(screen.getByText(/Sun–Thu from 02:00, up to 6 h, after Sleep, plugged in/)).toBeTruthy();
+    const sw = screen.getByRole("switch", { name: "Run on its nights" }) as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    await userEvent.click(sw);
+    expect(sw.checked).toBe(true);
+    expect(screen.getByText(/Stuck on: Bench task 07 times out on qwen4/)).toBeTruthy();
+    expect(screen.getByText(/Bench baseline: qwen3.5:9b 41\/60 → 46\/60/)).toBeTruthy();
+  });
+
+  it("marks a bench draft as added instead of applying it", async () => {
+    render(<RatchetRun projectId="p1" approved fixture={RUN_NIGHTS} />);
+    const draft = screen.getByRole("article", { name: /into a bench task/ });
+    expect(within(draft).getByText(/2 files: task.json, README.md/)).toBeTruthy();
+    await userEvent.click(within(draft).getByRole("button", { name: "Mark as Added" }));
+    expect(screen.getByRole("status").textContent).toBe("Marked as added to the bench.");
+  });
+
+  it("names nights and says how a night went", () => {
+    expect(dayRange([0, 1, 2, 3, 4])).toBe("Sun–Thu");
+    expect(dayRange([5, 6])).toBe("Fri, Sat");
+    expect(dayRange([0, 2])).toBe("Sun, Tue");
+    expect(dayRange([0, 1, 2, 3, 4, 5, 6])).toBe("every night");
+    expect(nightNotice({ project: "p1", night: true, cycles: 4, kept: 1 })).toEqual({ title: "Self-improvement ran 4 cycles", body: "1 ready for your review." });
+    expect(nightNotice({ project: "p1", night: false, cycles: 4 })).toBeNull();
   });
 });

@@ -1,15 +1,23 @@
 import { useEffect, useRef } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { CycleStatus, RatchetCycle, RatchetOverview } from "../api";
+import type { CycleStatus, RatchetCycle, RatchetNightPlan, RatchetOverview } from "../api";
 
 /** Calls `fn` when the app saves a cycle, or a run starts, stops or ends. */
-export function useRatchetChanged(fn: (e: { project: string; ended?: string }) => void) {
+export interface RatchetEvent {
+  project: string;
+  ended?: string;
+  night?: boolean;
+  cycles?: number;
+  kept?: number;
+}
+
+export function useRatchetChanged(fn: (e: RatchetEvent) => void) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
     if (!isTauri()) return;
-    const off = listen<{ project: string; ended?: string }>("ratchet-changed", (e) => ref.current(e.payload));
+    const off = listen<RatchetEvent>("ratchet-changed", (e) => ref.current(e.payload));
     return () => {
       off.then((f) => f()).catch(() => {});
     };
@@ -87,4 +95,37 @@ export function overviewLine(o: RatchetOverview): string | null {
 export function dayOf(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+}
+
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "Sun–Thu" for runs of days, else a list. */
+export function dayRange(days: number[]): string {
+  const d = [...new Set(days)].filter((x) => x >= 0 && x < 7).sort();
+  if (d.length === 7) return "every night";
+  if (d.length === 0) return "no nights";
+  const runs: string[] = [];
+  let start = d[0];
+  for (let i = 1; i <= d.length; i++) {
+    if (i < d.length && d[i] === d[i - 1] + 1) continue;
+    const end = d[i - 1];
+    runs.push(end - start >= 2 ? `${DAY[start]}–${DAY[end]}` : end === start ? DAY[start] : `${DAY[start]}, ${DAY[end]}`);
+    if (i < d.length) start = d[i];
+  }
+  return runs.join(", ");
+}
+
+/** "Sun–Thu from 02:00, up to 6 h, after Sleep, plugged in". */
+export function nightLine(p: RatchetNightPlan): string {
+  const hours = `up to ${p.hours % 1 ? p.hours.toFixed(1) : p.hours} h`;
+  return [`${dayRange(p.nights)} from ${p.start}`, hours, p.afterSleep ? "after Sleep" : "", p.acOnly ? "plugged in" : ""].filter(Boolean).join(", ");
+}
+
+/** The notification when a night run ends. */
+export function nightNotice(e: RatchetEvent): { title: string; body: string } | null {
+  if (!e.night || !e.cycles) return null;
+  return {
+    title: `Self-improvement ran ${e.cycles} cycle${e.cycles === 1 ? "" : "s"}`,
+    body: e.kept ? `${e.kept} ready for your review.` : "Nothing kept this time. The logbook says why.",
+  };
 }

@@ -55,7 +55,7 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
       )}
       {change && (
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.75 }}>
-          Changed {change}
+          {c.lane === "bench" ? "Drafted" : "Changed"} {change}
           {isCode(c) && c.branch && (
             <>
               {" · "}

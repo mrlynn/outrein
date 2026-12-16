@@ -1,4 +1,4 @@
-import type { Backlog, BacklogItem, CharterMenu, Ratchet, RatchetCycle, RatchetLogEntry, RatchetOverview, RatchetStatus } from "../api";
+import type { Backlog, BacklogItem, CharterMenu, Ratchet, RatchetCycle, RatchetDigest, RatchetLogEntry, RatchetNightPlan, RatchetOverview, RatchetStatus } from "../api";
 
 /** The same menu `charter.rs` serves, for the preview and tests. */
 export const CHARTER_MENU: CharterMenu = {
@@ -265,4 +265,40 @@ export const OVERVIEW: RatchetOverview = {
   recent: 3,
   recentKept: 2,
   latestProject: "p1",
+};
+
+export const CYCLE_BENCH_KEPT = cycle({
+  id: "c5",
+  itemTitle: "Turn a goal that ended stuck into a bench task: Fix the INI parser",
+  lane: "bench",
+  status: "kept",
+  models: [],
+  hypothesis: "No progress in 3 turns.",
+  files: ["/Users/me/Library/Application Support/dev.outrein.app/ratchet/bench-drafts/c5/task.json", "/Users/me/Library/Application Support/dev.outrein.app/ratchet/bench-drafts/c5/README.md"],
+  result: "A draft task “Parse every INI section” is in ratchet/bench-drafts/c5. Finish its fixture and check, then copy it into bench/tasks.",
+  seconds: 40,
+});
+
+export const NIGHT_PLAN: RatchetNightPlan = { enabled: true, start: "02:00", nights: [0, 1, 2, 3, 4], hours: 6, acOnly: true, afterSleep: true };
+
+export const DIGEST: RatchetDigest = {
+  days: 7,
+  since: "2026-12-11T00:00:00Z",
+  cycles: 9,
+  waiting: 2,
+  applied: 1,
+  discarded: 0,
+  rejected: 5,
+  failed: 1,
+  stopped: 0,
+  minutes: 312,
+  trend: ["qwen3.5:9b 41/60 → 46/60"],
+  stuck: ["Bench task 07 times out on qwen4"],
+  merged: ["Fewer repairs for JSON tool calls on qwen3.5:9b"],
+  line: "9 cycles in 7 days, 1 applied, 2 waiting for you, 6 not kept. Stuck on: Bench task 07 times out on qwen4.",
+};
+
+export const RUN_NIGHTS: RatchetStatus = {
+  ...RUN_IDLE,
+  review: [CYCLE_BENCH_KEPT, ...RUN_IDLE.review],
 };

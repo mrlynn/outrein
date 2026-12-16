@@ -901,11 +901,14 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
         .as_deref()
         .and_then(|f| crate::git::info(Path::new(f)).root)
         .is_some_and(|r| Path::new(&r).join("src-tauri").join("Cargo.toml").is_file());
-    let lanes: Vec<&str> = if repo && worker.is_some() {
-        vec!["tune", "fix", "tool"]
-    } else {
-        vec!["tune"]
-    };
+    let mut lanes: Vec<&str> = vec!["tune"];
+    if worker.is_some() {
+        // Bench drafts need only a model: nothing is built or measured.
+        lanes.push("bench");
+    }
+    if repo && worker.is_some() {
+        lanes.extend(["fix", "tool"]);
+    }
     if repo {
         let n = prune(state, project)?;
         if n > 0 {
@@ -960,7 +963,10 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
             );
             break;
         };
-        let c = if item.lane == "tune" {
+        let c = if item.lane == "bench" {
+            let w = worker.as_deref().unwrap_or_default();
+            bench_cycle(state, w, &item).await?
+        } else if item.lane == "tune" {
             cycle(
                 state,
                 &charter,
@@ -1619,6 +1625,9 @@ pub fn apply_saved(state: &crate::AppState, id: &str) -> AppResult<Cycle> {
 /// Turns down a kept change; a code change's branch and worktree go.
 pub fn discard_saved(state: &crate::AppState, id: &str) -> AppResult<Cycle> {
     let c = get_cycle(&state.db.lock().unwrap(), id)?;
+    if c.lane == "bench" && c.status == KEPT {
+        let _ = std::fs::remove_dir_all(bench_draft_dir(&state.data_dir, &c.id));
+    }
     if let Some(goal) = &c.goal_id
         && c.status == KEPT
     {
@@ -1719,6 +1728,610 @@ pub fn status(state: &crate::AppState, project: &str) -> AppResult<Status> {
         paused: charter.as_ref().and_then(|ch| pause_reason(&all, ch)),
         recent: all.into_iter().take(10).collect(),
     })
+}
+
+// ---- Nights: runs on the charter's nights, taking turns with Sleep ----
+
+const NIGHTLY_KEY: &str = "ratchet_nightly.";
+const NIGHT_LAST_KEY: &str = "ratchet_night_last.";
+/// A night run starts only after this long with no use of the app.
+pub const QUIET_MINUTES: i64 = 15;
+/// When Sleep has no schedule, nights start at this time.
+pub const DEFAULT_NIGHT_START: &str = "02:00";
+
+pub fn nightly(conn: &Connection, project: &str) -> AppResult<bool> {
+    Ok(crate::db::get_setting(conn, &format!("{NIGHTLY_KEY}{project}"))?.as_deref() == Some("on"))
+}
+
+pub fn set_nightly(conn: &Connection, project: &str, on: bool) -> AppResult<()> {
+    crate::db::set_setting(
+        conn,
+        &format!("{NIGHTLY_KEY}{project}"),
+        if on { "on" } else { "off" },
+    )
+}
+
+fn last_night(
+    conn: &Connection,
+    project: &str,
+) -> AppResult<Option<chrono::DateTime<chrono::Local>>> {
+    Ok(
+        crate::db::get_setting(conn, &format!("{NIGHT_LAST_KEY}{project}"))?
+            .and_then(|r| chrono::DateTime::parse_from_rfc3339(&r).ok())
+            .map(|d| d.with_timezone(&chrono::Local)),
+    )
+}
+
+fn night_run() -> &'static std::sync::Mutex<Option<chrono::DateTime<chrono::Local>>> {
+    static NIGHT: std::sync::OnceLock<std::sync::Mutex<Option<chrono::DateTime<chrono::Local>>>> =
+        std::sync::OnceLock::new();
+    NIGHT.get_or_init(Default::default)
+}
+
+/// A night run started (or, with false, ended) in this process.
+pub fn set_night_running(on: bool) {
+    *night_run().lock().unwrap() = on.then(chrono::Local::now);
+}
+
+/// A night run gives the model back when the person starts chatting: any
+/// chat message newer than the run's start stops it (the branch is kept).
+pub fn yield_to_person(conn: &Connection, data_dir: &Path) -> AppResult<bool> {
+    let Some(started) = *night_run().lock().unwrap() else {
+        return Ok(false);
+    };
+    let Some(last) = crate::sleepwhen::last_message(conn)? else {
+        return Ok(false);
+    };
+    if last > started && !stop_requested(data_dir) && run_active(data_dir) {
+        request_stop(data_dir)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+pub fn mark_night(conn: &Connection, project: &str) -> AppResult<()> {
+    crate::db::set_setting(
+        conn,
+        &format!("{NIGHT_LAST_KEY}{project}"),
+        &chrono::Local::now().to_rfc3339(),
+    )
+}
+
+/// When and how long a project's nights run.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NightPlan {
+    pub enabled: bool,
+    /// Local `HH:MM`: Sleep's scheduled time, or 02:00.
+    pub start: String,
+    /// 0 = Sunday.
+    pub nights: Vec<u8>,
+    pub hours: f32,
+    pub ac_only: bool,
+    /// Sleep is scheduled too, so the run waits for Sleep's night first.
+    pub after_sleep: bool,
+}
+
+pub fn night_plan(conn: &Connection, project: &str, charter: &Charter) -> AppResult<NightPlan> {
+    let sleep = crate::night::load_settings(conn)?;
+    let after_sleep = sleep.schedule && !sleep.model.is_empty();
+    Ok(NightPlan {
+        enabled: nightly(conn, project)?,
+        start: if after_sleep {
+            sleep.schedule_time.clone()
+        } else {
+            DEFAULT_NIGHT_START.into()
+        },
+        nights: charter.budget.nights.clone(),
+        hours: charter.budget.hours_per_night,
+        ac_only: charter.budget.ac_only,
+        after_sleep: after_sleep
+            && charter
+                .budget
+                .nights
+                .iter()
+                .any(|d| sleep.schedule_days.contains(d)),
+    })
+}
+
+/// Whether a night run should start now, from the times alone.
+pub fn night_due(
+    plan: &NightPlan,
+    sleep_days: &[u8],
+    now: chrono::DateTime<chrono::Local>,
+    last_run: Option<chrono::DateTime<chrono::Local>>,
+    last_sleep: Option<chrono::DateTime<chrono::Local>>,
+    last_used: chrono::DateTime<chrono::Local>,
+) -> bool {
+    if !plan.enabled {
+        return false;
+    }
+    let Some(start) = crate::sleepwhen::window_start(&plan.nights, &plan.start, now) else {
+        return false;
+    };
+    if last_run.is_some_and(|r| r >= start) {
+        return false;
+    }
+    // Sleep goes first on a night it is scheduled for.
+    if plan.after_sleep
+        && crate::sleepwhen::window_start(sleep_days, &plan.start, now).is_some()
+        && last_sleep.is_none_or(|n| n < start)
+    {
+        return false;
+    }
+    now - last_used >= chrono::Duration::minutes(QUIET_MINUTES)
+}
+
+/// The project whose night run should start now, checked once a minute by
+/// the app. Never while a run or Sleep is going, or on battery when the
+/// charter says so.
+pub fn check_nights(conn: &Connection, data_dir: &Path) -> AppResult<Option<String>> {
+    if run_active(data_dir) || crate::night::status().state != "awake" {
+        return Ok(None);
+    }
+    let sleep = crate::night::load_settings(conn)?;
+    let now = chrono::Local::now();
+    let used = crate::sleepwhen::last_used(conn)?;
+    let slept = crate::sleepwhen::last_night_start(conn)?;
+    for p in crate::projects::list(conn)? {
+        if !nightly(conn, &p.id)? {
+            continue;
+        }
+        let Some(r) = charter::get(conn, &p.id)? else {
+            continue;
+        };
+        if !charter::runnable(&r) {
+            continue;
+        }
+        let ch = r.charter.clone().unwrap_or_default();
+        let plan = night_plan(conn, &p.id, &ch)?;
+        if !night_due(
+            &plan,
+            &sleep.schedule_days,
+            now,
+            last_night(conn, &p.id)?,
+            slept,
+            used,
+        ) {
+            continue;
+        }
+        if plan.ac_only && crate::night::on_battery() {
+            continue;
+        }
+        return Ok(Some(p.id));
+    }
+    Ok(None)
+}
+
+// ---- The weekly digest ----
+
+const DIGEST_LAST_KEY: &str = "ratchet_digest_last.";
+pub const DIGEST_PAGE_DIR: &str = "pages/ratchet";
+
+/// What a project's loop did over `days`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Digest {
+    pub days: u32,
+    pub since: String,
+    pub cycles: u32,
+    pub waiting: u32,
+    pub applied: u32,
+    pub discarded: u32,
+    pub rejected: u32,
+    pub failed: u32,
+    pub stopped: u32,
+    pub minutes: u64,
+    /// Per model: the baseline at the start and the end of the window.
+    pub trend: Vec<String>,
+    /// Items it keeps failing at: two or more tries without a kept change.
+    pub stuck: Vec<String>,
+    /// Applied changes, by title.
+    pub merged: Vec<String>,
+    /// One line, for a card.
+    pub line: String,
+}
+
+fn baseline_of(c: &Cycle) -> Vec<(String, u64, u64, u64)> {
+    let Some(last) = c.fitness.as_array().and_then(|t| t.last()) else {
+        return Vec::new();
+    };
+    let level = last["tier"]["level"].as_u64().unwrap_or(0);
+    last["comparison"]["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            (
+                m["model"].as_str().unwrap_or("").to_string(),
+                level,
+                m["baseline"]["passed"].as_u64().unwrap_or(0),
+                m["baseline"]["runs"].as_u64().unwrap_or(0),
+            )
+        })
+        .collect()
+}
+
+pub fn digest_of(all: &[Cycle], days: u32, now: chrono::DateTime<chrono::Utc>) -> Digest {
+    let since = (now - chrono::Duration::days(days as i64)).to_rfc3339();
+    // Oldest first.
+    let mut window: Vec<&Cycle> = all
+        .iter()
+        .filter(|c| c.started_at.as_str() >= since.as_str())
+        .collect();
+    window.sort_by(|a, b| a.started_at.cmp(&b.started_at));
+    let mut d = Digest {
+        days,
+        since,
+        cycles: window.len() as u32,
+        ..Digest::default()
+    };
+    for c in &window {
+        match c.status.as_str() {
+            KEPT => d.waiting += 1,
+            APPLIED => {
+                d.applied += 1;
+                d.merged.push(c.item_title.clone());
+            }
+            DISCARDED => d.discarded += 1,
+            REJECTED => d.rejected += 1,
+            FAILED => d.failed += 1,
+            STOPPED => d.stopped += 1,
+            _ => {}
+        }
+        d.minutes += c.seconds / 60;
+    }
+    // Baseline trend per model, at the deepest tier seen.
+    let mut first: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    let mut last: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    for c in &window {
+        for (m, level, passed, runs) in baseline_of(c) {
+            if runs == 0 {
+                continue;
+            }
+            let deeper = |e: &(u64, u64, u64)| level >= e.0;
+            if first.get(&m).is_none_or(|e| level > e.0) {
+                first.insert(m.clone(), (level, passed, runs));
+            }
+            if last.get(&m).is_none_or(deeper) {
+                last.insert(m, (level, passed, runs));
+            }
+        }
+    }
+    for (m, (lv, p0, r0)) in &first {
+        let (lv1, p1, r1) = last[m];
+        let short = m.split_once("::").map(|(_, n)| n).unwrap_or(m);
+        if lv1 == *lv && (p0, r0) != (&p1, &r1) {
+            d.trend.push(format!("{short} {p0}/{r0} → {p1}/{r1}"));
+        } else {
+            d.trend.push(format!("{short} {p1}/{r1}, no change"));
+        }
+    }
+    // Stuck: items tried twice or more without anything kept.
+    let mut tries: BTreeMap<String, (String, u32, bool)> = BTreeMap::new();
+    for c in &window {
+        let Some(item) = &c.item_id else { continue };
+        let e = tries
+            .entry(item.clone())
+            .or_insert((c.item_title.clone(), 0, false));
+        e.1 += 1;
+        e.2 |= matches!(c.status.as_str(), KEPT | APPLIED);
+    }
+    d.stuck = tries
+        .into_values()
+        .filter(|(_, n, kept)| *n as usize >= TRIES_PER_ITEM && !kept)
+        .map(|(t, _, _)| t)
+        .collect();
+    d.line = if d.cycles == 0 {
+        format!("Nothing ran in the last {days} days.")
+    } else {
+        let mut parts = vec![format!(
+            "{} cycle{} in {days} days",
+            d.cycles,
+            if d.cycles == 1 { "" } else { "s" }
+        )];
+        if d.applied > 0 {
+            parts.push(format!("{} applied", d.applied));
+        }
+        if d.waiting > 0 {
+            parts.push(format!("{} waiting for you", d.waiting));
+        }
+        parts.push(format!("{} not kept", d.rejected + d.failed));
+        let mut line = parts.join(", ") + ".";
+        if !d.stuck.is_empty() {
+            line.push_str(&format!(" Stuck on: {}.", d.stuck.join("; ")));
+        }
+        line
+    };
+    d
+}
+
+pub fn digest(conn: &Connection, project: &str, days: u32) -> AppResult<Digest> {
+    Ok(digest_of(
+        &cycles(conn, project)?,
+        days.clamp(1, 90),
+        chrono::Utc::now(),
+    ))
+}
+
+pub fn digest_markdown(d: &Digest, project: &str) -> String {
+    let mut out = format!(
+        "# Self-improvement: the week to {}\n\n_{}_\n\n{}\n",
+        chrono::Local::now().format("%B %-d, %Y"),
+        project,
+        d.line
+    );
+    if !d.trend.is_empty() {
+        out.push_str("\n## Bench, baseline at the start and end\n\n");
+        for t in &d.trend {
+            out.push_str(&format!("- {t}\n"));
+        }
+    }
+    if !d.merged.is_empty() {
+        out.push_str("\n## Applied\n\n");
+        for t in &d.merged {
+            out.push_str(&format!("- {t}\n"));
+        }
+    }
+    if !d.stuck.is_empty() {
+        out.push_str("\n## Stuck on\n\n");
+        for t in &d.stuck {
+            out.push_str(&format!("- {t}\n"));
+        }
+    }
+    out.push_str(&format!(
+        "\n{} cycles, {} minutes of work. Not kept: {} rejected, {} failed, {} stopped. Discarded by you: {}.\n",
+        d.cycles, d.minutes, d.rejected, d.failed, d.stopped, d.discarded
+    ));
+    out
+}
+
+/// Writes this week's digest to the project's wiki when the last one is
+/// six days old or more. Returns the page written.
+pub fn weekly_digest(state: &crate::AppState, project: &str) -> AppResult<Option<String>> {
+    let conn = state.db.lock().unwrap();
+    let key = format!("{DIGEST_LAST_KEY}{project}");
+    let last = crate::db::get_setting(&conn, &key)?
+        .and_then(|r| chrono::DateTime::parse_from_rfc3339(&r).ok());
+    if last.is_some_and(|l| {
+        chrono::Utc::now() - l.with_timezone(&chrono::Utc) < chrono::Duration::days(6)
+    }) {
+        return Ok(None);
+    }
+    if !crate::wiki::enabled(&conn, project)? {
+        return Ok(None);
+    }
+    let d = digest(&conn, project, 7)?;
+    if d.cycles == 0 {
+        return Ok(None);
+    }
+    let name = crate::projects::get(&conn, project)?
+        .map(|p| p.name)
+        .unwrap_or_default();
+    let page = format!(
+        "{DIGEST_PAGE_DIR}/week-{}.md",
+        chrono::Local::now().format("%Y-%m-%d")
+    );
+    let dir = crate::wiki::dir(&state.data_dir, project)?;
+    crate::wiki::write_page(
+        &dir,
+        &page,
+        &digest_markdown(&d, &name),
+        "Self-improvement weekly digest",
+        "",
+        "replace",
+    )
+    .map_err(AppError::Other)?;
+    crate::db::set_setting(&conn, &key, &chrono::Utc::now().to_rfc3339())?;
+    Ok(Some(page))
+}
+
+// ---- The bench lane: draft tasks from real failures ----
+
+/// What the worker model drafts for a new bench task.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BenchDraft {
+    pub title: String,
+    /// fix, add, test, refactor, answer, organize, convert, edit, docs
+    pub kind: String,
+    /// What the agent is told, as in a bench task's task.json.
+    pub prompt: String,
+    /// The files the task's fixture folder needs, in a few sentences.
+    pub fixture: String,
+    /// How check.mjs should decide pass or fail.
+    pub check: String,
+}
+
+const BENCH_KINDS: [&str; 9] = [
+    "fix", "add", "test", "refactor", "answer", "organize", "convert", "edit", "docs",
+];
+
+pub fn bench_draft_dir(data_dir: &Path, cycle: &str) -> PathBuf {
+    data_dir.join("ratchet").join("bench-drafts").join(cycle)
+}
+
+pub fn bench_prompt(item: &Item) -> String {
+    format!(
+        "Outrein is a local AI coding agent. It has a bench: small, self-contained tasks in a fixture folder, each with a prompt and a check script that decides pass or fail from the files the agent leaves.\n\n\
+A real failure suggests a new bench task:\n{}\nEvidence: {}\n\n\
+Draft one bench task that would catch this kind of failure. Keep it small: a fixture of a few short files, a task an agent can finish in under 30 steps, and a check that looks only at files, never at what the agent says.\n\
+Answer with JSON: {{\"title\": short title, \"kind\": one of {}, \"prompt\": what the agent is told (2 to 5 sentences, naming the files), \"fixture\": the files the fixture needs and what is wrong in them, \"check\": how the check script decides pass or fail}}.",
+        item.title,
+        if item.why.trim().is_empty() {
+            "none written down"
+        } else {
+            item.why.trim()
+        },
+        BENCH_KINDS.join(", "),
+    )
+}
+
+fn bench_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "kind": {"type": "string", "enum": BENCH_KINDS},
+            "prompt": {"type": "string"},
+            "fixture": {"type": "string"},
+            "check": {"type": "string"}
+        },
+        "required": ["title", "kind", "prompt", "fixture", "check"]
+    })
+}
+
+/// A usable draft from a model's reply, or None.
+pub fn parse_bench_draft(reply: &str) -> Option<BenchDraft> {
+    let v = crate::llmjson::extract(reply, &["prompt", "fixture"])?;
+    let mut d: BenchDraft = serde_json::from_value(v).ok()?;
+    d.title = d.title.trim().chars().take(80).collect();
+    d.prompt = d.prompt.trim().to_string();
+    if d.title.is_empty() || d.prompt.len() < 20 {
+        return None;
+    }
+    if !BENCH_KINDS.contains(&d.kind.as_str()) {
+        d.kind = "fix".into();
+    }
+    Some(d)
+}
+
+/// When no model draft is usable: the item itself, with the gaps named.
+pub fn rule_bench_draft(item: &Item) -> BenchDraft {
+    BenchDraft {
+        title: item.title.chars().take(80).collect(),
+        kind: "fix".into(),
+        prompt: format!(
+            "{} Leave the fixed files in place; say what you changed in one sentence.",
+            item.title.trim_end_matches('.')
+        ),
+        fixture: format!(
+            "Not drafted: the model's answer couldn't be used. Build a fixture that reproduces this: {}",
+            item.why.trim()
+        ),
+        check: "Not drafted. Write check.mjs to pass only when the files show the problem is gone."
+            .into(),
+    }
+}
+
+/// Writes the draft as a bench task folder to copy in: task.json and a
+/// README with what is still to do.
+pub fn write_bench_draft(dir: &Path, d: &BenchDraft, item: &Item) -> AppResult<Vec<String>> {
+    std::fs::create_dir_all(dir)?;
+    let task = serde_json::json!({
+        "title": d.title,
+        "kind": d.kind,
+        "prompt": d.prompt,
+        "maxSteps": 30,
+        "timeoutSecs": 600,
+    });
+    std::fs::write(
+        dir.join("task.json"),
+        serde_json::to_string_pretty(&task).unwrap_or_default() + "\n",
+    )?;
+    let readme = format!(
+        "# Draft bench task: {}\n\n\
+A draft from self-improvement, not a finished task. The loop never adds bench tasks itself: the bench is how its work is judged.\n\n\
+## Why\n\n{}\n\n{}\n\n\
+## Fixture to build\n\n{}\n\n\
+## Check to write\n\n{}\n\n\
+## To add it\n\n\
+1. Copy this folder to `bench/tasks/NN-short-name/`.\n\
+2. Add `fixture/` and `check.mjs` (see the other tasks), and `solution/` if you can.\n\
+3. Run `node bench/run.mjs --self-test` until it passes.\n",
+        d.title,
+        item.title,
+        item.why.trim(),
+        d.fixture.trim(),
+        d.check.trim(),
+    );
+    std::fs::write(dir.join("README.md"), readme)?;
+    Ok(vec![
+        dir.join("task.json").display().to_string(),
+        dir.join("README.md").display().to_string(),
+    ])
+}
+
+async fn ask_bench(
+    state: &crate::AppState,
+    worker: &str,
+    item: &Item,
+) -> Option<(BenchDraft, &'static str)> {
+    let (client, name) = state.client_for(worker).ok()?;
+    let num_ctx = crate::effective_prefs(state, worker)
+        .await
+        .map(|p| p.num_ctx)
+        .unwrap_or(crate::context::DEFAULT_NUM_CTX);
+    let schema = bench_schema();
+    let prompt = bench_prompt(item);
+    let first = [ChatMessage::text("user", prompt.as_str())];
+    let reply = charter::ask_turn(&client, &name, num_ctx, &first, &schema, 900)
+        .await
+        .ok()?;
+    if let Some(d) = parse_bench_draft(&reply) {
+        return Some((d, "model"));
+    }
+    let said: String = crate::llmjson::strip_reasoning(&reply)
+        .chars()
+        .take(3_000)
+        .collect();
+    let turn = [
+        ChatMessage::text("user", prompt.as_str()),
+        ChatMessage::text("assistant", said),
+        ChatMessage::text(
+            "user",
+            crate::llmjson::repair_prompt(
+                r#"{"title": "...", "kind": "fix", "prompt": "...", "fixture": "...", "check": "..."}"#,
+            ),
+        ),
+    ];
+    let again = charter::ask_turn(&client, &name, num_ctx, &turn, &schema, 900)
+        .await
+        .ok()?;
+    parse_bench_draft(&again).map(|d| (d, "repaired"))
+}
+
+/// A bench item: draft a task folder for the person to finish and add.
+/// Nothing is measured; the draft waits for review like a kept change.
+async fn bench_cycle(state: &crate::AppState, worker: &str, item: &Item) -> AppResult<Cycle> {
+    let started = std::time::Instant::now();
+    let mut c = Cycle {
+        id: uuid::Uuid::new_v4().to_string(),
+        project_id: item.project_id.clone(),
+        item_id: Some(item.id.clone()),
+        item_title: item.title.clone(),
+        lane: "bench".into(),
+        status: RUNNING.into(),
+        hypothesis: item.why.clone(),
+        started_at: now(),
+        ..Cycle::default()
+    };
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+    let (draft, by) = match ask_bench(state, worker, item).await {
+        Some(d) => d,
+        None => (rule_bench_draft(item), "rules"),
+    };
+    c.proposed_by = by.into();
+    let dir = bench_draft_dir(&state.data_dir, &c.id);
+    match write_bench_draft(&dir, &draft, item) {
+        Ok(files) => {
+            c.files = files;
+            c.status = KEPT.into();
+            c.result = format!(
+                "A draft task “{}” is in {}. Finish its fixture and check, then copy it into bench/tasks.",
+                draft.title,
+                dir.display()
+            );
+        }
+        Err(e) => {
+            c.status = FAILED.into();
+            c.result = format!("The draft couldn't be written: {e}");
+        }
+    }
+    c.finished_at = Some(now());
+    c.seconds = started.elapsed().as_secs();
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+    Ok(c)
 }
 
 // ---- The logbook ----
@@ -1962,6 +2575,149 @@ pub fn menu_lines(o: &Overview) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn local(d: u32, h: u32, m: u32) -> chrono::DateTime<chrono::Local> {
+        use chrono::TimeZone;
+        // December 2026: the 16th is a Wednesday.
+        chrono::Local
+            .with_ymd_and_hms(2026, 12, d, h, m, 0)
+            .unwrap()
+    }
+
+    #[test]
+    fn nights_start_on_the_charters_nights_after_sleep() {
+        let plan = NightPlan {
+            enabled: true,
+            start: "02:00".into(),
+            nights: vec![3], // Wednesday
+            hours: 6.0,
+            ac_only: true,
+            after_sleep: false,
+        };
+        let quiet = local(15, 20, 0);
+        // Wednesday 02:30, nothing run yet tonight.
+        assert!(night_due(&plan, &[], local(16, 2, 30), None, None, quiet));
+        // Not before the start, not after the grace hours, not on Thursday.
+        assert!(!night_due(&plan, &[], local(16, 1, 59), None, None, quiet));
+        assert!(!night_due(&plan, &[], local(16, 5, 30), None, None, quiet));
+        assert!(!night_due(&plan, &[], local(17, 2, 30), None, None, quiet));
+        // Once a night.
+        assert!(!night_due(
+            &plan,
+            &[],
+            local(16, 2, 30),
+            Some(local(16, 2, 1)),
+            None,
+            quiet
+        ));
+        // Not while the person is using the app.
+        assert!(!night_due(
+            &plan,
+            &[],
+            local(16, 2, 30),
+            None,
+            None,
+            local(16, 2, 20)
+        ));
+        // Off is off.
+        let off = NightPlan {
+            enabled: false,
+            ..plan.clone()
+        };
+        assert!(!night_due(&off, &[], local(16, 2, 30), None, None, quiet));
+        // With Sleep scheduled tonight, wait for its night to start first.
+        let after = NightPlan {
+            after_sleep: true,
+            ..plan
+        };
+        assert!(!night_due(
+            &after,
+            &[3],
+            local(16, 2, 30),
+            None,
+            Some(local(15, 2, 0)),
+            quiet
+        ));
+        assert!(night_due(
+            &after,
+            &[3],
+            local(16, 2, 30),
+            None,
+            Some(local(16, 2, 0)),
+            quiet
+        ));
+        // Sleep not scheduled tonight: go ahead.
+        assert!(night_due(&after, &[4], local(16, 2, 30), None, None, quiet));
+    }
+
+    #[test]
+    fn the_digest_counts_the_week_and_names_what_is_stuck() {
+        let t = chrono::Utc::now();
+        let at = |h: i64| (t - chrono::Duration::hours(h)).to_rfc3339();
+        let fit = |p: u64| {
+            serde_json::json!([{"tier": {"level": 2}, "comparison": {"models": [{
+                "model": "ollama::qwen4", "baseline": {"passed": p, "runs": 60}, "candidate": {"passed": p, "runs": 60}
+            }]}}])
+        };
+        let mut a = cyc("i1", REJECTED);
+        a.started_at = at(100);
+        a.item_title = "Faster reads".into();
+        a.fitness = fit(41);
+        a.seconds = 600;
+        let mut b = cyc("i1", REJECTED);
+        b.started_at = at(50);
+        b.item_title = "Faster reads".into();
+        let mut c = cyc("i2", APPLIED);
+        c.started_at = at(40);
+        c.item_title = "Strip fences".into();
+        c.fitness = fit(49);
+        let mut d = cyc("i3", KEPT);
+        d.started_at = at(10);
+        let mut old = cyc("i4", APPLIED);
+        old.started_at = at(24 * 9);
+        let g = digest_of(&[d, c, b, a, old], 7, t);
+        assert_eq!((g.cycles, g.applied, g.waiting, g.rejected), (4, 1, 1, 2));
+        assert_eq!(g.minutes, 10);
+        assert_eq!(g.trend, vec!["qwen4 41/60 → 49/60".to_string()]);
+        assert_eq!(g.stuck, vec!["Faster reads".to_string()]);
+        assert_eq!(g.merged, vec!["Strip fences".to_string()]);
+        assert_eq!(
+            g.line,
+            "4 cycles in 7 days, 1 applied, 1 waiting for you, 2 not kept. Stuck on: Faster reads."
+        );
+        let md = digest_markdown(&g, "Outrein");
+        assert!(md.contains("## Stuck on\n\n- Faster reads"));
+        assert_eq!(digest_of(&[], 7, t).line, "Nothing ran in the last 7 days.");
+    }
+
+    #[test]
+    fn bench_drafts_come_from_the_model_or_the_item() {
+        let mut it = item("bench-goal:g1", "goals");
+        it.lane = "bench".into();
+        it.title = "Turn a goal that ended stuck into a bench task: Fix the INI parser".into();
+        it.why = "No progress in 3 turns.".into();
+        assert!(bench_prompt(&it).contains("Evidence: No progress in 3 turns."));
+        let reply = "<think>ok</think>{\"title\": \"Parse INI sections\", \"kind\": \"weird\", \"prompt\": \"src/ini.js drops the last section. Fix it so every section is parsed.\", \"fixture\": \"src/ini.js and a sample.ini\", \"check\": \"node -e parse sample.ini has 3 sections\"}";
+        let d = parse_bench_draft(reply).unwrap();
+        assert_eq!(
+            (d.title.as_str(), d.kind.as_str()),
+            ("Parse INI sections", "fix")
+        );
+        assert!(parse_bench_draft("{\"title\": \"x\", \"prompt\": \"short\"}").is_none());
+        let r = rule_bench_draft(&it);
+        assert!(r.fixture.starts_with("Not drafted"));
+        let dir = std::env::temp_dir().join(format!("oh-bench-{}", uuid::Uuid::new_v4()));
+        let files = write_bench_draft(&dir, &d, &it).unwrap();
+        assert_eq!(files.len(), 2);
+        let task: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("task.json")).unwrap()).unwrap();
+        assert_eq!(task["maxSteps"], 30);
+        assert_eq!(task["title"], "Parse INI sections");
+        let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
+        assert!(readme.contains("The loop never adds bench tasks itself"));
+        assert!(readme.contains("## Fixture to build\n\nsrc/ini.js and a sample.ini"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn logbook_entries_lead_with_the_numbers() {

@@ -182,6 +182,19 @@ enum RatchetCmd {
     Stop,
     /// What is running, what waits for review, and recent cycles.
     Status { project: String },
+    /// What the loop did lately: cycles, applied, waiting, stuck, and the
+    /// bench baseline at the start and end.
+    Digest {
+        project: String,
+        #[arg(long, default_value_t = 7)]
+        days: u32,
+    },
+    /// Run on the charter's nights (after Sleep when it is scheduled too).
+    Nightly {
+        project: String,
+        /// on or off.
+        state: String,
+    },
     /// Write a kept change into your settings.
     Apply { cycle: String },
     /// Turn down a kept change.
@@ -2010,6 +2023,31 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
         RatchetCmd::Status { project } => {
             let id = project_id(&project)?;
             Outcome::plain(crate::ratchet::status(state, &id)?)
+        }
+        RatchetCmd::Digest { project, days } => {
+            let id = project_id(&project)?;
+            Outcome::plain(crate::ratchet::digest(
+                &state.db.lock().unwrap(),
+                &id,
+                days,
+            )?)
+        }
+        RatchetCmd::Nightly { project, state: on } => {
+            let id = project_id(&project)?;
+            let on = match on.as_str() {
+                "on" => true,
+                "off" => false,
+                other => {
+                    return Err(AppError::Other(format!("Say on or off, not {other}.")));
+                }
+            };
+            let conn = state.db.lock().unwrap();
+            crate::ratchet::set_nightly(&conn, &id, on)?;
+            let plan = crate::charter::get(&conn, &id)?
+                .and_then(|r| r.charter)
+                .map(|c| crate::ratchet::night_plan(&conn, &id, &c))
+                .transpose()?;
+            Outcome::plain(json!({ "project": id, "nightly": on, "plan": plan }))
         }
         RatchetCmd::Apply { cycle } => Outcome::plain(crate::ratchet::apply_saved(state, &cycle)?),
         RatchetCmd::Discard { cycle } => {

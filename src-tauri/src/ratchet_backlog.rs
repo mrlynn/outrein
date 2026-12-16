@@ -464,6 +464,23 @@ pub fn from_goals(conn: &Connection, project: &str, since: &str) -> AppResult<Ve
             model: None,
             evidence: 1,
         });
+        // The same failure, kept as a bench task, stops it coming back.
+        out.push(Candidate {
+            dedupe: format!("bench-goal:{}", goal.id),
+            title: format!(
+                "Turn a goal that ended {} into a bench task: {objective}",
+                goal.status.label()
+            ),
+            lane: "bench".into(),
+            why: goal.reason.clone().unwrap_or_else(|| {
+                format!("Ended {} after {} turns.", goal.status.label(), goal.turns)
+            }),
+            check: String::new(),
+            target: None,
+            source: "goals".into(),
+            model: None,
+            evidence: 1,
+        });
     }
     Ok(out)
 }
@@ -1109,8 +1126,13 @@ mod tests {
         }
         let since = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
         let c = from_goals(&conn, "p1", &since).unwrap();
-        assert_eq!(c.len(), 1);
+        // A fix item, and a bench item to keep the failure from coming back.
+        assert_eq!(c.len(), 2);
         assert_eq!(c[0].dedupe, "goal:g1");
+        assert_eq!(
+            (c[1].dedupe.as_str(), c[1].lane.as_str()),
+            ("bench-goal:g1", "bench")
+        );
         assert_eq!(
             c[0].title,
             "Find out why a goal ended stuck: Make the tests pass"

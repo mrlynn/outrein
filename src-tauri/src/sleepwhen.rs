@@ -79,6 +79,34 @@ fn schedule_due(
     false
 }
 
+/// The start of the scheduled window `now` falls in: today's or yesterday's
+/// `time` on one of `days`, up to [`SCHEDULE_GRACE_HOURS`] later.
+pub fn window_start(days: &[u8], time: &str, now: DateTime<Local>) -> Option<DateTime<Local>> {
+    let at = parse_time(time)?;
+    for days_back in [0, 1] {
+        let day = now.date_naive() - Duration::days(days_back);
+        if !days.contains(&(day.weekday().num_days_from_sunday() as u8)) {
+            continue;
+        }
+        let Some(start) = Local.from_local_datetime(&day.and_time(at)).earliest() else {
+            continue;
+        };
+        if now >= start && now < start + Duration::hours(SCHEDULE_GRACE_HOURS) {
+            return Some(start);
+        }
+    }
+    None
+}
+
+/// The last time the person used the app or a chat got a message.
+pub fn last_used(conn: &Connection) -> AppResult<DateTime<Local>> {
+    let mut used = *last_use().lock().unwrap();
+    if let Some(m) = last_message(conn)? {
+        used = used.max(m);
+    }
+    Ok(used)
+}
+
 /// When the latest night started, whatever became of it, so a skipped or
 /// failed night isn't retried every minute.
 pub fn last_night_start(conn: &Connection) -> AppResult<Option<DateTime<Local>>> {
