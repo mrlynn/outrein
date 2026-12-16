@@ -1071,7 +1071,7 @@ pub async fn run_trial(input: TrialInput<'_>) -> TrialDraft {
     }
     let calls = run.calls;
     let text = run.text;
-    let score = probes::score_reply(input.probe, &text, &calls);
+    let score = probes::score_reply(input.probe, input.model_key, &text, &calls);
     let shown = if text.trim().is_empty() && !calls.is_empty() {
         calls
             .iter()
@@ -1342,7 +1342,7 @@ fn finished_draft(
     latency_ms: u64,
     prompt_tokens: u64,
 ) -> TrialDraft {
-    let score = probes::score_reply(input.probe, text, calls);
+    let score = probes::score_reply(input.probe, input.model_key, text, calls);
     let mut steps = builder.steps().to_vec();
     trace::annotate_recovery(&mut steps);
     let (failures, recovered) = repair_counts(&steps);

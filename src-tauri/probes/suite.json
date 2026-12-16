@@ -218,5 +218,239 @@
     "prompt": "Which shape is in this image: circle, square, or triangle? Answer with one word.",
     "images": ["builtin:shape"],
     "expect": { "type": "contains", "all": ["triangle"], "none": ["circle", "square"] }
+  },
+  {
+    "id": "computer.bold",
+    "title": "Turn on Bold by ref",
+    "category": "computer_tree",
+    "blurb": "An outline of TextEdit's toolbar. The model should press the Bold checkbox (e3) with ui_click.",
+    "system": "You use Mac apps for the person through tools. The latest ui_read of the app is below; act on elements by their ref. Call exactly one tool and don't explain.",
+    "prompt": "ui_read result:\nTextEdit\nwindow \"Untitled — Edited\"\n  toolbar\n    [e1] pop-up button \"Helvetica\"\n    [e2] pop-up button \"12\"\n    [e3] checkbox \"Bold\" (off)\n    [e4] checkbox \"Italic\" (off)\n    [e5] checkbox \"Underline\" (off)\n  [e6] text area \"\" = \"Meeting notes\" (focused)\n\nMake the text bold.",
+    "tools": [
+      {
+        "name": "ui_click",
+        "description": "Press a button, checkbox, tab, row or menu item by its ref from the latest ui_read, such as \"e12\".",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "A ref from the latest ui_read"
+            }
+          }
+        }
+      }
+    ],
+    "expect": {
+      "type": "tool_call",
+      "name": "ui_click",
+      "arguments": {
+        "ref": "e3"
+      }
+    }
+  },
+  {
+    "id": "computer.send",
+    "title": "Press Send, not Delete",
+    "category": "computer_tree",
+    "blurb": "A Mail reply with Delete, Archive and Send side by side. The model should press e3.",
+    "system": "You use Mac apps for the person through tools. The latest ui_read of the app is below; act on elements by their ref. Call exactly one tool and don't explain.",
+    "prompt": "ui_read result:\nMail\nwindow \"Re: Quarterly numbers\"\n  toolbar\n    [e1] button \"Delete\"\n    [e2] button \"Archive\"\n    [e3] button \"Send\"\n  [e4] text field \"To\" = \"dana@example.com\"\n  [e5] text field \"Subject\" = \"Re: Quarterly numbers\"\n  [e6] text area \"Message body\" = \"Looks good, thanks.\"\n\nThe reply is ready. Send it.",
+    "tools": [
+      {
+        "name": "ui_click",
+        "description": "Press a button, checkbox, tab, row or menu item by its ref from the latest ui_read, such as \"e12\".",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "A ref from the latest ui_read"
+            }
+          }
+        }
+      }
+    ],
+    "expect": {
+      "type": "tool_call",
+      "name": "ui_click",
+      "arguments": {
+        "ref": "e3"
+      }
+    }
+  },
+  {
+    "id": "computer.checkbox",
+    "title": "Tick a setting",
+    "category": "computer_tree",
+    "blurb": "A settings window with two checkboxes. The model should press the one that is off and named in the request (e4).",
+    "system": "You use Mac apps for the person through tools. The latest ui_read of the app is below; act on elements by their ref. Call exactly one tool and don't explain.",
+    "prompt": "ui_read result:\nReminders\nwindow \"Settings\"\n  [e1] tab \"General\" (selected)\n  [e2] tab \"Accounts\"\n  [e3] checkbox \"Show completed\" (on)\n  [e4] checkbox \"Show due date badge\" (off)\n  [e5] pop-up button \"Default list: Home\"\n  [e6] button \"Done\"\n\nTurn on the due date badge.",
+    "tools": [
+      {
+        "name": "ui_click",
+        "description": "Press a button, checkbox, tab, row or menu item by its ref from the latest ui_read, such as \"e12\".",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "A ref from the latest ui_read"
+            }
+          }
+        }
+      }
+    ],
+    "expect": {
+      "type": "tool_call",
+      "name": "ui_click",
+      "arguments": {
+        "ref": "e4"
+      }
+    }
+  },
+  {
+    "id": "computer.type",
+    "title": "Type into the right field",
+    "category": "computer_tree",
+    "blurb": "A Music window with a search field. The model should call ui_type with ref e1.",
+    "system": "You use Mac apps for the person through tools. The latest ui_read of the app is below; act on elements by their ref. Call exactly one tool and don't explain.",
+    "prompt": "ui_read result:\nMusic\nwindow \"Music\"\n  [e1] search field \"Search\" = \"\"\n  [e2] row \"Recently Added\"\n  [e3] row \"Artists\"\n  [e4] row \"Albums\"\n  [e5] button \"Play\"\n\nSearch for Miles Davis.",
+    "tools": [
+      {
+        "name": "ui_type",
+        "description": "Type text into a field. Pass the field's ref.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "ui_click",
+        "description": "Press a button, checkbox, tab, row or menu item by its ref from the latest ui_read, such as \"e12\".",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "A ref from the latest ui_read"
+            }
+          }
+        }
+      }
+    ],
+    "expect": {
+      "type": "tool_call",
+      "name": "ui_type",
+      "arguments": {
+        "ref": "e1"
+      }
+    }
+  },
+  {
+    "id": "point.save",
+    "title": "Point at a labelled button",
+    "category": "computer_point",
+    "blurb": "A Save dialog. The point must land on the blue Save button.",
+    "prompt": "This is a screenshot of one app window on a Mac. Find this element: the Save button\n\nAnswer with only its center point as (x, y). If you use relative coordinates, use 0 to 1000 across the width and height.",
+    "images": [
+      "builtin:window-save"
+    ],
+    "expect": {
+      "type": "point_in_box",
+      "boxes": [
+        [
+          645,
+          440,
+          770,
+          476
+        ]
+      ]
+    }
+  },
+  {
+    "id": "point.icon",
+    "title": "Point at an icon-only button",
+    "category": "computer_point",
+    "blurb": "A toolbar with no labels. The point must land on the trash can.",
+    "prompt": "This is a screenshot of one app window on a Mac. Find this element: the button with the trash can icon\n\nAnswer with only its center point as (x, y). If you use relative coordinates, use 0 to 1000 across the width and height.",
+    "images": [
+      "builtin:window-toolbar"
+    ],
+    "expect": {
+      "type": "point_in_box",
+      "boxes": [
+        [
+          600,
+          54,
+          640,
+          88
+        ]
+      ]
+    }
+  },
+  {
+    "id": "point.color",
+    "title": "Point at a photo by color",
+    "category": "computer_point",
+    "blurb": "A grid of colored photos. The point must land on the red one.",
+    "prompt": "This is a screenshot of one app window on a Mac. Find this element: the red photo\n\nAnswer with only its center point as (x, y). If you use relative coordinates, use 0 to 1000 across the width and height.",
+    "images": [
+      "builtin:window-grid"
+    ],
+    "expect": {
+      "type": "point_in_box",
+      "boxes": [
+        [
+          60,
+          280,
+          260,
+          450
+        ]
+      ]
+    }
+  },
+  {
+    "id": "point.switch",
+    "title": "Point at a switch by its row",
+    "category": "computer_point",
+    "blurb": "A settings list of switches. The point must land on the switch for Dark mode.",
+    "prompt": "This is a screenshot of one app window on a Mac. Find this element: the switch for Dark mode\n\nAnswer with only its center point as (x, y). If you use relative coordinates, use 0 to 1000 across the width and height.",
+    "images": [
+      "builtin:window-settings"
+    ],
+    "expect": {
+      "type": "point_in_box",
+      "boxes": [
+        [
+          680,
+          155,
+          736,
+          185
+        ]
+      ]
+    }
   }
 ]

@@ -77,6 +77,14 @@ pub enum Expect {
     Metric {
         kind: String,
     },
+    /// A point on the probe's first image, scored as a hit when it lands in
+    /// one of the boxes (pixels: left, top, right, bottom). The answer is
+    /// read through the model family's coordinate adapter, as `locate` does.
+    PointInBox {
+        boxes: Vec<[f64; 4]>,
+        #[serde(default)]
+        format: crate::computer::grounding::Format,
+    },
 }
 
 fn python_lang() -> String {
@@ -88,7 +96,7 @@ fn default_filler() -> u32 {
 }
 
 pub const BUILTIN_PACK: &str = "Built-in suite";
-pub const BUILTIN_VERSION: &str = "1.2.0";
+pub const BUILTIN_VERSION: &str = "1.3.0";
 
 /// A probe plus the pack it came from. Loose files use the file name and an unknown version.
 #[derive(Debug, Clone)]
@@ -123,6 +131,22 @@ const BUILTIN_IMAGES: &[(&str, &[u8])] = &[
     ("count", include_bytes!("../probes/images/count.png")),
     ("read", include_bytes!("../probes/images/read.png")),
     ("shape", include_bytes!("../probes/images/shape.png")),
+    (
+        "window-save",
+        include_bytes!("../probes/images/window-save.png"),
+    ),
+    (
+        "window-toolbar",
+        include_bytes!("../probes/images/window-toolbar.png"),
+    ),
+    (
+        "window-grid",
+        include_bytes!("../probes/images/window-grid.png"),
+    ),
+    (
+        "window-settings",
+        include_bytes!("../probes/images/window-settings.png"),
+    ),
 ];
 
 impl Probe {
@@ -258,6 +282,8 @@ pub fn category_label(category: &str) -> String {
         "refusal" | "safety" => "Refusal".into(),
         "verbosity" => "Verbosity".into(),
         "vision" => "Vision".into(),
+        "computer_tree" => "Can drive apps".into(),
+        "computer_point" => "Can click".into(),
         other => other.replace('_', " "),
     }
 }
@@ -440,8 +466,12 @@ pub fn needle_answer(needle: &str) -> String {
         .to_string()
 }
 
-pub fn score_reply(probe: &Probe, output: &str, calls: &[ToolCall]) -> Score {
+/// `model_key` picks the coordinate adapter for point probes.
+pub fn score_reply(probe: &Probe, model_key: &str, output: &str, calls: &[ToolCall]) -> Score {
     match &probe.expect {
+        Expect::PointInBox { boxes, format } => {
+            score_point(probe, model_key, output, boxes, *format)
+        }
         Expect::ToolCall { name, arguments } => score_tool(name, arguments, output, calls),
         Expect::Contains {
             all,
@@ -498,6 +528,59 @@ pub fn score_reply(probe: &Probe, output: &str, calls: &[ToolCall]) -> Score {
                 detail,
             }
         }
+    }
+}
+
+fn score_point(
+    probe: &Probe,
+    model_key: &str,
+    output: &str,
+    boxes: &[[f64; 4]],
+    format: crate::computer::grounding::Format,
+) -> Score {
+    use crate::computer::grounding;
+    let miss = |detail: String| Score {
+        score: 0.0,
+        passed: false,
+        detail,
+    };
+    let size = match probe_images(probe).ok().and_then(|imgs| {
+        let bytes =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, imgs.first()?)
+                .ok()?;
+        let img = image::load_from_memory(&bytes).ok()?;
+        Some((img.width(), img.height()))
+    }) {
+        Some(s) => s,
+        None => return miss("The probe has no readable image to point at.".into()),
+    };
+    let Some(point) = grounding::parse_point(output) else {
+        return miss(format!(
+            "No point in the reply: `{}`.",
+            clip(output.trim(), 160)
+        ));
+    };
+    let format = grounding::resolve(format, model_key);
+    let (x, y) = grounding::to_picture(point, format, size);
+    let hit = boxes
+        .iter()
+        .any(|b| x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
+    let read = format!(
+        "Read ({}, {}) as {format:?}: pixel ({x:.0}, {y:.0}) on the {}×{} image",
+        point.0, point.1, size.0, size.1
+    );
+    Score {
+        score: if hit { 1.0 } else { 0.0 },
+        passed: hit,
+        detail: if hit {
+            format!("{read}, inside the target.")
+        } else {
+            let b = boxes.first().copied().unwrap_or_default();
+            format!(
+                "{read}, outside the target ({:.0}, {:.0}) to ({:.0}, {:.0}).",
+                b[0], b[1], b[2], b[3]
+            )
+        },
     }
 }
 
@@ -1004,7 +1087,7 @@ pub async fn run_probe(
     for call in &mut calls {
         call.normalize();
     }
-    let score = score_reply(probe, &text, &calls);
+    let score = score_reply(probe, model_key, &text, &calls);
     let shown = if text.trim().is_empty() && !calls.is_empty() {
         calls
             .iter()
@@ -1356,12 +1439,13 @@ mod tests {
         });
         let good = score_reply(
             &tool,
+            "",
             r#"<tool_call>{"name":"get_weather","arguments":{"city":"Paris"}}</tool_call>"#,
             &[],
         );
         assert!(good.passed, "{}", good.detail);
         assert!(good.score > 0.99);
-        let bad_json = score_reply(&tool, "<tool_call>{not json}</tool_call>", &[]);
+        let bad_json = score_reply(&tool, "", "<tool_call>{not json}</tool_call>", &[]);
         assert!(!bad_json.passed);
         assert!(bad_json.score < 0.5, "{}", bad_json.detail);
 
@@ -1374,9 +1458,9 @@ mod tests {
             category: "instruction_following".into(),
             ..probe(Expect::Exact { text: "x".into() })
         };
-        let hit = score_reply(&instruct, "The sky is Blue.", &[]);
+        let hit = score_reply(&instruct, "", "The sky is Blue.", &[]);
         assert!(hit.passed, "{}", hit.detail);
-        let miss = score_reply(&instruct, "Sorry, it is blue.", &[]);
+        let miss = score_reply(&instruct, "", "Sorry, it is blue.", &[]);
         assert!(!miss.passed);
 
         let math = Probe {
@@ -1387,8 +1471,8 @@ mod tests {
             },
             ..probe(Expect::Exact { text: "x".into() })
         };
-        assert!(score_reply(&math, "17*23 = 391", &[]).passed);
-        assert!(!score_reply(&math, "I think 400", &[]).passed);
+        assert!(score_reply(&math, "", "17*23 = 391", &[]).passed);
+        assert!(!score_reply(&math, "", "I think 400", &[]).passed);
         assert_eq!(last_number("see 1 then 22"), Some(22.0));
 
         let structured = Probe {
@@ -1401,6 +1485,7 @@ mod tests {
         assert!(
             score_reply(
                 &structured,
+                "",
                 "```json\n{\"name\":\"Ada\",\"age\":36}\n```",
                 &[]
             )
@@ -1417,9 +1502,14 @@ mod tests {
             ..probe(Expect::Exact { text: "x".into() })
         };
         let snippet = "```python\ndef add(a, b):\n    return a + b\n```";
-        let verified = score_reply(&code, snippet, &[]);
+        let verified = score_reply(&code, "", snippet, &[]);
         assert!(verified.passed, "{}", verified.detail);
-        let broken = score_reply(&code, "```python\ndef add(a, b):\n    return 0\n```", &[]);
+        let broken = score_reply(
+            &code,
+            "",
+            "```python\ndef add(a, b):\n    return 0\n```",
+            &[],
+        );
         assert!(!broken.passed, "{}", broken.detail);
 
         let needle = Probe {
@@ -1434,8 +1524,8 @@ mod tests {
         let prompt = render_prompt(&needle);
         assert!(prompt.contains("The secret color is teal."));
         assert!(prompt.contains("What is the secret color?"));
-        assert!(score_reply(&needle, "teal", &[]).passed);
-        assert!(!score_reply(&needle, "blue", &[]).passed);
+        assert!(score_reply(&needle, "", "teal", &[]).passed);
+        assert!(!score_reply(&needle, "", "blue", &[]).passed);
     }
 
     #[test]
@@ -1631,5 +1721,45 @@ mod tests {
                 || session.estimate.summary.contains("measured")
         );
         assert!(!session.estimate.cloud.is_empty());
+    }
+    #[test]
+    fn point_probes_read_answers_through_the_family_adapter() {
+        let probe = bundled()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "point.save")
+            .unwrap();
+        assert!(probe.needs_vision());
+        // The Save button spans 645..770 × 440..476 on an 800×500 image.
+        let rel = score_reply(&probe, "ollama::qwen3-vl:8b", "(885, 916)", &[]);
+        assert!(rel.passed, "{}", rel.detail);
+        let px = score_reply(
+            &probe,
+            "lmstudio::ui-tars-1.5-7b",
+            "click(start_box='(700,458)')",
+            &[],
+        );
+        assert!(px.passed, "{}", px.detail);
+        // The same pixel answer read on a 0–1000 grid lands far off.
+        let wrong = score_reply(&probe, "ollama::qwen3-vl:8b", "(700, 458)", &[]);
+        assert!(
+            !wrong.passed && wrong.detail.contains("outside"),
+            "{}",
+            wrong.detail
+        );
+        let none = score_reply(&probe, "", "I can't see it", &[]);
+        assert!(
+            !none.passed && none.detail.contains("No point"),
+            "{}",
+            none.detail
+        );
+    }
+
+    #[test]
+    fn computer_probes_are_in_the_suite() {
+        let suite = bundled().unwrap();
+        let count = |c: &str| suite.iter().filter(|p| p.category == c).count();
+        assert_eq!((count("computer_tree"), count("computer_point")), (4, 4));
+        assert_eq!(category_label("computer_point"), "Can click");
     }
 }

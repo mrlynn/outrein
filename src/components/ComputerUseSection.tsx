@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, FormControlLabel, MenuItem, Select, Switch, Typography } from "@mui/material";
-import { api, type ComputerUseSettings, type ComputerUseView, type ModelEntry } from "../api";
+import { api, type ComputerUseSettings, type ComputerUseView, type ModelEntry, type ProbeSession } from "../api";
+import { bestPointer, canClick, describeCanClick } from "../ui/canClick";
 
 interface Props {
   /** Fixed state for the preview and tests. Skips the backend. */
   fixture?: ComputerUseView;
   /** Models for the pointer picker, for the preview and tests. */
   modelsFixture?: ModelEntry[];
+  /** Saved test sessions, for the "Can click" scores. */
+  sessionsFixture?: ProbeSession[];
 }
 
 const OFF: ComputerUseView = {
@@ -30,7 +33,7 @@ const OFF: ComputerUseView = {
  * Lets the agent read other Mac apps and press their buttons. Off until
  * the person turns it on; each app needs their OK, and Esc stops it.
  */
-export function ComputerUseSection({ fixture, modelsFixture }: Props) {
+export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: Props) {
   const [view, setView] = useState<ComputerUseView>(fixture ?? OFF);
   const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
 
@@ -41,6 +44,16 @@ export function ComputerUseSection({ fixture, modelsFixture }: Props) {
       .then((list) => setModels(list.models))
       .catch(() => setModels([]));
   }, [fixture, modelsFixture]);
+  const [sessions, setSessions] = useState<ProbeSession[]>(sessionsFixture ?? []);
+  useEffect(() => {
+    if (sessionsFixture || fixture) return;
+    api
+      .listProbeSessions()
+      .then(setSessions)
+      .catch(() => setSessions([]));
+  }, [fixture, sessionsFixture]);
+  const clickScores = canClick(sessions);
+  const best = bestPointer(clickScores);
   const [pick, setPick] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -262,14 +275,18 @@ export function ComputerUseSection({ fixture, modelsFixture }: Props) {
                   {settings.pointer && !models.some((m) => m.key === settings.pointer) && (
                     <MenuItem value={settings.pointer}>{settings.pointer}</MenuItem>
                   )}
-                  {models.map((m) => (
-                    <MenuItem key={m.key} value={m.key}>
-                      {m.name}
-                      <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 13 }}>
-                        {m.backendName}
-                      </Box>
-                    </MenuItem>
-                  ))}
+                  {models.map((m) => {
+                    const score = clickScores.get(m.key);
+                    return (
+                      <MenuItem key={m.key} value={m.key}>
+                        {m.name}
+                        <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 13 }}>
+                          {score ? describeCanClick(score) : m.backendName}
+                          {best?.model === m.key ? " · best tested" : ""}
+                        </Box>
+                      </MenuItem>
+                    );
+                  })}
                 </Select>
                 {settings.pointer && (
                   <Select
@@ -291,8 +308,16 @@ export function ComputerUseSection({ fixture, modelsFixture }: Props) {
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
                 A small vision model, such as qwen3-vl:4b or Holo3.1, that finds what the outline doesn't name. The chat's
                 model calls locate with a description and gets back a point to click, so it works even when the chat's
-                model can't see.
+                model can't see.{" "}
+                {best
+                  ? `Best tested on this Mac: ${models.find((m) => m.key === best.model)?.name ?? best.model} (${describeCanClick(best)}).`
+                  : "Run the Can click probes in Test on your vision models to see which points best."}
               </Typography>
+              {best && best.model !== settings.pointer && (
+                <Button size="small" sx={{ mt: 0.5 }} onClick={() => void change({ ...settings, pointer: best.model })}>
+                  Use {models.find((m) => m.key === best.model)?.name ?? best.model}
+                </Button>
+              )}
             </Box>
           </Box>
         </>
