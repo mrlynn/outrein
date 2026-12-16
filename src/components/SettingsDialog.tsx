@@ -28,6 +28,7 @@ import CableIcon from "@mui/icons-material/CableOutlined";
 import HookIcon from "@mui/icons-material/WebhookOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type PriceTable, type RuntimeSettings, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
+import { ReleaseSourcesSection } from "../discover/ReleaseSourcesSection";
 import { BackendsSection } from "./BackendsSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { GitSection } from "./GitSection";
@@ -397,6 +398,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               </Typography>
             </Stack>
             <BackendsSection backends={backends} onChange={setBackends} />
+            <ReleaseSourcesSection />
             {saveError && (
               <Typography color="error" variant="body2" sx={{ mt: 1 }}>
                 {saveError}

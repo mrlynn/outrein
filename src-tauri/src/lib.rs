@@ -3496,10 +3496,19 @@ async fn explore_library(
 }
 
 #[tauri::command]
-async fn model_releases(state: State<'_, AppState>) -> AppResult<releases::ReleaseFeed> {
+async fn model_releases(
+    state: State<'_, AppState>,
+    watchlist: Option<Vec<String>>,
+) -> AppResult<releases::ReleaseFeed> {
     let budget = budget_of(&state);
     let hub = huggingface::Hub::new()?;
-    Ok(releases::load_feed(&state.db, &hub, budget).await)
+    let watchlist = releases::watchlist_or_default(watchlist);
+    Ok(releases::load_feed(&state.db, &hub, budget, &watchlist).await)
+}
+
+#[tauri::command]
+fn release_watchlist_default() -> Vec<String> {
+    releases::WATCHLIST.iter().map(|s| s.to_string()).collect()
 }
 
 #[tauri::command]
@@ -5369,6 +5378,7 @@ pub fn run() {
             preview_plugin_update,
             explore_library,
             model_releases,
+            release_watchlist_default,
             model_detail,
             list_explainers,
             pull_model,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
+import { ReleaseSourcesSection } from "./discover/ReleaseSourcesSection";
 import { SEEN_KEY, primeReleases, unseenCount } from "./discover/releases";
 import type { Release, ReleaseFeed } from "./api";
 import BalanceRounded from "@mui/icons-material/BalanceRounded";
@@ -1212,6 +1213,11 @@ function release(repo: string, daysAgo: number, extra: Partial<Release>): Releas
     trending: false,
     community: false,
     license: "apache-2.0",
+    source: "huggingface",
+    summary: null,
+    pullName: null,
+    sizes: [],
+    url: `https://huggingface.co/${repo}`,
     ...extra,
   };
 }
@@ -1222,11 +1228,39 @@ const RELEASE_FEED: ReleaseFeed = {
   failed: [],
   detectedVramGb: 24,
   releases: [
-    release("Qwen/Qwen4-Coder-30B-A3B-Instruct", 1, { kinds: ["coding"], parameterLabel: "30B-A3B", estimateBytes: 17.7e9, fit: "tight", trending: true }),
+    release("Qwen/Qwen4-Coder-30B-A3B-Instruct", 1, {
+      kinds: ["coding"],
+      parameterLabel: "30B-A3B",
+      estimateBytes: 17.7e9,
+      fit: "tight",
+      trending: true,
+      summary: "A mixture-of-experts coder that handles agentic coding across whole repositories, with a 256K window and native tool calls.",
+    }),
+    release("ollama/qwen4-coder", 1.2, {
+      publisher: "Ollama library",
+      name: "qwen4-coder",
+      kinds: ["coding", "small"],
+      parameterLabel: "8B–30B",
+      estimateBytes: 4.7e9,
+      fit: "fits",
+      downloads: 12300,
+      license: null,
+      source: "ollama",
+      summary: "Qwen's newest coding model, with tools and long context.",
+      pullName: "qwen4-coder",
+      sizes: ["8b", "30b"],
+      url: "https://ollama.com/library/qwen4-coder",
+    }),
     release("LiquidAI/LFM3-2.6B", 2, { kinds: ["small"], parameterLabel: "2.6B", estimateBytes: 1.5e9, fit: "fits" }),
     release("someone/Tiny-Reasoner-3B", 4, { kinds: ["reasoning", "small"], parameterLabel: "3B", estimateBytes: 1.8e9, fit: "fits", trending: true, community: true }),
     release("ibm-granite/granite-5.0-8b-instruct", 5, { kinds: ["small"], parameterLabel: "8B", estimateBytes: 4.7e9, fit: "fits" }),
-    release("mistralai/Devstral-Small-2-24B", 12, { kinds: ["coding"], parameterLabel: "24B", estimateBytes: 14.2e9, fit: "fits" }),
+    release("mistralai/Devstral-Small-2-24B", 12, {
+      kinds: ["coding"],
+      parameterLabel: "24B",
+      estimateBytes: 14.2e9,
+      fit: "fits",
+      summary: "An agentic coding model tuned for software engineering tasks: exploring codebases, editing many files and running tools.",
+    }),
     release("deepseek-ai/DeepSeek-V4-Lite", 18, { kinds: ["reasoning"], parameterLabel: "16B", estimateBytes: 9.4e9, fit: "fits", trending: true }),
     release("google/gemma-4-12b-it", 26, { kinds: ["vision"], parameterLabel: "12B", estimateBytes: 7.1e9, fit: "fits" }),
     release("Qwen/Qwen4-VL-72B-Instruct", 40, { kinds: ["vision"], parameterLabel: "72B", estimateBytes: 42.5e9, fit: "spill" }),
@@ -1249,6 +1283,7 @@ function primePreviewReleases() {
 
 type Screen =
   | "releases"
+  | "release-sources"
   | "plates"
   | "project-empty"
   | "home"
@@ -1534,6 +1569,7 @@ function screenFromHash(): Screen {
     case "sleep-settings":
     case "explore":
     case "releases":
+    case "release-sources":
       return hash;
     default:
       return "explore";
@@ -1543,6 +1579,7 @@ function screenFromHash(): Screen {
 function sectionFor(screen: Screen): Section {
   switch (screen) {
     case "releases":
+    case "release-sources":
     case "explore":
     case "detail":
     case "fingerprint":
@@ -2196,6 +2233,11 @@ function PreviewScreens() {
           )}
         </Box>
         {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
+        {screen === "release-sources" && (
+          <ScreenFrame title="Settings › Models" active>
+            <ReleaseSourcesSection fixtureDefault={["Qwen", "deepseek-ai", "mistralai", "meta-llama", "google", "microsoft", "ibm-granite", "nvidia", "allenai", "openai", "zai-org", "moonshotai"]} />
+          </ScreenFrame>
+        )}
         {screen === "releases" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} startOnReleases currentModel="ollama::qwen4-coder:30b" />}
         {screen === "detail" && (
           <ExploreView
