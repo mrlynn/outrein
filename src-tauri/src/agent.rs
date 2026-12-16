@@ -5075,6 +5075,108 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn honing_session_tailors_questions_then_drafts_a_charter() {
+        let say = |content: serde_json::Value| {
+            format!(
+                "{}\n",
+                serde_json::json!({"message": {"role": "assistant", "content": content.to_string()}, "done": true})
+            )
+        };
+        let (url, seen) = fake_ollama(vec![
+            say(serde_json::json!({
+                "audience": ["Me, with qwen4 on a 48 GB Mac"],
+                "measure": ["Bench pass rate with qwen4"],
+                "never_worse": ["Unit tests"],
+                "off_limits": ["src/theme/**"],
+                "budget": ["4 hours a night"]
+            })),
+            // The draft names a model that isn't installed and a lane that
+            // isn't offered; both are caught.
+            say(serde_json::json!({
+                "mission": "Pass more bench tasks with qwen4 on this Mac.",
+                "metrics": [{"id": "bench_pass_rate", "model": "ollama::made-up:1b", "primary": true}, "held_out_pass_rate"],
+                "gates": ["unit_tests"],
+                "lanes": ["tune", "ui"],
+                "budget": {"hoursPerNight": 4, "models": ["ollama::made-up:1b"]},
+                "flags": ["\"faster\" has no number"]
+            })),
+        ])
+        .await;
+        let mut state = state_for(&url);
+        state.data_dir = std::env::temp_dir().join(format!("oh-charter-{}", uuid::Uuid::new_v4()));
+        let p = crate::projects::create(
+            &state.db.lock().unwrap(),
+            crate::projects::ProjectDraft {
+                name: "Outrein".into(),
+                goal: "A local agent harness.".into(),
+                model: Some("ollama::qwen4:latest".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let r = crate::charter::begin(&state, &p.id, "Get better at coding tasks", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            r.interview.suggestions[0][0],
+            "Me, with qwen4 on a 48 GB Mac"
+        );
+        assert!(r.interview.suggestions[0].len() > 1, "defaults follow");
+        for i in 0..5 {
+            let text = r.interview.suggestions[i][0].clone();
+            crate::charter::answer_saved(&state, &p.id, i, &text).unwrap();
+        }
+        let models = vec![
+            "ollama::qwen4:latest".to_string(),
+            "ollama::qwen3.5:9b".to_string(),
+        ];
+        let r = crate::charter::draft_saved(&state, &p.id, None, &models)
+            .await
+            .unwrap();
+        assert_eq!(r.drafted_by.as_deref(), Some("model"));
+        let c = r.charter.clone().unwrap();
+        assert_eq!(
+            c.budget.models,
+            ["ollama::qwen4:latest", "ollama::qwen3.5:9b"],
+            "an unknown model is replaced by the installed ones, project model first"
+        );
+        assert_eq!(c.metrics[0].model.as_deref(), Some("ollama::qwen4:latest"));
+        let texts: Vec<&str> = r.flags.iter().map(|f| f.text.as_str()).collect();
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("\"ui\" lane isn't offered")),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("has no number")),
+            "model's own note kept"
+        );
+        assert!(crate::charter::approve_saved(&state, &p.id).is_err());
+        let mut fixed = c;
+        fixed.lanes = vec!["tune".into()];
+        fixed.metrics[1].model = Some("ollama::qwen4:latest".into());
+        crate::charter::update_saved(&state, &p.id, fixed).unwrap();
+        let r = crate::charter::approve_saved(&state, &p.id).unwrap();
+        assert!(crate::charter::runnable(&r));
+        let page = std::fs::read_to_string(
+            crate::wiki::dir(&state.data_dir, &p.id)
+                .unwrap()
+                .join(crate::charter::WIKI_PAGE),
+        );
+        // New projects have a wiki, so the read-only copy is there.
+        if let Ok(page) = page {
+            assert!(page.contains("_Approved, version"), "{page}");
+        }
+        let sent = seen.lock().unwrap();
+        assert!(sent[0].contains("Get better at coding tasks"));
+        assert!(
+            sent[1].contains("ollama::qwen3.5:9b"),
+            "installed models offered"
+        );
+    }
+
     const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
     /// The first user message in a chat request, after any system prompt.

@@ -1628,6 +1628,68 @@ export interface ProjectStyle {
 
 export const DEFAULT_STYLE: ProjectStyle = { coordinator: false, checkIn: "matters", newThreads: "helps", updates: "normal" };
 
+/** One of the five honing questions (charter.rs). */
+export interface CharterQuestion {
+  slot: string;
+  text: string;
+  hint: string;
+}
+
+/** A metric the fitness harness knows how to measure. */
+export interface MetricKind {
+  id: string;
+  label: string;
+  how: string;
+  perModel: boolean;
+}
+
+export interface CharterMenu {
+  questions: CharterQuestion[];
+  metrics: MetricKind[];
+  lanes: { id: string; what: string }[];
+  alwaysOffLimits: string[];
+}
+
+export interface CharterMetric {
+  id: string;
+  model: string | null;
+  note: string;
+  primary: boolean;
+}
+
+/** What a self-improvement run works toward, and under which rules. */
+export interface Charter {
+  mission: string;
+  audience: string;
+  metrics: CharterMetric[];
+  /** Metric ids or shell commands that must never get worse. */
+  gates: string[];
+  offLimits: string[];
+  nonGoals: string[];
+  lanes: string[];
+  budget: { hoursPerNight: number; nights: number[]; acOnly: boolean; diskGb: number; models: string[] };
+  review: { mode: "branch" | "draftPr"; pauseAfter: number };
+}
+
+export interface CharterFlag {
+  level: "error" | "warn";
+  text: string;
+}
+
+/** A project's self-improvement setup: the honing interview, then the charter. */
+export interface Ratchet {
+  projectId: string;
+  state: "interview" | "draft" | "approved";
+  interview: { rough: string; answers: string[]; suggestions: string[][] };
+  charter: Charter | null;
+  flags: CharterFlag[];
+  version: number;
+  approvedVersion: number | null;
+  approvedAt: string | null;
+  draftedBy: "model" | "repaired" | "answers" | null;
+  updatedAt: string;
+}
+
 /** Something the coordinator did, or proposes. */
 export interface DeskAction {
   kind: "start" | "queue" | "stop" | "remember";
@@ -2753,6 +2815,15 @@ export const api = {
   clearDesk: (project: string) => invoke<void>("clear_desk", { project }),
   setProjectStyle: (project: string, style: ProjectStyle, coordinatorModel: string | null) =>
     invoke<Project>("set_project_style", { project, style, coordinatorModel }),
+  ratchetMenu: () => invoke<CharterMenu>("ratchet_menu"),
+  ratchetGet: (project: string) => invoke<Ratchet | null>("ratchet_get", { project }),
+  /** Starts the honing session; suggestions are tailored when a model answers. */
+  ratchetBegin: (project: string, rough: string, model: string | null) => invoke<Ratchet>("ratchet_begin", { project, rough, model }),
+  ratchetAnswer: (project: string, index: number, text: string) => invoke<Ratchet>("ratchet_answer", { project, index, text }),
+  ratchetDraft: (project: string, model: string | null) => invoke<Ratchet>("ratchet_draft", { project, model }),
+  ratchetUpdate: (project: string, charter: Charter) => invoke<Ratchet>("ratchet_update", { project, charter }),
+  ratchetApprove: (project: string) => invoke<Ratchet>("ratchet_approve", { project }),
+  ratchetReset: (project: string) => invoke<void>("ratchet_reset", { project }),
   dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
   getBrief: (id: string) => invoke<string>("get_brief", { id }),
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),

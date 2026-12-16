@@ -49,6 +49,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
+import { RATCHET_DRAFT, RATCHET_INTERVIEW } from "./ratchet/fixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -1383,6 +1384,8 @@ type Screen =
   | "project-plugins"
   | "project-planning"
   | "project-desk"
+  | "project-ratchet"
+  | "project-charter"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1554,6 +1557,8 @@ function screenFromHash(): Screen {
     case "project-plugins":
     case "project-planning":
     case "project-desk":
+    case "project-ratchet":
+    case "project-charter":
     case "project-empty":
     case "memory":
     case "remember":
@@ -1677,6 +1682,8 @@ function sectionFor(screen: Screen): Section {
     case "project-plugins":
     case "project-planning":
     case "project-desk":
+    case "project-ratchet":
+    case "project-charter":
     case "project-empty":
     case "memory":
     case "remember":
@@ -2150,7 +2157,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk";
+  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2678,6 +2685,7 @@ function PreviewScreens() {
             deskFixture={DESK}
             libraryFixture={LIBRARY}
             usageFixture={USAGE}
+            ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : null}
           />
         )}
         {screen === "home" && <HomeScreen />}

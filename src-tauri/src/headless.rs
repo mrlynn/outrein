@@ -49,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "plugins",
     "sleep",
     "wiki",
+    "ratchet",
     "art",
     "help",
     "--help",
@@ -105,6 +106,33 @@ struct Cli {
     data_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+enum RatchetCmd {
+    /// The honing session: say what it should improve, answer five
+    /// questions, and get a draft charter. Asks on the terminal unless
+    /// --answers gives a JSON file {"rough": "...", "answers": ["...", ×5]}.
+    Charter {
+        project: String,
+        /// The model for suggestions and the draft (default: the project's).
+        #[arg(short, long)]
+        model: Option<String>,
+        /// The goal in your words, instead of being asked for it.
+        #[arg(long)]
+        rough: Option<String>,
+        #[arg(long, value_name = "FILE")]
+        answers: Option<PathBuf>,
+        /// Approve the draft at once if nothing blocks it.
+        #[arg(long)]
+        approve: bool,
+    },
+    /// Print the charter (Markdown) and its state.
+    Show { project: String },
+    /// Approve the current draft.
+    Approve { project: String },
+    /// Forget the charter and its interview.
+    Reset { project: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -341,6 +369,9 @@ enum Command {
     /// Sleep mode: run a night over recent chats, filing project facts and
     /// holding memory changes for Morning review. --dry-run writes nothing.
     Sleep(SleepCmd),
+    /// The self-improvement charter: hone the goal, draft, approve.
+    #[command(subcommand)]
+    Ratchet(RatchetCmd),
     /// Start, show or feed a project's wiki.
     #[command(subcommand)]
     Wiki(WikiCmd),
@@ -854,6 +885,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Plugins(_) => "plugins",
         Command::Sleep(_) => "sleep",
         Command::Wiki(_) => "wiki",
+        Command::Ratchet(_) => "ratchet",
         Command::Art(_) => "art",
     };
     let out = Out {
@@ -914,6 +946,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Plugins(cmd) => Box::pin(run_plugins(state, cmd)).await,
         Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
         Command::Wiki(cmd) => run_wiki(state, cmd),
+        Command::Ratchet(cmd) => Box::pin(run_ratchet(state, cmd)).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::Art(_) => Err(AppError::Other("art needs no app data".into())),
         Command::Transcript {
@@ -1676,6 +1709,125 @@ fn find_project(conn: &rusqlite::Connection, name: &str) -> AppResult<crate::pro
         })
         .cloned()
         .ok_or_else(|| AppError::Other(format!("no project `{name}`; `list projects` shows them")))
+}
+
+/// Asks one question on the terminal. An empty line takes the first
+/// suggestion; a number picks that suggestion.
+fn ask_line(question: &str, hint: &str, suggestions: &[String]) -> AppResult<String> {
+    use std::io::Write;
+    let mut err = std::io::stderr();
+    let _ = writeln!(err, "\n{question}");
+    if !hint.is_empty() {
+        let _ = writeln!(err, "  {hint}");
+    }
+    for (i, s) in suggestions.iter().enumerate() {
+        let _ = writeln!(err, "  {}. {s}", i + 1);
+    }
+    let _ = write!(err, "> ");
+    let _ = err.flush();
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| AppError::Other(format!("could not read the answer: {e}")))?;
+    let line = line.trim();
+    if line.is_empty() {
+        return Ok(suggestions.first().cloned().unwrap_or_default());
+    }
+    if let Ok(n) = line.parse::<usize>()
+        && n >= 1
+        && n <= suggestions.len()
+    {
+        return Ok(suggestions[n - 1].clone());
+    }
+    Ok(line.to_string())
+}
+
+fn ratchet_view(r: &crate::charter::Ratchet) -> Value {
+    json!({
+        "state": r.state,
+        "version": r.version,
+        "runnable": crate::charter::runnable(r),
+        "flags": r.flags,
+        "draftedBy": r.drafted_by,
+        "charter": r.charter,
+        "markdown": r.charter.as_ref().map(|c| crate::charter::render(c, r)),
+    })
+}
+
+async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
+    use crate::charter;
+    let project_id = |name: &str| find_project(&state.db.lock().unwrap(), name).map(|p| p.id);
+    match cmd {
+        RatchetCmd::Charter {
+            project,
+            model,
+            rough,
+            answers,
+            approve,
+        } => {
+            let id = project_id(&project)?;
+            let scripted: Option<Value> = match &answers {
+                Some(path) => Some(
+                    serde_json::from_str(&read_text(&path.to_string_lossy())?)
+                        .map_err(|e| AppError::Other(format!("--answers is not JSON: {e}")))?,
+                ),
+                None => None,
+            };
+            let rough = match rough.or_else(|| {
+                scripted
+                    .as_ref()
+                    .and_then(|v| v["rough"].as_str().map(str::to_string))
+            }) {
+                Some(r) => r,
+                None => ask_line(
+                    "What should Outrein keep improving? Say it roughly.",
+                    "",
+                    &[],
+                )?,
+            };
+            eprintln!("Thinking of suggestions…");
+            let mut r = charter::begin(state, &id, &rough, model.clone()).await?;
+            for (i, q) in charter::QUESTIONS.iter().enumerate() {
+                let text = match scripted.as_ref().and_then(|v| v["answers"][i].as_str()) {
+                    Some(a) => a.to_string(),
+                    None => ask_line(q.text, q.hint, &r.interview.suggestions[i])?,
+                };
+                r = charter::answer_saved(state, &id, i, &text)?;
+            }
+            eprintln!("Drafting the charter…");
+            let models: Vec<String> = crate::models_with_runtime(state)
+                .await
+                .map(|l| l.models.into_iter().map(|m| m.key).collect())
+                .unwrap_or_default();
+            let mut r = charter::draft_saved(state, &id, model, &models).await?;
+            if approve {
+                r = charter::approve_saved(state, &id)?;
+            }
+            if let Some(c) = &r.charter {
+                eprintln!("\n{}", charter::render(c, &r));
+            }
+            for f in &r.flags {
+                eprintln!("{}: {}", f.level, f.text);
+            }
+            Outcome::plain(ratchet_view(&r))
+        }
+        RatchetCmd::Show { project } => {
+            let id = project_id(&project)?;
+            let r = charter::load(state, &id)?.ok_or_else(|| {
+                AppError::Other("no charter yet; `ratchet charter PROJECT` starts one".into())
+            })?;
+            Outcome::plain(ratchet_view(&r))
+        }
+        RatchetCmd::Approve { project } => {
+            let id = project_id(&project)?;
+            Outcome::plain(ratchet_view(&charter::approve_saved(state, &id)?))
+        }
+        RatchetCmd::Reset { project } => {
+            let id = project_id(&project)?;
+            charter::remove(&state.db.lock().unwrap(), &id)?;
+            Outcome::plain(json!({ "reset": id }))
+        }
+    }
 }
 
 fn run_wiki(state: &AppState, cmd: WikiCmd) -> AppResult<Outcome> {
