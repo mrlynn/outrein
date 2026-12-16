@@ -74,8 +74,30 @@ Phase 2 also adds a Settings › Appearance choice, **Plates: Living / Still**, 
 
 ## Questions for Michael
 
-1. **Weather source.** Seeded by date and season (private, no network) is the default. Do you want real local weather as an option later?
+1. **Weather source.** The default is seeded by date, season and the Mac's time zone: no location and no network. Real weather would be an opt-in ("Match the plate to my local weather"), with macOS's own location prompt, the position rounded to about 10 km, one fetch an hour, and nothing kept off the Mac (WeatherKit, or Open-Meteo if Outrein stays non-commercial). No IP lookups. Telemetry stays a separate opt-in and never rides on this toggle. Do you want the opt-in in Phase 4?
 2. **Pointer lean.** It's subtle (a few pixels), but it's the one motion that reacts to you. Keep it, or keep the plate entirely to itself?
 3. **Drift speed.** About 8 minutes round the land. Slower and it reads as still; faster and it starts to pull the eye from the composer.
 
 Merging this PR is the go-ahead for Phase 2.
+
+## Recordings
+
+Recorded from the plate lab with a stepped clock, so every frame is exact. Full-length MP4s are in the project files (`openharness/living-plates/`).
+
+**First light**: the burin cut, then the drift and the pointer lean.
+
+![First light](living-plates/a-first-light.gif)
+
+**The journey**: windmill → village → harbour → gate, the way the home screen will move between greetings.
+
+![Journey](living-plates/b-journey.gif)
+
+**Night at the lighthouse** (dark): the beam sweeps, the boat bobs, the stars breathe.
+
+![Night](living-plates/c-night.gif)
+
+**Dusk rain**, **night snow** (dark) and **dawn mist**:
+
+![Rain](living-plates/d-dusk-rain.gif)
+![Snow](living-plates/e-snow.gif)
+![Mist](living-plates/f-mist.gif)
