@@ -2994,6 +2994,12 @@ fn quick_ask_to_chat(
     Ok(id)
 }
 
+/// The main window reports its model, its model list and unseen releases, for the menu bar.
+#[tauri::command]
+fn set_menu_context(context: menubar::MenuContext) {
+    menubar::set_context(context);
+}
+
 /// The main window reports which chats are working, for the menu bar icon.
 #[tauri::command]
 fn set_running_chats(
@@ -5369,6 +5375,7 @@ pub fn run() {
             hide_quick_ask,
             quick_ask_to_chat,
             set_running_chats,
+            set_menu_context,
             set_chat_pinned,
             set_chat_archived,
             write_chat_title,

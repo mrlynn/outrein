@@ -167,7 +167,11 @@ type CommandId =
   | "go-chat"
   | "go-learn"
   | "toggle-lab"
-  | "retry";
+  | "retry"
+  | "go-journal"
+  | "see-releases"
+  | "settings-models"
+  | "go-to-sleep";
 
 /** Palette entries hidden with Lab and learning. */
 const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-explore", "go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
@@ -255,6 +259,24 @@ export default function App() {
     return () => window.removeEventListener(TICKER_EVENT, sync);
   }, []);
   const releaseFeed = useReleases(showTicker || releaseNotice);
+  // The menu bar's menu offers the model picker and counts new releases.
+  useEffect(() => {
+    const releases = releaseFeed.feed?.releases ?? [];
+    void api
+      .setMenuContext({
+        model,
+        models: models.map((m) => ({ key: m.key, name: m.name })),
+        newModels: releases.length ? unseenCount(releases, seenAt()) : 0,
+      })
+      .catch(() => {});
+  }, [model, models, releaseFeed.feed]);
+  // Choosing a model in the menu bar's menu picks it here.
+  useEffect(() => {
+    const unlisten = listen<string>("tray-model", (e) => setModel(e.payload));
+    return () => {
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, []);
   const go = useCallback((next: Section) => {
     setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -1449,6 +1471,13 @@ export default function App() {
       if (section === "chat" && view === "chat") retryLatest();
     },
     "toggle-lab": () => setLab(!lab),
+    "go-journal": () => openJournal(),
+    "see-releases": () => {
+      setOpenRelease((cur) => ({ token: cur.token + 1 }));
+      go("explore");
+    },
+    "settings-models": () => openSettings("models"),
+    "go-to-sleep": () => setSleepDialog(true),
   };
   const labRef = useRef(lab);
   labRef.current = lab;

@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, Runtime};
+use serde::Deserialize;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// What the icon says, most urgent first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -292,6 +293,203 @@ pub fn summary<R: Runtime>(app: &AppHandle<R>) -> String {
     }
 }
 
+// ---- What the menu lists ----
+
+/// Something waiting on the person, as the menu lists it.
+pub struct Ask {
+    /// The call id for a tool, folder, branch or app ask; empty for a plan or
+    /// changeset review, which open the chat instead.
+    pub call_id: String,
+    pub conversation_id: String,
+    pub label: String,
+    pub kind: Option<crate::agent::AskKind>,
+}
+
+/// Everything waiting on the person, oldest call ids first.
+pub fn asks<R: Runtime>(app: &AppHandle<R>) -> Vec<Ask> {
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        return Vec::new();
+    };
+    let mut out: Vec<Ask> = state
+        .pending
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, p)| Ask {
+            call_id: id.clone(),
+            conversation_id: p.conversation_id.clone(),
+            label: p.label.clone(),
+            kind: Some(p.kind),
+        })
+        .collect();
+    out.sort_by(|a, b| a.call_id.cmp(&b.call_id));
+    for r in state.plans.lock().unwrap().values() {
+        out.push(Ask {
+            call_id: String::new(),
+            conversation_id: r.conversation_id.clone(),
+            label: "Review the plan".into(),
+            kind: None,
+        });
+    }
+    for r in state.reviews.lock().unwrap().values() {
+        out.push(Ask {
+            call_id: String::new(),
+            conversation_id: r.conversation_id.clone(),
+            label: "Review the changes".into(),
+            kind: None,
+        });
+    }
+    out
+}
+
+/// The answers the menu offers for an ask: (menu text, code for `answer`).
+pub fn answers(kind: crate::agent::AskKind) -> &'static [(&'static str, &'static str)] {
+    use crate::agent::AskKind;
+    match kind {
+        AskKind::Tool => &[
+            ("Allow Once", "approve"),
+            ("Always Allow", "always"),
+            ("Deny", "deny"),
+        ],
+        AskKind::Folder => &[
+            ("Allow in This Chat", "allow-folder"),
+            ("Always Allow", "always-folder"),
+            ("Deny", "deny"),
+        ],
+        AskKind::Branch => &[
+            ("Make the Branch", "branch"),
+            ("Stay on This Branch", "stay"),
+        ],
+        AskKind::App => &[
+            ("Allow in This Chat", "allow-app"),
+            ("Always Allow", "always-app"),
+            ("Deny", "deny"),
+        ],
+    }
+}
+
+fn decision(code: &str) -> Option<crate::agent::Decision> {
+    use crate::agent::Decision;
+    Some(match code {
+        "approve" => Decision::Approve,
+        "always" => Decision::AlwaysAllow,
+        "allow-folder" => Decision::AllowFolder,
+        "always-folder" => Decision::AlwaysFolder,
+        "branch" => Decision::Branch,
+        "stay" => Decision::Stay,
+        "allow-app" => Decision::AllowApp,
+        "always-app" => Decision::AlwaysApp,
+        "deny" => Decision::Deny,
+        _ => return None,
+    })
+}
+
+/// Answers an ask from the menu, as the chat's own buttons would, and tells
+/// the window so it drops the buttons.
+pub fn answer<R: Runtime>(app: &AppHandle<R>, call_id: &str, code: &str) {
+    let Some(decision) = decision(code) else {
+        return;
+    };
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        return;
+    };
+    let pending = state.pending.lock().unwrap().remove(call_id);
+    if let Some(p) = pending {
+        let _ = p.tx.send(decision);
+        let _ = app.emit("approval-answered", call_id);
+        changed();
+    }
+}
+
+/// What the window reports for the menu: the model it starts chats with,
+/// the models it can pick, and how many new releases are unseen.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuContext {
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub models: Vec<MenuModel>,
+    #[serde(default)]
+    pub new_models: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct MenuModel {
+    pub key: String,
+    pub name: String,
+}
+
+pub fn context() -> &'static Mutex<MenuContext> {
+    static CTX: OnceLock<Mutex<MenuContext>> = OnceLock::new();
+    CTX.get_or_init(Default::default)
+}
+
+pub fn set_context(ctx: MenuContext) {
+    let mut cur = context().lock().unwrap();
+    if *cur != ctx {
+        *cur = ctx;
+        changed();
+    }
+}
+
+/// The models Ollama has in memory, as last checked.
+pub fn loaded() -> &'static Mutex<Vec<crate::ollama::RunningModel>> {
+    static LOADED: OnceLock<Mutex<Vec<crate::ollama::RunningModel>>> = OnceLock::new();
+    LOADED.get_or_init(Default::default)
+}
+
+/// True when the enabled Ollama server stopped answering.
+pub fn offline() -> bool {
+    OFFLINE.load(Ordering::Relaxed)
+}
+
+/// "31.4 GB".
+pub fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+/// The bytes a loaded model holds, by its Ollama name or app key.
+pub fn loaded_bytes(key_or_name: &str) -> Option<u64> {
+    let name = key_or_name.strip_prefix("ollama::").unwrap_or(key_or_name);
+    loaded()
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|m| m.name == name)
+        .map(|m| m.size.max(m.size_vram))
+}
+
+/// Asks Ollama to drop every loaded model from memory.
+pub fn unload_all<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        return;
+    };
+    let Some(base) = crate::ollama_base(&state) else {
+        return;
+    };
+    let http = state.http.clone();
+    let names: Vec<String> = loaded()
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|m| m.name.clone())
+        .collect();
+    tauri::async_runtime::spawn(async move {
+        let base = base.trim_end_matches('/').to_string();
+        for name in names {
+            let _ = http
+                .post(format!("{base}/api/generate"))
+                .json(&serde_json::json!({ "model": name, "keep_alive": 0 }))
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await;
+        }
+        loaded().lock().unwrap().clear();
+        changed();
+    });
+}
+
 #[cfg(target_os = "macos")]
 fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
@@ -372,27 +570,36 @@ fn run(app: AppHandle) {
     }
 }
 
-/// Checks once a minute whether the enabled Ollama server answers.
+/// Checks every 15 s whether the enabled Ollama server answers and which
+/// models it holds in memory.
 async fn watch_server(app: AppHandle) {
     loop {
-        let (base, http) = {
+        let base = {
             let state = app.state::<crate::AppState>();
-            (crate::ollama_base(&state), state.http.clone())
+            crate::ollama_base(&state)
         };
-        let offline = match base {
-            Some(base) => http
-                .get(format!("{}/api/version", base.trim_end_matches('/')))
-                .timeout(Duration::from_secs(3))
-                .send()
-                .await
-                .map(|r| !r.status().is_success())
-                .unwrap_or(true),
-            None => false,
+        let (offline, models) = match base {
+            Some(base) => {
+                let client = crate::ollama::Ollama::new(base);
+                match tokio::time::timeout(Duration::from_secs(3), client.ps()).await {
+                    Ok(Ok(models)) => (false, models),
+                    _ => (true, Vec::new()),
+                }
+            }
+            None => (false, Vec::new()),
         };
-        if OFFLINE.swap(offline, Ordering::Relaxed) != offline {
+        let mut changed_now = OFFLINE.swap(offline, Ordering::Relaxed) != offline;
+        {
+            let mut cur = loaded().lock().unwrap();
+            if *cur != models {
+                *cur = models;
+                changed_now = true;
+            }
+        }
+        if changed_now {
             changed();
         }
-        tokio::time::sleep(Duration::from_secs(60)).await;
+        tokio::time::sleep(Duration::from_secs(15)).await;
     }
 }
 
@@ -494,6 +701,23 @@ mod tests {
         };
         assert_eq!(describe(&s, None), "Outrein · 1 thing needs you");
         assert_eq!(describe(&Signals::default(), None), "Outrein");
+    }
+
+    #[test]
+    fn every_answer_maps_to_a_decision() {
+        use crate::agent::AskKind;
+        for kind in [
+            AskKind::Tool,
+            AskKind::Folder,
+            AskKind::Branch,
+            AskKind::App,
+        ] {
+            for (_, code) in answers(kind) {
+                assert!(decision(code).is_some(), "{code}");
+            }
+        }
+        assert!(decision("maybe").is_none());
+        assert_eq!(gigabytes(31_400_000_000), "31.4 GB");
     }
 
     #[test]

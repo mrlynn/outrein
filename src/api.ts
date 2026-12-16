@@ -2946,6 +2946,9 @@ export const api = {
       arguments: args,
       approved,
     }),
+  /** What the menu bar's menu shows: the model new chats use, the models to pick from, unseen releases. */
+  setMenuContext: (context: { model: string; models: { key: string; name: string }[]; newModels: number }) =>
+    invoke<void>("set_menu_context", { context }),
   listMarketplaces: () => invoke<Marketplace[]>("list_marketplaces"),
   addMarketplace: (source: string) => invoke<Marketplace>("add_marketplace", { source }),
   refreshMarketplace: (name: string) => invoke<Marketplace>("refresh_marketplace", { name }),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { runState } from "./runState";
 import {
   api,
@@ -570,18 +571,37 @@ export function useAgentRun(conversationId: string | null) {
     if (convRef.current) api.cancelGeneration(convRef.current);
   }, []);
 
-  const decide = useCallback((callId: string, decision: Decision) => {
-    api.respondToolCall(callId, decision);
+  /** Drops the buttons for an ask once it has an answer, from here or the menu bar. */
+  const forget = useCallback((callId: string) => {
     for (const rec of live.current.values()) {
       rec.awaiting.delete(callId);
       delete rec.hints[callId];
     }
     setAwaiting((s) => {
+      if (!s.has(callId)) return s;
       const next = new Set(s);
       next.delete(callId);
       return next;
     });
   }, []);
+
+  const decide = useCallback(
+    (callId: string, decision: Decision) => {
+      api.respondToolCall(callId, decision);
+      forget(callId);
+    },
+    [forget],
+  );
+
+  // The menu bar's menu can answer an ask too.
+  useEffect(() => {
+    const unlisten = listen<string>("approval-answered", (e) => forget(e.payload));
+    // Outside the app (tests, browser preview) there is nothing to listen to.
+    unlisten.catch(() => {});
+    return () => {
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, [forget]);
 
   const decideReview = useCallback(
     async (decision: ChangesetDecision) => {
