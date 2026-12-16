@@ -1,0 +1,100 @@
+Outrein talks to models through servers you run. It knows two kinds: **Ollama's own API**, and the **OpenAI-compatible API** that LM Studio, MLX, oMLX, llama.cpp, vLLM and many others speak. Models from every server that's on show up in one model picker.
+
+## How Outrein finds servers
+
+Three servers are built in, each at its usual address. Outrein asks each one for its models and quietly skips any that isn't running, so you can leave them all on.
+
+| Server | API | Address |
+| --- | --- | --- |
+| Ollama | Ollama | `http://localhost:11434` |
+| LM Studio | OpenAI-compatible | `http://localhost:1234/v1` |
+| MLX (`mlx_lm.server`) | OpenAI-compatible | `http://localhost:8080/v1` |
+
+**Settings › Models** lists them. You can change a built-in server's address, give it an API key or switch it off, but not remove it. **Add OpenAI-compatible server** adds your own.
+
+### Model names
+
+Outrein names every model by its server and the model, joined by two colons: `ollama::qwen3:8b`, `lmstudio::qwen3-8b`, `mlx::mlx-community/Qwen3-8B-4bit`. That's the [backend key](/docs/glossary#backend-key) the [command line](/docs/cli) takes with `-m`.
+
+## Ollama
+
+[Ollama](https://ollama.com) is the smoothest path. Outrein finds it on its own and gets more from it than from other servers.
+
+```sh
+# Install Ollama from ollama.com, open it, then pull a model
+ollama pull qwen3:8b
+```
+
+What you get with Ollama:
+
+- **Downloads in the app.** The Welcome screen and model pages can pull a model or a GGUF tag. If a pull fails, the message says what to try next, and Ollama's own words stay under Details.
+- **Memory awareness.** The model picker shows when a model is loaded and whether it fits, is tight, or may spill to the CPU, against your [VRAM budget](/docs/glossary#vram).
+- **Keep loaded.** Outrein asks Ollama to keep a model in memory for 15 minutes after the last request. **Settings › Models › Keep models loaded** changes that, from 5 minutes to until you quit.
+- **Truncation warnings.** The model pill draws how full the [context window](/docs/glossary#context-window) is, and says Truncated when Ollama dropped the front of a prompt.
+- **Vision.** Ollama's own capability list tells Outrein which models can read images.
+- **Embeddings.** The code index behind `search_code`, and optionally Sleep, use an Ollama [embedding model](/docs/glossary#embedding-model).
+
+## LM Studio
+
+[LM Studio](https://lmstudio.ai) downloads and runs GGUF and MLX models with a friendly app.
+
+<Steps>
+
+1. Download a model in LM Studio.
+
+2. Start its local server, from the Developer tab or with `lms server start`. It listens on port 1234.
+
+3. Load the model, or let LM Studio load it on the first request. It shows up in Outrein's picker as `lmstudio::…`.
+
+</Steps>
+
+## MLX
+
+[MLX](https://github.com/ml-explore/mlx) is Apple's own machine-learning framework, and `mlx_lm.server` runs MLX models from Hugging Face over the OpenAI-compatible API.
+
+```sh
+pip install mlx-lm
+mlx_lm.server --model mlx-community/Qwen3-8B-4bit
+```
+
+It listens on port 8080, which is where Outrein looks.
+
+## oMLX
+
+[oMLX](https://github.com/jundot/omlx) is an MLX inference server for Apple silicon with an admin panel, a model directory and an OpenAI-compatible API on port 8000. It isn't built in, so add it once.
+
+<Steps>
+
+1. Install and start oMLX by its own instructions: the app from its GitHub releases, or Homebrew, then `omlx serve --model-dir ~/models`.
+
+2. In Outrein, open **Settings › Models** and click **Add OpenAI-compatible server**. The new row's address is already `http://localhost:8000/v1`, oMLX's default.
+
+3. Name it oMLX. If you started oMLX with `--api-key`, paste the key in **API key**. Click **Save**.
+
+</Steps>
+
+Its models then show up in the picker like any others.
+
+## Any other OpenAI-compatible server
+
+The same **Add OpenAI-compatible server** button works for [llama.cpp](/docs/glossary#llama-cpp)'s `llama-server`, [vLLM](/docs/glossary#vllm), LocalAI or a server on another machine. Give it a name, the base URL ending in `/v1`, and an API key if it needs one. Outrein sends `max_tokens`, and `top_p`, `top_k` and `seed` when you've set them.
+
+<Callout kind="note" title="A server on another machine">
+Pointing Outrein at a server on your network works the same way. Everything you send that model goes to that machine, so only use servers you trust.
+</Callout>
+
+## Tool calling on every server
+
+Not every model or server supports native [tool calling](/docs/glossary#prompt-tool-calling). Outrein keeps a mode per model:
+
+| Mode | What it does |
+| --- | --- |
+| **Auto** | Starts native and switches the model to Prompt the first time the server says it has no tool support. The default. |
+| **Native** | Sends tools through the API. |
+| **Prompt** | Describes the tools in the system prompt and reads `<tool_call>` blocks from the reply. |
+
+A tool call whose JSON doesn't parse is sent back to the model with what went wrong, instead of being run. The Runs debugger keeps every one of those [repairs](/docs/glossary#repair).
+
+## Per-model settings
+
+Context window, temperature, thinking, top_p, top_k, seed and max tokens are stored per model, along with the tool mode. The sampling chip in the composer edits them, and an empty field means the server's default. See [sampling](/docs/glossary#sampling).

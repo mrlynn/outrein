@@ -1,0 +1,178 @@
+The Outrein app doubles as a command-line tool. When its first argument is a command like `run` or `probes`, it runs without a window and prints JSON, for scripts, cron and CI. It uses the same database as the app, so what it runs shows up in Runs, Test and Cards.
+
+## Put it on your PATH
+
+```sh
+ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein
+outrein --help
+```
+
+One binary means the command line is always the same version as the app you installed. A plain launch, or any other first argument, still opens the window.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `run [PROMPT]` | Sends one prompt through the agent loop. Reads stdin when the prompt is left out or is `-`. |
+| `goal OBJECTIVE --check CMD -w DIR -m MODEL` | Works toward a [goal](/docs/chat-and-agents#goals) until the check exits 0. |
+| `probes -m MODEL [-p ID] [--pack NAME] [--all]` | Runs probes against one to four models. |
+| `lab --spec FILE` / `lab --rerun ID` | Runs a Lab experiment from a spec, or re-runs a saved one. |
+| `card rerun ID` / `card export ID` / `card import FILE` | Re-runs, exports or imports an experiment card. |
+| `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules\|chats\|goals\|projects` | Prints what the app knows about. |
+| `transcript ID [-o FILE]` | Exports a chat as Markdown. |
+| `sleep -m MODEL` | Runs a real [Sleep](/docs/sleep) night. `--dry-run` only reports. |
+| `wiki on\|add\|show\|read PROJECT …` | Works with a [project wiki](/docs/projects#the-wiki). |
+| `skills add\|list\|update\|mode\|remove …` | Manages [skills and skill packs](/docs/skills-and-plugins#skill-packs). |
+| `plugins add\|list\|configure\|scope\|cost\|marketplace\|validate\|try …` | Manages [plugins](/docs/skills-and-plugins#plugins). |
+| `ratchet charter\|backlog\|run\|status\|apply\|discard …` | [Ratchet](/docs/ratchet) self-improvement. |
+| `fitness --baseline BIN --candidate BIN -m MODEL` | Compares two builds on the bench. |
+| `art [PIECE]` | Prints the Outrein mark or an ASCII take on one of the app's plates. |
+
+Models are named by [backend key](/docs/glossary#backend-key), such as `ollama::qwen3:8b`. `outrein list models` prints them.
+
+## Run
+
+```sh
+outrein run -m ollama::qwen3:8b -w . "summarise this repo"
+```
+
+Useful options:
+
+| Option | What it does |
+| --- | --- |
+| `-m`, `--model` | The model. |
+| `-w`, `--workspace DIR` | The folder tools work in. Without it, the chat's scratch folder. |
+| `--add-dir DIR` | Another folder the tools may use. Repeatable. |
+| `--profile NAME` | An [assistant](/docs/chat-and-agents#assistants). |
+| `--project NAME` | Run inside a project, with its brief and wiki. |
+| `--conversation ID` | Continue a chat. |
+| `--plan on\|off`, `--review on\|off` | Plan first, and stage edits for review. |
+| `--subagents`, `--skills`, `--web-search`, `--memory`, `--image-gen`, `--image-review`, `--git` | `on` or `off` for one run, whatever Settings say. |
+| `--ask allow\|deny` | What happens to calls set to Ask. Default `deny`. |
+| `--edits apply\|reject` | What happens to staged edits. Default `reject`. |
+| `--commit MESSAGE` | With `--review on --edits apply`, commit the applied files. |
+| `--max-steps N` | Tool steps before the turn stops. Defaults to 50 when Settings say no limit. |
+| `--no-tools`, `--no-mcp` | Leave out all tools, or MCP tools. |
+| `-i`, `--image PATH` | Attach an image, up to 8. The model must be able to see. |
+| `-f`, `--file PATH` | Attach a PDF, text or code file, up to 10. |
+| `--timeout SECS` | Give up after this long. |
+
+### Permissions with nobody watching
+
+Checks run in the same order as in the app: the assistant's allow-list, then hooks, then command rules, then the tool's setting, and the stricter answer wins. Anything Deny is refused. Anything Ask follows `--ask`, which refuses by default and tells the model to finish another way. Folder cards never appear, so pass `--add-dir` up front. Each refusal is a `notice` event and a step in the run's trace.
+
+## Output
+
+Without `--jsonl`, stdout gets one JSON object when the command ends:
+
+```json
+{"type":"result","schema":1,"command":"run","ok":true,"result":{"answer":"…","toolCalls":[],"tokensPerSecond":41.2}}
+```
+
+With `--jsonl`, every event the app's window would get is printed as a line first, then the same result as the last line. `run` returns the chat id, the model, the answer, the tool calls, the trace id, tokens per second, usage and the time taken.
+
+```sh
+# Stream a run and keep only the reply text
+outrein --jsonl run -m ollama::qwen3:8b -w . "summarise this repo" \
+  | jq -r 'select(.type=="event" and .event.event=="delta") | .event.data.text'
+```
+
+Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OUTREIN_DATA_DIR`) to use another data folder, such as a throwaway one in CI.
+
+## Exit codes and gates
+
+| Code | Means |
+| --- | --- |
+| 0 | Done |
+| 1 | Error. The result says why. |
+| 2 | Bad arguments |
+| 3 | A gate failed |
+
+Gates make a regression fail a CI job:
+
+- `probes --min-pass-rate 0.8` fails when under 80% of results pass.
+- `card rerun ID --fail-on-difference` fails when any result flips between pass and fail.
+- `goal` fails unless its check passed.
+- `fitness` fails unless the candidate is kept.
+
+## Recipes
+
+Probe a model right after pulling it, and save a card:
+
+```sh
+ollama pull qwen3:8b && outrein probes -m ollama::qwen3:8b --all --min-pass-rate 0.7 --save-card
+```
+
+Re-run a card every night and keep the result:
+
+```sh
+0 3 * * * outrein card rerun 4f1c... --fail-on-difference > ~/oh/nightly-$(date +\%F).json
+```
+
+Ask a vision model about a screenshot:
+
+```sh
+outrein run -m ollama::gemma3:4b --no-tools -i ~/Desktop/error.png "What does this error dialog say?"
+```
+
+Work toward a goal:
+
+```sh
+outrein goal "Make the CSV importer accept quoted newlines" \
+  --check "npm test" -w ~/code/importer -m ollama::qwen3:8b
+```
+
+## Projects and wikis
+
+```sh
+outrein list projects
+outrein wiki on "Breakout Game"
+outrein wiki add "Breakout Game" notes.pdf design.md
+outrein wiki read "Breakout Game" pages/overview.md
+outrein run --project "Breakout Game" -m ollama::qwen3:8b "How does scoring work?"
+```
+
+## Sleep
+
+```sh
+outrein sleep -m ollama::qwen3:8b                 # a real night
+outrein sleep --dry-run -m ollama::qwen3:8b       # what a night would propose; writes nothing
+outrein sleep --dry-run -m ollama::qwen3:8b --digest-model ollama::qwen3:4b --days 3
+```
+
+A real night writes no memory. Memory changes wait for Morning review in the app, and project facts go into wikis that are on.
+
+## Skills and plugins
+
+```sh
+outrein skills add garrytan/gstack
+outrein skills add mattpocock/skills --only code-review,tdd
+outrein skills mode review auto          # let the model pick /review
+
+outrein plugins add owner/repo --dry-run
+outrein plugins marketplace add anthropics/claude-plugins-official
+outrein plugins add hookify@claude-plugins-official
+outrein plugins scope my-plugin only --project Garden
+outrein plugins cost --project Garden
+```
+
+## Ratchet
+
+```sh
+outrein ratchet charter "My Project" -m ollama::qwen4:latest
+outrein ratchet show "My Project"
+outrein ratchet backlog "My Project" --collect
+outrein ratchet add "My Project" "Fix fenced tool calls" --lane fix --check "cargo test --lib fenced"
+outrein ratchet run "My Project"
+outrein ratchet apply CYCLE
+```
+
+## Terminal art
+
+```sh
+outrein art            # every piece
+outrein art lantern    # one vignette
+outrein art logo --width 60
+```
+
+`art` prints the Outrein mark (`logo`, `banner`, `compact`), an ASCII take on one of the app's plates (`dawn`, `night`, `dreaming`, `fields`, `windmill`, `dusk`, `window`, `harbor`, `gate`) or one of the small vignettes (`tree`, `path`, `lantern`). It's the one command that prints no JSON. `--ascii` or `OUTREIN_ASCII=1` keeps to plain ASCII, `--width` sets the columns, and `NO_COLOR` turns colour off.

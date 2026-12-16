@@ -3,12 +3,13 @@ import { Logo } from "@/art/Logo";
 import { DOWNLOAD_URL } from "@/lib/links";
 
 const LINKS = [
-  ["Demo", "#demo"],
-  ["Features", "#features"],
-  ["Local first", "#local"],
+  ["Demo", "/#demo"],
+  ["Features", "/#features"],
+  ["Local first", "/#local"],
+  ["Docs", "/docs"],
 ] as const;
 
-export function Nav() {
+export function Nav({ wide = false }: { wide?: boolean }) {
   return (
     <Box
       component="header"
@@ -22,7 +23,7 @@ export function Nav() {
         borderBottom: "1px solid color-mix(in srgb, var(--oh-separator) 70%, transparent)",
       }}
     >
-      <Box component="nav" aria-label="Main" sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2, sm: 3 }, height: 60, display: "flex", alignItems: "center", gap: 3 }}>
+      <Box component="nav" aria-label="Main" sx={{ maxWidth: wide ? 1440 : 1200, mx: "auto", px: { xs: 2, sm: 3 }, height: 60, display: "flex", alignItems: "center", gap: 3 }}>
         <Link href="/" underline="none" sx={{ display: "flex", alignItems: "center", gap: 1, color: "var(--oh-mark)" }} aria-label="Outrein home">
           <Logo size={28} />
           <Box component="span" sx={{ fontWeight: 700, fontSize: 21, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>

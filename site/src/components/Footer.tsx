@@ -33,6 +33,12 @@ export function Footer() {
           © 2026 Michael Lynn · MIT licensed
         </Typography>
         <Box sx={{ flex: 1 }} />
+        <Link href="/docs" underline="hover" sx={{ color: "inherit" }}>
+          Docs
+        </Link>
+        <Link href="/docs/glossary" underline="hover" sx={{ color: "inherit" }}>
+          Glossary
+        </Link>
         <Link href={SOURCE_URL} underline="hover" sx={{ color: "inherit" }}>
           Source on GitHub
         </Link>

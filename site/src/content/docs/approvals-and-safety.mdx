@@ -1,0 +1,132 @@
+An agent that can write files and run commands needs a leash. Outrein's is layered: every tool has a permission, every call that isn't allowed waits for you, the shell runs in a macOS sandbox, and you can add rules and hooks on top. The checks live in the Rust core, not in the window, so the model can't talk its way around them.
+
+## Allow, Ask and Deny
+
+Every tool has one of three settings in **Settings › Agent & Tools**:
+
+| Setting | What happens |
+| --- | --- |
+| **Allow** | The call runs. |
+| **Ask** | The call waits for an approval card. |
+| **Deny** | The call is refused, and the model is told so. |
+
+Reads start at Allow: listing, searching and reading files, the wiki and the library. Writes, the shell, the web, image tools, MCP tools and anything Outrein doesn't know start at Ask.
+
+## Approval cards
+
+When a tool set to Ask wants to run, the chat shows a card with exactly what it wants to do: the command, the file and the diff, the URL.
+
+<Figure name="folder-ask" alt="An approval card asking to write in ~/code/breakout, with Deny, Allow once, Always allow and Allow for this chat." />
+
+| Button | Key | What it does |
+| --- | --- | --- |
+| **Allow once** | <Kbd>Return</Kbd> | Runs this call. |
+| **Deny** | <Kbd>Esc</Kbd> | Refuses it. The model is told and tries another way. |
+| **Always allow** | | Runs it and flips the tool to Allow. |
+
+A shell card also offers **Save a rule for commands like this**. A card that's waiting also shows in the [menu bar](/docs/menu-bar), where you can answer it without opening the window.
+
+## The order of checks
+
+For each tool call Outrein asks, in order:
+
+<Steps>
+
+1. **The assistant's allow-list.** A tool the assistant doesn't list is refused.
+
+2. **Before-tool hooks.** Your [hooks](#hooks) can deny, ask, or rewrite the call's arguments.
+
+3. **Command rules**, for `run_shell`.
+
+4. **The tool's own setting**: Allow, Ask or Deny.
+
+</Steps>
+
+When more than one of them answers, the strictest answer wins. Every decision is a step in [Runs](/docs/model-lab#runs), so you can see which rule or hook decided.
+
+## Command rules
+
+Shell commands get finer rules in **Settings › Agent & Tools**, such as allow `npm test *` or deny `rm -rf*`. They're checked before the `run_shell` permission.
+
+- A line is split on `&&`, `;` and `|`. A deny on any part of it wins.
+- An allow needs every part allowed, and no `$(...)`.
+- Runs shows which rule decided each command.
+
+## The shell sandbox
+
+On macOS, `run_shell` runs inside Seatbelt by default. A command can read anything your user can, but it can write only in:
+
+- the chat's folder, and folders you've allowed,
+- `/tmp`, `$TMPDIR` and `/dev/null`,
+- package-manager caches, so `npm ci` and `cargo build` work. These hold no credentials: `~/.npmrc`, `~/.cargo/bin` and `~/.config` stay closed.
+
+A blocked write fails with "Operation not permitted", and Outrein offers the folder card below. The sandbox can be turned off in Settings, and then a shell command can do anything you can.
+
+<Callout kind="warn" title="What the sandbox doesn't cover">
+Hooks and MCP servers run outside the sandbox. With the sandbox on, commands can still read anywhere your user can.
+</Callout>
+
+## Folders outside the chat
+
+File tools refuse any path outside the chat's folder, whether through `..`, an absolute path, `~/` or a symlink. When a call needs another folder, it pauses and asks for that folder.
+
+| Button | What it does |
+| --- | --- |
+| **Allow for this chat** (Return) | The folder stays open for the rest of the chat. |
+| **Always allow** | Open in every chat. Listed in Settings › Agent & Tools. |
+| **Allow once** | Only this call gets it. |
+| **Deny** (Esc) | The call fails, and the model is told not to retry. |
+
+It asks for the folder the work is about, not its parent: `mkdir -p ~/code/breakout/src` asks for `~/code/breakout`, not all of `~/code`. When the sandbox blocks a shell command's write, one card asks for every folder the command names, and the command runs again from the start once you allow them.
+
+Once a chat has extra folders, a **+N folders** chip shows them. Its menu can **Make It This Chat's Folder** or **Stop Allowing** one.
+
+### Folders that can never be allowed
+
+Asking for these fails straight away, with no card:
+
+- `/`, your home folder itself, and other users' home folders
+- System folders: `/System`, `/usr`, `/bin`, `/etc`, `/var`, `/Library`, `/Applications`, `/opt` and the like
+- `~/Library`, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, `~/.config`, `~/.local/bin`, `~/.cargo/bin`, and credential files like `~/.netrc`, `~/.npmrc` and `~/.gitconfig`
+- Shell startup files such as `~/.zshrc` and `~/.bash_profile`
+- Outrein's own data folder, where its settings and permissions live
+
+The sandbox denies these even inside an allowed folder, and even if you chose your home folder as a workspace.
+
+## Hooks
+
+Hooks are shell commands you set in **Settings › Advanced › Hooks**. They run at turn start, before a tool call, after a tool call and at turn stop, and get the event as JSON on stdin.
+
+<Figure name="hooks" alt="Settings › Hooks: a Run hooks switch, the built-in Suggest a next step hook, and a table of turn start, before tool, after tool and turn stop hooks with their commands." />
+
+A hook answers by exit code or JSON:
+
+```json
+{"decision": "ask", "reason": "touches prod"}
+```
+
+- Exit 2 denies, and stderr is the reason.
+- `{"arguments": {...}}` rewrites a call before it runs.
+- `{"output": "..."}` or `{"context": "..."}` after a call changes or adds to what the model sees.
+
+A hook that crashes or times out is ignored. Every hook run is a step in Runs, and the **Test** button runs one once with a sample event. [Plugins](/docs/skills-and-plugins#plugins) can bring hooks too, written for Claude Code, and they stay off until you turn them on.
+
+## Git guardrails
+
+In a git repository, `run_shell` can't commit or push. The model is pointed at `git_commit` and `git_push`, which ask before pushing. Force pushes and deletes of main are always refused. `reset --hard`, `clean -f`, `branch -D`, `rebase`, `--no-verify` and the like always ask, and Always allow isn't offered for them. See [Git](/docs/chat-and-agents#git).
+
+## Runs with nobody watching
+
+[Goals](/docs/chat-and-agents#goals), bake-offs and the [command line](/docs/cli) have nobody to answer a card:
+
+- Anything that ends up Ask is refused, unless you allow it up front (`--ask allow` on the command line, "Run other Ask tools" for a goal).
+- Folder cards never appear. Other folders stay closed unless you pass `--add-dir`.
+- Edits staged for review are rejected unless you pass `--edits apply`.
+- Computer use is never offered.
+
+## Secrets
+
+- Password fields are never read by [computer use](/docs/computer-use).
+- Plugin settings marked sensitive and MCP auth tokens live in the macOS Keychain, never in the app's files.
+- `git_commit` leaves out files that look like secrets.
+- Before Sleep reads a chat, a scrubber removes API keys, tokens, private keys and passwords in URLs.
