@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { Panorama } from "../Panorama";
-import { LANDMARKS, timeOfDay, type Landmark, type TimeOfDay, type Weather } from "../land";
+import { LANDMARKS, seasonOf, timeOfDay, type Landmark, type Season, type TimeOfDay, type Weather } from "../land";
 
 const root = document.documentElement;
 const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -25,7 +25,11 @@ const PLACES: { at: Landmark; greeting: string; when: string }[] = [
   { at: "harbor", greeting: "A slow Saturday.", when: "The weekend" },
   { at: "lighthouse", greeting: "Still up? I'll keep a light on.", when: "Late at night" },
   { at: "gate", greeting: "Welcome back.", when: "Back after a while" },
+  { at: "orchard", greeting: "Plenty ripening in the Lab.", when: "Lab results waiting" },
+  { at: "bridge", greeting: "Ollama and LM Studio, both answering.", when: "More than one server" },
+  { at: "wood", greeting: "A quiet one. Somewhere to think.", when: "A quiet day" },
 ];
+const SEASONS: (Season | "today")[] = ["today", "winter", "spring", "summer", "autumn"];
 const TIMES: (TimeOfDay | "clock")[] = ["clock", "dawn", "day", "dusk", "night"];
 const WEATHER: Weather[] = ["clear", "mist", "rain", "snow"];
 
@@ -35,6 +39,7 @@ function Showcase() {
   const [time, setTime] = useState<TimeOfDay | "clock">("clock");
   const [weather, setWeather] = useState<Weather>("clear");
   const [at, setAt] = useState<Landmark>("windmill");
+  const [season, setSeason] = useState<Season | "today">("today");
   const [cut, setCut] = useState(0);
   const [tour, setTour] = useState(false);
   useEffect(() => {
@@ -48,7 +53,7 @@ function Showcase() {
   return (
     <main>
       <div className="plate">
-        <Panorama key={cut} time={shown} weather={weather} at={at} label={`An engraved landscape at ${shown}, resting on the ${at}`} />
+        <Panorama key={cut} time={shown} weather={weather} season={season === "today" ? seasonOf(new Date()) : season} at={at} label={`An engraved landscape at ${shown}, resting on the ${at}`} />
       </div>
       <h1>{place.greeting}</h1>
       <p className="sub">The home screen plate is a window onto one long engraved land. It drifts, and glides to the place the greeting is about.</p>
@@ -75,6 +80,16 @@ function Showcase() {
           </div>
         </section>
         <section>
+          <h2>Season</h2>
+          <div className="row">
+            {SEASONS.map((x) => (
+              <button key={x} className="chip" aria-pressed={x === season} onClick={() => setSeason(x)}>
+                {x === "today" ? `Today (${seasonOf(new Date())})` : cap(x)}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section>
           <h2>Weather</h2>
           <div className="row">
             {WEATHER.map((w) => (
@@ -89,7 +104,7 @@ function Showcase() {
         <button className="chip" aria-pressed={tour} onClick={() => setTour((t) => !t)}>{tour ? "Stop the tour" : "Take the tour"}</button>
         <button className="chip" onClick={() => setCut((c) => c + 1)}>Cut the plate again</button>
       </div>
-      <p className="note">Move the pointer over the plate to see the bands lean apart. Under Reduce motion the plate is a still print. Prototype for Outrein, phase 1.</p>
+      <p className="note">Move the pointer over the plate to see the bands lean apart. Under Reduce motion the plate is a still print. Outrein, phase 4.</p>
     </main>
   );
 }

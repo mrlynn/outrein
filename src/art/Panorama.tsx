@@ -8,7 +8,9 @@ import {
   cameraFor,
   NEAR_PERIOD,
   timeOfDay,
+  seasonOf,
   type Band,
+  type Season,
   type Land,
   type Landmark,
   type TimeOfDay,
@@ -42,6 +44,7 @@ export function Panorama({
   time,
   weather = "clear",
   at = "windmill",
+  season: seasonProp,
   rest,
   drift = DRIFT_SPEED,
   reveal = true,
@@ -55,6 +58,8 @@ export function Panorama({
   weather?: Weather;
   /** The place the view rests on, and glides to when it changes. */
   at?: Landmark;
+  /** Leave out to follow the date. */
+  season?: Season;
   /** Rest at this camera position (near-band units) instead of a landmark, for a stretch of land of its own. */
   rest?: number;
   /** Drift speed in near-band units a second; 0 holds still. */
@@ -73,16 +78,17 @@ export function Panorama({
   const lowPower = useLowPower();
   const stillProp = stillAsked || !living || lowPower;
   const tod = time ?? timeOfDay(new Date().getHours());
-  const [world, setWorld] = useState<Land | undefined>(() => peekLand(tod));
+  const season = seasonProp ?? seasonOf(new Date());
+  const [world, setWorld] = useState<Land | undefined>(() => peekLand(tod, season));
   useEffect(() => {
     let live = true;
-    const have = peekLand(tod);
+    const have = peekLand(tod, season);
     if (have) setWorld(have);
-    else void getLand(tod).then((l) => live && setWorld(l));
+    else void getLand(tod, season).then((l) => live && setWorld(l));
     return () => {
       live = false;
     };
-  }, [tod]);
+  }, [tod, season]);
   const mist = useMemo(() => (weather === "mist" ? mistBand() : null), [weather]);
   const bands = useMemo(() => {
     if (!world) return [];
@@ -243,6 +249,7 @@ export function Panorama({
       aria-label={label}
       aria-hidden={label ? undefined : true}
       data-time={tod}
+      data-season={season}
       data-weather={weather}
       className={["oh-pano", reveal && !motionless && "oh-pano-reveal", motionless && "oh-pano-still"].filter(Boolean).join(" ")}
       sx={[

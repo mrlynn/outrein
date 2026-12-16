@@ -15,8 +15,9 @@ import { Batch, cloud, rng, type Stroke } from "./engrave";
 
 export type TimeOfDay = "dawn" | "day" | "dusk" | "night";
 export type Weather = "clear" | "rain" | "mist" | "snow";
+export type Season = "winter" | "spring" | "summer" | "autumn";
 /** Places along the near band that the view can come to rest on. */
-export type Landmark = "windmill" | "fields" | "village" | "harbor" | "lighthouse" | "gate";
+export type Landmark = "windmill" | "fields" | "orchard" | "village" | "bridge" | "harbor" | "lighthouse" | "gate" | "wood";
 
 /** The window onto the land, in plate units. */
 export const VIEW_W = 1000;
@@ -45,6 +46,7 @@ export interface Actors {
 
 export interface Land {
   time: TimeOfDay;
+  season: Season;
   bands: Band[];
   actors: Actors;
   /** Where each landmark sits on the near band. */
@@ -53,15 +55,18 @@ export interface Land {
   focus: Pt;
 }
 
-export const NEAR_PERIOD = 3200;
+export const NEAR_PERIOD = 4800;
 
 export const LANDMARKS: Record<Landmark, number> = {
   windmill: 420,
   fields: 760,
-  village: 1240,
-  harbor: 2020,
-  lighthouse: 2380,
-  gate: 2860,
+  orchard: 1150,
+  village: 1600,
+  bridge: 2100,
+  harbor: 2780,
+  lighthouse: 3140,
+  gate: 3620,
+  wood: 4200,
 };
 
 /** A periodic ridge: `base` minus a few whole-number sine waves over `period`. */
@@ -83,6 +88,10 @@ interface HatchOpts {
   spread?: number;
   /** Leaves out points drawn some other way, such as water. */
   skip?: (x: number, y: number) => boolean;
+  /** Snow on the ground: the land goes white and only the steepest shade keeps its lines. */
+  snow?: boolean;
+  /** No hatching above this line at x: snow on the peaks. */
+  cap?: (x: number) => number;
   step?: number;
 }
 
@@ -108,8 +117,14 @@ function hill(b: Batch, period: number, top: (x: number) => number, o: HatchOpts
       const y = top(x) + offset * (1 + slope * 0.8);
       if (y < o.floor) any = true;
       const cut = 0.02 + (((k * 7919) % 13) / 13 - 0.5) * 0.09;
-      const shaded = o.light === 0 ? k % 2 === 0 || slope > cut - 0.02 : slope * o.light > cut || k % 3 === 0;
-      const ok = y < o.floor && shaded && !skipped(x, y);
+      const shaded = o.snow
+        ? o.light === 0
+          ? k % 4 === 0 || (slope > cut + 0.08 && k % 2 === 0)
+          : slope * o.light > cut + 0.02 && k % 2 === 0
+        : o.light === 0
+          ? k % 2 === 0 || slope > cut - 0.02
+          : slope * o.light > cut || k % 3 === 0;
+      const ok = y < o.floor && shaded && !skipped(x, y) && !(o.cap && y < o.cap(x));
       if (!ok) {
         b.line("land", seg, o.weight ?? 0.5, o.opacity ?? 0.9);
         seg = [];
@@ -244,7 +259,7 @@ function clouds(time: TimeOfDay, r: () => number): Band {
 const peak = (a: number, p: number) => Math.pow(Math.max(0, 1.03 - Math.sqrt(Math.sin(a) ** 2 + 0.004)) / 1.03, p);
 
 /** Far mountains: peaked, thin, pale, the way distance greys a print. */
-function far(time: TimeOfDay, light: number, r: () => number): Band {
+function far(time: TimeOfDay, light: number, season: Season, r: () => number): Band {
   const b = new Batch();
   const period = 2400;
   const soft = ridge(period, VIEW_H * 0.55, VIEW_H * 0.05, [3, 7, 11], r);
@@ -255,34 +270,213 @@ function far(time: TimeOfDay, light: number, r: () => number): Band {
     soft(x) -
     VIEW_H * (0.09 + 0.07 * Math.sin((Math.PI * 2 * 3 * x) / period + phase2)) * peak((Math.PI * 4 * x) / period + phase, 2.6) -
     VIEW_H * 0.05 * peak((Math.PI * 11 * x) / period + phase2, 2);
-  hill(b, period, top, { light: time === "night" ? 0 : light, floor: VIEW_H * 0.78, weight: 0.4, opacity: 0.55, ridgeWeight: 0.8, spread: 1.15 });
+  // Snow lies on the high peaks all year, and well down them in winter.
+  const line = VIEW_H * (season === "winter" ? 0.5 : season === "summer" ? 0.41 : 0.44);
+  const cap = (x: number) => line + Math.sin(x * 0.07) * 3 + Math.sin(x * 0.023 + 1) * 4;
+  hill(b, period, top, { light: time === "night" ? 0 : light, floor: VIEW_H * 0.78, weight: 0.4, opacity: 0.55, ridgeWeight: 0.8, spread: 1.15, cap, snow: season === "winter" });
   return { id: "far", period, depth: 0.18, strokes: b.strokes() };
 }
 
 /** Rolling hills with stippled clumps of trees. */
-function mid(time: TimeOfDay, light: number, r: () => number): Band {
+function mid(time: TimeOfDay, light: number, season: Season, r: () => number): Band {
   const b = new Batch();
   const period = 2800;
   const top = ridge(period, VIEW_H * 0.66, VIEW_H * 0.07, [2, 5, 9], r);
-  hill(b, period, top, { light: time === "night" ? 0 : light, floor: VIEW_H * 0.92, weight: 0.45, opacity: 0.8 });
+  hill(b, period, top, { light: time === "night" ? 0 : light, floor: VIEW_H * 0.92, weight: 0.45, opacity: 0.8, snow: season === "winter" });
   for (let n = 0; n < 16; n++) {
     const x0 = r() * period;
     const count = 4 + Math.floor(r() * 7);
     for (let t = 0; t < count; t++) {
       const tx = (x0 + t * 4.2 + r() * 2) % period;
-      const tr = 1.6 + r() * 2;
-      b.dot("trees", tx, top(tx) - tr * 0.7, tr, 0.85);
+      const tr = (1.6 + r() * 2) * (season === "winter" ? 0.7 : 1);
+      b.dot("trees", tx, top(tx) - tr * 0.7, tr, season === "winter" ? 0.6 : 0.85);
     }
   }
   return { id: "mid", period, depth: 0.45, strokes: b.strokes() };
 }
 
+/**
+ * A round-headed tree standing at (x, ground). Bare branches in winter, blossom in
+ * spring, a full hatched crown in summer and autumn, with fruit when `fruit` is set.
+ */
+function roundTree(b: Batch, x: number, ground: number, tr: number, season: Season, light: number, r: () => number, fruit = false) {
+  const ty = ground - 3 - tr * 0.8;
+  if (season === "winter") {
+    // Bare: a trunk that forks, and twigs reaching up and out.
+    b.line("trees", [[x, ground], [x, ty + tr * 0.1]], 0.8);
+    for (let k = 0; k < 5; k++) {
+      const a = -Math.PI / 2 + (k - 2) * 0.42 + (r() - 0.5) * 0.2;
+      const y0 = ty + tr * (0.6 - k * 0.05);
+      const len = tr * (0.9 + r() * 0.4);
+      const tip: Pt = [x + Math.cos(a) * len, y0 + Math.sin(a) * len];
+      b.line("trees", [[x, y0], tip], 0.5, 0.9);
+      b.line("trees", [tip, [tip[0] + Math.cos(a - 0.5) * len * 0.35, tip[1] + Math.sin(a - 0.5) * len * 0.35]], 0.4, 0.8);
+      b.line("trees", [tip, [tip[0] + Math.cos(a + 0.5) * len * 0.3, tip[1] + Math.sin(a + 0.5) * len * 0.3]], 0.4, 0.8);
+    }
+    return;
+  }
+  b.knock("trees", Array.from({ length: 16 }, (_, i) => [x + Math.cos((i / 16) * Math.PI * 2) * tr, ty + Math.sin((i / 16) * Math.PI * 2) * tr] as Pt));
+  b.arc("trees", x, ty, tr, -0.3, Math.PI + 0.3, 0.7);
+  const step = season === "spring" ? 2.6 : 1.9;
+  for (let y = ty - tr + 2; y < ty + tr; y += step) {
+    const hw = Math.sqrt(Math.max(0, tr * tr - (y - ty) ** 2));
+    b.line("trees", [[x + hw * (light >= 0 ? -0.1 : -0.9), y], [x + hw * (light >= 0 ? 0.9 : 0.1), y]], 0.45, 0.85);
+  }
+  b.line("trees", [[x, ty + tr], [x, ground]], 0.8);
+  if (season === "spring") {
+    // Blossom: small open rings scattered over the crown.
+    for (let k = 0; k < Math.round(tr * 1.4); k++) {
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * tr * 0.85;
+      b.arc("trees", x + Math.cos(a) * d, ty + Math.sin(a) * d, 0.8, 0, Math.PI * 2, 0.4, 0.9);
+    }
+  } else if (fruit) {
+    // A few fruit on the shaded side of the crown, where they read against the hatching
+    // as small open rounds; in autumn one or two have fallen.
+    const n = season === "autumn" ? 4 : 2;
+    const side = light >= 0 ? -1 : 1;
+    for (let k = 0; k < n; k++) {
+      const fx = x + side * tr * (0.15 + r() * 0.5);
+      const fy = ty + (r() - 0.3) * tr * 1.1;
+      b.knock("trees", Array.from({ length: 8 }, (_, i) => [fx + Math.cos((i / 8) * Math.PI * 2) * 1.3, fy + Math.sin((i / 8) * Math.PI * 2) * 1.3] as Pt));
+      b.arc("trees", fx, fy, 1.1, 0, Math.PI * 2, 0.5, 0.95);
+    }
+    if (season === "autumn" && r() < 0.6) b.arc("trees", x + (r() - 0.5) * tr * 2, ground + 1.5, 1, 0, Math.PI * 2, 0.45, 0.85);
+  }
+}
+
+/** An orchard: rows of fruit trees in step down the slope, nearer rows bigger. */
+function orchard(b: Batch, at: number, top: (x: number) => number, season: Season, light: number, r: () => number) {
+  for (let row = 0; row < 3; row++) {
+    const gap = 24 + row * 8;
+    const scale = 0.75 + row * 0.3;
+    const drop = 4 + row * 15;
+    for (let x = at - 150 + row * 9; x <= at + 150; x += gap) {
+      roundTree(b, x, top(x) + drop, 4.5 * scale + r() * 1.2, season, light, r, true);
+    }
+  }
+}
+
+/** The river under its stone bridge, with the arch's reflection in the water. */
+function riverAndBridge(
+  b: Batch,
+  at: number,
+  rTop: number,
+  rc: (y: number) => number,
+  rw: (y: number) => number,
+  rt: (y: number) => number,
+  frozen: boolean,
+  r: () => number,
+) {
+  // Banks.
+  for (const side of [-1, 1]) {
+    const pts: Pt[] = [];
+    for (let y = rTop + 1; y <= VIEW_H; y += 3) pts.push([rc(y) + side * rw(y), y]);
+    b.line("land", pts, 0.9);
+  }
+  // Ripples, or under ice a few long cracks.
+  for (let y = rTop + 4; y < VIEW_H - 1; y += 2.2 + rt(y) * 4) {
+    const t = rt(y);
+    const x0 = rc(y) - rw(y) + 2;
+    const x1 = rc(y) + rw(y) - 2;
+    if (frozen) {
+      if (r() < 0.18) b.line("water", [[x0 + (x1 - x0) * r() * 0.5, y], [x0 + (x1 - x0) * (0.5 + r() * 0.5), y + (r() - 0.5) * 2]], 0.4, 0.6);
+      continue;
+    }
+    let x = x0 + r() * 8;
+    while (x < x1) {
+      const len = 3 + t * 18 + r() * 8;
+      if (r() < 0.5) b.line("water", [[x, y], [Math.min(x1, x + len), y]], 0.45, 0.8);
+      x += len + 4 + r() * 12;
+    }
+  }
+  // The bridge: a stone span with one arch.
+  const yb = rTop + 19;
+  const c = rc(yb);
+  const half = rw(yb) + 20;
+  const archW = rw(yb) + 2;
+  const foot = yb + 9;
+  const ARCH_H = 13;
+  const arch: Pt[] = [];
+  for (let a = 0; a <= Math.PI + 0.001; a += Math.PI / 16) arch.push([c + Math.cos(a) * archW, foot - Math.sin(a) * ARCH_H]);
+  const span: Pt[] = [[c - half, foot], [c - half - 3, yb - 9], [c + half + 3, yb - 9], [c + half, foot], ...arch];
+  b.knock("things", span);
+  // Courses of stone, then the joints between the stones, staggered.
+  for (let y = yb - 6; y < foot; y += 3.2) {
+    const pts = [[c - half, y], [c + half, y]] as Pt[];
+    const inArch = (x: number) => Math.abs(x - c) < archW * Math.sqrt(Math.max(0, 1 - ((foot - y) / ARCH_H) ** 2));
+    let seg: Pt[] = [];
+    for (let x = pts[0][0]; x <= pts[1][0]; x += 2) {
+      if (inArch(x)) {
+        b.line("things", seg, 0.45, 0.85);
+        seg = [];
+      } else seg.push([x, y]);
+    }
+    b.line("things", seg, 0.45, 0.85);
+    for (let x = c - half + ((y * 7) % 9); x < c + half; x += 9) {
+      if (!inArch(x)) b.line("things", [[x, y], [x, y + 3.2]], 0.35, 0.7);
+    }
+  }
+  b.line("things", [...span, span[0]], 1);
+  b.line("things", [[c - half - 3, yb - 9], [c - half - 3, yb - 13], [c + half + 3, yb - 13], [c + half + 3, yb - 9]], 0.8);
+  // The arch's reflection, broken by the water.
+  // Mirrored, the arch closes into a ring: dark at its rim, broken by the ripples.
+  if (!frozen) {
+    for (let y = foot + 1.5; y < foot + ARCH_H * 0.8; y += 1.8) {
+      const k = (y - foot) / ARCH_H;
+      const hw = archW * Math.sqrt(Math.max(0, 1 - k * k));
+      const wob = (r() - 0.5) * 2;
+      b.line("water", [[c - hw - 3 + wob, y], [c - hw + 3 + wob, y]], 0.5, 0.75);
+      b.line("water", [[c + hw - 3 - wob, y], [c + hw + 3 - wob, y]], 0.5, 0.75);
+    }
+  }
+  void at;
+}
+
+/**
+ * A wood of pines in three loose clumps, back to front: each pine is knocked out
+ * whole before it is drawn, so a nearer tree cleanly covers the one behind it.
+ */
+function wood(b: Batch, at: number, top: (x: number) => number, snowy: boolean, light: number, r: () => number) {
+  const pines: { x: number; base: number; h: number }[] = [];
+  const clumps = [-105, 0, 110];
+  for (const cx of clumps) {
+    const n = 4 + Math.floor(r() * 3);
+    for (let k = 0; k < n; k++) {
+      const depth = r();
+      let x = at + cx + (r() - 0.5) * 70;
+      for (let tries = 0; tries < 8 && pines.some((p) => Math.abs(p.x - x) < 9); tries++) x = at + cx + (r() - 0.5) * 80;
+      pines.push({ x, base: top(x) + 2 + depth * 16, h: 24 + depth * 22 + r() * 8 });
+    }
+  }
+  pines.sort((p, q) => p.base - q.base);
+  for (const p of pines) {
+    const tiers = 4;
+    const w = p.h * 0.34;
+    const right: Pt[] = [];
+    const left: Pt[] = [];
+    for (let i = 0; i < tiers; i++) {
+      const yTop = p.base - p.h + (p.h * 0.82 * i) / tiers;
+      const yBot = p.base - p.h + (p.h * 0.82 * (i + 1)) / tiers + 2.5;
+      const half = (w * (i + 1)) / tiers;
+      right.push([p.x + half * 0.5, yTop + 2.5], [p.x + half, yBot]);
+      left.push([p.x - half * 0.5, yTop + 2.5], [p.x - half, yBot]);
+    }
+    const poly: Pt[] = [[p.x, p.base - p.h], ...right, [p.x, right[right.length - 1][1]], ...left.reverse()];
+    // Knock out the trunk too, so the hill's hatching doesn't run through it.
+    b.knock("trees", [[p.x - 1.4, poly[tiers * 2][1]], [p.x + 1.4, poly[tiers * 2][1]], [p.x + 1.4, p.base + 2], [p.x - 1.4, p.base + 2]]);
+    body(b, poly, "trees", snowy ? 3.6 : 2, light >= 0 ? 0.45 : -0.45, 0.45);
+    b.line("trees", [[p.x, poly[tiers * 2][1]], [p.x, p.base + 2]], 0.9);
+  }
+}
+
 /** The near hills, where the places are: windmill, fields, village, harbour, lighthouse, gate. */
-function near(time: TimeOfDay, light: number, r: () => number): { band: Band; actors: Actors } {
+function near(time: TimeOfDay, light: number, season: Season, r: () => number): { band: Band; actors: Actors } {
+  const winter = season === "winter";
   const b = new Batch();
   const period = NEAR_PERIOD;
   const L = LANDMARKS;
-  const hills = ridge(period, VIEW_H * 0.74, VIEW_H * 0.06, [3, 5, 8], r);
+  const hills = ridge(period, VIEW_H * 0.74, VIEW_H * 0.06, [4, 7, 12], r);
   const water = VIEW_H * 0.8;
   const lake: [number, number] = [L.harbor - 300, L.lighthouse - 60];
   // Flatten toward the water so the shore runs level; a headland rises for the lighthouse.
@@ -294,13 +488,22 @@ function near(time: TimeOfDay, light: number, r: () => number): { band: Band; ac
     if (into > 0) y = y + (water + 1 - y) * ease(Math.min(1, into / 140));
     const head = Math.abs(xx - L.lighthouse);
     if (head < 110) y -= VIEW_H * 0.07 * ease(1 - head / 110);
+    // A shallow valley for the river.
+    const vale = Math.abs(xx - L.bridge);
+    if (vale < 170) y += VIEW_H * 0.045 * ease(1 - vale / 170);
     return y;
   };
+  // The river comes down the valley toward us, widening and bending, under the bridge.
+  const rTop = top(L.bridge);
+  const rt = (y: number) => Math.max(0, (y - rTop) / (VIEW_H - rTop));
+  const rc = (y: number) => L.bridge + Math.sin(rt(y) * 3.4) * 34 * rt(y);
+  const rw = (y: number) => 13 + rt(y) ** 1.3 * 34;
+  const river = (x: number, y: number) => y > rTop - 0.5 && Math.abs(x - rc(y)) < rw(y);
   // The lake widens toward us, so its shores run in on a slant instead of dropping straight down.
   const left = (y: number) => lake[0] - (y - water) * 1.8;
   const right = (y: number) => lake[1] + (y - water) * 1.3;
   const wet = (x: number, y: number) => y >= water - 0.5 && x > left(y) && x < right(y);
-  hill(b, period, top, { light: time === "night" ? 0 : light, floor: VIEW_H, skip: wet });
+  hill(b, period, top, { light: time === "night" ? 0 : light, floor: VIEW_H, skip: (x, y) => wet(x, y) || river(x, y), snow: winter });
 
   // The lake: level far shore, slanting near shores, and ripples longer toward us.
   b.line("land", [[left(water), water], [right(water), water]], 0.9);
@@ -354,14 +557,26 @@ function near(time: TimeOfDay, light: number, r: () => number): { band: Band; ac
     const pts: Pt[] = [];
     for (let t = 0; t <= 1.0001; t += 0.1) pts.push([x + lean * t, y0 + (VIEW_H - y0) * t]);
     b.knock("things", [[x - 1.6, y0], [x + 1.6, y0], [x + lean + 3, VIEW_H], [x + lean - 3, VIEW_H]]);
-    b.line("things", pts, (x - f0) % 14 === 0 ? 0.8 : 0.5, 0.9);
+    if (winter) {
+      // Under snow only every other furrow shows, broken where the drifts lie.
+      if ((x - f0) % 14 === 0) for (let i = 0; i + 1 < pts.length; i += 2) b.line("things", [pts[i], pts[i + 1]], 0.5, 0.8);
+    } else b.line("things", pts, (x - f0) % 14 === 0 ? 0.8 : 0.5, 0.9);
+    if (season === "autumn" || season === "spring") {
+      // Stubble after harvest, or the first shoots in spring: short ticks along the furrow.
+      for (let t = 0.08; t < 1; t += 0.09) {
+        const px = x + lean * t;
+        const py = y0 + (VIEW_H - y0) * t;
+        const h = 1.2 + t * 3;
+        b.line("things", [[px, py], [px + (season === "spring" ? -0.6 : 0.4) * h, py - h]], 0.45, 0.85);
+      }
+    }
   }
   // Haystacks at the field's edge.
   for (const [hx, s] of [[L.fields + 175, 1], [L.fields + 205, 0.75]] as Pt[]) {
     const gy = top(hx) + 10;
     const pts: Pt[] = [];
     for (let a = 0; a <= Math.PI; a += 0.15) pts.push([hx + Math.cos(a) * 13 * s, gy - Math.sin(a) * 15 * s]);
-    body(b, pts, "things", 1.8, 0.45);
+    body(b, pts, "things", 1.8, winter ? 0.8 : 0.45);
   }
 
   // The village: cottages along the ridge, windows on a layer that lights at dusk.
@@ -373,7 +588,8 @@ function near(time: TimeOfDay, light: number, r: () => number): { band: Band; ac
     const wallTop = ground - 17 - (i % 2) * 5;
     const rise = wallTop - 14 - (i % 2) * 3;
     body(b, [[x - hw, ground], [x - hw, wallTop], [x + hw, wallTop], [x + hw, ground]], "things", 2.1, 0.6);
-    body(b, [[x - hw - 4, wallTop + 1], [x, rise], [x + hw + 4, wallTop + 1]], "things", 1.7, 0);
+    // Roofs are hatched, except under snow.
+    body(b, [[x - hw - 4, wallTop + 1], [x, rise], [x + hw + 4, wallTop + 1]], "things", 1.7, winter ? 1 : 0);
     const wx = x - hw * 0.45;
     const wy = wallTop + 4;
     b.knock("things", [[wx - 3, wy], [wx + 3, wy], [wx + 3, wy + 5.5], [wx - 3, wy + 5.5]]);
@@ -468,35 +684,34 @@ function near(time: TimeOfDay, light: number, r: () => number): { band: Band; ac
   b.line("things", pr, 0.8);
   for (const k of [0.3, 0.7]) b.line("things", pl.map(([x], i): Pt => [x + (pr[i][0] - x) * k, pl[i][1]]).slice(3), 0.45, 0.7);
 
+  orchard(b, L.orchard, top, season, light, r);
+  riverAndBridge(b, L.bridge, rTop, rc, rw, rt, winter, r);
+  wood(b, L.wood, top, winter, light, r);
+
   // Clumps of round trees, a little bigger than the mid band's.
-  for (let n = 0; n < 10; n++) {
+  for (let n = 0; n < 14; n++) {
     const x0 = r() * period;
-    if ([...Object.values(L)].some((v) => Math.abs(v - x0) < 120) || (x0 > lake[0] - 60 && x0 < lake[1] + 40)) continue;
+    if ([...Object.values(L)].some((v) => Math.abs(v - x0) < 170) || (x0 > lake[0] - 60 && x0 < lake[1] + 40)) continue;
     const count = 2 + Math.floor(r() * 4);
     for (let t = 0; t < count; t++) {
       const tx = x0 + t * 7 + r() * 3;
-      const tr = 3 + r() * 3;
-      const ty = top(tx) - tr * 0.8;
-      b.knock("trees", Array.from({ length: 16 }, (_, i) => [tx + Math.cos((i / 16) * Math.PI * 2) * tr, ty + Math.sin((i / 16) * Math.PI * 2) * tr] as Pt));
-      b.arc("trees", tx, ty, tr, -0.3, Math.PI + 0.3, 0.7);
-      for (let y = ty - tr + 2; y < ty + tr; y += 1.8) {
-        const hw = Math.sqrt(Math.max(0, tr * tr - (y - ty) ** 2));
-        b.line("trees", [[tx + hw * (light >= 0 ? -0.1 : -0.9), y], [tx + hw * (light >= 0 ? 0.9 : 0.1), y]], 0.45, 0.85);
-      }
-      b.line("trees", [[tx, ty + tr], [tx, top(tx) + 3]], 0.8);
+      roundTree(b, tx, top(tx) + 3, 3 + r() * 3, season, light, r);
     }
   }
   return { band: { id: "near", period, depth: 1, strokes: b.strokes() }, actors: { sailHub: hub, chimneys, boat: [bx, by], lamp } };
 }
 
 /** The foreground: a grassy bank along the bottom with tall seed heads. It moves fastest. */
-function fore(r: () => number): Band {
+function fore(season: Season, r: () => number): Band {
+  const winter = season === "winter";
   const b = new Batch();
   const period = 1800;
   const top = ridge(period, VIEW_H * 0.955, VIEW_H * 0.025, [4, 9, 15], r);
-  hill(b, period, top, { light: 1, floor: VIEW_H, weight: 0.55, ridgeWeight: 1.2, spread: 0.8 });
+  hill(b, period, top, { light: 1, floor: VIEW_H, weight: 0.55, ridgeWeight: 1.2, spread: 0.8, snow: winter });
   for (let x = 0; x < period; x += 5 + r() * 9) {
     const y = top(x);
+    // In winter only a few stalks poke through the snow.
+    if (winter && r() < 0.65) continue;
     const n = 2 + Math.floor(r() * 3);
     for (let k = 0; k < n; k++) {
       const hgt = 4 + r() * 8;
@@ -529,14 +744,15 @@ function fore(r: () => number): Band {
 }
 
 /** Builds the whole land for a time of day. Same seed, same land. */
-export function land(time: TimeOfDay, seed = 23): Land {
+export function land(time: TimeOfDay, seed = 23, season: Season = "summer"): Land {
   // Dawn and day light from the right (the sun is right of centre), dusk from the left.
   const light = time === "dusk" ? 1 : -1;
   const s = sky(time, rng(seed));
-  const n = near(time, light, rng(seed + 4));
+  const n = near(time, light, season, rng(seed + 4));
   return {
     time,
-    bands: [s.band, clouds(time, rng(seed + 1)), far(time, light, rng(seed + 2)), mid(time, light, rng(seed + 3)), n.band, fore(rng(seed + 5))],
+    season,
+    bands: [s.band, clouds(time, rng(seed + 1)), far(time, light, season, rng(seed + 2)), mid(time, light, season, rng(seed + 3)), n.band, fore(season, rng(seed + 5))],
     actors: n.actors,
     landmarks: LANDMARKS,
     focus: s.focus,
@@ -549,6 +765,34 @@ export function timeOfDay(hour: number): TimeOfDay {
   if (hour >= 9 && hour < 17) return "day";
   if (hour >= 17 && hour < 20) return "dusk";
   return "night";
+}
+
+/** The season for a date (northern hemisphere). */
+export function seasonOf(d: Date): Season {
+  const m = d.getMonth();
+  return m === 11 || m < 2 ? "winter" : m < 5 ? "spring" : m < 8 ? "summer" : "autumn";
+}
+
+/**
+ * The day's weather: seeded by the date, weighted by the season, the same all day.
+ * No location and no network: it's the plate's weather, not a forecast.
+ */
+export function weatherFor(d: Date, season = seasonOf(d)): Weather {
+  const r = rng(d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate());
+  for (let i = 0; i < 3; i++) r();
+  const roll = r();
+  const odds: Record<Season, [Weather, number][]> = {
+    winter: [["snow", 0.22], ["mist", 0.12]],
+    spring: [["rain", 0.18], ["mist", 0.12]],
+    summer: [["rain", 0.08], ["mist", 0.05]],
+    autumn: [["mist", 0.2], ["rain", 0.15]],
+  };
+  let acc = 0;
+  for (const [w, p] of odds[season]) {
+    acc += p;
+    if (roll < acc) return w;
+  }
+  return "clear";
 }
 
 /** Camera position (near-band units) that centres a landmark. */

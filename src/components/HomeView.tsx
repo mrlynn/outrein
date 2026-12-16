@@ -3,7 +3,7 @@ import { Box, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ArrowIcon from "@mui/icons-material/EastRounded";
 import { Panorama } from "../art/Panorama";
-import { timeOfDay } from "../art/land";
+import { seasonOf, timeOfDay, weatherFor } from "../art/land";
 import { placeFor, type HomePlate } from "../ui/greeting";
 import { Pip, type PipState } from "../art/pip/Pip";
 
@@ -30,9 +30,14 @@ function HomePlate({ plate, now }: { plate?: HomePlate; now?: Date }) {
     cutThisLaunch = true;
   }, []);
   const busy = !!plate && "story" in plate && plate.story === "windmill";
+  // The day's weather and the season come from the date alone: no location, no network.
+  const day = now ?? new Date();
+  const season = seasonOf(day);
   return (
     <Panorama
-      time={timeOfDay((now ?? new Date()).getHours())}
+      time={timeOfDay(day.getHours())}
+      season={season}
+      weather={weatherFor(day, season)}
       at={placeFor(plate)}
       busy={busy}
       reveal={reveal}

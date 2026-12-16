@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { Panorama } from "../Panorama";
-import { LANDMARKS, type Landmark, type TimeOfDay, type Weather } from "../land";
+import { LANDMARKS, type Landmark, type Season, type TimeOfDay, type Weather } from "../land";
 import "../../styles/native.css";
 
 const q = new URLSearchParams(location.search);
@@ -26,11 +26,15 @@ const GREETINGS: Record<Landmark, string> = {
   harbor: "A slow Saturday.",
   lighthouse: "Still up? I'll keep a light on.",
   gate: "Welcome back.",
+  orchard: "Plenty ripening in the Lab.",
+  bridge: "Ollama and LM Studio, both answering.",
+  wood: "A quiet one. Somewhere to think.",
 };
 
 function Lab() {
   const [time, setTime] = useState<TimeOfDay | undefined>((q.get("time") as TimeOfDay) || undefined);
   const [weather, setWeather] = useState<Weather>((q.get("weather") as Weather) || "clear");
+  const season = (q.get("season") as Season) || undefined;
   const [at, setAt] = useState<Landmark>((q.get("at") as Landmark) || "windmill");
   const [key, setKey] = useState(0);
   const tour = q.get("tour") === "1";
@@ -48,7 +52,7 @@ function Lab() {
   return (
     <div style={{ maxWidth: 820, margin: "0 auto", padding: "40px 48px", fontFamily: "var(--oh-font-serif, Georgia, serif)", color: "var(--oh-label)" }}>
       <div style={{ margin: "0 -32px" }}>
-        <Panorama key={key} time={time} weather={weather} at={at} drift={Number(q.get("drift") ?? 7)} still={q.get("still") === "1"} busy={q.get("busy") === "1"} />
+        <Panorama key={key} time={time} weather={weather} at={at} drift={Number(q.get("drift") ?? 7)} still={q.get("still") === "1"} season={season} busy={q.get("busy") === "1"} />
       </div>
       <h1 style={{ fontWeight: 500, fontSize: 44, letterSpacing: "-0.015em", margin: "22px 0 0" }}>{GREETINGS[at]}</h1>
       {ui && (
