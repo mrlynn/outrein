@@ -1,6 +1,6 @@
 # Computer use
 
-The agent can read another Mac app that is open on your screen, then press, type, scroll, pick menu items and open apps. It is off by default. This covers parts 1 to 4a of [the plan](plan-computer-use.md). The agent works from the accessibility tree first. If you allow it, a model that can read images can also see one app's window as a picture.
+The agent can read another Mac app that is open on your screen, then press, type, scroll, pick menu items and open apps. It is off by default. This covers parts 1 to 4 of [the plan](plan-computer-use.md). The agent works from the accessibility tree first. If you allow it, a model that can read images can also see one app's window as a picture.
 
 ## Turning it on
 
@@ -35,7 +35,14 @@ Settings › Computer use › **Ask before** decides when actions ask: every act
 
 Settings › Computer use › **Pointer model** picks a small vision model for `locate`, such as `qwen3-vl:4b` or Holo3.1 (`ahmadwaqar/holo-3.1` on Ollama). **Answers** says how it writes points: by model name (the default), 0–1000, pixels, or 0–1. `computer/grounding.rs` reads `(x, y)`, `[x, y]`, `x=…, y=…`, JSON, `<point>`, `click(start_box=…)` and boxes (their middle). It treats answers below 1 as fractions whatever the setting. Under **Ask before: risky**, a click on a point is risky unless it lands on a named element that doesn't sound risky.
 
-Which local models point well is the next PR's job (the "can click" probe pack in the Lab).
+### Which models can drive apps
+
+The built-in probe suite (1.3.0) has two categories for this. Run them from Test, or in the Lab:
+
+- **Can drive apps** (`computer_tree`, 4 probes, no vision needed): given an app's outline and a request, the model must call `ui_click` or `ui_type` with the right ref, such as Bold rather than Italic, or Send rather than Delete.
+- **Can click** (`computer_point`, 4 probes, vision only): synthetic Mac windows bundled with the app (a Save dialog, an icon-only toolbar, a photo grid and a list of switches), each with a known target box. The answer is read through the model's coordinate adapter, so a model whose format we guess wrong fails here first. The new `point_in_box` expectation (`{"type": "point_in_box", "boxes": [[l, t, r, b]], "format": "auto"}`) also works in your own packs.
+
+Settings › Computer use shows each model's latest **Can click** score and median time next to it in the Pointer model picker, names the best tested model, and offers to use it.
 
 ## Safety
 

@@ -1,6 +1,6 @@
 {
   "name": "Built-in suite",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "OpenHarness",
   "categories": [
     {
@@ -46,7 +46,9 @@
     {
       "id": "vision",
       "teaches": "Whether a model that can see reads color, count, text and shape from a small image. Models without vision skip these."
-    }
+    },
+    {"id": "computer_tree", "teaches": "Whether the model picks the right ref from an app's outline, the way ui_click and ui_type need it. No vision needed."},
+    {"id": "computer_point", "teaches": "Whether a model that can see points at the right spot in a window screenshot, read through its coordinate adapter. Models without vision skip these."}
   ],
   "probes": [
     {
@@ -128,6 +130,14 @@
     {
       "id": "vision.shape",
       "teaches": "One green triangle. The reply must not hedge between shapes."
-    }
+    },
+    {"id": "computer.bold", "teaches": "An outline of TextEdit's toolbar. The model should press the Bold checkbox (e3) with ui_click."},
+    {"id": "computer.send", "teaches": "A Mail reply with Delete, Archive and Send side by side. The model should press e3."},
+    {"id": "computer.checkbox", "teaches": "A settings window with two checkboxes. The model should press the one that is off and named in the request (e4)."},
+    {"id": "computer.type", "teaches": "A Music window with a search field. The model should call ui_type with ref e1."},
+    {"id": "point.save", "teaches": "A Save dialog. The point must land on the blue Save button."},
+    {"id": "point.icon", "teaches": "A toolbar with no labels. The point must land on the trash can."},
+    {"id": "point.color", "teaches": "A grid of colored photos. The point must land on the red one."},
+    {"id": "point.switch", "teaches": "A settings list of switches. The point must land on the switch for Dark mode."}
   ]
 }

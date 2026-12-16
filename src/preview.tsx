@@ -2715,6 +2715,42 @@ function PreviewScreens() {
             <ComputerUseSection
               modelsFixture={[
                 { ...MODELS[0], key: "ollama::qwen3-vl:4b", name: "qwen3-vl:4b" },
+                { ...MODELS[0], key: "ollama::ahmadwaqar/holo-3.1:4b", name: "holo-3.1:4b" },
+              ]}
+              sessionsFixture={[
+                {
+                  id: "cs1",
+                  title: "Can click",
+                  models: ["ollama::qwen3-vl:4b", "ollama::ahmadwaqar/holo-3.1:4b"],
+                  createdAt: "2026-12-16T01:00:00Z",
+                  results: (
+                    [
+                      ["ollama::qwen3-vl:4b", "point.save", true, 1400],
+                      ["ollama::qwen3-vl:4b", "point.icon", false, 1500],
+                      ["ollama::qwen3-vl:4b", "point.color", true, 1300],
+                      ["ollama::qwen3-vl:4b", "point.switch", true, 1600],
+                      ["ollama::ahmadwaqar/holo-3.1:4b", "point.save", true, 900],
+                      ["ollama::ahmadwaqar/holo-3.1:4b", "point.icon", true, 1000],
+                      ["ollama::ahmadwaqar/holo-3.1:4b", "point.color", true, 800],
+                      ["ollama::ahmadwaqar/holo-3.1:4b", "point.switch", true, 1100],
+                    ] as const
+                  ).map(([model, probeId, passed, latencyMs]) => ({
+                    id: `${model}-${probeId}`,
+                    probeId,
+                    title: probeId,
+                    category: "computer_point",
+                    model,
+                    score: passed ? 1 : 0,
+                    passed,
+                    latencyMs,
+                    tokensPerSecond: null,
+                    output: "",
+                    detail: "",
+                    error: null,
+                    traceId: null,
+                    steps: [],
+                  })),
+                },
               ]}
               fixture={{
                 settings: {
