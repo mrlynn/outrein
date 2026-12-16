@@ -8,7 +8,7 @@
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use objc2::MainThreadMarker;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSEventModifierFlags, NSImage, NSMenu, NSMenuDidBeginTrackingNotification, NSMenuItem,
     NSMenuItemBadge,
