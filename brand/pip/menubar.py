@@ -179,4 +179,8 @@ if __name__ == '__main__':
     for name, g in FRAMES.items():
         image(g).save(out / f'{name}.png')
     sheet().save(out / 'sheet.png')
+    # The colour Pip for the menu's header: 32 pt, so 64 px, kept crisp.
+    for pose in ('idle', 'working', 'listening', 'dreaming', 'done', 'error'):
+        still = Image.open(here / f'{pose}.png').convert('RGBA')
+        still.resize((64, 64), Image.NEAREST).save(out / f'header-{pose}.png')
     print(f'wrote {len(FRAMES)} frames to {out}')

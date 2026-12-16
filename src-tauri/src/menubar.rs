@@ -5,6 +5,8 @@
 //! "Pip, still" icon setting hold every mood on one still frame.
 
 mod glyphs;
+#[cfg(target_os = "macos")]
+mod mac;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -172,6 +174,16 @@ pub fn image(name: &str) -> Option<tauri::image::Image<'static>> {
 }
 
 // ---- State the app reports ----
+
+/// The mood the icon shows now, for the menu's header Pip.
+static MOOD: Mutex<Mood> = Mutex::new(Mood::Idle);
+
+pub fn current_mood() -> Mood {
+    *MOOD.lock().unwrap()
+}
+
+/// The start of a Working row's Option-key twin, which stops that chat.
+pub const STOP_PREFIX: &str = "Stop “";
 
 static DONE_UNSEEN: AtomicBool = AtomicBool::new(false);
 static ERROR_UNSEEN: AtomicBool = AtomicBool::new(false);
@@ -503,6 +515,10 @@ fn reduce_motion() -> bool {
 /// Starts the loop that keeps the icon, tooltip and menu in step.
 pub fn start(app: AppHandle) {
     let _ = handle().set(app.clone());
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.run_on_main_thread(mac::install);
+    }
     let probe = app.clone();
     tauri::async_runtime::spawn(async move { watch_server(probe).await });
     std::thread::spawn(move || run(app));
@@ -521,6 +537,7 @@ fn run(app: AppHandle) {
         let m = mood(&s);
         if last_mood != Some(m) {
             last_mood = Some(m);
+            *MOOD.lock().unwrap() = m;
             since = Instant::now();
             changed();
         }

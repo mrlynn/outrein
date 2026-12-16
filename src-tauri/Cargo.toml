@@ -54,6 +54,8 @@ core-foundation = "0.10"
 security-framework = "3"
 objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSAccessibility"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSString"] }
+objc2 = "0.6"
+block2 = "0.6"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

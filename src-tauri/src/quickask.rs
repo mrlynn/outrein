@@ -384,6 +384,11 @@ fn tray_menu<R: Runtime>(
         for c in running.iter().take(8) {
             let title: String = c.title.chars().take(40).collect();
             menu.append(&item(format!("tray:chat:{}", c.id), &title)?)?;
+            // Shown instead of the row above while Option is held (macOS 14+ dressing).
+            menu.append(&item(
+                format!("tray:stop:{}", c.id),
+                &format!("{}{title}”", crate::menubar::STOP_PREFIX),
+            )?)?;
         }
         menu.append(&sep()?)?;
     }
@@ -669,6 +674,10 @@ pub fn refresh_tray<R: Runtime>(
                     if let Some(rest) = id.strip_prefix("tray:ask:") {
                         if let Some((code, call)) = rest.split_once(':') {
                             crate::menubar::answer(app, call, code);
+                        }
+                    } else if let Some(chat) = id.strip_prefix("tray:stop:") {
+                        if let Some(state) = app.try_state::<crate::AppState>() {
+                            crate::stop_chat(&state, chat);
                         }
                     } else if let Some(key) = id.strip_prefix("tray:model:") {
                         let _ = app.emit_to("main", "tray-model", key);
