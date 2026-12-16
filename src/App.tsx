@@ -2224,6 +2224,11 @@ export default function App() {
               openVisionToken={exploreVisionToken}
               openRelease={openRelease}
               currentModel={model.endsWith("::") ? undefined : model}
+              onOpenBoard={() => {
+                setFocusTab("board");
+                setFocusToken(Date.now());
+                go("test");
+              }}
               onCompareWith={(specIds, paneKeys) => {
                 setLibraryIds(specIds.slice(0, 4));
                 setSeedPanes((cur) => ({ token: cur.token + 1, keys: paneKeys }));
