@@ -1,4 +1,4 @@
-import type { Marketplace, PluginBudget, PluginConfigField, PluginPreview, PluginServer, PluginSuggestion, PluginView, TriedServer } from "../api";
+import type { McpServer, MarketEntry, Marketplace, PluginBudget, Skill, PluginConfigField, PluginPreview, PluginServer, PluginSuggestion, PluginView, TriedServer } from "../api";
 import panelCss from "../../src-tauri/fixtures/plugins/claude-demo/panel/panel.css?raw";
 import panelJs from "../../src-tauri/fixtures/plugins/claude-demo/panel/panel.js?raw";
 import panelSvg from "../../src-tauri/fixtures/plugins/claude-demo/panel/clock.svg?raw";
@@ -296,6 +296,7 @@ export const MARKETS_PREVIEW: Marketplace[] = [
     plugins: [
       {
         name: "release-kit",
+        kinds: ["connector", "skills", "agents", "hooks"],
         displayName: "Release Kit",
         description: "Changelogs, release notes and version bumps.",
         version: "1.4.0",
@@ -309,6 +310,7 @@ export const MARKETS_PREVIEW: Marketplace[] = [
       },
       {
         name: "db-tools",
+        kinds: ["connector"],
         displayName: "Database Tools",
         description: "Query and explain your local databases.",
         version: "2.1.0",
@@ -322,6 +324,7 @@ export const MARKETS_PREVIEW: Marketplace[] = [
       },
       {
         name: "docs-search",
+        kinds: ["connector", "skills"],
         displayName: null,
         description: "Search your team's docs from chat.",
         version: null,
@@ -335,6 +338,7 @@ export const MARKETS_PREVIEW: Marketplace[] = [
       },
       {
         name: "ide-bridge",
+        kinds: ["connector"],
         displayName: "IDE Bridge",
         description: "Rendered by your IDE for its toolchain.",
         version: null,
@@ -348,6 +352,7 @@ export const MARKETS_PREVIEW: Marketplace[] = [
       },
       {
         name: "slack-notes",
+        kinds: ["skills"],
         displayName: "Slack Notes",
         description: "Summarize channels into notes.",
         version: "0.2.0",
@@ -440,3 +445,55 @@ export const PANEL_HTML = `<!doctype html><html><head><meta charset="utf-8"><sty
 <p class="error" id="error" hidden></p><script>${panelJs}</script></body></html>`;
 
 export const PANEL_ENTRY = { plugin: "claude-demo", pluginName: "Claude Demo", id: "clock", title: "Clock", entry: "panel/index.html" };
+
+const official = (name: string, description: string, category: string, kinds: string[] = []): MarketEntry => ({
+  name,
+  displayName: null,
+  description,
+  version: null,
+  category,
+  tags: [],
+  author: "Anthropic",
+  homepage: null,
+  source: `./plugins/${name}`,
+  from: `./plugins/${name}`,
+  whyNot: null,
+  kinds,
+});
+
+/** Two marketplaces, the second shaped like Anthropic's official one. */
+export const MARKETS_HUB: Marketplace[] = [
+  ...MARKETS_PREVIEW,
+  {
+    ...MARKETS_PREVIEW[0],
+    name: "claude-plugins-official",
+    description: "Plugins reviewed by Anthropic",
+    owner: "Anthropic",
+    input: "anthropics/claude-plugins-official",
+    origin: { kind: "github", source: { owner: "anthropics", repo: "claude-plugins-official", gitRef: null, subpath: "" }, gitRef: "main", sha: "7d2e91c0ab44", path: ".claude-plugin/marketplace.json" },
+    plugins: [
+      official("code-review", "Reviews a change with several agents and scores each finding", "development", ["skills", "agents"]),
+      official("hookify", "Turn rules you write in plain words into hooks", "productivity", ["skills", "agents", "hooks"]),
+      official("commit-commands", "Commit, push and open a pull request in one command", "productivity", ["skills"]),
+      official("feature-dev", "A guided workflow for building a feature end to end", "development", ["skills", "agents"]),
+      official("security-guidance", "Warns about risky patterns while files are edited", "security", ["hooks"]),
+      official("agent-sdk-dev", "Start and check projects built on the Agent SDK", "development", ["skills", "agents"]),
+      official("pr-review-toolkit", "Agents for comments, tests, types and error handling in a PR", "development", ["agents"]),
+      official("explanatory-output-style", "Explains why, as it works", "learning", ["hooks"]),
+    ],
+    problems: [],
+  },
+];
+
+/** Connectors you added yourself, for the hub's Connectors tab. */
+export const SERVERS_PREVIEW: McpServer[] = [
+  { id: "s1", name: "filesystem", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem"], env: {}, enabled: true, status: { state: "running", protocolVersion: "2025-06-18", serverName: "filesystem", toolCount: 11 } },
+  { id: "s2", name: "linear", command: "", args: [], env: {}, enabled: true, url: "https://mcp.linear.app/mcp", status: { state: "stopped" } },
+];
+
+/** Skills from the library, a pack and a plugin. */
+export const SKILLS_PREVIEW: Skill[] = [
+  { name: "tdd", description: "Test-driven development", source: "pack", dir: "", files: [], enabled: true, invocation: "manual", pack: "superpowers" },
+  { name: "write-like-me", description: "My writing voice", source: "library", dir: "", files: [], enabled: true, invocation: "auto" },
+  { name: "release-notes", description: "Release notes from the git log", source: "plugin", dir: "", files: [], enabled: true, invocation: "manual", plugin: "release-kit" },
+];

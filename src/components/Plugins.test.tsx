@@ -1,7 +1,15 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MARKETS_PREVIEW, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGINS_PREVIEW } from "../plugins/fixture";
+import {
+  MARKETS_PREVIEW,
+  PLUGIN_BUDGET,
+  PLUGIN_INSTALL_PREVIEW,
+  PLUGIN_PROJECTS,
+  PLUGINS_PREVIEW,
+  SERVERS_PREVIEW,
+  SKILLS_PREVIEW,
+} from "../plugins/fixture";
 
 afterEach(() => cleanup());
 
@@ -40,6 +48,8 @@ vi.mock("../api", async (importOriginal) => {
       discardPluginPreview: (...a: unknown[]) => discardPluginPreview(...(a as [])),
       configurePlugin: (...a: unknown[]) => configurePlugin(...(a as [])),
       listMarketplaces: () => Promise.resolve(MARKETS_PREVIEW),
+      listMcpServers: () => Promise.resolve(SERVERS_PREVIEW),
+      getSkillSettings: () => Promise.resolve({ enabled: true, skills: SKILLS_PREVIEW }),
       addMarketplace: (...a: unknown[]) => addMarketplace(...(a as [])),
       previewMarketplacePlugin: (...a: unknown[]) => previewMarketplacePlugin(...(a as [])),
       setPluginHooks: (...a: unknown[]) => setPluginHooks(...(a as [])),
@@ -53,35 +63,76 @@ vi.mock("../api", async (importOriginal) => {
 
 const { PluginsSection } = await import("./PluginsSection");
 
+/** Opens a plugin's details from its row and returns the details card. */
+async function openDetails(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: `Open ${name}` }));
+  const dialog = await screen.findByRole("dialog", { name });
+  return within(dialog).getByRole("region", { name: `Plugin ${name}` });
+}
+
 describe("Plugins settings", () => {
-  it("lists plugins with their servers, and switches a plugin and a server", async () => {
+  it("lists plugins in compact rows, and switches a plugin and a server from its details", async () => {
     const user = userEvent.setup();
     const onToolsChanged = vi.fn();
     render(<PluginsSection onToolsChanged={onToolsChanged} />);
-    const list = await screen.findByRole("list", { name: "Installed plugins" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    const kit = within(list).getByRole("listitem", { name: "Plugin Release Kit" });
+    const list = await screen.findByRole("list", { name: "Your plugins" });
+    // Plugins plus your own connectors on the All tab.
+    expect(within(list).getByRole("listitem", { name: "Plugin Release Kit" })).toBeTruthy();
+    expect(within(list).getByRole("listitem", { name: "Connector filesystem" })).toBeTruthy();
+    const row = within(list).getByRole("listitem", { name: "Plugin Release Kit" });
+    expect(within(row).getByText(/Skills, agents & hooks/)).toBeTruthy();
+    await user.click(within(row).getByRole("switch", { name: "Enable Release Kit" }));
+    expect(setPluginEnabled).toHaveBeenCalledWith("release-kit", false);
+
+    const kit = await openDetails(user, "Release Kit");
     expect(within(kit).getByText("Running · 3 tools")).toBeTruthy();
     expect(within(kit).getByText("/release-notes")).toBeTruthy();
     expect(within(kit).getByText("release-kit:changelog-writer")).toBeTruthy();
     expect(within(kit).getByText(/Before Bash: /)).toBeTruthy();
     await user.click(within(kit).getByRole("switch", { name: "Hooks of Release Kit" }));
     expect(setPluginHooks).toHaveBeenCalledWith("release-kit", false);
-    const web = within(list).getByRole("listitem", { name: "Plugin Web Research" });
+    await user.click(screen.getByRole("button", { name: "Close details" }));
+
+    const web = await openDetails(user, "Web Research");
     expect(within(web).getByText("Changed · stopped")).toBeTruthy();
     expect(within(web).getByText("Local")).toBeTruthy();
-
-    await user.click(within(kit).getByRole("switch", { name: "Enable Release Kit" }));
-    expect(setPluginEnabled).toHaveBeenCalledWith("release-kit", false);
     await user.click(within(web).getByRole("switch", { name: "Run fetch" }));
     expect(setPluginServer).toHaveBeenCalledWith("web-research", "fetch", true);
     expect(onToolsChanged).toHaveBeenCalled();
   });
 
+  it("filters by tab and search, and shows marketplace plugins in a grid", async () => {
+    const user = userEvent.setup();
+    render(<PluginsSection />);
+    const grid = await screen.findByRole("list", { name: "Marketplace plugins" });
+    // Installed entries show a check and can't be clicked.
+    const kitCard = within(grid).getByRole("listitem", { name: "release-kit@example-plugins" });
+    expect(within(kitCard).getByLabelText("Installed")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Connectors" }));
+    const conns = await screen.findByRole("list", { name: "Your connectors" });
+    expect(within(conns).getByRole("listitem", { name: "Connector filesystem" })).toBeTruthy();
+    expect(within(conns).queryByRole("listitem", { name: "Plugin Release Kit" })).toBeNull();
+    expect(screen.getByText("Connectors to add")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Skills" }));
+    const skills = await screen.findByRole("list", { name: "Your skills" });
+    expect(within(skills).getByRole("listitem", { name: "Skill /tdd" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await user.type(screen.getByLabelText("Search plugins, connectors and skills"), "postgres");
+    const found = await screen.findByRole("list", { name: "Marketplace plugins" });
+    expect(within(found).getAllByRole("listitem")).toHaveLength(1);
+    await user.click(within(found).getByRole("listitem", { name: "db-tools@example-plugins" }));
+    expect(previewMarketplacePlugin).toHaveBeenCalledWith("example-plugins", "db-tools");
+    expect(await screen.findByRole("dialog", { name: "Install Database Tools" })).toBeTruthy();
+  });
+
   it("installs from GitHub with skills on and only the servers ticked", async () => {
     const user = userEvent.setup();
     render(<PluginsSection />);
-    await user.click(await screen.findByRole("button", { name: "Add plugin…" }));
+    await user.click(await screen.findByRole("button", { name: "Add" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Plugin from GitHub or a folder…" }));
     await user.type(screen.getByLabelText("GitHub repository or folder"), "example/db-tools");
     await user.click(screen.getByRole("button", { name: "Look up" }));
     expect(previewPlugin).toHaveBeenCalledWith("example/db-tools");
@@ -125,7 +176,7 @@ describe("Plugins settings", () => {
   it("shows a server waiting for a setting and saves settings", async () => {
     const user = userEvent.setup();
     render(<PluginsSection />);
-    const kit = await screen.findByRole("listitem", { name: "Plugin Release Kit" });
+    const kit = await openDetails(user, "Release Kit");
     await user.click(within(kit).getByText("Needs GitHub token"));
     const dialog = await screen.findByRole("dialog", { name: "Release Kit settings" });
     expect((within(dialog).getByLabelText(/Release branch/) as HTMLInputElement).value).toBe("main");
@@ -166,7 +217,7 @@ describe("Plugins settings", () => {
     render(<PluginsSection />);
     expect(await screen.findByText(/47 tools in every request/)).toBeTruthy();
     expect(screen.getByText(/GitHub \(≈ 4\.7k tokens\)/)).toBeTruthy();
-    const kit = await screen.findByRole("listitem", { name: "Plugin Release Kit" });
+    const kit = await openDetails(user, "Release Kit");
     expect(within(kit).getByText("≈ 1.5k tokens · 3 tools")).toBeTruthy();
     await user.click(within(kit).getByRole("button", { name: "Everywhere but Breakout game" }));
     const dialog = await screen.findByRole("dialog", { name: "Where Release Kit is on" });
@@ -177,7 +228,8 @@ describe("Plugins settings", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "Garden" }));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(setPluginScope).toHaveBeenCalledWith("release-kit", { mode: "only", projects: ["pp1"] });
-    const web = await screen.findByRole("listitem", { name: "Plugin Web Research" });
+    await user.click(await screen.findByRole("button", { name: "Close details" }));
+    const web = await openDetails(user, "Web Research");
     expect(within(web).getByRole("button", { name: "Only in Breakout game" })).toBeTruthy();
   });
 });

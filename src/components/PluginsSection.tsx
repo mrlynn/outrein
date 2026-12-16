@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Box, Button, Chip, Switch, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, IconButton, Switch, Tooltip, Typography } from "@mui/material";
+import CloseIcon from "@mui/icons-material/CloseRounded";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, type PluginPreview, type PluginView, type TriedServer } from "../api";
 import { statusChip } from "./McpServersSection";
 import { FORMAT_LABEL, PluginDialog, hookLabel } from "./PluginDialog";
 import { PluginConfigDialog } from "./PluginConfigForm";
 import { MarketplaceSection } from "./MarketplaceSection";
-import type { Marketplace, PluginBudget, Project } from "../api";
-import { BudgetAlert, CostChip, ScopeDialog, scopeLabel } from "./PluginScope";
+import type { McpServer, Marketplace, PluginBudget, Project, Skill } from "../api";
+import { CostChip, ScopeDialog, scopeLabel } from "./PluginScope";
+import { OFFICIAL_MARKET, PluginsHub, type HubTab } from "./PluginsHub";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -32,6 +34,14 @@ interface Props {
   budgetFixture?: PluginBudget;
   /** Open this plugin's "where" dialog at once (preview harness). */
   startScoping?: string;
+  /** Fixed connectors and skills for the preview and tests. */
+  serversFixture?: McpServer[];
+  skillsFixture?: Skill[];
+  /** The tab to start on, and a plugin's details to open (preview harness). */
+  startTab?: HubTab;
+  startDetail?: string;
+  /** Opens another Settings tab (Connections, Agent & Tools). */
+  onOpenTab?: (tab: "mcp" | "tools") => void;
 }
 
 function plural(n: number, one: string, many = `${one}s`) {
@@ -54,6 +64,11 @@ export function PluginsSection({
   projectsFixture,
   budgetFixture,
   startScoping,
+  serversFixture,
+  skillsFixture,
+  startTab,
+  startDetail,
+  onOpenTab,
 }: Props) {
   const [plugins, setPlugins] = useState<PluginView[]>(fixture ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +81,19 @@ export function PluginsSection({
   const [scoping, setScoping] = useState<string | null>(startScoping ?? null);
   const [projects, setProjects] = useState<Pick<Project, "id" | "name">[]>(projectsFixture ?? []);
   const [budget, setBudget] = useState<PluginBudget | null>(budgetFixture ?? null);
+  const [detail, setDetail] = useState<string | null>(startDetail ?? null);
+  const [markets, setMarkets] = useState<Marketplace[]>(marketsFixture ?? []);
+  const [servers, setServers] = useState<McpServer[]>(serversFixture ?? []);
+  const [skills, setSkills] = useState<Skill[]>(skillsFixture ?? []);
+  const [addMarket, setAddMarket] = useState(0);
+
+  const reloadMarkets = useCallback(() => {
+    if (fixture) return;
+    api
+      .listMarketplaces()
+      .then(setMarkets)
+      .catch(() => {});
+  }, [fixture]);
 
   const reload = useCallback(() => {
     if (fixture) return;
@@ -73,6 +101,15 @@ export function PluginsSection({
       .listPlugins()
       .then(setPlugins)
       .catch((e: unknown) => setError(String(e)));
+    reloadMarkets();
+    api
+      .listMcpServers()
+      .then(setServers)
+      .catch(() => {});
+    api
+      .getSkillSettings(null)
+      .then((s) => setSkills(s.skills))
+      .catch(() => {});
     api
       .listProjects()
       .then(setProjects)
@@ -82,7 +119,7 @@ export function PluginsSection({
       .pluginBudget(null, null)
       .then(setBudget)
       .catch(() => setBudget(null));
-  }, [fixture]);
+  }, [fixture, reloadMarkets]);
 
   useEffect(reload, [reload]);
 
@@ -125,26 +162,7 @@ export function PluginsSection({
     }
   };
 
-  return (
-    <Box>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
-        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-          A plugin brings skills, slash commands, helper agents, hooks and MCP servers in one folder. OpenHarness reads plugins written for Claude Code
-          and the Agent Plugins format VS Code, Cursor and Codex use, so most install unchanged. Skills start as slash commands;
-          MCP servers run only once you switch them on, and their tools ask before each use.
-        </Typography>
-        <Button variant="contained" size="small" onClick={() => setDialog({ updateId: null })} sx={{ whiteSpace: "nowrap" }}>
-          Add plugin…
-        </Button>
-      </Box>
-      <BudgetAlert budget={budget} where="In chats outside a project, the costliest are" />
-      {plugins.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ my: 2 }}>
-          No plugins installed.
-        </Typography>
-      ) : (
-        <Box role="list" aria-label="Installed plugins" sx={{ display: "flex", flexDirection: "column", gap: 1.5, mt: 1.5 }}>
-          {plugins.map((view) => {
+  const card = (view: PluginView) => {
             const { installed, plugin } = view;
             const on = installed.enabled;
             const skills = plugin?.skills ?? [];
@@ -155,8 +173,7 @@ export function PluginsSection({
                 : `${installed.origin.url.replace("https://github.com/", "")} · ${installed.origin.gitRef} @ ${installed.origin.sha.slice(0, 7)}`;
             return (
               <Box
-                key={installed.id}
-                role="listitem"
+                role="region"
                 aria-label={`Plugin ${installed.name}`}
                 className="oh-card"
                 sx={{ p: 1.5, "&:hover": { transform: "none" } }}
@@ -379,13 +396,48 @@ export function PluginsSection({
                 </Box>
               </Box>
             );
-          })}
-        </Box>
-      )}
+  };
+
+  const detailView = plugins.find((p) => p.installed.id === detail) ?? null;
+
+  return (
+    <Box>
+      <PluginsHub
+        plugins={plugins}
+        markets={markets}
+        servers={servers}
+        skills={skills}
+        budget={budget}
+        status={status}
+        startTab={startTab}
+        onOpen={(id) => setDetail(id)}
+        onToggle={(id, on) => void act(() => api.setPluginEnabled(id, on))}
+        onAddPlugin={() => setDialog({ updateId: null })}
+        onAddMarketplace={() => setAddMarket((n) => n + 1)}
+        onInstall={(marketplace, plugin) => setDialog({ updateId: null, entry: { marketplace, plugin } })}
+        onUpdate={(view) => void checkUpdate(view)}
+        onScope={(id) => setScoping(id)}
+        onSettings={(id) => setConfiguring(id)}
+        onRemove={(id) => void act(() => api.removePlugin(id, false))}
+        onOpenTab={onOpenTab}
+        onAddOfficial={() => void act(() => api.addMarketplace(OFFICIAL_MARKET).then(() => reloadMarkets()))}
+      />
+      <Dialog open={!!detailView} onClose={() => setDetail(null)} maxWidth="md" fullWidth aria-labelledby="plugin-detail-title">
+        <DialogTitle id="plugin-detail-title" sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <Box sx={{ flex: 1 }}>{detailView?.installed.name}</Box>
+          <IconButton size="small" aria-label="Close details" onClick={() => setDetail(null)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent sx={{ pt: 0 }}>{detailView && card(detailView)}</DialogContent>
+      </Dialog>
       <MarketplaceSection
         installed={plugins.map((p) => p.installed.marketplace ?? "").filter(Boolean)}
         onInstall={(marketplace, plugin) => setDialog({ updateId: null, entry: { marketplace, plugin } })}
-        fixture={marketsFixture ?? (fixture ? [] : undefined)}
+        markets={markets}
+        onChanged={fixture ? undefined : reloadMarkets}
+        fixture={fixture ? markets : undefined}
+        openAdd={addMarket}
         startBrowsing={startBrowsing}
       />
       {dialog && (

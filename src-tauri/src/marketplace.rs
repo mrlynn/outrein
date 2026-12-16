@@ -81,6 +81,50 @@ pub struct Entry {
     pub from: String,
     /// Why it can't be installed here, if it can't.
     pub why_not: Option<String>,
+    /// What it brings, when known: `connector`, `skills`, `agents`, `hooks`.
+    /// From the entry itself, or from the plugin's folder in a local marketplace.
+    #[serde(default)]
+    pub kinds: Vec<String>,
+}
+
+/// What an entry brings, from the keys it carries inline and, for a plugin
+/// already on disk, from its folder.
+fn kinds_of(e: &Value, folder: Option<&std::path::Path>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |k: &str| {
+        if !out.iter().any(|x| x == k) {
+            out.push(k.to_string());
+        }
+    };
+    if e.get("mcpServers").is_some() {
+        add("connector");
+    }
+    if e.get("skills").is_some() || e.get("commands").is_some() {
+        add("skills");
+    }
+    if e.get("agents").is_some() {
+        add("agents");
+    }
+    if e.get("hooks").is_some() {
+        add("hooks");
+    }
+    if let Some(plugin) = folder.and_then(|f| crate::plugins::scan(f).ok()) {
+        if !plugin.servers.is_empty() {
+            add("connector");
+        }
+        if !plugin.skills.is_empty() {
+            add("skills");
+        }
+        if !plugin.agents.is_empty() {
+            add("agents");
+        }
+        if !plugin.hooks.is_empty() {
+            add("hooks");
+        }
+    }
+    let order = ["connector", "skills", "agents", "hooks"];
+    out.sort_by_key(|k| order.iter().position(|o| o == k));
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -321,8 +365,15 @@ pub fn parse(raw: &str, origin: MarketOrigin, input: &str) -> AppResult<Marketpl
             m.problems.push(format!("`{name}` has no source"));
             continue;
         };
-        let why_not = target(&m, &source).err();
+        let target_here = target(&m, &source);
+        let folder = match &target_here {
+            Ok(Target::Local(path)) => Some(path.clone()),
+            _ => None,
+        };
+        let kinds = kinds_of(e, folder.as_deref());
+        let why_not = target_here.err();
         m.plugins.push(Entry {
+            kinds,
             display_name: text(e, "displayName"),
             description: text(e, "description"),
             version: text(e, "version"),
@@ -682,6 +733,14 @@ mod tests {
     }"#;
 
     #[test]
+    fn inline_keys_say_what_an_entry_brings() {
+        let e =
+            serde_json::json!({"name": "x", "hooks": {}, "mcpServers": {}, "commands": ["./c.md"]});
+        assert_eq!(kinds_of(&e, None), vec!["connector", "skills", "hooks"]);
+        assert!(kinds_of(&serde_json::json!({"name": "y"}), None).is_empty());
+    }
+
+    #[test]
     fn reads_entries_and_resolves_sources() {
         let m = parse(FILE, github_origin(), "acme/plugins").unwrap();
         assert_eq!(m.name, "acme-tools");
@@ -815,6 +874,8 @@ mod tests {
             .unwrap();
         assert_eq!(m.name, "local-market");
         assert_eq!(list(&data).len(), 1);
+        // A local plugin's folder says what it brings.
+        assert_eq!(m.plugins[0].kinds, vec!["skills".to_string()]);
         // A different source under the same name is refused.
         let other = parse(
             r#"{"name":"local-market","owner":{"name":"x"},"plugins":[]}"#,
