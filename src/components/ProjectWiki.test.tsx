@@ -25,7 +25,17 @@ vi.mock("../api", async (importOriginal) => {
   };
 });
 
-const { ProjectWiki, LINT_PROMPT, ingestPrompt } = await import("./ProjectWiki");
+const { ProjectWiki, LINT_PROMPT, ingestPrompt, wikiLink } = await import("./ProjectWiki");
+
+describe("wikiLink", () => {
+  it("resolves links between pages and leaves other links alone", () => {
+    expect(wikiLink("pages/components/levels.md", "game-loop.md")).toBe("pages/components/game-loop.md");
+    expect(wikiLink("pages/components/levels.md", "../decisions/scoring.md")).toBe("pages/decisions/scoring.md");
+    expect(wikiLink("index.md", "pages/overview.md")).toBe("pages/overview.md");
+    expect(wikiLink("index.md", "https://example.com/a.md")).toBeNull();
+    expect(wikiLink("index.md", "#top")).toBeNull();
+  });
+});
 
 describe("Project wiki", () => {
   it("starts a wiki for a project", async () => {
@@ -52,7 +62,10 @@ describe("Project wiki", () => {
     await user.type(screen.getByLabelText("Page text"), " Extra.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(saveWikiPage).toHaveBeenCalledWith("p1", "pages/components/levels.md", `${WIKI_PAGE} Extra.`);
-    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    // A link between pages opens the other page here.
+    await user.click(await screen.findByRole("link", { name: "Scoring" }));
+    expect(readWikiPage).toHaveBeenLastCalledWith("p1", "pages/decisions/scoring.md");
 
     await user.click(await screen.findByRole("button", { name: "Check the wiki" }, { timeout: 3000 }));
     expect(onStartChat).toHaveBeenCalledWith(LINT_PROMPT);
