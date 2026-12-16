@@ -23,7 +23,8 @@ import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
-import { Logo, wordmarkFont } from "../art/Logo";
+import { EngravedPip } from "../art/EngravedPip";
+import { wordmarkFont } from "../art/Logo";
 
 const LAB_OPEN_KEY = "outrein.labOpen";
 
@@ -531,8 +532,8 @@ export function Sidebar({
       }}
     >
       <Box data-tauri-drag-region sx={{ height: 44, flexShrink: 0 }} />
-      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 2, flexShrink: 0 }}>
-        <Logo size={28} />
+      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 1.5, flexShrink: 0 }}>
+        <EngravedPip />
         <Typography
           data-tauri-drag-region
           aria-hidden
