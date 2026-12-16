@@ -353,9 +353,15 @@ function CompareLive({
       });
       setIds(nextIds);
       onCreated(convs);
-      await Promise.all(convs.map((c, i) => runs[i].send(chosen[i], content, useTools, c.id)));
+      // Each pane runs independently: one model failing (not pulled, server
+      // error, etc.) doesn't stop the others from finishing.
+      await Promise.allSettled(
+        convs.map((c, i) => runs[i].send(chosen[i], content, useTools, c.id)),
+      );
     } else {
-      await Promise.all(chosen.map((m, i) => runs[i].send(m, content, useTools)));
+      await Promise.allSettled(
+        chosen.map((m, i) => runs[i].send(m, content, useTools)),
+      );
     }
     onActivity();
   };
