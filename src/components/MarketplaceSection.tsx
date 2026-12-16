@@ -28,6 +28,11 @@ interface Props {
   fixture?: Marketplace[];
   /** Open this marketplace's list at once (preview harness). */
   startBrowsing?: string;
+  /** Marketplaces loaded by the page around it; `onChanged` reloads them. */
+  markets?: Marketplace[];
+  onChanged?: () => void;
+  /** Opens the Add dialog each time it changes (above zero). */
+  openAdd?: number;
 }
 
 function originText(m: Marketplace) {
@@ -54,8 +59,9 @@ function age(iso: string) {
  * Settings › Plugins › Marketplaces: catalogs of plugins in the format Claude
  * Code, VS Code and Copilot read. Add one, browse it, install by name.
  */
-export function MarketplaceSection({ installed, onInstall, fixture, startBrowsing }: Props) {
-  const [markets, setMarkets] = useState<Marketplace[]>(fixture ?? []);
+export function MarketplaceSection({ installed, onInstall, fixture, startBrowsing, markets: given, onChanged, openAdd = 0 }: Props) {
+  const [own, setMarkets] = useState<Marketplace[]>(fixture ?? []);
+  const markets = given ?? own;
   const [adding, setAdding] = useState(false);
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -65,12 +71,18 @@ export function MarketplaceSection({ installed, onInstall, fixture, startBrowsin
 
   const reload = useCallback(() => {
     if (fixture) return;
+    if (onChanged) return onChanged();
     api
       .listMarketplaces()
       .then(setMarkets)
       .catch((e: unknown) => setError(String(e)));
-  }, [fixture]);
-  useEffect(reload, [reload]);
+  }, [fixture, onChanged]);
+  useEffect(() => {
+    if (!given) reload();
+  }, [reload, given]);
+  useEffect(() => {
+    if (openAdd > 0) setAdding(true);
+  }, [openAdd]);
 
   const add = async () => {
     if (fixture || !source.trim()) return;

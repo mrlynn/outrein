@@ -491,7 +491,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
             <WebSearchSection onSaved={reloadTools} />
           </>
         )}
-        {tab === "plugins" && <PluginsSection onToolsChanged={reloadTools} />}
+        {tab === "plugins" && <PluginsSection onToolsChanged={reloadTools} onOpenTab={(t) => setTab(t)} />}
         {tab === "images" && <ImageGenSection />}
         {tab === "sleep" && <SleepSection />}
         {tab === "advanced" && (

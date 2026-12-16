@@ -848,6 +848,8 @@ export interface MarketEntry {
   from: string;
   /** Why it can't be installed here, if it can't. */
   whyNot: string | null;
+  /** What it brings, when known: `connector`, `skills`, `agents`, `hooks`. */
+  kinds?: string[];
 }
 
 export interface Marketplace {

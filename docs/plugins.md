@@ -11,6 +11,19 @@ A plugin is one folder that brings skills, slash commands and MCP servers togeth
 
 The plan behind this, and what comes next, is in [plan-plugins.md](plan-plugins.md).
 
+## The Plugins page
+
+Settings › **Plugins** is laid out like Claude's plugin page:
+
+- **Search** filters everything on the page: your plugins, connectors and skills, and the marketplace entries below them.
+- **All · Plugins · Connectors · Skills** pick what the page shows. All lists your plugins and your own MCP servers; Connectors adds the servers plugins bring; Skills lists every skill and slash command, with where it came from.
+- The **filter** button narrows the marketplace grid to one marketplace or one category.
+- **Add** offers a plugin from GitHub or a folder, a marketplace, a connector (opens Connections) or a skill (opens Agent & Tools).
+- **Your plugins** is a compact list: name, where it came from, what it brings (skills, agents, hooks, connector), its token cost and a switch. Click a row for its details (servers, hooks, agents, settings, where it's on); the ⋯ menu has Settings, Where it's on, Update and Remove. Past five rows the rest fold into a "… and N more" line with **Show all**.
+- Below that, plugins from your marketplaces sit in a two-column grid with what each one brings and who made it. Click one to install it. With no marketplace yet, **Add Anthropic's marketplace** adds `anthropics/claude-plugins-official` in one click.
+
+What an entry brings comes from its catalog entry (`mcpServers`, `skills`, `commands`, `agents`, `hooks`) and, for a marketplace on this Mac, from the plugin folder itself. An entry that only points at a repository shows its category instead.
+
 ## What is used today
 
 | In the plugin | Becomes |
@@ -27,7 +40,7 @@ Not used yet, and listed in the install dialog: hooks on other events (such as `
 
 ## Marketplaces
 
-A marketplace is a catalog of plugins: a `.claude-plugin/marketplace.json` in a repository, the format Claude Code, VS Code and Copilot read. Settings › **Plugins** › **Add marketplace…**, then paste `owner/repo` (for example `anthropics/claude-plugins-official`), a github.com link to the file or its folder, an `https` link to a `marketplace.json`, or a folder on this Mac. **Browse** lists its plugins; **Install…** opens the usual install dialog.
+A marketplace is a catalog of plugins: a `.claude-plugin/marketplace.json` in a repository, the format Claude Code, VS Code and Copilot read. Settings › **Plugins** › **Add** › **Marketplace…** (or **Add marketplace…** under Marketplaces), then paste `owner/repo` (for example `anthropics/claude-plugins-official`), a github.com link to the file or its folder, an `https` link to a `marketplace.json`, or a folder on this Mac. **Browse** lists its plugins; **Install…** opens the usual install dialog.
 
 | Plugin source in the catalog | Here |
 | --- | --- |
@@ -128,7 +141,7 @@ Auth tokens for MCP servers you add in Connections live in the Keychain too. Tok
 
 ## Installing
 
-Settings › **Plugins** › **Add plugin…**, then paste `owner/repo`, a `github.com/…/tree/<branch>/<folder>` link, or choose a folder on this Mac. Or headless:
+Settings › **Plugins** › **Add** › **Plugin from GitHub or a folder…**, then paste `owner/repo`, a `github.com/…/tree/<branch>/<folder>` link, or choose a folder on this Mac. Or headless:
 
 ```sh
 openharness plugins add owner/repo --dry-run          # look, install nothing

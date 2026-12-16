@@ -41,7 +41,7 @@ import { SkillPackDialog } from "./components/SkillPackDialog";
 import { PluginDialog } from "./components/PluginDialog";
 import { PluginsSection } from "./components/PluginsSection";
 import { PluginPanelPane } from "./components/PluginPanelPane";
-import { MARKETS_PREVIEW, PANEL_ENTRY, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
+import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
@@ -1232,6 +1232,10 @@ type Screen =
   | "plugin-settings"
   | "plugin-market"
   | "plugin-scope"
+  | "plugins-connectors"
+  | "plugins-skills"
+  | "plugin-detail"
+  | "plugins-empty"
   | "plugin-panel"
   | "plugin-panel-ask"
   | "slash"
@@ -1397,6 +1401,10 @@ function screenFromHash(): Screen {
     case "plugin-settings":
     case "plugin-market":
     case "plugin-scope":
+    case "plugins-connectors":
+    case "plugins-skills":
+    case "plugin-detail":
+    case "plugins-empty":
     case "plugin-panel":
     case "plugin-panel-ask":
     case "slash":
@@ -1523,6 +1531,10 @@ function sectionFor(screen: Screen): Section {
     case "plugin-settings":
     case "plugin-market":
     case "plugin-scope":
+    case "plugins-connectors":
+    case "plugins-skills":
+    case "plugin-detail":
+    case "plugins-empty":
     case "plugin-panel":
     case "plugin-panel-ask":
     case "slash":
@@ -2341,7 +2353,23 @@ function PreviewScreens() {
         {screen === "plugins" && (
           <ScreenFrame title="Settings · Plugins" active width={860}>
             <Box sx={{ p: 2 }}>
-              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_PREVIEW} projectsFixture={PLUGIN_PROJECTS} budgetFixture={PLUGIN_BUDGET} />
+              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_HUB} serversFixture={SERVERS_PREVIEW} skillsFixture={SKILLS_PREVIEW} projectsFixture={PLUGIN_PROJECTS} budgetFixture={PLUGIN_BUDGET} onOpenTab={() => {}} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {(screen === "plugins-connectors" || screen === "plugins-skills" || screen === "plugin-detail" || screen === "plugins-empty") && (
+          <ScreenFrame title="Settings · Plugins" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <PluginsSection
+                fixture={screen === "plugins-empty" ? [] : PLUGINS_PREVIEW}
+                marketsFixture={screen === "plugins-empty" ? [] : MARKETS_HUB}
+                serversFixture={screen === "plugins-empty" ? [] : SERVERS_PREVIEW}
+                skillsFixture={screen === "plugins-empty" ? [] : SKILLS_PREVIEW}
+                projectsFixture={PLUGIN_PROJECTS}
+                startTab={screen === "plugins-connectors" ? "connectors" : screen === "plugins-skills" ? "skills" : "all"}
+                startDetail={screen === "plugin-detail" ? "release-kit" : undefined}
+                onOpenTab={() => {}}
+              />
             </Box>
           </ScreenFrame>
         )}
