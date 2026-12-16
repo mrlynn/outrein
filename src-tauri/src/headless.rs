@@ -134,6 +134,37 @@ enum RatchetCmd {
     Approve { project: String },
     /// Forget the charter and its interview.
     Reset { project: String },
+    /// Print the backlog. --collect first gathers ideas from tool-call
+    /// repairs, bench misses and stuck goals, checked against the charter.
+    Backlog {
+        project: String,
+        #[arg(long)]
+        collect: bool,
+    },
+    /// Add your own idea on top of the backlog.
+    Add {
+        project: String,
+        title: String,
+        /// tune, fix, tool or bench.
+        #[arg(long, default_value = "tune")]
+        lane: String,
+        #[arg(long, default_value = "")]
+        why: String,
+        /// A command that fails now and should pass after.
+        #[arg(long, default_value = "")]
+        check: String,
+        /// A file it expects to change. Repeatable.
+        #[arg(long = "file")]
+        files: Vec<String>,
+    },
+    /// Act on a backlog item: approve, park, drop, reopen, top, up, down or delete.
+    Item {
+        id: String,
+        action: String,
+        /// Why, for park and drop.
+        #[arg(long)]
+        note: Option<String>,
+    },
 }
 
 /// Compare two builds of the app on the bench.
@@ -403,7 +434,7 @@ enum Command {
     /// Sleep mode: run a night over recent chats, filing project facts and
     /// holding memory changes for Morning review. --dry-run writes nothing.
     Sleep(SleepCmd),
-    /// The self-improvement charter: hone the goal, draft, approve.
+    /// Self-improvement: hone and approve the charter, then keep its backlog.
     #[command(subcommand)]
     Ratchet(RatchetCmd),
     /// Compare a candidate build with a baseline on the bench, tier by
@@ -1860,6 +1891,49 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
         RatchetCmd::Approve { project } => {
             let id = project_id(&project)?;
             Outcome::plain(ratchet_view(&charter::approve_saved(state, &id)?))
+        }
+        RatchetCmd::Backlog { project, collect } => {
+            let id = project_id(&project)?;
+            let conn = state.db.lock().unwrap();
+            if collect {
+                Outcome::plain(crate::ratchet_backlog::collect_saved(&conn, &id)?)
+            } else {
+                Outcome::plain(crate::ratchet_backlog::show(&conn, &id)?)
+            }
+        }
+        RatchetCmd::Add {
+            project,
+            title,
+            lane,
+            why,
+            check,
+            files,
+        } => {
+            let id = project_id(&project)?;
+            let input = crate::ratchet_backlog::Input {
+                title,
+                lane,
+                why,
+                check,
+                files,
+                ..Default::default()
+            };
+            Outcome::plain(crate::ratchet_backlog::add_saved(
+                &state.db.lock().unwrap(),
+                &id,
+                input,
+            )?)
+        }
+        RatchetCmd::Item { id, action, note } => {
+            let conn = state.db.lock().unwrap();
+            if action == "delete" {
+                crate::ratchet_backlog::remove(&conn, &id)?;
+                Outcome::plain(json!({ "deleted": id }))
+            } else {
+                Outcome::plain(crate::ratchet_backlog::act_saved(
+                    &conn, &id, &action, note,
+                )?)
+            }
         }
         RatchetCmd::Reset { project } => {
             let id = project_id(&project)?;

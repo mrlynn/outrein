@@ -65,6 +65,7 @@ mod profiles;
 mod projects;
 mod prompt_tools;
 mod quickask;
+mod ratchet_backlog;
 mod releases;
 pub mod rename;
 mod repo_map;
@@ -3136,6 +3137,55 @@ fn ratchet_reset(state: State<'_, AppState>, project: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+fn ratchet_backlog(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<ratchet_backlog::Backlog> {
+    ratchet_backlog::show(&state.db.lock().unwrap(), &project)
+}
+
+#[tauri::command]
+fn ratchet_backlog_collect(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<ratchet_backlog::Backlog> {
+    ratchet_backlog::collect_saved(&state.db.lock().unwrap(), &project)
+}
+
+#[tauri::command]
+fn ratchet_item_add(
+    state: State<'_, AppState>,
+    project: String,
+    input: ratchet_backlog::Input,
+) -> AppResult<ratchet_backlog::Item> {
+    ratchet_backlog::add_saved(&state.db.lock().unwrap(), &project, input)
+}
+
+#[tauri::command]
+fn ratchet_item_edit(
+    state: State<'_, AppState>,
+    id: String,
+    input: ratchet_backlog::Input,
+) -> AppResult<ratchet_backlog::Item> {
+    ratchet_backlog::edit_saved(&state.db.lock().unwrap(), &id, input)
+}
+
+#[tauri::command]
+fn ratchet_item_act(
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+    note: Option<String>,
+) -> AppResult<ratchet_backlog::Item> {
+    ratchet_backlog::act_saved(&state.db.lock().unwrap(), &id, &action, note)
+}
+
+#[tauri::command]
+fn ratchet_item_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    ratchet_backlog::remove(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
 fn list_threads(state: State<'_, AppState>, project: String) -> AppResult<Vec<threads::Thread>> {
     threads::list(&state.db.lock().unwrap(), &project)
 }
@@ -5279,6 +5329,12 @@ pub fn run() {
             ratchet_update,
             ratchet_approve,
             ratchet_reset,
+            ratchet_backlog,
+            ratchet_backlog_collect,
+            ratchet_item_add,
+            ratchet_item_edit,
+            ratchet_item_act,
+            ratchet_item_delete,
             list_threads,
             start_thread,
             resume_thread,

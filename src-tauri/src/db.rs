@@ -634,6 +634,22 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         created_at TEXT NOT NULL
     );
     "#,
+    // v36: the self-improvement backlog (ratchet_backlog.rs). `dedupe` names
+    // what an item is about, so collecting again updates it.
+    r#"
+    CREATE TABLE ratchet_items (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        dedupe TEXT NOT NULL,
+        state TEXT NOT NULL,
+        rank REAL NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (project_id, dedupe)
+    );
+    CREATE INDEX idx_ratchet_items_project ON ratchet_items(project_id, state, rank);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
