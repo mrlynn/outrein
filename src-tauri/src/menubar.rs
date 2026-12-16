@@ -344,8 +344,7 @@ fn run(app: AppHandle) {
                 } else {
                     image(name)
                 };
-                if tray.set_icon(img).is_ok() {
-                    let _ = tray.set_icon_as_template(true);
+                if tray.set_icon_templated(img).is_ok() {
                     shown = Some((name, style));
                 }
             }
