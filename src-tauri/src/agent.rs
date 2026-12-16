@@ -1652,6 +1652,11 @@ async fn stream_once(
             sys.push_str("\n\n");
             sys.push_str(&folder_note);
         }
+        let model_note = crate::context::model_note(&env.state.db.lock().unwrap(), model_key);
+        if let Some(note) = model_note {
+            sys.push_str("\n\n# Notes for this model\n\n");
+            sys.push_str(&note);
+        }
         if let Some(pp) = env.profile_prompt {
             sys.push_str("\n\n");
             sys.push_str(pp);

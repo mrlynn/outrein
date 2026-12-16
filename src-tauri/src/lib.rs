@@ -66,6 +66,7 @@ mod profiles;
 mod projects;
 mod prompt_tools;
 mod quickask;
+mod ratchet;
 mod ratchet_backlog;
 mod releases;
 pub mod rename;

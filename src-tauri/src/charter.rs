@@ -1118,7 +1118,7 @@ async fn ask(
 
 /// One JSON call; asks again without structured output if the server
 /// refuses it.
-async fn ask_turn(
+pub(crate) async fn ask_turn(
     client: &crate::backend::Client,
     name: &str,
     num_ctx: u32,
