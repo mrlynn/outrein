@@ -364,6 +364,10 @@ export interface ComputerUseSettings {
   enabled: boolean;
   /** Apps allowed in every chat. */
   apps: { bundleId: string; name: string }[];
+  /** When an action asks first: every one, risky ones (typing, shortcuts, Send, Delete…), or none. */
+  approve: "each" | "risky" | "none";
+  /** Draw a frame and a "using" label around the app's window. */
+  overlay: boolean;
 }
 
 export interface ComputerUseView {

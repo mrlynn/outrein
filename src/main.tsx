@@ -19,6 +19,7 @@ import {
   usesSystemAccent,
 } from "./theme";
 import { ChromeProvider } from "./components/frame";
+import { DrivingOverlay } from "./components/DrivingOverlay";
 import { FeaturesProvider } from "./features";
 import "@fontsource-variable/source-serif-4/opsz.css";
 import "@fontsource-variable/source-serif-4/opsz-italic.css";
@@ -30,6 +31,7 @@ if (isTauri()) {
   installExternalLinks();
 }
 const quickPanel = isTauri() && getCurrentWindow().label === "quick";
+const drivingOverlay = new URLSearchParams(window.location.search).get("overlay") === "1";
 if (quickPanel) document.documentElement.classList.add("quick-panel");
 const scheme = initialScheme();
 document.documentElement.setAttribute("data-oh-scheme", scheme);
@@ -84,7 +86,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <Themed>
       <CssBaseline enableColorScheme />
       <ChromeProvider>
-        {new URLSearchParams(window.location.search).get("preview") === "1" ? (
+        {drivingOverlay ? (
+          <DrivingOverlay />
+        ) : new URLSearchParams(window.location.search).get("preview") === "1" ? (
           <PreviewApp />
         ) : quickPanel ? (
           <QuickAsk />

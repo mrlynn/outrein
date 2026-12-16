@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 use core_foundation::array::{CFArray, CFArrayRef};
-use core_foundation::base::{CFType, CFTypeRef, TCFType};
+use core_foundation::base::{CFRelease, CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
@@ -19,6 +19,7 @@ use super::{AppInfo, Desktop, Node};
 type AXUIElementRef = CFTypeRef;
 type AXError = i32;
 const AX_SUCCESS: AXError = 0;
+const AX_VALUE_CGPOINT: u32 = 1;
 const AX_VALUE_CGSIZE: u32 = 2;
 
 /// Per-element limits, so a huge app can't stall a turn.
@@ -39,6 +40,11 @@ unsafe extern "C" {
     ) -> AXError;
     fn AXUIElementCopyActionNames(element: AXUIElementRef, names: *mut CFArrayRef) -> AXError;
     fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
+    fn AXUIElementSetAttributeValue(
+        element: AXUIElementRef,
+        attribute: CFStringRef,
+        value: CFTypeRef,
+    ) -> AXError;
     fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> AXError;
     fn AXValueGetType(value: CFTypeRef) -> u32;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
@@ -49,6 +55,13 @@ unsafe extern "C" {
 struct CGSize {
     width: f64,
     height: f64,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct CGPoint {
+    x: f64,
+    y: f64,
 }
 
 /// An AX element we own (released on drop).
@@ -148,6 +161,36 @@ impl El {
         }
     }
 
+    fn position(&self) -> Option<(f64, f64)> {
+        let v = self.attr("AXPosition")?;
+        unsafe {
+            if AXValueGetType(v.as_CFTypeRef()) != AX_VALUE_CGPOINT {
+                return None;
+            }
+            let mut p = CGPoint::default();
+            AXValueGetValue(
+                v.as_CFTypeRef(),
+                AX_VALUE_CGPOINT,
+                &mut p as *mut CGPoint as *mut c_void,
+            )
+            .then_some((p.x, p.y))
+        }
+    }
+
+    fn set(&self, name: &str, value: &CFType) -> Result<(), AXError> {
+        let key = CFString::new(name);
+        match unsafe {
+            AXUIElementSetAttributeValue(
+                self.raw(),
+                key.as_concrete_TypeRef(),
+                value.as_CFTypeRef(),
+            )
+        } {
+            AX_SUCCESS => Ok(()),
+            err => Err(err),
+        }
+    }
+
     fn actions(&self) -> Vec<String> {
         let mut out: CFArrayRef = std::ptr::null();
         let err = unsafe { AXUIElementCopyActionNames(self.raw(), &mut out) };
@@ -180,6 +223,7 @@ impl El {
             secure,
             pressable: self.actions().iter().any(|a| a == "AXPress"),
             size: self.size(),
+            position: self.position(),
             role,
             subrole,
             children: Vec::new(),
@@ -276,25 +320,238 @@ impl Desktop for Mac {
     }
 
     fn press(&self, app: &AppInfo, path: &[usize], role: &str) -> Result<(), String> {
-        let el = El::app(app.pid).ok_or("the app can't be read")?;
-        let (first, rest) = path.split_first().ok_or("no element")?;
-        let mut roots = el.roots(true);
-        if *first >= roots.len() {
-            return Err("the window is gone".into());
+        walk(app, path, role)?
+            .perform("AXPress")
+            .map_err(|e| format!("couldn't press it: {}", ax_message(e)))
+    }
+
+    fn focus(&self, app: &AppInfo, path: &[usize], role: &str) -> Result<(), String> {
+        walk(app, path, role)?
+            .set("AXFocused", &CFBoolean::true_value().as_CFType())
+            .map_err(|e| format!("couldn't put the cursor there: {}", ax_message(e)))
+    }
+
+    fn set_value(
+        &self,
+        app: &AppInfo,
+        path: &[usize],
+        role: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        let el = walk(app, path, role)?;
+        if el.string("AXSubrole") == "AXSecureTextField" {
+            return Err("that's a password field".into());
         }
-        let mut cur = roots.swap_remove(*first);
-        for i in rest {
-            let mut kids = cur.elements("AXChildren");
-            if *i >= kids.len() {
-                return Err("the window changed; read it again".into());
+        el.set("AXValue", &CFString::new(text).as_CFType())
+            .map_err(|e| format!("couldn't set the text: {}", ax_message(e)))
+    }
+
+    fn focused_secure(&self, app: &AppInfo) -> bool {
+        El::app(app.pid)
+            .and_then(|a| a.element("AXFocusedUIElement"))
+            .is_some_and(|f| f.string("AXSubrole") == "AXSecureTextField")
+    }
+
+    fn type_text(&self, app: &AppInfo, text: &str) -> Result<(), String> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        // Events carry at most 20 UTF-16 units each.
+        for chunk in units.chunks(20) {
+            for down in [true, false] {
+                let ev = Event::key(0, down)?;
+                unsafe { CGEventKeyboardSetUnicodeString(ev.0, chunk.len(), chunk.as_ptr()) };
+                ev.post_to(app.pid);
             }
-            cur = kids.swap_remove(*i);
+            std::thread::sleep(std::time::Duration::from_millis(8));
         }
-        if cur.string("AXRole") != role {
+        Ok(())
+    }
+
+    fn key(&self, app: &AppInfo, key: &super::actions::Key) -> Result<(), String> {
+        for down in [true, false] {
+            let ev = Event::key(key.code, down)?;
+            unsafe { CGEventSetFlags(ev.0, key.flags) };
+            ev.post_to(app.pid);
+        }
+        Ok(())
+    }
+
+    fn scroll(&self, _app: &AppInfo, at: (f64, f64), dx: i32, dy: i32) -> Result<(), String> {
+        // Scroll wheel: positive is up and left, so flip the signs.
+        let raw = unsafe {
+            CGEventCreateScrollWheelEvent2(std::ptr::null(), SCROLL_LINE, 2, -dy, -dx, 0)
+        };
+        let ev = Event::wrap(raw)?;
+        unsafe { CGEventSetLocation(ev.0, CGPoint { x: at.0, y: at.1 }) };
+        ev.post();
+        Ok(())
+    }
+
+    fn click_at(&self, app: &AppInfo, at: (f64, f64)) -> Result<(), String> {
+        activate(app.pid);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let back = unsafe {
+            let here = CGEventCreate(std::ptr::null());
+            let p = if here.is_null() {
+                None
+            } else {
+                Some(CGEventGetLocation(here))
+            };
+            if !here.is_null() {
+                CFRelease(here as CFTypeRef);
+            }
+            p
+        };
+        let point = CGPoint { x: at.0, y: at.1 };
+        for kind in [MOUSE_MOVED, LEFT_DOWN, LEFT_UP] {
+            let raw = unsafe { CGEventCreateMouseEvent(std::ptr::null(), kind, point, 0) };
+            let ev = Event::wrap(raw)?;
+            if kind != MOUSE_MOVED {
+                unsafe { CGEventSetIntegerValueField(ev.0, CLICK_STATE_FIELD, 1) };
+            }
+            ev.post();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        if let Some(p) = back {
+            unsafe { CGWarpMouseCursorPosition(p) };
+        }
+        Ok(())
+    }
+
+    fn installed(&self, query: &str) -> Option<AppInfo> {
+        let q = query.trim().trim_end_matches(".app").to_lowercase();
+        if q.is_empty() {
+            return None;
+        }
+        let home = std::env::var("HOME").unwrap_or_default();
+        let dirs = [
+            "/Applications".to_string(),
+            "/Applications/Utilities".to_string(),
+            "/System/Applications".to_string(),
+            "/System/Applications/Utilities".to_string(),
+            format!("{home}/Applications"),
+        ];
+        for dir in dirs {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let file = e.file_name().to_string_lossy().to_string();
+                let Some(name) = file.strip_suffix(".app") else {
+                    continue;
+                };
+                let Some(bundle_id) = bundle_id_of(&e.path()) else {
+                    continue;
+                };
+                if name.to_lowercase() == q || bundle_id.to_lowercase() == q {
+                    return Some(AppInfo {
+                        name: name.to_string(),
+                        bundle_id,
+                        pid: 0,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    fn launch(&self, app: &AppInfo) -> Result<AppInfo, String> {
+        let status = std::process::Command::new("open")
+            .args(["-b", &app.bundle_id])
+            .status()
+            .map_err(|e| format!("couldn't run open: {e}"))?;
+        if !status.success() {
+            return Err(format!("macOS couldn't open {}", app.name));
+        }
+        for _ in 0..40 {
+            if let Some(running) = self
+                .apps()
+                .into_iter()
+                .find(|a| a.bundle_id.eq_ignore_ascii_case(&app.bundle_id))
+            {
+                return Ok(running);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        Err(format!("{} didn't finish opening in 10 seconds", app.name))
+    }
+}
+
+/// Walks from the app's roots (windows, then the menu bar) down `path`,
+/// checking the element still has `role`.
+fn walk(app: &AppInfo, path: &[usize], role: &str) -> Result<El, String> {
+    let el = El::app(app.pid).ok_or("the app can't be read")?;
+    let (first, rest) = path.split_first().ok_or("no element")?;
+    let mut roots = el.roots(true);
+    if *first >= roots.len() {
+        return Err("the window is gone".into());
+    }
+    let mut cur = roots.swap_remove(*first);
+    for i in rest {
+        let mut kids = cur.elements("AXChildren");
+        if *i >= kids.len() {
             return Err("the window changed; read it again".into());
         }
-        cur.perform("AXPress")
-            .map_err(|e| format!("couldn't press it: {}", ax_message(e)))
+        cur = kids.swap_remove(*i);
+    }
+    if cur.string("AXRole") != role {
+        return Err("the window changed; read it again".into());
+    }
+    Ok(cur)
+}
+
+fn bundle_id_of(app: &std::path::Path) -> Option<String> {
+    let out = std::process::Command::new("plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()
+        .ok()?;
+    let id = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (out.status.success() && !id.is_empty()).then_some(id)
+}
+
+fn activate(pid: i32) {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+        app.activateWithOptions(NSApplicationActivationOptions::empty());
+    }
+}
+
+fn frontmost_pid() -> Option<i32> {
+    use objc2_app_kit::NSWorkspace;
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map(|a| a.processIdentifier())
+}
+
+/// A CGEvent we made, marked as ours so the input watcher can tell it from
+/// the person's, and released on drop.
+struct Event(CGEventRef);
+
+impl Event {
+    fn wrap(raw: CGEventRef) -> Result<Event, String> {
+        if raw.is_null() {
+            return Err("macOS refused to make the event".into());
+        }
+        unsafe { CGEventSetIntegerValueField(raw, USER_DATA_FIELD, OURS) };
+        Ok(Event(raw))
+    }
+
+    fn key(code: u16, down: bool) -> Result<Event, String> {
+        Event::wrap(unsafe { CGEventCreateKeyboardEvent(std::ptr::null(), code, down) })
+    }
+
+    fn post_to(&self, pid: i32) {
+        unsafe { CGEventPostToPid(pid, self.0) };
+    }
+
+    fn post(&self) {
+        unsafe { CGEventPost(HID_TAP, self.0) };
+    }
+}
+
+impl Drop for Event {
+    fn drop(&mut self) {
+        unsafe { CFRelease(self.0 as CFTypeRef) };
     }
 }
 
@@ -331,6 +588,17 @@ const TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
 const TAP_DISABLED_BY_USER: u32 = 0xFFFF_FFFF;
 const KEYCODE_FIELD: u32 = 9;
 const ESCAPE: i64 = 53;
+const LEFT_DOWN: u32 = 1;
+const LEFT_UP: u32 = 2;
+const RIGHT_DOWN: u32 = 3;
+const MOUSE_MOVED: u32 = 5;
+const OTHER_DOWN: u32 = 25;
+const HID_TAP: u32 = 0;
+const SCROLL_LINE: u32 = 1;
+const CLICK_STATE_FIELD: u32 = 1;
+/// kCGEventSourceUserData: where our events carry `OURS`.
+const USER_DATA_FIELD: u32 = 42;
+const OURS: i64 = 0x0b0e_4a52;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -344,6 +612,30 @@ unsafe extern "C" {
     ) -> CFTypeRef;
     fn CGEventTapEnable(tap: CFTypeRef, enable: bool);
     fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
+    fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
+    fn CGEventCreate(source: *const c_void) -> CGEventRef;
+    fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, down: bool) -> CGEventRef;
+    fn CGEventKeyboardSetUnicodeString(event: CGEventRef, length: usize, chars: *const u16);
+    fn CGEventSetFlags(event: CGEventRef, flags: u64);
+    fn CGEventCreateMouseEvent(
+        source: *const c_void,
+        kind: u32,
+        point: CGPoint,
+        button: u32,
+    ) -> CGEventRef;
+    fn CGEventCreateScrollWheelEvent2(
+        source: *const c_void,
+        units: u32,
+        wheel_count: u32,
+        wheel1: i32,
+        wheel2: i32,
+        wheel3: i32,
+    ) -> CGEventRef;
+    fn CGEventSetLocation(event: CGEventRef, point: CGPoint);
+    fn CGEventGetLocation(event: CGEventRef) -> CGPoint;
+    fn CGEventPost(tap: u32, event: CGEventRef);
+    fn CGEventPostToPid(pid: i32, event: CGEventRef);
+    fn CGWarpMouseCursorPosition(point: CGPoint) -> i32;
 }
 
 static TAP: std::sync::atomic::AtomicPtr<c_void> =
@@ -362,18 +654,41 @@ extern "C" fn on_event(
         }
         return event;
     }
-    if kind == KEY_DOWN
-        && unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) } == ESCAPE
-        && super::driving_label().is_some()
+    if super::driving_label().is_none()
+        || unsafe { CGEventGetIntegerValueField(event, USER_DATA_FIELD) } == OURS
     {
-        // Off the tap's thread, so the tap never stalls the keyboard.
-        std::thread::spawn(super::stop_all);
+        return event;
+    }
+    // Everything below runs off the tap's thread, so the tap never stalls input.
+    if kind == KEY_DOWN {
+        if unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) } == ESCAPE {
+            std::thread::spawn(super::stop_all);
+        } else {
+            // Typing in the app the agent is using: the person took over.
+            std::thread::spawn(|| {
+                if let Some(d) = super::driven()
+                    && frontmost_pid() == Some(d.pid)
+                {
+                    super::interrupt_all("typed");
+                }
+            });
+        }
+    } else if matches!(kind, LEFT_DOWN | RIGHT_DOWN | OTHER_DOWN) {
+        // A click inside the window the agent is using: the person took over.
+        let at = unsafe { CGEventGetLocation(event) };
+        if let Some(d) = super::driven() {
+            let (x, y, w, h) = d.frame;
+            if at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h {
+                std::thread::spawn(|| super::interrupt_all("clicked"));
+            }
+        }
     }
     event
 }
 
-/// Starts the Esc watcher once, on a thread of its own.
-pub fn watch_escape() {
+/// Starts the input watcher once, on a thread of its own: Esc stops, and a
+/// click or keystroke of the person's in the driven app pauses.
+pub fn watch_input() {
     // Started again on a later run if Accessibility was off the first time.
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, AtomicOrdering::SeqCst) {
@@ -388,7 +703,10 @@ pub fn watch_escape() {
                     SESSION_TAP,
                     HEAD_INSERT,
                     TAP_DEFAULT,
-                    1u64 << KEY_DOWN,
+                    (1u64 << KEY_DOWN)
+                        | (1u64 << LEFT_DOWN)
+                        | (1u64 << RIGHT_DOWN)
+                        | (1u64 << OTHER_DOWN),
                     on_event,
                     std::ptr::null_mut(),
                 )
