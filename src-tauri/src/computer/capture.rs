@@ -169,6 +169,30 @@ fn glyph(c: char) -> Option<[u8; 5]> {
     })
 }
 
+/// Draws a target ring at `at` (pixels) on a base64 JPEG, for the trace.
+pub fn mark_point(b64: &str, at: (f64, f64)) -> Result<String, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| e.to_string())?;
+    let mut img = image::load_from_memory(&bytes)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+    for r in [14, 15, 16] {
+        imageproc::drawing::draw_hollow_circle_mut(&mut img, (x, y), r, MARK);
+    }
+    draw_filled_rect_mut(&mut img, Rect::at(x - 2, y - 2).of_size(5, 5), MARK);
+    let mut out = Vec::new();
+    DynamicImage::ImageRgba8(img)
+        .to_rgb8()
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut Cursor::new(&mut out),
+            QUALITY,
+        ))
+        .map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&out))
+}
+
 #[cfg(test)]
 /// A plain picture of a window for tests and the fake desktop: grey, with a
 /// white box for each element that has a frame.

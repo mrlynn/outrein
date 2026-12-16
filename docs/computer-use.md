@@ -1,6 +1,6 @@
 # Computer use
 
-The agent can read another Mac app that is open on your screen, then press, type, scroll, pick menu items and open apps. It is off by default. This covers parts 1 to 3 of [the plan](plan-computer-use.md). The agent works from the accessibility tree first. If you allow it, a model that can read images can also see one app's window as a picture.
+The agent can read another Mac app that is open on your screen, then press, type, scroll, pick menu items and open apps. It is off by default. This covers parts 1 to 4a of [the plan](plan-computer-use.md). The agent works from the accessibility tree first. If you allow it, a model that can read images can also see one app's window as a picture.
 
 ## Turning it on
 
@@ -22,11 +22,20 @@ The agent can read another Mac app that is open on your screen, then press, type
 | `open_app(app)` | Ask | Opens an installed app by name or bundle id and waits for it. |
 | `ui_screenshot(app?, marks?)` | Allow | A picture of the app's front window (never the whole screen), scaled so the long edge is at most 1,280 px, with the refs from the latest read drawn on it as pink boxes labelled `e12`. Offered only when pictures are on and the chat's model can see. |
 
+| `click_at(point? \| x, y)` | Ask | Clicks a point in the window: a point from `locate` (`p1`), or x and y on the latest `ui_screenshot` in the chat model's own format (0–1000 for Qwen-family models, pixels for UI-TARS and Qwen2.5-VL). Points outside the window are refused. The result names the element it landed on. Offered with pictures or a pointer model. |
+| `locate(description)` | Allow | Sends a fresh picture of the window, with no marks, to the **pointer model** and returns a point (`p1`) plus the ref under it, if any. The trace shows the picture with a ring where the model pointed. This works even when the chat's model can't see. |
+
 With **Add a labelled picture to every read**, `ui_read` also attaches that picture. When pictures are on but that switch is off, a read that finds fewer than 3 named controls suggests `ui_screenshot`.
 
 Pictures reach the model on a user message right after the tool result, because OpenAI-style APIs don't take images on tool messages. Only the latest 2 are kept in what the model is sent. Older ones become "(The screenshot taken here was removed to save room…)". You see every picture in the step trace. Windows are captured with macOS's `screencapture -l <window id>`, which uses ScreenCaptureKit under OpenHarness's own Screen Recording grant.
 
 Settings › Computer use › **Ask before** decides when actions ask: every action (the default), only risky ones (typing, shortcuts with ⌘ or ⌃, Return, and presses or menu picks named like Send, Delete, Buy or Quit), or nothing once the app is allowed. A tool you set to Allow or Ask yourself in the tools table keeps that setting.
+
+### Pointer models
+
+Settings › Computer use › **Pointer model** picks a small vision model for `locate`, such as `qwen3-vl:4b` or Holo3.1 (`ahmadwaqar/holo-3.1` on Ollama). **Answers** says how it writes points: by model name (the default), 0–1000, pixels, or 0–1. `computer/grounding.rs` reads `(x, y)`, `[x, y]`, `x=…, y=…`, JSON, `<point>`, `click(start_box=…)` and boxes (their middle). It treats answers below 1 as fractions whatever the setting. Under **Ask before: risky**, a click on a point is risky unless it lands on a named element that doesn't sound risky.
+
+Which local models point well is the next PR's job (the "can click" probe pack in the Lab).
 
 ## Safety
 
@@ -51,4 +60,4 @@ cargo test --lib computer::mac_e2e -- --ignored --nocapture
 
 The ui_ tools don't use the shell. A chat that tries `osascript` or System Events through `run_shell` is blocked by the Seatbelt sandbox on purpose. Turn computer use on instead.
 
-Preview screens: `?preview=1#computer-ask`, `#computer-press`, `#computer-run`, `#computer-type`, `#computer-see`, `#computer-use` (add `&trusted=1` for the granted state). The overlay on its own is `?overlay=1&app=Notes`.
+Preview screens: `?preview=1#computer-ask`, `#computer-press`, `#computer-run`, `#computer-type`, `#computer-see`, `#computer-locate`, `#computer-use` (add `&trusted=1` for the granted state). The overlay on its own is `?overlay=1&app=Notes`.

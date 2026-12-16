@@ -66,6 +66,7 @@ import { LessonsView } from "./components/LessonsView";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
+import CALCULATOR_LOCATE from "./preview-assets/calculator-locate.jpg?inline";
 import { FAMILY_GRAPH, LIBRARY_GRAPH } from "./lineage/fixture";
 
 const EXPLAINERS = [
@@ -796,6 +797,24 @@ const CU_SEE_CHAT: Message[] = [
   { ...IMAGE_CHAT[1], id: "sa3", model: "ollama::qwen3.5:9b", content: "Calculator shows **9** (the display is e1). The last key pressed was =.", toolCalls: null },
 ];
 
+// Pointing: a text model asks the pointer model, then presses the ref it found.
+const CU_LOCATE_CHAT: Message[] = [
+  { ...CU_USER, id: "lu1", content: "Finish the sum in Calculator." },
+  { ...IMAGE_CHAT[1], id: "la1", model: "ollama::qwen4:latest", content: "", toolCalls: [{ id: "lt0", name: "ui_read", arguments: { app: "Calculator" } }] },
+  { ...GIT_STATUS_RESULT, id: "lr0", toolCallId: "lt0", content: CU_OUTLINE },
+  { ...IMAGE_CHAT[1], id: "la2", model: "ollama::qwen4:latest", content: "I'll find the equals key.", toolCalls: [{ id: "lt1", name: "locate", arguments: { description: "the orange equals key at the bottom right" } }] },
+  {
+    ...GIT_STATUS_RESULT,
+    id: "lr1",
+    toolCallId: "lt1",
+    content: 'Found "the orange equals key at the bottom right" at point p1, on e20 button "Equals". Press it with ui_click ref "e20", or click_at point "p1".',
+    images: [CALCULATOR_LOCATE.replace(/^data:image\/jpeg;base64,/, "")],
+  },
+  { ...IMAGE_CHAT[1], id: "la3", model: "ollama::qwen4:latest", content: "", toolCalls: [{ id: "lt2", name: "ui_click", arguments: { ref: "e20" } }] },
+  { ...GIT_STATUS_RESULT, id: "lr2", toolCallId: "lt2", content: 'Pressed e20 button "Equals" in Calculator. Changes:\n- [e1] text "2" → text "9"' },
+  { ...IMAGE_CHAT[1], id: "la4", model: "ollama::qwen4:latest", content: "Done: Calculator shows **9**.", toolCalls: null },
+];
+
 const CU_TYPE_ID = "nt3";
 const CU_NOTES_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "nu1", images: null, content: "Start a shopping list in Notes: milk, eggs, bread." },
@@ -1216,6 +1235,7 @@ type Screen =
   | "computer-use"
   | "computer-type"
   | "computer-see"
+  | "computer-locate"
   | "folders"
   | "runs-subagent"
   | "tokens"
@@ -1372,6 +1392,7 @@ function screenFromHash(): Screen {
     case "computer-use":
     case "computer-type":
     case "computer-see":
+    case "computer-locate":
     case "folders":
     case "runs-subagent":
     case "tokens":
@@ -1489,6 +1510,7 @@ function sectionFor(screen: Screen): Section {
     case "computer-use":
     case "computer-type":
     case "computer-see":
+    case "computer-locate":
     case "folders":
     case "tokens":
     case "tokens-popover":
@@ -2573,6 +2595,34 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {screen === "computer-locate" && (
+          <ScreenFrame
+            title="Finish the sum"
+            active
+            column
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
+                accessories={<ComposerSummary summary="Tools on · 32k context">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={CU_LOCATE_CHAT}
+              streamingText={null}
+              streamingModel="ollama::qwen4:latest"
+              awaiting={new Set()}
+              approvalHints={{}}
+              notices={["OpenHarness is using Calculator. Press Esc anywhere to stop."]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
         {screen === "computer-see" && (
           <ScreenFrame
             title="What Calculator shows"
@@ -2663,6 +2713,9 @@ function PreviewScreens() {
               Computer use
             </Typography>
             <ComputerUseSection
+              modelsFixture={[
+                { ...MODELS[0], key: "ollama::qwen3-vl:4b", name: "qwen3-vl:4b" },
+              ]}
               fixture={{
                 settings: {
                   enabled: true,
@@ -2671,6 +2724,8 @@ function PreviewScreens() {
                   overlay: true,
                   screenshots: true,
                   marks: false,
+                  pointer: "ollama::qwen3-vl:4b",
+                  pointerFormat: "auto",
                 },
                 supported: true,
                 trusted: window.location.search.includes("trusted=1"),

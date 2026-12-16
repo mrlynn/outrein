@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, FormControlLabel, MenuItem, Select, Switch, Typography } from "@mui/material";
-import { api, type ComputerUseSettings, type ComputerUseView } from "../api";
+import { api, type ComputerUseSettings, type ComputerUseView, type ModelEntry } from "../api";
 
 interface Props {
   /** Fixed state for the preview and tests. Skips the backend. */
   fixture?: ComputerUseView;
+  /** Models for the pointer picker, for the preview and tests. */
+  modelsFixture?: ModelEntry[];
 }
 
 const OFF: ComputerUseView = {
-  settings: { enabled: false, apps: [], approve: "each", overlay: true, screenshots: false, marks: false },
+  settings: {
+    enabled: false,
+    apps: [],
+    approve: "each",
+    overlay: true,
+    screenshots: false,
+    marks: false,
+    pointer: "",
+    pointerFormat: "auto",
+  },
   supported: true,
   trusted: false,
   screenTrusted: false,
@@ -19,8 +30,17 @@ const OFF: ComputerUseView = {
  * Lets the agent read other Mac apps and press their buttons. Off until
  * the person turns it on; each app needs their OK, and Esc stops it.
  */
-export function ComputerUseSection({ fixture }: Props) {
+export function ComputerUseSection({ fixture, modelsFixture }: Props) {
   const [view, setView] = useState<ComputerUseView>(fixture ?? OFF);
+  const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
+
+  useEffect(() => {
+    if (modelsFixture || fixture) return;
+    api
+      .listModels()
+      .then((list) => setModels(list.models))
+      .catch(() => setModels([]));
+  }, [fixture, modelsFixture]);
   const [pick, setPick] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -224,6 +244,57 @@ export function ComputerUseSection({ fixture }: Props) {
             }
             label={<Typography variant="body2">Add a labelled picture to every read</Typography>}
           />
+          <Box sx={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 1.5, alignItems: "start", mb: 1.5 }}>
+            <Typography variant="body2" sx={{ pt: 1 }}>
+              Pointer model
+            </Typography>
+            <Box>
+              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                <Select
+                  size="small"
+                  displayEmpty
+                  value={settings.pointer}
+                  onChange={(e) => void change({ ...settings, pointer: e.target.value })}
+                  inputProps={{ "aria-label": "Pointer model" }}
+                  sx={{ minWidth: 260 }}
+                >
+                  <MenuItem value="">None</MenuItem>
+                  {settings.pointer && !models.some((m) => m.key === settings.pointer) && (
+                    <MenuItem value={settings.pointer}>{settings.pointer}</MenuItem>
+                  )}
+                  {models.map((m) => (
+                    <MenuItem key={m.key} value={m.key}>
+                      {m.name}
+                      <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 13 }}>
+                        {m.backendName}
+                      </Box>
+                    </MenuItem>
+                  ))}
+                </Select>
+                {settings.pointer && (
+                  <Select
+                    size="small"
+                    value={settings.pointerFormat}
+                    onChange={(e) =>
+                      void change({ ...settings, pointerFormat: e.target.value as ComputerUseSettings["pointerFormat"] })
+                    }
+                    inputProps={{ "aria-label": "Pointer answers" }}
+                    sx={{ minWidth: 200 }}
+                  >
+                    <MenuItem value="auto">Answers: by model name</MenuItem>
+                    <MenuItem value="rel1000">Answers: 0 to 1000</MenuItem>
+                    <MenuItem value="pixels">Answers: pixels</MenuItem>
+                    <MenuItem value="unit">Answers: 0 to 1</MenuItem>
+                  </Select>
+                )}
+              </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                A small vision model, such as qwen3-vl:4b or Holo3.1, that finds what the outline doesn't name. The chat's
+                model calls locate with a description and gets back a point to click, so it works even when the chat's
+                model can't see.
+              </Typography>
+            </Box>
+          </Box>
         </>
       )}
       <Typography variant="body2" sx={{ mb: 0.75 }}>

@@ -12,6 +12,7 @@
 
 pub mod actions;
 pub mod capture;
+pub mod grounding;
 pub mod outline;
 mod overlay;
 
@@ -42,8 +43,12 @@ pub const SCROLL_TOOL: &str = "ui_scroll";
 pub const MENU_TOOL: &str = "ui_menu";
 pub const OPEN_TOOL: &str = "open_app";
 pub const SHOT_TOOL: &str = "ui_screenshot";
+pub const CLICK_AT_TOOL: &str = "click_at";
+pub const LOCATE_TOOL: &str = "locate";
 /// Tools whose pictures go to the model, not only to the person.
 pub const SEEING_TOOLS: &[&str] = &[READ_TOOL, SHOT_TOOL];
+/// Tools that change nothing in the app: no approve-mode ask.
+pub const LOOKING_TOOLS: &[&str] = &[READ_TOOL, SHOT_TOOL, LOCATE_TOOL];
 pub const TOOLS: &[&str] = &[
     READ_TOOL,
     CLICK_TOOL,
@@ -53,6 +58,8 @@ pub const TOOLS: &[&str] = &[
     MENU_TOOL,
     OPEN_TOOL,
     SHOT_TOOL,
+    CLICK_AT_TOOL,
+    LOCATE_TOOL,
 ];
 pub const SETTING: &str = "computer_use";
 /// Apps allowed for one chat: `computer_apps.<chat id>`, a JSON list of bundle ids.
@@ -147,6 +154,11 @@ pub struct Settings {
     pub screenshots: bool,
     /// Add a screenshot with refs drawn on it to every `ui_read`.
     pub marks: bool,
+    /// A vision model that finds things on screenshots for `locate`, as a
+    /// model key. Empty: no pointer model.
+    pub pointer: String,
+    /// How the pointer model writes points.
+    pub pointer_format: grounding::Format,
 }
 
 impl Default for Settings {
@@ -158,6 +170,8 @@ impl Default for Settings {
             overlay: true,
             screenshots: false,
             marks: false,
+            pointer: String::new(),
+            pointer_format: grounding::Format::Auto,
         }
     }
 }
@@ -539,6 +553,8 @@ fn reads() -> &'static Mutex<HashMap<String, Read>> {
 
 pub fn forget(conv: &str) {
     reads().lock().unwrap().remove(conv);
+    seen().lock().unwrap().remove(conv);
+    points().lock().unwrap().remove(conv);
 }
 
 /// The app a call acts on, for the app grant check before it runs.
@@ -682,6 +698,14 @@ pub fn screenshot(
     };
     match capture::prepare(&shot, capture::MAX_EDGE, &marks) {
         Ok(pic) => {
+            seen().lock().unwrap().insert(
+                conv.to_string(),
+                Seen {
+                    bundle_id: app.bundle_id.clone(),
+                    size: (pic.width, pic.height),
+                    frame: shot.frame,
+                },
+            );
             let refs = match pic.marks {
                 0 if marks.is_empty() => " Call ui_read to get refs you can act on.".to_string(),
                 0 => " None of the refs from your latest read are visible in it.".to_string(),
@@ -755,23 +779,234 @@ pub fn lift_screens(wire: Vec<ChatMessage>) -> Vec<ChatMessage> {
     out
 }
 
-/// Chats whose model can read images, as of the turn's tool list.
-fn seeing() -> &'static Mutex<HashSet<String>> {
-    static SEEING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+/// Chats whose model can read images, as of the turn's tool list, and how
+/// that model writes points.
+fn seeing() -> &'static Mutex<HashMap<String, grounding::Format>> {
+    static SEEING: OnceLock<Mutex<HashMap<String, grounding::Format>>> = OnceLock::new();
     SEEING.get_or_init(Default::default)
 }
 
-pub fn set_sees(conv: &str, sees: bool) {
+/// `format`: Some when the chat's model can see.
+pub fn set_sees(conv: &str, format: Option<grounding::Format>) {
     let mut s = seeing().lock().unwrap();
-    if sees {
-        s.insert(conv.to_string());
-    } else {
-        s.remove(conv);
-    }
+    match format {
+        Some(f) => s.insert(conv.to_string(), f),
+        None => s.remove(conv),
+    };
 }
 
 pub fn sees(conv: &str) -> bool {
-    seeing().lock().unwrap().contains(conv)
+    seeing().lock().unwrap().contains_key(conv)
+}
+
+/// How the chat's model writes points (0–1000 when unknown).
+pub fn chat_format(conv: &str) -> grounding::Format {
+    seeing()
+        .lock()
+        .unwrap()
+        .get(conv)
+        .copied()
+        .unwrap_or(grounding::Format::Rel1000)
+}
+
+/// The latest picture of a window in a chat, so `click_at` can map points on
+/// it to the screen.
+#[derive(Debug, Clone)]
+pub struct Seen {
+    pub bundle_id: String,
+    pub size: (u32, u32),
+    pub frame: (f64, f64, f64, f64),
+}
+
+fn seen() -> &'static Mutex<HashMap<String, Seen>> {
+    static SEEN: OnceLock<Mutex<HashMap<String, Seen>>> = OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+/// A point on screen, in points.
+type Point = (f64, f64);
+/// A window's frame on screen: x, y, width, height.
+pub type Frame = (f64, f64, f64, f64);
+
+/// Points `locate` found, by chat: p1 is the first.
+fn points() -> &'static Mutex<HashMap<String, Vec<Point>>> {
+    static POINTS: OnceLock<Mutex<HashMap<String, Vec<Point>>>> = OnceLock::new();
+    POINTS.get_or_init(Default::default)
+}
+
+/// The smallest element from the chat's latest read whose frame holds the
+/// screen point.
+pub fn element_at(conv: &str, at: (f64, f64)) -> Option<outline::Entry> {
+    let reads = reads().lock().unwrap();
+    reads
+        .get(conv)?
+        .outline
+        .entries
+        .iter()
+        .filter(|e| e.frame.is_some_and(|f| grounding::inside(at, f)))
+        .min_by(|a, b| {
+            let area = |e: &outline::Entry| e.frame.map(|(_, _, w, h)| w * h).unwrap_or(f64::MAX);
+            area(a).total_cmp(&area(b))
+        })
+        .cloned()
+}
+
+/// Where a `click_at` call points on screen, from x and y on the latest
+/// picture (in the chat model's format) or a point `locate` found.
+pub fn click_target(conv: &str, app: &AppInfo, args: &Value) -> Result<(f64, f64), String> {
+    if let Some(p) = args
+        .get("point")
+        .and_then(Value::as_str)
+        .filter(|p| !p.trim().is_empty())
+    {
+        let n: usize = p
+            .trim()
+            .trim_start_matches(['p', 'P'])
+            .parse()
+            .map_err(|_| format!("Error: \"{p}\" isn't a point from locate, such as p1."))?;
+        return points()
+            .lock()
+            .unwrap()
+            .get(conv)
+            .and_then(|v| v.get(n.wrapping_sub(1)).copied())
+            .ok_or_else(|| format!("Error: there is no point {p}. Call locate first."));
+    }
+    let num = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()))
+    };
+    let (Some(x), Some(y)) = (num("x"), num("y")) else {
+        return Err(
+            "Error: give x and y on the latest screenshot, or a point from locate such as \"p1\"."
+                .into(),
+        );
+    };
+    let seen = seen().lock().unwrap();
+    let Some(s) = seen.get(conv).filter(|s| s.bundle_id == app.bundle_id) else {
+        return Err(format!(
+            "Error: take a screenshot of {} with ui_screenshot first, then click on it.",
+            app.name
+        ));
+    };
+    let pic = grounding::to_picture((x, y), chat_format(conv), s.size);
+    let at = grounding::to_screen(pic, s.size, s.frame);
+    if !grounding::inside(at, s.frame) {
+        return Err(format!(
+            "Error: ({x}, {y}) is outside {}'s window. Use {}.",
+            app.name,
+            grounding::explain(chat_format(conv), Some(s.size))
+        ));
+    }
+    Ok(at)
+}
+
+/// What a click at a screen point would hit, for approvals and results.
+pub fn describe_point(conv: &str, at: (f64, f64)) -> String {
+    match element_at(conv, at) {
+        Some(e) => format!("{} {}", e.tag(), e.line),
+        None => format!("the point {:.0},{:.0}", at.0, at.1),
+    }
+}
+
+/// `click_at`: clicks a point in the app's window, then reports what changed.
+pub fn click_at(desktop: &dyn Desktop, conv: &str, app: &AppInfo, args: &Value) -> (bool, String) {
+    let at = match click_target(conv, app, args) {
+        Ok(at) => at,
+        Err(e) => return (false, e),
+    };
+    let (before, menus) = match baseline(desktop, conv, app) {
+        Ok(b) => b,
+        Err(e) => return (false, format!("Error: {e}")),
+    };
+    let what = describe_point(conv, at);
+    if let Err(e) = desktop.click_at(app, at) {
+        return (false, format!("Error: {e}"));
+    }
+    finish(
+        desktop,
+        conv,
+        app.clone(),
+        &before,
+        menus,
+        format!("Clicked {what} in {}.", app.name),
+    )
+}
+
+/// A fresh picture for the pointer model: no marks, which would hide what
+/// it is looking for.
+pub fn locate_shot(
+    desktop: &dyn Desktop,
+    app: &AppInfo,
+) -> Result<(capture::Picture, Frame), String> {
+    if !desktop.screen_trusted() {
+        return Err(NO_SCREEN.into());
+    }
+    let shot = desktop.capture(app).map_err(|e| format!("Error: {e}"))?;
+    let pic = capture::prepare(&shot, capture::MAX_EDGE, &[]).map_err(|e| format!("Error: {e}"))?;
+    Ok((pic, shot.frame))
+}
+
+/// Turns the pointer model's answer into a point the agent can use, and a
+/// copy of the picture with the point drawn on it for the person.
+pub fn locate_done(
+    conv: &str,
+    description: &str,
+    answer: &str,
+    format: grounding::Format,
+    pic: &capture::Picture,
+    frame: (f64, f64, f64, f64),
+) -> (bool, String, Option<String>) {
+    if grounding::said_none(answer) {
+        return (
+            false,
+            format!(
+                "The pointer model couldn't find \"{description}\" in the window. Describe it another way, or scroll first."
+            ),
+            None,
+        );
+    }
+    let Some(point) = grounding::parse_point(answer) else {
+        return (
+            false,
+            format!(
+                "The pointer model's answer had no point: \"{}\"",
+                answer.trim().chars().take(200).collect::<String>()
+            ),
+            None,
+        );
+    };
+    let size = (pic.width, pic.height);
+    let in_pic = grounding::to_picture(point, format, size);
+    let at = grounding::to_screen(in_pic, size, frame);
+    if !grounding::inside(at, frame) {
+        return (
+            false,
+            format!(
+                "The pointer model answered a point outside the window ({:.0}, {:.0}). Try again with a clearer description.",
+                point.0, point.1
+            ),
+            None,
+        );
+    }
+    let id = {
+        let mut p = points().lock().unwrap();
+        let list = p.entry(conv.to_string()).or_default();
+        list.push(at);
+        list.len()
+    };
+    let text = match element_at(conv, at) {
+        Some(e) => format!(
+            "Found \"{description}\" at point p{id}, on {} {}. Press it with ui_click ref \"{}\", or click_at point \"p{id}\".",
+            e.tag(),
+            e.line,
+            e.tag()
+        ),
+        None => format!(
+            "Found \"{description}\" at point p{id}. Click it with click_at point \"p{id}\"."
+        ),
+    };
+    let marked = capture::mark_point(&pic.base64, in_pic).ok();
+    (true, text, marked)
 }
 
 /// `ui_click`: presses an element by ref, then reports what changed.
@@ -920,8 +1155,10 @@ fn def(name: &str, description: &str, parameters: Value) -> Value {
     })
 }
 
-/// `sees`: the chat's model can read images.
-pub fn tool_defs(settings: &Settings, sees: bool) -> Vec<Value> {
+/// `sees`: the chat's model can read images, and how it writes points.
+pub fn tool_defs(settings: &Settings, sees: Option<grounding::Format>) -> Vec<Value> {
+    let format = sees;
+    let sees = sees.is_some();
     let allowed = if settings.apps.is_empty() {
         "No app is allowed in advance, so the person is asked the first time.".to_string()
     } else {
@@ -1032,6 +1269,7 @@ pub fn tool_defs(settings: &Settings, sees: bool) -> Vec<Value> {
             }),
         ),
     ];
+    let locating = settings.screenshots && !settings.pointer.trim().is_empty();
     if sees && settings.screenshots {
         defs.push(def(
             SHOT_TOOL,
@@ -1045,11 +1283,49 @@ pub fn tool_defs(settings: &Settings, sees: bool) -> Vec<Value> {
             }),
         ));
     }
+    if locating {
+        defs.push(def(
+            LOCATE_TOOL,
+            "Find something in the app's window by describing it, such as \"the blue Export button at the bottom right\" or \"the second photo in the grid\". A vision model looks at the window and answers a point (p1, p2…) and the ref under it, if any. Prefer refs from ui_read; use this for what the outline doesn't name.",
+            json!({
+                "type": "object",
+                "required": ["description"],
+                "properties": {
+                    "description": { "type": "string", "description": "What it looks like and where it is" },
+                    "app": app
+                }
+            }),
+        ));
+    }
+    if (sees && settings.screenshots) || locating {
+        let how = match format {
+            Some(f) if sees && settings.screenshots => format!(
+                " Or give x and y on the latest ui_screenshot: {}.",
+                grounding::explain(f, None)
+            ),
+            _ => String::new(),
+        };
+        defs.push(def(
+            CLICK_AT_TOOL,
+            &format!(
+                "Click a point in the app's window, for things without a ref: give a point from locate, such as \"p1\".{how} Prefer ui_click with a ref when there is one. Returns what changed."
+            ),
+            json!({
+                "type": "object",
+                "properties": {
+                    "point": { "type": "string", "description": "A point from locate, such as \"p1\"" },
+                    "x": { "type": "number" },
+                    "y": { "type": "number" },
+                    "app": app
+                }
+            }),
+        ));
+    }
     defs
 }
 
 pub fn default_permission(name: &str) -> Permission {
-    if SEEING_TOOLS.contains(&name) {
+    if LOOKING_TOOLS.contains(&name) {
         Permission::Allow
     } else {
         Permission::Ask
@@ -1059,7 +1335,7 @@ pub fn default_permission(name: &str) -> Permission {
 /// Whether an action asks first under the approve setting. Reading never
 /// does; the tool's own permission still decides when this says yes.
 pub fn needs_ok(mode: Approve, conv: &str, name: &str, args: &Value) -> bool {
-    if SEEING_TOOLS.contains(&name) {
+    if LOOKING_TOOLS.contains(&name) {
         return false;
     }
     match mode {
@@ -1106,6 +1382,16 @@ pub fn describe() -> Vec<(&'static str, &'static str, &'static str)> {
             OPEN_TOOL,
             "Open an installed Mac app.",
             "Launches an allowed app.",
+        ),
+        (
+            CLICK_AT_TOOL,
+            "Click a point in an open Mac app's window, from a screenshot or locate.",
+            "Clicks an allowed app where the model points, which may not be what it meant.",
+        ),
+        (
+            LOCATE_TOOL,
+            "Ask the pointer model where something is in an app's window.",
+            "Sends a picture of an allowed app's window to the pointer model. Changes nothing.",
         ),
         (
             SHOT_TOOL,
@@ -1488,6 +1774,93 @@ mod tests {
     }
 
     #[test]
+    fn click_at_maps_points_from_the_screenshot() {
+        let fake = Fake::new(vec![calc()]);
+        let conv = "calc-point";
+        let app = calc();
+        let (ok, out) = click_at(&fake, conv, &app, &json!({"x": 10, "y": 10}));
+        assert!(!ok && out.contains("ui_screenshot first"), "{out}");
+        read(&fake, conv, &app, &json!({}));
+        screenshot(&fake, conv, &app, &json!({}));
+        set_sees(conv, Some(grounding::Format::Rel1000));
+        // Key 7 is at 160,190 (40×40) in a window at 100,100 sized 230×400.
+        let seven = json!({"x": 348, "y": 275});
+        assert!(!actions::risky(conv, CLICK_AT_TOOL, &seven));
+        let (ok, out) = click_at(&fake, conv, &app, &seven);
+        assert!(ok, "{out}");
+        assert!(
+            out.starts_with("Clicked e") && out.contains("button \"7\""),
+            "{out}"
+        );
+        assert_eq!(fake.display(), "7");
+        let (ok, out) = click_at(&fake, conv, &app, &json!({"x": 1200, "y": 10}));
+        assert!(!ok && out.contains("outside"), "{out}");
+        // Nothing named there: risky.
+        assert!(actions::risky(
+            conv,
+            CLICK_AT_TOOL,
+            &json!({"x": 990, "y": 990})
+        ));
+        set_sees(conv, None);
+        forget(conv);
+    }
+
+    #[test]
+    fn locate_answers_become_points_and_refs() {
+        let fake = Fake::new(vec![calc()]);
+        let conv = "calc-locate";
+        let app = calc();
+        read(&fake, conv, &app, &json!({}));
+        let (pic, frame) = locate_shot(&fake, &app).unwrap();
+        assert_eq!(pic.marks, 0);
+        // A pixel answer from a UI-TARS-style model: the middle of "Add"
+        // (key 8 at 110,290, 40×40: middle 130,310 → pixels 60,420 on 460×800).
+        let (ok, text, marked) = locate_done(
+            conv,
+            "the Add key",
+            "click(start_box='(60, 420)')",
+            grounding::Format::Pixels,
+            &pic,
+            frame,
+        );
+        assert!(ok, "{text}");
+        assert!(
+            text.contains("point p1") && text.contains("button \"Add\""),
+            "{text}"
+        );
+        assert!(marked.is_some());
+        let (ok, text, _) = locate_done(
+            conv,
+            "the Add key",
+            "NONE",
+            grounding::Format::Pixels,
+            &pic,
+            frame,
+        );
+        assert!(!ok && text.contains("couldn't find"), "{text}");
+        let (ok, text, _) = locate_done(
+            conv,
+            "x",
+            "it's somewhere",
+            grounding::Format::Pixels,
+            &pic,
+            frame,
+        );
+        assert!(!ok && text.contains("no point"), "{text}");
+        click(&fake, conv, &json!({"ref": "e3"}));
+        let (ok, out) = click_at(&fake, conv, &app, &json!({"point": "p1"}));
+        assert!(ok, "{out}");
+        assert!(
+            fake.log().iter().any(|l| l == "click 130,310"),
+            "{:?}",
+            fake.log()
+        );
+        let (ok, out) = click_at(&fake, conv, &app, &json!({"point": "p9"}));
+        assert!(!ok && out.contains("no point p9"), "{out}");
+        forget(conv);
+    }
+
+    #[test]
     fn screenshots_need_screen_recording() {
         let mut fake = Fake::new(vec![calc()]);
         fake.screen = false;
@@ -1561,15 +1934,36 @@ mod tests {
             }],
             ..Settings::default()
         };
-        let defs = tool_defs(&settings, true);
+        let rel = Some(grounding::Format::Rel1000);
+        let names = |defs: &[Value]| -> Vec<String> {
+            defs.iter()
+                .map(|d| d["function"]["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let defs = tool_defs(&settings, rel);
         // No screenshots until the person turns them on, and never for a
         // model that can't see.
-        assert_eq!(defs.len(), TOOLS.len() - 1);
+        assert_eq!(defs.len(), TOOLS.len() - 3);
         settings.screenshots = true;
-        assert_eq!(tool_defs(&settings, false).len(), TOOLS.len() - 1);
-        let defs = tool_defs(&settings, true);
+        assert_eq!(tool_defs(&settings, None).len(), TOOLS.len() - 3);
+        let defs = tool_defs(&settings, rel);
+        assert_eq!(names(&defs)[7..], [SHOT_TOOL, CLICK_AT_TOOL]);
+        assert!(
+            defs[8]["function"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("0 to 1000")
+        );
+        // A pointer model adds locate, and click_at for a model that can't see.
+        settings.pointer = "ollama::qwen3-vl:4b".into();
+        assert_eq!(
+            names(&tool_defs(&settings, None))[7..],
+            [LOCATE_TOOL, CLICK_AT_TOOL]
+        );
+        let defs = tool_defs(&settings, rel);
         assert_eq!(defs.len(), TOOLS.len());
-        assert_eq!(defs.last().unwrap()["function"]["name"], SHOT_TOOL);
+        assert_eq!(default_permission(LOCATE_TOOL), Permission::Allow);
+        assert_eq!(default_permission(CLICK_AT_TOOL), Permission::Ask);
         assert_eq!(default_permission(SHOT_TOOL), Permission::Allow);
         assert!(!needs_ok(Approve::Each, "c", SHOT_TOOL, &json!({})));
         assert!(

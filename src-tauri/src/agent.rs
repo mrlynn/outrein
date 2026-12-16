@@ -698,8 +698,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             // Screenshots only for a model that can see them.
             let sees =
                 settings.screenshots && crate::vision::detect(state, &model).await?.supported;
-            crate::computer::set_sees(&conv, sees);
-            tool_defs.extend(crate::computer::tool_defs(&settings, sees));
+            let format = sees.then(|| crate::computer::grounding::family(&model));
+            crate::computer::set_sees(&conv, format);
+            tool_defs.extend(crate::computer::tool_defs(&settings, format));
         }
     }
     if use_tools {
@@ -3798,6 +3799,9 @@ async fn run_computer(
     let name = call.name.clone();
     let args = call.arguments.clone();
     let settings = crate::computer::load(&state.db.lock().unwrap())?;
+    if call.name == crate::computer::LOCATE_TOOL {
+        return run_locate(state, ctx, call, app, &settings).await;
+    }
     let sees = crate::computer::sees(ctx.conv);
     let (ok, text, picture) = tokio::task::spawn_blocking(move || {
         use crate::computer::{self as cu, actions};
@@ -3826,6 +3830,7 @@ async fn run_computer(
                 (ok, text, None)
             }
             cu::SHOT_TOOL => cu::screenshot(desktop, &conv, &app, &args),
+            cu::CLICK_AT_TOOL => plain(cu::click_at(desktop, &conv, &app, &args)),
             cu::CLICK_TOOL => plain(cu::click(desktop, &conv, &args)),
             cu::TYPE_TOOL => plain(actions::type_text(desktop, &conv, &app, &args)),
             cu::KEY_TOOL => plain(actions::key(desktop, &conv, &app, &args)),
@@ -3846,6 +3851,112 @@ async fn run_computer(
             .insert(call.id.clone(), vec![picture.base64]);
     }
     Ok((ok, text))
+}
+
+/// `locate`: a fresh picture of the window goes to the pointer model, whose
+/// answer becomes a point (p1…) and the ref under it. The person sees the
+/// picture with the point drawn on it.
+async fn run_locate(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    app: crate::computer::AppInfo,
+    settings: &crate::computer::Settings,
+) -> AppResult<(bool, String)> {
+    use crate::computer::{self as cu, grounding};
+    let description = call
+        .arguments
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if description.is_empty() {
+        return Ok((
+            false,
+            "Error: describe what to find, such as \"the Export button\".".into(),
+        ));
+    }
+    let model_key = settings.pointer.trim().to_string();
+    if model_key.is_empty() {
+        return Ok((
+            false,
+            "Error: no pointer model is set. Use ui_read refs instead.".into(),
+        ));
+    }
+    let shot_app = app.clone();
+    let shot = tokio::task::spawn_blocking(move || cu::locate_shot(cu::system(), &shot_app))
+        .await
+        .map_err(|e| AppError::Other(format!("computer use: {e}")))?;
+    let (pic, frame) = match shot {
+        Ok(s) => s,
+        Err(e) => return Ok((false, e)),
+    };
+    let format = grounding::resolve(settings.pointer_format, &model_key);
+    let prompt = grounding::pointer_prompt(&description, format, (pic.width, pic.height));
+    let started = std::time::Instant::now();
+    let answer = match ask_pointer(state, &model_key, &prompt, &pic.base64).await {
+        Ok(a) => a,
+        Err(e) => return Ok((false, format!("Error: {e}"))),
+    };
+    crate::trace::record_note(
+        state,
+        ctx.trace_key,
+        "computer",
+        "Pointer model",
+        &format!(
+            "{model_key} answered {:?} in {} ms",
+            answer.trim().chars().take(120).collect::<String>(),
+            started.elapsed().as_millis()
+        ),
+    );
+    let (ok, text, marked) = cu::locate_done(ctx.conv, &description, &answer, format, &pic, frame);
+    let picture = marked.unwrap_or(pic.base64);
+    state
+        .tool_images
+        .lock()
+        .unwrap()
+        .insert(call.id.clone(), vec![picture]);
+    Ok((ok, text))
+}
+
+/// One question to the pointer model about one picture.
+async fn ask_pointer(
+    state: &AppState,
+    model_key: &str,
+    prompt: &str,
+    image_b64: &str,
+) -> Result<String, String> {
+    let vision = crate::vision::detect(state, model_key)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !vision.supported {
+        return Err(format!(
+            "{model_key} can't read images. Pick a vision model as the pointer in Settings › Computer use."
+        ));
+    }
+    let (client, name) = state.client_for(model_key).map_err(|e| e.to_string())?;
+    let mut message = ChatMessage::text("user", prompt);
+    message.images = Some(vec![image_b64.to_string()]);
+    let params = crate::context::GenParams {
+        temperature: Some(0.0),
+        think: Some(false),
+        num_predict: Some(crate::llmjson::budget(120)),
+        max_tokens: crate::llmjson::budget(120),
+        ..crate::context::GenParams::default()
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut text = String::new();
+    client
+        .chat_stream(&name, &[message], None, &params, &cancel, |chunk| {
+            if let Some(m) = chunk.message {
+                text.push_str(&m.content);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("the pointer model did not answer: {e}"))?;
+    Ok(text)
 }
 
 /// When Seatbelt denied a write in a shell command, asks for the folder the

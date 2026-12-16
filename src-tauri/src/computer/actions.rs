@@ -227,6 +227,23 @@ pub fn risky(conv: &str, name: &str, args: &Value) -> bool {
             Ok(e) => sounds_risky(&e.name),
             Err(_) => true,
         },
+        // A point is risky unless it lands on a named element that isn't.
+        super::CLICK_AT_TOOL => {
+            // Take the app out first: the reads lock must be free again
+            // before element_at takes it.
+            let app = super::reads()
+                .lock()
+                .unwrap()
+                .get(conv)
+                .map(|r| r.app.clone());
+            match app
+                .and_then(|app| super::click_target(conv, &app, args).ok())
+                .and_then(|at| super::element_at(conv, at))
+            {
+                Some(e) => e.name.is_empty() || sounds_risky(&e.name),
+                None => true,
+            }
+        }
         _ => false,
     }
 }

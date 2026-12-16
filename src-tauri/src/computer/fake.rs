@@ -244,11 +244,34 @@ impl Desktop for Fake {
             .push(format!("scroll {dx},{dy} at {},{}", at.0, at.1));
         Ok(())
     }
-    fn click_at(&self, _: &AppInfo, at: (f64, f64)) -> Result<(), String> {
+    fn click_at(&self, app: &AppInfo, at: (f64, f64)) -> Result<(), String> {
         self.log
             .lock()
             .unwrap()
             .push(format!("click {},{}", at.0, at.1));
+        // A click on a Calculator key presses it.
+        fn find(
+            nodes: &[Node],
+            at: (f64, f64),
+            path: &mut Vec<usize>,
+        ) -> Option<(Vec<usize>, String)> {
+            for (i, n) in nodes.iter().enumerate() {
+                path.push(i);
+                if n.pressable && n.frame().is_some_and(|f| super::grounding::inside(at, f)) {
+                    return Some((path.clone(), n.role.clone()));
+                }
+                if let Some(hit) = find(&n.children, at, path) {
+                    return Some(hit);
+                }
+                path.pop();
+            }
+            None
+        }
+        if app.name != "Notes"
+            && let Some((path, role)) = find(&self.roots(app), at, &mut Vec::new())
+        {
+            self.press(app, &path, &role)?;
+        }
         Ok(())
     }
     fn installed(&self, query: &str) -> Option<AppInfo> {
