@@ -15,6 +15,8 @@ const tryPluginServer = vi.fn(() =>
   Promise.resolve({ tools: [{ name: "query", description: "" }, { name: "tables", description: "" }], error: null, stderr: [] }),
 );
 const discardPluginPreview = vi.fn(() => Promise.resolve());
+const setPluginHooks = vi.fn(() => Promise.resolve());
+const setPluginAgents = vi.fn(() => Promise.resolve());
 const configurePlugin = vi.fn(() => Promise.resolve(PLUGINS_PREVIEW[0].installed));
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
@@ -32,6 +34,8 @@ vi.mock("../api", async (importOriginal) => {
       tryPluginServer: (...a: unknown[]) => tryPluginServer(...(a as [])),
       discardPluginPreview: (...a: unknown[]) => discardPluginPreview(...(a as [])),
       configurePlugin: (...a: unknown[]) => configurePlugin(...(a as [])),
+      setPluginHooks: (...a: unknown[]) => setPluginHooks(...(a as [])),
+      setPluginAgents: (...a: unknown[]) => setPluginAgents(...(a as [])),
     },
   };
 });
@@ -48,7 +52,10 @@ describe("Plugins settings", () => {
     const kit = within(list).getByRole("listitem", { name: "Plugin Release Kit" });
     expect(within(kit).getByText("Running · 3 tools")).toBeTruthy();
     expect(within(kit).getByText("/release-notes")).toBeTruthy();
-    expect(within(kit).getByText(/Not used here yet: 1 agent/)).toBeTruthy();
+    expect(within(kit).getByText("release-kit:changelog-writer")).toBeTruthy();
+    expect(within(kit).getByText(/Before Bash: /)).toBeTruthy();
+    await user.click(within(kit).getByRole("switch", { name: "Hooks of Release Kit" }));
+    expect(setPluginHooks).toHaveBeenCalledWith("release-kit", false);
     const web = within(list).getByRole("listitem", { name: "Plugin Web Research" });
     expect(within(web).getByText("Changed · stopped")).toBeTruthy();
     expect(within(web).getByText("Local")).toBeTruthy();
@@ -76,7 +83,11 @@ describe("Plugins settings", () => {
     // Settings come with defaults; the secret is masked.
     expect((within(dialog).getByLabelText(/Database URL/) as HTMLInputElement).type).toBe("password");
     expect((within(dialog).getByLabelText(/Row limit/) as HTMLInputElement).value).toBe("200");
-    expect(within(dialog).getByText("hooks")).toBeTruthy();
+    expect(within(dialog).getByText("hooks on SessionStart")).toBeTruthy();
+    expect(within(dialog).getByText("db-tools:schema-reviewer")).toBeTruthy();
+    expect(within(dialog).getByText("2 of 3 run here")).toBeTruthy();
+    // Hooks start off, like servers.
+    expect((within(dialog).getByRole("checkbox", { name: "Run its hooks" }) as HTMLInputElement).checked).toBe(false);
 
     await user.click(within(dialog).getAllByRole("button", { name: "Try it" })[0]);
     expect(tryPluginServer).toHaveBeenCalledWith("fixture", null, "sqlite", expect.objectContaining({ row_limit: 200 }));
@@ -92,6 +103,8 @@ describe("Plugins settings", () => {
     expect(installPlugin).toHaveBeenCalledWith("fixture", null, {
       skills: true,
       servers: ["sqlite", "postgres"],
+      agents: true,
+      hooks: false,
       config: { database_url: "postgres://db", read_only: true, row_limit: 200, sqlite_folder: "" },
     });
   });

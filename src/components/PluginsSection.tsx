@@ -3,7 +3,7 @@ import { Alert, Box, Button, Chip, Switch, Tooltip, Typography } from "@mui/mate
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, type PluginPreview, type PluginView, type TriedServer } from "../api";
 import { statusChip } from "./McpServersSection";
-import { FORMAT_LABEL, PluginDialog } from "./PluginDialog";
+import { FORMAT_LABEL, PluginDialog, hookLabel } from "./PluginDialog";
 import { PluginConfigDialog } from "./PluginConfigForm";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
@@ -90,7 +90,7 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
     <Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-          A plugin brings skills, slash commands and MCP servers in one folder. OpenHarness reads plugins written for Claude Code
+          A plugin brings skills, slash commands, helper agents, hooks and MCP servers in one folder. OpenHarness reads plugins written for Claude Code
           and the Agent Plugins format VS Code, Cursor and Codex use, so most install unchanged. Skills start as slash commands;
           MCP servers run only once you switch them on, and their tools ask before each use.
         </Typography>
@@ -197,6 +197,65 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
                           +{skills.length - 12} more
                         </Typography>
                       )}
+                    </Box>
+                  )}
+                  {plugin && plugin.agents.length > 0 && (
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1, flexWrap: "wrap" }}>
+                      <Switch
+                        size="small"
+                        checked={installed.agentsOn}
+                        disabled={!on}
+                        onChange={(e) => void act(() => api.setPluginAgents(installed.id, e.target.checked))}
+                        slotProps={{ input: { "aria-label": `Agents of ${installed.name}` } }}
+                      />
+                      <Typography variant="body2">{plural(plugin.agents.length, "helper agent")}</Typography>
+                      {plugin.agents.map((a) => (
+                        <Chip
+                          key={a.name}
+                          size="small"
+                          variant="outlined"
+                          label={`${installed.id}:${a.name}`}
+                          title={[a.description, ...a.notes].join("\n")}
+                          sx={mono}
+                        />
+                      ))}
+                      <Typography variant="caption" color="text.secondary">
+                        Used when Subagents are on.
+                      </Typography>
+                    </Box>
+                  )}
+                  {plugin && plugin.hooks.length > 0 && (
+                    <Box sx={{ mt: 1 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                        <Switch
+                          size="small"
+                          checked={view.hooksOn}
+                          disabled={!on || !plugin.hooksHash}
+                          onChange={(e) => void act(() => api.setPluginHooks(installed.id, e.target.checked))}
+                          slotProps={{ input: { "aria-label": `Hooks of ${installed.name}` } }}
+                        />
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          Hooks
+                        </Typography>
+                        {view.hooksChanged ? (
+                          <Tooltip title="A hook or a script it runs has changed since you approved it. Switch hooks on to approve the new version.">
+                            <Chip size="small" color="warning" variant="outlined" label="Changed · stopped" />
+                          </Tooltip>
+                        ) : (
+                          <Chip size="small" variant="outlined" label={view.hooksOn && on ? "On" : "Off"} />
+                        )}
+                      </Box>
+                      {plugin.hooks.map((h, i) => (
+                        <Typography
+                          key={i}
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ ...mono, display: "block", pl: 5.5, wordBreak: "break-all", opacity: h.runsOn ? 1 : 0.55 }}
+                        >
+                          {hookLabel(h)}
+                          {h.runsOn ? "" : " (won’t run here)"}: {h.command}
+                        </Typography>
+                      ))}
                     </Box>
                   )}
                   {view.servers.map((s) => (

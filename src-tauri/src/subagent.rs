@@ -169,7 +169,18 @@ fn validate_name(name: &str) -> AppResult<()> {
 }
 
 /// The agents a run can delegate to: the switch is on and the agent is enabled.
+#[cfg(test)]
 pub fn active(conn: &Connection, run_override: Option<bool>) -> AppResult<Vec<SubagentDef>> {
+    active_with(conn, run_override, Vec::new())
+}
+
+/// As `active`, plus agents from plugins. A plugin agent never replaces one
+/// of the person's own with the same name.
+pub fn active_with(
+    conn: &Connection,
+    run_override: Option<bool>,
+    plugin_agents: Vec<SubagentDef>,
+) -> AppResult<Vec<SubagentDef>> {
     let on = match run_override {
         Some(on) => on,
         None => enabled(conn)?,
@@ -177,7 +188,13 @@ pub fn active(conn: &Connection, run_override: Option<bool>) -> AppResult<Vec<Su
     if !on {
         return Ok(Vec::new());
     }
-    Ok(list(conn)?.into_iter().filter(|a| a.enabled).collect())
+    let mut out: Vec<SubagentDef> = list(conn)?.into_iter().filter(|a| a.enabled).collect();
+    for a in plugin_agents {
+        if !out.iter().any(|o| o.name == a.name) {
+            out.push(a);
+        }
+    }
+    Ok(out)
 }
 
 /// The delegate tool, listing the agents in its description and as an enum.

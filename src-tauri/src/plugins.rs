@@ -34,6 +34,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::error::{AppError, AppResult};
+use crate::hooks::HookEvent;
 use crate::mcp::ServerConfig;
 use crate::skillpacks::{self, PackSource};
 use crate::skills;
@@ -114,6 +115,37 @@ impl PluginServer {
     }
 }
 
+/// One helper agent a plugin brings (`agents/*.md`), as written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginAgent {
+    pub name: String,
+    pub description: String,
+    /// The file, relative to the plugin root.
+    pub path: String,
+    /// `model` as written: `haiku`, `sonnet`, `opus`, `inherit`, a model id, or empty.
+    pub model: String,
+    /// `tools` as written, in the other agent's names. Empty: every tool.
+    pub tools: Vec<String>,
+    /// What may not work here, such as tools with no match.
+    pub notes: Vec<String>,
+}
+
+/// One hook a plugin declares, in Claude Code's format.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginHook {
+    /// Claude's event name, such as `PreToolUse`.
+    pub event: String,
+    /// The event it runs on here. None: it won't run here.
+    pub runs_on: Option<HookEvent>,
+    /// Claude's matcher, as written (`Bash`, `Write|Edit`, `mcp__x__.*`).
+    pub matcher: String,
+    /// The command, as written (before `${…}` is filled in).
+    pub command: String,
+    pub timeout_secs: u32,
+}
+
 /// One setting a plugin asks for (`userConfig` in the manifest).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +184,15 @@ pub struct Plugin {
     /// Settings it asks for.
     #[serde(default)]
     pub user_config: Vec<ConfigField>,
+    /// Helper agents (`agents/*.md`).
+    #[serde(default)]
+    pub agents: Vec<PluginAgent>,
+    /// Hooks (`hooks/hooks.json`), including ones that won't run here.
+    #[serde(default)]
+    pub hooks: Vec<PluginHook>,
+    /// Hash of the hooks that run here. Turning hooks on approves this hash.
+    #[serde(default)]
+    pub hooks_hash: String,
     /// Parts of the plugin this version doesn't use, such as "2 agents".
     pub unsupported: Vec<String>,
     /// Problems with the manifest: bad paths, unreadable files, and so on.
@@ -207,9 +248,31 @@ pub struct Installed {
     pub config: BTreeMap<String, Value>,
     #[serde(default)]
     pub secrets: Vec<String>,
+    /// Helper agents load (when Subagents are on).
+    #[serde(default = "on_by_default")]
+    pub agents_on: bool,
+    /// The hooks hash the person approved. Hooks run only while it matches.
+    #[serde(default)]
+    pub hooks: Option<String>,
+}
+
+fn on_by_default() -> bool {
+    true
 }
 
 impl Installed {
+    /// Hooks are on, for what the plugin holds now.
+    pub fn hooks_approved(&self, plugin: &Plugin) -> bool {
+        !plugin.hooks_hash.is_empty() && self.hooks.as_deref() == Some(plugin.hooks_hash.as_str())
+    }
+
+    /// Hooks were turned on, but they have changed since.
+    pub fn hooks_changed(&self, plugin: &Plugin) -> bool {
+        self.hooks
+            .as_deref()
+            .is_some_and(|h| h != plugin.hooks_hash)
+    }
+
     pub fn approved(&self, server: &PluginServer) -> bool {
         self.servers
             .iter()
@@ -245,6 +308,9 @@ pub struct PluginPreview {
     pub update_of: Option<String>,
     /// Servers to tick to start with: approved before and unchanged.
     pub servers_on: Vec<String>,
+    /// Hooks were on before and haven't changed.
+    #[serde(default)]
+    pub hooks_on: bool,
     /// Another plugin already has this id.
     pub conflict: Option<String>,
     /// Settings saved by the install this replaces, to fill the form with.
@@ -262,6 +328,12 @@ pub struct Choice {
     pub skills: bool,
     #[serde(default)]
     pub servers: Vec<String>,
+    /// Load its helper agents. Defaults to on.
+    #[serde(default = "on_by_default")]
+    pub agents: bool,
+    /// Run its hooks. Defaults to off.
+    #[serde(default)]
+    pub hooks: bool,
     /// Plugin settings. A sensitive one left out (or empty) keeps the saved value.
     #[serde(default)]
     pub config: BTreeMap<String, Value>,
@@ -426,7 +498,10 @@ pub fn scan(root: &Path) -> AppResult<Plugin> {
             }
         }
     }
-    let unsupported = find_unsupported(root, m);
+    let agents = read_agents(root, m, &mut problems);
+    let mut unsupported = find_unsupported(root, m);
+    let hooks = read_hooks(root, m, &mut problems, &mut unsupported);
+    let hooks_hash = hash_hooks(root, &hooks);
 
     let plugin = Plugin {
         name,
@@ -440,12 +515,17 @@ pub fn scan(root: &Path) -> AppResult<Plugin> {
         skills: skill_list,
         servers,
         user_config,
+        agents,
+        hooks,
+        hooks_hash,
         unsupported,
         problems,
     };
     if format == Format::Folder
         && plugin.skills.is_empty()
         && plugin.servers.is_empty()
+        && plugin.agents.is_empty()
+        && plugin.hooks.is_empty()
         && plugin.unsupported.is_empty()
     {
         return Err(AppError::Other(format!(
@@ -816,34 +896,10 @@ fn read_servers(root: &Path, m: Option<&Value>, problems: &mut Vec<String>) -> V
     out
 }
 
-fn count_md(dir: &Path) -> usize {
-    std::fs::read_dir(dir)
-        .map(|e| {
-            e.flatten()
-                .filter(|f| f.path().extension().is_some_and(|x| x == "md"))
-                .count()
-        })
-        .unwrap_or(0)
-}
-
 /// Parts of a plugin this version finds but doesn't use.
 fn find_unsupported(root: &Path, m: Option<&Value>) -> Vec<String> {
     let mut out = Vec::new();
     let has = |key: &str| m.is_some_and(|m| m.get(key).is_some());
-    let agents = count_md(&root.join("agents"));
-    if agents > 0 || has("agents") {
-        out.push(if agents > 0 {
-            format!(
-                "{agents} agent{} (agents/)",
-                if agents == 1 { "" } else { "s" }
-            )
-        } else {
-            "agents".into()
-        });
-    }
-    if root.join("hooks/hooks.json").is_file() || has("hooks") {
-        out.push("hooks".into());
-    }
     let others: [(&str, &str, &str); 7] = [
         ("bin", "bin", "programs in bin/"),
         (".lsp.json", "lspServers", "language servers"),
@@ -861,7 +917,305 @@ fn find_unsupported(root: &Path, m: Option<&Value>) -> Vec<String> {
     out
 }
 
-/// The `userConfig` block of a manifest. Unknown keys inside a field are a
+// ---------------------------------------------------------------------------
+// Agents and hooks
+
+/// Claude Code tool names and the tools they are here.
+const CLAUDE_TOOLS: &[(&str, &[&str])] = &[
+    ("Bash", &["run_shell"]),
+    ("Read", &["read_file"]),
+    ("Write", &["write_file"]),
+    ("Edit", &["search_replace"]),
+    ("MultiEdit", &["search_replace"]),
+    ("Grep", &["grep", "search_code"]),
+    ("Glob", &["glob"]),
+    ("LS", &["list_dir"]),
+    ("WebSearch", &["web_search"]),
+];
+
+/// The tools here for one Claude tool name. `mcp__server__tool` becomes the
+/// plugin's own server tool when the server is the plugin's.
+pub fn map_claude_tool(name: &str, plugin_id: &str, servers: &[String]) -> Vec<String> {
+    let name = name.trim();
+    if let Some((_, ours)) = CLAUDE_TOOLS.iter().find(|(c, _)| *c == name) {
+        return ours.iter().map(|s| s.to_string()).collect();
+    }
+    if let Some(rest) = name.strip_prefix("mcp__") {
+        let (server, tool) = rest.split_once("__").unwrap_or((rest, "*"));
+        let server = if servers.iter().any(|s| s == server) {
+            let mut n = format!("{plugin_id}-{server}");
+            n.truncate(40);
+            n
+        } else {
+            server.to_string()
+        };
+        return vec![format!("{server}__{tool}")];
+    }
+    // A name already in this app's terms is kept.
+    if !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    {
+        return vec![name.to_string()];
+    }
+    Vec::new()
+}
+
+/// This app's tool name in Claude's terms, for hook input.
+pub fn claude_tool_name(ours: &str) -> String {
+    if let Some((c, _)) = CLAUDE_TOOLS.iter().find(|(_, o)| o.first() == Some(&ours)) {
+        return c.to_string();
+    }
+    if ours.contains("__") {
+        return format!("mcp__{ours}");
+    }
+    ours.to_string()
+}
+
+fn agent_files(root: &Path, m: Option<&Value>, problems: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let add_dir = |dir: &Path, out: &mut Vec<PathBuf>| {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            let mut files: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "md") && p.is_file())
+                .collect();
+            files.sort();
+            out.extend(files);
+        }
+    };
+    match m.and_then(|m| m.get("agents")) {
+        Some(v) => {
+            for rel in paths_of(v) {
+                match resolve_in(root, &rel) {
+                    Ok(p) if p.is_dir() => add_dir(&p, &mut out),
+                    Ok(p) if p.is_file() => out.push(p),
+                    Ok(_) => problems.push(format!("agents: `{rel}` wasn't found")),
+                    Err(e) => problems.push(format!("agents: {e}")),
+                }
+            }
+        }
+        None => add_dir(&root.join("agents"), &mut out),
+    }
+    out
+}
+
+fn read_agents(root: &Path, m: Option<&Value>, problems: &mut Vec<String>) -> Vec<PluginAgent> {
+    let mut out: Vec<PluginAgent> = Vec::new();
+    for file in agent_files(root, m, problems) {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let (meta, body) = skills::parse(&text);
+        let stem = file
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let Some(name) = skills::normalize_name(meta.name.as_deref().unwrap_or(&stem)) else {
+            problems.push(format!("{}: no usable agent name", rel_of(root, &file)));
+            continue;
+        };
+        if out.iter().any(|a| a.name == name) {
+            continue;
+        }
+        let Some(description) = meta.description.clone() else {
+            problems.push(format!(
+                "agent `{name}` has no description, so it can't be offered"
+            ));
+            continue;
+        };
+        let mut notes = Vec::new();
+        let unknown: Vec<&String> = meta
+            .tools
+            .iter()
+            .filter(|t| map_claude_tool(t, "", &[]).is_empty())
+            .collect();
+        if !unknown.is_empty() {
+            notes.push(format!(
+                "No tool here for {}",
+                unknown
+                    .iter()
+                    .map(|t| format!("`{t}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if body.trim().is_empty() {
+            notes.push("No instructions".into());
+        }
+        out.push(PluginAgent {
+            name,
+            description,
+            path: rel_of(root, &file),
+            model: meta.model.clone().unwrap_or_default(),
+            tools: meta.tools.clone(),
+            notes,
+        });
+    }
+    out
+}
+
+/// Claude event names and what runs them here.
+fn hook_event(name: &str) -> Option<HookEvent> {
+    match name {
+        "PreToolUse" => Some(HookEvent::PreToolUse),
+        "PostToolUse" => Some(HookEvent::PostToolUse),
+        "UserPromptSubmit" => Some(HookEvent::TurnStart),
+        "Stop" => Some(HookEvent::TurnStop),
+        _ => None,
+    }
+}
+
+/// `hooks/hooks.json`, or the manifest's `hooks` (an object or a path).
+fn read_hooks(
+    root: &Path,
+    m: Option<&Value>,
+    problems: &mut Vec<String>,
+    unsupported: &mut Vec<String>,
+) -> Vec<PluginHook> {
+    let mut sources: Vec<Value> = Vec::new();
+    let read = |p: &Path, problems: &mut Vec<String>| -> Option<Value> {
+        let text = std::fs::read_to_string(p).ok()?;
+        match serde_json::from_str::<Value>(&text) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                problems.push(format!("{}: {e}", rel_of(root, p)));
+                None
+            }
+        }
+    };
+    match m.and_then(|m| m.get("hooks")) {
+        Some(v @ Value::Object(_)) => sources.push(v.clone()),
+        Some(v) => {
+            for rel in paths_of(v) {
+                match resolve_in(root, &rel) {
+                    Ok(p) => sources.extend(read(&p, problems)),
+                    Err(e) => problems.push(format!("hooks: {e}")),
+                }
+            }
+        }
+        None => {
+            let default = root.join("hooks/hooks.json");
+            if default.is_file() {
+                sources.extend(read(&default, problems));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut skipped_events: Vec<String> = Vec::new();
+    let mut skipped_types: Vec<String> = Vec::new();
+    for src in sources {
+        // The file wraps the events in `hooks`; a manifest object may not.
+        let events = src.get("hooks").unwrap_or(&src);
+        let Some(events) = events.as_object() else {
+            problems.push("hooks: expected an object of events".into());
+            continue;
+        };
+        for (event, groups) in events {
+            let Some(groups) = groups.as_array() else {
+                problems.push(format!("hooks.{event}: expected a list"));
+                continue;
+            };
+            let runs_on = hook_event(event);
+            for group in groups {
+                let matcher = group
+                    .get("matcher")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                for h in group
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    let kind = h.get("type").and_then(Value::as_str).unwrap_or("command");
+                    if kind != "command" {
+                        if !skipped_types.contains(&kind.to_string()) {
+                            skipped_types.push(kind.to_string());
+                        }
+                        continue;
+                    }
+                    let Some(command) = h.get("command").and_then(Value::as_str) else {
+                        problems.push(format!("hooks.{event}: a hook has no command"));
+                        continue;
+                    };
+                    if runs_on.is_none() && !skipped_events.contains(event) {
+                        skipped_events.push(event.clone());
+                    }
+                    out.push(PluginHook {
+                        event: event.clone(),
+                        runs_on,
+                        matcher: matcher.clone(),
+                        command: command.to_string(),
+                        timeout_secs: h
+                            .get("timeout")
+                            .and_then(Value::as_u64)
+                            .map(|t| t.clamp(1, 600) as u32)
+                            .unwrap_or(crate::hooks::DEFAULT_TIMEOUT_SECS),
+                    });
+                }
+            }
+        }
+    }
+    if !skipped_events.is_empty() {
+        unsupported.push(format!("hooks on {}", skipped_events.join(", ")));
+    }
+    if !skipped_types.is_empty() {
+        unsupported.push(format!("{} hooks", skipped_types.join(", ")));
+    }
+    out
+}
+
+/// Files in the plugin a command names through `${CLAUDE_PLUGIN_ROOT}/…`.
+fn scripts_named(root: &Path, command: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for marker in ["${CLAUDE_PLUGIN_ROOT}/", "$CLAUDE_PLUGIN_ROOT/"] {
+        let mut rest = command;
+        while let Some(i) = rest.find(marker) {
+            let after = &rest[i + marker.len()..];
+            let end = after
+                .find(|c: char| {
+                    c.is_whitespace() || c == '"' || c == '\'' || c == ';' || c == '&' || c == '|'
+                })
+                .unwrap_or(after.len());
+            if let Ok(p) = resolve_in(root, &after[..end])
+                && p.is_file()
+            {
+                out.push(p);
+            }
+            rest = &after[end..];
+        }
+    }
+    out
+}
+
+/// The hooks that run here, and the scripts they name: an edit to either
+/// needs a new approval.
+fn hash_hooks(root: &Path, hooks: &[PluginHook]) -> String {
+    let running: Vec<&PluginHook> = hooks.iter().filter(|h| h.runs_on.is_some()).collect();
+    if running.is_empty() {
+        return String::new();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(
+        serde_json::to_string(&running)
+            .unwrap_or_default()
+            .as_bytes(),
+    );
+    for h in &running {
+        for script in scripts_named(root, &h.command) {
+            hasher.update(rel_of(root, &script).as_bytes());
+            hasher.update(std::fs::read(&script).unwrap_or_default());
+        }
+    }
+    let digest = hasher.finalize();
+    digest.iter().take(12).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The userConfig block of a manifest. Unknown keys inside a field are a
 /// problem, as in Claude Code.
 fn read_user_config(m: Option<&Value>, problems: &mut Vec<String>) -> Vec<ConfigField> {
     let Some(map) = m
@@ -1217,6 +1571,32 @@ pub fn config_of(data_dir: &Path, id: &str) -> AppResult<BTreeMap<String, Value>
     Ok(get(data_dir, id)?.config)
 }
 
+pub fn set_agents(data_dir: &Path, id: &str, on: bool) -> AppResult<Installed> {
+    let mut inst = get(data_dir, id)?;
+    inst.agents_on = on;
+    write_installed(data_dir, &inst)?;
+    Ok(inst)
+}
+
+/// Turns a plugin's hooks on (approving what they run now) or off.
+pub fn set_hooks(data_dir: &Path, id: &str, on: bool) -> AppResult<Installed> {
+    let mut inst = get(data_dir, id)?;
+    inst.hooks = if on {
+        let plugin = load(data_dir, &inst)?;
+        if plugin.hooks_hash.is_empty() {
+            return Err(AppError::Other(format!(
+                "{} has no hooks that run here",
+                inst.name
+            )));
+        }
+        Some(plugin.hooks_hash)
+    } else {
+        None
+    };
+    write_installed(data_dir, &inst)?;
+    Ok(inst)
+}
+
 /// Saves a plugin's settings.
 pub fn configure(
     data_dir: &Path,
@@ -1434,6 +1814,143 @@ pub fn skills(data_dir: &Path) -> Vec<skills::Skill> {
     out
 }
 
+/// Turns a Claude matcher (`Bash`, `Write|Edit`, `mcp__db__.*`, `*`) into
+/// this app's tool globs. A matcher with nothing that maps never matches.
+fn hook_matcher(matcher: &str, plugin_id: &str, servers: &[String]) -> String {
+    let m = matcher.trim();
+    if m.is_empty() || m == "*" || m == ".*" {
+        return String::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for alt in m.trim_matches(['(', ')', '^', '$']).split('|') {
+        let alt = alt.trim().replace(".*", "*");
+        for t in map_claude_tool(&alt, plugin_id, servers) {
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    if out.is_empty() {
+        // No tool here has that name.
+        NO_TOOL.into()
+    } else {
+        out.join("|")
+    }
+}
+
+/// A tool name nothing has: a matcher or allow-list of only this matches nothing.
+const NO_TOOL: &str = "!no-such-tool";
+
+/// The hooks of enabled plugins whose hooks the person approved, ready to
+/// run. Paths are filled in; settings reach them as
+/// `CLAUDE_PLUGIN_OPTION_<KEY>`.
+pub fn hooks(data_dir: &Path) -> Vec<crate::hooks::Hook> {
+    let mut out = Vec::new();
+    for inst in list(data_dir).into_iter().filter(|i| i.enabled) {
+        let Ok(plugin) = load(data_dir, &inst) else {
+            continue;
+        };
+        if !inst.hooks_approved(&plugin) {
+            continue;
+        }
+        let vars = vars(data_dir, &inst, None);
+        let mut env: Vec<(String, String)> = vars
+            .iter()
+            .filter(|(k, _)| k.as_str() != "CLAUDE_PROJECT_DIR")
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for (k, v) in &config_values(&inst, &plugin, true) {
+            env.push((
+                format!("CLAUDE_PLUGIN_OPTION_{}", k.to_ascii_uppercase()),
+                v.clone(),
+            ));
+        }
+        env.sort();
+        let plain = config_values(&inst, &plugin, false);
+        let servers: Vec<String> = plugin.servers.iter().map(|s| s.name.clone()).collect();
+        let _ = std::fs::create_dir_all(data_folder(data_dir, &inst.id));
+        for (i, h) in plugin.hooks.iter().enumerate() {
+            let Some(event) = h.runs_on else {
+                continue;
+            };
+            out.push(crate::hooks::Hook {
+                id: format!("{SERVER_ID_PREFIX}{}:hook{i}", inst.id),
+                event,
+                matcher: hook_matcher(&h.matcher, &inst.id, &servers),
+                command: expand_user_config(&expand_plugin_vars(&h.command, &vars), &plain, &[]),
+                timeout_secs: h.timeout_secs,
+                enabled: true,
+                created_at: String::new(),
+                plugin: Some(inst.name.clone()),
+                claude: true,
+                env: env.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// The helper agents of enabled plugins, named `<plugin>:<agent>`.
+pub fn agents(data_dir: &Path) -> Vec<crate::subagent::SubagentDef> {
+    let mut out = Vec::new();
+    for inst in list(data_dir)
+        .into_iter()
+        .filter(|i| i.enabled && i.agents_on)
+    {
+        let root = root_of(data_dir, &inst);
+        let Ok(plugin) = scan(&root) else {
+            continue;
+        };
+        let vars = vars(data_dir, &inst, None);
+        let values = config_values(&inst, &plugin, false);
+        let sensitive: Vec<String> = plugin
+            .user_config
+            .iter()
+            .filter(|f| f.sensitive)
+            .map(|f| f.key.clone())
+            .collect();
+        let servers: Vec<String> = plugin.servers.iter().map(|s| s.name.clone()).collect();
+        for a in &plugin.agents {
+            let Ok(text) = std::fs::read_to_string(root.join(&a.path)) else {
+                continue;
+            };
+            let (_, body) = skills::parse(&text);
+            let mut tools: Vec<String> = Vec::new();
+            for t in &a.tools {
+                for ours in map_claude_tool(t, &inst.id, &servers) {
+                    if !tools.contains(&ours) {
+                        tools.push(ours);
+                    }
+                }
+            }
+            if !a.tools.is_empty() && tools.is_empty() {
+                // Listed tools, none of which exist here: give it none
+                // rather than every tool.
+                tools.push(NO_TOOL.into());
+            }
+            let model = match a.model.trim().to_ascii_lowercase().as_str() {
+                "haiku" => "fast",
+                "sonnet" | "opus" => "heavy",
+                _ => "",
+            };
+            let mut instructions =
+                expand_user_config(&expand_plugin_vars(body.trim(), &vars), &values, &sensitive);
+            if let Some(note) = skillpacks::compat(body, &a.tools, &[]).adapt {
+                instructions = format!("{note}\n\n{instructions}");
+            }
+            out.push(crate::subagent::SubagentDef {
+                name: format!("{}:{}", inst.id, a.name),
+                description: a.description.clone(),
+                instructions,
+                model: model.into(),
+                tools,
+                enabled: true,
+            });
+        }
+    }
+    out
+}
+
 /// Only the plugin's own path variables, so a skill's `${VAR}` shell text
 /// is left alone.
 fn expand_plugin_vars(text: &str, vars: &HashMap<String, String>) -> String {
@@ -1491,7 +2008,9 @@ fn preview_for(
             .collect(),
         None => Vec::new(),
     };
+    let hooks_on = before.as_ref().is_some_and(|b| b.hooks_approved(&plugin));
     PluginPreview {
+        hooks_on,
         staging: None,
         local,
         id,
@@ -1800,6 +2319,9 @@ pub fn install(
             .map(|b| b.config.clone())
             .unwrap_or_default(),
         secrets: before.map(|b| b.secrets).unwrap_or_default(),
+        agents_on: choice.agents,
+        hooks: (choice.hooks && !preview.plugin.hooks_hash.is_empty())
+            .then(|| preview.plugin.hooks_hash.clone()),
     };
     apply_config(&mut inst, &preview.plugin, &choice.config)?;
     // Build the new install beside the old one, then swap.
@@ -1862,6 +2384,8 @@ pub fn staged_server(
         enabled: true,
         skills_on: false,
         servers: Vec::new(),
+        agents_on: false,
+        hooks: None,
         config: config
             .iter()
             .filter(|(_, v)| !is_empty(v))
@@ -1934,7 +2458,10 @@ mod tests {
                     "commands/status.md",
                     "---\ndescription: Show status\n---\nStatus of $ARGUMENTS",
                 ),
-                ("agents/reviewer.md", "---\nname: reviewer\n---\nReview."),
+                (
+                    "agents/reviewer.md",
+                    "---\nname: reviewer\ndescription: Reviews code\ntools: Read, NotebookEdit\n---\nReview.",
+                ),
                 ("hooks/hooks.json", r#"{"hooks":{}}"#),
                 (
                     ".mcp.json",
@@ -1972,8 +2499,9 @@ mod tests {
         assert_eq!(docs.runs, "npx -y @acme/docs-mcp");
         assert!(p.servers[1].is_http());
         assert_eq!(p.servers[2].needs_settings, vec!["api_token"]);
-        assert!(p.unsupported.iter().any(|u| u == "1 agent (agents/)"));
-        assert!(p.unsupported.iter().any(|u| u == "hooks"));
+        assert_eq!(p.agents[0].name, "reviewer");
+        assert_eq!(p.agents[0].notes, vec!["No tool here for `NotebookEdit`"]);
+        assert!(p.hooks.is_empty() && p.hooks_hash.is_empty());
         assert!(p.problems.is_empty(), "{:?}", p.problems);
     }
 
@@ -2189,6 +2717,7 @@ mod tests {
             skills: true,
             servers: vec![],
             config: serde_json::from_value(config).unwrap(),
+            ..Default::default()
         };
         for (bad, why) in [
             (json!({"key":"k","count":9}), "between 1 and 5"),
@@ -2331,12 +2860,171 @@ mod tests {
         assert_eq!(claude.skills.len(), 2);
         assert_eq!(claude.servers[0].name, "clock");
         assert!(!claude.servers[0].downloads);
-        assert_eq!(claude.unsupported, vec!["1 agent (agents/)".to_string()]);
+        assert_eq!(
+            claude.unsupported,
+            vec!["hooks on SessionStart".to_string()]
+        );
+        assert_eq!(claude.agents.len(), 1);
+        assert_eq!(claude.agents[0].tools, vec!["Read", "Grep", "Glob"]);
+        assert_eq!(claude.hooks.len(), 3);
+        assert_eq!(
+            claude.hooks.iter().filter(|h| h.runs_on.is_some()).count(),
+            2
+        );
+        assert!(!claude.hooks_hash.is_empty());
         assert!(claude.problems.is_empty(), "{:?}", claude.problems);
         let ap = scan(&fixture("agent-plugins-demo")).unwrap();
         assert_eq!(ap.format, Format::AgentPlugins);
         assert_eq!(ap.skills[0].name, "cite");
         assert!(ap.servers[0].downloads);
+    }
+
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let target = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &target);
+            } else {
+                std::fs::copy(e.path(), target).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn claude_names_map_to_tools_here() {
+        let servers = vec!["db".to_string()];
+        assert_eq!(map_claude_tool("Bash", "p", &servers), vec!["run_shell"]);
+        assert_eq!(
+            map_claude_tool("mcp__db__query", "p", &servers),
+            vec!["p-db__query"]
+        );
+        assert_eq!(
+            map_claude_tool("mcp__other__x", "p", &servers),
+            vec!["other__x"]
+        );
+        assert!(map_claude_tool("NotebookEdit", "p", &servers).is_empty());
+        assert_eq!(
+            hook_matcher("Write|Edit", "p", &servers),
+            "write_file|search_replace"
+        );
+        assert_eq!(hook_matcher("mcp__db__.*", "p", &servers), "p-db__*");
+        assert_eq!(hook_matcher("*", "p", &servers), "");
+        assert_eq!(hook_matcher("Task", "p", &servers), NO_TOOL);
+        assert_eq!(claude_tool_name("search_replace"), "Edit");
+        assert_eq!(claude_tool_name("p-db__query"), "mcp__p-db__query");
+    }
+
+    #[test]
+    fn agents_load_and_hooks_wait_for_approval() {
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let src = tmp.path().join("claude-demo");
+        copy_dir(&fixture("claude-demo"), &src);
+        let local = preview_local(&data, &src).unwrap().local.unwrap();
+        let choice = Choice {
+            skills: true,
+            agents: true,
+            ..Default::default()
+        };
+        install(&data, None, Some(&local), &choice).unwrap();
+        // Agents come in as plugin:agent with tools and model mapped.
+        let agents = agents(&data);
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].name, "claude-demo:reviewer");
+        assert_eq!(agents[0].model, "fast");
+        assert_eq!(
+            agents[0].tools,
+            vec!["read_file", "grep", "search_code", "glob"]
+        );
+        assert!(agents[0].instructions.contains("Report each one"));
+        set_agents(&data, "claude-demo", false).unwrap();
+        assert!(super::agents(&data).is_empty());
+        // Hooks don't run until turned on.
+        assert!(hooks(&data).is_empty());
+        set_hooks(&data, "claude-demo", true).unwrap();
+        let h = hooks(&data);
+        assert_eq!(h.len(), 2);
+        let guard = h.iter().find(|h| h.event == HookEvent::PreToolUse).unwrap();
+        assert_eq!(guard.matcher, "run_shell");
+        assert!(guard.claude);
+        assert_eq!(guard.plugin.as_deref(), Some("Claude Demo"));
+        assert!(
+            guard
+                .command
+                .contains(&format!("{local}/scripts/guard.mjs"))
+        );
+        assert!(guard.env.contains(&(
+            "CLAUDE_PLUGIN_OPTION_LABEL".to_string(),
+            "Local".to_string()
+        )));
+        // Editing a script a hook runs stops the hooks until approved again.
+        std::fs::write(src.join("scripts/guard.mjs"), "process.exit(0)").unwrap();
+        let inst = get(&data, "claude-demo").unwrap();
+        let plugin = load(&data, &inst).unwrap();
+        assert!(inst.hooks_changed(&plugin) && !inst.hooks_approved(&plugin));
+        assert!(hooks(&data).is_empty());
+        // An update keeps hooks on only when nothing changed.
+        assert!(!preview_local(&data, &src).unwrap().hooks_on);
+        set_hooks(&data, "claude-demo", true).unwrap();
+        assert!(preview_local(&data, &src).unwrap().hooks_on);
+    }
+
+    /// Runs the fixture's Claude hooks through hooks.rs, as a turn does.
+    #[tokio::test]
+    async fn runs_claude_hooks_end_to_end() {
+        if std::process::Command::new("node")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            eprintln!("node not found; skipping");
+            return;
+        }
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let local = fixture("claude-demo")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        install(
+            &data,
+            None,
+            Some(&local),
+            &Choice {
+                hooks: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let list = hooks(&data);
+        let env = crate::hooks::HookEnv {
+            conversation_id: "c1",
+            turn_id: "t1",
+            workspace: Some(tmp.path()),
+        };
+        let run = |cmd: &str| serde_json::json!({ "command": cmd });
+        let denied = crate::hooks::pre_tool(&list, &env, "run_shell", &run("rm -rf /")).await;
+        assert_eq!(denied.decision, Some(crate::tools::Permission::Deny));
+        assert_eq!(
+            denied.reason().as_deref(),
+            Some("claude-demo refuses rm -rf")
+        );
+        assert!(
+            denied.runs[0]
+                .title()
+                .starts_with("Hook · Claude Demo · before run_shell")
+        );
+        let asked = crate::hooks::pre_tool(&list, &env, "run_shell", &run("git push")).await;
+        assert_eq!(asked.decision, Some(crate::tools::Permission::Ask));
+        let fine = crate::hooks::pre_tool(&list, &env, "run_shell", &run("ls")).await;
+        assert_eq!(fine.decision, None);
+        assert!(fine.runs[0].error.is_none(), "{:?}", fine.runs[0]);
+        let other = crate::hooks::pre_tool(&list, &env, "read_file", &run("rm -rf /")).await;
+        assert!(other.runs.is_empty(), "the matcher is Bash only");
+        let started = crate::hooks::turn_start(&list, &env, "hi", "m", true).await;
+        assert_eq!(started.context, vec!["Clock label: Local".to_string()]);
     }
 
     /// Starts the fixture's stdio server through the MCP manager, as the app

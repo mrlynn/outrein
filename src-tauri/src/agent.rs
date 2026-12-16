@@ -769,7 +769,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             .as_ref()
             .is_none_or(|p| p.allows(subagent::DELEGATE_TOOL))
     {
-        subagent::active(&state.db.lock().unwrap(), subagents_override())?
+        let from_plugins = crate::plugins::agents(&state.data_dir);
+        subagent::active_with(
+            &state.db.lock().unwrap(),
+            subagents_override(),
+            from_plugins,
+        )?
     } else {
         Vec::new()
     };
@@ -911,7 +916,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let mut prior: Vec<PriorTool> = Vec::new();
     let mut files_modified = false;
     let mut verify_failures = 0u32;
-    let turn_hooks = crate::hooks::active(&state.db.lock().unwrap())?;
+    let turn_hooks = crate::hooks::for_run(state)?;
     let hook_env = crate::hooks::HookEnv {
         conversation_id: &conv,
         turn_id: &turn_id,
@@ -2589,7 +2594,7 @@ async fn run_one(
     };
 
     // Hooks run first and may replace the arguments; rules then see the new ones.
-    let tool_hooks = crate::hooks::active(&state.db.lock().unwrap())?;
+    let tool_hooks = crate::hooks::for_run(state)?;
     let hook_env = crate::hooks::HookEnv {
         conversation_id: ctx.conv,
         turn_id: ctx.turn_id,

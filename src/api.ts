@@ -605,6 +605,29 @@ export interface PluginServer {
   hash: string;
 }
 
+/** A helper agent a plugin brings (`agents/*.md`). */
+export interface PluginAgent {
+  name: string;
+  description: string;
+  path: string;
+  /** As written: haiku, sonnet, opus, inherit, a model id, or empty. */
+  model: string;
+  /** As written, in the other agent's tool names. Empty: every tool. */
+  tools: string[];
+  notes: string[];
+}
+
+/** A hook a plugin declares, in Claude Code's format. */
+export interface PluginHook {
+  /** Claude's event name, such as PreToolUse. */
+  event: string;
+  /** The event it runs on here, or null when it won't run here. */
+  runsOn: HookEvent | null;
+  matcher: string;
+  command: string;
+  timeoutSecs: number;
+}
+
 /** One setting a plugin asks for (`userConfig` in its manifest). */
 export interface PluginConfigField {
   key: string;
@@ -638,6 +661,10 @@ export interface Plugin {
   skills: PluginSkill[];
   servers: PluginServer[];
   userConfig: PluginConfigField[];
+  agents: PluginAgent[];
+  hooks: PluginHook[];
+  /** Hash of the hooks that run here; empty when none do. */
+  hooksHash: string;
   unsupported: string[];
   problems: string[];
 }
@@ -658,6 +685,10 @@ export interface InstalledPlugin {
   config: PluginConfig;
   /** Secret settings saved in the Keychain (names only). */
   secrets: string[];
+  /** Its helper agents load (when Subagents are on). */
+  agentsOn: boolean;
+  /** The hooks hash the person approved. */
+  hooks: string | null;
 }
 
 export interface PluginServerView extends PluginServer {
@@ -677,6 +708,10 @@ export interface PluginView {
   plugin: Plugin | null;
   error: string | null;
   servers: PluginServerView[];
+  /** Its hooks are approved for what they run now. */
+  hooksOn: boolean;
+  /** Its hooks were approved but changed since, so they don't run. */
+  hooksChanged: boolean;
 }
 
 export interface PluginPreview {
@@ -691,6 +726,8 @@ export interface PluginPreview {
   skipped: string[];
   updateOf: string | null;
   serversOn: string[];
+  /** Hooks were on before and haven't changed. */
+  hooksOn: boolean;
   conflict: string | null;
   /** Settings saved by the install this replaces, to fill the form. */
   savedConfig: PluginConfig;
@@ -701,6 +738,10 @@ export interface PluginPreview {
 export interface PluginChoice {
   skills: boolean;
   servers: string[];
+  /** Load its helper agents. */
+  agents: boolean;
+  /** Run its hooks. */
+  hooks: boolean;
   /** A secret left empty keeps the saved one. */
   config: PluginConfig;
 }
@@ -2591,6 +2632,8 @@ export const api = {
   setPluginSkills: (id: string, enabled: boolean) => invoke<void>("set_plugin_skills", { id, enabled }),
   setPluginServer: (id: string, server: string, enabled: boolean) =>
     invoke<void>("set_plugin_server", { id, server, enabled }),
+  setPluginAgents: (id: string, enabled: boolean) => invoke<void>("set_plugin_agents", { id, enabled }),
+  setPluginHooks: (id: string, enabled: boolean) => invoke<void>("set_plugin_hooks", { id, enabled }),
   restartPlugin: (id: string) => invoke<void>("restart_plugin", { id }),
   removePlugin: (id: string, keepData: boolean) => invoke<void>("remove_plugin", { id, keepData }),
   checkPluginUpdate: (id: string) => invoke<PackUpdateCheck>("check_plugin_update", { id }),

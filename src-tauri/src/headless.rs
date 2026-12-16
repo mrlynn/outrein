@@ -173,6 +173,12 @@ enum PluginsCmd {
         /// Leave the plugin's skills and commands off.
         #[arg(long)]
         no_skills: bool,
+        /// Leave the plugin's helper agents off.
+        #[arg(long)]
+        no_agents: bool,
+        /// Run the plugin's hooks. Default: off.
+        #[arg(long)]
+        hooks: bool,
         /// List what the plugin holds without installing it.
         #[arg(long)]
         dry_run: bool,
@@ -197,6 +203,18 @@ enum PluginsCmd {
     Server {
         id: String,
         server: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// Turn a plugin's hooks on (approving what they run now) or off.
+    Hooks {
+        id: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// Turn a plugin's helper agents on or off.
+    Agents {
+        id: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
@@ -1681,10 +1699,26 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                         ),
                         Err(_) => (Vec::new(), Vec::new()),
                     };
+                    let (agents, hooks) = match &plugin {
+                        Ok(p) => (
+                            p.agents
+                                .iter()
+                                .map(|a| format!("{}:{}", inst.id, a.name))
+                                .collect::<Vec<_>>(),
+                            serde_json::json!({
+                                "count": p.hooks.len(),
+                                "on": inst.hooks_approved(p),
+                                "changed": inst.hooks_changed(p),
+                            }),
+                        ),
+                        Err(_) => (Vec::new(), Value::Null),
+                    };
                     serde_json::json!({
                         "installed": inst,
                         "skills": skills,
                         "servers": servers,
+                        "agents": agents,
+                        "hooks": hooks,
                         "error": plugin.err().map(|e| e.to_string()),
                     })
                 })
@@ -1695,6 +1729,8 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             source,
             servers,
             no_skills,
+            no_agents,
+            hooks,
             dry_run,
             set,
         } => {
@@ -1718,6 +1754,8 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             let choice = plugins::Choice {
                 skills: !no_skills,
                 servers,
+                agents: !no_agents,
+                hooks,
                 config: plugin_settings(&set)?,
             };
             Outcome::plain(plugins::install(
@@ -1733,6 +1771,8 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             let choice = plugins::Choice {
                 skills: before.skills_on,
                 servers: preview.servers_on.clone(),
+                agents: before.agents_on,
+                hooks: preview.hooks_on,
                 config: before.config.clone(),
             };
             Outcome::plain(plugins::install(
@@ -1755,6 +1795,12 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 "settings": inst.config,
                 "secretsSaved": inst.secrets,
             }))
+        }
+        PluginsCmd::Hooks { id, state } => {
+            Outcome::plain(plugins::set_hooks(dir, &id, state == "on")?)
+        }
+        PluginsCmd::Agents { id, state } => {
+            Outcome::plain(plugins::set_agents(dir, &id, state == "on")?)
         }
         PluginsCmd::Enable { id } => Outcome::plain(plugins::set_enabled(dir, &id, true)?),
         PluginsCmd::Disable { id } => Outcome::plain(plugins::set_enabled(dir, &id, false)?),
