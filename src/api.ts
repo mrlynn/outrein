@@ -1583,6 +1583,18 @@ export interface Release {
   /** Ollama library size tags, such as "8b". */
   sizes: string[];
   url: string;
+  /** uncensored, merge, finetune, base, instruct, tools. */
+  flags: string[];
+  /** Ways to run it on a Mac that were found: gguf, mlx, ollama. */
+  formats: string[];
+  formatsChecked: boolean;
+  /** Needs more than this Mac has for models at Q4_K_M, with cache. */
+  tooBig: boolean;
+  /** Runs on this Mac and ranks among the picks. Only these are featured. */
+  featured: boolean;
+  score: number;
+  /** One line on why it is or is not featured. */
+  vetting: string | null;
 }
 
 export interface ReleaseFeed {
@@ -1591,6 +1603,10 @@ export interface ReleaseFeed {
   fromCache: boolean;
   failed: string[];
   detectedVramGb: number | null;
+  /** The memory picks must fit in, in GB. */
+  vetBudgetGb: number;
+  /** True when this Mac's memory is unknown and a typical 64 GB Mac stood in. */
+  vetBudgetTypical: boolean;
 }
 
 export interface ExplorePage {

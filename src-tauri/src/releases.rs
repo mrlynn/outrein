@@ -14,6 +14,7 @@ use crate::catalog;
 use crate::error::{AppError, AppResult};
 use crate::huggingface::{self, Hub, HubSummary};
 use crate::ollama::{self, VramFit};
+use crate::vetting;
 
 /// Labs that publish open weights. The feed asks each for its newest repos.
 pub const WATCHLIST: &[&str] = &[
@@ -89,6 +90,20 @@ pub struct Release {
     pub sizes: Vec<String>,
     /// The release's page on the web.
     pub url: String,
+    /// uncensored, merge, finetune, base, instruct, tools. See `vetting::flags_of`.
+    pub flags: Vec<String>,
+    /// Ways to run it on a Mac that were found: gguf, mlx, ollama.
+    pub formats: Vec<String>,
+    /// True once the Hub was asked for GGUF and MLX versions.
+    pub formats_checked: bool,
+    /// Needs more than this Mac has for models at Q4_K_M, with cache.
+    pub too_big: bool,
+    /// Runs on this Mac and ranks among the picks: the ticker shows only these.
+    pub featured: bool,
+    /// Ranking score from `vetting::score`.
+    pub score: i32,
+    /// One line on why it is or is not featured.
+    pub vetting: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +116,10 @@ pub struct ReleaseFeed {
     /// Sources that could not be read, such as `Qwen` or `trending`.
     pub failed: Vec<String>,
     pub detected_vram_gb: Option<f64>,
+    /// The memory picks must fit in, in GB.
+    pub vet_budget_gb: f64,
+    /// True when this Mac's memory is unknown and a typical 64 GB Mac stood in.
+    pub vet_budget_typical: bool,
 }
 
 /// One answer from the Hub, before cleanup.
@@ -251,6 +270,18 @@ fn release_from(
         pull_name: None,
         sizes: Vec::new(),
         url: format!("https://huggingface.co/{}", row.id),
+        flags: vetting::flags_of(
+            &publisher,
+            &name,
+            &row.tags,
+            !on_watchlist(&publisher, watchlist),
+        ),
+        formats: Vec::new(),
+        formats_checked: false,
+        too_big: false,
+        featured: false,
+        score: 0,
+        vetting: None,
         released_at: row.created_at.clone().unwrap_or_default(),
         publisher,
         name,
@@ -423,6 +454,10 @@ pub async fn load_feed(
         }
         Err(_) => failed.push("Ollama library".into()),
     }
+    let (vet_budget, typical) = vetting::vet_budget(budget);
+    add_sizes(db, hub, &mut releases, vet_budget).await;
+    add_formats(db, hub, &mut releases, vet_budget).await;
+    vetting::vet_all(&mut releases, vet_budget);
     add_summaries(db, hub, &mut releases).await;
     ReleaseFeed {
         releases,
@@ -430,7 +465,98 @@ pub async fn load_feed(
         from_cache: !bodies.is_empty() && all_cached,
         failed,
         detected_vram_gb: ollama::detect_vram_bytes().map(ollama::bytes_to_gb),
+        vet_budget_gb: ollama::bytes_to_gb(vet_budget),
+        vet_budget_typical: typical,
     }
+}
+
+/// How many releases with no size in their name get one from the Hub.
+const SIZE_LIMIT: usize = 16;
+/// How many releases get checked for GGUF and MLX versions.
+const FORMAT_LIMIT: usize = 24;
+const SIZE_TTL_SECS: i64 = 7 * 24 * 60 * 60;
+
+/// Reads the parameter count from the Hub for releases whose name does not
+/// carry one, such as `DeepSeek-V4.1-Flash`, so their size is known.
+async fn add_sizes(db: &Mutex<Connection>, hub: &Hub, releases: &mut [Release], budget: u64) {
+    let wanted: Vec<usize> =
+        vetting::check_order(releases, u64::MAX, |r| r.estimate_bytes.is_none())
+            .into_iter()
+            .take(SIZE_LIMIT)
+            .collect();
+    let reads = wanted.iter().map(|&i| {
+        let repo = releases[i].repo.clone();
+        async move {
+            let key = format!("releases:size:{repo}");
+            (
+                i,
+                catalog::cached_text(db, hub.model(&repo), &key, SIZE_TTL_SECS).await,
+            )
+        }
+    });
+    for (i, answer) in futures_util::future::join_all(reads).await {
+        let Ok((body, _)) = answer else { continue };
+        let Some(params) = huggingface::parse_model(&body)
+            .ok()
+            .and_then(|m| m.parameter_count)
+        else {
+            continue;
+        };
+        let r = &mut releases[i];
+        r.estimate_bytes = catalog::weight_bytes(None, Some(params), Some("Q4_K_M"));
+        if r.parameter_label.is_none() {
+            r.parameter_label = Some(param_label(params));
+        }
+        r.fit = r.estimate_bytes.map(|b| ollama::classify_fit(b, budget));
+    }
+}
+
+/// "763B", "8B", "270M".
+pub fn param_label(n: u64) -> String {
+    if n >= 1_000_000_000 {
+        let b = n as f64 / 1e9;
+        if b >= 10.0 {
+            format!("{b:.0}B")
+        } else {
+            format!("{b:.1}B").replace(".0B", "B")
+        }
+    } else {
+        format!("{}M", n / 1_000_000)
+    }
+}
+
+/// Asks the Hub for quantized versions of the releases that could be featured,
+/// and keeps which formats turned up: GGUF for Ollama and llama.cpp, MLX.
+async fn add_formats(db: &Mutex<Connection>, hub: &Hub, releases: &mut [Release], budget: u64) {
+    let wanted: Vec<usize> = vetting::check_order(releases, budget, |r| r.estimate_bytes.is_some())
+        .into_iter()
+        .take(FORMAT_LIMIT)
+        .collect();
+    let reads = wanted.iter().map(|&i| {
+        let repo = releases[i].repo.clone();
+        async move {
+            let key = format!("releases:formats:{repo}");
+            (
+                i,
+                catalog::cached_text(db, hub.quantized_versions(&repo), &key, TTL_SECS).await,
+            )
+        }
+    });
+    for (i, answer) in futures_util::future::join_all(reads).await {
+        let Ok((body, _)) = answer else { continue };
+        let Ok(rows) = huggingface::parse_search(&body) else {
+            continue;
+        };
+        releases[i].formats = formats_of(&rows);
+        releases[i].formats_checked = true;
+    }
+}
+
+pub fn formats_of(rows: &[HubSummary]) -> Vec<String> {
+    vetting::formats_in(
+        rows.iter()
+            .map(|r| (r.tags.as_slice(), r.library.as_deref())),
+    )
 }
 
 /// How many Hugging Face releases get a summary from their model card.
@@ -705,6 +831,13 @@ pub fn parse_ollama_search(html: &str, now: DateTime<Utc>, budget: Option<u64>) 
             pull_name: Some(slug.clone()),
             sizes,
             url: format!("https://ollama.com{href}"),
+            flags: vetting::flags_of("ollama", &slug, &[], false),
+            formats: vec!["ollama".into()],
+            formats_checked: true,
+            too_big: false,
+            featured: false,
+            score: 0,
+            vetting: None,
         });
     }
     out
@@ -941,6 +1074,17 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert!(hits[0].trending);
         assert_eq!(hits[0].fit, None);
+    }
+
+    #[test]
+    fn finds_gguf_versions_and_labels_sizes() {
+        let rows =
+            huggingface::parse_search(include_str!("../fixtures/hf_variant_search.json")).unwrap();
+        assert_eq!(formats_of(&rows), vec!["gguf".to_string()]);
+        assert_eq!(param_label(763_200_000_000), "763B");
+        assert_eq!(param_label(8_000_000_000), "8B");
+        assert_eq!(param_label(1_500_000_000), "1.5B");
+        assert_eq!(param_label(270_000_000), "270M");
     }
 
     #[test]
