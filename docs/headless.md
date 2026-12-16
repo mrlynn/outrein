@@ -26,6 +26,8 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `card export ID` / `card import FILE` | Prints a card's portable JSON, or saves one. |
 | `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules\|chats\|goals` | Prints what the app knows about. |
 | `transcript ID [-o FILE] [--no-tools] [--max-result N]` | Exports a chat as Markdown: messages, models and tool calls with results. Without `-o` the Markdown is in the result's `markdown` field. |
+| `ratchet charter\|show\|approve\|reset PROJECT` | The self-improvement charter. See [Ratchet](ratchet.md). |
+| `fitness --baseline BIN --candidate BIN -m MODEL` | Compares two builds on the bench, tier by tier, and says whether to keep the candidate. See [Fitness](fitness.md). |
 | `sleep -m MODEL` | Runs a real Sleep night, the same one the app runs: memory changes wait in the Dream Journal for Morning review, and facts go into the wikis of projects that have one turned on. Prints the night's journal entry, whose `night.status` says done, woken or failed. |
 | `sleep --dry-run -m MODEL` | Sleep mode, Phase 0: reads recent chats, memories and projects and prints the memory and wiki changes a night would propose, with timings. Writes nothing. See [Sleep Phase 0](#sleep-phase-0). |
 
@@ -105,6 +107,7 @@ Gates make a regression fail a CI job:
 
 - `probes --min-pass-rate 0.8` fails when under 80% of results pass. The result carries `"gate": {"passed": false, "reason": "3 of 5 passed (60%), minimum 80%"}`.
 - `card rerun ID --fail-on-difference` fails when any result flips between pass and fail.
+- `fitness` fails unless the candidate is kept at the last tier asked for.
 - `goal` fails unless the goal's check passed. The gate's reason says why it stopped: out of budget, stuck, stopped or failed.
 
 ## Examples

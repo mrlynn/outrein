@@ -621,6 +621,19 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
+    // v35: cached bench runs for the fitness harness (fitness.rs), keyed by
+    // what decides a result: binary, model build, tasks, tier and repeat.
+    r#"
+    CREATE TABLE fitness_runs (
+        key TEXT PRIMARY KEY,
+        binary_hash TEXT NOT NULL,
+        model TEXT NOT NULL,
+        tier INTEGER NOT NULL,
+        repeat INTEGER NOT NULL,
+        rows TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
