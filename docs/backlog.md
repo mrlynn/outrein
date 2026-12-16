@@ -1,6 +1,6 @@
 # Self-improvement (Ratchet): the backlog
 
-The backlog is the list of things the loop could work on next. It sits under the charter on the project page. [Cycles](ratchet-cycle.md) work through approved items in the tune lane. Fix and tool items wait for the code lanes.
+The backlog is the list of things the loop could work on next. It sits under the charter on the project page. [Cycles](ratchet-cycle.md) work through approved items: tune items as settings changes, fix and tool items as code changes on a branch.
 
 ## Where ideas come from
 
