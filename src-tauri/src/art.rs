@@ -1,4 +1,4 @@
-//! Terminal art for the command line: the 01A mark and wordmark, and ASCII
+//! Terminal art for the command line: the Outrein mark and wordmark, and ASCII
 //! takes on the app's engraved plates (`src/art/engrave.ts`) and empty-state
 //! vignettes (`src/art/vignette.ts`).
 //!
@@ -282,7 +282,7 @@ fn logo(style: &Style) -> String {
     } else {
         format!(
             "{} {}\n",
-            paint(style, green(style), "(H)"),
+            paint(style, green(style), "(R)"),
             paint(style, BOLD, "Outrein")
         )
     }

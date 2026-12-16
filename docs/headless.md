@@ -39,7 +39,7 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 
 ## Terminal art
 
-`art [logo|banner|compact|dawn|night|dreaming|tree|path|lantern|fields|windmill|dusk|window|harbor|gate]` prints the 01A mark and wordmark, or an ASCII take on one of the app's engraved plates, empty-state vignettes and home-screen greeting plates. It is the one command that prints no JSON. Without a piece it prints them all. `--ascii` keeps to plain ASCII and `--width N` fits N columns (plates crop from both sides; `logo` picks the big banner, the compact lockup or one line).
+`art [logo|banner|compact|dawn|night|dreaming|tree|path|lantern|fields|windmill|dusk|window|harbor|gate]` prints the Outrein mark and wordmark, or an ASCII take on one of the app's engraved plates, empty-state vignettes and home-screen greeting plates. It is the one command that prints no JSON. Without a piece it prints them all. `--ascii` keeps to plain ASCII and `--width N` fits N columns (plates crop from both sides; `logo` picks the big banner, the compact lockup or one line).
 
 Elsewhere art never touches stdout's JSON. `outrein --help` shows the logo above the help when stdout is a terminal, `sleep` shows the dreaming plate and `goal` the path vignette on stderr when stderr is a terminal, so pipes, CI logs and `--jsonl` readers see nothing new.
 
