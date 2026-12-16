@@ -59,6 +59,34 @@ Each plugin's row shows about how many tokens it adds to every request where it'
 
 Settings and each project page warn when a request there would carry more than about **40 tools**, or when plugins take more than **15%** of the context window, naming the costliest plugins first. Settings measures chats outside a project against the default window. A project page measures against its model's window.
 
+## Panels
+
+A plugin can add panels: small HTML pages that open beside a chat. They are an OpenHarness extra, declared in the manifest under `extensions."dev.openharness"`:
+
+```json
+{
+  "name": "claude-demo",
+  "extensions": {
+    "dev.openharness": {
+      "panels": [{ "id": "clock", "title": "Clock", "entry": "./panel/index.html" }]
+    }
+  }
+}
+```
+
+The panel button above a chat (or ⌘K, *Open Clock Panel*) lists the panels of plugins that are on there. A panel opens in place of the files pane and is read from disk only then.
+
+A panel runs in a sandboxed frame. It has no network, no same-origin access, and no way to load anything. The page's own `<script src>`, `<link rel="stylesheet">` and `<img src>` files from the plugin folder are folded into it when it opens, up to 2 MB. It talks to the app only through `window.openharness`, and the app checks every call:
+
+| Call | What it does |
+| --- | --- |
+| `theme()` | The app's colours and fonts. They are also set as `--oh-*` CSS variables, and the page gets an `openharness:theme` event when they change. |
+| `callTool(name, args)` | Runs one of this plugin's own MCP tools, by its name on the server (`now`). Its setting in Agent & Tools applies. Deny refuses. Ask shows **Allow once / Deny** in the panel. No other plugin's tools and no built-in ones. Resolves to `{ ok, output }`. |
+| `insertText(text)` | Puts text in the message box (up to 20,000 characters). It never sends. |
+| `workspace()` | The chat's folder path, or `null`. |
+
+Hooks don't run for a panel's tool calls, and nothing a panel does reaches the model unless you send it. `src-tauri/fixtures/plugins/claude-demo/panel/` is a working example.
+
 ## Hooks
 
 Plugin hooks are written for Claude Code and run through an adapter, so existing scripts work unchanged:
@@ -123,6 +151,8 @@ openharness plugins scope my-plugin except --project Breakout
 openharness plugins scope my-plugin everywhere
 openharness plugins cost [--project Garden] [--model qwen3:8b]  # tokens and tools per plugin
 openharness plugins suggest ~/code/garden [--project Garden]    # what .claude/settings.json asks for
+openharness plugins panels [--project Garden]          # panels that are on there
+openharness plugins panels --html claude-demo/clock    # the page a panel opens with
 openharness plugins marketplace add anthropics/claude-plugins-official
 openharness plugins marketplace browse claude-plugins-official
 openharness plugins add hookify@claude-plugins-official

@@ -193,10 +193,24 @@ pub struct Plugin {
     /// Hash of the hooks that run here. Turning hooks on approves this hash.
     #[serde(default)]
     pub hooks_hash: String,
+    /// Panels it adds (`extensions."dev.openharness".panels`).
+    #[serde(default)]
+    pub panels: Vec<PluginPanel>,
     /// Parts of the plugin this version doesn't use, such as "2 agents".
     pub unsupported: Vec<String>,
     /// Problems with the manifest: bad paths, unreadable files, and so on.
     pub problems: Vec<String>,
+}
+
+/// A panel a plugin adds: one HTML page from its folder, opened beside the
+/// chat in a sandboxed frame with no network.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPanel {
+    pub id: String,
+    pub title: String,
+    /// The HTML file, relative to the plugin folder.
+    pub entry: String,
 }
 
 impl Plugin {
@@ -574,6 +588,7 @@ pub fn scan(root: &Path) -> AppResult<Plugin> {
     let mut unsupported = find_unsupported(root, m);
     let hooks = read_hooks(root, m, &mut problems, &mut unsupported);
     let hooks_hash = hash_hooks(root, &hooks);
+    let panels = read_panels(root, m, &mut problems);
 
     let plugin = Plugin {
         name,
@@ -590,6 +605,7 @@ pub fn scan(root: &Path) -> AppResult<Plugin> {
         agents,
         hooks,
         hooks_hash,
+        panels,
         unsupported,
         problems,
     };
@@ -987,6 +1003,217 @@ fn find_unsupported(root: &Path, m: Option<&Value>) -> Vec<String> {
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// Panels
+
+/// The key this app's own manifest extras live under.
+pub const EXTENSION_KEY: &str = "dev.openharness";
+
+/// `extensions."dev.openharness".panels`: `[{ id, title, entry }]`.
+fn read_panels(root: &Path, m: Option<&Value>, problems: &mut Vec<String>) -> Vec<PluginPanel> {
+    let Some(list) = m
+        .and_then(|m| m.get("extensions"))
+        .and_then(|e| e.get(EXTENSION_KEY))
+        .and_then(|e| e.get("panels"))
+    else {
+        return Vec::new();
+    };
+    let Some(list) = list.as_array() else {
+        problems.push("panels should be a list".into());
+        return Vec::new();
+    };
+    let mut out: Vec<PluginPanel> = Vec::new();
+    for v in list {
+        let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+        if id.is_empty()
+            || id.len() > 48
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+        {
+            problems.push(format!(
+                "panel id `{id}` should be lowercase letters, digits, - or _"
+            ));
+            continue;
+        }
+        if out.iter().any(|p| p.id == id) {
+            problems.push(format!("two panels are named `{id}`"));
+            continue;
+        }
+        let entry = v.get("entry").and_then(Value::as_str).unwrap_or("");
+        match resolve_in(root, entry) {
+            Ok(path) if path.is_file() && is_html(&path) => out.push(PluginPanel {
+                id: id.to_string(),
+                title: v
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or(id)
+                    .to_string(),
+                entry: rel_of(root, &path),
+            }),
+            Ok(_) => problems.push(format!("panel `{id}`: `{entry}` isn't an HTML file")),
+            Err(why) => problems.push(format!("panel `{id}`: {why}")),
+        }
+    }
+    out
+}
+
+fn is_html(p: &Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
+}
+
+/// Most bytes one panel may pull in from its folder, all files together.
+const PANEL_BYTES: usize = 2 * 1024 * 1024;
+
+/// A panel's page with its own scripts, styles and images folded in, so the
+/// sandboxed frame never loads anything: `<script src>`, `<link
+/// rel=stylesheet href>` and `<img src>` that name files in the plugin
+/// become inline. Anything else (other folders, the web) is left as written,
+/// and the frame's policy blocks it.
+pub fn panel_html(root: &Path, panel: &PluginPanel) -> AppResult<String> {
+    use base64::Engine;
+    let entry = resolve_in(root, &panel.entry).map_err(AppError::Other)?;
+    let html = std::fs::read_to_string(&entry).map_err(io)?;
+    let base = entry.parent().unwrap_or(root).to_path_buf();
+    let rel_base = base
+        .strip_prefix(root)
+        .map(|p| p.to_path_buf())
+        .unwrap_or_default();
+    let mut budget = PANEL_BYTES.saturating_sub(html.len());
+    let mut local = |src: &str| -> Option<(PathBuf, Vec<u8>)> {
+        if src.contains("://") || src.starts_with("//") || src.starts_with("data:") {
+            return None;
+        }
+        let rel = rel_base.join(src.trim_start_matches("./"));
+        let path = resolve_in(root, &rel.to_string_lossy()).ok()?;
+        let bytes = std::fs::read(&path).ok()?;
+        if bytes.len() > budget {
+            return None;
+        }
+        budget -= bytes.len();
+        Some((path, bytes))
+    };
+    let script = regex::Regex::new(
+        r#"(?is)<script\b([^>]*?)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*</script>"#,
+    )
+    .expect("script pattern");
+    let link = regex::Regex::new(r#"(?is)<link\b[^>]*?\brel\s*=\s*["']stylesheet["'][^>]*>"#)
+        .expect("link pattern");
+    let href = regex::Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#).expect("href pattern");
+    let img = regex::Regex::new(r#"(?is)(<img\b[^>]*?\bsrc\s*=\s*)["']([^"']+)["']"#)
+        .expect("img pattern");
+    let mut out = String::with_capacity(html.len());
+    let mut last = 0;
+    for c in script.captures_iter(&html) {
+        let m = c.get(0).unwrap();
+        out.push_str(&html[last..m.start()]);
+        match local(&c[2]) {
+            Some((_, bytes)) => {
+                let code = String::from_utf8_lossy(&bytes).replace("</script", "<\\/script");
+                let attrs = format!("{}{}", &c[1], &c[3]);
+                out.push_str(&format!("<script{attrs}>{code}</script>"));
+            }
+            None => out.push_str(m.as_str()),
+        }
+        last = m.end();
+    }
+    out.push_str(&html[last..]);
+    let html = out;
+    let mut out = String::with_capacity(html.len());
+    let mut last = 0;
+    for m in link.find_iter(&html) {
+        out.push_str(&html[last..m.start()]);
+        let inlined = href
+            .captures(m.as_str())
+            .and_then(|h| local(&h[1]))
+            .map(|(_, b)| format!("<style>{}</style>", String::from_utf8_lossy(&b)));
+        out.push_str(inlined.as_deref().unwrap_or(m.as_str()));
+        last = m.end();
+    }
+    out.push_str(&html[last..]);
+    let html = out;
+    let mut out = String::with_capacity(html.len());
+    let mut last = 0;
+    for c in img.captures_iter(&html) {
+        let m = c.get(0).unwrap();
+        out.push_str(&html[last..m.start()]);
+        let data = local(&c[2]).map(|(path, bytes)| {
+            let mime = match path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
+                Some("svg") => "image/svg+xml",
+                Some("png") => "image/png",
+                Some("jpg" | "jpeg") => "image/jpeg",
+                Some("gif") => "image/gif",
+                Some("webp") => "image/webp",
+                _ => "application/octet-stream",
+            };
+            format!(
+                "data:{mime};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )
+        });
+        match data {
+            Some(d) => out.push_str(&format!("{}\"{d}\"", &c[1])),
+            None => out.push_str(m.as_str()),
+        }
+        last = m.end();
+    }
+    out.push_str(&html[last..]);
+    Ok(out)
+}
+
+/// A panel someone can open here: the plugin is enabled and on in this place.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelEntry {
+    pub plugin: String,
+    pub plugin_name: String,
+    #[serde(flatten)]
+    pub panel: PluginPanel,
+}
+
+/// The panels of plugins that are on in `project`.
+pub fn panels(data_dir: &Path, project: Option<&str>) -> Vec<PanelEntry> {
+    let mut out = Vec::new();
+    for inst in list(data_dir)
+        .into_iter()
+        .filter(|i| i.enabled && i.scope.allows(project))
+    {
+        let Ok(plugin) = load(data_dir, &inst) else {
+            continue;
+        };
+        for panel in plugin.panels {
+            out.push(PanelEntry {
+                plugin: inst.id.clone(),
+                plugin_name: inst.name.clone(),
+                panel,
+            });
+        }
+    }
+    out
+}
+
+/// One panel's page, ready for the frame.
+pub fn open_panel(data_dir: &Path, id: &str, panel: &str) -> AppResult<String> {
+    let inst = get(data_dir, id)?;
+    let root = root_of(data_dir, &inst);
+    let plugin = scan(&root)?;
+    let p = plugin
+        .panels
+        .iter()
+        .find(|p| p.id == panel)
+        .ok_or_else(|| AppError::Other(format!("{} has no panel `{panel}`", inst.name)))?;
+    panel_html(&root, p)
 }
 
 // ---------------------------------------------------------------------------
@@ -3595,6 +3822,86 @@ mod tests {
         // Nothing was turned on or installed by reading it.
         assert_eq!(list(&data).len(), 1);
         assert!(suggestions(&data, tmp.path(), None).is_empty());
+    }
+
+    #[test]
+    fn panels_load_with_their_files_folded_in() {
+        let root = fixture("claude-demo");
+        let plugin = scan(&root).unwrap();
+        assert!(plugin.problems.is_empty(), "{:?}", plugin.problems);
+        assert_eq!(
+            plugin.panels,
+            vec![PluginPanel {
+                id: "clock".into(),
+                title: "Clock".into(),
+                entry: "panel/index.html".into(),
+            }]
+        );
+        let html = panel_html(&root, &plugin.panels[0]).unwrap();
+        assert!(html.contains("openharness.callTool(\"now\""));
+        assert!(html.contains("<style>body {"));
+        assert!(html.contains("src=\"data:image/svg+xml;base64,"));
+        assert!(!html.contains("panel.js"));
+        assert!(!html.contains("panel.css"));
+
+        let tmp = Tmp::new();
+        let bad = tmp.path().join("bad");
+        write(
+            &bad,
+            &[
+                (
+                    "plugin.json",
+                    r#"{"name":"bad","extensions":{"dev.openharness":{"panels":[
+                        {"id":"Up Per","entry":"a.html"},
+                        {"id":"out","entry":"../a.html"},
+                        {"id":"txt","entry":"notes.txt"},
+                        {"id":"ok","entry":"a.html"},
+                        {"id":"ok","entry":"a.html"}
+                    ]}}}"#,
+                ),
+                (
+                    "a.html",
+                    "<script src=\"https://cdn.example/x.js\"></script><script src=\"../../etc/passwd\"></script>",
+                ),
+                ("notes.txt", "hi"),
+            ],
+        );
+        let plugin = scan(&bad).unwrap();
+        assert_eq!(plugin.panels.len(), 1);
+        assert_eq!(plugin.panels[0].title, "ok");
+        assert_eq!(plugin.problems.len(), 4, "{:?}", plugin.problems);
+        // Web and outside paths are left as written; the frame's policy blocks them.
+        let html = panel_html(&bad, &plugin.panels[0]).unwrap();
+        assert!(html.contains("https://cdn.example/x.js"));
+        assert!(html.contains("../../etc/passwd"));
+    }
+
+    #[test]
+    fn panels_follow_where_the_plugin_is_on() {
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let local = fixture("claude-demo")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        let choice = Choice {
+            scope: Some(Scope::Only {
+                projects: vec!["p1".into()],
+            }),
+            ..Default::default()
+        };
+        install(&data, None, Some(&local), &choice).unwrap();
+        assert!(panels(&data, None).is_empty());
+        let here = panels(&data, Some("p1"));
+        assert_eq!(here.len(), 1);
+        assert_eq!(here[0].plugin, "claude-demo");
+        assert!(
+            open_panel(&data, "claude-demo", "clock")
+                .unwrap()
+                .contains("<style>")
+        );
+        assert!(open_panel(&data, "claude-demo", "nope").is_err());
     }
 
     #[test]

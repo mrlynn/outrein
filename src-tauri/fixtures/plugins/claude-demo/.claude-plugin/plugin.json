@@ -2,7 +2,7 @@
   "name": "claude-demo",
   "displayName": "Claude Demo",
   "version": "0.1.0",
-  "description": "A Claude Code layout plugin used by OpenHarness tests: one skill, one command, one stdio MCP server.",
+  "description": "A Claude Code layout plugin used by OpenHarness tests: one skill, one command, one stdio MCP server, one panel.",
   "author": {
     "name": "OpenHarness"
   },
@@ -24,6 +24,17 @@
         "CLOCK_DATA": "${CLAUDE_PLUGIN_DATA}",
         "CLOCK_LABEL": "${user_config.label}"
       }
+    }
+  },
+  "extensions": {
+    "dev.openharness": {
+      "panels": [
+        {
+          "id": "clock",
+          "title": "Clock",
+          "entry": "./panel/index.html"
+        }
+      ]
     }
   }
 }

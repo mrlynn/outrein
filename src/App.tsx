@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
 import FilesPaneIcon from "@mui/icons-material/VerticalSplitOutlined";
+import PanelIcon from "@mui/icons-material/ExtensionOutlined";
 import NewChatIcon from "@mui/icons-material/EditNoteRounded";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
@@ -93,9 +94,10 @@ import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
 import { FilesPane } from "./components/ArtifactPanel";
+import { PluginPanelPane } from "./components/PluginPanelPane";
 import { ArtifactContext } from "./render/CodeBlock";
 import { baseName, chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
-import type { LibraryItem } from "./api";
+import type { LibraryItem, PanelEntry } from "./api";
 import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
@@ -501,6 +503,24 @@ export default function App() {
 
   const current = conversations.find((c) => c.id === selectedId);
   const workspace = selectedId ? (current?.workspace ?? null) : draftWorkspace;
+  // Plugin panels on where this chat is; one opens at a time, in place of the files pane.
+  const [panels, setPanels] = useState<PanelEntry[]>([]);
+  const [openPanel, setOpenPanel] = useState<PanelEntry | null>(null);
+  const [panelMenu, setPanelMenu] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    let on = true;
+    api
+      .listPluginPanels(selectedId)
+      .then((list) => {
+        if (!on) return;
+        setPanels(list);
+        setOpenPanel((p) => (p && list.some((x) => x.plugin === p.plugin && x.id === p.id) ? p : null));
+      })
+      .catch(() => on && setPanels([]));
+    return () => {
+      on = false;
+    };
+  }, [selectedId, current?.projectId, settingsOpen]);
   // Git state of the workspace: offers a worktree, and names the branch.
   const [gitState, setGitState] = useState<GitInfo | null>(null);
   const refreshGit = useCallback(() => {
@@ -1598,6 +1618,15 @@ export default function App() {
         keywords: m.backendName,
         run: () => setModel(m.key),
       })),
+      ...panels.map((p) => ({
+        id: `panel-${p.plugin}-${p.id}`,
+        section: "Actions",
+        title: `Open ${p.title} Panel`,
+        hint: p.pluginName,
+        keywords: `plugin panel ${p.pluginName}`,
+        icon: <PanelIcon />,
+        run: () => setOpenPanel(p),
+      })),
       ...profiles.map((p) => ({
         id: `p-${p.id}`,
         section: "Assistants",
@@ -1616,7 +1645,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, busy, lab, projects, projectPage, appearanceNow],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, busy, lab, projects, projectPage, appearanceNow, panels],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -2068,6 +2097,41 @@ export default function App() {
             )}
           </Box>
           <Box data-tauri-drag-region sx={{ display: "flex", justifyContent: "flex-end", gap: 0.25 }}>
+            {section === "chat" && view === "chat" && !pageProject && panels.length > 0 && (
+              <>
+                <Tooltip title={openPanel ? `Close ${openPanel.title}` : "Plugin panels"}>
+                  <IconButton
+                    size="small"
+                    aria-label={openPanel ? `Close ${openPanel.title} panel` : "Plugin panels"}
+                    aria-pressed={!!openPanel}
+                    onClick={(e) => (openPanel ? setOpenPanel(null) : panels.length === 1 ? setOpenPanel(panels[0]) : setPanelMenu(e.currentTarget))}
+                    sx={{
+                      color: openPanel ? "var(--oh-accent)" : "var(--oh-label-2)",
+                      bgcolor: openPanel ? "var(--oh-accent-soft)" : "transparent",
+                      "&:hover": { bgcolor: openPanel ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
+                    }}
+                  >
+                    <PanelIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Menu anchorEl={panelMenu} open={!!panelMenu} onClose={() => setPanelMenu(null)}>
+                  {panels.map((p) => (
+                    <MenuItem
+                      key={`${p.plugin}/${p.id}`}
+                      onClick={() => {
+                        setPanelMenu(null);
+                        setOpenPanel(p);
+                      }}
+                    >
+                      {p.title}
+                      <Typography component="span" sx={{ ml: 1, fontSize: 12.5, color: "var(--oh-label-3)" }}>
+                        {p.pluginName}
+                      </Typography>
+                    </MenuItem>
+                  ))}
+                </Menu>
+              </>
+            )}
             {section === "chat" && view === "chat" && !pageProject && !empty && (
               <Tooltip title={filesOpen ? "Hide files (⌃⌘I)" : `Show files${paneFiles.length ? ` · ${paneFiles.length}` : ""} (⌃⌘I)`}>
                 <IconButton
@@ -2370,7 +2434,19 @@ export default function App() {
               )}
             </ScreenFrame>
             )}
-            {filesOpen && !empty && (
+            {openPanel && (
+              <PluginPanelPane
+                entry={openPanel}
+                chat={selectedId}
+                workspace={workspace}
+                onInsert={(text) => {
+                  setDraft((d) => (d.trim() ? `${d}\n${text}` : text));
+                  focusComposer();
+                }}
+                onClose={() => setOpenPanel(null)}
+              />
+            )}
+            {!openPanel && filesOpen && !empty && (
               <FilesPane
                 artifact={artifact}
                 messages={run.messages}

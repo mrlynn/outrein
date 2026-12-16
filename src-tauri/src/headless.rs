@@ -233,6 +233,15 @@ enum PluginsCmd {
         #[arg(long)]
         model: Option<String>,
     },
+    /// List plugin panels that are on (in a project, with --project), or
+    /// write one panel's page, with its own files folded in, with --html.
+    Panels {
+        #[arg(long)]
+        project: Option<String>,
+        /// PLUGIN/PANEL: print that panel's page instead of the list.
+        #[arg(long, value_name = "PLUGIN/PANEL")]
+        html: Option<String>,
+    },
     /// Plugins a folder's .claude/settings.json asks for (enabledPlugins).
     /// Lists them; installs and turns on nothing.
     Suggest {
@@ -1892,6 +1901,19 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             let budget = crate::plugin_budget_for(state, project.as_deref(), model).await;
             stop_mcp(state).await;
             Outcome::plain(budget?)
+        }
+        PluginsCmd::Panels { project, html } => {
+            if let Some(which) = html {
+                let (id, panel) = which
+                    .split_once('/')
+                    .ok_or_else(|| AppError::Other("--html takes PLUGIN/PANEL".into()))?;
+                return Outcome::plain(plugins::open_panel(dir, id, panel)?);
+            }
+            let project = match project {
+                Some(p) => Some(find_project(&state.db.lock().unwrap(), &p)?.id),
+                None => None,
+            };
+            Outcome::plain(plugins::panels(dir, project.as_deref()))
         }
         PluginsCmd::Suggest { folder, project } => {
             let project = match project {

@@ -40,7 +40,8 @@ import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skil
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { PluginDialog } from "./components/PluginDialog";
 import { PluginsSection } from "./components/PluginsSection";
-import { MARKETS_PREVIEW, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
+import { PluginPanelPane } from "./components/PluginPanelPane";
+import { MARKETS_PREVIEW, PANEL_ENTRY, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
@@ -1231,6 +1232,8 @@ type Screen =
   | "plugin-settings"
   | "plugin-market"
   | "plugin-scope"
+  | "plugin-panel"
+  | "plugin-panel-ask"
   | "slash"
   | "subagent-ask"
   | "folder-ask"
@@ -1394,6 +1397,8 @@ function screenFromHash(): Screen {
     case "plugin-settings":
     case "plugin-market":
     case "plugin-scope":
+    case "plugin-panel":
+    case "plugin-panel-ask":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1518,6 +1523,8 @@ function sectionFor(screen: Screen): Section {
     case "plugin-settings":
     case "plugin-market":
     case "plugin-scope":
+    case "plugin-panel":
+    case "plugin-panel-ask":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -2839,6 +2846,7 @@ function PreviewScreens() {
             />
           </Box>
         )}
+        {(screen === "plugin-panel" || screen === "plugin-panel-ask") && <PanelScreen ask={screen === "plugin-panel-ask"} />}
         {screen === "artifact" && (
           <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             <ScreenFrame
@@ -3367,3 +3375,31 @@ function PlatesScreen() {
     </Box>
   );
 }
+
+/** A chat with the demo plugin's Clock panel open; tool calls are answered here. */
+function PanelScreen({ ask }: { ask: boolean }) {
+  const [draft, setDraft] = useState("");
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+      <ScreenFrame
+        title="Tip calculator"
+        active
+        column
+        footer={<Composer value={draft} onChange={setDraft} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen2.5-coder:14b" modelControl={<ComposerModelButton name="qwen2.5-coder:14b" onClick={() => {}} />} />}
+      >
+        <MessageList messages={ARTIFACT_CHAT} streamingText={null} streamingModel="ollama::qwen2.5-coder:14b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
+      </ScreenFrame>
+      <PluginPanelPane
+        entry={PANEL_ENTRY}
+        chat={null}
+        workspace="/Users/michael/code/tips"
+        onInsert={(t) => setDraft((d) => (d ? `${d}\n${t}` : t))}
+        onClose={() => {}}
+        fixtureHtml={PANEL_HTML}
+        fixtureTool={() => ({ ok: true, output: "Local 2026-12-16T09:30:12Z", needsApproval: false, tool: "claude-demo-clock__now" })}
+        fixtureAsk={ask ? { tool: "claude-demo-clock__now", args: {} } : undefined}
+      />
+    </Box>
+  );
+}
+
