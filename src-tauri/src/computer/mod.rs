@@ -71,7 +71,7 @@ pub(crate) const SETTLE: Duration = Duration::from_millis(350);
 /// Shells and script runners would get round the command sandbox and rules;
 /// the rest hold passwords or change the system.
 pub const NEVER: &[(&str, &str)] = &[
-    ("dev.openharness.app", "OpenHarness can't drive itself"),
+    ("com.outrein.app", "Outrein can't drive itself"),
     (
         "com.apple.systempreferences",
         "System Settings changes the whole Mac",
@@ -606,12 +606,12 @@ pub fn target(
         ));
     }
     if app.pid != 0 && app.pid == std::process::id() as i32 {
-        return Err("Error: OpenHarness can't drive itself.".into());
+        return Err("Error: Outrein can't drive itself.".into());
     }
     Ok(app)
 }
 
-const NOT_TRUSTED: &str = "Error: OpenHarness doesn't have Accessibility access yet. Tell the person to turn it on in Settings › Agent & Tools › Computer use, then try again.";
+const NOT_TRUSTED: &str = "Error: Outrein doesn't have Accessibility access yet. Tell the person to turn it on in Settings › Agent & Tools › Computer use, then try again.";
 
 /// `ui_read`: the outline of the app's windows.
 pub fn read(desktop: &dyn Desktop, conv: &str, app: &AppInfo, args: &Value) -> (bool, String) {
@@ -668,7 +668,7 @@ pub fn thin(conv: &str) -> bool {
     })
 }
 
-pub const NO_SCREEN: &str = "Error: OpenHarness doesn't have Screen Recording access, so it can't see the window. Ask the person to turn it on in Settings › Computer use (or System Settings › Privacy & Security › Screen & System Audio Recording), then try again. ui_read still works.";
+pub const NO_SCREEN: &str = "Error: Outrein doesn't have Screen Recording access, so it can't see the window. Ask the person to turn it on in Settings › Computer use (or System Settings › Privacy & Security › Screen & System Audio Recording), then try again. ui_read still works.";
 
 /// `ui_screenshot`, and the picture a read adds: the app's front window, with
 /// the refs from the chat's latest read of that app drawn on it.
@@ -1640,7 +1640,7 @@ mod tests {
             "com.apple.Terminal",
             "com.googlecode.iterm2",
             "com.apple.keychainaccess",
-            "dev.openharness.app",
+            "com.outrein.app",
             "com.apple.systempreferences",
         ] {
             assert!(never_allowed(id).is_some(), "{id}");
@@ -2219,7 +2219,7 @@ mod mac_e2e {
         assert!(ok, "{text}");
         let pic = pic.unwrap();
         assert!(pic.marks >= 10, "{text}");
-        let path = std::env::temp_dir().join("openharness-calculator-marks.jpg");
+        let path = std::env::temp_dir().join("outrein-calculator-marks.jpg");
         std::fs::write(
             &path,
             base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &pic.base64)
@@ -2259,12 +2259,12 @@ mod mac_e2e {
             desktop,
             conv,
             &app,
-            &json!({"ref": area, "text": "Hello from OpenHarness"}),
+            &json!({"ref": area, "text": "Hello from Outrein"}),
         );
         println!("{out}");
         assert!(ok, "{out}");
         let (_, after) = read(desktop, conv, &app, &json!({}));
-        assert!(after.contains("Hello from OpenHarness"), "{after}");
+        assert!(after.contains("Hello from Outrein"), "{after}");
         forget(conv);
     }
 }

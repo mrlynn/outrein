@@ -180,7 +180,7 @@ pub fn explainers() -> Vec<Explainer> {
         Explainer {
             id: "tool_calling".into(),
             title: "Tool calling".into(),
-            body: "Tool calling is how a model asks the harness to do something: read a file, run a command, fetch a page. Native tool calling sends a schema and gets structured calls back. Prompt tool calling writes the same schema into the system prompt and reads <tool_call> blocks out of the reply. OpenHarness can do either.".into(),
+            body: "Tool calling is how a model asks the harness to do something: read a file, run a command, fetch a page. Native tool calling sends a schema and gets structured calls back. Prompt tool calling writes the same schema into the system prompt and reads <tool_call> blocks out of the reply. Outrein can do either.".into(),
         },
         Explainer {
             id: "agent_loop".into(),
@@ -832,7 +832,7 @@ fn pull_block_note(model: &HubModel) -> Option<String> {
             )
         } else {
             Some(
-                "The file list did not load, so OpenHarness cannot tell whether Ollama can install this repo. Open it again when Hugging Face is reachable."
+                "The file list did not load, so Outrein cannot tell whether Ollama can install this repo. Open it again when Hugging Face is reachable."
                     .into(),
             )
         }
@@ -1185,8 +1185,8 @@ fn quantization_note(quant: Option<&str>) -> String {
 fn tool_note(tool: &str) -> String {
     match tool {
         "native" => "It advertises native tool calling, so the harness can send tool schemas and read structured tool calls.".into(),
-        "prompt" => "It does not advertise native tool calling. OpenHarness can still describe tools in the prompt and read tool-call blocks from the reply.".into(),
-        _ => "Tool calling was not declared. OpenHarness tries the native API first, then switches this model to the prompt format if the server refuses.".into(),
+        "prompt" => "It does not advertise native tool calling. Outrein can still describe tools in the prompt and read tool-call blocks from the reply.".into(),
+        _ => "Tool calling was not declared. Outrein tries the native API first, then switches this model to the prompt format if the server refuses.".into(),
     }
 }
 

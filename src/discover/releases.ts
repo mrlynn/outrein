@@ -2,9 +2,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, type Release, type ReleaseFeed } from "../api";
 
 /** When the person last opened the New releases list. Rows after it are "new". */
-export const SEEN_KEY = "openharness.releasesSeenAt";
+export const SEEN_KEY = "outrein.releasesSeenAt";
 /** Set to "off" to hide the home ticker. */
-export const TICKER_KEY = "openharness.releaseTicker";
+export const TICKER_KEY = "outrein.releaseTicker";
 
 const REFRESH_MS = 6 * 60 * 60 * 1000;
 
@@ -163,7 +163,7 @@ export function unseenCount(rows: Release[], since: number): number {
 }
 
 /** Fired on window when the ticker setting changes. */
-export const TICKER_EVENT = "openharness:release-ticker";
+export const TICKER_EVENT = "outrein:release-ticker";
 
 export function setTickerEnabled(on: boolean) {
   try {
@@ -245,9 +245,9 @@ export function useReleases(enabled = true): FeedState {
 }
 
 /** Set to "on" for a weekly notification about new coding models. Off by default. */
-export const NOTICE_KEY = "openharness.releaseNotice";
+export const NOTICE_KEY = "outrein.releaseNotice";
 /** When the last weekly notification went out. */
-export const NOTICE_AT_KEY = "openharness.releaseNoticeAt";
+export const NOTICE_AT_KEY = "outrein.releaseNoticeAt";
 
 const WEEK = 7 * DAY;
 
@@ -314,7 +314,7 @@ export function weeklyNotice(
 }
 
 /** The labs the feed follows, when the person changed the list. */
-export const WATCHLIST_KEY = "openharness.releaseWatchlist";
+export const WATCHLIST_KEY = "outrein.releaseWatchlist";
 
 export function customWatchlist(): string[] | null {
   try {

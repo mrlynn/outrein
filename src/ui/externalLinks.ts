@@ -1,6 +1,6 @@
 // Links to anything outside the app open in the person's default browser.
 // Without this, clicking a link in a reply (say, a dev server on
-// localhost:3002) would replace the OpenHarness window with that page.
+// localhost:3002) would replace the Outrein window with that page.
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 const EXTERNAL = /^(https?|mailto|tel):/i;

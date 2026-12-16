@@ -53,7 +53,7 @@ export function DrivingOverlay() {
             whiteSpace: "nowrap",
           }}
         >
-          OpenHarness is using {app} · Esc to stop
+          Outrein is using {app} · Esc to stop
         </Box>
       </Box>
     </Box>

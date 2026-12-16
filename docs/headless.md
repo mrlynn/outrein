@@ -4,7 +4,7 @@ The app's own binary doubles as a command-line tool. When its first argument is 
 
 ```sh
 # Put it on your PATH once
-ln -s /Applications/OpenHarness.app/Contents/MacOS/openharness /usr/local/bin/openharness
+ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein
 
 # During development
 cargo run --manifest-path src-tauri/Cargo.toml -- list models
@@ -29,7 +29,7 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `sleep -m MODEL` | Runs a real Sleep night, the same one the app runs: memory changes wait in the Dream Journal for Morning review, and facts go into the wikis of projects that have one turned on. Prints the night's journal entry, whose `night.status` says done, woken or failed. |
 | `sleep --dry-run -m MODEL` | Sleep mode, Phase 0: reads recent chats, memories and projects and prints the memory and wiki changes a night would propose, with timings. Writes nothing. See [Sleep Phase 0](#sleep-phase-0). |
 
-Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR` (without it, tools work in the chat's scratch folder, `~/Library/Application Support/dev.openharness.app/scratch/<chat id>`), `--add-dir DIR` (repeatable: another folder the tools may use, saved on the chat; a headless run never asks for other folders, so they stay closed), `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--subagents on|off` (offer the delegate tool whatever Settings say), `--skills on|off` (offer the skills catalog and `load_skill` whatever Settings say; a prompt starting with `/name` loads that skill either way), `--web-search on|off` (`off` hides `web_search`; `on` offers it when a provider is set up in Settings, and it is an Ask tool, so pair it with `--ask allow`), `--memory on|off` (`off` leaves out About you, memories and the `remember` tool for a clean run; on follows Settings › Memory), `--image-gen on|off` (`off` hides `image_generate` and `image_edit`; `on` offers them when an image backend is set up), `--image-review on|off` (a vision model checks each generated image and can ask for a redo), `--commit MESSAGE` (with `--review on --edits apply`, commit the applied files to git), `--max-steps N` (tool steps the turn may take before it stops without an answer, 5 to 500, or 0 for no limit; defaults to the Settings value, and to 50 when Settings say no limit, since nobody is there to press Stop. With or without a limit, a turn that repeats the same call with the same result four times stops and summarizes), `--no-tools`, `--no-mcp`, `--timeout SECS`, `--image PATH` (or `-i`, repeatable, up to 8), and `--file PATH` (or `-f`, repeatable, up to 10).
+Useful `run` options: `--model` (a `backend::model` key from `list models`), `--workspace DIR` (without it, tools work in the chat's scratch folder, `~/Library/Application Support/com.outrein.app/scratch/<chat id>`), `--add-dir DIR` (repeatable: another folder the tools may use, saved on the chat; a headless run never asks for other folders, so they stay closed), `--profile NAME`, `--conversation ID` to continue a chat, `--plan on|off`, `--review on|off`, `--subagents on|off` (offer the delegate tool whatever Settings say), `--skills on|off` (offer the skills catalog and `load_skill` whatever Settings say; a prompt starting with `/name` loads that skill either way), `--web-search on|off` (`off` hides `web_search`; `on` offers it when a provider is set up in Settings, and it is an Ask tool, so pair it with `--ask allow`), `--memory on|off` (`off` leaves out About you, memories and the `remember` tool for a clean run; on follows Settings › Memory), `--image-gen on|off` (`off` hides `image_generate` and `image_edit`; `on` offers them when an image backend is set up), `--image-review on|off` (a vision model checks each generated image and can ask for a redo), `--commit MESSAGE` (with `--review on --edits apply`, commit the applied files to git), `--max-steps N` (tool steps the turn may take before it stops without an answer, 5 to 500, or 0 for no limit; defaults to the Settings value, and to 50 when Settings say no limit, since nobody is there to press Stop. With or without a limit, a turn that repeats the same call with the same result four times stops and summarizes), `--no-tools`, `--no-mcp`, `--timeout SECS`, `--image PATH` (or `-i`, repeatable, up to 8), and `--file PATH` (or `-f`, repeatable, up to 10).
 
 `--image` attaches a PNG, JPEG, GIF or WebP file of up to 20 MB to the prompt. The model must support vision: Ollama models that list `vision` among their capabilities, models whose names mark them as vision models (llava, llama3.2-vision, gemma3 from 4B up, qwen2.5vl and others), or any model you marked with "This model can see" in the app's composer. A model without vision support fails the run with exit code 1 and a message that says why; the image is never sent.
 
@@ -41,11 +41,11 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 
 `art [logo|banner|compact|dawn|night|dreaming|tree|path|lantern|fields|windmill|dusk|window|harbor|gate]` prints the 01A mark and wordmark, or an ASCII take on one of the app's engraved plates, empty-state vignettes and home-screen greeting plates. It is the one command that prints no JSON. Without a piece it prints them all. `--ascii` keeps to plain ASCII and `--width N` fits N columns (plates crop from both sides; `logo` picks the big banner, the compact lockup or one line).
 
-Elsewhere art never touches stdout's JSON. `openharness --help` shows the logo above the help when stdout is a terminal, `sleep` shows the dreaming plate and `goal` the path vignette on stderr when stderr is a terminal, so pipes, CI logs and `--jsonl` readers see nothing new.
+Elsewhere art never touches stdout's JSON. `outrein --help` shows the logo above the help when stdout is a terminal, `sleep` shows the dreaming plate and `goal` the path vignette on stderr when stderr is a terminal, so pipes, CI logs and `--jsonl` readers see nothing new.
 
-Colour is the brand green, 24-bit when `COLORTERM` says so and 256-colour otherwise. `NO_COLOR` (any non-empty value) turns it off, and `CLICOLOR_FORCE` or `FORCE_COLOR` turn it on without a terminal. The block-glyph logo needs a UTF-8 locale (`LANG`, `LC_CTYPE` or `LC_ALL`); without one, or with `OPENHARNESS_ASCII=1`, the plain-ASCII outline takes its place. The art lives in `src-tauri/src/art/*.txt`.
+Colour is the brand green, 24-bit when `COLORTERM` says so and 256-colour otherwise. `NO_COLOR` (any non-empty value) turns it off, and `CLICOLOR_FORCE` or `FORCE_COLOR` turn it on without a terminal. The block-glyph logo needs a UTF-8 locale (`LANG`, `LC_CTYPE` or `LC_ALL`); without one, or with `OUTREIN_ASCII=1`, the plain-ASCII outline takes its place. The art lives in `src-tauri/src/art/*.txt`.
 
-Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OPENHARNESS_DATA_DIR`) to use another data folder, for example a throwaway one in CI.
+Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OUTREIN_DATA_DIR`) to use another data folder, for example a throwaway one in CI.
 
 ## Sleep Phase 0
 
@@ -56,7 +56,7 @@ Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OPENHARNESS_DAT
 3. **Consolidate**: personal items against saved memories (add, update, merge, retire), and project items per project as wiki page proposals.
 4. **Verify**: a short call per proposal checks the claim against the real text of the messages it cites. Unsupported proposals are dropped and listed under `dropped` with the reason.
 
-Options: `--model`/`-m`, `--verify-model M` (a second, often smaller, model for step 4), `--digest-model M` (a smaller, faster model that reads the chats; consolidate and verify still use `-m`), `--embed-model M` (an Ollama embedding model that folds repeated items and matches facts it already knows; none unless given), `--incremental` (read only messages added since the last real night), `--no-verify`, `--project NAME` (repeatable), `--max-chats N`, `--max-minutes N` (the report then says `stoppedEarly`), `--no-scratch` (leave out chats with no folder and no project), `--window N`, and `--from FILE` to read chats, memories and projects from a JSON file instead of the database. The sleep bench uses that: `node bench/sleep/run.mjs --bin path/to/openharness -m ollama::qwen4:latest`.
+Options: `--model`/`-m`, `--verify-model M` (a second, often smaller, model for step 4), `--digest-model M` (a smaller, faster model that reads the chats; consolidate and verify still use `-m`), `--embed-model M` (an Ollama embedding model that folds repeated items and matches facts it already knows; none unless given), `--incremental` (read only messages added since the last real night), `--no-verify`, `--project NAME` (repeatable), `--max-chats N`, `--max-minutes N` (the report then says `stoppedEarly`), `--no-scratch` (leave out chats with no folder and no project), `--window N`, and `--from FILE` to read chats, memories and projects from a JSON file instead of the database. The sleep bench uses that: `node bench/sleep/run.mjs --bin path/to/outrein -m ollama::qwen4:latest`.
 
 ### A real night
 
@@ -112,30 +112,30 @@ Gates make a regression fail a CI job:
 Re-run a card nightly and keep the result:
 
 ```sh
-0 3 * * * openharness card rerun 4f1c... --fail-on-difference > ~/oh/nightly-$(date +\%F).json
+0 3 * * * outrein card rerun 4f1c... --fail-on-difference > ~/oh/nightly-$(date +\%F).json
 ```
 
 Probe a model after `ollama pull`:
 
 ```sh
-ollama pull qwen3:8b && openharness probes -m ollama::qwen3:8b --all --min-pass-rate 0.7 --save-card
+ollama pull qwen3:8b && outrein probes -m ollama::qwen3:8b --all --min-pass-rate 0.7 --save-card
 ```
 
 Stream a run and keep only the reply text:
 
 ```sh
-openharness --jsonl run -m ollama::qwen3:8b -w . "summarise this repo" \
+outrein --jsonl run -m ollama::qwen3:8b -w . "summarise this repo" \
   | jq -r 'select(.type=="event" and .event.event=="delta") | .event.data.text'
 ```
 
 Ask a vision model about a screenshot:
 
 ```sh
-openharness run -m ollama::gemma3:4b --no-tools -i ~/Desktop/error.png "What does this error dialog say?"
+outrein run -m ollama::gemma3:4b --no-tools -i ~/Desktop/error.png "What does this error dialog say?"
 ```
 
 Run only the vision probes. A model without vision support gets them marked skipped, not failed:
 
 ```sh
-openharness probes -m ollama::gemma3:4b -m ollama::qwen3:8b -p vision.color -p vision.count -p vision.read -p vision.shape
+outrein probes -m ollama::gemma3:4b -m ollama::qwen3:8b -p vision.color -p vision.count -p vision.read -p vision.shape
 ```

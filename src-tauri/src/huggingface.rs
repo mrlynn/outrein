@@ -98,7 +98,7 @@ impl Hub {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))
-            .user_agent(concat!("OpenHarness/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Outrein/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| {
                 AppError::Other(format!("could not build the Hugging Face client: {e}"))

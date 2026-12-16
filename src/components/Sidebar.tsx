@@ -25,7 +25,7 @@ import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
 import { Logo } from "../art/Logo";
 
-const LAB_OPEN_KEY = "openharness.labOpen";
+const LAB_OPEN_KEY = "outrein.labOpen";
 
 /** Small-caps group label: PROJECTS, RECENTS. */
 function Eyebrow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
@@ -549,7 +549,7 @@ export function Sidebar({
             minWidth: 0,
           }}
         >
-          OpenHarness
+          Outrein
         </Typography>
       </Box>
 

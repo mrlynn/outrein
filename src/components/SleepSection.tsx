@@ -47,7 +47,7 @@ export function dayLabel(days: number[]): string {
   return d.map((i) => DAYS[i]).join(", ");
 }
 
-/** Settings › Sleep: when OpenHarness sleeps, with what, and what it may change. */
+/** Settings › Sleep: when Outrein sleeps, with what, and what it may change. */
 export function SleepSection({ fixture }: Props) {
   const [settings, setSettings] = useState<SleepSettings | null>(fixture?.settings ?? null);
   const [models, setModels] = useState<ModelEntry[]>(fixture?.models ?? []);
@@ -101,7 +101,7 @@ export function SleepSection({ fixture }: Props) {
   return (
     <Box sx={{ maxWidth: 680 }}>
       <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2 }}>
-        While OpenHarness sleeps it reads recent chats, files project facts into wikis you've turned on, and keeps memory changes in the Dream
+        While Outrein sleeps it reads recent chats, files project facts into wikis you've turned on, and keeps memory changes in the Dream
         Journal for you to check. You can always put it to sleep with the moon button or Go to Sleep in ⌘K.
       </Typography>
 
@@ -141,7 +141,7 @@ export function SleepSection({ fixture }: Props) {
           </Box>
         )}
         <Toggle checked={settings.idle} onChange={(on) => save({ idle: on })} title="When I'm away">
-          Goes to sleep after {settings.idleMinutes} minutes with no typing, clicks or chat replies in OpenHarness. It sleeps once, then waits until you
+          Goes to sleep after {settings.idleMinutes} minutes with no typing, clicks or chat replies in Outrein. It sleeps once, then waits until you
           come back.
         </Toggle>
         {settings.idle && (

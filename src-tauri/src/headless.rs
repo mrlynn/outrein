@@ -1,8 +1,8 @@
-//! Headless runner: `openharness <command>` runs a prompt, probes, a Lab
+//! Headless runner: `outrein <command>` runs a prompt, probes, a Lab
 //! experiment or a card re-run without opening a window, and prints JSON.
 //!
 //! It lives in the app's own binary rather than a second one, so the copy
-//! inside `OpenHarness.app` is always the same version as the database it
+//! inside `Outrein.app` is always the same version as the database it
 //! opens, and nothing extra has to be bundled or signed. `main` hands over
 //! here only when the first argument is one of [`COMMANDS`]; a plain launch
 //! still opens the window.
@@ -34,7 +34,7 @@ use crate::{AppState, cards, db, lab, probes, profiles};
 pub const SCHEMA: u32 = 1;
 
 /// Must match `identifier` in tauri.conf.json, so the runner opens the app's own data.
-const APP_IDENTIFIER: &str = "dev.openharness.app";
+const APP_IDENTIFIER: &str = crate::rename::IDENTIFIER;
 
 /// First arguments that start the headless runner instead of the window.
 const COMMANDS: &[&str] = &[
@@ -88,10 +88,10 @@ fn wants_cli(args: &[OsString]) -> bool {
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "openharness",
+    name = "outrein",
     version,
-    about = "Run OpenHarness without a window and print JSON.",
-    long_about = "Run OpenHarness without a window and print JSON.\n\nUses the same database as the app, so runs, probe sessions, Lab experiments and cards show up there too. Nobody is present to answer approvals, so tool calls set to Ask follow --ask (deny by default) and staged edits follow --edits (reject by default). Command rules from Settings still apply first."
+    about = "Run Outrein without a window and print JSON.",
+    long_about = "Run Outrein without a window and print JSON.\n\nUses the same database as the app, so runs, probe sessions, Lab experiments and cards show up there too. Nobody is present to answer approvals, so tool calls set to Ask follow --ask (deny by default) and staged edits follow --edits (reject by default). Command rules from Settings still apply first."
 )]
 struct Cli {
     /// Print one JSON event per line while running, then the result line.
@@ -101,7 +101,7 @@ struct Cli {
     #[arg(long, global = true)]
     pretty: bool,
     /// Use this data folder instead of the app's own.
-    #[arg(long, global = true, env = "OPENHARNESS_DATA_DIR", value_name = "DIR")]
+    #[arg(long, global = true, env = "OUTREIN_DATA_DIR", value_name = "DIR")]
     data_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
@@ -345,7 +345,7 @@ enum Command {
     #[command(subcommand)]
     Wiki(WikiCmd),
     /// Print the logo, a plate or a vignette as terminal art. Not JSON.
-    /// Colour follows NO_COLOR; OPENHARNESS_ASCII=1 keeps it to plain ASCII.
+    /// Colour follows NO_COLOR; OUTREIN_ASCII=1 keeps it to plain ASCII.
     Art(ArtCmd),
     /// Export a chat as Markdown. Use `list chats` for ids.
     Transcript {
@@ -771,7 +771,7 @@ fn result_line(command: &str, outcome: AppResult<Outcome>) -> (Value, i32) {
     }
 }
 
-/// True for `openharness help`, `--help` or `-h` with nothing after it but
+/// True for `outrein help`, `--help` or `-h` with nothing after it but
 /// global flags, so the banner tops the main help and not each command's.
 fn is_top_level_help(args: &[OsString]) -> bool {
     let rest: Vec<&str> = args
@@ -793,7 +793,7 @@ fn print_help_banner() {
     print_line(&crate::art::render(crate::art::Piece::Logo, &style));
 }
 
-/// `openharness art`: prints to stdout, coloured only on a terminal.
+/// `outrein art`: prints to stdout, coloured only on a terminal.
 fn run_art(cmd: &ArtCmd) -> i32 {
     use crate::art::{Fd, Piece, Style, render};
     use std::io::IsTerminal;
@@ -861,7 +861,13 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         pretty: cli.pretty,
         command,
     };
-    let dir = match cli.data_dir.clone().or_else(default_data_dir) {
+    let dir = match cli
+        .data_dir
+        .clone()
+        // The variable from before the rename from OpenHarness.
+        .or_else(|| std::env::var_os("OPENHARNESS_DATA_DIR").map(PathBuf::from))
+        .or_else(default_data_dir)
+    {
         Some(dir) => dir,
         None => {
             return out.finish(Err(AppError::Other(
@@ -2080,26 +2086,26 @@ mod tests {
 
     #[test]
     fn only_known_commands_start_the_runner() {
-        assert!(!wants_cli(&os(&["openharness"])));
-        assert!(!wants_cli(&os(&["openharness", "-psn_0_12345"])));
-        assert!(wants_cli(&os(&["openharness", "run", "hi"])));
-        assert!(wants_cli(&os(&["openharness", "--help"])));
-        assert!(wants_cli(&os(&["openharness", "list", "models"])));
+        assert!(!wants_cli(&os(&["outrein"])));
+        assert!(!wants_cli(&os(&["outrein", "-psn_0_12345"])));
+        assert!(wants_cli(&os(&["outrein", "run", "hi"])));
+        assert!(wants_cli(&os(&["outrein", "--help"])));
+        assert!(wants_cli(&os(&["outrein", "list", "models"])));
         assert!(wants_cli(&os(&[
-            "openharness",
+            "outrein",
             "--jsonl",
             "--data-dir",
             "/tmp/x",
             "run"
         ])));
         assert!(wants_cli(&os(&[
-            "openharness",
+            "outrein",
             "--data-dir=/tmp/x",
             "list",
             "cards"
         ])));
-        assert!(!wants_cli(&os(&["openharness", "--jsonl"])));
-        assert!(!wants_cli(&os(&["openharness", "--data-dir", "run"])));
+        assert!(!wants_cli(&os(&["outrein", "--jsonl"])));
+        assert!(!wants_cli(&os(&["outrein", "--data-dir", "run"])));
     }
 
     #[test]
@@ -2110,32 +2116,25 @@ mod tests {
 
     #[test]
     fn art_parses_and_the_banner_tops_only_the_main_help() {
-        assert!(wants_cli(&os(&["openharness", "art"])));
-        let cli = Cli::try_parse_from(os(&[
-            "openharness",
-            "art",
-            "dawn",
-            "--ascii",
-            "--width",
-            "60",
-        ]))
-        .unwrap();
+        assert!(wants_cli(&os(&["outrein", "art"])));
+        let cli = Cli::try_parse_from(os(&["outrein", "art", "dawn", "--ascii", "--width", "60"]))
+            .unwrap();
         let Command::Art(cmd) = cli.command else {
             panic!("not art")
         };
         assert_eq!(cmd.piece, Some(crate::art::Piece::Dawn));
         assert!(cmd.ascii);
         assert_eq!(cmd.width, Some(60));
-        assert!(is_top_level_help(&os(&["openharness", "--help"])));
-        assert!(is_top_level_help(&os(&["openharness", "--jsonl", "help"])));
-        assert!(!is_top_level_help(&os(&["openharness", "run", "--help"])));
-        assert!(!is_top_level_help(&os(&["openharness", "help", "run"])));
+        assert!(is_top_level_help(&os(&["outrein", "--help"])));
+        assert!(is_top_level_help(&os(&["outrein", "--jsonl", "help"])));
+        assert!(!is_top_level_help(&os(&["outrein", "run", "--help"])));
+        assert!(!is_top_level_help(&os(&["outrein", "help", "run"])));
     }
 
     #[test]
     fn sleep_parses_and_needs_dry_run_flag_to_run() {
         let args: Vec<OsString> = [
-            "openharness",
+            "outrein",
             "sleep",
             "--dry-run",
             "-m",
@@ -2161,7 +2160,7 @@ mod tests {
         assert_eq!(cmd.days, 3);
         assert!(
             Cli::try_parse_from([
-                "openharness",
+                "outrein",
                 "sleep",
                 "--dry-run",
                 "-m",
@@ -2178,7 +2177,7 @@ mod tests {
     #[test]
     fn parses_run_flags() {
         let cli = Cli::try_parse_from(os(&[
-            "openharness",
+            "outrein",
             "--jsonl",
             "run",
             "-m",
@@ -2211,7 +2210,7 @@ mod tests {
     #[test]
     fn parses_repeated_images() {
         let cli = Cli::try_parse_from(os(&[
-            "openharness",
+            "outrein",
             "run",
             "-m",
             "ollama::gemma3:4b",
@@ -2234,7 +2233,7 @@ mod tests {
     #[test]
     fn parses_repeated_files() {
         let cli = Cli::try_parse_from(os(&[
-            "openharness",
+            "outrein",
             "run",
             "-m",
             "ollama::qwen3:8b",
@@ -2256,19 +2255,12 @@ mod tests {
 
     #[test]
     fn lab_needs_exactly_one_source() {
-        assert!(Cli::try_parse_from(os(&["openharness", "lab"])).is_err());
+        assert!(Cli::try_parse_from(os(&["outrein", "lab"])).is_err());
         assert!(
-            Cli::try_parse_from(os(&[
-                "openharness",
-                "lab",
-                "--spec",
-                "a.json",
-                "--rerun",
-                "x"
-            ]))
-            .is_err()
+            Cli::try_parse_from(os(&["outrein", "lab", "--spec", "a.json", "--rerun", "x"]))
+                .is_err()
         );
-        assert!(Cli::try_parse_from(os(&["openharness", "lab", "--rerun", "x"])).is_ok());
+        assert!(Cli::try_parse_from(os(&["outrein", "lab", "--rerun", "x"])).is_ok());
     }
 
     #[test]
@@ -2398,9 +2390,9 @@ mod tests {
 
     #[test]
     fn parses_transcript_export() {
-        assert!(wants_cli(&os(&["openharness", "transcript", "abc"])));
+        assert!(wants_cli(&os(&["outrein", "transcript", "abc"])));
         let cli = Cli::try_parse_from(os(&[
-            "openharness",
+            "outrein",
             "transcript",
             "abc",
             "--no-tools",

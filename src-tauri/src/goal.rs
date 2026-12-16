@@ -11,7 +11,7 @@
 //! - the model or the setup command keeps failing (`failed`).
 //!
 //! In a git repository each goal works in its own worktree on an
-//! `openharness/goal-…` branch, and every turn is committed there, so the
+//! `outrein/goal-…` branch, and every turn is committed there, so the
 //! checkout the app was built from is never edited live. When the goal ends
 //! the person reviews the diff and merges or discards the branch.
 //!
@@ -1760,7 +1760,7 @@ mod tests {
             workspace: "/tmp/wt".into(),
             repo_root: Some("/tmp/repo".into()),
             origin: Some("/tmp/repo".into()),
-            branch: Some("openharness/goal-make-the-tests-pass".into()),
+            branch: Some("outrein/goal-make-the-tests-pass".into()),
             base_branch: Some("main".into()),
             base_sha: Some("abc".into()),
             commits: true,
@@ -1886,7 +1886,7 @@ mod tests {
             Some((&g.progress[0], "assertion failed: left == right")),
         );
         assert!(first.contains("cargo test && npm test"));
-        assert!(first.contains("openharness/goal-make-the-tests-pass"));
+        assert!(first.contains("outrein/goal-make-the-tests-pass"));
         assert!(first.contains("assertion failed"));
         assert!(first.contains("not when you say so"));
 

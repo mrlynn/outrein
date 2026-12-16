@@ -249,7 +249,7 @@ export function Hypnogram({ spans, now, height = 44, light = true }: { spans: St
   );
 }
 
-/** The full-window night sky shown while OpenHarness sleeps. */
+/** The full-window night sky shown while Outrein sleeps. */
 export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }: Props) {
   const [tick, setTick] = useState(() => fixedNow ?? Date.now());
   const reduced = useMemo(() => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, []);
@@ -280,7 +280,7 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
     <Box
       role="dialog"
       aria-modal
-      aria-label="OpenHarness is asleep"
+      aria-label="Outrein is asleep"
       sx={{
         position: "fixed",
         inset: 0,

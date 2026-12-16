@@ -434,7 +434,7 @@ function result(
   };
 }
 
-const SENT = "The harness sends these messages in order. The model server then applies this model's chat template. OpenHarness does not rewrite that template.";
+const SENT = "The harness sends these messages in order. The model server then applies this model's chat template. Outrein does not rewrite that template.";
 const SYSTEM = "You are a careful assistant. Use the add tool for arithmetic.";
 const ASK = "What is 17 × 23?";
 const ADD_SCHEMA = [
@@ -506,7 +506,7 @@ const COST: CostEstimate = {
     "Estimated 18 W for Apple M3 Pro, from the built-in chip table. Not a measurement of this run.",
     "Duration is Ollama's total_duration, which covers load, prompt evaluation, and generation. The harness around that request is not included.",
     "Electricity uses 0.16 $/kWh from Settings. It is not a utility bill.",
-    "Hosted prices are public list prices as of 2025-12-02. They are not a quote. OpenHarness does not fetch them.",
+    "Hosted prices are public list prices as of 2025-12-02. They are not a quote. Outrein does not fetch them.",
   ],
 };
 
@@ -694,13 +694,13 @@ const SCRATCH_CHAT: Message[] = [
     ...IMAGE_CHAT[1],
     id: "sa1",
     content: "",
-    toolCalls: [{ id: "sc1", name: "write_file", arguments: { path: "openharness.svg", content: ROBOT_SVG } }],
+    toolCalls: [{ id: "sc1", name: "write_file", arguments: { path: "outrein.svg", content: ROBOT_SVG } }],
   },
   {
     ...IMAGE_CHAT[1],
     id: "st1",
     role: "tool",
-    content: `Wrote ${ROBOT_SVG.length} bytes to openharness.svg`,
+    content: `Wrote ${ROBOT_SVG.length} bytes to outrein.svg`,
     toolCallId: "sc1",
     toolName: "write_file",
     toolOk: true,
@@ -709,7 +709,7 @@ const SCRATCH_CHAT: Message[] = [
   {
     ...IMAGE_CHAT[1],
     id: "sa2",
-    content: "Here's a little green robot with a face-screen and an antenna. It's saved as `openharness.svg` in this chat's scratch folder.",
+    content: "Here's a little green robot with a face-screen and an antenna. It's saved as `outrein.svg` in this chat's scratch folder.",
   },
 ];
 
@@ -849,7 +849,7 @@ const GIT_COMMIT_CHAT: Message[] = [
     id: "gt3",
     toolCallId: "gc1",
     content:
-      "Committed 9f3a1d2 on openharness/fix-the-csv-export: Quote CSV fields that contain commas\n src/export/csv.ts      | 6 +++++-\n src/export/csv.test.ts | 9 +++++++++\n 2 files changed, 14 insertions(+), 1 deletion(-)\n\nLeft out `.env.local`: its name says it holds secrets. Never commit it; add it to .gitignore if it should stay local.",
+      "Committed 9f3a1d2 on outrein/fix-the-csv-export: Quote CSV fields that contain commas\n src/export/csv.ts      | 6 +++++-\n src/export/csv.test.ts | 9 +++++++++\n 2 files changed, 14 insertions(+), 1 deletion(-)\n\nLeft out `.env.local`: its name says it holds secrets. Never commit it; add it to .gitignore if it should stay local.",
   },
   {
     ...IMAGE_CHAT[1],
@@ -1188,10 +1188,10 @@ const PLAN_PREVIEW = {
 const HOOKS_PREVIEW = {
   enabled: true,
   hooks: [
-    { id: "h1", event: "turnStart" as const, matcher: "", command: "cat ~/.openharness/house-rules.md", timeoutSecs: 30, enabled: true, createdAt: "" },
-    { id: "h2", event: "preToolUse" as const, matcher: "run_shell", command: "~/.openharness/hooks/no-push-to-main.sh", timeoutSecs: 30, enabled: true, createdAt: "" },
+    { id: "h1", event: "turnStart" as const, matcher: "", command: "cat ~/.outrein/house-rules.md", timeoutSecs: 30, enabled: true, createdAt: "" },
+    { id: "h2", event: "preToolUse" as const, matcher: "run_shell", command: "~/.outrein/hooks/no-push-to-main.sh", timeoutSecs: 30, enabled: true, createdAt: "" },
     { id: "h3", event: "postToolUse" as const, matcher: "write_file|search_replace", command: "npx prettier --check \"$(jq -r .tool.arguments.path)\"", timeoutSecs: 60, enabled: true, createdAt: "" },
-    { id: "h4", event: "turnStop" as const, matcher: "", command: "osascript -e 'display notification \"Turn done\" with title \"OpenHarness\"'", timeoutSecs: 10, enabled: false, createdAt: "" },
+    { id: "h4", event: "turnStop" as const, matcher: "", command: "osascript -e 'display notification \"Turn done\" with title \"Outrein\"'", timeoutSecs: 10, enabled: false, createdAt: "" },
   ],
 };
 
@@ -1451,8 +1451,8 @@ function engineStatusFixture(ready: boolean): ImageEngineStatus {
       }),
     ],
     process: { running: ready, busy: false, loaded: ready ? "FLUX.2 Klein 4B q4" : null, lastError: null },
-    root: "~/Library/Application Support/dev.openharness.app/engine",
-    logPath: "~/Library/Application Support/dev.openharness.app/engine/logs/engine.log",
+    root: "~/Library/Application Support/com.outrein.app/engine",
+    logPath: "~/Library/Application Support/com.outrein.app/engine/logs/engine.log",
   };
 }
 
@@ -2108,14 +2108,14 @@ function HomeScreen() {
           onSend={() => {}}
           onStop={() => {}}
           busy={false}
-          placeholder="Ask about openharness…"
+          placeholder="Ask about outrein…"
           variant="home"
           images={[]}
           onImagesChange={() => {}}
           files={[]}
           onFilesChange={() => {}}
           modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
-          accessories={<ComposerSummary summary="Tools on · 32k context · openharness">{null}</ComposerSummary>}
+          accessories={<ComposerSummary summary="Tools on · 32k context · outrein">{null}</ComposerSummary>}
         />
       }
       actions={[
@@ -2824,7 +2824,7 @@ function PreviewScreens() {
               awaiting={new Set([screen === "git-branch" ? GIT_ASK_ID : GIT_RESET_ID])}
               approvalHints={
                 screen === "git-branch"
-                  ? { [GIT_ASK_ID]: { branch: { current: "main", proposed: "openharness/fix-the-csv-export", changed: 0 } } }
+                  ? { [GIT_ASK_ID]: { branch: { current: "main", proposed: "outrein/fix-the-csv-export", changed: 0 } } }
                   : {
                       [GIT_RESET_ID]: {
                         suggestedPattern: "git checkout *",
@@ -2832,7 +2832,7 @@ function PreviewScreens() {
                       },
                     }
               }
-              notices={screen === "git-commit" ? ["Switched to a new branch, openharness/fix-the-csv-export, so this chat's work stays off main."] : []}
+              notices={screen === "git-commit" ? ["Switched to a new branch, outrein/fix-the-csv-export, so this chat's work stays off main."] : []}
               onDecide={() => {}}
             />
           </ScreenFrame>
@@ -2860,7 +2860,7 @@ function PreviewScreens() {
               streamingModel="ollama::qwen4:latest"
               awaiting={new Set()}
               approvalHints={{}}
-              notices={["OpenHarness is using Calculator. Press Esc anywhere to stop."]}
+              notices={["Outrein is using Calculator. Press Esc anywhere to stop."]}
               onDecide={() => {}}
             />
           </ScreenFrame>
@@ -2888,7 +2888,7 @@ function PreviewScreens() {
               streamingModel="ollama::qwen3.5:9b"
               awaiting={new Set()}
               approvalHints={{}}
-              notices={["OpenHarness is using Calculator. Press Esc anywhere to stop."]}
+              notices={["Outrein is using Calculator. Press Esc anywhere to stop."]}
               onDecide={() => {}}
             />
           </ScreenFrame>
@@ -2916,7 +2916,7 @@ function PreviewScreens() {
               streamingModel="ollama::qwen4:latest"
               awaiting={new Set([CU_TYPE_ID])}
               approvalHints={{}}
-              notices={["OpenHarness is using Notes. Press Esc anywhere to stop."]}
+              notices={["Outrein is using Notes. Press Esc anywhere to stop."]}
               onDecide={() => {}}
             />
           </ScreenFrame>
@@ -2944,7 +2944,7 @@ function PreviewScreens() {
               streamingModel="ollama::qwen4:latest"
               awaiting={new Set(screen === "computer-ask" ? [CU_ASK_ID] : screen === "computer-press" ? [CU_PRESS_ID] : [])}
               approvalHints={screen === "computer-ask" ? { [CU_ASK_ID]: { app: { name: "Calculator", bundleId: "com.apple.calculator" } } } : {}}
-              notices={screen === "computer-ask" ? [] : ["OpenHarness is using Calculator. Press Esc anywhere to stop."]}
+              notices={screen === "computer-ask" ? [] : ["Outrein is using Calculator. Press Esc anywhere to stop."]}
               onDecide={() => {}}
             />
           </ScreenFrame>
@@ -3024,7 +3024,7 @@ function PreviewScreens() {
             </Typography>
             <GitSection
               fixture={{
-                settings: { enabled: true, onMain: "ask", trailer: "Assisted-by: OpenHarness ({model})", remote: true },
+                settings: { enabled: true, onMain: "ask", trailer: "Assisted-by: Outrein ({model})", remote: true },
                 gh: true,
               }}
             />
@@ -3112,7 +3112,7 @@ function PreviewScreens() {
         )}
         {(screen === "goal" || screen === "goal-passed" || screen === "goal-dialog") && (
           <ScreenFrame
-            title="Goal: Add a --json flag to openharness list"
+            title="Goal: Add a --json flag to outrein list"
             active
             column
             footer={
@@ -3136,7 +3136,7 @@ function PreviewScreens() {
                   busy={screen !== "goal-passed"}
                   placeholder="Message qwen3-coder:30b" modelControl={<ComposerModelButton name="qwen3-coder:30b" onClick={() => {}} />}
                   accessories={
-                    <ComposerSummary summary="Tools on · 32k context · openharness-goal-add-a-json-flag-to-openharness">
+                    <ComposerSummary summary="Tools on · 32k context · outrein-goal-add-a-json-flag-to-outrein">
                       {null}
                     </ComposerSummary>
                   }
@@ -3156,7 +3156,7 @@ function PreviewScreens() {
             />
             <GoalDialog
               open={screen === "goal-dialog"}
-              workspace="/Users/me/code/openharness"
+              workspace="/Users/me/code/outrein"
               initialObjective="Runtime ReferenceError: LEVELS is not defined"
               modelLabel="qwen3-coder:30b"
               onClose={() => {}}
@@ -3169,12 +3169,12 @@ function PreviewScreens() {
               }
               choicesFixture={{
                 choices: [
-                  { path: "/Users/me/code/openharness", source: "chat", recommended: false },
+                  { path: "/Users/me/code/outrein", source: "chat", recommended: false },
                   { path: "/Users/me/code/breakout", source: "allowed", recommended: true, reason: "Its code mentions `LEVELS`." },
                 ],
                 projectId: "p1",
                 projectName: "Breakout Game",
-                projectFolder: "/Users/me/code/openharness",
+                projectFolder: "/Users/me/code/outrein",
               }}
             />
           </ScreenFrame>

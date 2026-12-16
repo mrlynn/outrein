@@ -488,7 +488,7 @@ pub fn explain_pull_error(raw: &str) -> PullFailure {
         || lower.contains("temporarily unavailable")
     {
         (
-            "OpenHarness could not reach Ollama.",
+            "Outrein could not reach Ollama.",
             "Check that Ollama is running and that this machine is online, then try again.",
         )
     } else {

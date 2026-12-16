@@ -5,7 +5,7 @@ import { api, type GitPractices, type GitSettings } from "../api";
 const DEFAULTS: GitSettings = {
   enabled: true,
   onMain: "ask",
-  trailer: "Assisted-by: OpenHarness ({model})",
+  trailer: "Assisted-by: Outrein ({model})",
   remote: true,
 };
 

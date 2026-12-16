@@ -49,7 +49,7 @@ pub fn show(app: Option<&AppHandle>, d: &Driven) {
         }
         let url = format!("index.html?overlay=1&app={}", encode(&d.app));
         let built = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App(url.into()))
-            .title("OpenHarness is using an app")
+            .title("Outrein is using an app")
             .decorations(false)
             .transparent(true)
             .always_on_top(true)

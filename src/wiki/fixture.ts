@@ -3,7 +3,7 @@ import type { WikiInfo } from "../api";
 /** A Breakout project's wiki after a couple of chats, for the preview and tests. */
 export const WIKI: WikiInfo = {
   enabled: true,
-  dir: "/Users/you/Library/Application Support/dev.openharness.app/wikis/pp1",
+  dir: "/Users/you/Library/Application Support/com.outrein.app/wikis/pp1",
   pages: [
     { path: "pages/overview.md", title: "Overview", summary: "What the game is, how to run it, where things live", category: "Pages" },
     { path: "pages/components/game-loop.md", title: "Game loop", summary: "requestAnimationFrame loop, update then draw, fixed 60 Hz step", category: "Components" },

@@ -307,7 +307,7 @@ fn github_error(source: &PackSource, status: reqwest::StatusCode, what: &str) ->
 
 fn get(http: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
     http.get(url)
-        .header("User-Agent", "OpenHarness")
+        .header("User-Agent", "Outrein")
         .timeout(Duration::from_secs(120))
 }
 
@@ -1107,7 +1107,7 @@ pub fn compat(body: &str, tools: &[String], files: &[String]) -> Compat {
         .count();
     if bang > 0 {
         notes.push(format!(
-            "Has {bang} shell {} that Claude Code runs as the skill loads (!`…`). OpenHarness shows {} as text and doesn't run {}.",
+            "Has {bang} shell {} that Claude Code runs as the skill loads (!`…`). Outrein shows {} as text and doesn't run {}.",
             if bang == 1 { "line" } else { "lines" },
             if bang == 1 { "it" } else { "them" },
             if bang == 1 { "it" } else { "them" },
@@ -1131,7 +1131,7 @@ pub fn compat(body: &str, tools: &[String], files: &[String]) -> Compat {
     let scripts: Vec<&String> = files.iter().filter(|f| is_script(f)).collect();
     if !scripts.is_empty() {
         notes.push(format!(
-            "Comes with {} {} ({}). OpenHarness never runs {} by itself; the model can only run one through run_shell, with your approval.",
+            "Comes with {} {} ({}). Outrein never runs {} by itself; the model can only run one through run_shell, with your approval.",
             scripts.len(),
             if scripts.len() == 1 { "script" } else { "scripts" },
             scripts

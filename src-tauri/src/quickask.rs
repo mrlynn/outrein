@@ -19,7 +19,7 @@ use crate::error::{AppError, AppResult};
 
 const KEY: &str = "quick_ask";
 pub const WINDOW: &str = "quick";
-const TRAY: &str = "openharness-tray";
+const TRAY: &str = "outrein-tray";
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
 /// Shortcuts offered in Settings. Free-form strings work too, as long as the
 /// global-hotkey parser takes them.
@@ -323,7 +323,7 @@ fn tray_menu<R: Runtime>(
     menu.append(&MenuItem::with_id(
         app,
         "tray:open",
-        "Open OpenHarness",
+        "Open Outrein",
         true,
         None::<&str>,
     )?)?;
@@ -355,7 +355,7 @@ fn tray_menu<R: Runtime>(
         }
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&PredefinedMenuItem::quit(app, Some("Quit OpenHarness"))?)?;
+    menu.append(&PredefinedMenuItem::quit(app, Some("Quit Outrein"))?)?;
     Ok(menu)
 }
 
@@ -404,18 +404,18 @@ pub fn refresh_tray<R: Runtime>(
     if let Some(tray) = app.tray_by_id(TRAY) {
         tray.set_menu(Some(menu))?;
         let tip = if let Some(using) = crate::computer::driving_label() {
-            format!("OpenHarness · {using}")
+            format!("Outrein · {using}")
         } else if running.is_empty() {
-            "OpenHarness".to_string()
+            "Outrein".to_string()
         } else {
-            format!("OpenHarness · {} working", running.len())
+            format!("Outrein · {} working", running.len())
         };
         tray.set_tooltip(Some(tip))?;
         return Ok(());
     }
     TrayIconBuilder::with_id(TRAY)
         .icon_templated(tray_image())
-        .tooltip("OpenHarness")
+        .tooltip("Outrein")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| {

@@ -15,13 +15,13 @@ Packs we checked against:
 Settings › Skills › **Add from GitHub…**, or headless:
 
 ```sh
-openharness skills add garrytan/gstack            # everything
-openharness skills add mattpocock/skills --only code-review,tdd
-openharness skills add owner/repo --dry-run       # list, install nothing
-openharness skills list
-openharness skills update garrytan-gstack
-openharness skills mode review auto                # let the model pick /review
-openharness skills remove garrytan-gstack
+outrein skills add garrytan/gstack            # everything
+outrein skills add mattpocock/skills --only code-review,tdd
+outrein skills add owner/repo --dry-run       # list, install nothing
+outrein skills list
+outrein skills update garrytan-gstack
+outrein skills mode review auto                # let the model pick /review
+outrein skills remove garrytan-gstack
 ```
 
 The app asks GitHub which commit the branch points at, downloads that commit's tarball, and stages it. The dialog lists every skill it found with its size, its files, and notes on what may not work here. **Read** shows any file before you install. Nothing is installed until you press Install, and then only the skills you ticked, into `<data dir>/skillpacks/<owner>-<repo>[-<folder>]/` beside a `pack.json` that records the commit.
@@ -32,7 +32,7 @@ Only public repositories work, and GitHub allows 60 unauthenticated API requests
 
 - Only text files are kept. Symlinks, binaries and files over 512 KB are left out and listed.
 - `node_modules`, `test`, `tests`, `fixtures` and similar folders are never searched for skills.
-- Nothing runs when a pack is installed or a skill is loaded. Claude Code runs `` !`command` `` lines as a skill loads; OpenHarness shows them as text.
+- Nothing runs when a pack is installed or a skill is loaded. Claude Code runs `` !`command` `` lines as a skill loads; Outrein shows them as text.
 - Scripts that come with a skill are listed with a warning. The model can only run one with `run_shell`, which follows your tool permissions and the sandbox.
 
 ## Auto or slash only

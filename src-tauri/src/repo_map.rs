@@ -629,7 +629,7 @@ mod tests {
     fn empty_and_missing_dirs_yield_no_map() {
         let tmp = Tmp::new();
         assert!(render(&tmp.0, 4_000).is_none());
-        assert!(render(Path::new("/no/such/openharness-map"), 4_000).is_none());
+        assert!(render(Path::new("/no/such/outrein-map"), 4_000).is_none());
         assert!(render(&tmp.0, 0).is_none());
     }
 

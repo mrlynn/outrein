@@ -3,11 +3,11 @@
 //! vignettes (`src/art/vignette.ts`).
 //!
 //! Art never goes into the JSON on stdout. Commands print it to stderr, and
-//! only when stderr is a terminal; `openharness art` prints it to stdout
+//! only when stderr is a terminal; `outrein art` prints it to stdout
 //! because that is all it does. Colour follows the usual conventions:
 //! `NO_COLOR` turns it off, `CLICOLOR_FORCE`/`FORCE_COLOR` turn it on, and
 //! otherwise it is on for a terminal whose `TERM` isn't `dumb`. The block-glyph
-//! logo needs a UTF-8 locale; elsewhere, or with `OPENHARNESS_ASCII=1`, the
+//! logo needs a UTF-8 locale; elsewhere, or with `OUTREIN_ASCII=1`, the
 //! plain-ASCII outline takes its place. The plates are ASCII already.
 
 use std::io::IsTerminal;
@@ -32,7 +32,7 @@ const GATE: &str = include_str!("art/gate.txt");
 
 const TAGLINE: &str = "open-weight agent harness";
 
-/// Everything `openharness art` can print.
+/// Everything `outrein art` can print.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Piece {
     /// The mark and wordmark, sized to the terminal.
@@ -146,7 +146,7 @@ fn detect_color(is_tty: bool, env: &dyn Fn(&str) -> Option<String>) -> Color {
 }
 
 fn detect_unicode(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    if env("OPENHARNESS_ASCII").is_some_and(|v| !v.is_empty() && v != "0") {
+    if env("OUTREIN_ASCII").is_some_and(|v| !v.is_empty() && v != "0") {
         return false;
     }
     // The first locale variable that is set wins, as in setlocale(3).
@@ -257,7 +257,7 @@ fn banner(style: &Style) -> String {
 
 fn compact(style: &Style) -> String {
     let text = vec![
-        paint(style, BOLD, "OpenHarness"),
+        paint(style, BOLD, "Outrein"),
         paint(style, DIM, TAGLINE),
         paint(style, DIM, &format!("v{}", env!("CARGO_PKG_VERSION"))),
     ];
@@ -283,7 +283,7 @@ fn logo(style: &Style) -> String {
         format!(
             "{} {}\n",
             paint(style, green(style), "(H)"),
-            paint(style, BOLD, "OpenHarness")
+            paint(style, BOLD, "Outrein")
         )
     }
 }
@@ -423,7 +423,7 @@ mod tests {
         ])));
         assert!(!detect_unicode(&env_of(&[
             ("LANG", "en_US.UTF-8"),
-            ("OPENHARNESS_ASCII", "1")
+            ("OUTREIN_ASCII", "1")
         ])));
     }
 

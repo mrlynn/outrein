@@ -1,6 +1,6 @@
 /**
  * The bridge between a plugin panel (a sandboxed frame with no network) and
- * the app. The page gets `window.openharness` with four calls; each one is a
+ * the app. The page gets `window.outrein` (also `window.openharness`, its old name) with four calls; each one is a
  * postMessage the app checks here before it does anything:
  *
  * - `theme()`: the app's colours and fonts, also set as CSS variables.
@@ -71,7 +71,7 @@ const BRIDGE = `(() => {
     if (e.source !== parent) return;
     const m = e.data;
     if (!m || m.oh !== 1) return;
-    if (m.event === "theme") { applyTheme(m.theme); dispatchEvent(new CustomEvent("openharness:theme", { detail: m.theme })); return; }
+    if (m.event === "theme") { applyTheme(m.theme); dispatchEvent(new CustomEvent("outrein:theme", { detail: m.theme })); dispatchEvent(new CustomEvent("openharness:theme", { detail: m.theme })); return; }
     const w = waiting.get(m.id);
     if (!w) return;
     waiting.delete(m.id);
@@ -83,12 +83,14 @@ const BRIDGE = `(() => {
     for (const [k, v] of Object.entries(t.tokens || {})) s.setProperty(k, v);
     s.colorScheme = t.dark ? "dark" : "light";
   }
-  window.openharness = Object.freeze({
+  window.outrein = Object.freeze({
     theme: () => call("theme"),
     callTool: (name, args) => call("callTool", { name, args: args ?? {} }),
     insertText: (text) => call("insertText", { text }),
     workspace: () => call("workspace"),
   });
+  // The name from before the rename from OpenHarness, for panels written then.
+  window.openharness = window.outrein;
 })();`;
 
 function themeStyle(theme: PanelTheme): string {
@@ -157,6 +159,6 @@ export async function handleBridge(msg: unknown, host: BridgeHost): Promise<unkn
       return { ok: answer.ok, output: answer.output };
     }
     default:
-      throw new Error(`openharness has no ${String(m.method)}`);
+      throw new Error(`outrein has no ${String(m.method)}`);
   }
 }

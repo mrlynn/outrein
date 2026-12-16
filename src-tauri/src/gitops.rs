@@ -76,7 +76,7 @@ pub struct Settings {
     pub remote: bool,
 }
 
-pub const DEFAULT_TRAILER: &str = "Assisted-by: OpenHarness ({model})";
+pub const DEFAULT_TRAILER: &str = "Assisted-by: Outrein ({model})";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -859,7 +859,7 @@ fn push(dir: &Path, r: &Repo) -> Result<String, String> {
     };
     if r.on_default() {
         return Err(format!(
-            "`{branch}` is the default branch, and OpenHarness doesn't push it. Ask the user to push it themselves, or work on a branch."
+            "`{branch}` is the default branch, and Outrein doesn't push it. Ask the user to push it themselves, or work on a branch."
         ));
     }
     let remotes = git_in(dir, &["remote"])?;
@@ -927,8 +927,8 @@ fn pull_request(ctx: &Ctx, r: &Repo, args: &Value) -> Result<String, String> {
     let title = tidy_message(title, None)?;
     let title = title.lines().next().unwrap_or("").to_string();
     let mut body = arg(args, "body").unwrap_or("").to_string();
-    let credit = format!("Opened with OpenHarness ({}).", ctx.model);
-    if !body.contains("OpenHarness") {
+    let credit = format!("Opened with Outrein ({}).", ctx.model);
+    if !body.contains("Outrein") {
         body.push_str(&format!("\n\n---\n_{credit}_"));
     }
     let base = arg(args, "base")
@@ -1169,7 +1169,7 @@ pub fn set_branch_choice(conn: &Connection, conv: &str, choice: BranchChoice) ->
 /// Tools that change files, so the first one on the default branch asks.
 pub const EDIT_TOOLS: &[&str] = &["write_file", "search_replace", COMMIT_TOOL];
 
-/// The branch the agent would make for a chat, such as `openharness/fix-csv`.
+/// The branch the agent would make for a chat, such as `outrein/fix-csv`.
 pub fn branch_name_for(dir: &Path, title: &str) -> String {
     let base = crate::git::slug(title);
     for n in 1..100 {
@@ -1240,10 +1240,10 @@ mod tests {
         assert_eq!(
             tidy_message(
                 "\"fix the csv parser.\"",
-                Some("Assisted-by: OpenHarness (qwen)")
+                Some("Assisted-by: Outrein (qwen)")
             )
             .unwrap(),
-            "Fix the csv parser\n\nAssisted-by: OpenHarness (qwen)"
+            "Fix the csv parser\n\nAssisted-by: Outrein (qwen)"
         );
         assert_eq!(
             tidy_message("git commit -m 'Add flag'", None).unwrap(),
@@ -1355,9 +1355,9 @@ mod tests {
         );
         assert!(note.contains("git_push"), "{note}");
         std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
-        g(&dir, &["switch", "-q", "-c", "openharness/x"]);
+        g(&dir, &["switch", "-q", "-c", "outrein/x"]);
         let note = prompt_note(&dir, false).unwrap();
-        assert!(note.contains("on branch `openharness/x`"), "{note}");
+        assert!(note.contains("on branch `outrein/x`"), "{note}");
         assert!(note.contains("1 uncommitted file"), "{note}");
         assert!(!note.contains("git_push"), "{note}");
         let plain = std::env::temp_dir().join(format!("oh-plain-{}", uuid::Uuid::new_v4()));
@@ -1370,7 +1370,7 @@ mod tests {
         let Some(dir) = crate::git::tests::repo() else {
             return;
         };
-        g(&dir, &["switch", "-q", "-c", "openharness/work"]);
+        g(&dir, &["switch", "-q", "-c", "outrein/work"]);
         std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
         std::fs::write(dir.join(".env"), "TOKEN=1\n").unwrap();
         std::fs::write(
@@ -1407,10 +1407,7 @@ mod tests {
         );
         let msg = g(&dir, &["log", "-1", "--format=%B"]);
         assert!(msg.starts_with("Update a and add new.rs\n"), "{msg}");
-        assert!(
-            msg.contains("Assisted-by: OpenHarness (qwen4:latest)"),
-            "{msg}"
-        );
+        assert!(msg.contains("Assisted-by: Outrein (qwen4:latest)"), "{msg}");
 
         // Named paths only; an unchanged one is reported.
         std::fs::write(dir.join("a.txt"), "again\n").unwrap();
@@ -1524,12 +1521,12 @@ mod tests {
         };
         let (ok, out) = run(&ctx, PUSH_TOOL, &json!({}));
         assert!(!ok && out.contains("default branch"), "{out}");
-        g(&dir, &["switch", "-q", "-c", "openharness/feature"]);
+        g(&dir, &["switch", "-q", "-c", "outrein/feature"]);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         assert!(run(&ctx, COMMIT_TOOL, &json!({"message": "X"})).0);
         let (ok, out) = run(&ctx, PUSH_TOOL, &json!({}));
         assert!(ok, "{out}");
-        assert!(out.contains("Pushed openharness/feature"), "{out}");
+        assert!(out.contains("Pushed outrein/feature"), "{out}");
         let (ok, out) = run(&ctx, PUSH_TOOL, &json!({}));
         assert!(ok && out.contains("Nothing to push"), "{out}");
     }
@@ -1540,7 +1537,7 @@ mod tests {
             return;
         };
         let name = branch_name_for(&dir, "Fix the CSV parser!");
-        assert_eq!(name, "openharness/fix-the-csv-parser");
+        assert_eq!(name, "outrein/fix-the-csv-parser");
         std::fs::write(dir.join("a.txt"), "wip\n").unwrap();
         start_branch(&dir, &name).unwrap();
         let r = repo(&dir).unwrap();
@@ -1549,7 +1546,7 @@ mod tests {
         assert_eq!(r.changes.len(), 1, "uncommitted work comes along");
         assert_eq!(
             branch_name_for(&dir, "Fix the CSV parser!"),
-            "openharness/fix-the-csv-parser-2"
+            "outrein/fix-the-csv-parser-2"
         );
         assert!(start_branch(&dir, "--force").is_err());
     }

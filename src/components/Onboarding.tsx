@@ -8,7 +8,7 @@ import { formatGB, recommendModels, type Recommendation } from "../ui/recommend"
 import type { ChatMode } from "./ModeSwitch";
 import { Vignette } from "../art/Engraving";
 
-export const ONBOARDED_KEY = "openharness.onboarded";
+export const ONBOARDED_KEY = "outrein.onboarded";
 
 export interface Starter {
   title: string;
@@ -126,7 +126,7 @@ export function Onboarding({
       <Box sx={{ maxWidth: 640, mx: "auto", px: 3, py: 6 }}>
         <Vignette kind={server || loading ? "path" : "lantern"} pip={server ? "done" : loading ? "thinking" : "idle"} sx={{ width: 240, mb: 2 }} />
         <Typography component="h1" sx={{ fontSize: 40, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, textAlign: "center" }}>
-          Welcome to OpenHarness
+          Welcome to Outrein
         </Typography>
         <Typography sx={{ mt: 1.25, mb: 4, fontSize: 18, color: "var(--oh-label-2)", lineHeight: 1.55, textAlign: "center", maxWidth: 540, mx: "auto" }}>
           Chat with models that run on this Mac. They can read and write files, run commands and use tools, and they

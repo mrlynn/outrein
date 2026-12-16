@@ -7,12 +7,12 @@ A project can keep a wiki: Markdown pages that the model reads before it works a
 New projects start with their wiki on and a brief (`pages/brief.md`) that every chat reads first (see `docs/plan-projects-redesign.md`). For an older project, open its page and click **Start a wiki** on the Wiki card; saving its brief also starts it. **Turn off the wiki** keeps its pages. From the command line:
 
 ```sh
-openharness wiki on "Breakout Game."
-openharness wiki add "Breakout Game." notes.pdf design.md   # sources to ingest
-openharness wiki show "Breakout Game."
-openharness wiki read "Breakout Game." pages/overview.md
-openharness run --project "Breakout Game." -m ollama::qwen4:latest "How does scoring work?"
-openharness list projects
+outrein wiki on "Breakout Game."
+outrein wiki add "Breakout Game." notes.pdf design.md   # sources to ingest
+outrein wiki show "Breakout Game."
+outrein wiki read "Breakout Game." pages/overview.md
+outrein run --project "Breakout Game." -m ollama::qwen4:latest "How does scoring work?"
+outrein list projects
 ```
 
 ## Layout

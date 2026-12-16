@@ -12,14 +12,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
 
     let app_menu = Submenu::with_items(
         app,
-        "OpenHarness",
+        "Outrein",
         true,
         &[
-            &PredefinedMenuItem::about(
-                app,
-                Some("About OpenHarness"),
-                Some(AboutMetadata::default()),
-            )?,
+            &PredefinedMenuItem::about(app, Some("About Outrein"), Some(AboutMetadata::default()))?,
             &sep()?,
             &item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
             &sep()?,

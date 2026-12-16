@@ -173,7 +173,7 @@ export function pickGreeting(ctx: GreetingContext): Greeting {
 /** How long a finished night counts as "last night" for the greeting. */
 export const NIGHT_FRESH_MS = 14 * 3_600_000;
 
-const LAST_SEEN_KEY = "openharness.lastSeen";
+const LAST_SEEN_KEY = "outrein.lastSeen";
 
 /**
  * When the app was last opened, read once per launch and then moved to now, so

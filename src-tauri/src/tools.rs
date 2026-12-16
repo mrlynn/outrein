@@ -430,7 +430,7 @@ pub fn shell_command(command: &str) -> (String, Vec<String>) {
             vec![
                 "-lc".into(),
                 BASH_HOP.into(),
-                "openharness".into(),
+                "outrein".into(),
                 command.into(),
             ],
         )
@@ -1699,7 +1699,7 @@ mod tests {
 
     #[test]
     fn seatbelt_profile_reopens_caches_and_app_worktrees_only() {
-        let data = tmp().join("Library/Application Support/openharness");
+        let data = tmp().join("Library/Application Support/outrein");
         crate::folders::set_app_data_dir(&data);
         let roots = crate::folders::app_workspace_roots();
         let wt = roots[0].join("app-goal-x");

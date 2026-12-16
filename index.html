@@ -3,17 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OpenHarness</title>
+    <title>Outrein</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        // Settings saved before the rename from OpenHarness: copy "openharness.*" keys to "outrein.*" once.
+        try {
+          for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i);
+            if (!key || key.indexOf("openharness.") !== 0) continue;
+            var next = "outrein." + key.slice("openharness.".length);
+            if (localStorage.getItem(next) === null) localStorage.setItem(next, localStorage.getItem(key));
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script>
       (function () {
         // ?scheme= (preview), then Settings › General › Appearance, then macOS. Runs before first paint.
         var forced = new URLSearchParams(location.search).get("scheme");
         var chosen = null;
         try {
-          chosen = localStorage.getItem("openharness.appearance");
+          chosen = localStorage.getItem("outrein.appearance");
         } catch (e) {}
         if (forced !== "light" && forced !== "dark") forced = chosen === "light" || chosen === "dark" ? chosen : null;
         var dark = forced ? forced === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;

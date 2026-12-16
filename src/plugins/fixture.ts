@@ -102,7 +102,7 @@ export const PLUGINS_PREVIEW: PluginView[] = [
     update: "9c1e44b",
     servers: [
       {
-        ...server({ name: "changelog", command: "node", runs: "node ~/Library/Application Support/dev.openharness.app/plugins/release-kit/files/server/index.js" }),
+        ...server({ name: "changelog", command: "node", runs: "node ~/Library/Application Support/com.outrein.app/plugins/release-kit/files/server/index.js" }),
         on: true,
         changed: false,
         status: { state: "running", serverName: "changelog", protocolVersion: "2025-11-25", toolCount: 3 },

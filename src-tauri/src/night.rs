@@ -447,7 +447,7 @@ pub async fn run(state: &AppState, start: StartOptions, emit: Emit<'_>) -> AppRe
     {
         let mut rt = runtime().lock().unwrap();
         if rt.cancel.is_some() {
-            return Err(AppError::Other("OpenHarness is already asleep.".into()));
+            return Err(AppError::Other("Outrein is already asleep.".into()));
         }
         rt.cancel = Some(cancel.clone());
     }
@@ -495,7 +495,7 @@ async fn run_inner(
         .ok_or_else(|| AppError::Other("Pick a model to sleep with.".into()))?;
     if settings.only_on_ac && !start.allow_battery && on_battery() {
         return Err(AppError::Other(
-            "This Mac is on battery, so OpenHarness won't sleep. Plug it in, or allow sleeping on battery.".into(),
+            "This Mac is on battery, so Outrein won't sleep. Plug it in, or allow sleeping on battery.".into(),
         ));
     }
     let id = uuid::Uuid::new_v4().to_string();

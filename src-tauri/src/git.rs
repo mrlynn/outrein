@@ -11,7 +11,16 @@ use std::process::Command;
 use serde::Serialize;
 
 /// Branches the app creates for worktrees start with this.
-pub const BRANCH_PREFIX: &str = "openharness/";
+pub const BRANCH_PREFIX: &str = "outrein/";
+
+/// The prefix branches had before the app was renamed from OpenHarness. They
+/// still count as the app's own.
+pub const OLD_BRANCH_PREFIX: &str = "openharness/";
+
+/// Whether the app made this branch, under its current name or its old one.
+pub fn is_app_branch(branch: &str) -> bool {
+    branch.starts_with(BRANCH_PREFIX) || branch.starts_with(OLD_BRANCH_PREFIX)
+}
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -256,9 +265,9 @@ pub fn merge_branch(main_root: &Path, branch: &str, message: &str) -> Result<Str
 /// Removes a linked worktree even with uncommitted changes, then deletes its
 /// branch. Only for branches the app made.
 pub fn discard_worktree(main_root: &Path, path: &Path, branch: &str) -> Result<(), String> {
-    if !branch.starts_with(BRANCH_PREFIX) {
+    if !is_app_branch(branch) {
         return Err(format!(
-            "{branch} was not made by OpenHarness, so it was left alone"
+            "{branch} was not made by Outrein, so it was left alone"
         ));
     }
     if path.exists() {
@@ -334,12 +343,12 @@ pub(crate) mod tests {
         let Some(dir) = repo() else { return };
         let parent = dir.with_extension("wt");
         let wt = add_worktree(&dir, &parent, "Fix the CSV parser!").unwrap();
-        assert_eq!(wt.branch, "openharness/fix-the-csv-parser");
+        assert_eq!(wt.branch, "outrein/fix-the-csv-parser");
         let wt_info = info(Path::new(&wt.path));
         assert!(wt_info.is_worktree);
         assert_eq!(wt_info.branch.as_deref(), Some(wt.branch.as_str()));
         let again = add_worktree(&dir, &parent, "Fix the CSV parser!").unwrap();
-        assert_eq!(again.branch, "openharness/fix-the-csv-parser-2");
+        assert_eq!(again.branch, "outrein/fix-the-csv-parser-2");
         assert!(remove_worktree(&dir).is_err());
         remove_worktree(Path::new(&wt.path)).unwrap();
         assert!(!Path::new(&wt.path).exists());
@@ -347,7 +356,7 @@ pub(crate) mod tests {
         assert!(
             git(
                 &dir,
-                &["rev-parse", "--verify", "openharness/fix-the-csv-parser"]
+                &["rev-parse", "--verify", "outrein/fix-the-csv-parser"]
             )
             .is_ok()
         );

@@ -1,7 +1,7 @@
 //! Sleep mode, Phase 0: a dry run of the night's consolidation pipeline.
 //!
 //! See `docs/prd-sleep-mode.md`. This phase has no UI and writes nothing.
-//! `openharness sleep --dry-run` reads recent chats, memories and projects,
+//! `outrein sleep --dry-run` reads recent chats, memories and projects,
 //! runs the first stages of a night and prints what a real night would
 //! propose, with timings, so models and prompts can be judged before any of
 //! it touches memory or a wiki.
@@ -2318,14 +2318,14 @@ pub(crate) mod tests {
         };
         let projects = [
             p("breakout", Some("/code/breakout")),
-            p("harness", Some("/code/openharness")),
+            p("harness", Some("/code/outrein")),
         ];
         assert_eq!(
             project_of(&projects, Some("breakout"), Some("/code/breakout/lib")).as_deref(),
             Some("breakout")
         );
         assert_eq!(
-            project_of(&projects, Some("breakout"), Some("/code/openharness")).as_deref(),
+            project_of(&projects, Some("breakout"), Some("/code/outrein")).as_deref(),
             Some("harness")
         );
         assert_eq!(
@@ -2333,7 +2333,7 @@ pub(crate) mod tests {
             None
         );
         assert_eq!(
-            project_of(&projects, None, Some("/code/openharness/src")).as_deref(),
+            project_of(&projects, None, Some("/code/outrein/src")).as_deref(),
             Some("harness")
         );
         assert_eq!(

@@ -1,6 +1,6 @@
-"""OpenHarness image engine: a small loopback server around mflux.
+"""Outrein image engine: a small loopback server around mflux.
 
-OpenHarness writes this file into its engine folder and starts it with the
+Outrein writes this file into its engine folder and starts it with the
 engine's own Python. It is a private contract with imageengine.rs, versioned
 by PROTOCOL; nothing else should talk to it.
 
@@ -10,9 +10,9 @@ by PROTOCOL; nothing else should talk to it.
 - All MLX work (load, generate, unload) runs on one worker thread. MLX keeps
   its default streams per thread, so a model loaded on one thread can't
   generate on another ("There is no Stream(cpu, 0) in current thread").
-- Exits when OpenHarness goes away (parent pid check) or on /shutdown.
+- Exits when Outrein goes away (parent pid check) or on /shutdown.
 
-`--fake` serves solid-colour PNGs without mflux, for OpenHarness's tests.
+`--fake` serves solid-colour PNGs without mflux, for Outrein's tests.
 `--check` imports mflux and MLX, prints their versions and exits.
 Only the standard library is imported at the top, so --fake runs anywhere.
 """
@@ -355,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def watch_parent():
-    """Exit when OpenHarness is gone, so a crash or force-quit leaves nothing behind."""
+    """Exit when Outrein is gone, so a crash or force-quit leaves nothing behind."""
     while True:
         time.sleep(2)
         if PARENT and os.getppid() != PARENT:

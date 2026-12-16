@@ -511,7 +511,7 @@ mod tests {
         let big = "x".repeat(8_000);
         let latest = "LATEST-OUTPUT ".repeat(40);
         let mut messages = vec![
-            msg("system", "You are OpenHarness."),
+            msg("system", "You are Outrein."),
             msg("user", "fix the bug"),
             msg("assistant", "reading"),
             msg("tool", &big),
@@ -524,7 +524,7 @@ mod tests {
         let budget = 700;
         let used = fit_messages(&mut messages, budget);
         assert!(used <= budget, "used {used}");
-        assert!(messages[0].content.contains("OpenHarness"));
+        assert!(messages[0].content.contains("Outrein"));
         assert!(messages[1].content.contains("fix the bug"));
         assert!(messages[3].content.contains("omitted"));
         assert!(!messages[3].content.contains(&big));

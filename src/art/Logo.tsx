@@ -1,12 +1,12 @@
 import { Box } from "@mui/material";
 
 /**
- * The OpenHarness mark (identity 01A): a circular O around a square-ended H.
+ * The Outrein mark (identity 01A): a circular O around a square-ended H.
  * Geometry is copied from brand/01A/mark-current.svg; keep the two in step.
  * The ring is 24 units thick and the uprights 25 wide, so the H never touches the ring.
  * Colour comes from --oh-mark: emerald on light surfaces, ivory on dark ones.
  */
-export function Logo({ size = 26, title = "OpenHarness" }: { size?: number; title?: string }) {
+export function Logo({ size = 26, title = "Outrein" }: { size?: number; title?: string }) {
   return (
     <Box
       component="svg"

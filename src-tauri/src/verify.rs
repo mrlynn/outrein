@@ -99,9 +99,7 @@ pub fn prompt_note(command: &str, retries: u32) -> String {
             "If it fails, the bounded output is given back to you. Fix the cause. You can try again up to {retries} times."
         )
     };
-    format!(
-        "\n\nAfter you modify files, OpenHarness runs `{command}` to verify the change. {retry}"
-    )
+    format!("\n\nAfter you modify files, Outrein runs `{command}` to verify the change. {retry}")
 }
 
 pub fn cap_notice(attempts: u32) -> String {

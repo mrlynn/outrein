@@ -166,7 +166,7 @@ export function SkillsSection({ workspace = null, fixture, packFixture }: Props)
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         Type <Box component="span" sx={mono}>/name</Box> in the composer to load a skill yourself, with the rest of the
-        message as what to apply it to. Skills in the workspace’s <Box component="span" sx={mono}>.openharness/skills</Box>,{" "}
+        message as what to apply it to. Skills in the workspace’s <Box component="span" sx={mono}>.outrein/skills</Box>,{" "}
         <Box component="span" sx={mono}>.agents/skills</Box> or <Box component="span" sx={mono}>.claude/skills</Box> folder
         replace library skills with the same name. To measure whether a skill helps a model, use the Skill dial in the Lab.
       </Typography>

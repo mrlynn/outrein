@@ -8,7 +8,7 @@ green,cream,ink='#005737','#FFF9ED','#111613'
 def mark(c):
  return f'<circle cx="100" cy="100" r="88" fill="none" stroke="{c}" stroke-width="24"/><path fill="{c}" d="M56 55H81V88H119V55H144V145H119V112H81V145H56Z"/>'
 def svg(name,s,w=200,h=200):
- Path(name+'.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="OpenHarness">{s}</svg>\n')
+ Path(name+'.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Outrein">{s}</svg>\n')
 for name,c in [('emerald',green),('ivory',cream),('black','#000'),('current','currentColor')]:svg('mark-'+name,mark(c))
 svg('tile',f'<rect width="300" height="300" rx="64" fill="{green}"/><g transform="translate(50 50)">{mark(cream)}</g>',300,300)
 # App icon on Apple's macOS grid: 824px rounded body centred in a 1024 canvas, with a soft drop shadow,
@@ -34,7 +34,7 @@ gs=font.getGlyphSet()
 k=108/gs['H'].boundingBox[3] if hasattr(gs['H'],'boundingBox') else 108/font['OS/2'].sCapHeight
 x=236
 pen=SVGPathPen(gs)
-for ch in 'OpenHarness':
+for ch in 'Outrein':
  g=gs[font.getBestCmap()[ord(ch)]]
  g.draw(TransformPen(pen,(k,0,0,-k,x,154)))
  x+=g.width*k-5

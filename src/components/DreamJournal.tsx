@@ -282,7 +282,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
           <Vignette kind="lantern" pip="dreaming" sx={{ width: 220 }} />
           <Typography sx={{ fontSize: 24, fontWeight: 600, mt: 1.5 }}>No dreams yet</Typography>
           <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1 }}>
-            While OpenHarness sleeps, it reads your recent chats, files what it learned into project wikis, and keeps memory changes here for
+            While Outrein sleeps, it reads your recent chats, files what it learned into project wikis, and keeps memory changes here for
             you to check in the morning.
           </Typography>
           <Button variant="contained" startIcon={<MoonIcon />} sx={{ mt: 2 }} onClick={onSleep}>

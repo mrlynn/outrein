@@ -1,6 +1,6 @@
-//! When OpenHarness goes to sleep on its own: at a set time on chosen days,
+//! When Outrein goes to sleep on its own: at a set time on chosen days,
 //! or after a stretch with no use of the app. Going to sleep on command is
-//! the Go to Sleep dialog and `openharness sleep`.
+//! the Go to Sleep dialog and `outrein sleep`.
 
 use std::sync::Mutex;
 use std::sync::OnceLock;

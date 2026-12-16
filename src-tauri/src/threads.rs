@@ -2,7 +2,7 @@
 //! brief (its first message), a state, and a short report when it stops.
 //!
 //! In a project whose folder is a git repository, each thread works in its
-//! own worktree on an `openharness/…` branch, so threads never edit the
+//! own worktree on an `outrein/…` branch, so threads never edit the
 //! checkout or each other. When a thread is done with changes, it waits for
 //! review: Merge brings the branch in, Discard throws it away.
 //!
@@ -576,7 +576,7 @@ mod tests {
         let p = project(&conn, Some(repo.display().to_string()));
         let t = create(&conn, &data, new(&p, "Write notes.", false)).unwrap();
         let branch = t.branch.clone().unwrap();
-        assert!(branch.starts_with("openharness/write-notes"));
+        assert!(branch.starts_with("outrein/write-notes"));
         let ws = t.workspace.clone().unwrap();
         assert_ne!(ws, repo.display().to_string());
         std::fs::write(Path::new(&ws).join("notes.md"), "hello\n").unwrap();

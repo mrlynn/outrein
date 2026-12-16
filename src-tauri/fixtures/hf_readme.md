@@ -9,7 +9,7 @@ Qwen2.5-7B-Instruct is a 7.6B parameter instruction model.
 
 ## Benchmarks
 
-Scores below are reported by the model authors on the model card. OpenHarness does not re-run them.
+Scores below are reported by the model authors on the model card. Outrein does not re-run them.
 
 | Benchmark | Score |
 | --- | --- |

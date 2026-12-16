@@ -3,14 +3,19 @@
 //! auth tokens live here.
 //!
 //! On macOS they are generic passwords in the login Keychain, under the
-//! service `dev.openharness.app`. Elsewhere (Linux builds for development and
+//! service `com.outrein.app`. Elsewhere (Linux builds for development and
 //! CI) they go to `secrets.json` in the data folder, readable only by the
 //! user. Tests use a map in memory, so they never touch either.
 
 use crate::error::AppResult;
 
 #[cfg_attr(any(test, not(target_os = "macos")), allow(dead_code))]
-pub const SERVICE: &str = "dev.openharness.app";
+pub const SERVICE: &str = "com.outrein.app";
+
+/// The service name from before the rename from OpenHarness. A value found only
+/// there is copied to [`SERVICE`] the first time it is read.
+#[cfg_attr(any(test, not(target_os = "macos")), allow(dead_code))]
+pub const OLD_SERVICE: &str = "dev.openharness.app";
 
 /// The account name for a plugin setting.
 pub fn plugin_account(plugin: &str, key: &str) -> String {
@@ -70,9 +75,14 @@ mod store {
             .map_err(|e| AppError::Other(format!("could not save to the Keychain: {e}")))
     }
     pub fn get(account: &str) -> Option<String> {
-        passwords::get_generic_password(SERVICE, account)
-            .ok()
-            .and_then(|b| String::from_utf8(b).ok())
+        if let Ok(b) = passwords::get_generic_password(SERVICE, account) {
+            return String::from_utf8(b).ok();
+        }
+        // Saved before the rename: carry it over so the old entry isn't needed again.
+        let b = passwords::get_generic_password(OLD_SERVICE, account).ok()?;
+        let value = String::from_utf8(b).ok()?;
+        let _ = passwords::set_generic_password(SERVICE, account, value.as_bytes());
+        Some(value)
     }
     pub fn delete(account: &str) {
         let _ = passwords::delete_generic_password(SERVICE, account);

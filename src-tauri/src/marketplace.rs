@@ -405,7 +405,7 @@ pub fn parse(raw: &str, origin: MarketOrigin, input: &str) -> AppResult<Marketpl
 
 fn get(http: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
     http.get(url)
-        .header("User-Agent", "OpenHarness")
+        .header("User-Agent", "Outrein")
         .timeout(Duration::from_secs(60))
 }
 
