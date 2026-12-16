@@ -17,6 +17,7 @@ const TOUR: { at: Landmark; line: string }[] = [
   { at: "lighthouse", line: "It asks before it does anything you haven't allowed." },
   { at: "gate", line: "Your files and chats stay home." },
   { at: "windmill", line: "Agents that keep working while you're away." },
+  { at: "bridge", line: "It bridges Ollama, LM Studio and MLX." },
   { at: "fields", line: "Projects that grow, a thread at a time." },
   { at: "village", line: "And a memory that settles in overnight." },
 ];
@@ -35,7 +36,7 @@ function WelcomePlate({ pip }: { pip: PipState }) {
   return (
     <Box sx={{ mx: { xs: 0, sm: -6 }, mb: 2.5 }}>
       <Box sx={{ position: "relative" }}>
-        <Panorama time="dawn" at={stop.at} label="An engraved land with a harbour, a lighthouse, a gate, a windmill, fields and a village" />
+        <Panorama time="dawn" at={stop.at} label="An engraved land with a harbour, a lighthouse, a gate, a windmill, a bridge, fields and a village" />
         <Box data-testid="welcome-pip" data-pip={pip} sx={{ position: "absolute", right: "11%", bottom: "6%", display: "flex" }}>
           <Pip state={pip} size={32} />
         </Box>

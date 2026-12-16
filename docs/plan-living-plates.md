@@ -72,6 +72,20 @@ Phase 2 also adds a Settings › Appearance choice, **Plates: Living / Still**, 
 - **Dream Journal**: each night rests on its own stretch of the night land, chosen from the night's id, with mist in the valleys and a near-still drift.
 - The setting and Low Power Mode now live inside `Panorama`, so every plate obeys them.
 
+### Phase 4, as built
+
+- **More land.** The near hills are now 4,800 units round (from 3,600), with three new places between the old ones: an **orchard** (three rows of fruit trees stepping down the slope) between the fields and the village, a **river under a stone bridge** in a shallow valley between the village and the harbour, and a **pine wood** in three loose clumps past the gate. Each pine is knocked out whole before it's drawn, back to front, so nearer trees cover the ones behind cleanly. The bridge has stone courses, an arch and its broken reflection.
+- **Seasons**, from the month (northern hemisphere). Winter: snow on the ground (the hatching thins to the shaded slopes), snowcaps lower on the far peaks, bare branching trees, unhatched roofs and stacks, broken furrows, fewer grass tufts, an iced river. Spring: blossom on the orchard and ticks of new growth in the fields. Summer: full crowns. Autumn: denser stubble, a little fruit on the shaded side of the crowns, one fallen now and then.
+- **Weather of the day.** `weatherFor(date)` rolls once per date, weighted by season (winter: snow 22%, mist 12%; spring: rain 18%, mist 12%; summer: rain 8%, mist 5%; autumn: mist 20%, rain 15%), so it's the same all day and clear most days (about 3 days in 4). No location and no network: the real-weather opt-in from question 1 isn't built.
+- Home passes the season and the day's weather. The Welcome tour gets a seventh stop, the bridge: "It bridges Ollama, LM Studio and MLX." The lab and the showcase artifact have a season control and the three new places.
+- Lands are cached per time of day and season, and built in the worker as before.
+
+![The seasons: winter bridge in snow, spring orchard, summer bridge, autumn orchard at dusk in mist](living-plates/phase4-seasons.png)
+
+**Winter**: from the bridge, past the lighthouse and the gate, into the wood, in snow.
+
+![Winter](living-plates/phase4-winter.gif)
+
 ## Where it lives
 
 | Surface | Today | Proposed |
