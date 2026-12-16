@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Outrein · Pip</title>
+<link rel="stylesheet" href="../../src/art/pip/pip.css">
+<style>
+body{background:#faf7ef;color:#174638;max-width:900px;margin:7vh auto;padding:24px;font:16px system-ui}
+body.dark{background:#102724;color:#d2f5df}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
+button{background:transparent;border:1px solid #77968366;border-radius:14px;color:inherit;padding:16px;font:15px monospace;cursor:pointer}
+i.pip{width:var(--size,128px);height:var(--size,128px);display:block;margin:12px auto}
+</style><h1>Outrein / Pip</h1><p>Click a pose to replay it. <button onclick="document.body.classList.toggle('dark')">Light / dark</button>
+<select aria-label="Sprite size" onchange="document.body.style.setProperty('--size',this.value)">
+<option>128px</option><option>64px</option><option>32px</option><option>16px</option></select></p><main><button><i class="pip pip-idle"></i>idle</button><button><i class="pip pip-listening"></i>listening</button><button><i class="pip pip-thinking"></i>thinking</button><button><i class="pip pip-working"></i>working</button><button><i class="pip pip-done"></i>done</button><button><i class="pip pip-error"></i>error</button><button><i class="pip pip-dreaming"></i>dreaming</button><button><i class="pip pip-waking"></i>waking</button></main><script>for(const b of document.querySelectorAll('main button')) b.onclick=()=>b.replaceChildren(...b.cloneNode(true).childNodes)</script>

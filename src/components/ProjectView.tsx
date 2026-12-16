@@ -298,7 +298,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             </Box>
             {plainChats.length === 0 && threads.length === 0 && project.starters.length === 0 && !kickoff?.pending ? (
               <Box sx={{ textAlign: "center", py: 2 }}>
-                <Vignette kind="path" sx={{ width: 220, mb: 1.5 }} />
+                <Vignette kind="path" pip="idle" sx={{ width: 220, mb: 1.5 }} />
                 <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.5 }}>Nothing here yet</Typography>
                 <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5, maxWidth: 420, mx: "auto" }}>
                   Chats you start here share this project's goal, brief, instructions and folder. You can also move a chat in

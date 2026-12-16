@@ -3,6 +3,7 @@ import { Box, type SxProps, type Theme } from "@mui/material";
 import { engrave, type Plate, type Scene } from "./engrave";
 import { vignette, type Vignette as VignetteKind } from "./vignette";
 import { story, type Story } from "./scenes";
+import { Pip, type PipState } from "./pip/Pip";
 
 /** Motion a plate may have beyond the first draw-in. Both stop under Reduce motion. */
 export type PlateMotion = "none" | "twinkle" | "drift";
@@ -51,17 +52,25 @@ export function Vignette({
   kind,
   seed = 5,
   label,
+  pip,
   sx,
 }: {
   kind: VignetteKind;
   seed?: number;
   label?: string;
+  /** Pip standing in the spot plate, in this pose. */
+  pip?: PipState;
   sx?: SxProps<Theme>;
 }) {
   const plate = useMemo(() => vignette(kind, seed), [kind, seed]);
   return (
-    <PlateFrame label={label} sx={[{ width: 200, mx: "auto" }, ...(Array.isArray(sx) ? sx : [sx])]} paired={false}>
+    <PlateFrame label={label} sx={[{ width: 200, mx: "auto", position: "relative" }, ...(Array.isArray(sx) ? sx : [sx])]} paired={false}>
       <PlateSvg plate={plate} className={`oh-vignette-${kind}`} motion="none" />
+      {pip && (
+        <Box data-testid="vignette-pip" data-pip={pip} sx={{ position: "absolute", right: "12%", bottom: "4%", display: "flex" }}>
+          <Pip state={pip} size={32} />
+        </Box>
+      )}
     </PlateFrame>
   );
 }

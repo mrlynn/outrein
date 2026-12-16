@@ -192,3 +192,11 @@ export function lastSeen(now = new Date()): Date | null {
   }
   return lastSeenThisLaunch;
 }
+
+/** Pip's pose for a greeting: dozing late at night, waking after sleep, busy while threads work. */
+export function greetingPip(why: Greeting["why"]): "idle" | "dreaming" | "waking" | "working" {
+  if (why === "late") return "dreaming";
+  if (why === "slept") return "waking";
+  if (why === "working") return "working";
+  return "idle";
+}

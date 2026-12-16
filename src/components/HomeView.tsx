@@ -4,6 +4,7 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ArrowIcon from "@mui/icons-material/EastRounded";
 import { Engraving, StoryPlate } from "../art/Engraving";
 import type { HomePlate } from "../ui/greeting";
+import { Pip, type PipState } from "../art/pip/Pip";
 
 export interface QuickAction {
   id: string;
@@ -29,6 +30,7 @@ export function HomeView({
   actions = [],
   dream,
   news,
+  pip = "idle",
   children,
 }: {
   greeting?: string;
@@ -39,6 +41,8 @@ export function HomeView({
   dream?: DreamTeaser | null;
   /** The new-releases line, shown above the Dream Journal teaser. */
   news?: ReactNode;
+  /** Pip's pose beside the greeting: listening while the person types, waking after a night's sleep. */
+  pip?: PipState;
   /** Notes shown above the plate, such as an error. */
   children?: ReactNode;
 }) {
@@ -64,6 +68,10 @@ export function HomeView({
         ) : (
           <Engraving key={plate?.scene ?? "auto"} scene={plate?.scene === "dawn" ? undefined : plate?.scene} sx={{ mx: { xs: 0, md: -4 }, mb: 1 }} />
         )}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 2, mt: 2, mb: 3.5 }}>
+        <Box data-testid="home-pip" data-pip={pip} sx={{ display: "flex", flexShrink: 0, ml: "-6px" }}>
+          <Pip state={pip} size={48} />
+        </Box>
         <Typography
           component="h1"
           sx={{
@@ -74,12 +82,11 @@ export function HomeView({
             lineHeight: 1.1,
             letterSpacing: "-0.015em",
             color: "var(--oh-label)",
-            mt: 2,
-            mb: 3.5,
           }}
         >
           {greeting}
         </Typography>
+        </Box>
         <Box sx={{ "& > *": { px: "0 !important", pb: "0 !important" } }}>{composer}</Box>
         {actions.length > 0 && (
           <Box component="nav" aria-label="Quick actions" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 2, ml: -1 }}>

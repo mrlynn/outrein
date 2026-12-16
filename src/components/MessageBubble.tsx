@@ -17,6 +17,7 @@ import { useFeatures } from "../features";
 import { toDataUrl } from "../ui/images";
 import { FileChip } from "./FileChip";
 import type { Attachment } from "../api";
+import { Pip, type PipState } from "../art/pip/Pip";
 
 interface Props {
   role: "user" | "assistant" | "system";
@@ -27,6 +28,8 @@ interface Props {
   streaming?: boolean;
   /** While streaming with no text yet: what the agent is doing, in place of "Thinking". */
   status?: string | null;
+  /** Pip's pose beside the status line while nothing has been written yet. */
+  pip?: PipState;
   /** Live reasoning while a reply is streaming. Saved messages keep it inside `content`. */
   reasoning?: string;
   onRevert?: () => void;
@@ -258,6 +261,7 @@ export function MessageBubble({
   route,
   streaming,
   status,
+  pip = "thinking",
   reasoning,
   onRevert,
   reverted,
@@ -456,6 +460,8 @@ export function MessageBubble({
         <TokenToggle pressed={tokensOn} onToggle={() => setTokensOn((value) => !value)} />
       )}
       {empty && streaming && !thought && (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, ml: "-4px" }}>
+        <Pip state={pip} size={32} />
         <Typography
           sx={{
             fontSize: 16,
@@ -474,6 +480,7 @@ export function MessageBubble({
         >
           {status || "Thinking"}
         </Typography>
+        </Box>
       )}
       {lab && tokensOn && (
         <TokenView lens={tokens ?? null} divergeAt={divergeAt} divergeLabel={divergeLabel} pinnedPopover={pinnedPopover} />

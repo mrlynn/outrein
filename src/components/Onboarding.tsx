@@ -124,7 +124,7 @@ export function Onboarding({
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 640, mx: "auto", px: 3, py: 6 }}>
-        <Vignette kind={server || loading ? "path" : "lantern"} sx={{ width: 240, mb: 2 }} />
+        <Vignette kind={server || loading ? "path" : "lantern"} pip={server ? "done" : loading ? "thinking" : "idle"} sx={{ width: 240, mb: 2 }} />
         <Typography component="h1" sx={{ fontSize: 40, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, textAlign: "center" }}>
           Welcome to OpenHarness
         </Typography>

@@ -1,0 +1,25 @@
+.pip {
+  display:inline-block;
+  vertical-align:middle;
+  background: url("./pip.png") no-repeat;
+  background-size:400% 800%;
+  image-rendering:pixelated;
+}
+@keyframes pip-cycle { to { background-position-x:133.333333%; } }
+@keyframes pip-blink {
+  0%, 96% { background-position-x:0; }
+  97%, 100% { background-position-x:100%; }
+}
+.pip-idle { background-position-y:0%; animation:pip-blink 4400ms steps(1) infinite; }
+.pip-listening { background-position-y:14.2857%; animation:pip-cycle 1400ms steps(4) infinite; }
+.pip-thinking { background-position-y:28.5714%; animation:pip-cycle 1600ms steps(4) infinite; }
+.pip-working { background-position-y:42.8571%; animation:pip-cycle 640ms steps(4) infinite; }
+.pip-done { background-position-y:57.1429%; animation:pip-cycle 840ms steps(4) 1; }
+.pip-error { background-position-y:71.4286%; animation:pip-cycle 760ms steps(4) 1; }
+.pip-dreaming { background-position-y:85.7143%; animation:pip-cycle 3200ms steps(4) infinite; }
+.pip-waking { background-position-y:100%; animation:pip-cycle 1200ms steps(4) 1; }
+.pip-waking { animation-name:pip-wake; animation-timing-function:steps(3); animation-fill-mode:forwards; }
+@keyframes pip-wake { to { background-position-x:100%; } }
+.pip-waking[data-still] { background-position-x:100%; } @media (prefers-reduced-motion:reduce) { .pip-waking { background-position-x:100%; } }
+.pip[data-still] { animation:none; }
+@media (prefers-reduced-motion:reduce) { .pip { animation:none; } }

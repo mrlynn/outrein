@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
+import { Pip } from "../art/pip/Pip";
 import type { SkyProject, SleepStatus, StageSpan } from "../api";
 import { Engraving } from "../art/Engraving";
 
@@ -309,6 +310,9 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
           gap: 1,
         }}
       >
+        <Box data-testid="sleep-pip" sx={{ display: "flex", mb: -0.5 }}>
+          <Pip state={status.state === "waking" ? "waking" : status.state === "drowsy" ? "idle" : "dreaming"} size={64} still={still} />
+        </Box>
         <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 40, fontWeight: 600, letterSpacing: "-0.01em" }}>{title}</Typography>
         <Typography aria-live="polite" sx={{ fontSize: 17, color: NIGHT.text2 }}>
           {stageLine(status)}
