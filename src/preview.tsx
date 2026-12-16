@@ -49,7 +49,8 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
-import { BACKLOG, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW } from "./ratchet/fixture";
+import { BACKLOG, LOGBOOK, OVERVIEW, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_STATUS } from "./ratchet/fixture";
+import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
@@ -1387,6 +1388,9 @@ type Screen =
   | "project-ratchet"
   | "project-charter"
   | "project-backlog"
+  | "project-runs"
+  | "project-review"
+  | "journal-logbook"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1561,6 +1565,8 @@ function screenFromHash(): Screen {
     case "project-ratchet":
     case "project-charter":
     case "project-backlog":
+    case "project-runs":
+    case "project-review":
     case "project-empty":
     case "memory":
     case "remember":
@@ -1574,6 +1580,7 @@ function screenFromHash(): Screen {
     case "drowsy":
     case "journal":
     case "journal-empty":
+    case "journal-logbook":
     case "go-to-sleep":
     case "sleep-settings":
     case "explore":
@@ -1687,6 +1694,8 @@ function sectionFor(screen: Screen): Section {
     case "project-ratchet":
     case "project-charter":
     case "project-backlog":
+    case "project-runs":
+    case "project-review":
     case "project-empty":
     case "memory":
     case "remember":
@@ -1700,6 +1709,7 @@ function sectionFor(screen: Screen): Section {
     case "drowsy":
     case "journal":
     case "journal-empty":
+    case "journal-logbook":
     case "go-to-sleep":
     case "sleep-settings":
       return "chat";
@@ -2133,6 +2143,7 @@ function HomeScreen() {
         { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
       ]}
       dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => {} }}
+      ratchet={new URLSearchParams(window.location.search).get("ratchet") === "1" ? { line: overviewLine(OVERVIEW) ?? "", onOpen: () => {} } : null}
       news={
         new URLSearchParams(window.location.search).get("news") === "0" ? null : (
           <ReleaseTicker
@@ -2160,7 +2171,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog";
+  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-runs" || screen === "project-review";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2177,7 +2188,7 @@ function PreviewScreens() {
           onMoveToProject={() => {}}
           onSleep={() => setScreen("go-to-sleep")}
           onOpenJournal={() => setScreen("journal")}
-          journalActive={screen === "journal" || screen === "journal-empty"}
+          journalActive={screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -2599,8 +2610,10 @@ function PreviewScreens() {
             </Box>
           </ScreenFrame>
         )}
-        {(screen === "journal" || screen === "journal-empty") && (
+        {(screen === "journal" || screen === "journal-empty" || screen === "journal-logbook") && (
           <DreamJournal
+            initialTab={screen === "journal-logbook" ? "logbook" : "nights"}
+            logbookFixture={screen === "journal-empty" ? [] : LOGBOOK}
             onOpenChat={() => setScreen("chat")}
             onSleep={() => setScreen("go-to-sleep")}
             fixture={screen === "journal" ? { nights: NIGHTS, details: { n1: NIGHT, n0: { ...NIGHT, night: NIGHTS[1], proposals: [], writes: [] } } } : { nights: [], details: {} }}
@@ -2688,8 +2701,10 @@ function PreviewScreens() {
             deskFixture={DESK}
             libraryFixture={LIBRARY}
             usageFixture={USAGE}
-            ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : screen === "project-backlog" ? RATCHET_APPROVED : null}
-            backlogFixture={screen === "project-backlog" ? BACKLOG : undefined}
+            ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : screen === "project-backlog" || screen === "project-runs" || screen === "project-review" ? RATCHET_APPROVED : null}
+            backlogFixture={screen === "project-backlog" || screen === "project-runs" || screen === "project-review" ? BACKLOG : undefined}
+            runFixture={screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : undefined}
+            onOpenLogbook={() => setScreen("journal-logbook")}
           />
         )}
         {screen === "home" && <HomeScreen />}

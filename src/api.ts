@@ -1742,6 +1742,59 @@ export interface Backlog {
   report: BacklogReport | null;
 }
 
+export type CycleStatus = "running" | "kept" | "rejected" | "stopped" | "failed" | "applied" | "discarded";
+
+/** One self-improvement cycle (`ratchet::Cycle`). */
+export interface RatchetCycle {
+  id: string;
+  projectId: string;
+  itemId: string | null;
+  itemTitle: string;
+  lane: string;
+  status: CycleStatus;
+  hypothesis: string;
+  proposedBy: string;
+  changes: Record<string, string>;
+  settings: Record<string, string>;
+  models: string[];
+  result: string;
+  /** The fitness tiers (`fitness::TierResult[]`), or null. */
+  fitness: unknown;
+  startedAt: string;
+  finishedAt: string | null;
+  seconds: number;
+  goalId: string | null;
+  branch: string | null;
+  baseSha: string | null;
+  files: string[];
+  pruned: boolean;
+}
+
+export interface RatchetLogEntry extends RatchetCycle {
+  projectName: string;
+}
+
+export interface RatchetStatus {
+  active: boolean;
+  running: RatchetCycle | null;
+  stopRequested: boolean;
+  review: RatchetCycle[];
+  counts: Record<string, number>;
+  recent: RatchetCycle[];
+  paused: string | null;
+}
+
+export interface RatchetOverview {
+  active: boolean;
+  stopRequested: boolean;
+  running: RatchetCycle | null;
+  runningProject: string | null;
+  review: { projectId: string; projectName: string; count: number }[];
+  recent: number;
+  recentKept: number;
+  latestProject: string | null;
+}
+
 /** Something the coordinator did, or proposes. */
 export interface DeskAction {
   kind: "start" | "queue" | "stop" | "remember";
@@ -2887,6 +2940,15 @@ export const api = {
   ratchetItemEdit: (id: string, input: BacklogInput) => invoke<BacklogItem>("ratchet_item_edit", { id, input }),
   ratchetItemAct: (id: string, action: BacklogAction, note: string | null) => invoke<BacklogItem>("ratchet_item_act", { id, action, note }),
   ratchetItemDelete: (id: string) => invoke<void>("ratchet_item_delete", { id }),
+  ratchetStatus: (project: string) => invoke<RatchetStatus>("ratchet_status", { project }),
+  ratchetOverview: () => invoke<RatchetOverview>("ratchet_overview"),
+  /** Cycles newest first: one project's, or every project's when null. */
+  ratchetLogbook: (project: string | null) => invoke<RatchetLogEntry[]>("ratchet_logbook", { project }),
+  /** Starts a run in the background; `ratchet-changed` events follow. */
+  ratchetRun: (project: string, options: { cycles?: number; hours?: number }) => invoke<void>("ratchet_run", { project, options }),
+  ratchetStop: () => invoke<void>("ratchet_stop"),
+  ratchetApply: (id: string) => invoke<RatchetCycle>("ratchet_apply", { id }),
+  ratchetDiscard: (id: string) => invoke<RatchetCycle>("ratchet_discard", { id }),
   dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
   getBrief: (id: string) => invoke<string>("get_brief", { id }),
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),

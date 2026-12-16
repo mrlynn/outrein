@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Box, Button, Chip, Typography } from "@mui/material";
+import { api, type RatchetCycle, type RatchetLogEntry } from "../api";
+import { formatWhen } from "../ui/format";
+import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
+import { STATUS_LABEL, changeLine, dayOf, isCode, minutes, scoreLines, useRatchetChanged } from "../ratchet/cycles";
+
+const TONE: Record<string, string> = {
+  kept: "var(--oh-accent)",
+  applied: "var(--oh-accent)",
+  running: "var(--oh-accent)",
+  rejected: "var(--oh-label-2)",
+  discarded: "var(--oh-label-3)",
+  stopped: "var(--oh-label-3)",
+  failed: "var(--oh-red, #c0392b)",
+};
+
+/**
+ * One cycle as the morning reader wants it: what it tried, the numbers, and
+ * why it was kept or not. `actions` go at the bottom (Apply, Discard).
+ */
+export function CycleEntry({ c, project, actions, compact = false, hideStatus = false }: { c: RatchetCycle; project?: string; actions?: ReactNode; compact?: boolean; hideStatus?: boolean }) {
+  const scores = scoreLines(c);
+  const change = changeLine(c);
+  const quiet = c.status === "rejected" || c.status === "stopped" || c.status === "discarded" || c.status === "failed";
+  return (
+    <Box component="article" aria-label={c.itemTitle} sx={{ py: compact ? 1 : 1.5 }}>
+      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, flexWrap: "wrap" }}>
+        {!hideStatus && <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: TONE[c.status] ?? "var(--oh-label-2)" }}>{STATUS_LABEL[c.status] ?? c.status}</Typography>}
+        <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>
+          {[formatWhen(c.startedAt), project, c.lane, minutes(c.seconds)].filter(Boolean).join(" · ")}
+        </Typography>
+      </Box>
+      <Typography sx={{ fontSize: compact ? 15 : 16, fontWeight: 600, mt: 0.25, color: quiet ? "var(--oh-label-2)" : "var(--oh-label)" }}>{c.itemTitle}</Typography>
+      {!compact && c.hypothesis.trim() && (
+        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mt: 0.25, lineHeight: 1.45 }}>{c.hypothesis}</Typography>
+      )}
+      {scores.length > 0 && (
+        <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap", mt: 0.75 }}>
+          {scores.map((s) => (
+            <Chip
+              key={s.text}
+              size="small"
+              label={s.heldOut === false ? `${s.text} · held-out worse` : s.text}
+              sx={{
+                height: 22,
+                fontSize: 12.5,
+                fontVariantNumeric: "tabular-nums",
+                bgcolor: s.better ? "var(--oh-accent-fill, var(--oh-fill))" : "var(--oh-fill)",
+                color: s.better ? "var(--oh-accent)" : s.better === false ? "var(--oh-red, #c0392b)" : "var(--oh-label-2)",
+              }}
+            />
+          ))}
+        </Box>
+      )}
+      {change && (
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.75 }}>
+          Changed {change}
+          {isCode(c) && c.branch && (
+            <>
+              {" · "}
+              <Box component="code" sx={{ fontSize: 12.5 }}>
+                {c.branch}
+              </Box>
+              {c.pruned && " (removed)"}
+            </>
+          )}
+        </Typography>
+      )}
+      {c.result.trim() && <Typography sx={{ fontSize: 13.5, mt: 0.5, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{c.result}</Typography>}
+      {actions && <Box sx={{ display: "flex", gap: 1, mt: 1, justifyContent: "flex-end" }}>{actions}</Box>}
+    </Box>
+  );
+}
+
+/** Groups newest-first entries by day. */
+export function byDay<T extends { startedAt: string }>(entries: T[]): [string, T[]][] {
+  const out: [string, T[]][] = [];
+  for (const e of entries) {
+    const day = dayOf(e.startedAt);
+    const last = out[out.length - 1];
+    if (last && last[0] === day) last[1].push(e);
+    else out.push([day, [e]]);
+  }
+  return out;
+}
+
+/**
+ * The self-improvement logbook: every cycle, kept or not, newest first,
+ * grouped by day. Lives as a tab of the Dream Journal.
+ */
+export function RatchetLogbook({ fixture, onOpenProject }: { fixture?: RatchetLogEntry[]; onOpenProject?: (id: string) => void }) {
+  const [entries, setEntries] = useState<RatchetLogEntry[] | null>(fixture ?? null);
+  const load = useCallback(() => {
+    if (fixture) return;
+    void api
+      .ratchetLogbook(null)
+      .then(setEntries)
+      .catch(() => setEntries([]));
+  }, [fixture]);
+  useEffect(load, [load]);
+  useRatchetChanged(load);
+
+  if (!entries) return null;
+  if (entries.length === 0) {
+    return (
+      <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", p: 4 }}>
+        <Box sx={{ maxWidth: 440, textAlign: "center" }}>
+          <Typography sx={{ fontSize: 24, fontWeight: 600 }}>No cycles yet</Typography>
+          <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1 }}>
+            When self-improvement runs on a project, each thing it tries is written here: what it changed, how the bench did, and whether it
+            was kept for your review.
+          </Typography>
+        </Box>
+      </Box>
+    );
+  }
+  const kept = entries.filter((e) => e.status === "kept");
+  return (
+    <Box sx={{ flex: 1, overflowY: "auto" }}>
+      <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 3, pb: 5 }}>
+        <Typography sx={EYEBROW_SX}>Self-improvement</Typography>
+        <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>
+          Logbook
+        </Typography>
+        <Typography sx={{ fontSize: 18, mt: 0.75, lineHeight: 1.55, color: "var(--oh-label-2)" }}>
+          {kept.length
+            ? `${kept.length} change${kept.length === 1 ? "" : "s"} waiting for your review. Apply or discard them on the project page.`
+            : "Nothing waiting for review. Every cycle, kept or not, is below."}
+        </Typography>
+        {kept.length > 0 && onOpenProject && (
+          <Box sx={{ display: "flex", gap: 1, mt: 1.5, flexWrap: "wrap" }}>
+            {[...new Map(kept.map((k) => [k.projectId, k.projectName])).entries()].map(([id, name]) => (
+              <Button key={id} size="small" variant="outlined" onClick={() => onOpenProject(id)}>
+                Review in {name || "the project"}
+              </Button>
+            ))}
+          </Box>
+        )}
+        {byDay(entries).map(([day, list]) => (
+          <Box component="section" key={day} aria-label={day} sx={{ mt: 4 }}>
+            <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 1 }}>
+              {day}
+            </Typography>
+            <Box sx={{ ...CARD_SX, py: 0.5, "& > article + article": { borderTop: "0.5px solid var(--oh-separator)" } }}>
+              {list.map((e) => (
+                <CycleEntry key={e.id} c={e} project={e.projectName} />
+              ))}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}

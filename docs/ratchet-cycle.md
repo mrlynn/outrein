@@ -10,7 +10,7 @@ There are three lanes. **Tune** changes per-model settings, with no code and no 
 2. **Propose.** The worker model (the first model in the charter's budget, else the project's) gets the item, its evidence, the model's current settings and every earlier try. It answers with a hypothesis and 1 to 3 setting changes. The code checks them. If the model has no usable answer, after one repair turn, a rule for that kind of problem proposes instead. A change already tried for the item is never proposed again. When nothing new is left, the item is parked.
 3. **Measure.** The same build of Outrein runs the bench twice: once with your current settings for the model, once with those plus the change. Tiers 1 and 2, plus tier 3 when `<data>/ratchet/held-out` (or `OUTREIN_BENCH_HELD_OUT`) has tasks. `--tier` lowers the cap. The settings reach the app under test through `OUTREIN_SETTINGS_OVERLAY`, a file only read for this. Nothing is saved to your settings.
 4. **Decide.** The cycle is **kept** if fitness keeps it at the last tier: better beyond noise, nothing regressed, held-out no worse. Otherwise it is **rejected**, with the tier and reason.
-5. **Review.** `outrein ratchet apply CYCLE` writes a kept change into your settings and marks the item done. `outrein ratchet discard CYCLE` turns it down. The Ratchet page in the app comes in a later update.
+5. **Review.** `outrein ratchet apply CYCLE` writes a kept change into your settings and marks the item done. `outrein ratchet discard CYCLE` turns it down. In the app, the same two choices are on the project page: **Apply** (or **Merge Branch** for a code change) and **Discard**.
 
 ## Code lanes
 
@@ -43,6 +43,15 @@ Per model, stored as `<name>.<model key>`:
 `model_note` is new in this update. You can also set it by hand, for example `model_note.ollama::qwen3.5:9b`.
 
 The step limit isn't on the list, because the bench sets its own for each task, so a change to it couldn't be measured. Anything else, such as permissions, hooks or folders, is refused when the overlay is read and again when a change is applied.
+
+## In the app
+
+- **Project page.** Under the charter, the **Runs** card starts a run (1, 3, 5 or 10 cycles), shows what it is trying now with a **Stop** button, says why a run paused, and lists kept changes under **Waiting for you** with their bench numbers, what changed and the verdict. The backlog stays below it.
+- **Logbook.** The Dream Journal gets a **Self-improvement** tab once any cycle has run: every cycle, kept or not, grouped by day, with the numbers first. ⌘K "Self-improvement Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
+- **Home.** A line under the Dream Journal teaser: what is running, or how many cycles ran in the last day and how many changes wait for review. It opens the project with changes waiting.
+- **Menu bar.** A Self-improvement section while a run goes or changes wait: "Trying: …" with **Stop Self-improvement**, and one row per project with changes to review. ⌘K "Stop Self-improvement" does the same while a run goes.
+
+A run started in the app runs in the app's process and ends if you quit it. A run from a terminal shows in the app too, since both use the same lock and database.
 
 ## When a run stops
 

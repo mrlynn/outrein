@@ -22,9 +22,10 @@ import {
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
-import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type ModelEntry, type Ratchet } from "../api";
+import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type ModelEntry, type Ratchet, type RatchetStatus } from "../api";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 import { ProjectBacklog } from "./ProjectBacklog";
+import { IDLE, RatchetRun } from "./RatchetRun";
 import { CHARTER_MENU, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW } from "../ratchet/fixture";
 
 interface Props {
@@ -36,6 +37,10 @@ interface Props {
   fixture?: Ratchet | null;
   /** A fixed backlog for the preview and tests. */
   backlogFixture?: Backlog;
+  /** A fixed run status for the preview and tests. */
+  runFixture?: RatchetStatus;
+  /** Opens the logbook in the Dream Journal. */
+  onOpenLogbook?: () => void;
 }
 
 const NO_BACKLOG: Backlog = { items: [], counts: {}, report: null };
@@ -58,7 +63,7 @@ function firstOpen(r: Ratchet): number {
  * an Approve button that only works when nothing blocks it. Any later change
  * needs approving again. See docs/plan-self-improvement.md §5.
  */
-export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture }: Props) {
+export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, onOpenLogbook }: Props) {
   const local = fixture !== undefined;
   const [menu, setMenu] = useState<CharterMenu>(CHARTER_MENU);
   const [r, setR] = useState<Ratchet | null>(fixture ?? null);
@@ -295,7 +300,7 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
             </Button>
             <Box sx={{ flex: 1 }} />
             {approved ? (
-              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Approved. Pick what it may try in the backlog below; the loop itself comes in a later update.</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Approved. Approve items in the backlog, then run it.</Typography>
             ) : (
               <Tooltip title={errors.length ? errors[0].text : ""}>
                 <span>
@@ -326,6 +331,9 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
         />
       )}
     </Box>
+    {r?.charter && r.state !== "interview" && !interviewing && (
+      <RatchetRun projectId={projectId} approved={approved} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} />
+    )}
     {r?.charter && r.state !== "interview" && !interviewing && (
       <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />
     )}

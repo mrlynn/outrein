@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ArrowIcon from "@mui/icons-material/EastRounded";
+import RatchetIcon from "@mui/icons-material/AutoGraphRounded";
 import { Engraving, StoryPlate } from "../art/Engraving";
 import type { HomePlate } from "../ui/greeting";
 import { Pip, type PipState } from "../art/pip/Pip";
@@ -29,6 +30,7 @@ export function HomeView({
   composer,
   actions = [],
   dream,
+  ratchet,
   news,
   pip = "idle",
   children,
@@ -39,6 +41,8 @@ export function HomeView({
   composer: ReactNode;
   actions?: QuickAction[];
   dream?: DreamTeaser | null;
+  /** What self-improvement ran lately and what waits for review. */
+  ratchet?: DreamTeaser | null;
   /** The new-releases line, shown above the Dream Journal teaser. */
   news?: ReactNode;
   /** Pip's pose beside the greeting: listening while the person types, waking after a night's sleep. */
@@ -121,54 +125,60 @@ export function HomeView({
           </Box>
         )}
         {news}
-        {dream && (
-          <Box
-            component="button"
-            type="button"
-            onClick={dream.onOpen}
-            aria-label={`Dream Journal: ${dream.line}`}
-            sx={{
-              mt: 4,
-              pt: 3,
-              pb: 1,
-              px: 0,
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 2,
-              width: "100%",
-              border: 0,
-              borderTop: "1px solid var(--oh-separator)",
-              bgcolor: "transparent",
-              color: "var(--oh-label)",
-              font: "inherit",
-              textAlign: "left",
-              cursor: "pointer",
-              "&:hover .oh-dream-arrow": { transform: "translateX(3px)", color: "var(--oh-accent)" },
-              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)", outlineOffset: 4 },
-            }}
-          >
-            <MoonIcon sx={{ fontSize: 24, color: "var(--oh-accent)", mt: 0.25 }} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography
-                sx={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  letterSpacing: "0.16em",
-                  textTransform: "uppercase",
-                  color: "var(--oh-accent)",
-                }}
-              >
-                Dream Journal
-              </Typography>
-              <Typography sx={{ fontSize: 17, mt: 0.25, color: "var(--oh-label)" }}>{dream.line}</Typography>
-            </Box>
-            <ArrowIcon
-              className="oh-dream-arrow"
-              sx={{ fontSize: 22, color: "var(--oh-label-2)", alignSelf: "center", transition: "transform 160ms, color 160ms" }}
-            />
-          </Box>
-        )}
+        {dream && <Teaser eyebrow="Dream Journal" icon={<MoonIcon />} t={dream} />}
+        {ratchet && <Teaser eyebrow="Self-improvement" icon={<RatchetIcon />} t={ratchet} tight={!!dream} />}
       </Box>
+    </Box>
+  );
+}
+
+function Teaser({ eyebrow, icon, t, tight = false }: { eyebrow: string; icon: ReactNode; t: DreamTeaser; tight?: boolean }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={t.onOpen}
+      aria-label={`${eyebrow}: ${t.line}`}
+      sx={{
+        mt: tight ? 1 : 4,
+        pt: tight ? 2 : 3,
+        pb: 1,
+        px: 0,
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 2,
+        width: "100%",
+        border: 0,
+        borderTop: "1px solid var(--oh-separator)",
+        bgcolor: "transparent",
+        color: "var(--oh-label)",
+        font: "inherit",
+        textAlign: "left",
+        cursor: "pointer",
+        "& > svg:first-of-type": { fontSize: 24, color: "var(--oh-accent)", mt: 0.25 },
+        "&:hover .oh-dream-arrow": { transform: "translateX(3px)", color: "var(--oh-accent)" },
+        "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)", outlineOffset: 4 },
+      }}
+    >
+      {icon}
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography
+          sx={{
+            fontSize: 12,
+            fontWeight: 700,
+            letterSpacing: "0.16em",
+            textTransform: "uppercase",
+            color: "var(--oh-accent)",
+          }}
+        >
+          {eyebrow}
+        </Typography>
+        <Typography sx={{ fontSize: 17, mt: 0.25, color: "var(--oh-label)" }}>{t.line}</Typography>
+      </Box>
+      <ArrowIcon
+        className="oh-dream-arrow"
+        sx={{ fontSize: 22, color: "var(--oh-label-2)", alignSelf: "center", transition: "transform 160ms, color 160ms" }}
+      />
     </Box>
   );
 }
