@@ -1,0 +1,32 @@
+{
+  "name": "outrein-site",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The marketing site for Outrein (outrein.com, outrein.ai).",
+  "scripts": {
+    "sync-art": "node scripts/sync-art.mjs",
+    "predev": "node scripts/sync-art.mjs",
+    "dev": "next dev",
+    "prebuild": "node scripts/sync-art.mjs",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "node scripts/sync-art.mjs && tsc --noEmit"
+  },
+  "dependencies": {
+    "@emotion/cache": "^11.14.0",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
+    "@mui/material-nextjs": "^9.6.0",
+    "next": "^16.5.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "typescript": "~6.0.3"
+  }
+}
