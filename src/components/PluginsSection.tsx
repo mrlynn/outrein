@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Box, Button, Chip, Switch, Tooltip, Typography } from "@mui/material";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api, type PluginPreview, type PluginView, type TriedServer } from "../api";
+import { statusChip } from "./McpServersSection";
+import { FORMAT_LABEL, PluginDialog } from "./PluginDialog";
+
+const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
+
+interface Props {
+  /** Called after any change that can alter the set of available tools. */
+  onToolsChanged?: () => void;
+  /** Fixed plugins for the preview and tests. Skips loading and saving. */
+  fixture?: PluginView[];
+  /** A preview the Add dialog shows, for the preview and tests. */
+  previewFixture?: PluginPreview;
+  previewTried?: Record<string, TriedServer>;
+  /** Open the Add dialog at once (preview harness). */
+  startAdding?: boolean;
+}
+
+function plural(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * Settings › Plugins: everything installed, a switch for each plugin and for
+ * each of its MCP servers, and Add / Update / Remove.
+ */
+export function PluginsSection({ onToolsChanged, fixture, previewFixture, previewTried, startAdding = false }: Props) {
+  const [plugins, setPlugins] = useState<PluginView[]>(fixture ?? []);
+  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ updateId: string | null } | null>(startAdding ? { updateId: null } : null);
+  const [status, setStatus] = useState<Record<string, string>>({});
+
+  const reload = useCallback(() => {
+    if (fixture) return;
+    api
+      .listPlugins()
+      .then(setPlugins)
+      .catch((e: unknown) => setError(String(e)));
+  }, [fixture]);
+
+  useEffect(reload, [reload]);
+
+  // Servers start in the background: refresh while any is still starting.
+  useEffect(() => {
+    if (fixture || !plugins.some((p) => p.servers.some((s) => s.status.state === "starting"))) return;
+    const t = setTimeout(reload, 800);
+    return () => clearTimeout(t);
+  }, [plugins, reload, fixture]);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    if (fixture) return;
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(String(e));
+    }
+    reload();
+    onToolsChanged?.();
+  };
+
+  const checkUpdate = async (p: PluginView) => {
+    if (fixture) return;
+    const id = p.installed.id;
+    if (p.installed.origin.kind === "local") {
+      setDialog({ updateId: id });
+      return;
+    }
+    setStatus((s) => ({ ...s, [id]: "Checking…" }));
+    try {
+      const check = await api.checkPluginUpdate(id);
+      if (check.upToDate) setStatus((s) => ({ ...s, [id]: "Up to date" }));
+      else {
+        setStatus((s) => ({ ...s, [id]: "" }));
+        setDialog({ updateId: id });
+      }
+    } catch (e) {
+      setStatus((s) => ({ ...s, [id]: String(e) }));
+    }
+  };
+
+  return (
+    <Box>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+          A plugin brings skills, slash commands and MCP servers in one folder. OpenHarness reads plugins written for Claude Code
+          and the Agent Plugins format VS Code, Cursor and Codex use, so most install unchanged. Skills start as slash commands;
+          MCP servers run only once you switch them on, and their tools ask before each use.
+        </Typography>
+        <Button variant="contained" size="small" onClick={() => setDialog({ updateId: null })} sx={{ whiteSpace: "nowrap" }}>
+          Add plugin…
+        </Button>
+      </Box>
+      {plugins.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ my: 2 }}>
+          No plugins installed.
+        </Typography>
+      ) : (
+        <Box role="list" aria-label="Installed plugins" sx={{ display: "flex", flexDirection: "column", gap: 1.5, mt: 1.5 }}>
+          {plugins.map((view) => {
+            const { installed, plugin } = view;
+            const on = installed.enabled;
+            const skills = plugin?.skills ?? [];
+            const tools = view.servers.reduce((n, s) => n + s.tools.length, 0);
+            const origin =
+              installed.origin.kind === "local"
+                ? installed.origin.path
+                : `${installed.origin.url.replace("https://github.com/", "")} · ${installed.origin.gitRef} @ ${installed.origin.sha.slice(0, 7)}`;
+            return (
+              <Box
+                key={installed.id}
+                role="listitem"
+                aria-label={`Plugin ${installed.name}`}
+                className="oh-card"
+                sx={{ p: 1.5, "&:hover": { transform: "none" } }}
+              >
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                  <Switch
+                    size="small"
+                    checked={on}
+                    onChange={(e) => void act(() => api.setPluginEnabled(installed.id, e.target.checked))}
+                    slotProps={{ input: { "aria-label": `Enable ${installed.name}` } }}
+                  />
+                  <Typography sx={{ fontWeight: 600 }}>{installed.name}</Typography>
+                  {plugin?.version && <Typography color="text.secondary">v{plugin.version}</Typography>}
+                  {plugin?.author && (
+                    <Typography variant="body2" color="text.secondary">
+                      by {plugin.author}
+                    </Typography>
+                  )}
+                  {plugin && <Chip size="small" variant="outlined" label={FORMAT_LABEL[plugin.format]} />}
+                  {installed.origin.kind === "local" && <Chip size="small" variant="outlined" label="Local" />}
+                  <Box sx={{ flex: 1 }} />
+                  {status[installed.id] && (
+                    <Typography variant="caption" color="text.secondary">
+                      {status[installed.id]}
+                    </Typography>
+                  )}
+                  <Button size="small" onClick={() => void checkUpdate(view)}>
+                    {installed.origin.kind === "local" ? "Reload…" : "Check for update"}
+                  </Button>
+                  {installed.origin.kind === "local" && (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        if (!fixture && installed.origin.kind === "local") revealItemInDir(installed.origin.path).catch(() => {});
+                      }}
+                    >
+                      Show folder
+                    </Button>
+                  )}
+                  <Button size="small" color="error" onClick={() => void act(() => api.removePlugin(installed.id, false))}>
+                    Remove
+                  </Button>
+                </Box>
+                <Box sx={{ opacity: on ? 1 : 0.55, pl: 5.5 }}>
+                  {plugin?.description && (
+                    <Typography variant="body2" sx={{ mb: 0.5 }}>
+                      {plugin.description}
+                    </Typography>
+                  )}
+                  <Typography variant="caption" color="text.secondary" sx={{ ...mono, display: "block" }} noWrap title={origin}>
+                    {origin}
+                  </Typography>
+                  {view.error && (
+                    <Alert severity="error" sx={{ mt: 1 }}>
+                      {view.error}
+                    </Alert>
+                  )}
+                  {skills.length > 0 && (
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1, flexWrap: "wrap" }}>
+                      <Switch
+                        size="small"
+                        checked={installed.skillsOn}
+                        disabled={!on}
+                        onChange={(e) => void act(() => api.setPluginSkills(installed.id, e.target.checked))}
+                        slotProps={{ input: { "aria-label": `Skills of ${installed.name}` } }}
+                      />
+                      <Typography variant="body2">{plural(skills.length, "skill")} and commands</Typography>
+                      {skills.slice(0, 12).map((s) => (
+                        <Chip key={s.name} size="small" variant="outlined" label={`/${s.name}`} title={s.description} sx={mono} />
+                      ))}
+                      {skills.length > 12 && (
+                        <Typography variant="caption" color="text.secondary">
+                          +{skills.length - 12} more
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
+                  {view.servers.map((s) => (
+                    <Box key={s.name} sx={{ mt: 1 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                        <Switch
+                          size="small"
+                          checked={s.on}
+                          disabled={!on}
+                          onChange={(e) => void act(() => api.setPluginServer(installed.id, s.name, e.target.checked))}
+                          slotProps={{ input: { "aria-label": `Run ${s.name}` } }}
+                        />
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {s.name}
+                        </Typography>
+                        {s.changed ? (
+                          <Tooltip title="What this server runs has changed since you approved it. Switch it on to approve the new command.">
+                            <Chip size="small" color="warning" variant="outlined" label="Changed · stopped" />
+                          </Tooltip>
+                        ) : s.on && on ? (
+                          statusChip(s.status)
+                        ) : (
+                          <Chip size="small" variant="outlined" label="Off" />
+                        )}
+                        {s.downloads && <Chip size="small" variant="outlined" color="warning" label="Downloads code" />}
+                        {s.tools.length > 0 && (
+                          <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 320 }} title={s.tools.join(", ")}>
+                            {s.tools.join(", ")}
+                          </Typography>
+                        )}
+                      </Box>
+                      <Typography variant="caption" color="text.secondary" sx={{ ...mono, display: "block", pl: 5.5, wordBreak: "break-all" }}>
+                        {s.runs}
+                      </Typography>
+                      {s.status.state === "failed" && s.stderr.length > 0 && (
+                        <Box component="pre" sx={{ ...mono, fontSize: 12, whiteSpace: "pre-wrap", m: 0, pl: 5.5, color: "var(--oh-red)" }}>
+                          {s.stderr.slice(-4).join("\n")}
+                        </Box>
+                      )}
+                    </Box>
+                  ))}
+                  {view.servers.length > 0 && tools > 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+                      {plural(tools, "tool")} from this plugin. Set each one to Allow, Ask or Deny in Agent & Tools.
+                    </Typography>
+                  )}
+                  {plugin && plugin.unsupported.length > 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+                      Not used here yet: {plugin.unsupported.join(", ")}.
+                    </Typography>
+                  )}
+                </Box>
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+      {dialog && (
+        <PluginDialog
+          open
+          updateId={dialog.updateId}
+          fixture={previewFixture}
+          fixtureTried={previewTried}
+          onClose={() => setDialog(null)}
+          onInstalled={() => {
+            reload();
+            onToolsChanged?.();
+          }}
+        />
+      )}
+      {error && (
+        <Typography variant="body2" sx={{ mt: 1, color: "var(--oh-red)" }} role="alert">
+          {error}
+        </Typography>
+      )}
+    </Box>
+  );
+}

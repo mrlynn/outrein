@@ -502,8 +502,8 @@ export interface Transcript {
 export interface Skill {
   name: string;
   description: string;
-  /** `library` (the app's skills folder), `workspace` (the chat's folder) or `pack` (installed from GitHub). */
-  source: "library" | "workspace" | "pack";
+  /** `library` (the app's skills folder), `workspace` (the chat's folder), `pack` (installed from GitHub) or `plugin`. */
+  source: "library" | "workspace" | "pack" | "plugin";
   dir: string;
   /** Files in the skill's folder besides SKILL.md. */
   files: string[];
@@ -512,6 +512,8 @@ export interface Skill {
   invocation?: "auto" | "manual";
   /** The installed pack's id, for pack skills. */
   pack?: string | null;
+  /** The installed plugin's id, for plugin skills and commands. */
+  plugin?: string | null;
   /** What may not work as its author meant, for skills written for another agent. */
   notes?: string[];
 }
@@ -570,6 +572,109 @@ export interface PackPreview {
   agents: number;
   /** The installed commit, when this preview is an update. */
   updateOf: string | null;
+}
+
+// ---------------------------------------------------------------- Plugins
+
+/** Which layout a plugin was written in. */
+export type PluginFormat = "agentPlugins" | "claude" | "openPlugin" | "folder";
+
+export interface PluginSkill {
+  name: string;
+  description: string;
+  path: string;
+  kind: "skill" | "command";
+  slashOnly: boolean;
+  notes: string[];
+}
+
+/** An MCP server a plugin declares, as written. */
+export interface PluginServer {
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  url: string | null;
+  headers: Record<string, string>;
+  /** The command line or URL, for people. */
+  runs: string;
+  /** Fetches code from a package registry when it starts (npx, uvx…). */
+  downloads: boolean;
+  /** Plugin settings it names, which can't be filled in yet. */
+  needsSettings: string[];
+  hash: string;
+}
+
+export interface Plugin {
+  name: string;
+  displayName: string | null;
+  version: string | null;
+  description: string | null;
+  author: string | null;
+  homepage: string | null;
+  repository: string | null;
+  format: PluginFormat;
+  skills: PluginSkill[];
+  servers: PluginServer[];
+  unsupported: string[];
+  problems: string[];
+}
+
+export type PluginOrigin =
+  | { kind: "github"; source: PackSource; url: string; gitRef: string; sha: string }
+  | { kind: "local"; path: string };
+
+export interface InstalledPlugin {
+  id: string;
+  name: string;
+  origin: PluginOrigin;
+  installedAt: string;
+  enabled: boolean;
+  skillsOn: boolean;
+  servers: { name: string; hash: string }[];
+}
+
+export interface PluginServerView extends PluginServer {
+  on: boolean;
+  /** Approved once, but what it runs changed since. */
+  changed: boolean;
+  status: McpStatus;
+  stderr: string[];
+  tools: string[];
+}
+
+export interface PluginView {
+  installed: InstalledPlugin;
+  /** What the folder holds now. Null when it can't be read. */
+  plugin: Plugin | null;
+  error: string | null;
+  servers: PluginServerView[];
+}
+
+export interface PluginPreview {
+  staging: string | null;
+  local: string | null;
+  id: string;
+  plugin: Plugin;
+  url: string | null;
+  source: PackSource | null;
+  gitRef: string | null;
+  sha: string | null;
+  skipped: string[];
+  updateOf: string | null;
+  serversOn: string[];
+  conflict: string | null;
+}
+
+export interface PluginChoice {
+  skills: boolean;
+  servers: string[];
+}
+
+export interface TriedServer {
+  tools: { name: string; description: string }[];
+  error: string | null;
+  stderr: string[];
 }
 
 // ---------------------------------------------------------------- Sleep mode
@@ -2437,6 +2542,23 @@ export const api = {
   previewSkillPackUpdate: (id: string, workspace: string | null) =>
     invoke<PackPreview>("preview_skill_pack_update", { id, workspace }),
   removeSkillPack: (id: string) => invoke<void>("remove_skill_pack", { id }),
+  listPlugins: () => invoke<PluginView[]>("list_plugins"),
+  previewPlugin: (source: string) => invoke<PluginPreview>("preview_plugin", { source }),
+  readPluginFile: (staging: string | null, local: string | null, path: string) =>
+    invoke<string>("read_plugin_file", { staging, local, path }),
+  tryPluginServer: (staging: string | null, local: string | null, server: string) =>
+    invoke<TriedServer>("try_plugin_server", { staging, local, server }),
+  installPlugin: (staging: string | null, local: string | null, choice: PluginChoice) =>
+    invoke<InstalledPlugin>("install_plugin", { staging, local, choice }),
+  discardPluginPreview: (staging: string) => invoke<void>("discard_plugin_preview", { staging }),
+  setPluginEnabled: (id: string, enabled: boolean) => invoke<void>("set_plugin_enabled", { id, enabled }),
+  setPluginSkills: (id: string, enabled: boolean) => invoke<void>("set_plugin_skills", { id, enabled }),
+  setPluginServer: (id: string, server: string, enabled: boolean) =>
+    invoke<void>("set_plugin_server", { id, server, enabled }),
+  restartPlugin: (id: string) => invoke<void>("restart_plugin", { id }),
+  removePlugin: (id: string, keepData: boolean) => invoke<void>("remove_plugin", { id, keepData }),
+  checkPluginUpdate: (id: string) => invoke<PackUpdateCheck>("check_plugin_update", { id }),
+  previewPluginUpdate: (id: string) => invoke<PluginPreview>("preview_plugin_update", { id }),
   testHook: (id: string, workspace: string | null) =>
     invoke<HookTestResult>("test_hook", { id, workspace }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),

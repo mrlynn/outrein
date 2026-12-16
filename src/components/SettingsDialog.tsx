@@ -24,6 +24,7 @@ import {
 import DnsIcon from "@mui/icons-material/DnsOutlined";
 import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import ExtensionIcon from "@mui/icons-material/ExtensionOutlined";
+import CableIcon from "@mui/icons-material/CableOutlined";
 import HookIcon from "@mui/icons-material/WebhookOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type PriceTable, type RuntimeSettings, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
@@ -45,6 +46,7 @@ import { ScratchSection } from "./ScratchSection";
 import { StepLimitSection } from "./StepLimitSection";
 import { FoldersSection } from "./FoldersSection";
 import { McpServersSection } from "./McpServersSection";
+import { PluginsSection } from "./PluginsSection";
 
 interface Props {
   open: boolean;
@@ -69,7 +71,8 @@ const tabs = [
   { id: "memory", label: "Memory", Icon: MemoryTabIcon },
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Agent & Tools", Icon: BuildIcon },
-  { id: "mcp", label: "Connections", Icon: ExtensionIcon },
+  { id: "mcp", label: "Connections", Icon: CableIcon },
+  { id: "plugins", label: "Plugins", Icon: ExtensionIcon },
   { id: "images", label: "Images", Icon: ImageIcon },
   { id: "sleep", label: "Sleep", Icon: SleepTabIcon },
   { id: "advanced", label: "Advanced", Icon: HookIcon },
@@ -488,6 +491,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
             <WebSearchSection onSaved={reloadTools} />
           </>
         )}
+        {tab === "plugins" && <PluginsSection onToolsChanged={reloadTools} />}
         {tab === "images" && <ImageGenSection />}
         {tab === "sleep" && <SleepSection />}
         {tab === "advanced" && (

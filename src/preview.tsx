@@ -38,6 +38,9 @@ import { SubagentsSection } from "./components/SubagentsSection";
 import { SkillsSection } from "./components/SkillsSection";
 import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skills/fixture";
 import { SkillPackDialog } from "./components/SkillPackDialog";
+import { PluginDialog } from "./components/PluginDialog";
+import { PluginsSection } from "./components/PluginsSection";
+import { PLUGIN_INSTALL_PREVIEW, PLUGIN_TRIED, PLUGINS_PREVIEW } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
@@ -1223,6 +1226,8 @@ type Screen =
   | "subagents"
   | "skills"
   | "skill-pack"
+  | "plugins"
+  | "plugin-install"
   | "slash"
   | "subagent-ask"
   | "folder-ask"
@@ -1380,6 +1385,8 @@ function screenFromHash(): Screen {
     case "subagents":
     case "skills":
     case "skill-pack":
+    case "plugins":
+    case "plugin-install":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1498,6 +1505,8 @@ function sectionFor(screen: Screen): Section {
     case "subagents":
     case "skills":
     case "skill-pack":
+    case "plugins":
+    case "plugin-install":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -2310,6 +2319,14 @@ function PreviewScreens() {
         {screen === "skill-pack" && (
           <SkillPackDialog open onClose={() => {}} fixture={PACK_PREVIEW} fixtureFile={"---\nname: tdd\ndescription: Test-driven development\n---\n\n# TDD\n\nWrite one failing test, make it pass, refactor."} />
         )}
+        {screen === "plugins" && (
+          <ScreenFrame title="Settings · Plugins" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <PluginsSection fixture={PLUGINS_PREVIEW} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
         {screen === "modes" && <ModesScreen />}
         {screen === "agent-run" && <AgentRunScreen live />}

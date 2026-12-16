@@ -12,7 +12,8 @@
 //! chat's workspace (`.openharness/skills`, `.agents/skills`, `.claude/skills`),
 //! and from skill packs installed from GitHub (`<data dir>/skillpacks`, see
 //! `skillpacks.rs`). A workspace skill replaces a library skill with the same
-//! name, and a library skill replaces a pack skill.
+//! name, and a library skill replaces a pack skill. Skills and commands of
+//! enabled plugins (`plugins.rs`) come last.
 //!
 //! Each skill is either `auto` (listed in the system prompt, so the model can
 //! pick it) or `manual` (only `/name` loads it). Pack skills start manual, so
@@ -55,7 +56,7 @@ const MAX_NAME_CHARS: usize = 48;
 pub struct Skill {
     pub name: String,
     pub description: String,
-    /// `library`, `workspace` or `pack`.
+    /// `library`, `workspace`, `pack` or `plugin`.
     pub source: String,
     pub dir: String,
     /// Files in the folder besides SKILL.md, relative to it.
@@ -65,6 +66,9 @@ pub struct Skill {
     pub invocation: String,
     /// The installed pack's id, for pack skills.
     pub pack: Option<String>,
+    /// The installed plugin's id, for plugin skills and commands.
+    #[serde(default)]
+    pub plugin: Option<String>,
     /// What may not work as its author meant, for a skill written for
     /// another agent. Shown in Settings.
     pub notes: Vec<String>,
@@ -175,11 +179,21 @@ pub fn discover(
             skill.pack = Some(pack.id.clone());
         }
     }
+    for skill in crate::plugins::skills(data_dir) {
+        if !found.iter().any(|s| s.name == skill.name) {
+            found.push(skill);
+        }
+    }
     for skill in &mut found {
         skill.enabled = !off.contains(&skill.name);
         skill.invocation = match modes.get(&skill.name) {
             Some(mode) => mode.clone(),
-            None if skill.manual_by_author || skill.source == "pack" => MANUAL.into(),
+            None if skill.manual_by_author
+                || skill.source == "pack"
+                || skill.source == "plugin" =>
+            {
+                MANUAL.into()
+            }
             None => AUTO.into(),
         };
     }
@@ -257,6 +271,7 @@ pub(crate) fn read_skill(dir: &Path, source: &str) -> Option<Skill> {
         enabled: true,
         invocation: AUTO.into(),
         pack: None,
+        plugin: None,
         notes,
         body,
         tools: meta.tools,
@@ -759,6 +774,7 @@ mod tests {
             enabled: true,
             invocation: AUTO.into(),
             pack: None,
+            plugin: None,
             notes: Vec::new(),
             body: "SECRET BODY".into(),
             tools: Vec::new(),

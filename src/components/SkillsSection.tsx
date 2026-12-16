@@ -84,10 +84,11 @@ export function SkillsSection({ workspace = null, fixture, packFixture }: Props)
   };
 
   const packs = settings.packs ?? [];
-  const ownSkills = settings.skills.filter((s) => s.source !== "pack");
+  const ownSkills = settings.skills.filter((s) => s.source !== "pack" && s.source !== "plugin");
+  const pluginSkills = settings.skills.filter((s) => s.source === "plugin");
   const skillRow = (skill: Skill, compact = false) => (
     <Box
-      key={`${skill.source}-${skill.pack ?? ""}-${skill.name}`}
+      key={`${skill.source}-${skill.pack ?? skill.plugin ?? ""}-${skill.name}`}
       role="listitem"
       className={compact ? undefined : "oh-card"}
       sx={{ p: compact ? 0.5 : 1.25, display: "flex", gap: 1, alignItems: "flex-start", "&:hover": { transform: "none" } }}
@@ -312,6 +313,19 @@ export function SkillsSection({ workspace = null, fixture, packFixture }: Props)
             );
           })}
         </Box>
+      )}
+      {pluginSkills.length > 0 && (
+        <>
+          <Typography variant="subtitle2" sx={{ mt: 3, mb: 0.5 }}>
+            From plugins
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            Skills and commands of the plugins you switched on. Install or remove plugins in Settings › Plugins.
+          </Typography>
+          <Box role="list" aria-label="Plugin skills" sx={{ display: "flex", flexDirection: "column" }}>
+            {pluginSkills.map((skill) => skillRow(skill, true))}
+          </Box>
+        </>
       )}
       {packDialog && (
         <SkillPackDialog

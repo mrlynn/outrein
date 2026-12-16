@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "list",
     "transcript",
     "skills",
+    "plugins",
     "sleep",
     "wiki",
     "art",
@@ -158,6 +159,51 @@ enum SkillsCmd {
 }
 
 #[derive(Subcommand, Debug)]
+enum PluginsCmd {
+    /// List installed plugins, with their skills and MCP servers.
+    List,
+    /// Install a plugin: a folder on this Mac (loaded in place), owner/repo,
+    /// or a github.com link to a folder. Skills and commands come along;
+    /// MCP servers run only when named with --servers.
+    Add {
+        source: String,
+        /// MCP servers to turn on (comma-separated), or `all`. Default: none.
+        #[arg(long, value_delimiter = ',')]
+        servers: Vec<String>,
+        /// Leave the plugin's skills and commands off.
+        #[arg(long)]
+        no_skills: bool,
+        /// List what the plugin holds without installing it.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Install the newest version, keeping servers whose command didn't change.
+    Update { id: String },
+    /// Switch a plugin on.
+    Enable { id: String },
+    /// Switch a plugin off: its servers stop and its skills unload.
+    Disable { id: String },
+    /// Turn one MCP server on (approving what it runs now) or off.
+    Server {
+        id: String,
+        server: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// Remove a plugin and, unless --keep-data, its data folder.
+    Remove {
+        id: String,
+        #[arg(long)]
+        keep_data: bool,
+    },
+    /// Check a plugin folder: what it holds and any problems. Exit 3 on problems.
+    Validate { folder: PathBuf },
+    /// Start one MCP server of a plugin folder, list its tools and stop it.
+    /// Nothing is installed. Exit 3 if it doesn't start.
+    Try { folder: PathBuf, server: String },
+}
+
+#[derive(Subcommand, Debug)]
 enum Command {
     /// Send one prompt through the agent loop, with tools.
     Run(RunCmd),
@@ -179,6 +225,11 @@ enum Command {
     /// Install, list, update or remove skill packs from GitHub.
     #[command(subcommand)]
     Skills(SkillsCmd),
+    /// Install, list, switch on and off, update or remove plugins: skills,
+    /// slash commands and MCP servers in one folder (Claude Code or Agent
+    /// Plugins layout).
+    #[command(subcommand)]
+    Plugins(PluginsCmd),
     /// Sleep mode: run a night over recent chats, filing project facts and
     /// holding memory changes for Morning review. --dry-run writes nothing.
     Sleep(SleepCmd),
@@ -692,6 +743,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::List { .. } => "list",
         Command::Transcript { .. } => "transcript",
         Command::Skills(_) => "skills",
+        Command::Plugins(_) => "plugins",
         Command::Sleep(_) => "sleep",
         Command::Wiki(_) => "wiki",
         Command::Art(_) => "art",
@@ -745,6 +797,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
         Command::List { what } => list(state, what).await,
         Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
+        Command::Plugins(cmd) => Box::pin(run_plugins(state, cmd)).await,
         Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
         Command::Wiki(cmd) => run_wiki(state, cmd),
         // Handled in run_cli before the data opens; nothing to do here.
@@ -1186,12 +1239,18 @@ async fn start_mcp(state: &AppState) {
     for server in servers.into_iter().filter(|s| s.enabled) {
         let _ = state.mcp.start(&server).await;
     }
+    for server in crate::plugins::active_servers(&state.data_dir, None) {
+        let _ = state.mcp.start(&server).await;
+    }
 }
 
 async fn stop_mcp(state: &AppState) {
     let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
     for server in servers {
         state.mcp.stop(&server.id).await;
+    }
+    for id in crate::plugins::all_server_ids(&state.data_dir) {
+        state.mcp.stop(&id).await;
     }
 }
 
@@ -1564,6 +1623,144 @@ async fn run_skills(state: &AppState, cmd: SkillsCmd) -> AppResult<Outcome> {
         SkillsCmd::Mode { name, mode } => {
             crate::skills::set_invocation(&state.db.lock().unwrap(), &name, &mode)?;
             Outcome::plain(serde_json::json!({ "name": name, "mode": mode }))
+        }
+    }
+}
+
+async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
+    use crate::plugins;
+    let dir = &state.data_dir;
+    match cmd {
+        PluginsCmd::List => {
+            let out: Vec<Value> = plugins::list(dir)
+                .into_iter()
+                .map(|inst| {
+                    let plugin = plugins::load(dir, &inst);
+                    let (skills, servers): (Vec<String>, Vec<Value>) = match &plugin {
+                        Ok(p) => (
+                            p.skills.iter().map(|s| s.name.clone()).collect(),
+                            p.servers
+                                .iter()
+                                .map(|s| {
+                                    serde_json::json!({
+                                        "name": s.name,
+                                        "runs": s.runs,
+                                        "on": inst.approved(s),
+                                        "changed": inst.changed(s),
+                                    })
+                                })
+                                .collect(),
+                        ),
+                        Err(_) => (Vec::new(), Vec::new()),
+                    };
+                    serde_json::json!({
+                        "installed": inst,
+                        "skills": skills,
+                        "servers": servers,
+                        "error": plugin.err().map(|e| e.to_string()),
+                    })
+                })
+                .collect();
+            Outcome::plain(out)
+        }
+        PluginsCmd::Add {
+            source,
+            servers,
+            no_skills,
+            dry_run,
+        } => {
+            let preview = plugins::preview(&state.http, dir, &source).await?;
+            if dry_run {
+                if let Some(s) = &preview.staging {
+                    plugins::discard(dir, s)?;
+                }
+                return Outcome::plain(preview);
+            }
+            let servers = if servers.iter().any(|s| s == "all") {
+                preview
+                    .plugin
+                    .servers
+                    .iter()
+                    .map(|s| s.name.clone())
+                    .collect()
+            } else {
+                servers
+            };
+            let choice = plugins::Choice {
+                skills: !no_skills,
+                servers,
+            };
+            Outcome::plain(plugins::install(
+                dir,
+                preview.staging.as_deref(),
+                preview.local.as_deref(),
+                &choice,
+            )?)
+        }
+        PluginsCmd::Update { id } => {
+            let before = plugins::get(dir, &id)?;
+            let preview = plugins::preview_update(&state.http, dir, &id).await?;
+            let choice = plugins::Choice {
+                skills: before.skills_on,
+                servers: preview.servers_on.clone(),
+            };
+            Outcome::plain(plugins::install(
+                dir,
+                preview.staging.as_deref(),
+                preview.local.as_deref(),
+                &choice,
+            )?)
+        }
+        PluginsCmd::Enable { id } => Outcome::plain(plugins::set_enabled(dir, &id, true)?),
+        PluginsCmd::Disable { id } => Outcome::plain(plugins::set_enabled(dir, &id, false)?),
+        PluginsCmd::Server { id, server, state } => {
+            Outcome::plain(plugins::set_server(dir, &id, &server, state == "on")?)
+        }
+        PluginsCmd::Remove { id, keep_data } => {
+            plugins::remove(dir, &id, keep_data)?;
+            Outcome::plain(serde_json::json!({ "removed": id }))
+        }
+        PluginsCmd::Validate { folder } => {
+            let plugin = plugins::scan(&folder)?;
+            let passed = plugin.problems.is_empty();
+            Ok(Outcome {
+                gate: Some(Gate {
+                    passed,
+                    reason: if passed {
+                        "no problems".into()
+                    } else {
+                        plugin.problems.join("; ")
+                    },
+                }),
+                result: to_value(plugin)?,
+            })
+        }
+        PluginsCmd::Try { folder, server } => {
+            let folder = folder
+                .canonicalize()
+                .map_err(|e| AppError::Other(format!("{}: {e}", folder.display())))?;
+            let cfg =
+                plugins::staged_server(dir, None, Some(&folder.display().to_string()), &server)?;
+            let trial = crate::mcp::McpManager::default();
+            let started = trial.start(&cfg).await;
+            let tools: Vec<Value> = trial
+                .tools()
+                .await
+                .into_iter()
+                .map(|t| serde_json::json!({ "name": t.tool_name, "description": t.description }))
+                .collect();
+            let stderr = trial.recent_stderr(&cfg.id);
+            trial.stop(&cfg.id).await;
+            Ok(Outcome {
+                gate: Some(Gate {
+                    passed: started.is_ok(),
+                    reason: match &started {
+                        Ok(()) => format!("{} tools", tools.len()),
+                        Err(e) => e.to_string(),
+                    },
+                }),
+                result: serde_json::json!({ "runs": cfg.command, "args": cfg.args, "tools": tools, "stderr": stderr }),
+            })
         }
     }
 }
