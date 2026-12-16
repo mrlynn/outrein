@@ -6,7 +6,7 @@ import DarkIcon from "@mui/icons-material/DarkModeOutlined";
 import { api, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
-import { setTickerEnabled, tickerEnabled } from "../discover/releases";
+import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 
 function Setting({
@@ -176,6 +176,7 @@ export function GeneralSection() {
   const [notifyOn, setNotifyOn] = useState(notifyEnabled);
   const [systemAccentOn, setSystemAccentOn] = useState(usesSystemAccent);
   const [tickerOn, setTickerOn] = useState(tickerEnabled);
+  const [releaseNoticeOn, setReleaseNoticeOn] = useState(noticeEnabled);
   useEffect(() => {
     api
       .getAutoTitles()
@@ -200,6 +201,17 @@ export function GeneralSection() {
       >
         A line under the composer walks through the newest open-weight releases from Hugging Face, checked every 6 hours.
         Models › New releases keeps the full list either way.
+      </Setting>
+      <Setting
+        id="release-notice-switch-help"
+        checked={releaseNoticeOn}
+        onChange={(on) => {
+          setReleaseNoticeOn(on);
+          setNoticeEnabled(on);
+        }}
+        title="Tell me about new coding models each week"
+      >
+        At most once a week, a notification names new coding models and new models like the one you use.
       </Setting>
       <Setting
         id="titles-switch-help"

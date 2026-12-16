@@ -30,6 +30,8 @@ interface Props {
   onActivity: () => void;
   /** Hub or library ids to include in the spec table, up to four with the live models. */
   libraryIds?: string[];
+  /** Changes to put these model keys in the first panes, such as the model in use and a new release. */
+  seedPanes?: { token: number; keys: string[] };
   active?: boolean;
   /** A prompt brought over from Chat, placed in the composer once. */
   seedPrompt?: string | null;
@@ -231,6 +233,7 @@ function CompareLive({
   onCreated,
   onActivity,
   libraryIds = [],
+  seedPanes,
   active = true,
   seedPrompt = null,
   onSaveProbe,
@@ -290,6 +293,13 @@ function CompareLive({
   useEffect(() => {
     if (seedPrompt) setDraft(seedPrompt);
   }, [seedPrompt]);
+
+  useEffect(() => {
+    if (!seedPanes?.token || locked || seedPanes.keys.length === 0) return;
+    setPick((cur) => cur.map((value, i) => (seedPanes.keys[i] ? normalizeModelKey(seedPanes.keys[i]) : value)));
+    setCount((cur) => Math.max(cur, Math.min(4, seedPanes.keys.length)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedPanes?.token]);
 
   const chosen = pick.slice(0, count);
   const specIds = [...new Set([...libraryIds, ...chosen.filter(Boolean)])].slice(0, 4);

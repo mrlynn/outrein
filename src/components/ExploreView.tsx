@@ -5,6 +5,8 @@ import CheckIcon from "@mui/icons-material/CheckRounded";
 import VisibilityIcon from "@mui/icons-material/VisibilityOutlined";
 import {
   api,
+  modelName,
+  normalizeModelKey,
   type BenchmarkClaim,
   type ExplorePage,
   type Explainer,
@@ -30,6 +32,10 @@ type SortKey = "name" | "size" | "recent";
 
 interface Props {
   onCompare: (id: string) => void;
+  /** The model the person chats with now, as a model key. Offers "Compare with …" and the "Like yours" lens. */
+  currentModel?: string;
+  /** Compare the current model with this one: spec ids, and pane model keys when both can run. */
+  onCompareWith?: (specIds: string[], paneKeys: string[]) => void;
   active?: boolean;
   fixturePage?: ExplorePage;
   fixtureDetail?: ModelProfile;
@@ -51,6 +57,8 @@ interface Props {
 
 export function ExploreView({
   onCompare,
+  currentModel,
+  onCompareWith,
   active = true,
   fixturePage,
   fixtureDetail,
@@ -177,6 +185,8 @@ export function ExploreView({
         detectedGb={page?.detectedVramGb ?? null}
         onBack={() => setDetailId(null)}
         onCompare={onCompare}
+        currentModel={currentModel}
+        onCompareWith={onCompareWith}
         onOpen={(id) => setDetailId(id)}
         fixtureFingerprint={fixtureFingerprint}
         fixtureLineage={fixtureLineage}
@@ -245,6 +255,7 @@ export function ExploreView({
             onOpen={(release) => setDetailId(release.id)}
             onRefresh={() => void refreshReleases(true)}
             query={query}
+            currentModel={currentModel}
           />
         </Box>
       ) : (
@@ -626,6 +637,8 @@ function ModelDetail({
   detectedGb,
   onBack,
   onCompare,
+  currentModel,
+  onCompareWith,
   onOpen,
   fixtureFingerprint,
   fixtureLineage,
@@ -639,6 +652,8 @@ function ModelDetail({
   detectedGb: number | null;
   onBack: () => void;
   onCompare: (id: string) => void;
+  currentModel?: string;
+  onCompareWith?: (specIds: string[], paneKeys: string[]) => void;
   onOpen: (id: string) => void;
   fixtureFingerprint?: FingerprintPlan | null;
   fixtureLineage?: LineageGraphData | null;
@@ -846,9 +861,28 @@ function ModelDetail({
           )}
 
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", mb: 3.5 }}>
-            <Button variant="outlined" onClick={() => onCompare(profile.id)}>
-              Compare
-            </Button>
+            {currentModel && onCompareWith && normalizeModelKey(currentModel) !== profile.id ? (
+              <>
+                <Button
+                  variant="contained"
+                  disableElevation
+                  onClick={() => {
+                    const mine = normalizeModelKey(currentModel);
+                    const theirs = installed && profile.pullName ? normalizeModelKey(profile.pullName) : null;
+                    onCompareWith([mine, profile.id], theirs ? [mine, theirs] : [mine]);
+                  }}
+                >
+                  Compare with {modelName(currentModel)}
+                </Button>
+                <Button variant="outlined" onClick={() => onCompare(profile.id)}>
+                  Add to Compare
+                </Button>
+              </>
+            ) : (
+              <Button variant="outlined" onClick={() => onCompare(profile.id)}>
+                Compare
+              </Button>
+            )}
             {profile.pullable && profile.pullName && (
               <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.35 }}>
                 <Button

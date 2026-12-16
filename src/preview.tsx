@@ -2196,9 +2196,17 @@ function PreviewScreens() {
           )}
         </Box>
         {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
-        {screen === "releases" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} startOnReleases />}
+        {screen === "releases" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} startOnReleases currentModel="ollama::qwen4-coder:30b" />}
         {screen === "detail" && (
-          <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureDetail={DETAIL} startOnDetail />
+          <ExploreView
+            active
+            onCompare={() => setScreen("compare")}
+            onCompareWith={() => setScreen("compare")}
+            currentModel="ollama::qwen4-coder:30b"
+            fixturePage={PAGE}
+            fixtureDetail={DETAIL}
+            startOnDetail
+          />
         )}
         {screen === "fingerprint" && (
           <ExploreView

@@ -8,7 +8,7 @@ export const TICKER_KEY = "openharness.releaseTicker";
 
 const REFRESH_MS = 6 * 60 * 60 * 1000;
 
-export type Lens = "all" | "coding" | "vision" | "fits";
+export type Lens = "all" | "yours" | "coding" | "vision" | "fits";
 
 export const LENSES: { id: Lens; label: string }[] = [
   { id: "all", label: "All" },
@@ -17,10 +17,65 @@ export const LENSES: { id: Lens; label: string }[] = [
   { id: "fits", label: "Fits my memory" },
 ];
 
-export function inLens(release: Release, lens: Lens): boolean {
+/** Families by the words that give them away, in a model name or a publisher. */
+const FAMILIES: { family: string; words: string[] }[] = [
+  { family: "qwen", words: ["qwen", "qwq"] },
+  { family: "llama", words: ["llama", "meta-llama"] },
+  { family: "gemma", words: ["gemma"] },
+  { family: "mistral", words: ["mistral", "devstral", "codestral", "ministral", "magistral", "mixtral"] },
+  { family: "deepseek", words: ["deepseek"] },
+  { family: "granite", words: ["granite"] },
+  { family: "phi", words: ["phi-", "phi3", "phi4"] },
+  { family: "glm", words: ["glm", "zai-org"] },
+  { family: "kimi", words: ["kimi", "moonshot"] },
+  { family: "minimax", words: ["minimax"] },
+  { family: "nemotron", words: ["nemotron"] },
+  { family: "olmo", words: ["olmo"] },
+  { family: "smollm", words: ["smollm"] },
+  { family: "lfm", words: ["lfm", "liquidai"] },
+  { family: "gpt-oss", words: ["gpt-oss"] },
+];
+
+function familyOf(text: string): string | null {
+  const lower = text.toLowerCase();
+  return FAMILIES.find((f) => f.words.some((w) => lower.includes(w)))?.family ?? null;
+}
+
+function isCoder(text: string): boolean {
+  return /coder|codestral|devstral|starcoder|(^|[-_/:])code($|[-_/:])/i.test(text);
+}
+
+/** "qwen4-coder" from `ollama::qwen4-coder:30b` or `ollama::hf.co/unsloth/Qwen4-Coder-GGUF:Q4_K_M`. */
+export function shortModelName(key: string): string {
+  const name = key.includes("::") ? key.slice(key.indexOf("::") + 2) : key;
+  const base = name.split(":")[0];
+  return base.split("/").pop()!.replace(/-gguf$/i, "");
+}
+
+/**
+ * The "Like yours" lens for the model the person uses: the same family, or
+ * any coding model when theirs is a coder. Null when nothing is known.
+ */
+export function likeYours(currentKey: string | undefined): { label: string; test: (r: Release) => boolean } | null {
+  if (!currentKey) return null;
+  const name = shortModelName(currentKey);
+  // Read the model, not its backend: "ollama::" would otherwise read as Llama.
+  const bare = currentKey.includes("::") ? currentKey.slice(currentKey.indexOf("::") + 2) : currentKey;
+  const family = familyOf(bare);
+  const coder = isCoder(bare);
+  if (!family && !coder) return null;
+  return {
+    label: `Like ${name}`,
+    test: (r) => (family !== null && familyOf(`${r.publisher}/${r.name}`) === family) || (coder && r.kinds.includes("coding")),
+  };
+}
+
+export function inLens(release: Release, lens: Lens, currentKey?: string): boolean {
   switch (lens) {
     case "all":
       return true;
+    case "yours":
+      return likeYours(currentKey)?.test(release) ?? true;
     case "coding":
       return release.kinds.includes("coding");
     case "vision":
@@ -172,4 +227,73 @@ export function useReleases(enabled = true): FeedState {
     return () => window.clearInterval(timer);
   }, [enabled]);
   return snapshot;
+}
+
+/** Set to "on" for a weekly notification about new coding models. Off by default. */
+export const NOTICE_KEY = "openharness.releaseNotice";
+/** When the last weekly notification went out. */
+export const NOTICE_AT_KEY = "openharness.releaseNoticeAt";
+
+const WEEK = 7 * DAY;
+
+function readNumber(key: string): number {
+  try {
+    return Number(localStorage.getItem(key)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function noticeEnabled(): boolean {
+  try {
+    return localStorage.getItem(NOTICE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setNoticeEnabled(on: boolean) {
+  try {
+    localStorage.setItem(NOTICE_KEY, on ? "on" : "off");
+  } catch {
+    /* private mode */
+  }
+  window.dispatchEvent(new Event(TICKER_EVENT));
+}
+
+export function lastNoticeAt(): number {
+  return readNumber(NOTICE_AT_KEY);
+}
+
+export function markNoticed(now: number = Date.now()) {
+  try {
+    localStorage.setItem(NOTICE_AT_KEY, String(now));
+  } catch {
+    /* private mode */
+  }
+}
+
+/**
+ * The weekly notification, or null when a week has not passed or nothing new
+ * fits. Counts coding models, plus models like the one in use.
+ */
+export function weeklyNotice(
+  rows: Release[],
+  now: number,
+  last: number,
+  currentKey?: string,
+): { title: string; body: string } | null {
+  if (last && now - last < WEEK) return null;
+  const since = Math.max(last, now - WEEK);
+  const yours = likeYours(currentKey);
+  const fresh = rows.filter(
+    (r) => Date.parse(r.releasedAt) > since && (r.kinds.includes("coding") || !!yours?.test(r)),
+  );
+  if (fresh.length === 0) return null;
+  const allCoding = fresh.every((r) => r.kinds.includes("coding"));
+  const noun = allCoding ? "coding model" : "open model";
+  const title = `${fresh.length} new ${noun}${fresh.length === 1 ? "" : "s"} this week`;
+  const names = fresh.slice(0, 3).map((r) => r.name);
+  const more = fresh.length > 3 ? ` and ${fresh.length - 3} more` : "";
+  return { title, body: `${names.join(", ")}${more}. Open Models › New releases to try one.` };
 }
