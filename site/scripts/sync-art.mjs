@@ -19,7 +19,7 @@ const app = join(site, "..");
 const from = join(app, "src", "art");
 const to = join(site, "src", "art");
 
-const FILES = ["engrave.ts", "land.ts", "landCache.ts", "land.worker.ts", "raster.ts", "Panorama.tsx", "Logo.tsx", "pip/Pip.tsx", "pip/pip.css", "pip/pip.png"];
+const FILES = ["engrave.ts", "land.ts", "landCache.ts", "land.worker.ts", "raster.ts", "Panorama.tsx", "Logo.tsx", "pipMark.ts", "pip/Pip.tsx", "pip/pip.css", "pip/pip.png"];
 const BANNER = "// Copied from ../src/art by site/scripts/sync-art.mjs. Edit the app's copy, not this one.\n";
 
 rmSync(to, { recursive: true, force: true });
@@ -30,7 +30,7 @@ for (const f of FILES) {
   if (/\.(ts|tsx)$/.test(f)) {
     let text = readFileSync(src, "utf8");
     // Components with hooks run in the browser only.
-    if (f.endsWith(".tsx")) text = `"use client";\n${text}`;
+    if (f.endsWith(".tsx") && f !== "Logo.tsx") text = `"use client";\n${text}`;
     writeFileSync(dst, (f.endsWith(".tsx") ? "" : BANNER) + text);
   } else cpSync(src, dst);
 }

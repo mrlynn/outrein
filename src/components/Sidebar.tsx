@@ -23,7 +23,7 @@ import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
-import { Logo } from "../art/Logo";
+import { Logo, wordmarkFont } from "../art/Logo";
 
 const LAB_OPEN_KEY = "outrein.labOpen";
 
@@ -537,9 +537,9 @@ export function Sidebar({
           data-tauri-drag-region
           aria-hidden
           sx={{
-            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif',
+            fontFamily: wordmarkFont,
             fontSize: 22,
-            fontWeight: 700,
+            fontWeight: 500,
             letterSpacing: "-0.025em",
             color: "var(--oh-label)",
             lineHeight: 1,

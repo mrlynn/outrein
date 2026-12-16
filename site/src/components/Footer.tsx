@@ -1,6 +1,6 @@
 import { Box, Button, Link, Typography } from "@mui/material";
 import AppleIcon from "@mui/icons-material/Apple";
-import { Logo } from "@/art/Logo";
+import { Logo, wordmarkFont } from "@/art/Logo";
 import { Pip } from "@/art/pip/Pip";
 import { DOWNLOAD_URL, SOURCE_URL } from "@/lib/links";
 
@@ -25,7 +25,7 @@ export function Footer() {
       <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2.5, sm: 3 }, py: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, color: "var(--oh-label-2)", fontSize: 14 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Logo size={22} />
-          <Typography component="span" sx={{ fontWeight: 700, color: "var(--oh-label)" }}>
+          <Typography component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, color: "var(--oh-label)" }}>
             Outrein
           </Typography>
         </Box>

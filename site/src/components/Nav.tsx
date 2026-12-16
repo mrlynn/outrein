@@ -1,5 +1,5 @@
 import { Box, Button, Link } from "@mui/material";
-import { Logo } from "@/art/Logo";
+import { Logo, wordmarkFont } from "@/art/Logo";
 import { DOWNLOAD_URL } from "@/lib/links";
 
 const LINKS = [
@@ -26,7 +26,7 @@ export function Nav({ wide = false }: { wide?: boolean }) {
       <Box component="nav" aria-label="Main" sx={{ maxWidth: wide ? 1440 : 1200, mx: "auto", px: { xs: 2, sm: 3 }, height: 60, display: "flex", alignItems: "center", gap: 3 }}>
         <Link href="/" underline="none" sx={{ display: "flex", alignItems: "center", gap: 1, color: "var(--oh-mark)" }} aria-label="Outrein home">
           <Logo size={28} />
-          <Box component="span" sx={{ fontWeight: 700, fontSize: 21, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
+          <Box component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, fontSize: 21, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
             Outrein
           </Box>
         </Link>
