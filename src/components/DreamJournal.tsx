@@ -5,7 +5,8 @@ import MoreIcon from "@mui/icons-material/MoreHoriz";
 import { api, modelName, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
 import { formatWhen } from "../ui/format";
 import { Hypnogram, elapsed } from "./SleepScreen";
-import { Engraving, Vignette } from "../art/Engraving";
+import { Vignette } from "../art/Engraving";
+import { Panorama } from "../art/Panorama";
 import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
 
 interface Props {
@@ -352,7 +353,8 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
       <Box sx={{ flex: 1, overflowY: "auto" }}>
         {n && detail && (
           <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 3, pb: 5 }}>
-            <Engraving key={n.id} scene="dreaming" motion="drift" seed={seedOf(n.id)} sx={{ mb: 2.5, opacity: 0.9 }} />
+            {/* Each night rests on its own stretch of the land, in mist, as if half remembered. */}
+            <Panorama key={n.id} time="night" weather="mist" rest={seedOf(n.id) * 61} drift={1.5} reveal={false} sx={{ mb: 2.5, opacity: 0.9 }} />
             <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
               <Box sx={{ flex: 1 }}>
                 <Typography sx={{ ...EYEBROW_SX }}>{nightTitle(n)}</Typography>

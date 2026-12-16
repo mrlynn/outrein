@@ -65,6 +65,13 @@ Phase 2 also adds a Settings › Appearance choice, **Plates: Living / Still**, 
 - **Settings › General › "Bring the plates to life"** (on by default). Off, Low Power Mode on, or Reduce motion on, and the plate is a still print of the place.
 - The plate is cut in once per launch, not on every return to Home. While threads are working, the windmill turns three times faster.
 
+### Phase 3, as built
+
+- **Welcome** shows the tour. The land is cut in at the harbour, then the view travels every 7 seconds past the lighthouse, the gate, the windmill, the fields and the village, while one line under the plate says what each place stands for. Pip stands on the land. With Reduce motion or plates off, it rests at the harbour.
+- **Sleep** shows the long plate at night, resting on the lit lighthouse and drifting at a quarter of the speed, with no cut-in. Its own ink and ground colours (`--oh-engrave` and `--oh-content` set on the plate) let the hills stand dark against Sleep's glowing sky. The sky canvas above it is unchanged.
+- **Dream Journal**: each night rests on its own stretch of the night land, chosen from the night's id, with mist in the valleys and a near-still drift.
+- The setting and Low Power Mode now live inside `Panorama`, so every plate obeys them.
+
 ## Where it lives
 
 | Surface | Today | Proposed |

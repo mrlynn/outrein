@@ -4,7 +4,6 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ArrowIcon from "@mui/icons-material/EastRounded";
 import { Panorama } from "../art/Panorama";
 import { timeOfDay } from "../art/land";
-import { useLowPower, usePlatesLiving } from "../art/plates";
 import { placeFor, type HomePlate } from "../ui/greeting";
 import { Pip, type PipState } from "../art/pip/Pip";
 
@@ -26,8 +25,6 @@ let cutThisLaunch = false;
 
 /** The long plate, resting on the place the greeting is about. */
 function HomePlate({ plate, now }: { plate?: HomePlate; now?: Date }) {
-  const living = usePlatesLiving();
-  const lowPower = useLowPower();
   const [reveal] = useState(() => !cutThisLaunch);
   useEffect(() => {
     cutThisLaunch = true;
@@ -39,7 +36,6 @@ function HomePlate({ plate, now }: { plate?: HomePlate; now?: Date }) {
       at={placeFor(plate)}
       busy={busy}
       reveal={reveal}
-      still={!living || lowPower}
       sx={{ mx: { xs: 0, md: -4 }, mb: 1 }}
     />
   );

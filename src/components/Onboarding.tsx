@@ -6,7 +6,62 @@ import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import { api, formatBytes, type ModelEntry, type PullEvent } from "../api";
 import { formatGB, recommendModels, type Recommendation } from "../ui/recommend";
 import type { ChatMode } from "./ModeSwitch";
-import { Vignette } from "../art/Engraving";
+import { Panorama } from "../art/Panorama";
+import type { Landmark } from "../art/land";
+import { platesLiving } from "../art/plates";
+import { Pip, type PipState } from "../art/pip/Pip";
+
+/** The welcome tour: the long plate travels past each place while a line says what it stands for. */
+const TOUR: { at: Landmark; line: string }[] = [
+  { at: "harbor", line: "Open models, running on this Mac." },
+  { at: "lighthouse", line: "It asks before it does anything you haven't allowed." },
+  { at: "gate", line: "Your files and chats stay home." },
+  { at: "windmill", line: "Agents that keep working while you're away." },
+  { at: "fields", line: "Projects that grow, a thread at a time." },
+  { at: "village", line: "And a memory that settles in overnight." },
+];
+const TOUR_MS = 7000;
+
+function WelcomePlate({ pip }: { pip: PipState }) {
+  const moving = typeof window !== "undefined" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches && platesLiving();
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!moving) return;
+    // The first stop waits for the plate to be cut in.
+    const id = window.setInterval(() => setStep((s) => (s + 1) % TOUR.length), TOUR_MS);
+    return () => window.clearInterval(id);
+  }, [moving]);
+  const stop = TOUR[step];
+  return (
+    <Box sx={{ mx: { xs: 0, sm: -6 }, mb: 2.5 }}>
+      <Box sx={{ position: "relative" }}>
+        <Panorama time="dawn" at={stop.at} label="An engraved land with a harbour, a lighthouse, a gate, a windmill, fields and a village" />
+        <Box data-testid="welcome-pip" data-pip={pip} sx={{ position: "absolute", right: "11%", bottom: "6%", display: "flex" }}>
+          <Pip state={pip} size={32} />
+        </Box>
+      </Box>
+      <Typography
+        key={stop.at}
+        sx={{
+          textAlign: "center",
+          fontSize: 15,
+          fontStyle: "italic",
+          color: "var(--oh-label-2)",
+          mt: 1,
+          minHeight: "1.6em",
+          animation: moving ? "oh-tour-line 7s ease both" : undefined,
+          "@keyframes oh-tour-line": {
+            "0%": { opacity: 0, transform: "translateY(3px)" },
+            "12%, 82%": { opacity: 1, transform: "none" },
+            "100%": { opacity: 0 },
+          },
+        }}
+      >
+        {stop.line}
+      </Typography>
+    </Box>
+  );
+}
 
 export const ONBOARDED_KEY = "outrein.onboarded";
 
@@ -124,7 +179,7 @@ export function Onboarding({
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 640, mx: "auto", px: 3, py: 6 }}>
-        <Vignette kind={server || loading ? "path" : "lantern"} pip={server ? "done" : loading ? "thinking" : "idle"} sx={{ width: 240, mb: 2 }} />
+        <WelcomePlate pip={server ? "done" : loading ? "thinking" : "idle"} />
         <Typography component="h1" sx={{ fontSize: 40, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, textAlign: "center" }}>
           Welcome to Outrein
         </Typography>
