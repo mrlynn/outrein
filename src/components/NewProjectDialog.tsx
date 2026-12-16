@@ -10,7 +10,8 @@ import {
   Typography,
 } from "@mui/material";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
-import type { ProjectDraft } from "../api";
+import type { ProjectDraft, ShortName } from "../api";
+import { ShortNameField, isLongName, keepFullName, useShortName } from "./ShortName";
 
 export interface NewProject {
   draft: ProjectDraft;
@@ -23,8 +24,12 @@ interface Props {
   onCreate: (p: NewProject) => Promise<void>;
   /** Opens a folder picker; null when the person cancels. */
   onChooseFolder: () => Promise<string | null>;
+  /** Proposes a 2 to 4 word name for a long one (shortname.rs). Without it long names are kept as typed. */
+  onSuggestName?: (text: string, goal: string) => Promise<ShortName>;
+  /** The model's name, for the hint under the short name. */
+  modelLabel?: string;
   /** Values to open with, for the preview and tests. */
-  initial?: { name?: string; goal?: string; folder?: string | null };
+  initial?: { name?: string; goal?: string; folder?: string | null; shorten?: boolean };
 }
 
 /** The last part of a path, for a project name taken from its folder. */
@@ -39,13 +44,16 @@ export function folderName(path: string): string {
  * project is created the model reads the goal and the folder to write a
  * first brief and suggest first steps.
  */
-export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, initial }: Props) {
+export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, onSuggestName, modelLabel, initial }: Props) {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [folder, setFolder] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const nameTouched = useRef(false);
+  /** The second step for a long name: a short name to accept or edit. */
+  const [shortening, setShortening] = useState(false);
+  const short = useShortName(shortening, name.trim(), onSuggestName ? (text) => onSuggestName(text, goal.trim()) : undefined);
 
   useEffect(() => {
     if (!open) return;
@@ -54,8 +62,9 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
     setFolder(initial?.folder ?? null);
     setBusy(false);
     setProblem(null);
+    setShortening(!!initial?.shorten);
     nameTouched.current = !!initial?.name;
-  }, [open, initial?.name, initial?.goal, initial?.folder]);
+  }, [open, initial?.name, initial?.goal, initial?.folder, initial?.shorten]);
 
   const choose = async () => {
     const picked = await onChooseFolder();
@@ -64,13 +73,24 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
     if (!nameTouched.current || !name.trim()) setName(folderName(picked));
   };
 
-  const create = async () => {
+  /** Creates the project; a long name first gets a short-name step, unless `keep` says use it as typed. */
+  const create = async (use?: "short" | "keep") => {
     if (!name.trim() || busy) return;
+    if (!use && !shortening && onSuggestName && isLongName(name)) {
+      setProblem(null);
+      setShortening(true);
+      return;
+    }
+    if (shortening && !use) use = "short";
+    const shortName = use === "short" ? short.value.trim() : "";
+    if (use === "short" && !shortName) return;
     setBusy(true);
     setProblem(null);
     try {
       await onCreate({
-        draft: { name: name.trim(), goal: goal.trim(), instructions: "", workspace: folder, model: null, files: [] },
+        draft: shortName
+          ? { name: shortName, goal: keepFullName(name, goal), instructions: "", workspace: folder, model: null, files: [] }
+          : { name: name.trim(), goal: goal.trim(), instructions: "", workspace: folder, model: null, files: [] },
       });
     } catch (e) {
       setProblem(String(e).replace(/^Error: /, ""));
@@ -84,6 +104,22 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
         <FolderIcon sx={{ color: "var(--oh-accent)" }} /> New Project
       </DialogTitle>
       <DialogContent>
+        {shortening ? (
+          <>
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
+              That name is long, so it would be cut off in the sidebar and menus. Here's a shorter one.
+            </Typography>
+            <ShortNameField
+              original={name}
+              suggestion={short.suggestion}
+              value={short.value}
+              onChange={short.setValue}
+              modelLabel={modelLabel}
+              onSubmit={() => void create("short")}
+            />
+          </>
+        ) : (
+          <>
         <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
           A project keeps related work together. Tell it what you're trying to get done, and it will suggest where to start. Every chat in it knows the goal and works in its folder.
         </Typography>
@@ -165,18 +201,35 @@ export function NewProjectDialog({ open, onClose, onCreate, onChooseFolder, init
           </Box>
           <button type="submit" hidden aria-hidden tabIndex={-1} />
         </Box>
+          </>
+        )}
         {problem && (
           <Typography role="alert" sx={{ mt: 1.5, fontSize: 13, color: "var(--oh-red)" }}>
             {problem}
           </Typography>
         )}
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disableElevation disabled={!name.trim() || busy} onClick={() => void create()}>
-          Create Project
-        </Button>
-      </DialogActions>
+      {shortening ? (
+        <DialogActions>
+          <Button onClick={() => setShortening(false)} disabled={busy}>
+            Back
+          </Button>
+          <Box sx={{ flex: 1 }} />
+          <Button color="inherit" onClick={() => void create("keep")} disabled={busy}>
+            Keep Full Name
+          </Button>
+          <Button variant="contained" disableElevation disabled={!short.suggestion || !short.value.trim() || busy} onClick={() => void create("short")}>
+            Use Short Name
+          </Button>
+        </DialogActions>
+      ) : (
+        <DialogActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="contained" disableElevation disabled={!name.trim() || busy} onClick={() => void create()}>
+            {onSuggestName && isLongName(name) ? "Continue" : "Create Project"}
+          </Button>
+        </DialogActions>
+      )}
     </Dialog>
   );
 }

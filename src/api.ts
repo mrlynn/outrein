@@ -1615,6 +1615,12 @@ export interface ProjectDraft {
   goal: string;
 }
 
+/** A proposed short project name (shortname.rs). */
+export interface ShortName {
+  name: string;
+  source: "model" | "repaired" | "line" | "heuristic";
+}
+
 export type ThreadState = "queued" | "working" | "review" | "done" | "failed" | "stopped";
 
 /** How the person wants a project run (desk.rs Style). */
@@ -3053,6 +3059,9 @@ export const api = {
   /** With `wiki`, also starts the project's wiki, its overview page taken from the instructions. */
   /** Creates a project with its wiki on and a seed brief. */
   createProject: (draft: ProjectDraft) => invoke<Project>("create_project", { draft }),
+  /** A 2 to 4 word name for a long project name: the model's when it can, a heuristic's when not. Never fails. */
+  shortProjectName: (text: string, goal: string, model: string | null) =>
+    invoke<ShortName>("short_project_name", { text, goal, model }),
   updateProject: (id: string, draft: ProjectDraft) => invoke<Project>("update_project", { id, draft }),
   /** Deletes the project and its wiki, and its chats with `deleteChats`. Never touches its folder on disk. */
   deleteProject: (id: string, deleteChats = false) =>
