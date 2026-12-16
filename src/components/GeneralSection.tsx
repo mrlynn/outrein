@@ -211,8 +211,9 @@ export function GeneralSection() {
         }}
         title="Bring the plates to life"
       >
-        The engraving on Home drifts slowly across its land, turns to the place the greeting is about, and follows the
-        time of day. Off, it is a still print. It is always still with Reduce motion or in Low Power Mode.
+        The engravings on Home, Welcome, Sleep and the Dream Journal drift slowly across their land, turn to the place
+        the greeting is about, and follow the time of day. Off, they are still prints. They are always still with
+        Reduce motion or in Low Power Mode.
       </Setting>
       <Setting id="lab-switch-help" checked={lab} onChange={setLab} title="Show Lab and learning">
         Adds Models, Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it

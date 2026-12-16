@@ -16,6 +16,7 @@ import {
 } from "./land";
 import { getLand, peekLand } from "./landCache";
 import { isLive, rasterBand } from "./raster";
+import { useLowPower, usePlatesLiving } from "./plates";
 
 /** Near-band units a second while drifting: the whole land goes by in about eight minutes. */
 export const DRIFT_SPEED = 7;
@@ -41,9 +42,10 @@ export function Panorama({
   time,
   weather = "clear",
   at = "windmill",
+  rest,
   drift = DRIFT_SPEED,
   reveal = true,
-  still: stillProp = false,
+  still: stillAsked = false,
   busy = false,
   label,
   sx,
@@ -53,6 +55,8 @@ export function Panorama({
   weather?: Weather;
   /** The place the view rests on, and glides to when it changes. */
   at?: Landmark;
+  /** Rest at this camera position (near-band units) instead of a landmark, for a stretch of land of its own. */
+  rest?: number;
   /** Drift speed in near-band units a second; 0 holds still. */
   drift?: number;
   /** Cut the land in on first show. */
@@ -64,6 +68,10 @@ export function Panorama({
   label?: string;
   sx?: SxProps<Theme>;
 }) {
+  // The person's setting and Low Power Mode hold every plate still, wherever it is.
+  const living = usePlatesLiving();
+  const lowPower = useLowPower();
+  const stillProp = stillAsked || !living || lowPower;
   const tod = time ?? timeOfDay(new Date().getHours());
   const [world, setWorld] = useState<Land | undefined>(() => peekLand(tod));
   useEffect(() => {
@@ -87,13 +95,13 @@ export function Panorama({
   const bandEls = useRef(new Map<string, HTMLElement>());
   const birdsEl = useRef<SVGGElement>(null);
   const rainEls = useRef<SVGGElement[]>([]);
-  const cam = useRef({ x: cameraFor(at), glide: null as null | { from: number; to: number; t0: number; dur: number }, ramp: 0, last: 0, sails: 0 });
+  const cam = useRef({ x: rest ?? cameraFor(at), glide: null as null | { from: number; to: number; t0: number; dur: number }, ramp: 0, last: 0, sails: 0 });
   const pointer = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
 
   // A new resting place: glide there by the shorter way round.
   useEffect(() => {
     const c = cam.current;
-    const target = cameraFor(at);
+    const target = rest ?? cameraFor(at);
     let d = (target - c.x) % NEAR_PERIOD;
     if (d > NEAR_PERIOD / 2) d -= NEAR_PERIOD;
     if (d < -NEAR_PERIOD / 2) d += NEAR_PERIOD;
@@ -103,7 +111,7 @@ export function Panorama({
       return;
     }
     c.glide = { from: c.x, to: c.x + d, t0: now(), dur: Math.min(7000, 1800 + Math.abs(d) * 2.2) };
-  }, [at, stillProp]);
+  }, [at, rest, stillProp]);
 
   useEffect(() => {
     const el = root.current;
