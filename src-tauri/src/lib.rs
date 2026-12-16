@@ -63,6 +63,7 @@ mod profiles;
 mod projects;
 mod prompt_tools;
 mod quickask;
+mod releases;
 mod repo_map;
 mod repro;
 mod router;
@@ -3495,6 +3496,13 @@ async fn explore_library(
 }
 
 #[tauri::command]
+async fn model_releases(state: State<'_, AppState>) -> AppResult<releases::ReleaseFeed> {
+    let budget = budget_of(&state);
+    let hub = huggingface::Hub::new()?;
+    Ok(releases::load_feed(&state.db, &hub, budget).await)
+}
+
+#[tauri::command]
 async fn model_detail(state: State<'_, AppState>, id: String) -> AppResult<catalog::ModelProfile> {
     let budget = budget_of(&state);
     if let Some(name) = id.strip_prefix("ollama::") {
@@ -5360,6 +5368,7 @@ pub fn run() {
             check_plugin_update,
             preview_plugin_update,
             explore_library,
+            model_releases,
             model_detail,
             list_explainers,
             pull_model,

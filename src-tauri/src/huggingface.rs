@@ -23,6 +23,9 @@ pub struct HubSummary {
     pub tags: Vec<String>,
     pub license: Option<String>,
     pub base_model: Option<String>,
+    /// When the repo was created, as the Hub writes it (RFC 3339).
+    pub created_at: Option<String>,
+    pub trending_score: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -118,6 +121,31 @@ impl Hub {
             url.push_str("&search=");
             url.push_str(&encode_query(query));
         }
+        self.get_text(&url).await
+    }
+
+    /// Newest repos from one publisher, such as `Qwen`.
+    pub async fn newest_by(&self, author: &str) -> AppResult<String> {
+        if !valid_repo_id(&format!("{author}/x")) {
+            return Err(AppError::Other(format!(
+                "`{author}` is not a Hugging Face user or org"
+            )));
+        }
+        let url = format!(
+            "{}/api/models?author={}&sort=createdAt&direction=-1&limit=12",
+            self.base,
+            encode_query(author)
+        );
+        self.get_text(&url).await
+    }
+
+    /// What the Hub ranks as trending for one pipeline, such as `text-generation`.
+    pub async fn trending(&self, pipeline: &str) -> AppResult<String> {
+        let url = format!(
+            "{}/api/models?pipeline_tag={}&sort=trendingScore&direction=-1&limit=60",
+            self.base,
+            encode_query(pipeline)
+        );
         self.get_text(&url).await
     }
 
@@ -587,6 +615,11 @@ fn summary_from(v: &Value) -> Option<HubSummary> {
             .map(str::to_string),
         license: license_of(v, &tags),
         base_model: base_model_of(v, &tags),
+        created_at: v
+            .get("createdAt")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        trending_score: v.get("trendingScore").and_then(Value::as_f64),
         tags,
     })
 }

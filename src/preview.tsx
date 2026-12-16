@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
+import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
+import { SEEN_KEY, primeReleases, unseenCount } from "./discover/releases";
+import type { Release, ReleaseFeed } from "./api";
 import BalanceRounded from "@mui/icons-material/BalanceRounded";
 import ForkRightRounded from "@mui/icons-material/ForkRightRounded";
 import { ProjectPicker } from "./components/ProjectPicker";
@@ -1190,7 +1193,62 @@ const HOOKS_PREVIEW = {
   ],
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function release(repo: string, daysAgo: number, extra: Partial<Release>): Release {
+  const [publisher, name] = repo.split("/");
+  return {
+    id: `hf:${repo}`,
+    repo,
+    publisher,
+    name,
+    releasedAt: new Date(Date.now() - daysAgo * DAY_MS - 3 * 60 * 60 * 1000).toISOString(),
+    kinds: [],
+    parameterLabel: null,
+    estimateBytes: null,
+    fit: null,
+    downloads: null,
+    likes: null,
+    trending: false,
+    community: false,
+    license: "apache-2.0",
+    ...extra,
+  };
+}
+
+const RELEASE_FEED: ReleaseFeed = {
+  fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+  fromCache: false,
+  failed: [],
+  detectedVramGb: 24,
+  releases: [
+    release("Qwen/Qwen4-Coder-30B-A3B-Instruct", 1, { kinds: ["coding"], parameterLabel: "30B-A3B", estimateBytes: 17.7e9, fit: "tight", trending: true }),
+    release("LiquidAI/LFM3-2.6B", 2, { kinds: ["small"], parameterLabel: "2.6B", estimateBytes: 1.5e9, fit: "fits" }),
+    release("someone/Tiny-Reasoner-3B", 4, { kinds: ["reasoning", "small"], parameterLabel: "3B", estimateBytes: 1.8e9, fit: "fits", trending: true, community: true }),
+    release("ibm-granite/granite-5.0-8b-instruct", 5, { kinds: ["small"], parameterLabel: "8B", estimateBytes: 4.7e9, fit: "fits" }),
+    release("mistralai/Devstral-Small-2-24B", 12, { kinds: ["coding"], parameterLabel: "24B", estimateBytes: 14.2e9, fit: "fits" }),
+    release("deepseek-ai/DeepSeek-V4-Lite", 18, { kinds: ["reasoning"], parameterLabel: "16B", estimateBytes: 9.4e9, fit: "fits", trending: true }),
+    release("google/gemma-4-12b-it", 26, { kinds: ["vision"], parameterLabel: "12B", estimateBytes: 7.1e9, fit: "fits" }),
+    release("Qwen/Qwen4-VL-72B-Instruct", 40, { kinds: ["vision"], parameterLabel: "72B", estimateBytes: 42.5e9, fit: "spill" }),
+    release("nvidia/Nemotron-Code-Nano-9B", 52, { kinds: ["coding", "small"], parameterLabel: "9B", estimateBytes: 5.3e9, fit: "fits" }),
+  ],
+};
+
+/** The feed the preview starts with: "New" on the last four days. */
+let releasesPrimed = false;
+function primePreviewReleases() {
+  if (releasesPrimed) return;
+  releasesPrimed = true;
+  try {
+    localStorage.setItem(SEEN_KEY, String(Date.now() - 4.5 * DAY_MS));
+  } catch {
+    /* ignore */
+  }
+  primeReleases(RELEASE_FEED);
+}
+
 type Screen =
+  | "releases"
   | "plates"
   | "project-empty"
   | "home"
@@ -1475,6 +1533,7 @@ function screenFromHash(): Screen {
     case "go-to-sleep":
     case "sleep-settings":
     case "explore":
+    case "releases":
       return hash;
     default:
       return "explore";
@@ -1483,6 +1542,7 @@ function screenFromHash(): Screen {
 
 function sectionFor(screen: Screen): Section {
   switch (screen) {
+    case "releases":
     case "explore":
     case "detail":
     case "fingerprint":
@@ -2021,12 +2081,23 @@ function HomeScreen() {
         { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
       ]}
       dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => {} }}
+      news={
+        new URLSearchParams(window.location.search).get("news") === "0" ? null : (
+          <ReleaseTicker
+            releases={tickerPicks(RELEASE_FEED.releases)}
+            unseen={unseenCount(RELEASE_FEED.releases, Date.now() - 4.5 * DAY_MS)}
+            onOpen={() => {}}
+            onSeeAll={() => {}}
+          />
+        )
+      }
     />
   );
 }
 
 /** The preview shows Lab and learning unless the URL says `lab=0`. */
 export function PreviewApp() {
+  primePreviewReleases();
   const lab = new URLSearchParams(window.location.search).get("lab") !== "0";
   return (
     <StaticFeatures lab={lab}>
@@ -2125,6 +2196,7 @@ function PreviewScreens() {
           )}
         </Box>
         {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
+        {screen === "releases" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} startOnReleases />}
         {screen === "detail" && (
           <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureDetail={DETAIL} startOnDetail />
         )}

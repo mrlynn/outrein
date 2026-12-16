@@ -976,7 +976,7 @@ async fn discover_variants(
     Ok(VariantSearch { variants, note })
 }
 
-async fn cached_text(
+pub(crate) async fn cached_text(
     db: &Mutex<Connection>,
     hub_fetch: impl std::future::Future<Output = AppResult<String>>,
     key: &str,

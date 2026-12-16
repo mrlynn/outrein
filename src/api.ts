@@ -1557,6 +1557,34 @@ export interface SpecRow {
   differs: boolean;
 }
 
+/** One new open-weight release, from a lab on the watchlist or Hub trending. */
+export interface Release {
+  /** Opens the model card: `hf:<repo>`. */
+  id: string;
+  repo: string;
+  publisher: string;
+  name: string;
+  releasedAt: string;
+  /** coding, reasoning, vision, small. */
+  kinds: string[];
+  parameterLabel: string | null;
+  estimateBytes: number | null;
+  fit: VramFit | null;
+  downloads: number | null;
+  likes: number | null;
+  trending: boolean;
+  community: boolean;
+  license: string | null;
+}
+
+export interface ReleaseFeed {
+  releases: Release[];
+  fetchedAt: string;
+  fromCache: boolean;
+  failed: string[];
+  detectedVramGb: number | null;
+}
+
 export interface ExplorePage {
   installed: ModelCard[];
   hub: ModelCard[];
@@ -2857,6 +2885,7 @@ export const api = {
   cancelGeneration: (conversationId: string) =>
     invoke<void>("cancel_generation", { conversationId }),
   exploreLibrary: (query: string) => invoke<ExplorePage>("explore_library", { query }),
+  modelReleases: () => invoke<ReleaseFeed>("model_releases"),
   modelDetail: (id: string) => invoke<ModelProfile>("model_detail", { id }),
   listExplainers: () => invoke<Explainer[]>("list_explainers"),
   compareSpecs: (ids: string[]) => invoke<SpecRow[]>("compare_specs", { ids }),
