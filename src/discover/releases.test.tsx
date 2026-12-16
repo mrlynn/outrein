@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Release } from "../api";
-import { ageGroup, groupReleases, inLens, releaseAge, unseenCount } from "./releases";
+import { ageGroup, groupReleases, inLens, likeYours, releaseAge, shortModelName, unseenCount, weeklyNotice } from "./releases";
 import { ReleaseTicker, tickerPicks } from "./ReleaseTicker";
 import { ReleaseList } from "./ReleaseList";
 
@@ -96,5 +96,49 @@ describe("ReleaseList", () => {
     );
     expect(screen.getByText("Gemma-12B")).toBeTruthy();
     expect(screen.queryByText("Coder-30B")).toBeNull();
+  });
+});
+
+describe("like yours", () => {
+  it("reads a short name from a model key", () => {
+    expect(shortModelName("ollama::qwen4-coder:30b")).toBe("qwen4-coder");
+    expect(shortModelName("ollama::hf.co/unsloth/Qwen4-Coder-30B-GGUF:Q4_K_M")).toBe("Qwen4-Coder-30B");
+  });
+
+  it("matches the same family and, for a coder, any coding model", () => {
+    const lens = likeYours("ollama::qwen4-coder:30b")!;
+    expect(lens.label).toBe("Like qwen4-coder");
+    const rows = [...ROWS, rel("Qwen/Qwen4-8B", 2)];
+    expect(rows.filter(lens.test).map((r) => r.name)).toEqual(["Coder-30B", "Qwen4-8B"]);
+  });
+
+  it("knows nothing about an unknown, non-coding model", () => {
+    expect(likeYours("ollama::mystery:7b")).toBeNull();
+    expect(likeYours(undefined)).toBeNull();
+  });
+
+  it("starts the list on the lens when a model is in use", () => {
+    const feed = { releases: ROWS, fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24 };
+    render(
+      <ReleaseList feed={feed} error={null} loading={false} since={0} onOpen={() => {}} onRefresh={() => {}} now={NOW} currentModel="ollama::gemma3:12b" />,
+    );
+    expect(screen.getByRole("button", { name: "Like gemma3" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("Gemma-12B")).toBeTruthy();
+    expect(screen.queryByText("Coder-30B")).toBeNull();
+  });
+});
+
+describe("weekly notice", () => {
+  it("names new coding models once a week", () => {
+    const n = weeklyNotice(ROWS, NOW, 0);
+    expect(n).toEqual({ title: "1 new coding model this week", body: "Coder-30B. Open Models › New releases to try one." });
+    expect(weeklyNotice(ROWS, NOW, NOW - 2 * DAY)).toBeNull();
+  });
+
+  it("counts models like yours too, and says nothing when nothing is new", () => {
+    expect(weeklyNotice(ROWS, NOW, 0, "ollama::gemma3:12b")?.title).toBe("1 new coding model this week");
+    const rows = [...ROWS, rel("google/Gemma-5-4B", 2)];
+    expect(weeklyNotice(rows, NOW, 0, "ollama::gemma3:12b")?.title).toBe("2 new open models this week");
+    expect(weeklyNotice([], NOW, 0)).toBeNull();
   });
 });

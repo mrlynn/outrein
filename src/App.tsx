@@ -90,7 +90,17 @@ import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
-import { TICKER_EVENT, seenAt, tickerEnabled, unseenCount, useReleases } from "./discover/releases";
+import {
+  TICKER_EVENT,
+  lastNoticeAt,
+  markNoticed,
+  noticeEnabled,
+  seenAt,
+  tickerEnabled,
+  unseenCount,
+  useReleases,
+  weeklyNotice,
+} from "./discover/releases";
 import { LessonsView } from "./components/LessonsView";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
@@ -235,12 +245,16 @@ export default function App() {
   const [exploreVisionToken, setExploreVisionToken] = useState(0);
   const [openRelease, setOpenRelease] = useState<{ token: number; id?: string }>({ token: 0 });
   const [showTicker, setShowTicker] = useState(tickerEnabled);
+  const [releaseNotice, setReleaseNotice] = useState(noticeEnabled);
   useEffect(() => {
-    const sync = () => setShowTicker(tickerEnabled());
+    const sync = () => {
+      setShowTicker(tickerEnabled());
+      setReleaseNotice(noticeEnabled());
+    };
     window.addEventListener(TICKER_EVENT, sync);
     return () => window.removeEventListener(TICKER_EVENT, sync);
   }, []);
-  const releaseFeed = useReleases(showTicker);
+  const releaseFeed = useReleases(showTicker || releaseNotice);
   const go = useCallback((next: Section) => {
     setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -255,6 +269,7 @@ export default function App() {
     setSection((cur) => (cur === "compare" || cur === "test" || cur === "runs" ? "chat" : cur));
   }, [lab]);
   const [libraryIds, setLibraryIds] = useState<string[]>([]);
+  const [seedPanes, setSeedPanes] = useState<{ token: number; keys: string[] }>({ token: 0, keys: [] });
   const [view, setView] = useState<"chat" | "compare" | "bakeoff">("chat");
   const [draftReview, setDraftReview] = useState<boolean | null>(null);
   const [draftPlan, setDraftPlan] = useState<boolean | null>(null);
@@ -1930,6 +1945,16 @@ export default function App() {
   const dreamTeaser: DreamTeaser | null = latestNight
     ? { line: dreamLine(latestNight), onOpen: () => openJournal(latestNight.id) }
     : null;
+  // Weekly: new coding models, and models like the one in use. Off unless turned on in Settings.
+  const releaseRows = releaseFeed.feed?.releases;
+  useEffect(() => {
+    if (!releaseNotice || !releaseRows) return;
+    const notice = weeklyNotice(releaseRows, Date.now(), lastNoticeAt(), model.endsWith("::") ? undefined : model);
+    if (!notice) return;
+    markNoticed();
+    void notify(notice.title, notice.body);
+  }, [releaseNotice, releaseRows, model]);
+
   const releaseNews =
     showTicker && releaseFeed.feed && releaseFeed.feed.releases.length > 0 ? (
       <ReleaseTicker
@@ -2198,6 +2223,12 @@ export default function App() {
               openInstalledToken={exploreToken}
               openVisionToken={exploreVisionToken}
               openRelease={openRelease}
+              currentModel={model.endsWith("::") ? undefined : model}
+              onCompareWith={(specIds, paneKeys) => {
+                setLibraryIds(specIds.slice(0, 4));
+                setSeedPanes((cur) => ({ token: cur.token + 1, keys: paneKeys }));
+                go("compare");
+              }}
               onCompare={(id) => {
                 setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
                 go("compare");
@@ -2217,6 +2248,7 @@ export default function App() {
               profileName={profile?.name ?? null}
               initialUseTools={useTools}
               libraryIds={libraryIds}
+              seedPanes={seedPanes}
               seedPrompt={compareSeed}
               onChooseWorkspace={chooseWorkspace}
               onSaveProbe={(prompt) => {

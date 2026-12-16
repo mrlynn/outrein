@@ -5,7 +5,7 @@ import RefreshIcon from "@mui/icons-material/RefreshRounded";
 import type { Release, ReleaseFeed } from "../api";
 import { EmptyNote, ErrorNote, FitPill, formatBytes } from "../components/learn";
 import { EYEBROW_SX } from "../ui/surfaces";
-import { LENSES, groupReleases, inLens, kindLabel, releaseAge, type Lens } from "./releases";
+import { LENSES, groupReleases, inLens, kindLabel, likeYours, releaseAge, type Lens } from "./releases";
 
 /**
  * Models → New releases: a dated list of open-weight releases, newest first,
@@ -19,6 +19,7 @@ export function ReleaseList({
   onOpen,
   onRefresh,
   query = "",
+  currentModel,
   now = Date.now(),
 }: {
   feed: ReleaseFeed | null;
@@ -30,19 +31,24 @@ export function ReleaseList({
   onRefresh: () => void;
   /** Narrows the list by name or publisher. */
   query?: string;
+  /** The model in use, as a key, for the "Like yours" lens. */
+  currentModel?: string;
   now?: number;
 }) {
-  const [lens, setLens] = useState<Lens>("all");
+  const yours = useMemo(() => likeYours(currentModel), [currentModel]);
+  // Starts on "Like yours" when the model in use says what to look for.
+  const [lens, setLens] = useState<Lens>(() => (likeYours(currentModel) ? "yours" : "all"));
+  const lenses = yours ? [LENSES[0], { id: "yours" as const, label: yours.label }, ...LENSES.slice(1)] : LENSES;
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (feed?.releases ?? []).filter((r) => inLens(r, lens) && (!q || r.repo.toLowerCase().includes(q)));
-  }, [feed, lens, query]);
+    return (feed?.releases ?? []).filter((r) => (lens === "yours" ? !!yours?.test(r) : inLens(r, lens)) && (!q || r.repo.toLowerCase().includes(q)));
+  }, [feed, lens, query, yours]);
   const groups = useMemo(() => groupReleases(rows, now), [rows, now]);
 
   return (
     <Box>
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75, mb: 2.5 }}>
-        {LENSES.map((option) => (
+        {lenses.map((option) => (
           <Box
             key={option.id}
             component="button"
