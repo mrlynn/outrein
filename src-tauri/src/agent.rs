@@ -5123,9 +5123,8 @@ mod tests {
             "Me, with qwen4 on a 48 GB Mac"
         );
         assert!(r.interview.suggestions[0].len() > 1, "defaults follow");
-        for i in 0..5 {
-            let text = r.interview.suggestions[i][0].clone();
-            crate::charter::answer_saved(&state, &p.id, i, &text).unwrap();
+        for (i, list) in r.interview.suggestions.iter().enumerate() {
+            crate::charter::answer_saved(&state, &p.id, i, &list[0]).unwrap();
         }
         let models = vec![
             "ollama::qwen4:latest".to_string(),
