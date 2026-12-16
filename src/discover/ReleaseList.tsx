@@ -2,6 +2,9 @@ import { useMemo, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
+import BoltIcon from "@mui/icons-material/BoltRounded";
+import { QuickCheck } from "./QuickCheck";
+import { bestFitSize } from "./checkLogic";
 import TrendingIcon from "@mui/icons-material/TrendingUpRounded";
 import RefreshIcon from "@mui/icons-material/RefreshRounded";
 import { api, type PullEvent, type Release, type ReleaseFeed } from "../api";
@@ -22,6 +25,8 @@ export function ReleaseList({
   onRefresh,
   query = "",
   currentModel,
+  onOpenBoard,
+  onCompareInChat,
   now = Date.now(),
 }: {
   feed: ReleaseFeed | null;
@@ -35,6 +40,8 @@ export function ReleaseList({
   query?: string;
   /** The model in use, as a key, for the "Like yours" lens. */
   currentModel?: string;
+  onOpenBoard?: () => void;
+  onCompareInChat?: (keys: string[]) => void;
   now?: number;
 }) {
   const yours = useMemo(() => likeYours(currentModel), [currentModel]);
@@ -140,6 +147,7 @@ export function ReleaseList({
                 isNew={since > 0 && Date.parse(release.releasedAt) > since}
                 now={now}
                 expanded={expanded === release.repo}
+                check={{ yours: currentModel, memoryGb: feed?.detectedVramGb ?? null, onOpenBoard, onCompareInChat }}
                 onOpen={() => {
                   // Ollama library models have no card here: the row opens in place with pull buttons.
                   if (release.source === "ollama") setExpanded((cur) => (cur === release.repo ? null : release.repo));
@@ -183,12 +191,14 @@ function ReleaseRow({
   isNew,
   now,
   expanded,
+  check,
   onOpen,
 }: {
   release: Release;
   isNew: boolean;
   now: number;
   expanded: boolean;
+  check: CheckContext;
   onOpen: () => void;
 }) {
   const ollama = release.source === "ollama";
@@ -271,13 +281,22 @@ function ReleaseRow({
           <FitPill fit={release.fit} />
         </Box>
       </Box>
-      {ollama && expanded && <OllamaPull release={release} />}
+      {ollama && expanded && <OllamaPull release={release} check={check} />}
     </Box>
   );
 }
 
-/** Pull buttons for an Ollama library model, one per size, and its page on ollama.com. */
-function OllamaPull({ release }: { release: Release }) {
+interface CheckContext {
+  yours?: string;
+  memoryGb: number | null;
+  onOpenBoard?: () => void;
+  onCompareInChat?: (keys: string[]) => void;
+}
+
+/** Pull buttons for an Ollama library model, one per size, a quick check, and its page on ollama.com. */
+function OllamaPull({ release, check }: { release: Release; check: CheckContext }) {
+  const [checkSize, setCheckSize] = useState<string | null>(null);
+  const best = bestFitSize(release.sizes, check.memoryGb);
   const [status, setStatus] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const pull = (size: string | null) => {
@@ -318,6 +337,11 @@ function OllamaPull({ release }: { release: Release }) {
           </Button>
         );
       })}
+      {!checkSize && (
+        <Button size="small" variant="contained" disableElevation startIcon={<BoltIcon />} onClick={() => setCheckSize(best ?? "latest")}>
+          Quick check{best ? ` ${best}` : ""}
+        </Button>
+      )}
       <Button size="small" onClick={() => openLink(release.url)}>
         ollama.com
       </Button>
@@ -325,6 +349,17 @@ function OllamaPull({ release }: { release: Release }) {
         <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", width: "100%" }}>
           {error}
         </Typography>
+      )}
+      {checkSize && (
+        <Box sx={{ width: "100%", mt: 1 }}>
+          <QuickCheck
+            pullName={checkSize === "latest" ? release.pullName! : `${release.pullName}:${checkSize}`}
+            installed={status[checkSize] === "Installed"}
+            yours={check.yours}
+            onOpenBoard={check.onOpenBoard}
+            onCompareInChat={check.onCompareInChat}
+          />
+        </Box>
       )}
     </Box>
   );

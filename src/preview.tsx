@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import { ReleaseSourcesSection } from "./discover/ReleaseSourcesSection";
+import { QuickCheck } from "./discover/QuickCheck";
 import { SEEN_KEY, primeReleases, unseenCount } from "./discover/releases";
 import type { Release, ReleaseFeed } from "./api";
 import BalanceRounded from "@mui/icons-material/BalanceRounded";
@@ -1282,6 +1283,7 @@ function primePreviewReleases() {
 }
 
 type Screen =
+  | "quick-check"
   | "releases"
   | "release-sources"
   | "plates"
@@ -1570,6 +1572,7 @@ function screenFromHash(): Screen {
     case "explore":
     case "releases":
     case "release-sources":
+    case "quick-check":
       return hash;
     default:
       return "explore";
@@ -1580,6 +1583,7 @@ function sectionFor(screen: Screen): Section {
   switch (screen) {
     case "releases":
     case "release-sources":
+    case "quick-check":
     case "explore":
     case "detail":
     case "fingerprint":
@@ -2233,6 +2237,35 @@ function PreviewScreens() {
           )}
         </Box>
         {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
+        {screen === "quick-check" && (
+          <ScreenFrame title="qwen4-coder" active>
+            <QuickCheck pullName="qwen4-coder:30b" yours="ollama::qwen3:8b" fixture={{ kind: "running", done: 5, total: 16 }} />
+            <QuickCheck
+              pullName="qwen4-coder:30b"
+              yours="ollama::qwen3:8b"
+              onOpenBoard={() => {}}
+              onCompareInChat={() => {}}
+              fixture={{
+                kind: "done",
+                result: {
+                  headline: "qwen4-coder:30b passed 7 of 8, ahead of qwen3:8b at 5. It is slower than qwen3:8b.",
+                  tallies: [
+                    { model: "ollama::qwen4-coder:30b", passed: 7, total: 8, tokensPerSecond: 38, medianLatencyMs: 2100 },
+                    { model: "ollama::qwen3:8b", passed: 5, total: 8, tokensPerSecond: 61, medianLatencyMs: 1300 },
+                  ],
+                  categories: [
+                    { category: "coding", scores: [{ passed: 2, total: 2 }, { passed: 1, total: 2 }] },
+                    { category: "tool_calling", scores: [{ passed: 2, total: 2 }, { passed: 2, total: 2 }] },
+                    { category: "instruction_following", scores: [{ passed: 1, total: 1 }, { passed: 0, total: 1 }] },
+                    { category: "reasoning", scores: [{ passed: 1, total: 1 }, { passed: 1, total: 1 }] },
+                    { category: "structured_output", scores: [{ passed: 1, total: 1 }, { passed: 1, total: 1 }] },
+                    { category: "tokens_per_sec", scores: [{ passed: 0, total: 1 }, { passed: 0, total: 1 }] },
+                  ],
+                },
+              }}
+            />
+          </ScreenFrame>
+        )}
         {screen === "release-sources" && (
           <ScreenFrame title="Settings › Models" active>
             <ReleaseSourcesSection fixtureDefault={["Qwen", "deepseek-ai", "mistralai", "meta-llama", "google", "microsoft", "ibm-granite", "nvidia", "allenai", "openai", "zai-org", "moonshotai"]} />

@@ -25,6 +25,8 @@ import { RadarChart } from "./RadarChart";
 import { ScreenFrame, TabBar, Term, findExplainer } from "./frame";
 import { estimateKvBytes, tileFacts, toolLabel } from "../ui/format";
 import { ReleaseList } from "../discover/ReleaseList";
+import { QuickCheck } from "../discover/QuickCheck";
+import BoltIcon from "@mui/icons-material/BoltRounded";
 import { markSeen, refreshReleases, seenAt, useReleases } from "../discover/releases";
 
 type Source = "installed" | "hub" | "new";
@@ -36,6 +38,8 @@ interface Props {
   currentModel?: string;
   /** Compare the current model with this one: spec ids, and pane model keys when both can run. */
   onCompareWith?: (specIds: string[], paneKeys: string[]) => void;
+  /** Opens Test › Leaderboard, where quick checks land. */
+  onOpenBoard?: () => void;
   active?: boolean;
   fixturePage?: ExplorePage;
   fixtureDetail?: ModelProfile;
@@ -59,6 +63,7 @@ export function ExploreView({
   onCompare,
   currentModel,
   onCompareWith,
+  onOpenBoard,
   active = true,
   fixturePage,
   fixtureDetail,
@@ -187,6 +192,7 @@ export function ExploreView({
         onCompare={onCompare}
         currentModel={currentModel}
         onCompareWith={onCompareWith}
+        onOpenBoard={onOpenBoard}
         onOpen={(id) => setDetailId(id)}
         fixtureFingerprint={fixtureFingerprint}
         fixtureLineage={fixtureLineage}
@@ -256,6 +262,8 @@ export function ExploreView({
             onRefresh={() => void refreshReleases(true)}
             query={query}
             currentModel={currentModel}
+            onOpenBoard={onOpenBoard}
+            onCompareInChat={onCompareWith ? (keys) => onCompareWith(keys, keys) : undefined}
           />
         </Box>
       ) : (
@@ -639,6 +647,7 @@ function ModelDetail({
   onCompare,
   currentModel,
   onCompareWith,
+  onOpenBoard,
   onOpen,
   fixtureFingerprint,
   fixtureLineage,
@@ -654,6 +663,7 @@ function ModelDetail({
   onCompare: (id: string) => void;
   currentModel?: string;
   onCompareWith?: (specIds: string[], paneKeys: string[]) => void;
+  onOpenBoard?: () => void;
   onOpen: (id: string) => void;
   fixtureFingerprint?: FingerprintPlan | null;
   fixtureLineage?: LineageGraphData | null;
@@ -669,6 +679,7 @@ function ModelDetail({
   const [plan, setPlan] = useState<FingerprintPlan | null>(fixtureFingerprint ?? null);
   const [familyGraph, setFamilyGraph] = useState<LineageGraphData | null>(fixtureLineage ?? null);
   const [measuring, setMeasuring] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     if (fixture) return;
@@ -861,6 +872,11 @@ function ModelDetail({
           )}
 
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", mb: 3.5 }}>
+            {profile.pullable && profile.pullName && !checking && (
+              <Button variant="outlined" startIcon={<BoltIcon />} onClick={() => setChecking(true)}>
+                Quick check
+              </Button>
+            )}
             {currentModel && onCompareWith && normalizeModelKey(currentModel) !== profile.id ? (
               <>
                 <Button
@@ -903,6 +919,16 @@ function ModelDetail({
               <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Opened from the saved copy</Typography>
             )}
           </Box>
+
+          {checking && profile.pullName && (
+            <QuickCheck
+              pullName={profile.pullName}
+              installed={installed}
+              yours={currentModel}
+              onOpenBoard={onOpenBoard}
+              onCompareInChat={onCompareWith ? (keys) => onCompareWith(keys, keys) : undefined}
+            />
+          )}
 
           <FingerprintBlock
             profile={profile}
