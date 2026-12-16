@@ -1,0 +1,60 @@
+/* Four columns and four rows. Hold each drawing until the next keyframe. */
+.pip:where([class*="engraved-"]) {
+  background-image: url("./engraved.png");
+  background-size: 400% 400%;
+  animation-timing-function: steps(1, end);
+  animation-fill-mode: forwards;
+  animation-iteration-count: infinite;
+}
+.engraved-idle { animation-name: engraved-blink; animation-duration: 4.4s; }
+.engraved-listening { animation-name: engraved-listen; animation-duration: 2.4s; }
+.engraved-thinking { background-position: 0 33.333%; animation-name: engraved-think; animation-duration: 3s; }
+.engraved-working { background-position: 66.667% 33.333%; animation-name: engraved-peck; animation-duration: 1s; }
+.engraved-dreaming { background-position: 66.667% 100%; animation-name: engraved-sleep; animation-duration: 5s; }
+.pip.engraved-done { animation-iteration-count: 1; background-position: 0 66.667%; animation-name: engraved-cheer; animation-duration: 1s; }
+.pip.engraved-error { animation-iteration-count: 1; background-position: 100% 66.667%; animation-name: engraved-startle; animation-duration: 900ms; }
+.pip.engraved-waking { animation-iteration-count: 1; animation-name: engraved-stretch; animation-duration: 1.8s; }
+
+@keyframes engraved-blink {
+  0%, 100% { background-position: 0 0; }
+  96% { background-position: 100% 0; }
+}
+@keyframes engraved-listen {
+  0%, 100% { background-position: 0 0; }
+  18%, 80% { background-position: 33.333% 0; }
+  34% { background-position: 66.667% 0; }
+}
+@keyframes engraved-think {
+  0%, 100% { background-position: 0 33.333%; }
+  45% { background-position: 0 0; }
+  56% { background-position: 33.333% 33.333%; }
+  88% { background-position: 0 0; }
+}
+@keyframes engraved-peck {
+  0%, 100% { background-position: 33.333% 33.333%; }
+  25%, 60% { background-position: 66.667% 33.333%; }
+  40% { background-position: 100% 33.333%; }
+}
+@keyframes engraved-sleep {
+  0%, 100% { background-position: 66.667% 100%; }
+  64% { background-position: 33.333% 100%; }
+}
+@keyframes engraved-cheer {
+  0%, 78%, 100% { background-position: 0 66.667%; }
+  18% { background-position: 33.333% 66.667%; }
+}
+@keyframes engraved-startle {
+  0% { background-position: 66.667% 66.667%; }
+  42%, 100% { background-position: 100% 66.667%; }
+}
+@keyframes engraved-stretch {
+  0% { background-position: 66.667% 100%; }
+  20% { background-position: 33.333% 100%; }
+  38% { background-position: 0 100%; }
+  55% { background-position: 100% 100%; }
+  86%, 100% { background-position: 0 0; }
+}
+.pip[data-still] { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pip[class*="engraved-"] { animation: none; }
+}

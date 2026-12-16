@@ -19,7 +19,7 @@ const app = join(site, "..");
 const from = join(app, "src", "art");
 const to = join(site, "src", "art");
 
-const FILES = ["engrave.ts", "land.ts", "landCache.ts", "land.worker.ts", "raster.ts", "Panorama.tsx", "Logo.tsx", "pipMark.ts", "pip/Pip.tsx", "pip/pip.css", "pip/pip.png"];
+const FILES = ["engrave.ts", "land.ts", "landCache.ts", "land.worker.ts", "raster.ts", "Panorama.tsx", "Logo.tsx", "pipMark.ts", "pip/Pip.tsx", "pip/pip.css", "pip/pip.png", "pip/engraved.css", "pip/engraved.png"];
 const BANNER = "// Copied from ../src/art by site/scripts/sync-art.mjs. Edit the app's copy, not this one.\n";
 
 rmSync(to, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 import "./pip.css";
+import "./engraved.css";
 
 export type PipState =
   | "idle" | "listening" | "thinking" | "working"
@@ -16,7 +17,7 @@ export function Pip({ state = "idle", size = 32, still, label }: PipProps) {
   return (
     <span
       key={state}
-      className={`pip pip-${state}`}
+      className={`pip ${size >= 24 ? "engraved" : "pip"}-${state}`}
       style={{ width: size, height: size }}
       data-still={still || undefined}
       role={label ? "img" : undefined}
