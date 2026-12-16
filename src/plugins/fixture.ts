@@ -1,4 +1,4 @@
-import type { PluginPreview, PluginServer, PluginView, TriedServer } from "../api";
+import type { PluginConfigField, PluginPreview, PluginServer, PluginView, TriedServer } from "../api";
 
 const server = (s: Partial<PluginServer> & { name: string; runs: string }): PluginServer => ({
   command: "",
@@ -10,6 +10,19 @@ const server = (s: Partial<PluginServer> & { name: string; runs: string }): Plug
   needsSettings: [],
   hash: "0",
   ...s,
+});
+
+const field = (f: Partial<PluginConfigField> & { key: string; title: string }): PluginConfigField => ({
+  kind: "string",
+  description: "",
+  required: false,
+  default: null,
+  options: [],
+  multiple: false,
+  sensitive: false,
+  min: null,
+  max: null,
+  ...f,
 });
 
 /** Installed plugins for the Settings › Plugins screenshot and tests. */
@@ -28,7 +41,9 @@ export const PLUGINS_PREVIEW: PluginView[] = [
       installedAt: "2026-12-16T08:00:00Z",
       enabled: true,
       skillsOn: true,
-      servers: [{ name: "changelog", hash: "a" }],
+      servers: [{ name: "changelog", hash: "a" }, { name: "github", hash: "g" }],
+      config: { branch: "main", style: "keep-a-changelog" },
+      secrets: [],
     },
     plugin: {
       name: "release-kit",
@@ -45,6 +60,11 @@ export const PLUGINS_PREVIEW: PluginView[] = [
         { name: "changelog", description: "Update CHANGELOG.md", path: "commands/changelog.md", kind: "command", slashOnly: true, notes: [] },
       ],
       servers: [],
+      userConfig: [
+        field({ key: "branch", title: "Release branch", description: "Where releases are cut from.", default: "main" }),
+        field({ key: "style", title: "Changelog style", options: ["keep-a-changelog", "conventional", "plain"], default: "keep-a-changelog" }),
+        field({ key: "github_token", title: "GitHub token", description: "Reads pull requests.", sensitive: true, required: true }),
+      ],
       unsupported: ["1 agent (agents/)", "hooks"],
       problems: [],
     },
@@ -57,6 +77,21 @@ export const PLUGINS_PREVIEW: PluginView[] = [
         status: { state: "running", serverName: "changelog", protocolVersion: "2025-11-25", toolCount: 3 },
         stderr: [],
         tools: ["list_tags", "commits_since", "pull_requests_since"],
+        missing: [],
+      },
+      {
+        ...server({
+          name: "github",
+          url: "https://api.githubcopilot.com/mcp/",
+          runs: "https://api.githubcopilot.com/mcp/",
+          needsSettings: ["github_token"],
+        }),
+        on: true,
+        changed: false,
+        status: { state: "stopped" },
+        stderr: [],
+        tools: [],
+        missing: ["github_token"],
       },
     ],
   },
@@ -69,6 +104,8 @@ export const PLUGINS_PREVIEW: PluginView[] = [
       enabled: true,
       skillsOn: true,
       servers: [{ name: "fetch", hash: "old" }],
+      config: {},
+      secrets: [],
     },
     plugin: {
       name: "web-research",
@@ -81,6 +118,7 @@ export const PLUGINS_PREVIEW: PluginView[] = [
       format: "agentPlugins",
       skills: [{ name: "cite", description: "Quote and cite sources", path: "skills/cite", kind: "skill", slashOnly: false, notes: [] }],
       servers: [],
+      userConfig: [],
       unsupported: [],
       problems: [],
     },
@@ -93,6 +131,7 @@ export const PLUGINS_PREVIEW: PluginView[] = [
         status: { state: "stopped" },
         stderr: [],
         tools: [],
+        missing: [],
       },
     ],
   },
@@ -129,7 +168,19 @@ export const PLUGIN_INSTALL_PREVIEW: PluginPreview = {
       server({ name: "postgres", command: "npx", args: ["-y", "@example/postgres-mcp"], runs: "npx -y @example/postgres-mcp", downloads: true, env: { DATABASE_URL: "${user_config.database_url}" }, needsSettings: ["database_url"] }),
       server({ name: "docs", url: "https://mcp.example.com/db-docs", runs: "https://mcp.example.com/db-docs" }),
     ],
-    unsupported: ["2 agents (agents/)", "hooks", "plugin settings (userConfig)"],
+    userConfig: [
+      field({
+        key: "database_url",
+        title: "Database URL",
+        description: "postgres://user:password@host/db",
+        sensitive: true,
+        required: true,
+      }),
+      field({ key: "read_only", kind: "boolean", title: "Read-only queries", description: "Refuse writes and schema changes.", default: true }),
+      field({ key: "row_limit", kind: "number", title: "Row limit", min: 1, max: 10000, default: 200 }),
+      field({ key: "sqlite_folder", kind: "directory", title: "SQLite folder", description: "Where your .sqlite files live." }),
+    ],
+    unsupported: ["2 agents (agents/)", "hooks"],
     problems: [],
   },
   url: "https://github.com/example/db-tools",
@@ -138,8 +189,10 @@ export const PLUGIN_INSTALL_PREVIEW: PluginPreview = {
   sha: "9b2e71d04c55",
   skipped: ["assets/demo.gif (binary)"],
   updateOf: null,
-  serversOn: ["sqlite"],
+  serversOn: ["sqlite", "postgres"],
   conflict: null,
+  savedConfig: {},
+  savedSecrets: [],
 };
 
 export const PLUGIN_TRIED: Record<string, TriedServer> = {

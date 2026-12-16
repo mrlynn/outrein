@@ -4,6 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, type PluginPreview, type PluginView, type TriedServer } from "../api";
 import { statusChip } from "./McpServersSection";
 import { FORMAT_LABEL, PluginDialog } from "./PluginDialog";
+import { PluginConfigDialog } from "./PluginConfigForm";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -17,6 +18,8 @@ interface Props {
   previewTried?: Record<string, TriedServer>;
   /** Open the Add dialog at once (preview harness). */
   startAdding?: boolean;
+  /** Open this plugin's settings at once (preview harness). */
+  startConfiguring?: string;
 }
 
 function plural(n: number, one: string, many = `${one}s`) {
@@ -27,11 +30,12 @@ function plural(n: number, one: string, many = `${one}s`) {
  * Settings › Plugins: everything installed, a switch for each plugin and for
  * each of its MCP servers, and Add / Update / Remove.
  */
-export function PluginsSection({ onToolsChanged, fixture, previewFixture, previewTried, startAdding = false }: Props) {
+export function PluginsSection({ onToolsChanged, fixture, previewFixture, previewTried, startAdding = false, startConfiguring }: Props) {
   const [plugins, setPlugins] = useState<PluginView[]>(fixture ?? []);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ updateId: string | null } | null>(startAdding ? { updateId: null } : null);
   const [status, setStatus] = useState<Record<string, string>>({});
+  const [configuring, setConfiguring] = useState<string | null>(startConfiguring ?? null);
 
   const reload = useCallback(() => {
     if (fixture) return;
@@ -139,6 +143,11 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
                       {status[installed.id]}
                     </Typography>
                   )}
+                  {(plugin?.userConfig.length ?? 0) > 0 && (
+                    <Button size="small" onClick={() => setConfiguring(installed.id)}>
+                      Settings…
+                    </Button>
+                  )}
                   <Button size="small" onClick={() => void checkUpdate(view)}>
                     {installed.origin.kind === "local" ? "Reload…" : "Check for update"}
                   </Button>
@@ -203,7 +212,15 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
                           {s.name}
                         </Typography>
-                        {s.changed ? (
+                        {s.missing.length > 0 && s.on && !s.changed ? (
+                          <Chip
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            label={`Needs ${s.missing.map((k) => plugin?.userConfig.find((f) => f.key === k)?.title ?? k).join(", ")}`}
+                            onClick={() => setConfiguring(installed.id)}
+                          />
+                        ) : s.changed ? (
                           <Tooltip title="What this server runs has changed since you approved it. Switch it on to approve the new command.">
                             <Chip size="small" color="warning" variant="outlined" label="Changed · stopped" />
                           </Tooltip>
@@ -258,6 +275,15 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
           }}
         />
       )}
+      <PluginConfigDialog
+        view={plugins.find((p) => p.installed.id === configuring) ?? null}
+        fixture={!!fixture}
+        onClose={() => setConfiguring(null)}
+        onSaved={() => {
+          reload();
+          onToolsChanged?.();
+        }}
+      />
       {error && (
         <Typography variant="body2" sx={{ mt: 1, color: "var(--oh-red)" }} role="alert">
           {error}

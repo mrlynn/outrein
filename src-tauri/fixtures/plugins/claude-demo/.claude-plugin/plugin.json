@@ -3,12 +3,27 @@
   "displayName": "Claude Demo",
   "version": "0.1.0",
   "description": "A Claude Code layout plugin used by OpenHarness tests: one skill, one command, one stdio MCP server.",
-  "author": { "name": "OpenHarness" },
+  "author": {
+    "name": "OpenHarness"
+  },
+  "userConfig": {
+    "label": {
+      "type": "string",
+      "title": "Clock label",
+      "description": "Shown before the time.",
+      "default": "Local"
+    }
+  },
   "mcpServers": {
     "clock": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/server/clock.mjs"],
-      "env": { "CLOCK_DATA": "${CLAUDE_PLUGIN_DATA}" }
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/clock.mjs"
+      ],
+      "env": {
+        "CLOCK_DATA": "${CLAUDE_PLUGIN_DATA}",
+        "CLOCK_LABEL": "${user_config.label}"
+      }
     }
   }
 }

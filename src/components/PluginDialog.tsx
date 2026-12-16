@@ -17,7 +17,16 @@ import {
 } from "@mui/material";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type InstalledPlugin, type PluginFormat, type PluginPreview, type PluginServer, type TriedServer } from "../api";
+import {
+  api,
+  type InstalledPlugin,
+  type PluginConfig,
+  type PluginFormat,
+  type PluginPreview,
+  type PluginServer,
+  type TriedServer,
+} from "../api";
+import { PluginConfigForm, hasValue, initialConfig } from "./PluginConfigForm";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -59,12 +68,16 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ file: string; text: string | null } | null>(null);
+  const [config, setConfig] = useState<PluginConfig>(() =>
+    fixture ? initialConfig(fixture.plugin.userConfig, fixture.savedConfig) : {},
+  );
 
   const load = (p: PluginPreview) => {
     setPreview(p);
     setServers(new Set(p.serversOn));
     setSkillsOn(true);
     setTried({});
+    setConfig(initialConfig(p.plugin.userConfig, p.savedConfig));
   };
 
   useEffect(() => {
@@ -116,7 +129,7 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
     if (!preview || fixture) return;
     setTried((t) => ({ ...t, [s.name]: "busy" }));
     try {
-      const result = await api.tryPluginServer(preview.staging, preview.local, s.name);
+      const result = await api.tryPluginServer(preview.staging, preview.local, s.name, config);
       setTried((t) => ({ ...t, [s.name]: result }));
     } catch (e) {
       setTried((t) => ({ ...t, [s.name]: { tools: [], error: String(e), stderr: [] } }));
@@ -140,7 +153,11 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
     setBusy("Installing…");
     setError(null);
     try {
-      const installed = await api.installPlugin(preview.staging, preview.local, { skills: skillsOn, servers: [...servers] });
+      const installed = await api.installPlugin(preview.staging, preview.local, {
+        skills: skillsOn,
+        servers: [...servers],
+        config,
+      });
       onInstalled?.(installed);
       setPreview(null);
       close();
@@ -163,6 +180,14 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
   const commands = p?.skills.filter((s) => s.kind === "command") ?? [];
   const skillList = p?.skills.filter((s) => s.kind === "skill") ?? [];
   const runs = servers.size;
+  const savedSecrets = preview?.savedSecrets ?? [];
+  // Ticked servers that name a setting with no value: they won't start yet.
+  const unfilled = (s: PluginServer) =>
+    s.needsSettings.filter((k) => {
+      const f = p?.userConfig.find((x) => x.key === k);
+      return !f || !hasValue(f, config, savedSecrets);
+    });
+  const waiting = p?.servers.filter((s) => servers.has(s.name) && unfilled(s).length > 0) ?? [];
 
   return (
     <Dialog open={open} onClose={close} maxWidth="md" fullWidth aria-labelledby="plugin-dialog-title">
@@ -283,6 +308,15 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
               )}
             </Box>
 
+            {p.userConfig.length > 0 && (
+              <Box component="section" aria-label="Settings">
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  Settings
+                </Typography>
+                <PluginConfigForm fields={p.userConfig} values={config} onChange={setConfig} savedSecrets={savedSecrets} disabled={!!busy} />
+              </Box>
+            )}
+
             <Box component="section" aria-label="What it runs">
               <Typography variant="subtitle2">What it runs</Typography>
               {p.servers.length === 0 ? (
@@ -310,7 +344,16 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
                             <Chip size="small" variant="outlined" label={s.url ? "Connects to" : "Runs"} />
                             {s.downloads && <Chip size="small" color="warning" variant="outlined" label="Downloads code when it starts" />}
                             {s.needsSettings.length > 0 && (
-                              <Chip size="small" color="warning" variant="outlined" label={`Needs settings: ${s.needsSettings.join(", ")}`} />
+                              <Chip
+                                size="small"
+                                color={unfilled(s).length ? "warning" : "default"}
+                                variant="outlined"
+                                label={
+                                  unfilled(s).length
+                                    ? `Needs ${unfilled(s).map((k) => p.userConfig.find((f) => f.key === k)?.title ?? k).join(", ")}`
+                                    : `Uses ${s.needsSettings.map((k) => p.userConfig.find((f) => f.key === k)?.title ?? k).join(", ")}`
+                                }
+                              />
                             )}
                             <Box sx={{ flex: 1 }} />
                             {!s.url && (
@@ -398,7 +441,11 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
       <DialogActions>
         {preview && (
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1, pl: 2 }}>
-            {runs === 0 ? "Nothing will run." : `${plural(runs, "server")} will run while the plugin is on.`}
+            {runs === 0
+              ? "Nothing will run."
+              : waiting.length > 0
+                ? `${waiting.map((s) => s.name).join(", ")} will wait for its settings.`
+                : `${plural(runs, "server")} will run while the plugin is on.`}
           </Typography>
         )}
         <Button onClick={close}>Cancel</Button>

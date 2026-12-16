@@ -21,7 +21,28 @@ The plan behind this, and what comes next, is in [plan-plugins.md](plan-plugins.
 
 `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PROJECT_DIR}` are filled in for servers and skills, and are set in each server's environment (with `OPENHARNESS_PLUGIN_ROOT` and `OPENHARNESS_PLUGIN_DATA` as aliases). `${VAR}` and `${VAR:-default}` read your environment. The data folder (`<data dir>/plugin-data/<id>/`) survives updates.
 
-Not used yet, and listed in the install dialog: agents, hooks, plugin settings (`userConfig` and `${user_config.*}`), `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
+Not used yet, and listed in the install dialog: agents, hooks, `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
+
+## Settings
+
+A plugin can ask for settings with `userConfig` in its manifest, as in Claude Code:
+
+```json
+"userConfig": {
+  "api_url":   { "type": "string", "title": "API URL", "default": "https://api.example.com" },
+  "api_token": { "type": "string", "title": "API token", "sensitive": true, "required": true },
+  "limit":     { "type": "number", "min": 1, "max": 100, "default": 20 }
+}
+```
+
+Types are `string`, `number`, `boolean`, `directory` and `file`; a string can have `options` and `multiple`. The install dialog shows a form for them, and **Settings…** on the plugin card changes them later (its servers restart with the new values).
+
+- `${user_config.KEY}` is filled in for MCP server commands, arguments, environment, URLs and headers, and for skill text.
+- **Sensitive** values go to the macOS Keychain (service `dev.openharness.app`), never into the app's files or database. They are masked in the form, never shown again, and never put into skill text: a skill sees `[KEY: kept secret]` instead.
+- A server that names a setting with no value doesn't start. Its card says **Needs …** until you fill it in.
+- Removing a plugin forgets its secrets, unless you keep its data.
+
+Auth tokens for MCP servers you add in Connections live in the Keychain too. Tokens saved by older versions move there the first time the list loads.
 
 ## Installing
 
@@ -31,13 +52,16 @@ Settings › **Plugins** › **Add plugin…**, then paste `owner/repo`, a `gith
 openharness plugins add owner/repo --dry-run          # look, install nothing
 openharness plugins add owner/repo                    # skills only, no servers
 openharness plugins add ~/code/my-plugin --servers db # a local folder, one server on
+openharness plugins add ~/code/my-plugin --set api_token=… --set limit=50
+openharness plugins configure my-plugin               # show settings (secrets by name only)
+openharness plugins configure my-plugin limit=10      # change some, keep the rest
 openharness plugins list
 openharness plugins server my-plugin db off
 openharness plugins disable my-plugin
 openharness plugins update my-plugin
 openharness plugins remove my-plugin [--keep-data]
 openharness plugins validate ~/code/my-plugin         # exit 3 on problems
-openharness plugins try ~/code/my-plugin db           # start one server, list its tools
+openharness plugins try ~/code/my-plugin db [--set KEY=VALUE]  # start one server, list its tools
 ```
 
 GitHub plugins are downloaded at one commit into `<data dir>/plugins/<id>/files/`. Only public repositories work. Like skill packs, only text files are kept, so a plugin that ships compiled binaries won't run them; the dialog lists what was left out. A local plugin is read in place, so edits show up after **Reload…**.

@@ -289,6 +289,13 @@ pub fn set_app_data_dir(dir: &Path) {
     let _ = APP_DATA_DIR.set(dir.to_path_buf());
 }
 
+/// The app's data folder, once the app or the headless runner has opened it.
+// Only the secrets.json fallback (off macOS, outside tests) reads it.
+#[cfg_attr(any(test, target_os = "macos"), allow(dead_code))]
+pub fn app_data_dir() -> Option<PathBuf> {
+    APP_DATA_DIR.get().cloned()
+}
+
 /// Folders inside the app's data folder that commands may write when they are
 /// a chat's workspace: goal worktrees and scratch folders. They sit under
 /// `~/Library`, which the profile otherwise denies.

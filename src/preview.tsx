@@ -1228,6 +1228,7 @@ type Screen =
   | "skill-pack"
   | "plugins"
   | "plugin-install"
+  | "plugin-settings"
   | "slash"
   | "subagent-ask"
   | "folder-ask"
@@ -1387,6 +1388,7 @@ function screenFromHash(): Screen {
     case "skill-pack":
     case "plugins":
     case "plugin-install":
+    case "plugin-settings":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1507,6 +1509,7 @@ function sectionFor(screen: Screen): Section {
     case "skill-pack":
     case "plugins":
     case "plugin-install":
+    case "plugin-settings":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -2323,6 +2326,13 @@ function PreviewScreens() {
           <ScreenFrame title="Settings · Plugins" active width={860}>
             <Box sx={{ p: 2 }}>
               <PluginsSection fixture={PLUGINS_PREVIEW} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "plugin-settings" && (
+          <ScreenFrame title="Settings · Plugins" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <PluginsSection fixture={PLUGINS_PREVIEW} startConfiguring="release-kit" />
             </Box>
           </ScreenFrame>
         )}

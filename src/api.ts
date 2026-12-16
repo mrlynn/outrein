@@ -605,6 +605,27 @@ export interface PluginServer {
   hash: string;
 }
 
+/** One setting a plugin asks for (`userConfig` in its manifest). */
+export interface PluginConfigField {
+  key: string;
+  kind: "string" | "number" | "boolean" | "directory" | "file";
+  title: string;
+  description: string;
+  required: boolean;
+  default: unknown;
+  /** For a string: the values it may take. */
+  options: string[];
+  /** For a string: a list of strings. */
+  multiple: boolean;
+  /** Kept in the Keychain, masked, never shown to a model. */
+  sensitive: boolean;
+  min: number | null;
+  max: number | null;
+}
+
+/** Setting values as sent and saved: text, numbers, on/off or lists. */
+export type PluginConfig = Record<string, unknown>;
+
 export interface Plugin {
   name: string;
   displayName: string | null;
@@ -616,6 +637,7 @@ export interface Plugin {
   format: PluginFormat;
   skills: PluginSkill[];
   servers: PluginServer[];
+  userConfig: PluginConfigField[];
   unsupported: string[];
   problems: string[];
 }
@@ -632,6 +654,10 @@ export interface InstalledPlugin {
   enabled: boolean;
   skillsOn: boolean;
   servers: { name: string; hash: string }[];
+  /** Plain settings. Secret ones live in the Keychain. */
+  config: PluginConfig;
+  /** Secret settings saved in the Keychain (names only). */
+  secrets: string[];
 }
 
 export interface PluginServerView extends PluginServer {
@@ -641,6 +667,8 @@ export interface PluginServerView extends PluginServer {
   status: McpStatus;
   stderr: string[];
   tools: string[];
+  /** Settings it names that have no value yet: it stays stopped until set. */
+  missing: string[];
 }
 
 export interface PluginView {
@@ -664,11 +692,17 @@ export interface PluginPreview {
   updateOf: string | null;
   serversOn: string[];
   conflict: string | null;
+  /** Settings saved by the install this replaces, to fill the form. */
+  savedConfig: PluginConfig;
+  /** Secret settings already in the Keychain. */
+  savedSecrets: string[];
 }
 
 export interface PluginChoice {
   skills: boolean;
   servers: string[];
+  /** A secret left empty keeps the saved one. */
+  config: PluginConfig;
 }
 
 export interface TriedServer {
@@ -2546,10 +2580,12 @@ export const api = {
   previewPlugin: (source: string) => invoke<PluginPreview>("preview_plugin", { source }),
   readPluginFile: (staging: string | null, local: string | null, path: string) =>
     invoke<string>("read_plugin_file", { staging, local, path }),
-  tryPluginServer: (staging: string | null, local: string | null, server: string) =>
-    invoke<TriedServer>("try_plugin_server", { staging, local, server }),
+  tryPluginServer: (staging: string | null, local: string | null, server: string, config: PluginConfig = {}) =>
+    invoke<TriedServer>("try_plugin_server", { staging, local, server, config }),
   installPlugin: (staging: string | null, local: string | null, choice: PluginChoice) =>
     invoke<InstalledPlugin>("install_plugin", { staging, local, choice }),
+  configurePlugin: (id: string, config: PluginConfig) =>
+    invoke<InstalledPlugin>("configure_plugin", { id, config }),
   discardPluginPreview: (staging: string) => invoke<void>("discard_plugin_preview", { staging }),
   setPluginEnabled: (id: string, enabled: boolean) => invoke<void>("set_plugin_enabled", { id, enabled }),
   setPluginSkills: (id: string, enabled: boolean) => invoke<void>("set_plugin_skills", { id, enabled }),
