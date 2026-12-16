@@ -22,6 +22,7 @@ import { FileChip } from "./FileChip";
 import { formatWhen } from "../ui/format";
 import { ProjectWiki } from "./ProjectWiki";
 import { ContextMeter } from "./ContextMeter";
+import { ProjectPlugins, type ProjectPluginsFixture } from "./ProjectPlugins";
 import { ProjectBrief } from "./ProjectBrief";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import PlayIcon from "@mui/icons-material/PlayArrowRounded";
@@ -66,6 +67,8 @@ interface Props {
   currentModel?: string | null;
   /** A fixed context meter for the preview and tests. */
   contextFixture?: { report: ContextReport; usage: ProjectUsage };
+  /** A fixed Plugins card for the preview and tests. */
+  pluginsFixture?: ProjectPluginsFixture;
   /** Whether first steps are being planned, and why the last plan failed. */
   kickoff?: { pending: boolean; error: string | null };
   /** Plans first steps from the goal and folder. */
@@ -117,7 +120,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -469,6 +472,8 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             </Card>
 
             <ContextMeter projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={contextFixture} />
+
+            <ProjectPlugins projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={pluginsFixture} />
 
             <ProjectUsageCard projectId={project.id} version={`${project.updatedAt}:${briefVersion}`} onOpenChat={onOpenChat} fixture={usageFixture} />
 

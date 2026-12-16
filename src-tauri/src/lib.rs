@@ -2035,6 +2035,8 @@ struct PluginView {
     hooks_changed: bool,
     /// A newer commit, found by the daily check.
     update: Option<String>,
+    /// What it adds to each request where it's on.
+    cost: plugins::PluginCost,
 }
 
 #[derive(Serialize)]
@@ -2075,6 +2077,8 @@ async fn sync_plugin(state: &AppState, id: &str) {
 async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> {
     let tools = state.mcp.tools().await;
     let updates = plugins::updates(&state.data_dir);
+    let skills = skills::discover(&state.db.lock().unwrap(), &state.data_dir, None)?;
+    let agents = plugins::agents(&state.data_dir);
     let mut out = Vec::new();
     for installed in plugins::list(&state.data_dir) {
         let (plugin, error) = match plugins::load(&state.data_dir, &installed) {
@@ -2104,7 +2108,9 @@ async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> 
         let update = updates.available.get(&installed.id).cloned();
         let hooks_on = plugin.as_ref().is_some_and(|p| installed.hooks_approved(p));
         let hooks_changed = plugin.as_ref().is_some_and(|p| installed.hooks_changed(p));
+        let cost = plugins::cost_of(&installed.id, &tools, &skills, &agents);
         out.push(PluginView {
+            cost,
             installed,
             plugin,
             error,
@@ -2241,6 +2247,101 @@ async fn set_plugin_enabled(
     plugins::set_enabled(&state.data_dir, &id, enabled)?;
     sync_plugin(&state, &id).await;
     Ok(())
+}
+
+/// Sets where a plugin is on: everywhere, only in some projects, or all but some.
+#[tauri::command]
+fn set_plugin_scope(
+    state: State<'_, AppState>,
+    id: String,
+    scope: plugins::Scope,
+) -> AppResult<plugins::Installed> {
+    plugins::set_scope(&state.data_dir, &id, scope)
+}
+
+/// Turns a plugin on or off in one project. Turning on a disabled plugin
+/// enables it for that project only.
+#[tauri::command]
+async fn set_plugin_in_project(
+    state: State<'_, AppState>,
+    id: String,
+    project: String,
+    on: bool,
+) -> AppResult<plugins::Installed> {
+    let was = plugins::get(&state.data_dir, &id)?.enabled;
+    let inst = plugins::set_in_project(&state.data_dir, &id, &project, on)?;
+    if inst.enabled != was {
+        sync_plugin(&state, &id).await;
+    }
+    Ok(inst)
+}
+
+/// What plugins add to each request in a project (or in chats outside any
+/// project), with a warning past about 40 tools or 15% of the window.
+pub(crate) async fn plugin_budget_for(
+    state: &AppState,
+    project: Option<&str>,
+    model: Option<String>,
+) -> AppResult<plugins::Budget> {
+    let project_model = match project {
+        Some(id) => projects::get(&state.db.lock().unwrap(), id)?.and_then(|p| p.model),
+        None => None,
+    };
+    let window = match project_model.or(model) {
+        Some(m) => effective_prefs(state, &m).await?.num_ctx,
+        None => context::DEFAULT_NUM_CTX,
+    };
+    let hidden = plugins::hidden_here(&state.data_dir, project);
+    let tools: Vec<mcp::McpTool> = state
+        .mcp
+        .tools()
+        .await
+        .into_iter()
+        .filter(|t| !plugins::is_hidden(&t.server_id, &hidden))
+        .collect();
+    let own = tools
+        .iter()
+        .filter(|t| plugins::plugin_of(&t.server_id).is_none())
+        .count();
+    let skills = skills::discover(&state.db.lock().unwrap(), &state.data_dir, None)?;
+    let agents = plugins::agents(&state.data_dir);
+    Ok(plugins::budget(
+        &state.data_dir,
+        project,
+        window,
+        tools::specs().len() + own,
+        &tools,
+        &skills,
+        &agents,
+    ))
+}
+
+#[tauri::command]
+async fn plugin_budget(
+    state: State<'_, AppState>,
+    project: Option<String>,
+    model: Option<String>,
+) -> AppResult<plugins::Budget> {
+    plugin_budget_for(&state, project.as_deref(), model).await
+}
+
+/// Plugins the project folder's `.claude/settings.json` asks for. Offered,
+/// never turned on by themselves.
+#[tauri::command]
+fn plugin_suggestions(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<Vec<plugins::Suggestion>> {
+    let p = projects::get(&state.db.lock().unwrap(), &project)?
+        .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+    Ok(match p.workspace {
+        Some(folder) => plugins::suggestions(
+            &state.data_dir,
+            std::path::Path::new(&folder),
+            Some(&project),
+        ),
+        None => Vec::new(),
+    })
 }
 
 #[tauri::command]
@@ -5127,6 +5228,10 @@ pub fn run() {
             configure_plugin,
             set_plugin_enabled,
             set_plugin_skills,
+            set_plugin_scope,
+            set_plugin_in_project,
+            plugin_budget,
+            plugin_suggestions,
             set_plugin_server,
             set_plugin_agents,
             list_marketplaces,

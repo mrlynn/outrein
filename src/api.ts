@@ -691,6 +691,60 @@ export interface InstalledPlugin {
   hooks: string | null;
   /** `plugin@marketplace`, when installed from a marketplace. */
   marketplace?: string | null;
+  /** Where it is on. Missing means everywhere. */
+  scope?: PluginScope;
+}
+
+/** Where an enabled plugin is on. Projects by id. A chat in no project counts for `everywhere` and `except` only. */
+export type PluginScope =
+  | { mode: "everywhere" }
+  | { mode: "only"; projects: string[] }
+  | { mode: "except"; projects: string[] };
+
+/** The plugin is on in this project (null: a chat in no project). Mirrors plugins.rs Scope::allows. */
+export function scopeAllows(scope: PluginScope | undefined, project: string | null): boolean {
+  if (!scope || scope.mode === "everywhere") return true;
+  const listed = project !== null && scope.projects.includes(project);
+  return scope.mode === "only" ? listed : !listed;
+}
+
+/** What a plugin adds to each request where it is on, in estimated tokens. */
+export interface PluginCost {
+  tools: number;
+  toolTokens: number;
+  /** Skills listed in the system prompt; manual ones cost nothing. */
+  skills: number;
+  skillTokens: number;
+  agents: number;
+  agentTokens: number;
+  total: number;
+}
+
+/** The plugins' share of one place's requests. */
+export interface PluginBudget {
+  project: string | null;
+  window: number;
+  /** Every tool a request there carries. */
+  tools: number;
+  pluginTools: number;
+  pluginTokens: number;
+  /** Plugins on there, costliest first. */
+  plugins: { id: string; name: string; cost: PluginCost }[];
+  /** Why it's too much, or null. */
+  warning: string | null;
+}
+
+/** A plugin the project folder's `.claude/settings.json` asks for. Only ever offered. */
+export interface PluginSuggestion {
+  key: string;
+  name: string;
+  marketplace: string | null;
+  /** The installed plugin it matches. */
+  installed: string | null;
+  onHere: boolean;
+  marketKnown: boolean;
+  /** Where the folder says the marketplace lives. */
+  marketSource: string | null;
 }
 
 export interface PluginServerView extends PluginServer {
@@ -716,6 +770,8 @@ export interface PluginView {
   hooksChanged: boolean;
   /** A newer commit the daily check found. */
   update?: string | null;
+  /** What it adds to each request where it's on. */
+  cost?: PluginCost;
 }
 
 export interface PluginPreview {
@@ -752,6 +808,8 @@ export interface PluginChoice {
   marketplace?: string | null;
   /** A secret left empty keeps the saved one. */
   config: PluginConfig;
+  /** Where it is on. Left out: as before for an update, everywhere for a new one. */
+  scope?: PluginScope | null;
 }
 
 export type MarketOrigin =
@@ -2683,6 +2741,12 @@ export const api = {
     invoke<void>("set_plugin_server", { id, server, enabled }),
   setPluginAgents: (id: string, enabled: boolean) => invoke<void>("set_plugin_agents", { id, enabled }),
   setPluginHooks: (id: string, enabled: boolean) => invoke<void>("set_plugin_hooks", { id, enabled }),
+  setPluginScope: (id: string, scope: PluginScope) => invoke<InstalledPlugin>("set_plugin_scope", { id, scope }),
+  setPluginInProject: (id: string, project: string, on: boolean) =>
+    invoke<InstalledPlugin>("set_plugin_in_project", { id, project, on }),
+  pluginBudget: (project: string | null, model: string | null) =>
+    invoke<PluginBudget>("plugin_budget", { project, model }),
+  pluginSuggestions: (project: string) => invoke<PluginSuggestion[]>("plugin_suggestions", { project }),
   listMarketplaces: () => invoke<Marketplace[]>("list_marketplaces"),
   addMarketplace: (source: string) => invoke<Marketplace>("add_marketplace", { source }),
   refreshMarketplace: (name: string) => invoke<Marketplace>("refresh_marketplace", { name }),

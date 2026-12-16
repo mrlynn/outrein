@@ -24,6 +24,7 @@ import {
   type PluginFormat,
   type PluginHook,
   type PluginPreview,
+  type PluginScope,
   type PluginServer,
   type TriedServer,
 } from "../api";
@@ -50,6 +51,8 @@ interface Props {
   fixture?: PluginPreview;
   /** Tools shown for a tried server when `fixture` is set. */
   fixtureTried?: Record<string, TriedServer>;
+  /** Where to turn it on, for an install from a project page. */
+  scope?: PluginScope | null;
 }
 
 /** A hook in plain words: "Before Bash", "When you send a message". */
@@ -79,7 +82,7 @@ function plural(n: number, one: string, many = `${one}s`) {
  * are ticked to start with (text, nothing runs). Each MCP server is a
  * program, so it starts unticked and runs only once the person ticks it.
  */
-export function PluginDialog({ open, onClose, onInstalled, updateId = null, entry = null, fixture, fixtureTried }: Props) {
+export function PluginDialog({ open, onClose, onInstalled, updateId = null, entry = null, fixture, fixtureTried, scope = null }: Props) {
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState<PluginPreview | null>(fixture ?? null);
   const [skillsOn, setSkillsOn] = useState(true);
@@ -195,6 +198,7 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, entr
         hooks: hooksOn,
         marketplace: preview.marketplace ?? null,
         config,
+        scope: scope ?? null,
       });
       onInstalled?.(installed);
       setPreview(null);

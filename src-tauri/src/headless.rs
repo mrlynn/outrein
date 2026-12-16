@@ -185,6 +185,10 @@ enum PluginsCmd {
         /// A plugin setting, KEY=VALUE. Repeat for more.
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
+        /// Turn it on only in this project (name or id). Repeat for more.
+        /// Default: everywhere.
+        #[arg(long = "project", value_name = "PROJECT")]
+        projects: Vec<String>,
     },
     /// Show a plugin's settings, or change them with KEY=VALUE. Secret
     /// values go to the Keychain and are never printed.
@@ -207,6 +211,35 @@ enum PluginsCmd {
         server: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
+    },
+    /// Set where a plugin is on: everywhere, only in the --project ones, or
+    /// everywhere except them.
+    Scope {
+        id: String,
+        #[arg(value_parser = ["everywhere", "only", "except"])]
+        mode: String,
+        /// A project, by name or id. Repeat for more.
+        #[arg(long = "project", value_name = "PROJECT")]
+        projects: Vec<String>,
+    },
+    /// What plugins add to each request: tools and estimated tokens, per
+    /// plugin, with a warning past about 40 tools or 15% of the window.
+    /// Starts the plugins' servers to count their tools.
+    Cost {
+        /// Count for chats in this project (name or id). Default: chats in no project.
+        #[arg(long)]
+        project: Option<String>,
+        /// The model whose context window to measure against.
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Plugins a folder's .claude/settings.json asks for (enabledPlugins).
+    /// Lists them; installs and turns on nothing.
+    Suggest {
+        folder: PathBuf,
+        /// Say whether each is on in this project (name or id).
+        #[arg(long)]
+        project: Option<String>,
     },
     /// Add, list, refresh, browse or remove plugin marketplaces.
     #[command(subcommand)]
@@ -1693,6 +1726,15 @@ async fn run_skills(state: &AppState, cmd: SkillsCmd) -> AppResult<Outcome> {
     }
 }
 
+/// Project names or ids into ids.
+fn project_ids(state: &AppState, names: &[String]) -> AppResult<Vec<String>> {
+    let conn = state.db.lock().unwrap();
+    names
+        .iter()
+        .map(|n| find_project(&conn, n).map(|p| p.id))
+        .collect()
+}
+
 async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
     use crate::plugins;
     let dir = &state.data_dir;
@@ -1753,6 +1795,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             hooks,
             dry_run,
             set,
+            projects,
         } => {
             let preview = plugins::preview(&state.http, dir, &source).await?;
             if dry_run {
@@ -1778,6 +1821,13 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 hooks,
                 marketplace: preview.marketplace.clone(),
                 config: plugin_settings(&set)?,
+                scope: if projects.is_empty() {
+                    None
+                } else {
+                    Some(plugins::Scope::Only {
+                        projects: project_ids(state, &projects)?,
+                    })
+                },
             };
             Outcome::plain(plugins::install(
                 dir,
@@ -1796,6 +1846,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 hooks: preview.hooks_on,
                 marketplace: before.marketplace.clone(),
                 config: before.config.clone(),
+                scope: Some(before.scope.clone()),
             };
             Outcome::plain(plugins::install(
                 dir,
@@ -1817,6 +1868,37 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 "settings": inst.config,
                 "secretsSaved": inst.secrets,
             }))
+        }
+        PluginsCmd::Scope { id, mode, projects } => {
+            let projects = project_ids(state, &projects)?;
+            let scope = match mode.as_str() {
+                "everywhere" => plugins::Scope::Everywhere,
+                _ if projects.is_empty() => {
+                    return Err(AppError::Other(format!(
+                        "`{mode}` needs at least one --project"
+                    )));
+                }
+                "only" => plugins::Scope::Only { projects },
+                _ => plugins::Scope::Except { projects },
+            };
+            Outcome::plain(plugins::set_scope(dir, &id, scope)?)
+        }
+        PluginsCmd::Cost { project, model } => {
+            let project = match project {
+                Some(p) => Some(find_project(&state.db.lock().unwrap(), &p)?.id),
+                None => None,
+            };
+            start_mcp(state).await;
+            let budget = crate::plugin_budget_for(state, project.as_deref(), model).await;
+            stop_mcp(state).await;
+            Outcome::plain(budget?)
+        }
+        PluginsCmd::Suggest { folder, project } => {
+            let project = match project {
+                Some(p) => Some(find_project(&state.db.lock().unwrap(), &p)?.id),
+                None => None,
+            };
+            Outcome::plain(plugins::suggestions(dir, &folder, project.as_deref()))
         }
         PluginsCmd::Check => Outcome::plain(plugins::check_all(&state.http, dir, true).await),
         PluginsCmd::Marketplace(cmd) => match cmd {

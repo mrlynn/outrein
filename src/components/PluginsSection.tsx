@@ -6,7 +6,8 @@ import { statusChip } from "./McpServersSection";
 import { FORMAT_LABEL, PluginDialog, hookLabel } from "./PluginDialog";
 import { PluginConfigDialog } from "./PluginConfigForm";
 import { MarketplaceSection } from "./MarketplaceSection";
-import type { Marketplace } from "../api";
+import type { Marketplace, PluginBudget, Project } from "../api";
+import { BudgetAlert, CostChip, ScopeDialog, scopeLabel } from "./PluginScope";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -26,6 +27,11 @@ interface Props {
   marketsFixture?: Marketplace[];
   /** Open this marketplace's list at once (preview harness). */
   startBrowsing?: string;
+  /** Fixed projects and plugin budget for the preview and tests. */
+  projectsFixture?: Pick<Project, "id" | "name">[];
+  budgetFixture?: PluginBudget;
+  /** Open this plugin's "where" dialog at once (preview harness). */
+  startScoping?: string;
 }
 
 function plural(n: number, one: string, many = `${one}s`) {
@@ -45,6 +51,9 @@ export function PluginsSection({
   startConfiguring,
   marketsFixture,
   startBrowsing,
+  projectsFixture,
+  budgetFixture,
+  startScoping,
 }: Props) {
   const [plugins, setPlugins] = useState<PluginView[]>(fixture ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +63,9 @@ export function PluginsSection({
   } | null>(startAdding ? { updateId: null } : null);
   const [status, setStatus] = useState<Record<string, string>>({});
   const [configuring, setConfiguring] = useState<string | null>(startConfiguring ?? null);
+  const [scoping, setScoping] = useState<string | null>(startScoping ?? null);
+  const [projects, setProjects] = useState<Pick<Project, "id" | "name">[]>(projectsFixture ?? []);
+  const [budget, setBudget] = useState<PluginBudget | null>(budgetFixture ?? null);
 
   const reload = useCallback(() => {
     if (fixture) return;
@@ -61,6 +73,15 @@ export function PluginsSection({
       .listPlugins()
       .then(setPlugins)
       .catch((e: unknown) => setError(String(e)));
+    api
+      .listProjects()
+      .then(setProjects)
+      .catch(() => {});
+    // Chats outside any project: the place where every plugin left on everywhere adds up.
+    api
+      .pluginBudget(null, null)
+      .then(setBudget)
+      .catch(() => setBudget(null));
   }, [fixture]);
 
   useEffect(reload, [reload]);
@@ -116,6 +137,7 @@ export function PluginsSection({
           Add plugin…
         </Button>
       </Box>
+      <BudgetAlert budget={budget} where="In chats outside a project, the costliest are" />
       {plugins.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ my: 2 }}>
           No plugins installed.
@@ -158,6 +180,12 @@ export function PluginsSection({
                   {installed.marketplace && (
                     <Chip size="small" variant="outlined" label={`@${installed.marketplace.split("@")[1]}`} title={installed.marketplace} />
                   )}
+                  <CostChip cost={view.cost} />
+                  <Tooltip describeChild title="Where it's on. Chats elsewhere don't get its tools, skills, agents or hooks.">
+                    <Button size="small" variant="outlined" disabled={!on} onClick={() => setScoping(installed.id)} sx={{ whiteSpace: "nowrap" }}>
+                      {scopeLabel(installed.scope, projects)}
+                    </Button>
+                  </Tooltip>
                   <Box sx={{ flex: 1 }} />
                   {status[installed.id] && (
                     <Typography variant="caption" color="text.secondary">
@@ -363,6 +391,18 @@ export function PluginsSection({
           }}
         />
       )}
+      <ScopeDialog
+        open={scoping !== null}
+        name={plugins.find((p) => p.installed.id === scoping)?.installed.name ?? ""}
+        scope={plugins.find((p) => p.installed.id === scoping)?.installed.scope}
+        projects={projects}
+        onClose={() => setScoping(null)}
+        onSave={(scope) => {
+          const id = scoping;
+          setScoping(null);
+          if (id) void act(() => api.setPluginScope(id, scope));
+        }}
+      />
       <PluginConfigDialog
         view={plugins.find((p) => p.installed.id === configuring) ?? null}
         fixture={!!fixture}

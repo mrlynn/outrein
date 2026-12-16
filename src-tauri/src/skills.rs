@@ -51,7 +51,7 @@ const MAX_PACK_SKILLS: usize = 256;
 const MAX_FILES: usize = 60;
 const MAX_NAME_CHARS: usize = 48;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Skill {
     pub name: String,
