@@ -52,6 +52,7 @@ mod marketplace;
 mod mcp;
 mod memory;
 mod menu;
+mod menubar;
 mod nextstep;
 mod night;
 mod ollama;
@@ -5147,6 +5148,12 @@ fn write_export(path: String, data: Vec<u8>) -> AppResult<()> {
 
 pub fn run() {
     tauri::Builder::default()
+        // Bringing the window forward counts as looking, so Pip drops its marks.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(true)) {
+                menubar::seen();
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(links::init())
         .plugin(tauri_plugin_dialog::init())
@@ -5166,6 +5173,7 @@ pub fn run() {
             if let Err(e) = quickask::refresh_tray(app.handle(), &quick, &[]) {
                 eprintln!("menu bar icon: {e}");
             }
+            menubar::start(app.handle().clone());
             std::thread::spawn(move || {
                 if let Ok(conn) = db::open(&db_path) {
                     let _ = scratch::prune(&conn, &data_dir, std::time::SystemTime::now());

@@ -171,7 +171,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
     setMenuAnchor(null);
     void api
       .getQuickAsk()
-      .then((s) => api.setQuickAsk({ enabled: s.enabled, shortcut: s.shortcut, menuBar: s.menuBar, model: key }))
+      .then((s) => api.setQuickAsk({ enabled: s.enabled, shortcut: s.shortcut, menuBar: s.menuBar, menuIcon: s.menuIcon, model: key }))
       .catch(() => {});
     input.current?.focus();
   };

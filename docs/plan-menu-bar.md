@@ -1,6 +1,6 @@
 # Menu bar: Pip lives up there
 
-Status: design proposal. Merging this PR is the go-ahead to build it.
+Status: design approved (PR 122). PR 1 (Pip in the menu bar) is built; PR 2 (the full menu) is next.
 
 Today Outrein's menu bar item is a bracket glyph with a short menu (Quick Ask,
 Open, New Chat, the chats that are working, Quit). This plan turns it into the

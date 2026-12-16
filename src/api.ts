@@ -1850,7 +1850,11 @@ export interface QuickAskSettings {
   /** `backend::model`; empty means the first model listed. */
   model: string;
   menuBar: boolean;
+  /** The menu bar icon: Pip animated, Pip still, or the classic brackets. */
+  menuIcon: MenuIcon;
 }
+
+export type MenuIcon = "pip" | "still" | "brackets";
 
 export interface QuickAskView extends QuickAskSettings {
   /** The shortcut as a Mac user reads it, such as `⌥Space`. */
