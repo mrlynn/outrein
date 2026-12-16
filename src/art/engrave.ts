@@ -20,7 +20,7 @@ export interface Stroke {
   /** Filled with the paper colour, to clear lines behind a shape drawn on top. */
   knock?: boolean;
   /** Which layer it belongs to, so CSS can animate rays apart from the land. */
-  layer: "sky" | "stars" | "sun" | "rays" | "cloud" | "land" | "trees" | "glow" | "things" | "sails";
+  layer: "sky" | "stars" | "sun" | "rays" | "cloud" | "land" | "trees" | "glow" | "things" | "sails" | "water" | "boat" | "mist";
 }
 
 export interface Plate {
