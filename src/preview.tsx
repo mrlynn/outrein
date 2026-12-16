@@ -47,7 +47,7 @@ import { PluginDialog } from "./components/PluginDialog";
 import { PluginsSection } from "./components/PluginsSection";
 import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
-import { WIKI, WIKI_PAGE } from "./wiki/fixture";
+import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { BACKLOG, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW } from "./ratchet/fixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
@@ -1387,6 +1387,8 @@ type Screen =
   | "project-ratchet"
   | "project-charter"
   | "project-backlog"
+  | "project-wiki"
+  | "project-settings"
   | "sleep"
   | "sleep-dream"
   | "drowsy"
@@ -1561,6 +1563,8 @@ function screenFromHash(): Screen {
     case "project-ratchet":
     case "project-charter":
     case "project-backlog":
+    case "project-wiki":
+    case "project-settings":
     case "project-empty":
     case "memory":
     case "remember":
@@ -1687,6 +1691,8 @@ function sectionFor(screen: Screen): Section {
     case "project-ratchet":
     case "project-charter":
     case "project-backlog":
+    case "project-wiki":
+    case "project-settings":
     case "project-empty":
     case "memory":
     case "remember":
@@ -2161,7 +2167,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog";
+  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2672,8 +2678,9 @@ function PreviewScreens() {
             onOpenChat={() => setScreen("chat")}
             onChooseFolder={async () => null}
             onStartChat={() => setScreen("chat")}
-            wikiFixture={WIKI}
-            wikiFixturePage={WIKI_PAGE}
+            wikiFixture={GARDEN_WIKI}
+            wikiFixturePages={GARDEN_WIKI_PAGES}
+            initialTab={screen === "project-wiki" ? "wiki" : screen === "project-settings" || screen === "project-context" || screen === "project-plugins" ? "settings" : screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" ? "improve" : "overview"}
             contextFixture={screen === "project-context" ? CONTEXT_TIGHT : CONTEXT_ROOMY}
             pluginsFixture={screen === "project-plugins" ? PROJECT_PLUGINS : { plugins: [], budget: null, suggestions: [] }}
             briefFixture={BRIEF}

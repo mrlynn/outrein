@@ -20,7 +20,8 @@ import { modelName, type Attachment, type Conversation, type ModelEntry, type Pr
 import { addFiles, droppedFiles, estimateTokens, formatTokens, type ReadFile } from "../ui/files";
 import { FileChip } from "./FileChip";
 import { formatWhen } from "../ui/format";
-import { ProjectWiki } from "./ProjectWiki";
+import { ProjectWiki, WikiGlance, useWiki } from "./ProjectWiki";
+import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import { ContextMeter } from "./ContextMeter";
 import { ProjectPlugins, type ProjectPluginsFixture } from "./ProjectPlugins";
 import { ProjectBrief } from "./ProjectBrief";
@@ -64,6 +65,11 @@ interface Props {
   /** A fixed wiki for the preview and tests. */
   wikiFixture?: WikiInfo;
   wikiFixturePage?: string;
+  wikiFixturePages?: Record<string, string>;
+  /** The tab to open on (the preview and tests); Overview when left out. */
+  initialTab?: ProjectTab;
+  /** The wiki page to open on when `initialTab` is "wiki". */
+  initialWikiPage?: string;
   /** The model a new chat uses when the project has none. */
   currentModel?: string | null;
   /** A fixed context meter for the preview and tests. */
@@ -100,6 +106,115 @@ interface Props {
   backlogFixture?: Backlog;
 }
 
+export type ProjectTab = "overview" | "wiki" | "library" | "improve" | "settings";
+
+const TABS: { id: ProjectTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "wiki", label: "Wiki" },
+  { id: "library", label: "Library" },
+  { id: "improve", label: "Self-improvement" },
+  { id: "settings", label: "Settings" },
+];
+
+/** The project's sections, as a row of small-caps tabs ruled under the header. */
+function ProjectTabs({ tab, onChange, wikiPages }: { tab: ProjectTab; onChange: (t: ProjectTab) => void; wikiPages: number | null }) {
+  return (
+    <Box role="tablist" aria-label="Project sections" sx={{ display: "flex", gap: 3, mt: 2, borderBottom: "0.5px solid var(--oh-separator)", overflowX: "auto" }}>
+      {TABS.map((t) => {
+        const on = t.id === tab;
+        return (
+          <Box
+            key={t.id}
+            role="tab"
+            component="button"
+            type="button"
+            aria-selected={on}
+            onClick={() => onChange(t.id)}
+            sx={{
+              position: "relative",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.75,
+              px: 0,
+              py: 1.1,
+              border: 0,
+              bgcolor: "transparent",
+              font: "inherit",
+              fontSize: 14.5,
+              fontWeight: on ? 600 : 500,
+              color: on ? "var(--oh-label)" : "var(--oh-label-2)",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              "&::after": { content: '""', position: "absolute", left: 0, right: 0, bottom: -0.5, height: 2, borderRadius: 1, bgcolor: on ? "var(--oh-accent)" : "transparent" },
+              "&:hover": { color: "var(--oh-label)" },
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)", borderRadius: "4px" },
+            }}
+          >
+            {t.label}
+            {t.id === "wiki" && wikiPages !== null && (
+              <Box component="span" sx={{ fontSize: 12, fontWeight: 600, px: 0.75, borderRadius: "999px", bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill-2)", color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }}>
+                {wikiPages}
+              </Box>
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+/** The rest of the project in one card: each row opens its tab. */
+function ProjectGlance({ instructions, model, folder, files, onOpen }: { instructions: string; model: string | null; folder: string | null; files: number; onOpen: (t: ProjectTab) => void }) {
+  const firstLine = instructions.trim().split("\n")[0];
+  const rows: { label: string; value: React.ReactNode; tab: ProjectTab }[] = [
+    { label: "Instructions", value: firstLine || "None yet", tab: "settings" },
+    { label: "Model", value: model ?? "The model you last used", tab: "settings" },
+    { label: "Folder", value: folder ? <bdi>{folder.replace(/^\/Users\/[^/]+/, "~")}</bdi> : "None", tab: "settings" },
+    { label: "Library", value: files ? `${files} ${files === 1 ? "file" : "files"}` : "No files yet", tab: "library" },
+    { label: "Self-improvement", value: "Charter, backlog and runs", tab: "improve" },
+  ];
+  return (
+    <Box component="section" aria-label="Project at a glance" sx={{ ...CARD_SX, py: 1 }}>
+      {rows.map((r, i) => (
+        <Box
+          key={r.label}
+          component="button"
+          type="button"
+          onClick={() => onOpen(r.tab)}
+          aria-label={`${r.label}: open ${TABS.find((t) => t.id === r.tab)?.label}`}
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1,
+            width: "calc(100% + 16px)",
+            mx: -1,
+            px: 1,
+            py: 0.9,
+            border: 0,
+            borderTop: i ? "0.5px solid var(--oh-separator)" : "none",
+            bgcolor: "transparent",
+            color: "inherit",
+            font: "inherit",
+            textAlign: "left",
+            cursor: "pointer",
+            borderRadius: "6px",
+            "&:hover": { bgcolor: "var(--oh-fill)" },
+            "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+          }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", lineHeight: 1.3 }}>{r.label}</Typography>
+            <Typography noWrap sx={{ fontSize: 13.5, color: "var(--oh-label)", lineHeight: 1.35, fontFamily: r.label === "Folder" && folder ? "var(--oh-mono)" : "inherit", ...(r.label === "Folder" && folder ? { fontSize: 12.5 } : {}) }}>
+              {r.value}
+            </Typography>
+          </Box>
+          <ChevronIcon aria-hidden sx={{ fontSize: 18, color: "var(--oh-label-3)" }} />
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 export function draftOf(p: Project): ProjectDraft {
   return { name: p.name, goal: p.goal, instructions: p.instructions, workspace: p.workspace, model: p.model, files: p.files };
 }
@@ -124,7 +239,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, backlogFixture }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, wikiFixturePages, initialTab = "overview", initialWikiPage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, backlogFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -134,6 +249,16 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
   const marks = useRunMarks();
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<ProjectTab>(initialTab);
+  const [wikiPage, setWikiPage] = useState<string | undefined>(initialWikiPage);
+  const { wiki } = useWiki(project.id, wikiFixture);
+  const wikiCount = wiki?.enabled ? wiki.pages.filter((p) => p.path !== "pages/brief.md").length : null;
+  const openWiki = (path?: string) => {
+    setWikiPage(path);
+    setTab("wiki");
+  };
+
+  useEffect(() => setTab(initialTab), [project.id, initialTab]);
 
   useEffect(() => {
     setName(project.name);
@@ -238,7 +363,10 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
           </Typography>
         )}
 
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 320px" }, gap: 3, mt: 2.5 }}>
+        <ProjectTabs tab={tab} onChange={setTab} wikiPages={wikiCount} />
+
+        {tab === "overview" && (
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 300px" }, gap: 3, mt: 2.5, alignItems: "start" }}>
           <Box>
             {desk && (
               <ProjectDesk
@@ -365,46 +493,27 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
           </Box>
 
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-            <ProjectBrief projectId={project.id} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}:${briefVersion}`} fixture={briefFixture} />
+            <ProjectBrief projectId={project.id} clamp={220} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}:${briefVersion}`} fixture={briefFixture} />
+            <WikiGlance projectId={project.id} fixture={wikiFixture} onOpen={(path) => openWiki(path)} />
+            <ProjectGlance
+              instructions={project.instructions}
+              model={project.model ? modelLabel(project.model) : null}
+              folder={project.workspace}
+              files={project.files.length}
+              onOpen={setTab}
+            />
+          </Box>
+        </Box>
+        )}
 
-            {onSaveStyle && (
-              <ProjectStyleCard
-                style={project.style}
-                coordinatorModel={project.coordinatorModel}
-                models={models}
-                onChange={(style, cm) => {
-                  setError(null);
-                  onSaveStyle(style, cm).catch((e: unknown) => setError(String(e).replace(/^Error: /, "")));
-                }}
-              />
-            )}
+        {tab === "wiki" && (
+          <Box sx={{ mt: 2.5 }}>
+            <ProjectWiki projectId={project.id} onStartChat={onStartChat} fixture={wikiFixture} fixturePage={wikiFixturePage} fixturePages={wikiFixturePages} readFile={readFile} initialPage={wikiPage} />
+          </Box>
+        )}
 
-            <ProjectRatchet projectId={project.id} model={project.model ?? currentModel ?? null} models={models} fixture={ratchetFixture} backlogFixture={backlogFixture} />
-
-            <Card title="Instructions" hint="Rules every chat follows, such as style or what not to touch.">
-              <InputBase
-                multiline
-                minRows={4}
-                maxRows={14}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                onBlur={() => instructions !== project.instructions && void save({ instructions })}
-                placeholder="For example: The site uses Next.js and MUI. Keep answers short and show code as diffs."
-                inputProps={{ "aria-label": "Project instructions" }}
-                sx={{
-                  width: "100%",
-                  fontSize: 15,
-                  lineHeight: 1.5,
-                  p: 1,
-                  borderRadius: "8px",
-                  bgcolor: "var(--oh-fill)",
-                  "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 },
-                }}
-              />
-            </Card>
-
-            <ProjectWiki projectId={project.id} onStartChat={onStartChat} fixture={wikiFixture} fixturePage={wikiFixturePage} readFile={readFile} />
-
+        {tab === "library" && (
+          <Box sx={{ mt: 2.5, maxWidth: 760 }}>
             <Card
               title="Library"
               hint="Reference material for every chat. Pinned files go into each chat whole; unpinned ones stay here and chats search them, which saves room on small models."
@@ -476,13 +585,56 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               />
               <LibraryMade projectId={project.id} version={`${project.updatedAt}:${briefVersion}`} onOpenChat={onOpenChat} fixture={libraryFixture} />
             </Card>
+          </Box>
+        )}
 
-            <ContextMeter projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={contextFixture} />
+        {tab === "improve" && (
+          <Box sx={{ mt: 2.5, maxWidth: 760 }}>
+            <ProjectRatchet projectId={project.id} model={project.model ?? currentModel ?? null} models={models} fixture={ratchetFixture} backlogFixture={backlogFixture} />
+          </Box>
+        )}
 
-            <ProjectPlugins projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={pluginsFixture} />
-
-            <ProjectUsageCard projectId={project.id} version={`${project.updatedAt}:${briefVersion}`} onOpenChat={onOpenChat} fixture={usageFixture} />
-
+        {tab === "settings" && (
+          <Box sx={{ mt: 2.5, columnCount: { xs: 1, md: 2 }, columnGap: "24px", "& > *": { breakInside: "avoid", mb: 1.5, display: "block" } }}>
+            <Card title="Instructions" hint="Rules every chat follows, such as style or what not to touch.">
+              <InputBase
+                multiline
+                minRows={4}
+                maxRows={14}
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                onBlur={() => instructions !== project.instructions && void save({ instructions })}
+                placeholder="For example: The site uses Next.js and MUI. Keep answers short and show code as diffs."
+                inputProps={{ "aria-label": "Project instructions" }}
+                sx={{
+                  width: "100%",
+                  fontSize: 15,
+                  lineHeight: 1.5,
+                  p: 1,
+                  borderRadius: "8px",
+                  bgcolor: "var(--oh-fill)",
+                  "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 },
+                }}
+              />
+            </Card>
+            <Card title="Model" hint="New chats in the project start with this model.">
+              <TextField
+                select
+                size="small"
+                fullWidth
+                value={project.model ?? ""}
+                onChange={(e) => void save({ model: e.target.value || null })}
+                slotProps={{ select: { displayEmpty: true, inputProps: { "aria-label": "Project model" } } }}
+              >
+                <MenuItem value="">The model you last used</MenuItem>
+                {project.model && !models.some((m) => m.key === project.model) && <MenuItem value={project.model}>{modelLabel(project.model)} (not installed)</MenuItem>}
+                {models.map((m) => (
+                  <MenuItem key={m.key} value={m.key}>
+                    {m.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Card>
             <Card title="Folder" hint="New chats in the project work here.">
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                 <Typography
@@ -508,27 +660,22 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
                 )}
               </Box>
             </Card>
-
-            <Card title="Model" hint="New chats in the project start with this model.">
-              <TextField
-                select
-                size="small"
-                fullWidth
-                value={project.model ?? ""}
-                onChange={(e) => void save({ model: e.target.value || null })}
-                slotProps={{ select: { displayEmpty: true, inputProps: { "aria-label": "Project model" } } }}
-              >
-                <MenuItem value="">The model you last used</MenuItem>
-                {project.model && !models.some((m) => m.key === project.model) && <MenuItem value={project.model}>{modelLabel(project.model)} (not installed)</MenuItem>}
-                {models.map((m) => (
-                  <MenuItem key={m.key} value={m.key}>
-                    {m.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Card>
+            {onSaveStyle && (
+              <ProjectStyleCard
+                style={project.style}
+                coordinatorModel={project.coordinatorModel}
+                models={models}
+                onChange={(style, cm) => {
+                  setError(null);
+                  onSaveStyle(style, cm).catch((e: unknown) => setError(String(e).replace(/^Error: /, "")));
+                }}
+              />
+            )}
+            <ContextMeter projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={contextFixture} />
+            <ProjectPlugins projectId={project.id} model={project.model ?? currentModel ?? null} version={project.updatedAt} fixture={pluginsFixture} />
+            <ProjectUsageCard projectId={project.id} version={`${project.updatedAt}:${briefVersion}`} onOpenChat={onOpenChat} fixture={usageFixture} />
           </Box>
-        </Box>
+        )}
       </Box>
 
     </Box>
