@@ -1203,6 +1203,7 @@ impl Ollama {
         }
         let mut use_logprobs = params.logprobs;
         let mut allow_retry = params.logprobs;
+        let mut retry_count = 0u32;
         let res = loop {
             if cancel.load(Ordering::SeqCst) {
                 return Err(cancelled());
@@ -1246,6 +1247,19 @@ impl Ollama {
                 allow_retry = false;
                 continue;
             }
+            // Retry transient errors (503, model busy, model loading conflicts)
+            // with exponential backoff. This lets compare-models panes wait for
+            // the server to free up without blocking the other panes.
+            if is_transient(&status, &body) && retry_count < MAX_RETRIES {
+                let delay = Duration::from_millis(BASE_RETRY_DELAY_MS * (1 << retry_count));
+                retry_count += 1;
+                tokio::select! {
+                    biased;
+                    _ = wait_cancelled(cancel) => return Err(cancelled()),
+                    () = tokio::time::sleep(delay) => {},
+                }
+                continue;
+            }
             return Err(AppError::Other(format!("Ollama returned {status}: {body}")));
         };
 
@@ -1286,6 +1300,30 @@ pub async fn wait_cancelled(cancel: &AtomicBool) {
     }
 }
 
+/// How many times `chat_stream` retries a request Ollama turned away as busy.
+const MAX_RETRIES: u32 = 3;
+/// First retry waits this long; each later one doubles it (0.5 s, 1 s, 2 s).
+const BASE_RETRY_DELAY_MS: u64 = 500;
+
+/// True when Ollama refused a request for a reason that should clear up on
+/// its own: the server is busy or overloaded (e.g. `OLLAMA_MAX_QUEUE` reached
+/// while several compare panes hit it at once), or a gateway in front of it
+/// hiccuped. Errors like a missing model or a bad request are not retried.
+fn is_transient(status: &reqwest::StatusCode, body: &str) -> bool {
+    use reqwest::StatusCode;
+    if matches!(
+        *status,
+        StatusCode::TOO_MANY_REQUESTS
+            | StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT
+    ) {
+        return true;
+    }
+    let body = body.to_ascii_lowercase();
+    status.is_server_error() && (body.contains("server busy") || body.contains("try again"))
+}
+
 /// Removes every complete newline-terminated line from `buf` and returns them.
 fn drain_lines(buf: &mut Vec<u8>) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
@@ -1310,6 +1348,28 @@ fn parse_line(line: &[u8]) -> AppResult<ChatChunk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transient_errors_are_retried_and_others_are_not() {
+        use reqwest::StatusCode;
+        let busy = "server busy, please try again.  maximum pending requests exceeded";
+        assert!(is_transient(&StatusCode::SERVICE_UNAVAILABLE, busy));
+        assert!(is_transient(&StatusCode::TOO_MANY_REQUESTS, ""));
+        assert!(is_transient(&StatusCode::BAD_GATEWAY, ""));
+        assert!(is_transient(
+            &StatusCode::INTERNAL_SERVER_ERROR,
+            "Server busy"
+        ));
+        assert!(!is_transient(
+            &StatusCode::NOT_FOUND,
+            "model \"x\" not found, try pulling it first"
+        ));
+        assert!(!is_transient(&StatusCode::BAD_REQUEST, "try again"));
+        assert!(!is_transient(
+            &StatusCode::INTERNAL_SERVER_ERROR,
+            "llama runner process has terminated"
+        ));
+    }
 
     #[test]
     fn splits_partial_lines() {
@@ -1560,6 +1620,51 @@ mod tests {
             started.elapsed()
         );
         assert!(err.to_string().contains("cancelled"));
+    }
+
+    #[tokio::test]
+    async fn a_busy_server_is_retried_until_it_answers() {
+        use std::sync::atomic::AtomicBool;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let busy = "server busy, please try again.";
+            let ok = "{\"message\":{\"role\":\"assistant\",\"content\":\"hi\"},\"done\":true}\n";
+            for reply in [(503, busy), (200, ok)] {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.0,
+                    reply.1.len()
+                );
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(reply.1.as_bytes()).await.unwrap();
+                sock.shutdown().await.unwrap();
+            }
+        });
+        let client = Ollama::new(format!("http://{addr}"));
+        let cancel = AtomicBool::new(false);
+        let mut text = String::new();
+        client
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &crate::context::GenParams::default(),
+                &cancel,
+                |c| {
+                    if let Some(m) = c.message {
+                        text.push_str(&m.content);
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(text, "hi");
     }
 
     #[test]
