@@ -1,0 +1,45 @@
+import { Box, Button, Link, Typography } from "@mui/material";
+import AppleIcon from "@mui/icons-material/Apple";
+import { Logo } from "@/art/Logo";
+import { Pip } from "@/art/pip/Pip";
+import { DOWNLOAD_URL, SOURCE_URL } from "@/lib/links";
+
+export function Closing() {
+  return (
+    <Box component="section" aria-labelledby="get-title" sx={{ textAlign: "center", px: 3, py: { xs: 8, md: 12 } }}>
+      <Pip state="waking" size={64} />
+      <Typography id="get-title" variant="h2" sx={{ fontSize: "clamp(30px, 4.2vw, 46px)", mt: 2 }}>
+        Where should we pick up?
+      </Typography>
+      <Typography sx={{ mt: 1.5, fontSize: 19, color: "var(--oh-label-2)" }}>Bring a model. Outrein brings the rest.</Typography>
+      <Button variant="contained" size="large" href={DOWNLOAD_URL} startIcon={<AppleIcon />} sx={{ mt: 4, minHeight: 50, px: 3, fontSize: 17 }}>
+        Download for Mac
+      </Button>
+    </Box>
+  );
+}
+
+export function Footer() {
+  return (
+    <Box component="footer" sx={{ borderTop: "1px solid var(--oh-separator)" }}>
+      <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2.5, sm: 3 }, py: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, color: "var(--oh-label-2)", fontSize: 14 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <Logo size={22} />
+          <Typography component="span" sx={{ fontWeight: 700, color: "var(--oh-label)" }}>
+            Outrein
+          </Typography>
+        </Box>
+        <Typography component="span" sx={{ fontSize: 14 }}>
+          © 2026 Michael Lynn · MIT licensed
+        </Typography>
+        <Box sx={{ flex: 1 }} />
+        <Link href={SOURCE_URL} underline="hover" sx={{ color: "inherit" }}>
+          Source on GitHub
+        </Link>
+        <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
+          The sky up top is Philadelphia&apos;s, from Open-Meteo.
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
