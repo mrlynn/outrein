@@ -4264,6 +4264,8 @@ struct ComputerUseView {
     supported: bool,
     /// macOS has given OpenHarness Accessibility access.
     trusted: bool,
+    /// macOS has given OpenHarness Screen Recording access.
+    screen_trusted: bool,
     /// Open apps to pick from, without the ones that can never be used.
     apps: Vec<computer::AppInfo>,
 }
@@ -4282,6 +4284,7 @@ fn get_computer_use(state: State<'_, AppState>) -> AppResult<ComputerUseView> {
         settings: computer::load(&state.db.lock().unwrap())?,
         supported: desktop.supported(),
         trusted: desktop.trusted(),
+        screen_trusted: desktop.screen_trusted(),
         apps,
     })
 }
@@ -4298,6 +4301,12 @@ fn save_computer_use(
 #[tauri::command]
 fn request_accessibility() {
     computer::request_access();
+}
+
+/// Asks macOS to list OpenHarness under Screen Recording and opens that pane.
+#[tauri::command]
+fn request_screen_recording() {
+    computer::request_screen_access();
 }
 
 #[tauri::command]
@@ -4730,6 +4739,7 @@ pub fn run() {
             get_computer_use,
             save_computer_use,
             request_accessibility,
+            request_screen_recording,
             create_worktree,
             remove_worktree,
             goal_suggestions,

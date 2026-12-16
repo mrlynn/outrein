@@ -474,6 +474,36 @@ impl Desktop for Mac {
         }
         Err(format!("{} didn't finish opening in 10 seconds", app.name))
     }
+    fn screen_trusted(&self) -> bool {
+        unsafe { CGPreflightScreenCaptureAccess() }
+    }
+    fn capture(&self, app: &AppInfo) -> Result<super::capture::Shot, String> {
+        let (id, frame) =
+            front_window(app.pid).ok_or_else(|| format!("{} has no window on screen", app.name))?;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let path = std::env::temp_dir().join(format!("openharness-shot-{}-{nanos}.png", app.pid));
+        // screencapture asks ScreenCaptureKit for one window, under this
+        // app's Screen Recording grant. -o leaves out the shadow, -x the sound.
+        let status = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-o", "-t", "png", &format!("-l{id}")])
+            .arg(&path)
+            .status()
+            .map_err(|e| format!("couldn't run screencapture: {e}"))?;
+        let bytes = std::fs::read(&path);
+        let _ = std::fs::remove_file(&path);
+        match bytes {
+            Ok(b) if status.success() && !b.is_empty() => {
+                Ok(super::capture::Shot { bytes: b, frame })
+            }
+            _ => Err(format!(
+                "macOS couldn't take a picture of {}'s window",
+                app.name
+            )),
+        }
+    }
 }
 
 /// Walks from the app's roots (windows, then the menu bar) down `path`,
@@ -568,6 +598,72 @@ pub fn request_access() {
     }
     let _ = std::process::Command::new("open")
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .spawn();
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
+}
+
+const ON_SCREEN_ONLY: u32 = 1 << 0;
+const EXCLUDE_DESKTOP: u32 = 1 << 4;
+
+/// The app's frontmost ordinary window: its id and frame in points. Window
+/// lists come front to back, and need no Screen Recording for these fields.
+fn front_window(pid: i32) -> Option<(u32, (f64, f64, f64, f64))> {
+    let raw = unsafe { CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0) };
+    if raw.is_null() {
+        return None;
+    }
+    let list: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(raw) };
+    let key = CFString::from_static_string;
+    let num = |d: &CFDictionary<CFString, CFType>, k: &'static str| {
+        d.find(key(k))
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_f64())
+    };
+    for item in list.iter() {
+        let dict: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(item.as_CFTypeRef() as _) };
+        if num(&dict, "kCGWindowOwnerPID") != Some(pid as f64)
+            || num(&dict, "kCGWindowLayer") != Some(0.0)
+        {
+            continue;
+        }
+        let Some(id) = num(&dict, "kCGWindowNumber") else {
+            continue;
+        };
+        let Some(bounds) = dict
+            .find(key("kCGWindowBounds"))
+            .and_then(|v| v.downcast::<CFDictionary>())
+        else {
+            continue;
+        };
+        let bounds: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(bounds.as_concrete_TypeRef()) };
+        let (Some(x), Some(y), Some(w), Some(h)) = (
+            num(&bounds, "X"),
+            num(&bounds, "Y"),
+            num(&bounds, "Width"),
+            num(&bounds, "Height"),
+        ) else {
+            continue;
+        };
+        if w >= 40.0 && h >= 40.0 {
+            return Some((id as u32, (x, y, w, h)));
+        }
+    }
+    None
+}
+
+/// Lists the app under Screen Recording (macOS asks once) and opens the pane.
+pub fn request_screen_access() {
+    unsafe { CGRequestScreenCaptureAccess() };
+    let _ = std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         .spawn();
 }
 

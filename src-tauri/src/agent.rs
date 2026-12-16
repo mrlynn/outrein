@@ -517,7 +517,7 @@ fn load_keep_alive(state: &AppState) -> KeepAlive {
 /// History for the model: reasoning is removed, and prompt-mode chats are rewritten
 /// into `<tool_call>` / `<tool_result>` text.
 fn prepare_history(history: &[Message], prompt_mode: bool) -> Vec<ChatMessage> {
-    let mut wire = to_wire(history);
+    let mut wire = crate::computer::lift_screens(to_wire(history));
     for message in &mut wire {
         if message.role == "assistant" {
             message.content = think::strip(&message.content);
@@ -567,8 +567,15 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
             }),
             tool_name: m.tool_name.clone(),
             tool_call_id: m.tool_call_id.clone(),
-            // Images a tool made are for the user; the model gets the tool's text.
-            images: if m.role == "tool" {
+            // Images a tool made are for the user; the model gets the tool's
+            // text. Computer use screenshots are the exception: they are
+            // for the model, moved onto a user message by `lift_screens`.
+            images: if m.role == "tool"
+                && !m
+                    .tool_name
+                    .as_deref()
+                    .is_some_and(|n| crate::computer::SEEING_TOOLS.contains(&n))
+            {
                 None
             } else {
                 m.images.clone()
@@ -679,9 +686,20 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     }
     // Computer use: only with a person watching, never in goals or threads.
     if use_tools && folder_asks_possible() {
-        let conn = state.db.lock().unwrap();
-        if crate::computer::offered(&conn, &conv)? {
-            tool_defs.extend(crate::computer::tool_defs(&crate::computer::load(&conn)?));
+        let settings = {
+            let conn = state.db.lock().unwrap();
+            if crate::computer::offered(&conn, &conv)? {
+                Some(crate::computer::load(&conn)?)
+            } else {
+                None
+            }
+        };
+        if let Some(settings) = settings {
+            // Screenshots only for a model that can see them.
+            let sees =
+                settings.screenshots && crate::vision::detect(state, &model).await?.supported;
+            crate::computer::set_sees(&conv, sees);
+            tool_defs.extend(crate::computer::tool_defs(&settings, sees));
         }
     }
     if use_tools {
@@ -3779,22 +3797,55 @@ async fn run_computer(
     let conv = ctx.conv.to_string();
     let name = call.name.clone();
     let args = call.arguments.clone();
-    let out = tokio::task::spawn_blocking(move || {
+    let settings = crate::computer::load(&state.db.lock().unwrap())?;
+    let sees = crate::computer::sees(ctx.conv);
+    let (ok, text, picture) = tokio::task::spawn_blocking(move || {
         use crate::computer::{self as cu, actions};
         let desktop = cu::system();
+        let plain = |(ok, text): (bool, String)| -> (bool, String, Option<cu::capture::Picture>) {
+            (ok, text, None)
+        };
         match name.as_str() {
-            cu::READ_TOOL => cu::read(desktop, &conv, &app, &args),
-            cu::CLICK_TOOL => cu::click(desktop, &conv, &args),
-            cu::TYPE_TOOL => actions::type_text(desktop, &conv, &app, &args),
-            cu::KEY_TOOL => actions::key(desktop, &conv, &app, &args),
-            cu::SCROLL_TOOL => actions::scroll(desktop, &conv, &app, &args),
-            cu::MENU_TOOL => actions::menu(desktop, &conv, &app, &args),
-            _ => actions::open(desktop, &app),
+            cu::READ_TOOL => {
+                let (ok, mut text) = cu::read(desktop, &conv, &app, &args);
+                if !ok || !sees {
+                    return (ok, text, None);
+                }
+                if settings.marks {
+                    // The read's picture is a bonus: if it fails, the text
+                    // still stands.
+                    let (shot_ok, note, picture) = cu::screenshot(desktop, &conv, &app, &serde_json::json!({}));
+                    if shot_ok {
+                        text.push_str(&format!("\n\n{note}"));
+                    }
+                    return (ok, text, picture);
+                }
+                if cu::thin(&conv) {
+                    text.push_str("\n\nThis window shows little in the accessibility tree. Call ui_screenshot to see it.");
+                }
+                (ok, text, None)
+            }
+            cu::SHOT_TOOL => cu::screenshot(desktop, &conv, &app, &args),
+            cu::CLICK_TOOL => plain(cu::click(desktop, &conv, &args)),
+            cu::TYPE_TOOL => plain(actions::type_text(desktop, &conv, &app, &args)),
+            cu::KEY_TOOL => plain(actions::key(desktop, &conv, &app, &args)),
+            cu::SCROLL_TOOL => plain(actions::scroll(desktop, &conv, &app, &args)),
+            cu::MENU_TOOL => plain(actions::menu(desktop, &conv, &app, &args)),
+            _ => plain(actions::open(desktop, &app)),
         }
     })
     .await
     .map_err(|e| AppError::Other(format!("computer use: {e}")))?;
-    Ok(out)
+    if let Some(picture) = picture {
+        // Stored on the tool message: shown in the trace, and sent to the
+        // model by `computer::lift_screens`.
+        state
+            .tool_images
+            .lock()
+            .unwrap()
+            .insert(call.id.clone(), vec![picture.base64]);
+    }
+    Ok((ok, text))
 }
 
 /// When Seatbelt denied a write in a shell command, asks for the folder the

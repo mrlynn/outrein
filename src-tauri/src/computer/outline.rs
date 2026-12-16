@@ -34,6 +34,8 @@ pub struct Entry {
     /// The line as the model saw it, without indent.
     pub line: String,
     pub pressable: bool,
+    /// x, y, width, height on screen, when the app reports it.
+    pub frame: Option<(f64, f64, f64, f64)>,
 }
 
 impl Entry {
@@ -250,6 +252,7 @@ impl Walk<'_> {
                 name: name_of(n),
                 line: line.clone(),
                 pressable: n.pressable,
+                frame: n.frame(),
             });
             self.lines.push((depth, line, Some(id)));
             child_depth += 1;

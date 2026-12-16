@@ -368,6 +368,10 @@ export interface ComputerUseSettings {
   approve: "each" | "risky" | "none";
   /** Draw a frame and a "using" label around the app's window. */
   overlay: boolean;
+  /** Offer ui_screenshot to models that can see. Needs Screen Recording. */
+  screenshots: boolean;
+  /** Add a screenshot with refs drawn on it to every ui_read. */
+  marks: boolean;
 }
 
 export interface ComputerUseView {
@@ -376,6 +380,8 @@ export interface ComputerUseView {
   supported: boolean;
   /** macOS has given OpenHarness Accessibility access. */
   trusted: boolean;
+  /** macOS has given OpenHarness Screen Recording access. */
+  screenTrusted: boolean;
   /** Open apps to pick from, without ones that can never be used. */
   apps: MacApp[];
 }
@@ -2578,6 +2584,7 @@ export const api = {
   getComputerUse: () => invoke<ComputerUseView>("get_computer_use"),
   saveComputerUse: (settings: ComputerUseSettings) => invoke<ComputerUseSettings>("save_computer_use", { settings }),
   requestAccessibility: () => invoke<void>("request_accessibility"),
+  requestScreenRecording: () => invoke<void>("request_screen_recording"),
   createWorktree: (workspace: string, name: string, conversationId: string | null) =>
     invoke<Worktree>("create_worktree", { workspace, name, conversationId }),
   removeWorktree: (workspace: string) => invoke<void>("remove_worktree", { workspace }),

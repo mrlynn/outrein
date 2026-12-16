@@ -65,6 +65,7 @@ import { LAB_EXPERIMENT } from "./lab/fixture";
 import { LessonsView } from "./components/LessonsView";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
+import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
 import { FAMILY_GRAPH, LIBRARY_GRAPH } from "./lineage/fixture";
 
 const EXPLAINERS = [
@@ -779,6 +780,22 @@ const CU_PRESS_CHAT: Message[] = [
   { ...IMAGE_CHAT[1], id: "cp5", model: "ollama::qwen4:latest", content: "Pressing 7.", toolCalls: [{ id: CU_PRESS_ID, name: "ui_click", arguments: { ref: "e6" } }] },
 ];
 
+// Seeing: a read, then a labelled picture of the window, then an answer.
+const CU_SEE_CHAT: Message[] = [
+  { ...CU_USER, id: "su1", content: "What does Calculator show right now?" },
+  { ...IMAGE_CHAT[1], id: "sa1", model: "ollama::qwen3.5:9b", content: "", toolCalls: [{ id: "st1", name: "ui_read", arguments: { app: "Calculator" } }] },
+  { ...GIT_STATUS_RESULT, id: "sr1", toolCallId: "st1", content: CU_OUTLINE },
+  { ...IMAGE_CHAT[1], id: "sa2", model: "ollama::qwen3.5:9b", content: "I'll look at the window to check the display.", toolCalls: [{ id: "st2", name: "ui_screenshot", arguments: { app: "Calculator" } }] },
+  {
+    ...GIT_STATUS_RESULT,
+    id: "sr2",
+    toolCallId: "st2",
+    content: "Screenshot of Calculator's window, 460×790 pixels. 20 refs from your latest ui_read are drawn on it.",
+    images: [CALCULATOR_SHOT.replace(/^data:image\/jpeg;base64,/, "")],
+  },
+  { ...IMAGE_CHAT[1], id: "sa3", model: "ollama::qwen3.5:9b", content: "Calculator shows **9** (the display is e1). The last key pressed was =.", toolCalls: null },
+];
+
 const CU_TYPE_ID = "nt3";
 const CU_NOTES_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "nu1", images: null, content: "Start a shopping list in Notes: milk, eggs, bread." },
@@ -1198,6 +1215,7 @@ type Screen =
   | "computer-run"
   | "computer-use"
   | "computer-type"
+  | "computer-see"
   | "folders"
   | "runs-subagent"
   | "tokens"
@@ -1353,6 +1371,7 @@ function screenFromHash(): Screen {
     case "computer-run":
     case "computer-use":
     case "computer-type":
+    case "computer-see":
     case "folders":
     case "runs-subagent":
     case "tokens":
@@ -1469,6 +1488,7 @@ function sectionFor(screen: Screen): Section {
     case "computer-run":
     case "computer-use":
     case "computer-type":
+    case "computer-see":
     case "folders":
     case "tokens":
     case "tokens-popover":
@@ -2553,6 +2573,34 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {screen === "computer-see" && (
+          <ScreenFrame
+            title="What Calculator shows"
+            active
+            column
+            footer={
+              <Composer
+                value=""
+                onChange={() => {}}
+                onSend={() => {}}
+                onStop={() => {}}
+                busy={false}
+                placeholder="Message qwen3.5:9b" modelControl={<ComposerModelButton name="qwen3.5:9b" onClick={() => {}} />}
+                accessories={<ComposerSummary summary="Tools on · 32k context">{null}</ComposerSummary>}
+              />
+            }
+          >
+            <MessageList
+              messages={CU_SEE_CHAT}
+              streamingText={null}
+              streamingModel="ollama::qwen3.5:9b"
+              awaiting={new Set()}
+              approvalHints={{}}
+              notices={["OpenHarness is using Calculator. Press Esc anywhere to stop."]}
+              onDecide={() => {}}
+            />
+          </ScreenFrame>
+        )}
         {screen === "computer-type" && (
           <ScreenFrame
             title="Shopping list"
@@ -2616,9 +2664,17 @@ function PreviewScreens() {
             </Typography>
             <ComputerUseSection
               fixture={{
-                settings: { enabled: true, apps: [{ bundleId: "com.apple.calculator", name: "Calculator" }], approve: "risky", overlay: true },
+                settings: {
+                  enabled: true,
+                  apps: [{ bundleId: "com.apple.calculator", name: "Calculator" }],
+                  approve: "risky",
+                  overlay: true,
+                  screenshots: true,
+                  marks: false,
+                },
                 supported: true,
                 trusted: window.location.search.includes("trusted=1"),
+                screenTrusted: window.location.search.includes("trusted=1"),
                 apps: [
                   { name: "Calculator", bundleId: "com.apple.calculator", pid: 1 },
                   { name: "Notes", bundleId: "com.apple.Notes", pid: 2 },
