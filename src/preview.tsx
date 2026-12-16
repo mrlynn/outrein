@@ -2135,7 +2135,7 @@ function HomeScreen() {
           onSend={() => {}}
           onStop={() => {}}
           busy={false}
-          placeholder="Ask about outrein…"
+          placeholder={new URLSearchParams(window.location.search).get("project") === "1" ? "Ask about Garden…" : "Ask about outrein…"}
           variant="home"
           images={[]}
           onImagesChange={() => {}}
@@ -2178,6 +2178,8 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
+  // `?project=1#home`: the new chat opened by "New chat in Garden".
+  const newChatInProject = screen === "home" && new URLSearchParams(window.location.search).get("project") === "1";
   const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
@@ -2233,8 +2235,9 @@ function PreviewScreens() {
           {sectionFor(screen) === "chat" && !chrome.hasBack && (
             <>
               <ProjectPicker
-                projects={projectsScreen ? PREVIEW_PROJECTS : []}
-                currentId={projectsScreen ? "pp1" : null}
+                projects={projectsScreen || newChatInProject ? PREVIEW_PROJECTS : []}
+                currentId={projectsScreen || newChatInProject ? "pp1" : null}
+                onChoose={newChatInProject ? () => {} : undefined}
                 onOpen={() => setScreen("projects")}
                 onNew={() => setScreen("new-project")}
               />
