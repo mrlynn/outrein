@@ -103,9 +103,8 @@ fn numbers(text: &str) -> Vec<f64> {
     let mut out = Vec::new();
     let mut cur = String::new();
     for c in text.chars().chain(std::iter::once(' ')) {
-        if c.is_ascii_digit() || (c == '.' && !cur.is_empty() && !cur.contains('.')) {
-            cur.push(c);
-        } else if c == '-' && cur.is_empty() {
+        let digit = c.is_ascii_digit() || (c == '.' && !cur.is_empty() && !cur.contains('.'));
+        if digit || (c == '-' && cur.is_empty()) {
             cur.push(c);
         } else {
             if let Ok(n) = cur.trim_end_matches('.').parse::<f64>() {

@@ -823,9 +823,14 @@ fn seen() -> &'static Mutex<HashMap<String, Seen>> {
     SEEN.get_or_init(Default::default)
 }
 
+/// A point on screen, in points.
+type Point = (f64, f64);
+/// A window's frame on screen: x, y, width, height.
+pub type Frame = (f64, f64, f64, f64);
+
 /// Points `locate` found, by chat: p1 is the first.
-fn points() -> &'static Mutex<HashMap<String, Vec<(f64, f64)>>> {
-    static POINTS: OnceLock<Mutex<HashMap<String, Vec<(f64, f64)>>>> = OnceLock::new();
+fn points() -> &'static Mutex<HashMap<String, Vec<Point>>> {
+    static POINTS: OnceLock<Mutex<HashMap<String, Vec<Point>>>> = OnceLock::new();
     POINTS.get_or_init(Default::default)
 }
 
@@ -932,7 +937,7 @@ pub fn click_at(desktop: &dyn Desktop, conv: &str, app: &AppInfo, args: &Value) 
 pub fn locate_shot(
     desktop: &dyn Desktop,
     app: &AppInfo,
-) -> Result<(capture::Picture, (f64, f64, f64, f64)), String> {
+) -> Result<(capture::Picture, Frame), String> {
     if !desktop.screen_trusted() {
         return Err(NO_SCREEN.into());
     }
