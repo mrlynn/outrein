@@ -1,4 +1,4 @@
-import type { Marketplace, PluginConfigField, PluginPreview, PluginServer, PluginView, TriedServer } from "../api";
+import type { Marketplace, PluginBudget, PluginConfigField, PluginPreview, PluginServer, PluginSuggestion, PluginView, TriedServer } from "../api";
 
 const server = (s: Partial<PluginServer> & { name: string; runs: string }): PluginServer => ({
   command: "",
@@ -47,7 +47,9 @@ export const PLUGINS_PREVIEW: PluginView[] = [
       agentsOn: true,
       hooks: "h1",
       marketplace: "release-kit@example-plugins",
+      scope: { mode: "except", projects: ["pp2"] },
     },
+    cost: { tools: 3, toolTokens: 1460, skills: 0, skillTokens: 0, agents: 1, agentTokens: 38, total: 1498 },
     plugin: {
       name: "release-kit",
       displayName: "Release Kit",
@@ -134,7 +136,9 @@ export const PLUGINS_PREVIEW: PluginView[] = [
       secrets: [],
       agentsOn: true,
       hooks: null,
+      scope: { mode: "only", projects: ["pp2"] },
     },
+    cost: { tools: 0, toolTokens: 0, skills: 1, skillTokens: 12, agents: 0, agentTokens: 0, total: 12 },
     plugin: {
       name: "web-research",
       displayName: "Web Research",
@@ -356,3 +360,70 @@ export const MARKETS_PREVIEW: Marketplace[] = [
     problems: [],
   },
 ];
+
+/** Projects the "where" control names. */
+export const PLUGIN_PROJECTS = [
+  { id: "pp1", name: "Garden" },
+  { id: "pp2", name: "Breakout game" },
+];
+
+/** Chats outside a project, with a heavy GitHub plugin on everywhere. */
+export const PLUGIN_BUDGET: PluginBudget = {
+  project: null,
+  window: 8192,
+  tools: 47,
+  pluginTools: 31,
+  pluginTokens: 6210,
+  plugins: [
+    {
+      id: "github",
+      name: "GitHub",
+      cost: { tools: 28, toolTokens: 4700, skills: 0, skillTokens: 0, agents: 0, agentTokens: 0, total: 4700 },
+    },
+    { id: "release-kit", name: "Release Kit", cost: PLUGINS_PREVIEW[0].cost! },
+  ],
+  warning: "47 tools in every request. Past about 40, local models start to pick the wrong one.",
+};
+
+/** The Garden project page: one plugin on, one off, and the folder asking for two. */
+export const PROJECT_PLUGINS = {
+  plugins: PLUGINS_PREVIEW,
+  budget: {
+    project: "pp1",
+    window: 16384,
+    tools: 19,
+    pluginTools: 3,
+    pluginTokens: 1498,
+    plugins: [{ id: "release-kit", name: "Release Kit", cost: PLUGINS_PREVIEW[0].cost! }],
+    warning: null,
+  } satisfies PluginBudget,
+  suggestions: [
+    {
+      key: "commit-commands@claude-plugins-official",
+      name: "commit-commands",
+      marketplace: "claude-plugins-official",
+      installed: null,
+      onHere: false,
+      marketKnown: true,
+      marketSource: null,
+    },
+    {
+      key: "garden-tools@acme",
+      name: "garden-tools",
+      marketplace: "acme",
+      installed: null,
+      onHere: false,
+      marketKnown: false,
+      marketSource: "acme/agent-plugins",
+    },
+    {
+      key: "web-research",
+      name: "web-research",
+      marketplace: null,
+      installed: "web-research",
+      onHere: false,
+      marketKnown: false,
+      marketSource: null,
+    },
+  ] satisfies PluginSuggestion[],
+};

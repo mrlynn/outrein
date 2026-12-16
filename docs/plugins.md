@@ -43,6 +43,22 @@ A plugin installed from a marketplace remembers `name@marketplace`, and its upda
 
 Once a day the app looks for newer commits of every GitHub and marketplace plugin and marks them **Update available**. Nothing installs on its own: **Update…** opens the dialog, where servers and hooks whose commands or scripts changed start off again.
 
+## Per project
+
+A plugin is on **everywhere** to start with. The **Where** button on its row (Everywhere, Only in Garden, Everywhere but Breakout…) keeps it to some projects or out of some. A chat outside any project counts as on for *Everywhere* and *Everywhere except*, and off for *Only in*. Where a plugin is off, chats there don't get its tools, skills, commands, helper agents or hooks. Its servers keep running for the places it's on.
+
+Each project page has a **Plugins** card with one switch per plugin for that project. Turning on a plugin that's switched off everywhere enables it for that project only.
+
+### Suggestions from the folder
+
+When a project's folder has a `.claude/settings.json` with `enabledPlugins` (as Claude Code teams commit it), the Plugins card lists those plugins with one button each: **Turn on here** for one you have, **Install…** for one in a marketplace you've added (it installs for this project only), or **Add marketplace** when `extraKnownMarketplaces` says where it lives. Nothing is installed or turned on from the file by itself.
+
+## What plugins cost
+
+Each plugin's row shows about how many tokens it adds to every request where it's on: its tools' definitions, the skills it lists in the system prompt (slash-only skills cost nothing), and its helper agents' descriptions. Estimates use 4 characters a token, and a server's tools count once it's running.
+
+Settings and each project page warn when a request there would carry more than about **40 tools**, or when plugins take more than **15%** of the context window, naming the costliest plugins first. Settings measures chats outside a project against the default window. A project page measures against its model's window.
+
 ## Hooks
 
 Plugin hooks are written for Claude Code and run through an adapter, so existing scripts work unchanged:
@@ -101,6 +117,12 @@ openharness plugins agents my-plugin off
 openharness plugins disable my-plugin
 openharness plugins update my-plugin
 openharness plugins check                             # look for updates now
+openharness plugins add owner/repo --project Garden   # on in one project only
+openharness plugins scope my-plugin only --project Garden --project Breakout
+openharness plugins scope my-plugin except --project Breakout
+openharness plugins scope my-plugin everywhere
+openharness plugins cost [--project Garden] [--model qwen3:8b]  # tokens and tools per plugin
+openharness plugins suggest ~/code/garden [--project Garden]    # what .claude/settings.json asks for
 openharness plugins marketplace add anthropics/claude-plugins-official
 openharness plugins marketplace browse claude-plugins-official
 openharness plugins add hookify@claude-plugins-official

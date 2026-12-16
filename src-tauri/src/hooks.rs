@@ -482,11 +482,19 @@ fn hook_argv(command: &str) -> (String, Vec<String>) {
 }
 
 /// The hooks a run uses: the person's own, then those of enabled plugins
-/// whose hooks were approved. None when the master switch is off.
-pub fn for_run(state: &crate::AppState) -> AppResult<Vec<Hook>> {
+/// whose hooks were approved. None when the master switch is off. With a
+/// chat, plugins that are off in its project are left out.
+pub fn for_run(state: &crate::AppState, chat: Option<&str>) -> AppResult<Vec<Hook>> {
     let mut out = active(&state.db.lock().unwrap())?;
     if enabled(&state.db.lock().unwrap())? {
-        out.extend(crate::plugins::hooks(&state.data_dir));
+        let hidden = chat
+            .map(|c| crate::agent::hidden_plugins(state, c))
+            .unwrap_or_default();
+        out.extend(
+            crate::plugins::hooks(&state.data_dir)
+                .into_iter()
+                .filter(|h| !crate::plugins::is_hidden(&h.id, &hidden)),
+        );
     }
     Ok(out)
 }

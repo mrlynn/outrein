@@ -584,6 +584,26 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
         .collect()
 }
 
+/// Plugins that are switched on but off in this chat's project.
+pub fn hidden_plugins(state: &AppState, chat: &str) -> Vec<String> {
+    let project = crate::projects::for_chat(&state.db.lock().unwrap(), chat)
+        .ok()
+        .flatten()
+        .map(|p| p.id);
+    crate::plugins::hidden_here(&state.data_dir, project.as_deref())
+}
+
+/// Leaves out skills and commands of `hidden` plugins.
+fn without_hidden(skills: Vec<skills::Skill>, hidden: &[String]) -> Vec<skills::Skill> {
+    if hidden.is_empty() {
+        return skills;
+    }
+    skills
+        .into_iter()
+        .filter(|s| !s.plugin.as_ref().is_some_and(|p| hidden.contains(p)))
+        .collect()
+}
+
 pub struct RunArgs {
     pub conversation_id: String,
     pub model: String,
@@ -664,7 +684,18 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .insert(conv.clone(), cancel.clone());
     let shell = load_shell_policy(state);
     let mut tool_defs = tools::ollama_tool_defs_for(shell);
-    tool_defs.extend(state.mcp.tools().await.iter().map(crate::mcp::tool_def));
+    // Plugins can be off in this chat's project: their tools, skills, agents
+    // and hooks stay out of it.
+    let hidden = hidden_plugins(state, &conv);
+    tool_defs.extend(
+        state
+            .mcp
+            .tools()
+            .await
+            .iter()
+            .filter(|t| !crate::plugins::is_hidden(&t.server_id, &hidden))
+            .map(crate::mcp::tool_def),
+    );
     // Web search joins only once a provider is set up, and before the profile
     // narrows the list, so a profile and subagents can leave it out.
     if use_tools && WEB_SEARCH.try_with(|v| *v).unwrap_or(true) {
@@ -769,7 +800,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             .as_ref()
             .is_none_or(|p| p.allows(subagent::DELEGATE_TOOL))
     {
-        let from_plugins = crate::plugins::agents(&state.data_dir);
+        let mut from_plugins = crate::plugins::agents(&state.data_dir);
+        from_plugins.retain(|a| !crate::plugins::agent_hidden(&a.name, &hidden));
         subagent::active_with(
             &state.db.lock().unwrap(),
             subagents_override(),
@@ -785,6 +817,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         let conn = state.db.lock().unwrap();
         skills::discover(&conn, &state.data_dir, ws_dir)?
     };
+    let found_skills = without_hidden(found_skills, &hidden);
     let catalog_on = use_tools
         && profile
             .as_ref()
@@ -916,7 +949,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let mut prior: Vec<PriorTool> = Vec::new();
     let mut files_modified = false;
     let mut verify_failures = 0u32;
-    let turn_hooks = crate::hooks::for_run(state)?;
+    let turn_hooks = crate::hooks::for_run(state, Some(&conv))?;
     let hook_env = crate::hooks::HookEnv {
         conversation_id: &conv,
         turn_id: &turn_id,
@@ -2576,11 +2609,14 @@ async fn run_one(
         || library_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
-    let mcp_tool = if builtin {
-        None
-    } else {
-        state.mcp.find(&call.name).await
-    };
+    let mcp_tool =
+        if builtin {
+            None
+        } else {
+            state.mcp.find(&call.name).await.filter(|t| {
+                !crate::plugins::is_hidden(&t.server_id, &hidden_plugins(state, ctx.conv))
+            })
+        };
     if !builtin && mcp_tool.is_none() {
         return Ok((
             false,
@@ -2594,7 +2630,7 @@ async fn run_one(
     };
 
     // Hooks run first and may replace the arguments; rules then see the new ones.
-    let tool_hooks = crate::hooks::for_run(state)?;
+    let tool_hooks = crate::hooks::for_run(state, Some(ctx.conv))?;
     let hook_env = crate::hooks::HookEnv {
         conversation_id: ctx.conv,
         turn_id: ctx.turn_id,
@@ -2918,6 +2954,7 @@ async fn run_one(
             let conn = state.db.lock().unwrap();
             skills::discover(&conn, &state.data_dir, ctx.workspace)?
         };
+        let found = without_hidden(found, &hidden_plugins(state, ctx.conv));
         let enabled: Vec<skills::Skill> = found.into_iter().filter(|s| s.enabled).collect();
         match skills::load(&enabled, &call.arguments) {
             Ok(text) => (true, text),

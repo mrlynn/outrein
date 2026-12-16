@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MARKETS_PREVIEW, PLUGIN_INSTALL_PREVIEW, PLUGINS_PREVIEW } from "../plugins/fixture";
+import { MARKETS_PREVIEW, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGINS_PREVIEW } from "../plugins/fixture";
 
 afterEach(() => cleanup());
 
@@ -22,6 +22,7 @@ const previewMarketplacePlugin = vi.fn(() =>
 );
 const addMarketplace = vi.fn(() => Promise.resolve(MARKETS_PREVIEW[0]));
 const configurePlugin = vi.fn(() => Promise.resolve(PLUGINS_PREVIEW[0].installed));
+const setPluginScope = vi.fn(() => Promise.resolve(PLUGINS_PREVIEW[0].installed));
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
   return {
@@ -43,6 +44,9 @@ vi.mock("../api", async (importOriginal) => {
       previewMarketplacePlugin: (...a: unknown[]) => previewMarketplacePlugin(...(a as [])),
       setPluginHooks: (...a: unknown[]) => setPluginHooks(...(a as [])),
       setPluginAgents: (...a: unknown[]) => setPluginAgents(...(a as [])),
+      setPluginScope: (...a: unknown[]) => setPluginScope(...(a as [])),
+      listProjects: () => Promise.resolve(PLUGIN_PROJECTS),
+      pluginBudget: () => Promise.resolve(PLUGIN_BUDGET),
     },
   };
 });
@@ -114,6 +118,7 @@ describe("Plugins settings", () => {
       hooks: false,
       marketplace: null,
       config: { database_url: "postgres://db", read_only: true, row_limit: 200, sqlite_folder: "" },
+      scope: null,
     });
   });
 
@@ -154,5 +159,25 @@ describe("Plugins settings", () => {
     const dialog = await screen.findByRole("dialog", { name: "Install Database Tools" });
     await user.click(within(dialog).getByRole("button", { name: "Install" }));
     expect(installPlugin).toHaveBeenLastCalledWith("fixture", null, expect.objectContaining({ marketplace: "db-tools@example-plugins" }));
+  });
+
+  it("shows what plugins cost, warns past 40 tools, and keeps a plugin to some projects", async () => {
+    const user = userEvent.setup();
+    render(<PluginsSection />);
+    expect(await screen.findByText(/47 tools in every request/)).toBeTruthy();
+    expect(screen.getByText(/GitHub \(≈ 4\.7k tokens\)/)).toBeTruthy();
+    const kit = await screen.findByRole("listitem", { name: "Plugin Release Kit" });
+    expect(within(kit).getByText("≈ 1.5k tokens · 3 tools")).toBeTruthy();
+    await user.click(within(kit).getByRole("button", { name: "Everywhere but Breakout game" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where Release Kit is on" });
+    await user.click(within(dialog).getByRole("radio", { name: "Only in these projects" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Breakout game" }));
+    // Nothing picked: can't save.
+    expect((within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole("checkbox", { name: "Garden" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(setPluginScope).toHaveBeenCalledWith("release-kit", { mode: "only", projects: ["pp1"] });
+    const web = await screen.findByRole("listitem", { name: "Plugin Web Research" });
+    expect(within(web).getByRole("button", { name: "Only in Breakout game" })).toBeTruthy();
   });
 });

@@ -40,7 +40,7 @@ import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skil
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { PluginDialog } from "./components/PluginDialog";
 import { PluginsSection } from "./components/PluginsSection";
-import { MARKETS_PREVIEW, PLUGIN_INSTALL_PREVIEW, PLUGIN_TRIED, PLUGINS_PREVIEW } from "./plugins/fixture";
+import { MARKETS_PREVIEW, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
@@ -1230,6 +1230,7 @@ type Screen =
   | "plugin-install"
   | "plugin-settings"
   | "plugin-market"
+  | "plugin-scope"
   | "slash"
   | "subagent-ask"
   | "folder-ask"
@@ -1277,6 +1278,7 @@ type Screen =
   | "new-project"
   | "delete-project"
   | "project-context"
+  | "project-plugins"
   | "project-planning"
   | "project-desk"
   | "sleep"
@@ -1391,6 +1393,7 @@ function screenFromHash(): Screen {
     case "plugin-install":
     case "plugin-settings":
     case "plugin-market":
+    case "plugin-scope":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1440,6 +1443,7 @@ function screenFromHash(): Screen {
     case "new-project":
     case "delete-project":
     case "project-context":
+    case "project-plugins":
     case "project-planning":
     case "project-desk":
     case "project-empty":
@@ -1513,6 +1517,7 @@ function sectionFor(screen: Screen): Section {
     case "plugin-install":
     case "plugin-settings":
     case "plugin-market":
+    case "plugin-scope":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1549,6 +1554,7 @@ function sectionFor(screen: Screen): Section {
     case "new-project":
     case "delete-project":
     case "project-context":
+    case "project-plugins":
     case "project-planning":
     case "project-desk":
     case "project-empty":
@@ -2012,7 +2018,7 @@ export function PreviewApp() {
 
 function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
-  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-planning" || screen === "project-desk";
+  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2328,7 +2334,14 @@ function PreviewScreens() {
         {screen === "plugins" && (
           <ScreenFrame title="Settings · Plugins" active width={860}>
             <Box sx={{ p: 2 }}>
-              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_PREVIEW} />
+              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_PREVIEW} projectsFixture={PLUGIN_PROJECTS} budgetFixture={PLUGIN_BUDGET} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "plugin-scope" && (
+          <ScreenFrame title="Settings · Plugins" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_PREVIEW} projectsFixture={PLUGIN_PROJECTS} startScoping="release-kit" />
             </Box>
           </ScreenFrame>
         )}
@@ -2460,6 +2473,7 @@ function PreviewScreens() {
             wikiFixture={WIKI}
             wikiFixturePage={WIKI_PAGE}
             contextFixture={screen === "project-context" ? CONTEXT_TIGHT : CONTEXT_ROOMY}
+            pluginsFixture={screen === "project-plugins" ? PROJECT_PLUGINS : { plugins: [], budget: null, suggestions: [] }}
             briefFixture={BRIEF}
             kickoff={screen === "project-planning" ? { pending: true, error: null } : undefined}
             onSuggest={() => {}}

@@ -258,10 +258,68 @@ pub struct Installed {
     /// looked for there.
     #[serde(default)]
     pub marketplace: Option<String>,
+    /// Where it is on: everywhere, only in some projects, or everywhere but some.
+    #[serde(default)]
+    pub scope: Scope,
 }
 
 fn on_by_default() -> bool {
     true
+}
+
+/// Where an enabled plugin is on. Projects are named by id. A chat outside
+/// any project counts as "no project": on for `Everywhere` and `Except`, off
+/// for `Only`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "mode")]
+pub enum Scope {
+    #[default]
+    Everywhere,
+    Only {
+        projects: Vec<String>,
+    },
+    Except {
+        projects: Vec<String>,
+    },
+}
+
+impl Scope {
+    pub fn allows(&self, project: Option<&str>) -> bool {
+        match self {
+            Scope::Everywhere => true,
+            Scope::Only { projects } => project.is_some_and(|p| projects.iter().any(|x| x == p)),
+            Scope::Except { projects } => !project.is_some_and(|p| projects.iter().any(|x| x == p)),
+        }
+    }
+
+    /// The same scope with `project` turned on or off, kept as simple as it
+    /// can be: an `Except` list that empties becomes `Everywhere`.
+    pub fn with(&self, project: &str, on: bool) -> Scope {
+        let edit = |list: &[String], add: bool| {
+            let mut out: Vec<String> = list.iter().filter(|p| *p != project).cloned().collect();
+            if add {
+                out.push(project.to_string());
+            }
+            out
+        };
+        match (self, on) {
+            (Scope::Everywhere, true) => Scope::Everywhere,
+            (Scope::Everywhere, false) => Scope::Except {
+                projects: vec![project.to_string()],
+            },
+            (Scope::Only { projects }, on) => Scope::Only {
+                projects: edit(projects, on),
+            },
+            (Scope::Except { projects }, on) => {
+                let projects = edit(projects, !on);
+                if projects.is_empty() {
+                    Scope::Everywhere
+                } else {
+                    Scope::Except { projects }
+                }
+            }
+        }
+    }
 }
 
 impl Installed {
@@ -344,6 +402,10 @@ pub struct Choice {
     /// `plugin@marketplace` it was picked from, if any.
     #[serde(default)]
     pub marketplace: Option<String>,
+    /// Where it is on. Left out: as before for an update, everywhere for a
+    /// new install.
+    #[serde(default)]
+    pub scope: Option<Scope>,
     /// Plugin settings. A sensitive one left out (or empty) keeps the saved value.
     #[serde(default)]
     pub config: BTreeMap<String, Value>,
@@ -1554,6 +1616,282 @@ pub fn set_skills(data_dir: &Path, id: &str, on: bool) -> AppResult<Installed> {
     Ok(inst)
 }
 
+/// Sets where the plugin is on.
+pub fn set_scope(data_dir: &Path, id: &str, scope: Scope) -> AppResult<Installed> {
+    let mut inst = get(data_dir, id)?;
+    inst.scope = scope;
+    write_installed(data_dir, &inst)?;
+    Ok(inst)
+}
+
+/// Turns the plugin on or off for one project, keeping the rest of its scope.
+/// Turning it on also enables it, since a disabled plugin is off everywhere.
+pub fn set_in_project(data_dir: &Path, id: &str, project: &str, on: bool) -> AppResult<Installed> {
+    let mut inst = get(data_dir, id)?;
+    if on && !inst.enabled {
+        // Enabling it for this project shouldn't also turn it on elsewhere.
+        inst.enabled = true;
+        inst.scope = match &inst.scope {
+            Scope::Only { .. } => inst.scope.with(project, true),
+            _ => Scope::Only {
+                projects: vec![project.to_string()],
+            },
+        };
+    } else {
+        inst.scope = inst.scope.with(project, on);
+    }
+    write_installed(data_dir, &inst)?;
+    Ok(inst)
+}
+
+/// Enabled plugins that are off in `project` (`None`: a chat in no project).
+/// Their tools, skills, agents and hooks are left out of runs there.
+pub fn hidden_here(data_dir: &Path, project: Option<&str>) -> Vec<String> {
+    list(data_dir)
+        .into_iter()
+        .filter(|i| i.enabled && !i.scope.allows(project))
+        .map(|i| i.id)
+        .collect()
+}
+
+/// The plugin a server or hook id belongs to: `plugin:<id>:<name>`.
+pub fn plugin_of(id: &str) -> Option<&str> {
+    id.strip_prefix(SERVER_ID_PREFIX)?.split(':').next()
+}
+
+/// The server or hook id belongs to one of `hidden`.
+pub fn is_hidden(id: &str, hidden: &[String]) -> bool {
+    plugin_of(id).is_some_and(|p| hidden.iter().any(|h| h == p))
+}
+
+/// A plugin agent (`<id>:<agent>`) belongs to one of `hidden`.
+pub fn agent_hidden(name: &str, hidden: &[String]) -> bool {
+    name.split_once(':')
+        .is_some_and(|(p, _)| hidden.iter().any(|h| h == p))
+}
+
+/// What a plugin adds to every request, in estimated tokens.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCost {
+    /// Tools its running servers offer.
+    pub tools: u32,
+    pub tool_tokens: u32,
+    /// Skills listed in the system prompt (manual ones cost nothing).
+    pub skills: u32,
+    pub skill_tokens: u32,
+    /// Helper agents named in the delegate tool.
+    pub agents: u32,
+    pub agent_tokens: u32,
+    pub total: u32,
+}
+
+/// The cost of plugin `id`, from the tools running now and the skills and
+/// agents a run would get.
+pub fn cost_of(
+    id: &str,
+    tools: &[crate::mcp::McpTool],
+    skills: &[skills::Skill],
+    agents: &[crate::subagent::SubagentDef],
+) -> PluginCost {
+    use crate::context::estimate_tokens;
+    let mine: Vec<&crate::mcp::McpTool> = tools
+        .iter()
+        .filter(|t| plugin_of(&t.server_id) == Some(id))
+        .collect();
+    let tool_tokens = mine
+        .iter()
+        .map(|t| estimate_tokens(&crate::mcp::tool_def(t).to_string()))
+        .sum();
+    let listed: Vec<&skills::Skill> = skills
+        .iter()
+        .filter(|s| s.plugin.as_deref() == Some(id) && s.enabled && s.invocation == skills::AUTO)
+        .collect();
+    let skill_tokens = listed
+        .iter()
+        .map(|s| estimate_tokens(&format!("- `{}`: {}\n", s.name, s.description)))
+        .sum();
+    let prefix = format!("{id}:");
+    let helpers: Vec<&crate::subagent::SubagentDef> = agents
+        .iter()
+        .filter(|a| a.name.starts_with(&prefix))
+        .collect();
+    let agent_tokens = helpers
+        .iter()
+        .map(|a| estimate_tokens(&format!("- {}: {}\n", a.name, a.description)))
+        .sum();
+    let mut cost = PluginCost {
+        tools: mine.len() as u32,
+        tool_tokens,
+        skills: listed.len() as u32,
+        skill_tokens,
+        agents: helpers.len() as u32,
+        agent_tokens,
+        total: 0,
+    };
+    cost.total = cost.tool_tokens + cost.skill_tokens + cost.agent_tokens;
+    cost
+}
+
+/// Past this many tools in one request, small models start picking the wrong one.
+pub const TOOL_WARN: usize = 40;
+/// Past this share of the window, plugins crowd out the chat.
+pub const PLUGIN_SHARE_WARN: f64 = 0.15;
+
+/// The plugins' share of one place's requests, with a warning when it's a lot.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Budget {
+    pub project: Option<String>,
+    pub window: u32,
+    /// Every tool a request there carries: built-in, your servers, plugins.
+    pub tools: u32,
+    pub plugin_tools: u32,
+    pub plugin_tokens: u32,
+    /// Plugins that are on there, costliest first.
+    pub plugins: Vec<BudgetLine>,
+    /// Why it's too much, or `None`.
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetLine {
+    pub id: String,
+    pub name: String,
+    pub cost: PluginCost,
+}
+
+/// Adds up the plugins on in `project`. `other_tools` counts the tools that
+/// aren't from plugins.
+pub fn budget(
+    data_dir: &Path,
+    project: Option<&str>,
+    window: u32,
+    other_tools: usize,
+    tools: &[crate::mcp::McpTool],
+    skills: &[skills::Skill],
+    agents: &[crate::subagent::SubagentDef],
+) -> Budget {
+    let mut lines: Vec<BudgetLine> = list(data_dir)
+        .into_iter()
+        .filter(|i| i.enabled && i.scope.allows(project))
+        .map(|i| BudgetLine {
+            cost: cost_of(&i.id, tools, skills, agents),
+            id: i.id,
+            name: i.name,
+        })
+        .filter(|l| l.cost.total > 0)
+        .collect();
+    lines.sort_by(|a, b| b.cost.total.cmp(&a.cost.total).then(a.id.cmp(&b.id)));
+    let plugin_tools: u32 = lines.iter().map(|l| l.cost.tools).sum();
+    let plugin_tokens: u32 = lines.iter().map(|l| l.cost.total).sum();
+    let all_tools = other_tools as u32 + plugin_tools;
+    let share = f64::from(plugin_tokens) / f64::from(window.max(1));
+    let warning = if plugin_tools > 0 && all_tools as usize > TOOL_WARN {
+        Some(format!(
+            "{all_tools} tools in every request. Past about {TOOL_WARN}, local models start to pick the wrong one."
+        ))
+    } else if share > PLUGIN_SHARE_WARN {
+        Some(format!(
+            "Plugins take about {}% of the {}k context window before the chat starts.",
+            (share * 100.0).round(),
+            window / 1024
+        ))
+    } else {
+        None
+    };
+    Budget {
+        project: project.map(str::to_string),
+        window,
+        tools: all_tools,
+        plugin_tools,
+        plugin_tokens,
+        plugins: lines,
+        warning,
+    }
+}
+
+/// A plugin a folder's `.claude/settings.json` asks for in `enabledPlugins`.
+/// Only ever offered: nothing is installed or turned on from it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    /// As written: `name@marketplace`, or a bare name.
+    pub key: String,
+    pub name: String,
+    pub marketplace: Option<String>,
+    /// The installed plugin it matches, if any.
+    pub installed: Option<String>,
+    /// That plugin is already on there.
+    pub on_here: bool,
+    /// The marketplace is added here.
+    pub market_known: bool,
+    /// Where `extraKnownMarketplaces` says the marketplace lives, as
+    /// `owner/repo`, a folder or a link, when the folder says.
+    pub market_source: Option<String>,
+}
+
+/// Reads `<folder>/.claude/settings.json` for plugins to suggest.
+pub fn suggestions(data_dir: &Path, folder: &Path, project: Option<&str>) -> Vec<Suggestion> {
+    let Ok(text) = std::fs::read_to_string(folder.join(".claude").join("settings.json")) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    let wanted: Vec<String> = match json.get("enabledPlugins") {
+        Some(Value::Object(map)) => map
+            .iter()
+            .filter(|(_, v)| v.as_bool() == Some(true))
+            .map(|(k, _)| k.clone())
+            .collect(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let markets: Vec<String> = crate::marketplace::list(data_dir)
+        .into_iter()
+        .map(|m| m.name)
+        .collect();
+    let installed = list(data_dir);
+    let mut out = Vec::new();
+    for key in wanted {
+        let (name, market) = match key.split_once('@') {
+            Some((n, m)) => (n.to_string(), Some(m.to_string())),
+            None => (key.clone(), None),
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let found = installed
+            .iter()
+            .find(|i| i.marketplace.as_deref() == Some(key.as_str()))
+            .or_else(|| installed.iter().find(|i| i.id == name || i.name == name));
+        let market_source = market.as_deref().and_then(|m| {
+            let src = json.get("extraKnownMarketplaces")?.get(m)?.get("source")?;
+            ["repo", "url", "path"]
+                .iter()
+                .find_map(|k| src.get(*k).and_then(Value::as_str))
+                .map(str::to_string)
+        });
+        out.push(Suggestion {
+            on_here: found.is_some_and(|i| i.enabled && i.scope.allows(project)),
+            installed: found.map(|i| i.id.clone()),
+            market_known: market
+                .as_deref()
+                .is_some_and(|m| markets.iter().any(|x| x == m)),
+            market_source,
+            marketplace: market,
+            name,
+            key,
+        });
+    }
+    out
+}
+
 /// Turns one server on (approving what it runs now) or off.
 pub fn set_server(data_dir: &Path, id: &str, server: &str, on: bool) -> AppResult<Installed> {
     let mut inst = get(data_dir, id)?;
@@ -2448,9 +2786,17 @@ pub fn install(
             .as_ref()
             .map(|b| b.config.clone())
             .unwrap_or_default(),
-        secrets: before.map(|b| b.secrets).unwrap_or_default(),
+        secrets: before
+            .as_ref()
+            .map(|b| b.secrets.clone())
+            .unwrap_or_default(),
         agents_on: choice.agents,
         marketplace: choice.marketplace.clone().or(preview.marketplace.clone()),
+        scope: choice
+            .scope
+            .clone()
+            .or_else(|| before.as_ref().map(|b| b.scope.clone()))
+            .unwrap_or_default(),
         hooks: (choice.hooks && !preview.plugin.hooks_hash.is_empty())
             .then(|| preview.plugin.hooks_hash.clone()),
     };
@@ -2519,6 +2865,7 @@ pub fn staged_server(
         agents_on: false,
         hooks: None,
         marketplace: None,
+        scope: Scope::Everywhere,
         config: config
             .iter()
             .filter(|(_, v)| !is_empty(v))
@@ -3050,6 +3397,204 @@ mod tests {
         );
         install(&data, None, Some(&local), &Choice::default()).unwrap();
         assert!(updates(&data).available.is_empty());
+    }
+
+    #[test]
+    fn scope_turns_on_and_off_per_project() {
+        let all = Scope::Everywhere;
+        assert!(all.allows(None) && all.allows(Some("a")));
+        let not_a = all.with("a", false);
+        assert_eq!(
+            not_a,
+            Scope::Except {
+                projects: vec!["a".into()]
+            }
+        );
+        assert!(!not_a.allows(Some("a")) && not_a.allows(Some("b")) && not_a.allows(None));
+        // Turning it back on empties the list: everywhere again.
+        assert_eq!(not_a.with("a", true), Scope::Everywhere);
+        let only = Scope::Only {
+            projects: vec!["a".into()],
+        };
+        assert!(only.allows(Some("a")) && !only.allows(Some("b")) && !only.allows(None));
+        assert_eq!(
+            only.with("b", true).with("a", false),
+            Scope::Only {
+                projects: vec!["b".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn per_project_plugins_hide_where_off() {
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let local = fixture("claude-demo")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        let choice = Choice {
+            skills: true,
+            scope: Some(Scope::Only {
+                projects: vec!["p1".into()],
+            }),
+            ..Default::default()
+        };
+        let inst = install(&data, None, Some(&local), &choice).unwrap();
+        assert!(hidden_here(&data, None).contains(&inst.id));
+        assert!(hidden_here(&data, Some("p1")).is_empty());
+        assert!(is_hidden(
+            &server_id(&inst.id, "clock"),
+            &hidden_here(&data, Some("p2"))
+        ));
+        assert!(agent_hidden(
+            &format!("{}:reviewer", inst.id),
+            std::slice::from_ref(&inst.id)
+        ));
+        assert!(!is_hidden("own-server", std::slice::from_ref(&inst.id)));
+        // An update keeps the scope.
+        let again = install(&data, None, Some(&local), &Choice::default()).unwrap();
+        assert_eq!(again.scope, inst.scope);
+        // Turning a disabled plugin on for one project enables it there only.
+        set_enabled(&data, &inst.id, false).unwrap();
+        set_scope(&data, &inst.id, Scope::Everywhere).unwrap();
+        let on = set_in_project(&data, &inst.id, "p2", true).unwrap();
+        assert!(on.enabled);
+        assert_eq!(
+            on.scope,
+            Scope::Only {
+                projects: vec!["p2".into()]
+            }
+        );
+        // Disabled plugins aren't "hidden": they're off everywhere already.
+        set_enabled(&data, &inst.id, false).unwrap();
+        assert!(hidden_here(&data, None).is_empty());
+    }
+
+    fn tool(server: &str, name: &str, description: &str) -> crate::mcp::McpTool {
+        crate::mcp::McpTool {
+            exposed_name: format!("{server}__{name}"),
+            server_id: server.into(),
+            server_name: server.into(),
+            tool_name: name.into(),
+            description: description.into(),
+            input_schema: serde_json::json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    #[test]
+    fn cost_counts_tools_listed_skills_and_agents() {
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let local = fixture("claude-demo")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        let choice = Choice {
+            agents: true,
+            ..Default::default()
+        };
+        let inst = install(&data, None, Some(&local), &choice).unwrap();
+        let sid = server_id(&inst.id, "clock");
+        let tools = vec![
+            tool(&sid, "now", &"Tells the time. ".repeat(20)),
+            tool("mine", "other", "Not the plugin's."),
+        ];
+        let mut skill = skills::Skill {
+            name: "demo".into(),
+            description: "A skill.".into(),
+            source: "plugin".into(),
+            plugin: Some(inst.id.clone()),
+            enabled: true,
+            invocation: skills::MANUAL.into(),
+            ..skills::Skill::default()
+        };
+        let agents = agents(&data);
+        let cost = cost_of(&inst.id, &tools, std::slice::from_ref(&skill), &agents);
+        assert_eq!(cost.tools, 1);
+        assert!(cost.tool_tokens > 80);
+        // Manual skills aren't in the prompt.
+        assert_eq!((cost.skills, cost.skill_tokens), (0, 0));
+        assert_eq!(cost.agents, 1);
+        skill.invocation = skills::AUTO.into();
+        let cost = cost_of(&inst.id, &tools, std::slice::from_ref(&skill), &agents);
+        assert_eq!(cost.skills, 1);
+        assert_eq!(
+            cost.total,
+            cost.tool_tokens + cost.skill_tokens + cost.agent_tokens
+        );
+
+        // Tokens past 15% of a small window warn; a big window doesn't.
+        let b = budget(&data, None, 512, 10, &tools, &[], &agents);
+        assert_eq!(b.plugin_tools, 1);
+        assert_eq!(b.tools, 11);
+        assert!(b.warning.as_deref().unwrap().contains("context window"));
+        assert!(
+            budget(&data, None, 131_072, 10, &tools, &[], &agents)
+                .warning
+                .is_none()
+        );
+        // Past 40 tools warns.
+        let many = budget(&data, None, 131_072, 40, &tools, &[], &agents);
+        assert!(many.warning.as_deref().unwrap().starts_with("41 tools"));
+        // Off in this project: not counted.
+        set_scope(
+            &data,
+            &inst.id,
+            Scope::Except {
+                projects: vec!["p".into()],
+            },
+        )
+        .unwrap();
+        assert!(
+            budget(&data, Some("p"), 512, 10, &tools, &[], &agents)
+                .plugins
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn suggests_plugins_a_folder_asks_for() {
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let local = fixture("claude-demo")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        let inst = install(&data, None, Some(&local), &Choice::default()).unwrap();
+        let folder = tmp.path().join("work");
+        write(
+            &folder,
+            &[(
+                ".claude/settings.json",
+                r#"{
+                  "enabledPlugins": {
+                    "claude-demo@demo-market": true,
+                    "formatter@team": true,
+                    "old@team": false
+                  },
+                  "extraKnownMarketplaces": {
+                    "team": { "source": { "source": "github", "repo": "acme/plugins" } }
+                  }
+                }"#,
+            )],
+        );
+        let found = suggestions(&data, &folder, Some("p"));
+        assert_eq!(found.len(), 2);
+        let demo = found.iter().find(|s| s.name == "claude-demo").unwrap();
+        assert_eq!(demo.installed.as_deref(), Some(inst.id.as_str()));
+        assert!(demo.on_here);
+        let fmt = found.iter().find(|s| s.name == "formatter").unwrap();
+        assert_eq!(fmt.installed, None);
+        assert_eq!(fmt.marketplace.as_deref(), Some("team"));
+        assert_eq!(fmt.market_source.as_deref(), Some("acme/plugins"));
+        assert!(!fmt.market_known);
+        // Nothing was turned on or installed by reading it.
+        assert_eq!(list(&data).len(), 1);
+        assert!(suggestions(&data, tmp.path(), None).is_empty());
     }
 
     #[test]
