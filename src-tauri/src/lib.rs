@@ -93,6 +93,7 @@ mod trace;
 mod transcript;
 mod usage;
 mod verify;
+mod vetting;
 mod vision;
 mod websearch;
 mod wiki;

@@ -166,6 +166,18 @@ impl Hub {
         self.get_text(&url).await
     }
 
+    /// Every quantized version Hugging Face links with `base_model:quantized:<id>`,
+    /// GGUF and MLX alike, most downloaded first.
+    pub async fn quantized_versions(&self, id: &str) -> AppResult<String> {
+        let id = check_repo_id(id)?;
+        let filter = encode_query(&format!("base_model:quantized:{id}"));
+        let url = format!(
+            "{}/api/models?limit=40&sort=downloads&direction=-1&filter={filter}",
+            self.base
+        );
+        self.get_text(&url).await
+    }
+
     pub async fn readme(&self, id: &str) -> AppResult<Option<String>> {
         let id = check_repo_id(id)?;
         self.get_optional(&format!("{}/{id}/raw/main/README.md", self.base))

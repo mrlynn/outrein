@@ -30,16 +30,35 @@ function rel(repo: string, daysAgo: number, extra: Partial<Release> = {}): Relea
     pullName: null,
     sizes: [],
     url: `https://huggingface.co/${repo}`,
+    flags: [],
+    formats: ["gguf"],
+    formatsChecked: true,
+    tooBig: false,
+    featured: false,
+    score: 0,
+    vetting: null,
     ...extra,
   };
 }
 
 const ROWS = [
-  rel("Qwen/Coder-30B", 1, { kinds: ["coding"], parameterLabel: "30B", fit: "tight" }),
+  rel("Qwen/Coder-30B", 1, { kinds: ["coding"], parameterLabel: "30B", fit: "tight", featured: true, score: 60 }),
   rel("someone/Tune-3B", 3, { community: true, fit: "fits" }),
-  rel("google/Gemma-12B", 12, { kinds: ["vision"], fit: "spill" }),
+  rel("google/Gemma-12B", 12, { kinds: ["vision"], fit: "fits", featured: true, score: 70 }),
   rel("ibm/Granite-8B", 45, {}),
 ];
+
+const HUGE = rel("dealignai/DeepSeek-V4.1-Flash-UNCENSORED", 1, {
+  community: true,
+  trending: true,
+  parameterLabel: "763B",
+  estimateBytes: 420e9,
+  fit: "spill",
+  flags: ["uncensored"],
+  tooBig: true,
+  score: 90,
+  vetting: "Too big for this Mac: about 411 GB at Q4_K_M with cache, and 24 GB is free for models.",
+});
 
 describe("release helpers", () => {
   it("says how old a release is", () => {
@@ -60,7 +79,13 @@ describe("release helpers", () => {
 
   it("filters by lens", () => {
     expect(ROWS.filter((r) => inLens(r, "coding")).map((r) => r.name)).toEqual(["Coder-30B"]);
-    expect(ROWS.filter((r) => inLens(r, "fits")).map((r) => r.name)).toEqual(["Coder-30B", "Tune-3B"]);
+    expect(ROWS.filter((r) => inLens(r, "fits")).map((r) => r.name)).toEqual(["Coder-30B", "Tune-3B", "Gemma-12B"]);
+  });
+
+  it("keeps models too big for this Mac under their own lens only", () => {
+    const rows = [...ROWS, HUGE];
+    expect(rows.filter((r) => inLens(r, "all")).map((r) => r.name)).not.toContain(HUGE.name);
+    expect(rows.filter((r) => inLens(r, "too-big")).map((r) => r.name)).toEqual([HUGE.name]);
   });
 
   it("counts nothing as unseen on a first run", () => {
@@ -68,8 +93,12 @@ describe("release helpers", () => {
     expect(unseenCount(ROWS, NOW - 4 * DAY)).toBe(2);
   });
 
-  it("puts lab releases in the ticker ahead of quiet community ones", () => {
-    expect(tickerPicks(ROWS).map((r) => r.name)).toEqual(["Coder-30B", "Gemma-12B", "Granite-8B"]);
+  it("features only picks, best score first", () => {
+    expect(tickerPicks(ROWS).map((r) => r.name)).toEqual(["Gemma-12B", "Coder-30B"]);
+  });
+
+  it("never features a model too big for this Mac, even a trending one", () => {
+    expect(tickerPicks([HUGE, { ...HUGE, featured: true }])).toEqual([]);
   });
 });
 
@@ -87,7 +116,7 @@ describe("ReleaseTicker", () => {
 
 describe("ReleaseList", () => {
   it("marks new rows and narrows by lens and query", () => {
-    const feed = { releases: ROWS, fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24 };
+    const feed = { releases: ROWS, fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24, vetBudgetGb: 24, vetBudgetTypical: false };
     const { rerender } = render(
       <ReleaseList feed={feed} error={null} loading={false} since={NOW - 2 * DAY} onOpen={() => {}} onRefresh={() => {}} now={NOW} />,
     );
@@ -100,6 +129,18 @@ describe("ReleaseList", () => {
       <ReleaseList feed={feed} error={null} loading={false} since={0} onOpen={() => {}} onRefresh={() => {}} now={NOW} query="gemma" />,
     );
     expect(screen.getByText("Gemma-12B")).toBeTruthy();
+    expect(screen.queryByText("Coder-30B")).toBeNull();
+  });
+});
+
+describe("too big for this Mac", () => {
+  it("hides huge models from All and lists them, with the reason, under their lens", () => {
+    const feed = { releases: [...ROWS, HUGE], fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24, vetBudgetGb: 24, vetBudgetTypical: false };
+    render(<ReleaseList feed={feed} error={null} loading={false} since={0} onOpen={() => {}} onRefresh={() => {}} now={NOW} />);
+    expect(screen.queryByText(HUGE.name)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Too big for this Mac (1)" }));
+    expect(screen.getByText(HUGE.name)).toBeTruthy();
+    expect(screen.getByText(HUGE.vetting!)).toBeTruthy();
     expect(screen.queryByText("Coder-30B")).toBeNull();
   });
 });
@@ -123,7 +164,7 @@ describe("like yours", () => {
   });
 
   it("starts the list on the lens when a model is in use", () => {
-    const feed = { releases: ROWS, fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24 };
+    const feed = { releases: ROWS, fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24, vetBudgetGb: 24, vetBudgetTypical: false };
     render(
       <ReleaseList feed={feed} error={null} loading={false} since={0} onOpen={() => {}} onRefresh={() => {}} now={NOW} currentModel="ollama::gemma3:12b" />,
     );
@@ -166,7 +207,7 @@ describe("more sources", () => {
       url: "https://ollama.com/library/qwen4-coder",
     });
     const onOpen = vi.fn();
-    const feed = { releases: [ollama, ROWS[0]], fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24 };
+    const feed = { releases: [ollama, ROWS[0]], fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24, vetBudgetGb: 24, vetBudgetTypical: false };
     render(<ReleaseList feed={feed} error={null} loading={false} since={0} onOpen={onOpen} onRefresh={() => {}} now={NOW} />);
     expect(screen.getByText("Qwen's newest coding model.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Show qwen4-coder/ }));
