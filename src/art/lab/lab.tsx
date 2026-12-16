@@ -48,7 +48,7 @@ function Lab() {
   return (
     <div style={{ maxWidth: 820, margin: "0 auto", padding: "40px 48px", fontFamily: "var(--oh-font-serif, Georgia, serif)", color: "var(--oh-label)" }}>
       <div style={{ margin: "0 -32px" }}>
-        <Panorama key={key} time={time} weather={weather} at={at} drift={Number(q.get("drift") ?? 7)} />
+        <Panorama key={key} time={time} weather={weather} at={at} drift={Number(q.get("drift") ?? 7)} still={q.get("still") === "1"} busy={q.get("busy") === "1"} />
       </div>
       <h1 style={{ fontWeight: 500, fontSize: 44, letterSpacing: "-0.015em", margin: "22px 0 0" }}>{GREETINGS[at]}</h1>
       {ui && (

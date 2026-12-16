@@ -2110,6 +2110,7 @@ function HomeScreen() {
     <HomeView
       greeting={g?.text}
       plate={g?.plate}
+      now={which && GREET_CASES[which] ? GREET_CASES[which].now : undefined}
       pip={draft.trim() ? "listening" : g ? greetingPip(g.why) : "idle"}
       composer={
         <Composer

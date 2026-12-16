@@ -236,7 +236,7 @@ function clouds(time: TimeOfDay, r: () => number): Band {
     [1950, 0.3, 1.05],
     [2350, 0.12, 0.55],
   ];
-  for (const [x, v, s] of list) cloud(b, r, x, VIEW_H * v, VIEW_H * 0.08 * s * (time === "night" ? 0.9 : 1));
+  for (const [x, v, s] of list) cloud(b, r, x, VIEW_H * v, VIEW_H * 0.08 * s * (time === "night" ? 0.9 : 1), true);
   return { id: "clouds", period, depth: 0.06, strokes: b.strokes() };
 }
 

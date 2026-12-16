@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickGreeting } from "./greeting";
+import { pickGreeting, placeFor } from "./greeting";
 
 const at = (d: number, h: number) => new Date(2026, 11, d, h, 0); // Dec 2026: the 15th is a Tuesday, the 19th a Saturday
 
@@ -61,5 +61,18 @@ describe("pickGreeting", () => {
     expect(withName).toBeGreaterThan(0);
     expect(withName).toBeLessThan(named.length);
     expect(Array.from({ length: 12 }, (_, i) => pickGreeting({ now: new Date(2026, 11, 1 + i, 19) }).text).some((t) => t.includes("undefined"))).toBe(false);
+  });
+});
+
+describe("placeFor", () => {
+  it("rests the long plate on the place each greeting is about", () => {
+    expect(placeFor(undefined)).toBe("windmill");
+    expect(placeFor({ scene: "dawn" })).toBe("windmill");
+    expect(placeFor({ scene: "dreaming" })).toBe("village");
+    expect(placeFor({ story: "window" })).toBe("lighthouse");
+    expect(placeFor({ story: "dusk" })).toBe("village");
+    expect(placeFor({ story: "harbor" })).toBe("harbor");
+    expect(placeFor({ story: "gate" })).toBe("gate");
+    expect(placeFor({ story: "fields" })).toBe("fields");
   });
 });
