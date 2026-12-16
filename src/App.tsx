@@ -1126,6 +1126,15 @@ export default function App() {
     if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
   };
 
+  /** Put the unsent new chat in a project, or take it out, keeping what was typed. */
+  const chooseDraftProject = (id: string | null) => {
+    const p = id ? projects.find((x) => x.id === id) : undefined;
+    setDraftProjectId(p?.id ?? null);
+    setDraftWorkspace(p?.workspace ?? null);
+    if (p?.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    focusComposer();
+  };
+
   const moveToProject = async (chat: string, project: string | null) => {
     try {
       await api.setChatProject(chat, project);
@@ -2178,9 +2187,10 @@ export default function App() {
               <>
                 <ProjectPicker
                   projects={projects}
-                  currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : null)}
+                  currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : (draftProject?.id ?? null))}
                   onOpen={openProject}
                   onNew={newProject}
+                  onChoose={view === "chat" && !pageProject && !selectedId && !journal ? chooseDraftProject : undefined}
                 />
                 <Box sx={{ width: "1px", height: 22, bgcolor: "var(--oh-separator)", flexShrink: 0 }} />
                 <Tooltip title="New chat (⌘N)">
