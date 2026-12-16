@@ -22,8 +22,9 @@ import {
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
-import { api, type Charter, type CharterMenu, type CharterMetric, type ModelEntry, type Ratchet } from "../api";
+import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type ModelEntry, type Ratchet } from "../api";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
+import { ProjectBacklog } from "./ProjectBacklog";
 import { CHARTER_MENU, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW } from "../ratchet/fixture";
 
 interface Props {
@@ -33,7 +34,11 @@ interface Props {
   models: ModelEntry[];
   /** A fixed state for the preview and tests; actions then stay local. `null` = not started. */
   fixture?: Ratchet | null;
+  /** A fixed backlog for the preview and tests. */
+  backlogFixture?: Backlog;
 }
+
+const NO_BACKLOG: Backlog = { items: [], counts: {}, report: null };
 
 const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -53,7 +58,7 @@ function firstOpen(r: Ratchet): number {
  * an Approve button that only works when nothing blocks it. Any later change
  * needs approving again. See docs/plan-self-improvement.md §5.
  */
-export function ProjectRatchet({ projectId, model, models, fixture }: Props) {
+export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture }: Props) {
   const local = fixture !== undefined;
   const [menu, setMenu] = useState<CharterMenu>(CHARTER_MENU);
   const [r, setR] = useState<Ratchet | null>(fixture ?? null);
@@ -186,6 +191,7 @@ export function ProjectRatchet({ projectId, model, models, fixture }: Props) {
   const approved = r?.state === "approved" && r.approvedVersion === r.version;
 
   return (
+    <>
     <Box component="section" aria-label="Self-improvement" sx={CARD_SX}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.25 }}>
         <Typography component="h2" sx={{ ...CARD_TITLE_SX, flex: 1 }}>
@@ -289,7 +295,7 @@ export function ProjectRatchet({ projectId, model, models, fixture }: Props) {
             </Button>
             <Box sx={{ flex: 1 }} />
             {approved ? (
-              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Approved. The loop that runs on it comes in a later update.</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Approved. Pick what it may try in the backlog below; the loop itself comes in a later update.</Typography>
             ) : (
               <Tooltip title={errors.length ? errors[0].text : ""}>
                 <span>
@@ -320,6 +326,10 @@ export function ProjectRatchet({ projectId, model, models, fixture }: Props) {
         />
       )}
     </Box>
+    {r?.charter && r.state !== "interview" && !interviewing && (
+      <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />
+    )}
+    </>
   );
 }
 

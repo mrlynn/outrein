@@ -1,4 +1,4 @@
-import type { CharterMenu, Ratchet } from "../api";
+import type { Backlog, BacklogItem, CharterMenu, Ratchet } from "../api";
 
 /** The same menu `charter.rs` serves, for the preview and tests. */
 export const CHARTER_MENU: CharterMenu = {
@@ -94,4 +94,41 @@ export const RATCHET_APPROVED: Ratchet = {
   flags: [],
   approvedVersion: 1,
   approvedAt: "2026-12-16T15:20:00Z",
+};
+
+const item = (over: Partial<BacklogItem>): BacklogItem => ({
+  id: "bi",
+  projectId: "pp1",
+  dedupe: "x",
+  title: "",
+  lane: "tune",
+  why: "",
+  check: "",
+  target: null,
+  files: [],
+  size: "S",
+  source: "repairs",
+  model: null,
+  evidence: 0,
+  state: "proposed",
+  rank: 0,
+  moved: false,
+  note: null,
+  createdAt: "2026-12-16T15:30:00Z",
+  updatedAt: "2026-12-16T15:30:00Z",
+  ...over,
+});
+
+/** A backlog after one collection and one idea of the person's. */
+export const BACKLOG: Backlog = {
+  items: [
+    item({ id: "bi1", dedupe: "person:1", source: "person", title: "Shorter read_file output for 9B models", lane: "tune", why: "They lose the thread after two long reads.", state: "approved", rank: -100, moved: true }),
+    item({ id: "bi2", dedupe: "bench:ollama::qwen3.5:9b:05-fences", source: "bench", title: "Get qwen3.5:9b to pass bench task 05-fences", lane: "fix", why: "Passed 0 of 3 runs in the last fitness run.", check: "npm run bench -- -t 05 -m ollama::qwen3.5:9b --repeat 3", target: "bench_pass_rate", model: "ollama::qwen3.5:9b", evidence: 3, rank: -88 }),
+    item({ id: "bi3", dedupe: "repairs:ollama::qwen3.5:9b:invalid_json", title: "Repair invalid JSON tool calls from qwen3.5:9b", lane: "fix", why: "31 invalid json repairs in 12 runs over the last 14 days.", target: "tool_call_repairs", model: "ollama::qwen3.5:9b", evidence: 31, rank: -76 }),
+    item({ id: "bi4", dedupe: "repairs:ollama::qwen4:latest:truncation", title: "Stop qwen4:latest's replies getting cut off", lane: "tune", why: "4 truncation repairs in 4 runs over the last 14 days.", target: "tool_call_repairs", model: "ollama::qwen4:latest", evidence: 4, rank: -34 }),
+    item({ id: "bi5", dedupe: "person:2", source: "person", title: "Redesign the step trace", lane: "tool", why: "", files: ["src/components/StepTrace.tsx"], state: "blocked", note: "The charter doesn't allow the tool lane. Edit the charter to turn it on.", rank: -50, moved: true }),
+    item({ id: "bi6", dedupe: "goal:g1", source: "goals", title: "Find out why a goal ended stuck: Make the Breakout tests pass", lane: "fix", why: "No progress in 3 turns.", check: "npm test", evidence: 1, state: "dropped", note: "The game folder had no tests then.", rank: -21 }),
+  ],
+  counts: { approved: 1, proposed: 3, blocked: 1, dropped: 1 },
+  report: null,
 };

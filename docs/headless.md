@@ -27,6 +27,7 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `list models\|probes\|packs\|profiles\|cards\|labs\|sessions\|rules\|chats\|goals` | Prints what the app knows about. |
 | `transcript ID [-o FILE] [--no-tools] [--max-result N]` | Exports a chat as Markdown: messages, models and tool calls with results. Without `-o` the Markdown is in the result's `markdown` field. |
 | `ratchet charter\|show\|approve\|reset PROJECT` | The self-improvement charter. See [Ratchet](ratchet.md). |
+| `ratchet backlog PROJECT [--collect]`, `ratchet add`, `ratchet item ID ACTION` | The self-improvement backlog: collect ideas, add your own, approve, park or drop them. See [Backlog](backlog.md). |
 | `fitness --baseline BIN --candidate BIN -m MODEL` | Compares two builds on the bench, tier by tier, and says whether to keep the candidate. See [Fitness](fitness.md). |
 | `sleep -m MODEL` | Runs a real Sleep night, the same one the app runs: memory changes wait in the Dream Journal for Morning review, and facts go into the wikis of projects that have one turned on. Prints the night's journal entry, whose `night.status` says done, woken or failed. |
 | `sleep --dry-run -m MODEL` | Sleep mode, Phase 0: reads recent chats, memories and projects and prints the memory and wiki changes a night would propose, with timings. Writes nothing. See [Sleep Phase 0](#sleep-phase-0). |

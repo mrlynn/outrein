@@ -1690,6 +1690,58 @@ export interface Ratchet {
   updatedAt: string;
 }
 
+export type BacklogState = "proposed" | "approved" | "blocked" | "parked" | "dropped" | "done";
+export type BacklogAction = "approve" | "park" | "drop" | "reopen" | "top" | "up" | "down";
+
+/** One thing the self-improvement loop could work on. */
+export interface BacklogItem {
+  id: string;
+  projectId: string;
+  dedupe: string;
+  title: string;
+  lane: string;
+  why: string;
+  /** A command that fails now and should pass after. */
+  check: string;
+  target: string | null;
+  files: string[];
+  size: "S" | "M" | "L";
+  source: "repairs" | "bench" | "goals" | "person";
+  model: string | null;
+  evidence: number;
+  state: BacklogState;
+  rank: number;
+  moved: boolean;
+  /** Why it is blocked, parked, dropped or back. */
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BacklogInput {
+  title: string;
+  lane: string;
+  why: string;
+  check: string;
+  target: string | null;
+  files: string[];
+  size: string;
+}
+
+export interface BacklogReport {
+  found: Record<string, number>;
+  added: number;
+  updated: number;
+  reopened: number;
+  blocked: number;
+}
+
+export interface Backlog {
+  items: BacklogItem[];
+  counts: Record<string, number>;
+  report: BacklogReport | null;
+}
+
 /** Something the coordinator did, or proposes. */
 export interface DeskAction {
   kind: "start" | "queue" | "stop" | "remember";
@@ -2824,6 +2876,13 @@ export const api = {
   ratchetUpdate: (project: string, charter: Charter) => invoke<Ratchet>("ratchet_update", { project, charter }),
   ratchetApprove: (project: string) => invoke<Ratchet>("ratchet_approve", { project }),
   ratchetReset: (project: string) => invoke<void>("ratchet_reset", { project }),
+  ratchetBacklog: (project: string) => invoke<Backlog>("ratchet_backlog", { project }),
+  /** Gathers ideas from repairs, bench misses and stuck goals, checked against the charter. */
+  ratchetBacklogCollect: (project: string) => invoke<Backlog>("ratchet_backlog_collect", { project }),
+  ratchetItemAdd: (project: string, input: BacklogInput) => invoke<BacklogItem>("ratchet_item_add", { project, input }),
+  ratchetItemEdit: (id: string, input: BacklogInput) => invoke<BacklogItem>("ratchet_item_edit", { id, input }),
+  ratchetItemAct: (id: string, action: BacklogAction, note: string | null) => invoke<BacklogItem>("ratchet_item_act", { id, action, note }),
+  ratchetItemDelete: (id: string) => invoke<void>("ratchet_item_delete", { id }),
   dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
   getBrief: (id: string) => invoke<string>("get_brief", { id }),
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),

@@ -37,7 +37,7 @@ import { ProjectUsageCard } from "./ProjectUsage";
 import PinIcon from "@mui/icons-material/PushPin";
 import PinOffIcon from "@mui/icons-material/PushPinOutlined";
 import type { LibraryItem, UsageBreakdown } from "../api";
-import type { DeskMessage, DeskTurn, ProjectStyle, Ratchet } from "../api";
+import type { Backlog, DeskMessage, DeskTurn, ProjectStyle, Ratchet } from "../api";
 import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
 import { Vignette } from "../art/Engraving";
@@ -97,6 +97,7 @@ interface Props {
   usageFixture?: UsageBreakdown;
   /** A fixed self-improvement card for the preview and tests; `null` = not started. */
   ratchetFixture?: Ratchet | null;
+  backlogFixture?: Backlog;
 }
 
 export function draftOf(p: Project): ProjectDraft {
@@ -123,7 +124,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture }: Props) {
+export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, backlogFixture }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -378,7 +379,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               />
             )}
 
-            <ProjectRatchet projectId={project.id} model={project.model ?? currentModel ?? null} models={models} fixture={ratchetFixture} />
+            <ProjectRatchet projectId={project.id} model={project.model ?? currentModel ?? null} models={models} fixture={ratchetFixture} backlogFixture={backlogFixture} />
 
             <Card title="Instructions" hint="Rules every chat follows, such as style or what not to touch.">
               <InputBase
