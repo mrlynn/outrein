@@ -1045,10 +1045,26 @@ pub fn list_mcp_servers(conn: &Connection) -> AppResult<Vec<ServerConfig>> {
             auth_token: r.get(8)?,
         })
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut servers: Vec<ServerConfig> = rows.collect::<Result<_, _>>()?;
+    // Tokens live in the Keychain (secrets.rs). One saved in the table by an
+    // older version moves there the first time it's read.
+    for s in &mut servers {
+        let account = crate::secrets::mcp_account(&s.id);
+        if let Some(token) = s.auth_token.take().filter(|t| !t.trim().is_empty())
+            && crate::secrets::set(&account, &token).is_ok()
+        {
+            conn.execute(
+                "UPDATE mcp_servers SET auth_token = NULL WHERE id = ?1",
+                params![s.id],
+            )?;
+        }
+        s.auth_token = crate::secrets::get(&account);
+    }
+    Ok(servers)
 }
 
 pub fn insert_mcp_server(conn: &Connection, s: &ServerConfig) -> AppResult<()> {
+    let token = s.auth_token.as_deref().filter(|t| !t.trim().is_empty());
     conn.execute(
         "INSERT INTO mcp_servers
             (id, name, command, args, env, enabled, created_at, url, headers, auth_token)
@@ -1063,7 +1079,7 @@ pub fn insert_mcp_server(conn: &Connection, s: &ServerConfig) -> AppResult<()> {
             now(),
             s.url,
             serde_json::to_string(&s.headers).unwrap_or_else(|_| "{}".into()),
-            s.auth_token,
+            None::<String>,
         ],
     )
     .map_err(|e| match e {
@@ -1077,6 +1093,12 @@ pub fn insert_mcp_server(conn: &Connection, s: &ServerConfig) -> AppResult<()> {
         }
         other => other.into(),
     })?;
+    if let Some(token) = token
+        && let Err(e) = crate::secrets::set(&crate::secrets::mcp_account(&s.id), token)
+    {
+        conn.execute("DELETE FROM mcp_servers WHERE id = ?1", params![s.id])?;
+        return Err(e);
+    }
     Ok(())
 }
 
@@ -1090,6 +1112,7 @@ pub fn set_mcp_enabled(conn: &Connection, id: &str, enabled: bool) -> AppResult<
 
 pub fn delete_mcp_server(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute("DELETE FROM mcp_servers WHERE id = ?1", params![id])?;
+    crate::secrets::delete(&crate::secrets::mcp_account(id));
     Ok(())
 }
 
@@ -1231,6 +1254,56 @@ mod tests {
         assert_eq!(msgs[1].tool_ok, Some(true));
         set_workspace(&conn, &c.id, None).unwrap();
         assert_eq!(get_workspace(&conn, &c.id).unwrap(), None);
+    }
+
+    #[test]
+    fn mcp_tokens_live_in_the_keychain() {
+        let conn = mem();
+        let id = format!("tok-{}", uuid::Uuid::new_v4());
+        let s = ServerConfig {
+            id: id.clone(),
+            name: "remote".into(),
+            command: String::new(),
+            args: vec![],
+            env: Default::default(),
+            enabled: true,
+            url: Some("https://example.com/mcp".into()),
+            headers: Default::default(),
+            auth_token: Some("sekret".into()),
+        };
+        insert_mcp_server(&conn, &s).unwrap();
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT auth_token FROM mcp_servers WHERE id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, None, "never written to the table");
+        assert_eq!(
+            list_mcp_servers(&conn).unwrap()[0].auth_token.as_deref(),
+            Some("sekret")
+        );
+        // A token an older version left in the table moves on first read.
+        conn.execute(
+            "UPDATE mcp_servers SET auth_token = 'old' WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
+        assert_eq!(
+            list_mcp_servers(&conn).unwrap()[0].auth_token.as_deref(),
+            Some("old")
+        );
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT auth_token FROM mcp_servers WHERE id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, None);
+        delete_mcp_server(&conn, &id).unwrap();
+        assert_eq!(crate::secrets::get(&crate::secrets::mcp_account(&id)), None);
     }
 
     #[test]

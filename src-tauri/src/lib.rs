@@ -67,6 +67,7 @@ mod router;
 mod rules;
 mod scratch;
 mod search;
+mod secrets;
 mod skillpacks;
 mod skills;
 mod sleep;
@@ -1970,6 +1971,8 @@ struct PluginServerView {
     status: mcp::ServerStatus,
     stderr: Vec<String>,
     tools: Vec<String>,
+    /// Settings it names that have no value yet: it won't start until set.
+    missing: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -2027,10 +2030,11 @@ async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> 
         };
         let servers = plugin
             .iter()
-            .flat_map(|p| p.servers.iter())
-            .map(|s| {
+            .flat_map(|p| p.servers.iter().map(move |s| (p, s)))
+            .map(|(p, s)| {
                 let id = plugins::server_id(&installed.id, &s.name);
                 PluginServerView {
+                    missing: plugins::missing_settings(&installed, p, s),
                     on: installed.approved(s),
                     changed: installed.changed(s),
                     status: state.mcp.status(&id),
@@ -2082,12 +2086,14 @@ async fn try_plugin_server(
     staging: Option<String>,
     local: Option<String>,
     server: String,
+    config: Option<std::collections::BTreeMap<String, serde_json::Value>>,
 ) -> AppResult<TriedServer> {
     let cfg = plugins::staged_server(
         &state.data_dir,
         staging.as_deref(),
         local.as_deref(),
         &server,
+        &config.unwrap_or_default(),
     )?;
     let _ = std::fs::create_dir_all(
         cfg.env
@@ -2147,6 +2153,19 @@ async fn sync_stop(state: &AppState, id: &str) {
             state.mcp.stop(&sid).await;
         }
     }
+}
+
+/// Saves a plugin's settings (secrets to the Keychain) and restarts its
+/// servers so they pick the new values up.
+#[tauri::command]
+async fn configure_plugin(
+    state: State<'_, AppState>,
+    id: String,
+    config: std::collections::BTreeMap<String, serde_json::Value>,
+) -> AppResult<plugins::Installed> {
+    let installed = plugins::configure(&state.data_dir, &id, &config)?;
+    sync_plugin(&state, &id).await;
+    Ok(installed)
 }
 
 #[tauri::command]
@@ -5025,6 +5044,7 @@ pub fn run() {
             try_plugin_server,
             install_plugin,
             discard_plugin_preview,
+            configure_plugin,
             set_plugin_enabled,
             set_plugin_skills,
             set_plugin_server,

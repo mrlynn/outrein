@@ -15,6 +15,7 @@ const tryPluginServer = vi.fn(() =>
   Promise.resolve({ tools: [{ name: "query", description: "" }, { name: "tables", description: "" }], error: null, stderr: [] }),
 );
 const discardPluginPreview = vi.fn(() => Promise.resolve());
+const configurePlugin = vi.fn(() => Promise.resolve(PLUGINS_PREVIEW[0].installed));
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
   return {
@@ -30,6 +31,7 @@ vi.mock("../api", async (importOriginal) => {
       installPlugin: (...a: unknown[]) => installPlugin(...(a as [])),
       tryPluginServer: (...a: unknown[]) => tryPluginServer(...(a as [])),
       discardPluginPreview: (...a: unknown[]) => discardPluginPreview(...(a as [])),
+      configurePlugin: (...a: unknown[]) => configurePlugin(...(a as [])),
     },
   };
 });
@@ -70,16 +72,44 @@ describe("Plugins settings", () => {
     expect(within(dialog).getByText("Nothing will run.")).toBeTruthy();
     expect(within(dialog).getByText("npx -y @example/postgres-mcp")).toBeTruthy();
     expect(within(dialog).getByText("Downloads code when it starts")).toBeTruthy();
-    expect(within(dialog).getByText("Needs settings: database_url")).toBeTruthy();
+    expect(within(dialog).getByText("Needs Database URL")).toBeTruthy();
+    // Settings come with defaults; the secret is masked.
+    expect((within(dialog).getByLabelText(/Database URL/) as HTMLInputElement).type).toBe("password");
+    expect((within(dialog).getByLabelText(/Row limit/) as HTMLInputElement).value).toBe("200");
     expect(within(dialog).getByText("hooks")).toBeTruthy();
 
     await user.click(within(dialog).getAllByRole("button", { name: "Try it" })[0]);
-    expect(tryPluginServer).toHaveBeenCalledWith("fixture", null, "sqlite");
+    expect(tryPluginServer).toHaveBeenCalledWith("fixture", null, "sqlite", expect.objectContaining({ row_limit: 200 }));
     expect(await within(dialog).findByText("2 tools for the model: query, tables")).toBeTruthy();
 
     await user.click(within(dialog).getByRole("checkbox", { name: "Run sqlite" }));
     expect(within(dialog).getByText("1 server will run while the plugin is on.")).toBeTruthy();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Run postgres" }));
+    expect(within(dialog).getByText("postgres will wait for its settings.")).toBeTruthy();
+    await user.type(within(dialog).getByLabelText(/Database URL/), "postgres://db");
+    expect(within(dialog).getByText("2 servers will run while the plugin is on.")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Install" }));
-    expect(installPlugin).toHaveBeenCalledWith("fixture", null, { skills: true, servers: ["sqlite"] });
+    expect(installPlugin).toHaveBeenCalledWith("fixture", null, {
+      skills: true,
+      servers: ["sqlite", "postgres"],
+      config: { database_url: "postgres://db", read_only: true, row_limit: 200, sqlite_folder: "" },
+    });
+  });
+
+  it("shows a server waiting for a setting and saves settings", async () => {
+    const user = userEvent.setup();
+    render(<PluginsSection />);
+    const kit = await screen.findByRole("listitem", { name: "Plugin Release Kit" });
+    await user.click(within(kit).getByText("Needs GitHub token"));
+    const dialog = await screen.findByRole("dialog", { name: "Release Kit settings" });
+    expect((within(dialog).getByLabelText(/Release branch/) as HTMLInputElement).value).toBe("main");
+    expect(within(dialog).getByText(/stay stopped until it’s filled in/)).toBeTruthy();
+    await user.type(within(dialog).getByLabelText(/GitHub token/), "ghp_x");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(configurePlugin).toHaveBeenCalledWith("release-kit", {
+      branch: "main",
+      style: "keep-a-changelog",
+      github_token: "ghp_x",
+    });
   });
 });

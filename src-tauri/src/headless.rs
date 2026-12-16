@@ -176,6 +176,16 @@ enum PluginsCmd {
         /// List what the plugin holds without installing it.
         #[arg(long)]
         dry_run: bool,
+        /// A plugin setting, KEY=VALUE. Repeat for more.
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+    },
+    /// Show a plugin's settings, or change them with KEY=VALUE. Secret
+    /// values go to the Keychain and are never printed.
+    Configure {
+        id: String,
+        #[arg(value_name = "KEY=VALUE")]
+        values: Vec<String>,
     },
     /// Install the newest version, keeping servers whose command didn't change.
     Update { id: String },
@@ -200,7 +210,25 @@ enum PluginsCmd {
     Validate { folder: PathBuf },
     /// Start one MCP server of a plugin folder, list its tools and stop it.
     /// Nothing is installed. Exit 3 if it doesn't start.
-    Try { folder: PathBuf, server: String },
+    Try {
+        folder: PathBuf,
+        server: String,
+        /// A plugin setting, KEY=VALUE. Repeat for more.
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+    },
+}
+
+/// `KEY=VALUE` pairs into plugin settings.
+fn plugin_settings(pairs: &[String]) -> AppResult<std::collections::BTreeMap<String, Value>> {
+    pairs
+        .iter()
+        .map(|p| {
+            p.split_once('=')
+                .map(|(k, v)| (k.trim().to_string(), Value::String(v.to_string())))
+                .ok_or_else(|| AppError::Other(format!("`{p}` should be KEY=VALUE")))
+        })
+        .collect()
 }
 
 #[derive(Subcommand, Debug)]
@@ -1668,6 +1696,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             servers,
             no_skills,
             dry_run,
+            set,
         } => {
             let preview = plugins::preview(&state.http, dir, &source).await?;
             if dry_run {
@@ -1689,6 +1718,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             let choice = plugins::Choice {
                 skills: !no_skills,
                 servers,
+                config: plugin_settings(&set)?,
             };
             Outcome::plain(plugins::install(
                 dir,
@@ -1703,6 +1733,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             let choice = plugins::Choice {
                 skills: before.skills_on,
                 servers: preview.servers_on.clone(),
+                config: before.config.clone(),
             };
             Outcome::plain(plugins::install(
                 dir,
@@ -1710,6 +1741,20 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 preview.local.as_deref(),
                 &choice,
             )?)
+        }
+        PluginsCmd::Configure { id, values } => {
+            let inst = if values.is_empty() {
+                plugins::get(dir, &id)?
+            } else {
+                let mut given = plugins::config_of(dir, &id)?;
+                given.extend(plugin_settings(&values)?);
+                plugins::configure(dir, &id, &given)?
+            };
+            Outcome::plain(serde_json::json!({
+                "id": inst.id,
+                "settings": inst.config,
+                "secretsSaved": inst.secrets,
+            }))
         }
         PluginsCmd::Enable { id } => Outcome::plain(plugins::set_enabled(dir, &id, true)?),
         PluginsCmd::Disable { id } => Outcome::plain(plugins::set_enabled(dir, &id, false)?),
@@ -1735,12 +1780,21 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 result: to_value(plugin)?,
             })
         }
-        PluginsCmd::Try { folder, server } => {
+        PluginsCmd::Try {
+            folder,
+            server,
+            set,
+        } => {
             let folder = folder
                 .canonicalize()
                 .map_err(|e| AppError::Other(format!("{}: {e}", folder.display())))?;
-            let cfg =
-                plugins::staged_server(dir, None, Some(&folder.display().to_string()), &server)?;
+            let cfg = plugins::staged_server(
+                dir,
+                None,
+                Some(&folder.display().to_string()),
+                &server,
+                &plugin_settings(&set)?,
+            )?;
             let trial = crate::mcp::McpManager::default();
             let started = trial.start(&cfg).await;
             let tools: Vec<Value> = trial

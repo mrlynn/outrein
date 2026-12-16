@@ -114,6 +114,27 @@ impl PluginServer {
     }
 }
 
+/// One setting a plugin asks for (`userConfig` in the manifest).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigField {
+    pub key: String,
+    /// `string`, `number`, `boolean`, `directory` or `file`.
+    pub kind: String,
+    pub title: String,
+    pub description: String,
+    pub required: bool,
+    pub default: Option<Value>,
+    /// For a string: the values it may take.
+    pub options: Vec<String>,
+    /// For a string: a list of strings.
+    pub multiple: bool,
+    /// Kept in the Keychain, masked, never shown to a model.
+    pub sensitive: bool,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
 /// What a plugin folder holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,6 +149,9 @@ pub struct Plugin {
     pub format: Format,
     pub skills: Vec<PluginSkill>,
     pub servers: Vec<PluginServer>,
+    /// Settings it asks for.
+    #[serde(default)]
+    pub user_config: Vec<ConfigField>,
     /// Parts of the plugin this version doesn't use, such as "2 agents".
     pub unsupported: Vec<String>,
     /// Problems with the manifest: bad paths, unreadable files, and so on.
@@ -177,6 +201,12 @@ pub struct Installed {
     /// MCP servers the person approved, each for one hash.
     #[serde(default)]
     pub servers: Vec<ApprovedServer>,
+    /// Plugin settings that aren't sensitive. Sensitive ones are in the
+    /// Keychain, and `secrets` names which are set.
+    #[serde(default)]
+    pub config: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub secrets: Vec<String>,
 }
 
 impl Installed {
@@ -217,6 +247,12 @@ pub struct PluginPreview {
     pub servers_on: Vec<String>,
     /// Another plugin already has this id.
     pub conflict: Option<String>,
+    /// Settings saved by the install this replaces, to fill the form with.
+    #[serde(default)]
+    pub saved_config: BTreeMap<String, Value>,
+    /// Secret settings already in the Keychain (values never leave it).
+    #[serde(default)]
+    pub saved_secrets: Vec<String>,
 }
 
 /// What the person picked in the install dialog.
@@ -226,6 +262,9 @@ pub struct Choice {
     pub skills: bool,
     #[serde(default)]
     pub servers: Vec<String>,
+    /// Plugin settings. A sensitive one left out (or empty) keeps the saved value.
+    #[serde(default)]
+    pub config: BTreeMap<String, Value>,
 }
 
 // ---------------------------------------------------------------------------
@@ -376,6 +415,17 @@ pub fn scan(root: &Path) -> AppResult<Plugin> {
     read_skills(root, m, &mut skill_list, &mut problems);
     read_commands(root, m, &mut skill_list, &mut problems);
     let servers = read_servers(root, m, &mut problems);
+    let user_config = read_user_config(m, &mut problems);
+    for s in &servers {
+        for k in &s.needs_settings {
+            if !user_config.iter().any(|f| &f.key == k) {
+                problems.push(format!(
+                    "MCP server `{}` names ${{user_config.{k}}}, which userConfig doesn't declare",
+                    s.name
+                ));
+            }
+        }
+    }
     let unsupported = find_unsupported(root, m);
 
     let plugin = Plugin {
@@ -389,6 +439,7 @@ pub fn scan(root: &Path) -> AppResult<Plugin> {
         format,
         skills: skill_list,
         servers,
+        user_config,
         unsupported,
         problems,
     };
@@ -807,9 +858,277 @@ fn find_unsupported(root: &Path, m: Option<&Value>) -> Vec<String> {
             out.push(label.into());
         }
     }
-    if has("userConfig") {
-        out.push("plugin settings (userConfig)".into());
+    out
+}
+
+/// The `userConfig` block of a manifest. Unknown keys inside a field are a
+/// problem, as in Claude Code.
+fn read_user_config(m: Option<&Value>, problems: &mut Vec<String>) -> Vec<ConfigField> {
+    let Some(map) = m
+        .and_then(|m| m.get("userConfig"))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    const KNOWN: &[&str] = &[
+        "type",
+        "title",
+        "description",
+        "required",
+        "default",
+        "options",
+        "multiple",
+        "sensitive",
+        "min",
+        "max",
+    ];
+    let mut out = Vec::new();
+    for (key, v) in map {
+        let valid_key = key.chars().next().is_some_and(|c| !c.is_ascii_digit())
+            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !valid_key {
+            problems.push(format!("userConfig: `{key}` isn't a valid name"));
+            continue;
+        }
+        let Some(obj) = v.as_object() else {
+            problems.push(format!("userConfig.{key}: expected an object"));
+            continue;
+        };
+        if let Some(bad) = obj.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+            problems.push(format!("userConfig.{key}: unknown field `{bad}`"));
+        }
+        let kind = obj
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("string")
+            .to_string();
+        if !matches!(
+            kind.as_str(),
+            "string" | "number" | "boolean" | "directory" | "file"
+        ) {
+            problems.push(format!("userConfig.{key}: unknown type `{kind}`"));
+            continue;
+        }
+        let text = |k: &str| obj.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let flag = |k: &str| obj.get(k).and_then(Value::as_bool).unwrap_or(false);
+        out.push(ConfigField {
+            key: key.clone(),
+            title: Some(text("title"))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| key.clone()),
+            description: text("description"),
+            required: flag("required"),
+            default: obj.get("default").cloned(),
+            options: obj
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            multiple: flag("multiple"),
+            sensitive: flag("sensitive"),
+            min: obj.get("min").and_then(Value::as_f64),
+            max: obj.get("max").and_then(Value::as_f64),
+            kind,
+        });
     }
+    out
+}
+
+/// A setting's value as text, for `${user_config.KEY}`. Lists join with commas.
+fn value_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|i| {
+                i.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| i.to_string())
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Checks one value against its field. Returns the value to store.
+fn check_value(f: &ConfigField, v: &Value) -> Result<Value, String> {
+    let name = &f.title;
+    match f.kind.as_str() {
+        "number" => {
+            let n = v
+                .as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+                .ok_or_else(|| format!("{name} must be a number"))?;
+            if f.min.is_some_and(|m| n < m) || f.max.is_some_and(|m| n > m) {
+                return Err(format!(
+                    "{name} must be between {} and {}",
+                    f.min.map(|m| m.to_string()).unwrap_or("…".into()),
+                    f.max.map(|m| m.to_string()).unwrap_or("…".into())
+                ));
+            }
+            Ok(serde_json::json!(n))
+        }
+        "boolean" => v
+            .as_bool()
+            .or_else(|| v.as_str().map(|s| s == "true"))
+            .map(Value::Bool)
+            .ok_or_else(|| format!("{name} must be on or off")),
+        _ if f.multiple => {
+            let items: Vec<String> = match v {
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect(),
+                Value::String(s) => s
+                    .split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect(),
+                _ => return Err(format!("{name} must be a list")),
+            };
+            Ok(serde_json::json!(items))
+        }
+        _ => {
+            let s = v
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| value_text(v));
+            if !f.options.is_empty() && !s.is_empty() && !f.options.contains(&s) {
+                return Err(format!("{name} must be one of {}", f.options.join(", ")));
+            }
+            Ok(Value::String(s))
+        }
+    }
+}
+
+fn is_empty(v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::String(s) => s.trim().is_empty(),
+        Value::Array(a) => a.is_empty(),
+        _ => false,
+    }
+}
+
+/// Saves settings onto `inst`: plain ones in `config`, sensitive ones in the
+/// Keychain. A sensitive field left empty keeps what was saved.
+/// Values are checked against the field's type, range and options.
+fn apply_config(
+    inst: &mut Installed,
+    plugin: &Plugin,
+    given: &BTreeMap<String, Value>,
+) -> AppResult<()> {
+    let mut config = BTreeMap::new();
+    let mut secrets_set: Vec<String> = Vec::new();
+    let mut to_save: Vec<(String, String)> = Vec::new();
+    for f in &plugin.user_config {
+        let v = given.get(&f.key).filter(|v| !is_empty(v));
+        if f.sensitive {
+            match v {
+                Some(v) => {
+                    to_save.push((
+                        f.key.clone(),
+                        value_text(&check_value(f, v).map_err(AppError::Other)?),
+                    ));
+                    secrets_set.push(f.key.clone());
+                }
+                None if inst.secrets.contains(&f.key) => secrets_set.push(f.key.clone()),
+                // A required setting left empty doesn't block the install:
+                // servers that name it stay stopped until it's filled in.
+                None => {}
+            }
+        } else {
+            if let Some(v) = v {
+                config.insert(f.key.clone(), check_value(f, v).map_err(AppError::Other)?);
+            }
+        }
+    }
+    for (key, value) in to_save {
+        crate::secrets::set(&crate::secrets::plugin_account(&inst.id, &key), &value)?;
+    }
+    // Secrets the plugin no longer asks for go.
+    for old in &inst.secrets {
+        if !secrets_set.contains(old) {
+            crate::secrets::delete(&crate::secrets::plugin_account(&inst.id, old));
+        }
+    }
+    inst.config = config;
+    inst.secrets = secrets_set;
+    Ok(())
+}
+
+/// Every setting's value as text, with defaults. Sensitive values come from
+/// the Keychain only when `with_secrets`.
+pub fn config_values(
+    inst: &Installed,
+    plugin: &Plugin,
+    with_secrets: bool,
+) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for f in &plugin.user_config {
+        let v = if f.sensitive {
+            if !with_secrets {
+                continue;
+            }
+            // A value typed in for a try run sits in `config`; saved ones are
+            // in the Keychain.
+            inst.config
+                .get(&f.key)
+                .map(value_text)
+                .or_else(|| crate::secrets::get(&crate::secrets::plugin_account(&inst.id, &f.key)))
+        } else {
+            inst.config.get(&f.key).map(value_text)
+        };
+        if let Some(v) = v.or_else(|| f.default.as_ref().map(value_text)) {
+            out.insert(f.key.clone(), v);
+        }
+    }
+    out
+}
+
+/// Settings a server names that have no value yet.
+pub fn missing_settings(inst: &Installed, plugin: &Plugin, server: &PluginServer) -> Vec<String> {
+    let have = config_values(inst, plugin, true);
+    server
+        .needs_settings
+        .iter()
+        .filter(|k| !have.contains_key(*k))
+        .cloned()
+        .collect()
+}
+
+/// Replaces `${user_config.KEY}`. Names with no value become empty, or the
+/// placeholder `[KEY]` when `placeholder` is set (for text a model reads).
+fn expand_user_config(
+    text: &str,
+    values: &HashMap<String, String>,
+    sensitive: &[String],
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    const OPEN: &str = "${user_config.";
+    while let Some(i) = rest.find(OPEN) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + OPEN.len()..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[i..]);
+            return out;
+        };
+        let key = &after[..end];
+        if sensitive.iter().any(|k| k == key) {
+            out.push_str(&format!("[{key}: kept secret]"));
+        } else {
+            out.push_str(values.get(key).map(String::as_str).unwrap_or(""));
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -893,9 +1212,32 @@ pub fn set_server(data_dir: &Path, id: &str, server: &str, on: bool) -> AppResul
     Ok(inst)
 }
 
+/// The plain settings saved for a plugin (secrets stay in the Keychain).
+pub fn config_of(data_dir: &Path, id: &str) -> AppResult<BTreeMap<String, Value>> {
+    Ok(get(data_dir, id)?.config)
+}
+
+/// Saves a plugin's settings.
+pub fn configure(
+    data_dir: &Path,
+    id: &str,
+    config: &BTreeMap<String, Value>,
+) -> AppResult<Installed> {
+    let mut inst = get(data_dir, id)?;
+    let plugin = load(data_dir, &inst)?;
+    apply_config(&mut inst, &plugin, config)?;
+    write_installed(data_dir, &inst)?;
+    Ok(inst)
+}
+
 /// Removes a plugin. Its data folder goes too unless `keep_data`.
 pub fn remove(data_dir: &Path, id: &str, keep_data: bool) -> AppResult<()> {
-    get(data_dir, id)?;
+    let inst = get(data_dir, id)?;
+    if !keep_data {
+        for key in &inst.secrets {
+            crate::secrets::delete(&crate::secrets::plugin_account(id, key));
+        }
+    }
     std::fs::remove_dir_all(install_dir(data_dir, id)).map_err(io)?;
     if !keep_data {
         let _ = std::fs::remove_dir_all(data_folder(data_dir, id));
@@ -966,14 +1308,17 @@ pub fn vars(data_dir: &Path, inst: &Installed, project: Option<&str>) -> HashMap
 pub fn server_config(
     data_dir: &Path,
     inst: &Installed,
+    plugin: &Plugin,
     server: &PluginServer,
     project: Option<&str>,
 ) -> ServerConfig {
     let vars = vars(data_dir, inst, project);
+    let values = config_values(inst, plugin, true);
+    let fill = |t: &str| expand(&expand_user_config(t, &values, &[]), &vars);
     let mut env: HashMap<String, String> = server
         .env
         .iter()
-        .map(|(k, v)| (k.clone(), expand(v, &vars)))
+        .map(|(k, v)| (k.clone(), fill(v)))
         .collect();
     for (k, v) in &vars {
         env.entry(k.clone()).or_insert_with(|| v.clone());
@@ -981,7 +1326,7 @@ pub fn server_config(
     let mut headers: HashMap<String, String> = server
         .headers
         .iter()
-        .map(|(k, v)| (k.clone(), expand(v, &vars)))
+        .map(|(k, v)| (k.clone(), fill(v)))
         .collect();
     // An Authorization header goes through the token field, as for the
     // person's own servers.
@@ -996,15 +1341,15 @@ pub fn server_config(
     ServerConfig {
         id: server_id(&inst.id, &server.name),
         name,
-        command: expand(&server.command, &vars),
-        args: server.args.iter().map(|a| expand(a, &vars)).collect(),
+        command: fill(&server.command),
+        args: server.args.iter().map(|a| fill(a)).collect(),
         env: if server.is_http() {
             HashMap::new()
         } else {
             env
         },
         enabled: true,
-        url: server.url.as_ref().map(|u| expand(u, &vars)),
+        url: server.url.as_ref().map(|u| fill(u)),
         headers: if server.is_http() {
             headers
         } else {
@@ -1023,8 +1368,11 @@ pub fn active_servers(data_dir: &Path, project: Option<&str>) -> Vec<ServerConfi
             continue;
         };
         for s in plugin.servers.iter().filter(|s| inst.approved(s)) {
+            if !missing_settings(&inst, &plugin, s).is_empty() {
+                continue;
+            }
             let _ = std::fs::create_dir_all(data_folder(data_dir, &inst.id));
-            out.push(server_config(data_dir, &inst, s, project));
+            out.push(server_config(data_dir, &inst, &plugin, s, project));
         }
     }
     out
@@ -1058,6 +1406,13 @@ pub fn skills(data_dir: &Path) -> Vec<skills::Skill> {
             continue;
         };
         let vars = vars(data_dir, &inst, None);
+        let values = config_values(&inst, &plugin, false);
+        let sensitive: Vec<String> = plugin
+            .user_config
+            .iter()
+            .filter(|f| f.sensitive)
+            .map(|f| f.key.clone())
+            .collect();
         for ps in &plugin.skills {
             let path = root.join(&ps.path);
             let skill = if ps.kind == "command" {
@@ -1071,7 +1426,8 @@ pub fn skills(data_dir: &Path) -> Vec<skills::Skill> {
             skill.name = ps.name.clone();
             skill.source = "plugin".into();
             skill.plugin = Some(inst.id.clone());
-            skill.body = expand_plugin_vars(&skill.body, &vars);
+            skill.body =
+                expand_user_config(&expand_plugin_vars(&skill.body, &vars), &values, &sensitive);
             out.push(skill);
         }
     }
@@ -1145,12 +1501,20 @@ fn preview_for(
         git_ref: None,
         sha: None,
         skipped: Vec::new(),
-        update_of: before.map(|b| match b.origin {
-            Origin::Github { sha, .. } => sha,
+        update_of: before.as_ref().map(|b| match &b.origin {
+            Origin::Github { sha, .. } => sha.clone(),
             Origin::Local { .. } => "local".into(),
         }),
         servers_on,
         conflict,
+        saved_config: before
+            .as_ref()
+            .map(|b| b.config.clone())
+            .unwrap_or_default(),
+        saved_secrets: before
+            .as_ref()
+            .map(|b| b.secrets.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -1422,7 +1786,8 @@ pub fn install(
     let installed_at = get(data_dir, &preview.id)
         .map(|b| b.installed_at)
         .unwrap_or_else(|_| chrono::Utc::now().to_rfc3339());
-    let inst = Installed {
+    let before = get(data_dir, &preview.id).ok();
+    let mut inst = Installed {
         id: preview.id.clone(),
         name: preview.plugin.title().to_string(),
         origin,
@@ -1430,7 +1795,13 @@ pub fn install(
         enabled: true,
         skills_on: choice.skills,
         servers,
+        config: before
+            .as_ref()
+            .map(|b| b.config.clone())
+            .unwrap_or_default(),
+        secrets: before.map(|b| b.secrets).unwrap_or_default(),
     };
+    apply_config(&mut inst, &preview.plugin, &choice.config)?;
     // Build the new install beside the old one, then swap.
     let fresh = staging_root(data_dir).join(format!("{}-install", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&fresh).map_err(io)?;
@@ -1459,6 +1830,7 @@ pub fn staged_server(
     staging: Option<&str>,
     local: Option<&str>,
     name: &str,
+    config: &BTreeMap<String, Value>,
 ) -> AppResult<ServerConfig> {
     let (root, id) = match (staging, local) {
         (Some(s), _) => {
@@ -1490,8 +1862,21 @@ pub fn staged_server(
         enabled: true,
         skills_on: false,
         servers: Vec::new(),
+        config: config
+            .iter()
+            .filter(|(_, v)| !is_empty(v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        secrets: Vec::new(),
     };
-    let mut cfg = server_config(data_dir, &inst, server, None);
+    let missing = missing_settings(&inst, &plugin, server);
+    if !missing.is_empty() {
+        return Err(AppError::Other(format!(
+            "Fill in {} to try this server",
+            missing.join(", ")
+        )));
+    }
+    let mut cfg = server_config(data_dir, &inst, &plugin, server, None);
     cfg.id = format!("{SERVER_ID_PREFIX}try:{id}:{name}");
     Ok(cfg)
 }
@@ -1536,12 +1921,14 @@ mod tests {
                     ".claude-plugin/plugin.json",
                     r#"{"name":"deploy-tools","displayName":"Deploy Tools","version":"1.2.0",
                         "description":"Deploy things","author":{"name":"Example"},
+                        "userConfig":{"api_token":{"title":"API token","sensitive":true,"required":true},
+                          "region":{"type":"string","options":["eu","us"],"default":"eu"}},
                         "mcpServers":{"api":{"command":"node","args":["${CLAUDE_PLUGIN_ROOT}/server.js"],
                           "env":{"DATA":"${CLAUDE_PLUGIN_DATA}","TOKEN":"${user_config.api_token}"}}}}"#,
                 ),
                 (
                     "skills/release-notes/SKILL.md",
-                    "---\nname: release-notes\ndescription: Write release notes\n---\nRead ${CLAUDE_PLUGIN_ROOT}/notes.md and use the Bash tool.",
+                    "---\nname: release-notes\ndescription: Write release notes\n---\nRead ${CLAUDE_PLUGIN_ROOT}/notes.md and use the Bash tool. Region ${user_config.region}, token ${user_config.api_token}.",
                 ),
                 (
                     "commands/status.md",
@@ -1688,6 +2075,7 @@ mod tests {
             &Choice {
                 skills: true,
                 servers: vec!["docs".into()],
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1697,7 +2085,21 @@ mod tests {
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].id, "plugin:deploy-tools:docs");
         assert_eq!(active[0].env["CLAUDE_PROJECT_DIR"], "/proj");
+        // `api` needs the token first: approved but not started without it.
         set_server(&data, &inst.id, "api", true).unwrap();
+        assert!(
+            active_servers(&data, None)
+                .iter()
+                .all(|c| !c.id.ends_with(":api"))
+        );
+        let inst = configure(
+            &data,
+            &inst.id,
+            &BTreeMap::from([("api_token".to_string(), serde_json::json!("s3cret"))]),
+        )
+        .unwrap();
+        assert_eq!(inst.secrets, vec!["api_token"]);
+        assert!(!serde_json::to_string(&inst).unwrap().contains("s3cret"));
         let api = active_servers(&data, None)
             .into_iter()
             .find(|c| c.id.ends_with(":api"))
@@ -1707,10 +2109,17 @@ mod tests {
             format!("{}/server.js", Path::new(&local).display())
         );
         assert!(api.env["DATA"].ends_with("plugin-data/deploy-tools"));
+        assert_eq!(api.env["TOKEN"], "s3cret");
         // Skills come through, commands slash-only, plugin root filled in.
         let sk = skills(&data);
         assert_eq!(sk.len(), 2);
         assert!(sk[0].body.contains(&format!("{local}/notes.md")));
+        // Plain settings reach skills, with defaults; secrets never do.
+        assert!(
+            sk[0]
+                .body
+                .contains("Region eu, token [api_token: kept secret].")
+        );
         assert_eq!(sk[1].invocation, skills::MANUAL);
         assert_eq!(sk[0].plugin.as_deref(), Some("deploy-tools"));
         // The folder changes what `docs` runs: it stops until approved again.
@@ -1736,10 +2145,108 @@ mod tests {
         assert!(skills(&data).is_empty());
         remove(&data, "deploy-tools", false).unwrap();
         assert!(list(&data).is_empty());
+        assert_eq!(
+            crate::secrets::get(&crate::secrets::plugin_account("deploy-tools", "api_token")),
+            None,
+            "removing a plugin forgets its secrets"
+        );
         assert!(
             src.join("server.js").exists(),
             "a local plugin's folder is never touched"
         );
+    }
+
+    #[test]
+    fn settings_are_checked_and_secrets_kept() {
+        use serde_json::json;
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let src = tmp.path().join("src");
+        write(
+            &src,
+            &[(
+                "plugin.json",
+                r#"{"name":"tuned","userConfig":{
+                    "key":{"sensitive":true,"required":true},
+                    "count":{"type":"number","min":1,"max":5},
+                    "on":{"type":"boolean","default":true},
+                    "tags":{"type":"string","multiple":true},
+                    "mode":{"type":"string","options":["a","b"]},
+                    "bad":{"type":"colour"}
+                }}"#,
+            )],
+        );
+        let preview = preview_local(&data, &src).unwrap();
+        let p = &preview.plugin;
+        assert_eq!(p.user_config.len(), 5);
+        assert!(
+            p.problems
+                .iter()
+                .any(|x| x.contains("unknown type `colour`"))
+        );
+        let local = preview.local.clone().unwrap();
+        let choose = |config: serde_json::Value| Choice {
+            skills: true,
+            servers: vec![],
+            config: serde_json::from_value(config).unwrap(),
+        };
+        for (bad, why) in [
+            (json!({"key":"k","count":9}), "between 1 and 5"),
+            (json!({"key":"k","count":"many"}), "number"),
+            (json!({"key":"k","mode":"c"}), "one of a, b"),
+        ] {
+            let err = install(&data, None, Some(&local), &choose(bad)).unwrap_err();
+            assert!(err.to_string().contains(why), "{err} should say {why}");
+        }
+        let inst = install(
+            &data,
+            None,
+            Some(&local),
+            &choose(json!({"key":"k1","count":"3","tags":"x, y","mode":"b"})),
+        )
+        .unwrap();
+        assert_eq!(inst.config["count"], json!(3.0));
+        assert_eq!(inst.config["tags"], json!(["x", "y"]));
+        assert!(!inst.config.contains_key("key"));
+        let plugin = load(&data, &inst).unwrap();
+        let values = config_values(&inst, &plugin, false);
+        assert_eq!(values["tags"], "x,y");
+        assert_eq!(values["on"], "true");
+        assert!(!values.contains_key("key"));
+        assert_eq!(config_values(&inst, &plugin, true)["key"], "k1");
+        // Leaving the secret empty keeps it; the preview says it's saved.
+        let inst = configure(&data, "tuned", &BTreeMap::from([("key".into(), json!(""))])).unwrap();
+        assert_eq!(inst.secrets, vec!["key"]);
+        assert!(
+            inst.config.is_empty(),
+            "plain settings sent are the settings kept"
+        );
+        assert_eq!(
+            preview_local(&data, &src).unwrap().saved_secrets,
+            vec!["key"]
+        );
+        remove(&data, "tuned", true).unwrap();
+        assert_eq!(
+            crate::secrets::get(&crate::secrets::plugin_account("tuned", "key")).as_deref(),
+            Some("k1"),
+            "--keep-data keeps secrets too"
+        );
+        crate::secrets::delete(&crate::secrets::plugin_account("tuned", "key"));
+    }
+
+    #[test]
+    fn undeclared_settings_are_a_problem() {
+        let tmp = Tmp::new();
+        write(
+            tmp.path(),
+            &[(
+                ".mcp.json",
+                r#"{"mcpServers":{"s":{"command":"x","env":{"A":"${user_config.nope}"}}}}"#,
+            )],
+        );
+        let p = scan(tmp.path()).unwrap();
+        assert!(p.problems.iter().any(|x| x.contains("user_config.nope")));
+        assert_eq!(p.servers[0].needs_settings, vec!["nope"]);
     }
 
     #[test]
@@ -1756,6 +2263,7 @@ mod tests {
             &Choice {
                 skills: false,
                 servers: vec!["remote".into()],
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1800,6 +2308,7 @@ mod tests {
             &Choice {
                 skills: true,
                 servers: vec![],
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1853,6 +2362,7 @@ mod tests {
             &Choice {
                 skills: true,
                 servers: vec!["clock".into()],
+                ..Default::default()
             },
         )
         .unwrap();

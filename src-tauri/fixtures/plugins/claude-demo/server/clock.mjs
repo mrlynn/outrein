@@ -33,7 +33,7 @@ rl.on("line", (line) => {
       },
     });
   } else if (req.method === "tools/call") {
-    const text = req.params?.name === "data_dir" ? String(process.env.CLOCK_DATA) : new Date().toISOString();
+    const text = req.params?.name === "data_dir" ? String(process.env.CLOCK_DATA) : `${process.env.CLOCK_LABEL ?? ""} ${new Date().toISOString()}`.trim();
     send({ jsonrpc: "2.0", id: req.id, result: { content: [{ type: "text", text }] } });
   } else {
     send({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "method not found" } });
