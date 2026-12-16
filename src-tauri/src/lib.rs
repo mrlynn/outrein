@@ -46,6 +46,7 @@ mod library;
 mod lineage;
 mod links;
 mod llmjson;
+mod marketplace;
 mod mcp;
 mod memory;
 mod menu;
@@ -1960,6 +1961,50 @@ fn remove_skill_pack(state: State<'_, AppState>, id: String) -> AppResult<()> {
 
 // ---- Plugins (plugins.rs) ----
 
+#[tauri::command]
+fn list_marketplaces(state: State<'_, AppState>) -> Vec<marketplace::Marketplace> {
+    marketplace::list(&state.data_dir)
+}
+
+/// Reads a marketplace (owner/repo, a github.com link, a folder, or an https
+/// link to its marketplace.json) and saves it.
+#[tauri::command]
+async fn add_marketplace(
+    state: State<'_, AppState>,
+    source: String,
+) -> AppResult<marketplace::Marketplace> {
+    marketplace::add(&state.http, &state.data_dir, &source).await
+}
+
+#[tauri::command]
+async fn refresh_marketplace(
+    state: State<'_, AppState>,
+    name: String,
+) -> AppResult<marketplace::Marketplace> {
+    marketplace::refresh(&state.http, &state.data_dir, &name).await
+}
+
+#[tauri::command]
+fn remove_marketplace(state: State<'_, AppState>, name: String) -> AppResult<()> {
+    marketplace::remove(&state.data_dir, &name)
+}
+
+/// Stages one plugin of a marketplace for the install dialog.
+#[tauri::command]
+async fn preview_marketplace_plugin(
+    state: State<'_, AppState>,
+    marketplace: String,
+    plugin: String,
+) -> AppResult<plugins::PluginPreview> {
+    marketplace::preview_entry(&state.http, &state.data_dir, &marketplace, &plugin).await
+}
+
+/// Looks for updates to every GitHub and marketplace plugin now.
+#[tauri::command]
+async fn check_plugin_updates(state: State<'_, AppState>) -> AppResult<plugins::UpdateState> {
+    Ok(plugins::check_all(&state.http, &state.data_dir, true).await)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PluginServerView {
@@ -1988,6 +2033,8 @@ struct PluginView {
     hooks_on: bool,
     /// Its hooks were approved, but have changed since: they don't run.
     hooks_changed: bool,
+    /// A newer commit, found by the daily check.
+    update: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -2027,6 +2074,7 @@ async fn sync_plugin(state: &AppState, id: &str) {
 #[tauri::command]
 async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> {
     let tools = state.mcp.tools().await;
+    let updates = plugins::updates(&state.data_dir);
     let mut out = Vec::new();
     for installed in plugins::list(&state.data_dir) {
         let (plugin, error) = match plugins::load(&state.data_dir, &installed) {
@@ -2053,6 +2101,7 @@ async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> 
                 }
             })
             .collect();
+        let update = updates.available.get(&installed.id).cloned();
         let hooks_on = plugin.as_ref().is_some_and(|p| installed.hooks_approved(p));
         let hooks_changed = plugin.as_ref().is_some_and(|p| installed.hooks_changed(p));
         out.push(PluginView {
@@ -2062,6 +2111,7 @@ async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> 
             servers,
             hooks_on,
             hooks_changed,
+            update,
         });
     }
     Ok(out)
@@ -4837,6 +4887,16 @@ pub fn run() {
                     let _ = state.mcp.start(&s).await;
                 }
             });
+            // Look for plugin updates once a day (checked hourly, nothing installs).
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+                loop {
+                    tick.tick().await;
+                    let state = handle.state::<AppState>();
+                    plugins::check_all(&state.http, &state.data_dir, false).await;
+                }
+            });
             // Sleep on a schedule or after idle time: checked once a minute.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -5069,6 +5129,12 @@ pub fn run() {
             set_plugin_skills,
             set_plugin_server,
             set_plugin_agents,
+            list_marketplaces,
+            add_marketplace,
+            refresh_marketplace,
+            remove_marketplace,
+            preview_marketplace_plugin,
+            check_plugin_updates,
             set_plugin_hooks,
             restart_plugin,
             remove_plugin,

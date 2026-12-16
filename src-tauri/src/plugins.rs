@@ -254,6 +254,10 @@ pub struct Installed {
     /// The hooks hash the person approved. Hooks run only while it matches.
     #[serde(default)]
     pub hooks: Option<String>,
+    /// `plugin@marketplace`, when installed from a marketplace: updates are
+    /// looked for there.
+    #[serde(default)]
+    pub marketplace: Option<String>,
 }
 
 fn on_by_default() -> bool {
@@ -311,6 +315,9 @@ pub struct PluginPreview {
     /// Hooks were on before and haven't changed.
     #[serde(default)]
     pub hooks_on: bool,
+    /// `plugin@marketplace`, when it comes from a marketplace.
+    #[serde(default)]
+    pub marketplace: Option<String>,
     /// Another plugin already has this id.
     pub conflict: Option<String>,
     /// Settings saved by the install this replaces, to fill the form with.
@@ -334,6 +341,9 @@ pub struct Choice {
     /// Run its hooks. Defaults to off.
     #[serde(default)]
     pub hooks: bool,
+    /// `plugin@marketplace` it was picked from, if any.
+    #[serde(default)]
+    pub marketplace: Option<String>,
     /// Plugin settings. A sensitive one left out (or empty) keeps the saved value.
     #[serde(default)]
     pub config: BTreeMap<String, Value>,
@@ -2011,6 +2021,7 @@ fn preview_for(
     let hooks_on = before.as_ref().is_some_and(|b| b.hooks_approved(&plugin));
     PluginPreview {
         hooks_on,
+        marketplace: None,
         staging: None,
         local,
         id,
@@ -2141,7 +2152,7 @@ pub fn is_local(input: &str) -> bool {
     t.starts_with('/') || t.starts_with("~/") || t.starts_with("./") || t.starts_with("file://")
 }
 
-fn local_path(input: &str) -> PathBuf {
+pub fn local_path(input: &str) -> PathBuf {
     let t = input.trim().trim_start_matches("file://");
     if let Some(rest) = t.strip_prefix("~/")
         && let Some(home) = dirs::home_dir()
@@ -2160,10 +2171,106 @@ pub async fn preview(
     if is_local(input) {
         return preview_local(data_dir, &local_path(input));
     }
+    if let Some((plugin, market)) = crate::marketplace::split_id(input) {
+        return crate::marketplace::preview_entry(http, data_dir, market, plugin).await;
+    }
     let source = skillpacks::parse_source(input)?;
-    let (git_ref, sha) = skillpacks::resolve(http, &source).await?;
-    let bytes = skillpacks::download(http, &source, &sha).await?;
-    stage(data_dir, &source, &git_ref, &sha, &bytes)
+    preview_source(http, data_dir, &source).await
+}
+
+/// Downloads and stages a plugin from GitHub.
+pub async fn preview_source(
+    http: &reqwest::Client,
+    data_dir: &Path,
+    source: &PackSource,
+) -> AppResult<PluginPreview> {
+    let (git_ref, sha) = skillpacks::resolve(http, source).await?;
+    let bytes = skillpacks::download(http, source, &sha).await?;
+    stage(data_dir, source, &git_ref, &sha, &bytes)
+}
+
+const UPDATES: &str = ".updates.json";
+const UPDATE_EVERY_HOURS: i64 = 24;
+
+/// What the daily update check found.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateState {
+    pub checked_at: String,
+    /// Plugin id → the newer commit.
+    pub available: BTreeMap<String, String>,
+    /// Plugin id → why it couldn't be checked.
+    #[serde(default)]
+    pub failed: BTreeMap<String, String>,
+}
+
+pub fn updates(data_dir: &Path) -> UpdateState {
+    std::fs::read_to_string(plugins_root(data_dir).join(UPDATES))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn write_updates(data_dir: &Path, u: &UpdateState) {
+    let _ = std::fs::create_dir_all(plugins_root(data_dir));
+    let _ = std::fs::write(
+        plugins_root(data_dir).join(UPDATES),
+        serde_json::to_string_pretty(u).unwrap_or_default(),
+    );
+}
+
+/// Checks every GitHub and marketplace plugin for a newer commit, at most
+/// once a day unless `force`. Nothing is installed: an update still goes
+/// through the dialog, where anything that runs and changed starts off.
+pub async fn check_all(http: &reqwest::Client, data_dir: &Path, force: bool) -> UpdateState {
+    let before = updates(data_dir);
+    let due = chrono::DateTime::parse_from_rfc3339(&before.checked_at)
+        .map(|t| chrono::Utc::now().signed_duration_since(t).num_hours() >= UPDATE_EVERY_HOURS)
+        .unwrap_or(true);
+    let remote: Vec<Installed> = list(data_dir)
+        .into_iter()
+        .filter(|i| matches!(i.origin, Origin::Github { .. }))
+        .collect();
+    if (!force && !due) || remote.is_empty() {
+        return before;
+    }
+    let mut out = UpdateState {
+        checked_at: chrono::Utc::now().to_rfc3339(),
+        ..Default::default()
+    };
+    for inst in remote {
+        match check_update(http, data_dir, &inst.id).await {
+            Ok(c) if !c.up_to_date => {
+                out.available.insert(inst.id.clone(), c.latest);
+            }
+            Ok(_) => {}
+            Err(e) => {
+                out.failed.insert(inst.id.clone(), e.to_string());
+            }
+        }
+    }
+    write_updates(data_dir, &out);
+    out
+}
+
+/// An install or update clears what the check found for that plugin.
+fn clear_update(data_dir: &Path, id: &str) {
+    let mut u = updates(data_dir);
+    if u.available.remove(id).is_some() {
+        write_updates(data_dir, &u);
+    }
+}
+
+/// Writes a staged preview back after a change (a local one has no file).
+pub fn save_preview(data_dir: &Path, preview: &PluginPreview) -> AppResult<()> {
+    let Some(staging) = &preview.staging else {
+        return Ok(());
+    };
+    std::fs::write(
+        staging_dir(data_dir, staging)?.join(PREVIEW),
+        serde_json::to_string_pretty(preview).unwrap_or_default(),
+    )
+    .map_err(io)
 }
 
 /// The newest version of an installed plugin, staged (GitHub) or re-read (local).
@@ -2173,6 +2280,18 @@ pub async fn preview_update(
     id: &str,
 ) -> AppResult<PluginPreview> {
     let inst = get(data_dir, id)?;
+    if let Some(m) = &inst.marketplace {
+        let (target, _) = crate::marketplace::latest(http, data_dir, m).await?;
+        let mut preview = match target {
+            crate::marketplace::Target::Github(source) => {
+                preview_source(http, data_dir, &source).await?
+            }
+            crate::marketplace::Target::Local(path) => preview_local(data_dir, &path)?,
+        };
+        preview.marketplace = Some(m.clone());
+        save_preview(data_dir, &preview)?;
+        return Ok(preview);
+    }
     match &inst.origin {
         Origin::Local { path } => preview_local(data_dir, Path::new(path)),
         Origin::Github {
@@ -2194,6 +2313,17 @@ pub async fn check_update(
     id: &str,
 ) -> AppResult<skillpacks::UpdateCheck> {
     let inst = get(data_dir, id)?;
+    if let Some(m) = &inst.marketplace
+        && let Origin::Github { sha, .. } = &inst.origin
+    {
+        let (_, latest) = crate::marketplace::latest(http, data_dir, m).await?;
+        return Ok(skillpacks::UpdateCheck {
+            id: inst.id.clone(),
+            up_to_date: &latest == sha,
+            current: sha.clone(),
+            latest,
+        });
+    }
     match &inst.origin {
         Origin::Local { .. } => Ok(skillpacks::UpdateCheck {
             id: inst.id.clone(),
@@ -2320,6 +2450,7 @@ pub fn install(
             .unwrap_or_default(),
         secrets: before.map(|b| b.secrets).unwrap_or_default(),
         agents_on: choice.agents,
+        marketplace: choice.marketplace.clone().or(preview.marketplace.clone()),
         hooks: (choice.hooks && !preview.plugin.hooks_hash.is_empty())
             .then(|| preview.plugin.hooks_hash.clone()),
     };
@@ -2343,6 +2474,7 @@ pub fn install(
         let _ = std::fs::remove_dir_all(dir);
     }
     std::fs::create_dir_all(data_folder(data_dir, &inst.id)).map_err(io)?;
+    clear_update(data_dir, &inst.id);
     Ok(inst)
 }
 
@@ -2386,6 +2518,7 @@ pub fn staged_server(
         servers: Vec::new(),
         agents_on: false,
         hooks: None,
+        marketplace: None,
         config: config
             .iter()
             .filter(|(_, v)| !is_empty(v))
@@ -2889,6 +3022,34 @@ mod tests {
                 std::fs::copy(e.path(), target).unwrap();
             }
         }
+    }
+
+    #[tokio::test]
+    async fn update_check_skips_local_plugins_and_install_clears_it() {
+        let tmp = Tmp::new();
+        let data = tmp.path().join("data");
+        let local = fixture("claude-demo")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        install(&data, None, Some(&local), &Choice::default()).unwrap();
+        write_updates(
+            &data,
+            &UpdateState {
+                checked_at: "2000-01-01T00:00:00Z".into(),
+                available: BTreeMap::from([("claude-demo".to_string(), "abc".to_string())]),
+                ..Default::default()
+            },
+        );
+        // Only local plugins: nothing to ask GitHub, the state is left as it was.
+        let http = reqwest::Client::new();
+        assert_eq!(
+            check_all(&http, &data, true).await.checked_at,
+            "2000-01-01T00:00:00Z"
+        );
+        install(&data, None, Some(&local), &Choice::default()).unwrap();
+        assert!(updates(&data).available.is_empty());
     }
 
     #[test]

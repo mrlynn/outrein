@@ -689,6 +689,8 @@ export interface InstalledPlugin {
   agentsOn: boolean;
   /** The hooks hash the person approved. */
   hooks: string | null;
+  /** `plugin@marketplace`, when installed from a marketplace. */
+  marketplace?: string | null;
 }
 
 export interface PluginServerView extends PluginServer {
@@ -712,6 +714,8 @@ export interface PluginView {
   hooksOn: boolean;
   /** Its hooks were approved but changed since, so they don't run. */
   hooksChanged: boolean;
+  /** A newer commit the daily check found. */
+  update?: string | null;
 }
 
 export interface PluginPreview {
@@ -728,6 +732,8 @@ export interface PluginPreview {
   serversOn: string[];
   /** Hooks were on before and haven't changed. */
   hooksOn: boolean;
+  /** `plugin@marketplace`, when picked from a marketplace. */
+  marketplace?: string | null;
   conflict: string | null;
   /** Settings saved by the install this replaces, to fill the form. */
   savedConfig: PluginConfig;
@@ -742,8 +748,51 @@ export interface PluginChoice {
   agents: boolean;
   /** Run its hooks. */
   hooks: boolean;
+  /** `plugin@marketplace` it was picked from. */
+  marketplace?: string | null;
   /** A secret left empty keeps the saved one. */
   config: PluginConfig;
+}
+
+export type MarketOrigin =
+  | { kind: "github"; source: PackSource; gitRef: string; sha: string; path: string }
+  | { kind: "local"; path: string }
+  | { kind: "url"; url: string };
+
+/** One plugin a marketplace lists. */
+export interface MarketEntry {
+  name: string;
+  displayName: string | null;
+  description: string | null;
+  version: string | null;
+  category: string | null;
+  tags: string[];
+  author: string | null;
+  homepage: string | null;
+  source: unknown;
+  /** Where it comes from, for people. */
+  from: string;
+  /** Why it can't be installed here, if it can't. */
+  whyNot: string | null;
+}
+
+export interface Marketplace {
+  name: string;
+  description: string | null;
+  owner: string | null;
+  origin: MarketOrigin;
+  input: string;
+  addedAt: string;
+  refreshedAt: string;
+  pluginRoot: string;
+  plugins: MarketEntry[];
+  problems: string[];
+}
+
+export interface PluginUpdates {
+  checkedAt: string;
+  available: Record<string, string>;
+  failed: Record<string, string>;
 }
 
 export interface TriedServer {
@@ -2634,6 +2683,13 @@ export const api = {
     invoke<void>("set_plugin_server", { id, server, enabled }),
   setPluginAgents: (id: string, enabled: boolean) => invoke<void>("set_plugin_agents", { id, enabled }),
   setPluginHooks: (id: string, enabled: boolean) => invoke<void>("set_plugin_hooks", { id, enabled }),
+  listMarketplaces: () => invoke<Marketplace[]>("list_marketplaces"),
+  addMarketplace: (source: string) => invoke<Marketplace>("add_marketplace", { source }),
+  refreshMarketplace: (name: string) => invoke<Marketplace>("refresh_marketplace", { name }),
+  removeMarketplace: (name: string) => invoke<void>("remove_marketplace", { name }),
+  previewMarketplacePlugin: (marketplace: string, plugin: string) =>
+    invoke<PluginPreview>("preview_marketplace_plugin", { marketplace, plugin }),
+  checkPluginUpdates: () => invoke<PluginUpdates>("check_plugin_updates"),
   restartPlugin: (id: string) => invoke<void>("restart_plugin", { id }),
   removePlugin: (id: string, keepData: boolean) => invoke<void>("remove_plugin", { id, keepData }),
   checkPluginUpdate: (id: string) => invoke<PackUpdateCheck>("check_plugin_update", { id }),

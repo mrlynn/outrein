@@ -5,6 +5,8 @@ import { api, type PluginPreview, type PluginView, type TriedServer } from "../a
 import { statusChip } from "./McpServersSection";
 import { FORMAT_LABEL, PluginDialog, hookLabel } from "./PluginDialog";
 import { PluginConfigDialog } from "./PluginConfigForm";
+import { MarketplaceSection } from "./MarketplaceSection";
+import type { Marketplace } from "../api";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -20,6 +22,10 @@ interface Props {
   startAdding?: boolean;
   /** Open this plugin's settings at once (preview harness). */
   startConfiguring?: string;
+  /** Fixed marketplaces for the preview and tests. */
+  marketsFixture?: Marketplace[];
+  /** Open this marketplace's list at once (preview harness). */
+  startBrowsing?: string;
 }
 
 function plural(n: number, one: string, many = `${one}s`) {
@@ -30,10 +36,22 @@ function plural(n: number, one: string, many = `${one}s`) {
  * Settings › Plugins: everything installed, a switch for each plugin and for
  * each of its MCP servers, and Add / Update / Remove.
  */
-export function PluginsSection({ onToolsChanged, fixture, previewFixture, previewTried, startAdding = false, startConfiguring }: Props) {
+export function PluginsSection({
+  onToolsChanged,
+  fixture,
+  previewFixture,
+  previewTried,
+  startAdding = false,
+  startConfiguring,
+  marketsFixture,
+  startBrowsing,
+}: Props) {
   const [plugins, setPlugins] = useState<PluginView[]>(fixture ?? []);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ updateId: string | null } | null>(startAdding ? { updateId: null } : null);
+  const [dialog, setDialog] = useState<{
+    updateId: string | null;
+    entry?: { marketplace: string; plugin: string };
+  } | null>(startAdding ? { updateId: null } : null);
   const [status, setStatus] = useState<Record<string, string>>({});
   const [configuring, setConfiguring] = useState<string | null>(startConfiguring ?? null);
 
@@ -69,7 +87,7 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
   const checkUpdate = async (p: PluginView) => {
     if (fixture) return;
     const id = p.installed.id;
-    if (p.installed.origin.kind === "local") {
+    if (p.installed.origin.kind === "local" || p.update) {
       setDialog({ updateId: id });
       return;
     }
@@ -137,6 +155,9 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
                   )}
                   {plugin && <Chip size="small" variant="outlined" label={FORMAT_LABEL[plugin.format]} />}
                   {installed.origin.kind === "local" && <Chip size="small" variant="outlined" label="Local" />}
+                  {installed.marketplace && (
+                    <Chip size="small" variant="outlined" label={`@${installed.marketplace.split("@")[1]}`} title={installed.marketplace} />
+                  )}
                   <Box sx={{ flex: 1 }} />
                   {status[installed.id] && (
                     <Typography variant="caption" color="text.secondary">
@@ -148,8 +169,9 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
                       Settings…
                     </Button>
                   )}
+                  {view.update && <Chip size="small" color="primary" variant="outlined" label="Update available" />}
                   <Button size="small" onClick={() => void checkUpdate(view)}>
-                    {installed.origin.kind === "local" ? "Reload…" : "Check for update"}
+                    {installed.origin.kind === "local" ? "Reload…" : view.update ? "Update…" : "Check for update"}
                   </Button>
                   {installed.origin.kind === "local" && (
                     <Button
@@ -321,10 +343,17 @@ export function PluginsSection({ onToolsChanged, fixture, previewFixture, previe
           })}
         </Box>
       )}
+      <MarketplaceSection
+        installed={plugins.map((p) => p.installed.marketplace ?? "").filter(Boolean)}
+        onInstall={(marketplace, plugin) => setDialog({ updateId: null, entry: { marketplace, plugin } })}
+        fixture={marketsFixture ?? (fixture ? [] : undefined)}
+        startBrowsing={startBrowsing}
+      />
       {dialog && (
         <PluginDialog
           open
           updateId={dialog.updateId}
+          entry={dialog.entry ?? null}
           fixture={previewFixture}
           fixtureTried={previewTried}
           onClose={() => setDialog(null)}
