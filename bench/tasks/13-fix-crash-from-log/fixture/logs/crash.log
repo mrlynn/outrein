@@ -1,0 +1,14 @@
+2026-12-03T02:00:01Z report job started
+2026-12-03T02:00:01Z reading data/sales.json
+file:///srv/report/lib/totals.js:4
+    const total = data.sales[region.id].reduce((sum, s) => sum + s.amount, 0);
+                                        ^
+
+TypeError: Cannot read properties of undefined (reading 'reduce')
+    at file:///srv/report/lib/totals.js:4:41
+    at Array.map (<anonymous>)
+    at regionTotals (file:///srv/report/lib/totals.js:3:23)
+    at file:///srv/report/report.js:6:31
+
+Node.js v22.11.0
+2026-12-03T02:00:01Z report job exited with code 1

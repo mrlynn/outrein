@@ -1,0 +1,6 @@
+# Task fixtures need folders and files the repo-wide .gitignore leaves out.
+!logs
+!logs/**
+!dist
+!dist/**
+!*.log
