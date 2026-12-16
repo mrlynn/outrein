@@ -1345,6 +1345,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         .unwrap()
         .retain(|_, p| p.conversation_id != conv);
     let cancelled = cancel.load(Ordering::SeqCst);
+    crate::menubar::run_ended(&conv, result.is_ok(), cancelled);
     match result {
         Err(e) if !cancelled => Err(e),
         _ => send(

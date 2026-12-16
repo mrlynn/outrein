@@ -7,10 +7,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use chrono::Timelike;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -19,7 +20,7 @@ use crate::error::{AppError, AppResult};
 
 const KEY: &str = "quick_ask";
 pub const WINDOW: &str = "quick";
-const TRAY: &str = "outrein-tray";
+pub const TRAY: &str = "outrein-tray";
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
 /// Shortcuts offered in Settings. Free-form strings work too, as long as the
 /// global-hotkey parser takes them.
@@ -39,6 +40,13 @@ pub struct QuickAskSettings {
     pub model: String,
     /// Shows the menu bar icon.
     pub menu_bar: bool,
+    /// The menu bar icon: `pip` (animated), `still` or `brackets`.
+    #[serde(default = "default_menu_icon")]
+    pub menu_icon: String,
+}
+
+fn default_menu_icon() -> String {
+    "pip".into()
 }
 
 impl Default for QuickAskSettings {
@@ -48,6 +56,7 @@ impl Default for QuickAskSettings {
             shortcut: DEFAULT_SHORTCUT.into(),
             model: String::new(),
             menu_bar: true,
+            menu_icon: default_menu_icon(),
         }
     }
 }
@@ -66,6 +75,9 @@ pub fn save(conn: &Connection, mut s: QuickAskSettings) -> AppResult<QuickAskSet
     }
     parse_shortcut(&s.shortcut)?;
     s.model = s.model.trim().to_string();
+    if !matches!(s.menu_icon.as_str(), "pip" | "still" | "brackets") {
+        s.menu_icon = default_menu_icon();
+    }
     db::set_setting(
         conn,
         KEY,
@@ -290,6 +302,22 @@ fn tray_menu<R: Runtime>(
     running: &[RunningChat],
 ) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
+    // A greeting and one line on what Pip is doing, as the home screen does.
+    menu.append(&MenuItem::with_id(
+        app,
+        "tray:hello",
+        greeting(chrono::Local::now().hour()),
+        false,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "tray:status",
+        crate::menubar::summary(app),
+        false,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
     // While the agent uses another app: say so first, with a way to stop it.
     if let Some(using) = crate::computer::driving_label() {
         menu.append(&MenuItem::with_id(
@@ -354,13 +382,107 @@ fn tray_menu<R: Runtime>(
             )?)?;
         }
     }
+    let recent = recent_chats(app, running);
+    if !recent.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            "tray:recent",
+            "Recent",
+            false,
+            None::<&str>,
+        )?)?;
+        let unseen = crate::menubar::unseen_chats().lock().unwrap().clone();
+        for r in recent {
+            let title: String = r.title.chars().take(40).collect();
+            let mark = if unseen.contains(&r.id) { "• " } else { "" };
+            menu.append(&MenuItem::with_id(
+                app,
+                format!("tray:chat:{}", r.id),
+                format!("{mark}{title}\t{}", r.ago),
+                true,
+                None::<&str>,
+            )?)?;
+        }
+    }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&PredefinedMenuItem::quit(app, Some("Quit Outrein"))?)?;
     Ok(menu)
 }
 
-/// The menu bar icon: a bracket pair, drawn as a template so macOS tints it.
-fn tray_image() -> tauri::image::Image<'static> {
+/// "Good morning" and so on, by the local hour.
+fn greeting(hour: u32) -> &'static str {
+    match hour {
+        4..=11 => "Good morning",
+        12..=16 => "Good afternoon",
+        17..=21 => "Good evening",
+        _ => "Up late",
+    }
+}
+
+/// A chat the menu lists under Recent.
+struct RecentChat {
+    id: String,
+    title: String,
+    ago: String,
+}
+
+/// "just now", "18 min ago", "3 h ago": how long ago an RFC 3339 time was.
+fn ago(then: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+    let then = chrono::DateTime::parse_from_rfc3339(then).ok()?;
+    let mins = (now - then.with_timezone(&chrono::Utc)).num_minutes();
+    Some(match mins {
+        i64::MIN..=0 => "just now".into(),
+        1..=59 => format!("{mins} min ago"),
+        60..=1439 => format!("{} h ago", mins / 60),
+        _ => return None,
+    })
+}
+
+/// The five chats touched most recently in the past day that aren't working.
+fn recent_chats<R: Runtime>(app: &AppHandle<R>, running: &[RunningChat]) -> Vec<RecentChat> {
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        return Vec::new();
+    };
+    let Ok(chats) = db::list_conversations(&state.db.lock().unwrap()) else {
+        return Vec::new();
+    };
+    let now = chrono::Utc::now();
+    chats
+        .into_iter()
+        .filter(|c| c.archived_at.is_none() && !running.iter().any(|r| r.id == c.id))
+        .filter_map(|c| {
+            Some(RecentChat {
+                ago: ago(&c.updated_at, now)?,
+                id: c.id,
+                title: c.title,
+            })
+        })
+        .take(5)
+        .collect()
+}
+
+/// The menu bar icon setting as last saved, for the icon loop.
+fn settings_cache() -> &'static Mutex<QuickAskSettings> {
+    static S: OnceLock<Mutex<QuickAskSettings>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+pub fn current_style() -> crate::menubar::Style {
+    crate::menubar::Style::parse(&settings_cache().lock().unwrap().menu_icon)
+}
+
+/// Rebuilds the menu from the last settings and running chats.
+pub fn rebuild_tray<R: Runtime>(app: &AppHandle<R>) {
+    let s = settings_cache().lock().unwrap().clone();
+    let running = running_chats().lock().unwrap().clone();
+    if let Err(e) = refresh_tray(app, &s, &running) {
+        eprintln!("menu bar: {e}");
+    }
+}
+
+/// The classic menu bar icon: a bracket pair, drawn as a template so macOS tints it.
+pub fn tray_image() -> tauri::image::Image<'static> {
     const N: u32 = 36;
     let mut px = vec![0u8; (N * N * 4) as usize];
     let mut dot = |x: u32, y: u32| {
@@ -396,6 +518,8 @@ pub fn refresh_tray<R: Runtime>(
     s: &QuickAskSettings,
     running: &[RunningChat],
 ) -> tauri::Result<()> {
+    let changed = *settings_cache().lock().unwrap() != *s;
+    *settings_cache().lock().unwrap() = s.clone();
     if !s.menu_bar {
         let _ = app.remove_tray_by_id(TRAY);
         return Ok(());
@@ -403,21 +527,26 @@ pub fn refresh_tray<R: Runtime>(
     let menu = tray_menu(app, s, running)?;
     if let Some(tray) = app.tray_by_id(TRAY) {
         tray.set_menu(Some(menu))?;
-        let tip = if let Some(using) = crate::computer::driving_label() {
-            format!("Outrein · {using}")
-        } else if running.is_empty() {
-            "Outrein".to_string()
-        } else {
-            format!("Outrein · {} working", running.len())
-        };
-        tray.set_tooltip(Some(tip))?;
+        if changed {
+            crate::menubar::changed();
+        }
         return Ok(());
     }
+    // The icon loop in menubar.rs takes over the icon and tooltip from here.
+    let icon = match crate::menubar::Style::parse(&s.menu_icon) {
+        crate::menubar::Style::Brackets => tray_image(),
+        _ => crate::menubar::image("idle").unwrap_or_else(tray_image),
+    };
     TrayIconBuilder::with_id(TRAY)
-        .icon_templated(tray_image())
+        .icon_templated(icon)
         .tooltip("Outrein")
         .menu(&menu)
         .show_menu_on_left_click(true)
+        .on_tray_icon_event(|_, event| {
+            if matches!(event, TrayIconEvent::Click { .. }) {
+                crate::menubar::seen();
+            }
+        })
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
             match id {
@@ -430,6 +559,7 @@ pub fn refresh_tray<R: Runtime>(
                 }
                 _ => {
                     if let Some(chat) = id.strip_prefix("tray:chat:") {
+                        crate::menubar::opened(chat);
                         show_main(app);
                         let _ = app.emit_to("main", "open-chat", chat);
                     }
@@ -463,10 +593,12 @@ mod tests {
                 shortcut: "  Control+Space ".into(),
                 model: " ollama::qwen3:4b ".into(),
                 menu_bar: false,
+                menu_icon: "sparkles".into(),
             },
         )
         .unwrap();
         assert_eq!(saved.shortcut, "Control+Space");
+        assert_eq!(saved.menu_icon, "pip");
         assert_eq!(saved.model, "ollama::qwen3:4b");
         assert_eq!(load(&conn).unwrap(), saved);
     }
@@ -496,6 +628,35 @@ mod tests {
         for s in SHORTCUTS {
             assert!(parse_shortcut(s).is_ok(), "{s}");
         }
+    }
+
+    #[test]
+    fn older_settings_get_the_pip_icon() {
+        let s: QuickAskSettings = serde_json::from_str(
+            r#"{"enabled":true,"shortcut":"Alt+Space","model":"","menuBar":true}"#,
+        )
+        .unwrap();
+        assert_eq!(s.menu_icon, "pip");
+    }
+
+    #[test]
+    fn says_how_long_ago() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-16T16:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        assert_eq!(
+            ago("2026-12-16T16:00:20Z", now).as_deref(),
+            Some("just now")
+        );
+        assert_eq!(
+            ago("2026-12-16T15:42:00Z", now).as_deref(),
+            Some("18 min ago")
+        );
+        assert_eq!(ago("2026-12-16T13:00:00Z", now).as_deref(), Some("3 h ago"));
+        assert_eq!(ago("2026-12-14T13:00:00Z", now), None);
+        assert_eq!(ago("yesterday", now), None);
+        assert_eq!(greeting(9), "Good morning");
+        assert_eq!(greeting(23), "Up late");
     }
 
     #[test]

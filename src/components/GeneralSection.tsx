@@ -3,7 +3,7 @@ import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, Toggl
 import SystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
 import LightIcon from "@mui/icons-material/LightModeOutlined";
 import DarkIcon from "@mui/icons-material/DarkModeOutlined";
-import { api, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
+import { api, type MenuIcon, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
 import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
@@ -61,7 +61,7 @@ function QuickAskSettingsBlock() {
   }, []);
   if (!view) return null;
   const save = (patch: Partial<QuickAskSettings>) => {
-    const next: QuickAskSettings = { enabled: view.enabled, shortcut: view.shortcut, model: view.model, menuBar: view.menuBar, ...patch };
+    const next: QuickAskSettings = { enabled: view.enabled, shortcut: view.shortcut, model: view.model, menuBar: view.menuBar, menuIcon: view.menuIcon, ...patch };
     setView({ ...view, ...patch });
     setError(null);
     api
@@ -121,9 +121,23 @@ function QuickAskSettingsBlock() {
       )}
       <Box sx={{ mt: 2.5 }}>
         <Setting id="menubar-switch-help" checked={view.menuBar} onChange={(on) => save({ menuBar: on })} title="Show in the menu bar">
-          An icon in the menu bar opens Quick Ask and lists chats whose agent is still working. With it on, closing the
-          window keeps Outrein running there.
+          Pip sits in the menu bar and shows what Outrein is doing: working, waiting for you, done, asleep. Its menu opens
+          Quick Ask and your recent chats. With it on, closing the window keeps Outrein running there.
         </Setting>
+        {view.menuBar && (
+          <TextField
+            select
+            size="small"
+            label="Icon"
+            value={view.menuIcon}
+            onChange={(e) => save({ menuIcon: e.target.value as MenuIcon })}
+            sx={{ width: 220, mt: 1.5, ml: 7.25 }}
+          >
+            <MenuItem value="pip">Pip</MenuItem>
+            <MenuItem value="still">Pip, without animation</MenuItem>
+            <MenuItem value="brackets">Brackets</MenuItem>
+          </TextField>
+        )}
       </Box>
     </Box>
   );

@@ -7,6 +7,7 @@ const view = {
   shortcut: "Alt+Space",
   model: "",
   menuBar: true,
+  menuIcon: "pip",
   shortcutLabel: "⌥Space",
   shortcutError: null as string | null,
   shortcuts: [
@@ -40,7 +41,7 @@ describe("Quick Ask settings", () => {
     expect((await screen.findByText(/Press ⌥Space in any app/)).textContent).toContain("⌘Return");
     await user.click(screen.getByRole("combobox", { name: "Shortcut" }));
     await user.click(screen.getByRole("option", { name: "⌃Space" }));
-    await waitFor(() => expect(setQuickAsk).toHaveBeenCalledWith({ enabled: true, shortcut: "Control+Space", model: "", menuBar: true }));
+    await waitFor(() => expect(setQuickAsk).toHaveBeenCalledWith({ enabled: true, shortcut: "Control+Space", model: "", menuBar: true, menuIcon: "pip" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Another app may already use it");
   });
 });

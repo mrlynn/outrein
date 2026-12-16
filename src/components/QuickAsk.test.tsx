@@ -31,6 +31,7 @@ const settings = {
   shortcut: "Alt+Space",
   model: "ollama::qwen3:4b",
   menuBar: true,
+  menuIcon: "pip",
   shortcutLabel: "⌥Space",
   shortcutError: null,
   shortcuts: [["Alt+Space", "⌥Space"]] as [string, string][],
@@ -130,7 +131,7 @@ describe("Quick Ask", () => {
     await user.click(await screen.findByRole("button", { name: "Model: qwen3:4b" }));
     await user.click(screen.getByRole("menuitem", { name: /qwen3:8b/ }));
     await waitFor(() =>
-      expect(setQuickAsk).toHaveBeenCalledWith({ enabled: true, shortcut: "Alt+Space", menuBar: true, model: "ollama::qwen3:8b" }),
+      expect(setQuickAsk).toHaveBeenCalledWith({ enabled: true, shortcut: "Alt+Space", menuBar: true, menuIcon: "pip", model: "ollama::qwen3:8b" }),
     );
     expect(screen.getByRole("button", { name: "Model: qwen3:8b" })).toBeTruthy();
   });
