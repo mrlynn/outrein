@@ -663,6 +663,8 @@ export interface Plugin {
   userConfig: PluginConfigField[];
   agents: PluginAgent[];
   hooks: PluginHook[];
+  /** Panels it adds. */
+  panels?: PluginPanel[];
   /** Hash of the hooks that run here; empty when none do. */
   hooksHash: string;
   unsupported: string[];
@@ -745,6 +747,20 @@ export interface PluginSuggestion {
   marketKnown: boolean;
   /** Where the folder says the marketplace lives. */
   marketSource: string | null;
+}
+
+/** A panel a plugin adds (`extensions."dev.openharness".panels`). */
+export interface PluginPanel {
+  id: string;
+  title: string;
+  /** Its HTML file, relative to the plugin folder. */
+  entry: string;
+}
+
+/** A panel someone can open where they are. */
+export interface PanelEntry extends PluginPanel {
+  plugin: string;
+  pluginName: string;
 }
 
 export interface PluginServerView extends PluginServer {
@@ -2747,6 +2763,17 @@ export const api = {
   pluginBudget: (project: string | null, model: string | null) =>
     invoke<PluginBudget>("plugin_budget", { project, model }),
   pluginSuggestions: (project: string) => invoke<PluginSuggestion[]>("plugin_suggestions", { project }),
+  listPluginPanels: (chat: string | null) => invoke<PanelEntry[]>("list_plugin_panels", { chat }),
+  openPluginPanel: (chat: string | null, plugin: string, panel: string) =>
+    invoke<string>("open_plugin_panel", { chat, plugin, panel }),
+  pluginPanelTool: (chat: string | null, plugin: string, tool: string, args: Record<string, unknown>, approved: boolean) =>
+    invoke<{ ok: boolean; output: string; needsApproval: boolean; tool: string }>("plugin_panel_tool", {
+      chat,
+      plugin,
+      tool,
+      arguments: args,
+      approved,
+    }),
   listMarketplaces: () => invoke<Marketplace[]>("list_marketplaces"),
   addMarketplace: (source: string) => invoke<Marketplace>("add_marketplace", { source }),
   refreshMarketplace: (name: string) => invoke<Marketplace>("refresh_marketplace", { name }),

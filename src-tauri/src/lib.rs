@@ -2344,6 +2344,117 @@ fn plugin_suggestions(
     })
 }
 
+/// Plugins that are off where `chat` is (in no project when there's no chat).
+fn hidden_for(state: &AppState, chat: Option<&str>) -> Vec<String> {
+    match chat {
+        Some(c) => agent::hidden_plugins(state, c),
+        None => plugins::hidden_here(&state.data_dir, None),
+    }
+}
+
+/// Panels of plugins that are on where `chat` is.
+#[tauri::command]
+fn list_plugin_panels(
+    state: State<'_, AppState>,
+    chat: Option<String>,
+) -> AppResult<Vec<plugins::PanelEntry>> {
+    let project = match chat.as_deref() {
+        Some(c) => projects::for_chat(&state.db.lock().unwrap(), c)?.map(|p| p.id),
+        None => None,
+    };
+    Ok(plugins::panels(&state.data_dir, project.as_deref()))
+}
+
+/// One panel's page with its own files folded in. Read only when opened.
+#[tauri::command]
+fn open_plugin_panel(
+    state: State<'_, AppState>,
+    chat: Option<String>,
+    plugin: String,
+    panel: String,
+) -> AppResult<String> {
+    let inst = plugins::get(&state.data_dir, &plugin)?;
+    if !inst.enabled || hidden_for(&state, chat.as_deref()).contains(&plugin) {
+        return Err(AppError::Other(format!("{} is off here.", inst.name)));
+    }
+    plugins::open_panel(&state.data_dir, &plugin, &panel)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PanelToolResult {
+    ok: bool,
+    output: String,
+    /// The tool is set to Ask: call again with `approved` once the person says yes.
+    needs_approval: bool,
+    /// The tool's name in Agent & Tools.
+    tool: String,
+}
+
+/// Most characters of a tool's output handed back to a panel.
+const PANEL_TOOL_OUTPUT: usize = 100_000;
+
+/// A panel calls one of its own plugin's MCP tools. Its permission in Agent &
+/// Tools applies: Deny refuses, Ask comes back as `needsApproval` until the
+/// person approves this call in the app. No other plugin's tools, and none of
+/// the built-in ones.
+#[tauri::command]
+async fn plugin_panel_tool(
+    state: State<'_, AppState>,
+    chat: Option<String>,
+    plugin: String,
+    tool: String,
+    arguments: serde_json::Value,
+    approved: bool,
+) -> AppResult<PanelToolResult> {
+    let inst = plugins::get(&state.data_dir, &plugin)?;
+    if !inst.enabled || hidden_for(&state, chat.as_deref()).contains(&plugin) {
+        return Err(AppError::Other(format!("{} is off here.", inst.name)));
+    }
+    let found = state.mcp.tools().await.into_iter().find(|t| {
+        plugins::plugin_of(&t.server_id) == Some(plugin.as_str())
+            && (t.tool_name == tool || t.exposed_name == tool)
+    });
+    let Some(t) = found else {
+        return Err(AppError::Other(format!(
+            "{} has no running tool named `{tool}`.",
+            inst.name
+        )));
+    };
+    let args = if arguments.is_null() {
+        serde_json::json!({})
+    } else {
+        arguments
+    };
+    let name = t.exposed_name.clone();
+    match agent::permission_for(&state, &name)? {
+        Permission::Deny => {
+            return Ok(PanelToolResult {
+                ok: false,
+                output: format!("`{name}` is set to Deny in Agent & Tools."),
+                needs_approval: false,
+                tool: name,
+            });
+        }
+        Permission::Ask if !approved => {
+            return Ok(PanelToolResult {
+                ok: false,
+                output: String::new(),
+                needs_approval: true,
+                tool: name,
+            });
+        }
+        _ => {}
+    }
+    let (ok, output) = state.mcp.call(&t, &args).await;
+    Ok(PanelToolResult {
+        ok,
+        output: output.chars().take(PANEL_TOOL_OUTPUT).collect(),
+        needs_approval: false,
+        tool: name,
+    })
+}
+
 #[tauri::command]
 fn set_plugin_skills(state: State<'_, AppState>, id: String, enabled: bool) -> AppResult<()> {
     plugins::set_skills(&state.data_dir, &id, enabled).map(|_| ())
@@ -5229,6 +5340,9 @@ pub fn run() {
             set_plugin_enabled,
             set_plugin_skills,
             set_plugin_scope,
+            list_plugin_panels,
+            open_plugin_panel,
+            plugin_panel_tool,
             set_plugin_in_project,
             plugin_budget,
             plugin_suggestions,

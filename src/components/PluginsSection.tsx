@@ -360,6 +360,17 @@ export function PluginsSection({
                       {plural(tools, "tool")} from this plugin. Set each one to Allow, Ask or Deny in Agent & Tools.
                     </Typography>
                   )}
+                  {plugin && (plugin.panels?.length ?? 0) > 0 && (
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1, flexWrap: "wrap" }}>
+                      <Typography variant="body2">{plural(plugin.panels!.length, "panel")}</Typography>
+                      {plugin.panels!.map((p) => (
+                        <Chip key={p.id} size="small" variant="outlined" label={p.title} title={p.entry} />
+                      ))}
+                      <Typography variant="caption" color="text.secondary">
+                        Open from the panel button above a chat. Panels have no network and can only call this plugin's tools.
+                      </Typography>
+                    </Box>
+                  )}
                   {plugin && plugin.unsupported.length > 0 && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
                       Not used here yet: {plugin.unsupported.join(", ")}.

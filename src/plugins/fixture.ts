@@ -1,4 +1,7 @@
 import type { Marketplace, PluginBudget, PluginConfigField, PluginPreview, PluginServer, PluginSuggestion, PluginView, TriedServer } from "../api";
+import panelCss from "../../src-tauri/fixtures/plugins/claude-demo/panel/panel.css?raw";
+import panelJs from "../../src-tauri/fixtures/plugins/claude-demo/panel/panel.js?raw";
+import panelSvg from "../../src-tauri/fixtures/plugins/claude-demo/panel/clock.svg?raw";
 
 const server = (s: Partial<PluginServer> & { name: string; runs: string }): PluginServer => ({
   command: "",
@@ -427,3 +430,13 @@ export const PROJECT_PLUGINS = {
     },
   ] satisfies PluginSuggestion[],
 };
+
+
+/** The demo plugin's Clock panel, folded together the way plugins.rs panel_html does it. */
+export const PANEL_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>${panelCss}</style></head><body>
+<header><img src="data:image/svg+xml;base64,${btoa(panelSvg)}" alt="" width="20" height="20"> <h1>Clock</h1></header>
+<p class="time" id="time">Press Ask the server.</p><p class="hint" id="where"></p>
+<div class="row"><button id="ask">Ask the server</button><button id="insert" disabled>Put in message</button></div>
+<p class="error" id="error" hidden></p><script>${panelJs}</script></body></html>`;
+
+export const PANEL_ENTRY = { plugin: "claude-demo", pluginName: "Claude Demo", id: "clock", title: "Clock", entry: "panel/index.html" };
