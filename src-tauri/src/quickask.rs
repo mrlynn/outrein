@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use chrono::Timelike;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -302,112 +302,214 @@ fn tray_menu<R: Runtime>(
     running: &[RunningChat],
 ) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
+    let label = |id: &str, text: &str| MenuItem::with_id(app, id, text, false, None::<&str>);
+    let item = |id: String, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let sep = || PredefinedMenuItem::separator(app);
     // A greeting and one line on what Pip is doing, as the home screen does.
-    menu.append(&MenuItem::with_id(
-        app,
-        "tray:hello",
-        greeting(chrono::Local::now().hour()),
-        false,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        "tray:status",
-        crate::menubar::summary(app),
-        false,
-        None::<&str>,
-    )?)?;
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&label("tray:hello", greeting(chrono::Local::now().hour()))?)?;
+    menu.append(&label("tray:status", &crate::menubar::summary(app))?)?;
+    menu.append(&sep()?)?;
     // While the agent uses another app: say so first, with a way to stop it.
     if let Some(using) = crate::computer::driving_label() {
-        menu.append(&MenuItem::with_id(
-            app,
-            "tray:using",
-            format!("{using} · Esc to stop"),
-            false,
-            None::<&str>,
-        )?)?;
-        menu.append(&MenuItem::with_id(
-            app,
-            "tray:stop-computer",
-            "Stop Using Apps",
-            true,
-            None::<&str>,
-        )?)?;
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        menu.append(&label("tray:using", &format!("{using} · Esc to stop"))?)?;
+        menu.append(&item("tray:stop-computer".into(), "Stop Using Apps")?)?;
+        menu.append(&sep()?)?;
     }
-    let label = if s.enabled {
-        format!("Quick Ask\t{}", display_shortcut(&s.shortcut))
-    } else {
-        "Quick Ask".to_string()
+    let titles = chat_titles(app);
+    let title_of = |id: &str| -> String {
+        let t = titles.get(id).cloned().unwrap_or_else(|| "Chat".into());
+        t.chars().take(40).collect()
     };
-    menu.append(&MenuItem::with_id(
-        app,
-        "tray:quick",
-        label,
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        "tray:open",
-        "Open Outrein",
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        "tray:new",
-        "New Chat",
-        true,
-        None::<&str>,
-    )?)?;
-    if !running.is_empty() {
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-        menu.append(&MenuItem::with_id(
-            app,
-            "tray:working",
-            "Working",
-            false,
-            None::<&str>,
-        )?)?;
-        for c in running.iter().take(8) {
-            let title: String = c.title.chars().take(40).collect();
-            menu.append(&MenuItem::with_id(
-                app,
-                format!("tray:chat:{}", c.id),
-                title,
-                true,
-                None::<&str>,
+    // Needs You: answer an ask right here, or open the chat for a review.
+    let asks = crate::menubar::asks(app);
+    if !asks.is_empty() {
+        menu.append(&label("tray:needs", "Needs You")?)?;
+        for a in asks.iter().take(3) {
+            let text = format!("{}\t{}", a.label, title_of(&a.conversation_id));
+            match a.kind {
+                Some(kind) => {
+                    let sub =
+                        Submenu::with_id(app, format!("tray:asksub:{}", a.call_id), &text, true)?;
+                    for (answer, code) in crate::menubar::answers(kind) {
+                        sub.append(&item(format!("tray:ask:{code}:{}", a.call_id), answer)?)?;
+                    }
+                    sub.append(&sep()?)?;
+                    sub.append(&item(
+                        format!("tray:chat:{}", a.conversation_id),
+                        "Show in Chat",
+                    )?)?;
+                    menu.append(&sub)?;
+                }
+                None => menu.append(&item(format!("tray:chat:{}", a.conversation_id), &text)?)?,
+            }
+        }
+        if asks.len() > 3 {
+            menu.append(&item(
+                "tray:open".into(),
+                &format!("{} more…", asks.len() - 3),
             )?)?;
         }
+        menu.append(&sep()?)?;
+    }
+    // This Morning: what the night and the release feed left to look at.
+    let ctx = crate::menubar::context().lock().unwrap().clone();
+    let journal = app
+        .try_state::<crate::AppState>()
+        .and_then(|st| crate::night::pending_count(&st.db.lock().unwrap()).ok())
+        .unwrap_or(0);
+    if journal > 0 || ctx.new_models > 0 {
+        let hour = chrono::Local::now().hour();
+        let head = if hour < 12 {
+            "This Morning"
+        } else {
+            "To Look At"
+        };
+        menu.append(&label("tray:morning", head)?)?;
+        if journal > 0 {
+            menu.append(&item(
+                "tray:go:journal".into(),
+                &format!("Dream Journal\t{journal} to review"),
+            )?)?;
+        }
+        if ctx.new_models > 0 {
+            menu.append(&item(
+                "tray:go:releases".into(),
+                &format!("New Models\t{} new", ctx.new_models),
+            )?)?;
+        }
+        menu.append(&sep()?)?;
+    }
+    if !running.is_empty() {
+        menu.append(&label("tray:working", "Working")?)?;
+        for c in running.iter().take(8) {
+            let title: String = c.title.chars().take(40).collect();
+            menu.append(&item(format!("tray:chat:{}", c.id), &title)?)?;
+        }
+        menu.append(&sep()?)?;
     }
     let recent = recent_chats(app, running);
     if !recent.is_empty() {
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-        menu.append(&MenuItem::with_id(
-            app,
-            "tray:recent",
-            "Recent",
-            false,
-            None::<&str>,
-        )?)?;
+        menu.append(&label("tray:recent", "Recent")?)?;
         let unseen = crate::menubar::unseen_chats().lock().unwrap().clone();
         for r in recent {
             let title: String = r.title.chars().take(40).collect();
             let mark = if unseen.contains(&r.id) { "• " } else { "" };
-            menu.append(&MenuItem::with_id(
-                app,
+            menu.append(&item(
                 format!("tray:chat:{}", r.id),
-                format!("{mark}{title}\t{}", r.ago),
-                true,
-                None::<&str>,
+                &format!("{mark}{title}\t{}", r.ago),
             )?)?;
         }
+        menu.append(&sep()?)?;
     }
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let quick = if s.enabled {
+        format!("Quick Ask\t{}", display_shortcut(&s.shortcut))
+    } else {
+        "Quick Ask".to_string()
+    };
+    menu.append(&item("tray:quick".into(), &quick)?)?;
+    menu.append(&item("tray:new".into(), "New Chat")?)?;
+    if let Some(models) = model_menu(app, &ctx)? {
+        menu.append(&models)?;
+    }
+    if crate::night::status().state == "awake" {
+        menu.append(&item("tray:sleep".into(), "Go to Sleep…")?)?;
+    } else {
+        menu.append(&item("tray:wake".into(), "Wake Pip")?)?;
+    }
+    menu.append(&sep()?)?;
+    menu.append(&item("tray:open".into(), "Open Outrein")?)?;
+    menu.append(&item("tray:settings".into(), "Settings…")?)?;
     menu.append(&PredefinedMenuItem::quit(app, Some("Quit Outrein"))?)?;
     Ok(menu)
+}
+
+/// "Model: qwen4 ▸": the window's models with a check on the one new chats
+/// use, what Ollama holds in memory, and a way to free it.
+fn model_menu<R: Runtime>(
+    app: &AppHandle<R>,
+    ctx: &crate::menubar::MenuContext,
+) -> tauri::Result<Option<Submenu<R>>> {
+    if ctx.models.is_empty() {
+        return Ok(None);
+    }
+    let current = ctx
+        .models
+        .iter()
+        .find(|m| m.key == ctx.model)
+        .map_or("None", |m| m.name.as_str());
+    let sub = Submenu::with_id(app, "tray:models", format!("Model: {current}"), true)?;
+    let server = if crate::menubar::offline() {
+        "Ollama · not answering"
+    } else {
+        "Ollama · running"
+    };
+    sub.append(&MenuItem::with_id(
+        app,
+        "tray:server",
+        server,
+        false,
+        None::<&str>,
+    )?)?;
+    for m in ctx.models.iter().take(12) {
+        let text = match crate::menubar::loaded_bytes(&m.key) {
+            Some(bytes) => format!("{}\tLoaded · {}", m.name, crate::menubar::gigabytes(bytes)),
+            None => m.name.clone(),
+        };
+        sub.append(&CheckMenuItem::with_id(
+            app,
+            format!("tray:model:{}", m.key),
+            text,
+            true,
+            m.key == ctx.model,
+            None::<&str>,
+        )?)?;
+    }
+    sub.append(&PredefinedMenuItem::separator(app)?)?;
+    let held: u64 = crate::menubar::loaded()
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|m| m.size.max(m.size_vram))
+        .sum();
+    let unload = if held > 0 {
+        format!(
+            "Unload All Models\tFrees {}",
+            crate::menubar::gigabytes(held)
+        )
+    } else {
+        "Unload All Models".to_string()
+    };
+    sub.append(&MenuItem::with_id(
+        app,
+        "tray:unload",
+        unload,
+        held > 0,
+        None::<&str>,
+    )?)?;
+    sub.append(&MenuItem::with_id(
+        app,
+        "tray:go:models",
+        "Manage Models…",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(Some(sub))
+}
+
+/// Chat titles by id, for the menu's ask lines.
+fn chat_titles<R: Runtime>(app: &AppHandle<R>) -> HashMap<String, String> {
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        return HashMap::new();
+    };
+    db::list_conversations(&state.db.lock().unwrap())
+        .map(|cs| cs.into_iter().map(|c| (c.id, c.title)).collect())
+        .unwrap_or_default()
+}
+
+/// Brings the window forward and runs one of its menu commands.
+fn window_command<R: Runtime>(app: &AppHandle<R>, command: &str) {
+    show_main(app);
+    let _ = app.emit_to("main", "menu", command);
 }
 
 /// "Good morning" and so on, by the local hour.
@@ -553,12 +655,24 @@ pub fn refresh_tray<R: Runtime>(
                 "tray:quick" => show(app),
                 "tray:open" => show_main(app),
                 "tray:stop-computer" => crate::computer::stop_all(),
-                "tray:new" => {
-                    show_main(app);
-                    let _ = app.emit_to("main", "menu", "new-chat");
+                "tray:new" => window_command(app, "new-chat"),
+                "tray:settings" => window_command(app, "settings"),
+                "tray:sleep" => window_command(app, "go-to-sleep"),
+                "tray:go:journal" => window_command(app, "go-journal"),
+                "tray:go:releases" => window_command(app, "see-releases"),
+                "tray:go:models" => window_command(app, "settings-models"),
+                "tray:wake" => {
+                    crate::night::wake();
                 }
+                "tray:unload" => crate::menubar::unload_all(app),
                 _ => {
-                    if let Some(chat) = id.strip_prefix("tray:chat:") {
+                    if let Some(rest) = id.strip_prefix("tray:ask:") {
+                        if let Some((code, call)) = rest.split_once(':') {
+                            crate::menubar::answer(app, call, code);
+                        }
+                    } else if let Some(key) = id.strip_prefix("tray:model:") {
+                        let _ = app.emit_to("main", "tray-model", key);
+                    } else if let Some(chat) = id.strip_prefix("tray:chat:") {
                         crate::menubar::opened(chat);
                         show_main(app);
                         let _ = app.emit_to("main", "open-chat", chat);

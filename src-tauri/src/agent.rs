@@ -167,6 +167,30 @@ pub enum Decision {
 pub struct Pending {
     pub conversation_id: String,
     pub tx: oneshot::Sender<Decision>,
+    /// What the menu bar shows for this ask, such as "Run `cargo test`?".
+    pub label: String,
+    pub kind: AskKind,
+}
+
+/// Which answers an ask takes, so the menu bar offers the right ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskKind {
+    Tool,
+    Folder,
+    Branch,
+    App,
+}
+
+/// The menu bar's line for a tool ask: the shell command when there is one.
+pub fn ask_label(tool: &str, shell_command: Option<&str>) -> String {
+    match shell_command {
+        Some(cmd) => {
+            let short: String = cmd.chars().take(48).collect();
+            let more = if cmd.chars().count() > 48 { "…" } else { "" };
+            format!("Run `{short}{more}`?")
+        }
+        None => format!("Use {}?", tool.replace('_', " ")),
+    }
 }
 
 /// A changeset review the agent loop is blocked on.
@@ -2913,6 +2937,8 @@ async fn run_one(
                 Pending {
                     conversation_id: ctx.conv.into(),
                     tx,
+                    label: ask_label(&call.name, shell_command),
+                    kind: AskKind::Tool,
                 },
             );
             send(
@@ -3635,6 +3661,8 @@ async fn maybe_branch(
             Pending {
                 conversation_id: ctx.conv.into(),
                 tx,
+                label: format!("Make the branch {proposed}?"),
+                kind: AskKind::Branch,
             },
         );
         send(
@@ -3739,6 +3767,8 @@ async fn ask_folder(
         Pending {
             conversation_id: ctx.conv.into(),
             tx,
+            label: format!("Use {}?", ask.display),
+            kind: AskKind::Folder,
         },
     );
     send(
@@ -3806,6 +3836,8 @@ async fn ask_app(
         Pending {
             conversation_id: ctx.conv.into(),
             tx,
+            label: format!("Use {}?", app.name),
+            kind: AskKind::App,
         },
     );
     send(

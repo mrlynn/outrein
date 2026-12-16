@@ -1,6 +1,6 @@
 # Menu bar: Pip lives up there
 
-Status: design approved (PR 122). PR 1 (Pip in the menu bar) is built; PR 2 (the full menu) is next.
+Status: design approved (PR 122). PR 1 merged (PR 124). PR 2 (the full menu, plain NSMenu rows) is built; macOS 14 decorations (section headers, subtitles, badges, header view, Option items) are the follow-up.
 
 Today Outrein's menu bar item is a bracket glyph with a short menu (Quick Ask,
 Open, New Chat, the chats that are working, Quit). This plan turns it into the
