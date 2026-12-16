@@ -158,6 +158,10 @@ outrein --jsonl run -m ollama::qwen3:8b -w . "fix the failing test"
 
 Tool calls set to Ask are refused unless you pass `--ask allow`, and command rules still apply. See [docs/headless.md](docs/headless.md).
 
+### Bench
+
+`npm run bench -- -m qwen4:latest` runs eight everyday agent tasks (fix a bug, add a feature, write tests, refactor, answer a question about code, file and data chores) against your local models and reports which finish, with time, steps and tokens. Run it before and after a change to the agent loop. See [docs/bench.md](docs/bench.md).
+
 ## Releases
 
 Tag a version to build it. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then:

@@ -227,6 +227,25 @@ pub struct TraceView {
     pub estimate: Option<crate::cost::CostEstimate>,
 }
 
+/// Totals over every model step of a run, subagents included.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub model_steps: u32,
+    pub prompt_tokens: u64,
+    pub reply_tokens: u64,
+}
+
+pub fn usage(steps: &[TraceStep]) -> Usage {
+    let mut total = Usage::default();
+    for sample in timing_samples(steps) {
+        total.model_steps += 1;
+        total.prompt_tokens += sample.prompt_tokens.unwrap_or(0);
+        total.reply_tokens += sample.completion_tokens.unwrap_or(0);
+    }
+    total
+}
+
 /// Model steps become timing samples. A pass flag is applied by the caller so
 /// a multi-step run counts as one probe, not one pass per step.
 pub fn timing_samples(steps: &[TraceStep]) -> Vec<crate::cost::TimingSample> {
@@ -1266,6 +1285,53 @@ pub fn annotate_recovery(steps: &mut [TraceStep]) {
 mod tests {
     use super::*;
     use crate::db::{MessageExtras, StoredToolCall};
+
+    fn model_step(prompt: u64, reply: u64, children: Vec<TraceStep>) -> TraceStep {
+        TraceStep {
+            kind: "model".into(),
+            title: "Model turn".into(),
+            body: String::new(),
+            at_ms: 0,
+            duration_ms: Some(10),
+            request: None,
+            response: Some(StepResponse {
+                prompt_eval_count: Some(prompt),
+                prompt_eval_duration: None,
+                load_duration: None,
+                total_duration: None,
+                eval_count: Some(reply),
+                eval_duration: None,
+                done_reason: None,
+                content: String::new(),
+                tokens: None,
+            }),
+            context: None,
+            failure: None,
+            raw: None,
+            children,
+            images: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn usage_counts_model_steps_and_subagents() {
+        let mut tool = model_step(0, 0, vec![model_step(50, 5, vec![])]);
+        tool.kind = "subagent".into();
+        tool.response = None;
+        let steps = vec![
+            model_step(100, 10, vec![]),
+            tool,
+            model_step(200, 20, vec![]),
+        ];
+        assert_eq!(
+            usage(&steps),
+            Usage {
+                model_steps: 3,
+                prompt_tokens: 350,
+                reply_tokens: 35
+            }
+        );
+    }
 
     #[test]
     fn records_a_round_trip_and_rebuilds_when_nothing_was_saved() {

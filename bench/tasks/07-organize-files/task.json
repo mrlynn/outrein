@@ -1,0 +1,7 @@
+{
+  "title": "Sort a folder of files by type",
+  "kind": "file chore",
+  "prompt": "Tidy up the inbox/ folder. Move images (jpg, jpeg, png, gif, any letter case) into inbox/images/, documents (pdf, docx, txt, md) into inbox/docs/, and every other file into inbox/other/. Keep the file names exactly as they are, including spaces. Don't delete or change any file, and leave files outside inbox/ alone.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

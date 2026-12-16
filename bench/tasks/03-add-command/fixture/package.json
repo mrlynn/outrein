@@ -1,0 +1,6 @@
+{
+  "name": "todo",
+  "private": true,
+  "type": "module",
+  "bin": { "todo": "todo.js" }
+}

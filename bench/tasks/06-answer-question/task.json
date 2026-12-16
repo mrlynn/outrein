@@ -1,0 +1,7 @@
+{
+  "title": "Answer a question about a codebase",
+  "kind": "question",
+  "prompt": "Which environment variable sets the port this service's HTTP server listens on, and what port does it use when that variable isn't set? Read the code to find out; don't trust comments. Answer in one or two sentences. Don't change any files.",
+  "maxSteps": 25,
+  "timeoutSecs": 600
+}
