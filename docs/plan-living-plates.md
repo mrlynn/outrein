@@ -55,6 +55,16 @@ Measured in the prototype: a land takes 65 to 145 ms to build (cold) and is abou
 
 Phase 2 also adds a Settings › Appearance choice, **Plates: Living / Still**, and follows macOS Low Power Mode (passed from Tauri) to Still.
 
+### Phase 2, as built
+
+- **Lands are built in a worker** (`land.worker.ts`, cached by time of day in `landCache.ts`) and the build starts at launch, so Home doesn't wait.
+- **Still lines are printed into bitmaps** (`raster.ts`): each band's non-moving strokes go through an SVG image into a PNG once, and the band shows it as a repeating background. Drawing data in the page went from about 1.1 MB to about 18 KB. Ink or size changes past 12% print it again.
+- **Small life runs on the plate's own 30 fps loop**, not CSS. WebKit and Chromium restyle an SVG with running CSS animations on every display frame (120 Hz on ProMotion), even when the value barely moves. In headless Chromium with software rendering, the plate's main-thread cost went from 112 to about 60 ms a second. It's 0 when still. A real Mac with GPU compositing should do better; we'll check in the Tauri window.
+- **It rests when nobody is looking.** The loop stops when the plate is off screen, the window is hidden, or Outrein loses focus.
+- **Clouds have solid bodies.** They hide the sun, moon, rays and stars behind them, the way real clouds would.
+- **Settings › General › "Bring the plates to life"** (on by default). Off, Low Power Mode on, or Reduce motion on, and the plate is a still print of the place.
+- The plate is cut in once per launch, not on every return to Home. While threads are working, the windmill turns three times faster.
+
 ## Where it lives
 
 | Surface | Today | Proposed |

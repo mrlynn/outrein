@@ -102,7 +102,7 @@ export function union(spans: [number, number][]): [number, number][] {
 }
 
 /** A cumulus cloud: scalloped top edge, hatched underside. */
-export function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: number) {
+export function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: number, solid = false) {
   const bumps: { x: number; y: number; r: number }[] = [];
   const n = 4 + Math.floor(r() * 3);
   for (let i = 0; i < n; i++) {
@@ -111,6 +111,21 @@ export function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: 
     bumps.push({ x: cx + t * scale * 4.2, y: cy - rad * 0.35, r: rad });
   }
   const base = cy + scale * 0.35;
+  if (solid) {
+    // A cloud is in front of the sun and the stars: clear its body to paper before drawing it.
+    const x0 = Math.min(...bumps.map((p) => p.x - p.r));
+    const x1 = Math.max(...bumps.map((p) => p.x + p.r));
+    const top: [number, number][] = [];
+    for (let x = x0; x <= x1 + 0.01; x += 1.5) {
+      let y = base;
+      for (const p of bumps) {
+        const dx = x - p.x;
+        if (Math.abs(dx) < p.r) y = Math.min(y, p.y - Math.sqrt(p.r * p.r - dx * dx));
+      }
+      top.push([x, Math.min(y, base)]);
+    }
+    b.knock("cloud", [...top, [x1, base + 1.5], [x0, base + 1.5]]);
+  }
   // Outline: the upper arc of each bump that is not inside a neighbour.
   for (const p of bumps) {
     const seg: [number, number][] = [];

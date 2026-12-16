@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, type SxProps, type Theme } from "@mui/material";
 import { Batch, rng, type Stroke } from "./engrave";
 import {
@@ -6,14 +6,16 @@ import {
   VIEW_W,
   bandOffset,
   cameraFor,
-  land,
   NEAR_PERIOD,
   timeOfDay,
   type Band,
+  type Land,
   type Landmark,
   type TimeOfDay,
   type Weather,
 } from "./land";
+import { getLand, peekLand } from "./landCache";
+import { isLive, rasterBand } from "./raster";
 
 /** Near-band units a second while drifting: the whole land goes by in about eight minutes. */
 export const DRIFT_SPEED = 7;
@@ -41,6 +43,8 @@ export function Panorama({
   at = "windmill",
   drift = DRIFT_SPEED,
   reveal = true,
+  still: stillProp = false,
+  busy = false,
   label,
   sx,
 }: {
@@ -53,13 +57,27 @@ export function Panorama({
   drift?: number;
   /** Cut the land in on first show. */
   reveal?: boolean;
+  /** A still print: no drift, no cut-in, nothing moving. Reduce motion always means this. */
+  still?: boolean;
+  /** Work is running: the windmill turns faster. */
+  busy?: boolean;
   label?: string;
   sx?: SxProps<Theme>;
 }) {
   const tod = time ?? timeOfDay(new Date().getHours());
-  const world = useMemo(() => land(tod), [tod]);
+  const [world, setWorld] = useState<Land | undefined>(() => peekLand(tod));
+  useEffect(() => {
+    let live = true;
+    const have = peekLand(tod);
+    if (have) setWorld(have);
+    else void getLand(tod).then((l) => live && setWorld(l));
+    return () => {
+      live = false;
+    };
+  }, [tod]);
   const mist = useMemo(() => (weather === "mist" ? mistBand() : null), [weather]);
   const bands = useMemo(() => {
+    if (!world) return [];
     const list = [...world.bands];
     if (mist) list.splice(list.findIndex((b) => b.id === "near"), 0, mist);
     return list;
@@ -69,7 +87,7 @@ export function Panorama({
   const bandEls = useRef(new Map<string, HTMLElement>());
   const birdsEl = useRef<SVGGElement>(null);
   const rainEls = useRef<SVGGElement[]>([]);
-  const cam = useRef({ x: cameraFor(at), glide: null as null | { from: number; to: number; t0: number; dur: number }, ramp: 0, last: 0 });
+  const cam = useRef({ x: cameraFor(at), glide: null as null | { from: number; to: number; t0: number; dur: number }, ramp: 0, last: 0, sails: 0 });
   const pointer = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
 
   // A new resting place: glide there by the shorter way round.
@@ -80,17 +98,17 @@ export function Panorama({
     if (d > NEAR_PERIOD / 2) d -= NEAR_PERIOD;
     if (d < -NEAR_PERIOD / 2) d += NEAR_PERIOD;
     if (Math.abs(d) < 1) return;
-    if (reducedMotion()) {
+    if (stillProp || reducedMotion()) {
       c.x += d;
       return;
     }
     c.glide = { from: c.x, to: c.x + d, t0: now(), dur: Math.min(7000, 1800 + Math.abs(d) * 2.2) };
-  }, [at]);
+  }, [at, stillProp]);
 
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    const still = reducedMotion();
+    const still = stillProp || reducedMotion();
     let raf = 0;
     let visible = true;
     let shown = !document.hidden;
@@ -116,6 +134,7 @@ export function Panorama({
         birdsEl.current.style.opacity = k < 1 ? "1" : "0";
         birdsEl.current.setAttribute("transform", `translate(${1080 - k * 1250} ${Math.sin(k * 5) * 6})`);
       }
+      if (world) life(el, t / 1000, c.sails, world.actors);
       rainEls.current.forEach((g, i) => {
         const { tile, rain, snow } = PRECIP[i];
         const v = weather === "rain" ? rain : snow;
@@ -144,6 +163,7 @@ export function Panorama({
           c.ramp = Math.min(1, c.ramp + dt / 4);
           c.x += drift * dt * c.ramp * c.ramp;
         }
+        c.sails = (c.sails + dt * (busy ? 30 : 10.6)) % 360;
         place(nowT);
       }
       void t;
@@ -156,20 +176,35 @@ export function Panorama({
       }
     };
 
+    if (still && cam.current.glide) {
+      cam.current.x = cam.current.glide.to;
+      cam.current.glide = null;
+    }
     place(now());
     if (still) return;
     cam.current.ramp = 1;
-    const io = new IntersectionObserver(([e]) => {
-      visible = e.isIntersecting;
-      run();
-    });
-    io.observe(el);
+    const io =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([e]) => {
+            visible = e.isIntersecting;
+            run();
+          });
+    io?.observe(el);
     const onVis = () => {
       shown = !document.hidden;
       el.dataset.paused = shown ? "false" : "true";
       run();
     };
     document.addEventListener("visibilitychange", onVis);
+    // When the person is in another app, the plate rests too: nobody is watching it.
+    const onBlur = () => {
+      shown = false;
+      el.dataset.paused = "true";
+    };
+    const onFocus = () => onVis();
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     const onMove = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       pointer.current.tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
@@ -178,16 +213,20 @@ export function Panorama({
     window.addEventListener("pointermove", onMove, { passive: true });
     run();
     return () => {
-      io.disconnect();
+      io?.disconnect();
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("pointermove", onMove);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [bands, drift, weather]);
+  }, [bands, world, drift, weather, stillProp, busy]);
 
+  const pictures = useBitmaps(root, bands);
   const lit = tod === "dusk" || tod === "night";
-  const [fx, fy] = world.focus;
-  const { actors } = world;
+  const [fx, fy] = world?.focus ?? [VIEW_W / 2, VIEW_H / 2];
+  const actors = world?.actors ?? { sailHub: [0, 0], chimneys: [], boat: [0, 0], lamp: [0, 0] };
+  const motionless = stillProp;
 
   return (
     <Box
@@ -197,7 +236,7 @@ export function Panorama({
       aria-hidden={label ? undefined : true}
       data-time={tod}
       data-weather={weather}
-      className={reveal ? "oh-pano oh-pano-reveal" : "oh-pano"}
+      className={["oh-pano", reveal && !motionless && "oh-pano-reveal", motionless && "oh-pano-still"].filter(Boolean).join(" ")}
       sx={[
         {
           position: "relative",
@@ -210,7 +249,9 @@ export function Panorama({
           maskImage: "linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%)",
           contain: "strict",
           "& .oh-band-wrap": { position: "absolute", inset: 0 },
-          "& .oh-band": { position: "absolute", left: 0, top: 0, height: "100%", display: "block", willChange: "transform", overflow: "visible" },
+          "& .oh-band": { position: "absolute", left: 0, top: 0, height: "100%", willChange: "transform" },
+          "& .oh-band > svg, & .oh-print": { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", overflow: "visible" },
+          "& .oh-print": { backgroundRepeat: "repeat-x", backgroundSize: "50% 100%" },
           "&.oh-pano-reveal .oh-band-wrap": {
             WebkitMaskImage: "linear-gradient(90deg, #000 42%, transparent 58%)",
             maskImage: "linear-gradient(90deg, #000 42%, transparent 58%)",
@@ -231,17 +272,10 @@ export function Panorama({
             opacity: tod === "dawn" || tod === "dusk" ? 1 : 0.6,
             animation: "oh-fade 2400ms ease both, oh-breathe 14s 2400ms ease-in-out infinite",
           },
-          "& .oh-layer-sails": { transformBox: "view-box", transformOrigin: `${actors.sailHub[0]}px ${actors.sailHub[1]}px`, animation: "oh-turn 34s linear infinite" },
-          "& .oh-actor-boat": { transformBox: "view-box", transformOrigin: `${actors.boat[0]}px ${actors.boat[1] + 3}px`, animation: "oh-bob 7s ease-in-out infinite alternate" },
-          "& .oh-layer-water": { animation: "oh-lap 9s ease-in-out infinite alternate" },
-          "& .oh-layer-glow": { display: lit ? "inline" : "none", animation: "oh-flicker 3.2s steps(6) infinite" },
-          "& .oh-smoke": { transformBox: "fill-box", transformOrigin: "50% 100%", animation: "oh-smoke 7s ease-out infinite both" },
-          "& .oh-beam": { transformBox: "view-box", transformOrigin: `${actors.lamp[0]}px ${actors.lamp[1]}px`, animation: "oh-beam 9s ease-in-out infinite" },
-          "& .oh-layer-rays": { transformBox: "view-box", transformOrigin: `${fx}px ${fy}px`, animation: "oh-rays-breathe 12s ease-in-out infinite" },
-          "& .oh-layer-stars:nth-of-type(3n)": { animation: "oh-twinkle 5.5s ease-in-out infinite" },
-          "& .oh-layer-stars:nth-of-type(3n+1)": { animation: "oh-twinkle 7s 1.8s ease-in-out infinite" },
-          "& .oh-wing": { transformBox: "fill-box", transformOrigin: "50% 100%", animation: "oh-flap 0.9s ease-in-out infinite alternate" },
+          "& [data-life='glow']": { display: lit ? "inline" : "none" },
           "&[data-paused='true'] *": { animationPlayState: "paused !important" },
+          "&.oh-pano-still *": { animation: "none !important" },
+          "&.oh-pano-still .oh-birds": { display: "none" },
           "@media (prefers-reduced-motion: reduce)": {
             "& *, &.oh-pano-reveal .oh-band-wrap": { animation: "none !important" },
             "& .oh-birds, & .oh-weather": { display: "none" },
@@ -251,19 +285,8 @@ export function Panorama({
             "30%": { opacity: 1 },
             to: { WebkitMaskPosition: "0% 0", maskPosition: "0% 0", opacity: 1 },
           },
-          "@keyframes oh-bob": { from: { transform: "rotate(-1.4deg) translateY(0.6px)" }, to: { transform: "rotate(1.2deg) translateY(-0.8px)" } },
-          "@keyframes oh-lap": { from: { transform: "translateX(-2px)" }, to: { transform: "translateX(2px)" } },
-          "@keyframes oh-flicker": { "0%, 100%": { opacity: 0.9 }, "40%": { opacity: 0.7 }, "60%": { opacity: 1 } },
-          "@keyframes oh-smoke": {
-            "0%": { transform: "translate(0, 0) scale(0.5)", opacity: 0 },
-            "15%": { opacity: 0.8 },
-            "100%": { transform: "translate(9px, -34px) scale(1.7)", opacity: 0 },
-          },
-          "@keyframes oh-beam": { "0%, 100%": { transform: "scaleX(1)", opacity: 0.9 }, "50%": { transform: "scaleX(-1)", opacity: 0.35 } },
-          "@keyframes oh-rays-breathe": { "0%, 100%": { transform: "scale(1)", opacity: 1 }, "50%": { transform: "scale(1.025)", opacity: 0.8 } },
           "@keyframes oh-fade": { from: { opacity: 0 } },
           "@keyframes oh-breathe": { "0%, 100%": { opacity: 1 }, "50%": { opacity: 0.75 } },
-          "@keyframes oh-flap": { from: { transform: "scaleY(1)" }, to: { transform: "scaleY(-0.5)" } },
         },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
@@ -271,27 +294,38 @@ export function Panorama({
       <div className="oh-wash" />
       {bands.map((band) => (
         <div key={band.id} className={`oh-band-wrap oh-wrap-${band.id}`}>
-          <svg
+          <div
             ref={(n) => {
-              if (n) bandEls.current.set(band.id, n as unknown as HTMLElement);
+              if (n) bandEls.current.set(band.id, n);
               else bandEls.current.delete(band.id);
             }}
             className={`oh-band oh-band-${band.id}`}
-            style={{ width: `${((band.depth === 0 ? VIEW_W : 2 * band.period) / VIEW_W) * 100}%`, opacity: band.id === "far" && weather === "mist" ? 0.55 : band.id === "sky" && (weather === "rain" || weather === "snow") ? 0.35 : undefined }}
-            viewBox={`0 0 ${band.depth === 0 ? VIEW_W : 2 * band.period} ${VIEW_H}`}
-            preserveAspectRatio="xMinYMin meet"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            style={{
+              width: `${((band.depth === 0 ? VIEW_W : 2 * band.period) / VIEW_W) * 100}%`,
+              opacity: band.id === "far" && weather === "mist" ? 0.55 : band.id === "sky" && (weather === "rain" || weather === "snow") ? 0.35 : undefined,
+            }}
           >
-            {(band.depth === 0 ? [0] : [0, band.period]).map((dx) => (
-              <g key={dx} transform={dx ? `translate(${dx} 0)` : undefined}>
-                <Strokes strokes={band.strokes} />
-                {band.id === "near" && <NearActors actors={actors} night={tod === "night"} lit={lit} />}
-              </g>
-            ))}
-          </svg>
+            {pictures[band.id] && (
+              // The still lines, printed once and repeated: one period, twice across.
+              <div className="oh-print" style={{ backgroundImage: `url(${pictures[band.id]})` }} />
+            )}
+            <svg
+              viewBox={`0 0 ${band.depth === 0 ? VIEW_W : 2 * band.period} ${VIEW_H}`}
+              preserveAspectRatio="xMinYMin meet"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {(band.depth === 0 ? [0] : [0, band.period]).map((dx) => (
+                <g key={dx} transform={dx ? `translate(${dx} 0)` : undefined}>
+                  {!pictures[band.id] && <Strokes strokes={band.strokes.filter((x) => !isLive(x))} />}
+                  <LiveStrokes strokes={band.strokes.filter(isLive)} />
+                  {band.id === "near" && <NearActors actors={actors} night={tod === "night"} lit={lit} />}
+                </g>
+              ))}
+            </svg>
+          </div>
         </div>
       ))}
       <svg className="oh-birds" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} fill="none" stroke="currentColor" strokeLinecap="round">
@@ -304,7 +338,7 @@ export function Panorama({
             [80, 50, 0.75],
           ].map(([x, y, s], i) => (
             <g key={i} transform={`translate(${x} ${y}) scale(${s})`}>
-              <path className="oh-wing" style={{ animationDelay: `${-i * 0.27}s` }} d="M-7 -1 Q-3.5 -4.5 0 0 Q3.5 -4.5 7 -1" strokeWidth={0.9} vectorEffect="non-scaling-stroke" />
+              <path className="oh-wing" d="M-7 -1 Q-3.5 -4.5 0 0 Q3.5 -4.5 7 -1" strokeWidth={0.9} vectorEffect="non-scaling-stroke" />
             </g>
           ))}
         </g>
@@ -335,6 +369,140 @@ export function Panorama({
   );
 }
 
+/**
+ * Moves the small life in the plate: sails, smoke, the boat, the water, the
+ * lighthouse beam, lit windows, stars and wings. Driven from the plate's own
+ * 30-frames-a-second loop rather than CSS, because WebKit and Chromium restyle
+ * an SVG with running CSS animations on every display frame, even at 120 Hz.
+ * `t` is in seconds; `sails` is the windmill's angle in degrees.
+ */
+function life(el: HTMLElement, t: number, sails: number, a: Land["actors"]) {
+  const tau = Math.PI * 2;
+  el.querySelectorAll<SVGGElement>("[data-life='sails']").forEach((g) => g.setAttribute("transform", `rotate(${sails.toFixed(2)} ${a.sailHub[0]} ${a.sailHub[1]})`));
+  const bob = Math.sin((t * tau) / 14);
+  el.querySelectorAll<SVGGElement>("[data-life='boat']").forEach((g) =>
+    g.setAttribute("transform", `translate(0 ${(-bob * 0.7).toFixed(2)}) rotate(${(bob * 1.3).toFixed(2)} ${a.boat[0]} ${a.boat[1] + 3})`),
+  );
+  el.querySelectorAll<SVGGElement>("[data-life='water']").forEach((g) => g.setAttribute("transform", `translate(${(Math.sin((t * tau) / 18) * 2).toFixed(2)} 0)`));
+  const flicker = 0.82 + 0.1 * Math.sin(t * 7.1) + 0.08 * Math.sin(t * 12.7 + 1);
+  el.querySelectorAll<SVGElement>("[data-life='glow']").forEach((g) => g.setAttribute("opacity", flicker.toFixed(2)));
+  const turn = Math.cos((t * tau) / 9);
+  const [lx, ly] = a.lamp;
+  el.querySelectorAll<SVGGElement>("[data-life='beam']").forEach((g) => {
+    g.setAttribute("transform", `translate(${lx} ${ly}) scale(${turn.toFixed(3)} 1) translate(${-lx} ${-ly})`);
+    g.setAttribute("opacity", (0.35 + 0.55 * ((turn + 1) / 2)).toFixed(2));
+  });
+  el.querySelectorAll<SVGPathElement>(".oh-smoke").forEach((p) => {
+    const k = (((t / 7 + Number(p.dataset.phase)) % 1) + 1) % 1;
+    const x = Number(p.dataset.x);
+    const y = Number(p.dataset.y);
+    const s = 0.5 + 1.2 * k;
+    p.setAttribute("transform", `translate(${(x + 9 * k * k).toFixed(2)} ${(y - 34 * k).toFixed(2)}) scale(${s.toFixed(3)}) translate(${-x} ${-y})`);
+    p.setAttribute("opacity", (k < 0.15 ? (k / 0.15) * 0.8 : 0.8 * (1 - (k - 0.15) / 0.85)).toFixed(2));
+  });
+  el.querySelectorAll<SVGPathElement>(".oh-band-sky .oh-layer-stars").forEach((p, i) => {
+    if (i % 3 === 2) return;
+    const base = Number(p.dataset.o ?? (p.dataset.o = p.getAttribute("opacity") ?? "1"));
+    p.setAttribute("opacity", (base * (0.62 + 0.38 * Math.sin((t * tau) / (5.5 + i * 1.5) + i * 1.7))).toFixed(2));
+  });
+  el.querySelectorAll<SVGPathElement>(".oh-wing").forEach((p, i) => p.setAttribute("transform", `scale(1 ${(0.25 + 0.75 * Math.cos((t * tau) / 1.8 + i * 0.9)).toFixed(2)})`));
+}
+
+/**
+ * Prints every moving band's still lines into a bitmap, one band at a time in idle moments,
+ * and prints them again when the ink changes (light and dark) or the plate's size changes a lot.
+ */
+function useBitmaps(root: React.RefObject<HTMLDivElement | null>, bands: Band[]): Partial<Record<string, string>> {
+  const [pictures, setPictures] = useState<Partial<Record<string, string>>>({});
+  const [key, setKey] = useState("");
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const css = getComputedStyle(el);
+      const ink = css.getPropertyValue("--oh-engrave").trim() || css.color;
+      const paper = css.getPropertyValue("--oh-content").trim() || "#fff";
+      const w = el.clientWidth;
+      if (!w) return;
+      setKey((prev) => {
+        const [, , pw] = prev.split("|");
+        const old = Number(pw);
+        // Small size changes just scale the print; past about 12% it is printed again.
+        const width = old && Math.abs(w - old) / old < 0.12 ? old : w;
+        return `${ink}|${paper}|${width}|${window.devicePixelRatio || 1}`;
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    const mo = new MutationObserver(measure);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-oh-scheme", "class", "style"] });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [root]);
+  useEffect(() => {
+    if (!key || !bands.length) return;
+    const [ink, paper, width, dpr] = key.split("|");
+    const ppu = Number(width) / VIEW_W;
+    let cancelled = false;
+    const made: string[] = [];
+    const idle = () => new Promise<void>((r) => ("requestIdleCallback" in window ? window.requestIdleCallback(() => r(), { timeout: 300 }) : setTimeout(r, 16)));
+    (async () => {
+      const next: Partial<Record<string, string>> = {};
+      for (const band of bands) {
+        if (band.depth === 0) continue;
+        await idle();
+        if (cancelled) return;
+        const url = await rasterBand(band, { ink, paper, ppu, dpr: Number(dpr) });
+        if (cancelled) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
+        if (url) {
+          made.push(url);
+          next[band.id] = url;
+        }
+      }
+      setPictures((old) => {
+        for (const u of Object.values(old)) if (u && !made.includes(u)) URL.revokeObjectURL(u);
+        return next;
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [key, bands]);
+  useEffect(
+    () => () => {
+      setPictures((old) => {
+        for (const u of Object.values(old)) if (u) URL.revokeObjectURL(u);
+        return {};
+      });
+    },
+    [],
+  );
+  return pictures;
+}
+
+/** The layers that move on their own, each in a group the loop can turn, bob or flicker. */
+function LiveStrokes({ strokes }: { strokes: Stroke[] }) {
+  const order: Stroke["layer"][] = ["water", "glow", "boat", "sails"];
+  return (
+    <>
+      {order.map((layer) => {
+        const mine = strokes.filter((x) => x.layer === layer);
+        return mine.length ? (
+          <g key={layer} data-life={layer}>
+            <Strokes strokes={mine} />
+          </g>
+        ) : null;
+      })}
+    </>
+  );
+}
+
 function Strokes({ strokes }: { strokes: Stroke[] }) {
   return (
     <>
@@ -355,7 +523,7 @@ function Strokes({ strokes }: { strokes: Stroke[] }) {
 }
 
 /** Smoke from the chimneys, the boat (drawn again in its own group to bob), and the lighthouse beam at night. */
-function NearActors({ actors, night, lit }: { actors: ReturnType<typeof land>["actors"]; night: boolean; lit: boolean }) {
+function NearActors({ actors, night, lit }: { actors: Land["actors"]; night: boolean; lit: boolean }) {
   return (
     <>
       {actors.chimneys.map(([x, y], i) => (
@@ -364,17 +532,19 @@ function NearActors({ actors, night, lit }: { actors: ReturnType<typeof land>["a
             <path
               key={k}
               className="oh-smoke"
-              style={{ animationDelay: `${-(k * 1.75 + i * 0.6)}s` }}
+              data-x={x - 2}
+              data-y={y}
+              data-phase={k / 4 + i * 0.09}
+              opacity={0}
               d={`M${x - 2} ${y} q-2 -3 1 -5 q3 -2 1 -5`}
               strokeWidth={0.55}
-              opacity={0.75}
               vectorEffect="non-scaling-stroke"
             />
           ))}
         </g>
       ))}
       {night && (
-        <g className="oh-beam">
+        <g data-life="beam">
           {Array.from({ length: 9 }, (_, k) => {
             const a = ((k - 4) / 4) * 0.07;
             const len = 190 + (k % 2) * 50;
@@ -393,7 +563,7 @@ function NearActors({ actors, night, lit }: { actors: ReturnType<typeof land>["a
           })}
         </g>
       )}
-      {lit && <circle cx={actors.lamp[0]} cy={actors.lamp[1]} r={2.2} fill="currentColor" stroke="none" className="oh-layer-glow" />}
+      {lit && <circle cx={actors.lamp[0]} cy={actors.lamp[1]} r={2.2} fill="currentColor" stroke="none" data-life="glow" />}
     </>
   );
 }

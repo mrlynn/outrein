@@ -23,6 +23,7 @@ import { DrivingOverlay } from "./components/DrivingOverlay";
 import { FeaturesProvider } from "./features";
 import "./styles/native.css";
 import { installExternalLinks } from "./ui/externalLinks";
+import { preloadLand } from "./art/landCache";
 
 if (isTauri()) {
   document.documentElement.classList.add("native");
@@ -31,6 +32,8 @@ if (isTauri()) {
 const quickPanel = isTauri() && getCurrentWindow().label === "quick";
 const drivingOverlay = new URLSearchParams(window.location.search).get("overlay") === "1";
 if (quickPanel) document.documentElement.classList.add("quick-panel");
+// Home's long plate takes a moment to engrave: start it now, off the main thread.
+else if (!drivingOverlay) preloadLand();
 const scheme = initialScheme();
 document.documentElement.setAttribute("data-oh-scheme", scheme);
 document.documentElement.style.colorScheme = scheme;
