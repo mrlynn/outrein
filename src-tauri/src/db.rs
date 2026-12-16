@@ -611,6 +611,16 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX desk_messages_project ON desk_messages(project_id, created_at);
     "#,
+    // v34: a project's self-improvement charter (charter.rs): the honing
+    // interview, the draft and its approval, as one JSON document.
+    r#"
+    CREATE TABLE ratchets (
+        project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        state TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

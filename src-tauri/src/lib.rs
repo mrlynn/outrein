@@ -10,6 +10,7 @@ mod budget;
 mod cards;
 mod catalog;
 mod changeset;
+mod charter;
 mod checkpoint;
 mod claudehooks;
 mod compact;
@@ -3069,6 +3070,70 @@ async fn kickoff_project(
     })
 }
 
+// ---- Self-improvement charter (charter.rs) ----
+
+#[tauri::command]
+fn ratchet_menu() -> charter::Menu {
+    charter::menu()
+}
+
+#[tauri::command]
+fn ratchet_get(state: State<'_, AppState>, project: String) -> AppResult<Option<charter::Ratchet>> {
+    charter::load(&state, &project)
+}
+
+#[tauri::command]
+async fn ratchet_begin(
+    state: State<'_, AppState>,
+    project: String,
+    rough: String,
+    model: Option<String>,
+) -> AppResult<charter::Ratchet> {
+    charter::begin(&state, &project, &rough, model).await
+}
+
+#[tauri::command]
+fn ratchet_answer(
+    state: State<'_, AppState>,
+    project: String,
+    index: usize,
+    text: String,
+) -> AppResult<charter::Ratchet> {
+    charter::answer_saved(&state, &project, index, &text)
+}
+
+#[tauri::command]
+async fn ratchet_draft(
+    state: State<'_, AppState>,
+    project: String,
+    model: Option<String>,
+) -> AppResult<charter::Ratchet> {
+    let models: Vec<String> = models_with_runtime(&state)
+        .await
+        .map(|l| l.models.into_iter().map(|m| m.key).collect())
+        .unwrap_or_default();
+    charter::draft_saved(&state, &project, model, &models).await
+}
+
+#[tauri::command]
+fn ratchet_update(
+    state: State<'_, AppState>,
+    project: String,
+    charter: charter::Charter,
+) -> AppResult<charter::Ratchet> {
+    charter::update_saved(&state, &project, charter)
+}
+
+#[tauri::command]
+fn ratchet_approve(state: State<'_, AppState>, project: String) -> AppResult<charter::Ratchet> {
+    charter::approve_saved(&state, &project)
+}
+
+#[tauri::command]
+fn ratchet_reset(state: State<'_, AppState>, project: String) -> AppResult<()> {
+    charter::remove(&state.db.lock().unwrap(), &project)
+}
+
 #[tauri::command]
 fn list_threads(state: State<'_, AppState>, project: String) -> AppResult<Vec<threads::Thread>> {
     threads::list(&state.db.lock().unwrap(), &project)
@@ -5205,6 +5270,14 @@ pub fn run() {
             new_project_chat,
             project_context,
             kickoff_project,
+            ratchet_menu,
+            ratchet_get,
+            ratchet_begin,
+            ratchet_answer,
+            ratchet_draft,
+            ratchet_update,
+            ratchet_approve,
+            ratchet_reset,
             list_threads,
             start_thread,
             resume_thread,
