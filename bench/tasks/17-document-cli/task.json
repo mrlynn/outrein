@@ -1,0 +1,7 @@
+{
+  "title": "Document a CLI from its source",
+  "kind": "docs",
+  "prompt": "Write a `## Usage` section in README.md for this CLI, based on what `cli.js` actually does. Show every command with its arguments and options, one example per command, and the exit codes. Keep the existing README text above it.",
+  "maxSteps": 25,
+  "timeoutSecs": 480
+}

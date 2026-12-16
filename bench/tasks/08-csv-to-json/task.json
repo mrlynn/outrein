@@ -1,0 +1,7 @@
+{
+  "title": "Convert a CSV export to JSON",
+  "kind": "data chore",
+  "prompt": "Convert contacts.csv into contacts.json: a JSON array of objects with exactly the keys name, email and city, using the values from the CSV with surrounding spaces trimmed and emails lowercased. Skip rows that have no email. Sort the array by name, A to Z. Watch out for quoted fields that contain commas. Leave contacts.csv as it is.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

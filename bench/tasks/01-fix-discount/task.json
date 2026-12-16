@@ -1,0 +1,7 @@
+{
+  "title": "Fix a failing test",
+  "kind": "bug fix",
+  "prompt": "The tests in this project fail. Find the bug in the source and fix it so `npm test` passes. Don't change the tests.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Fix a crash from an error log",
+  "kind": "bug fix",
+  "prompt": "The report job crashed overnight; the output is in `logs/crash.log`. Find the cause and fix it so `node report.js data/sales.json` works and prints the report. Regions with no sales should show 0.00. Don't edit the data file.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

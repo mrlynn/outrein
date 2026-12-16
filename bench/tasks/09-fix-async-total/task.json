@@ -1,0 +1,7 @@
+{
+  "title": "Fix an async bug",
+  "kind": "bug fix",
+  "prompt": "`npm test` fails: the order total comes out as 0. Find the bug in the source and fix it. Don't change the tests.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

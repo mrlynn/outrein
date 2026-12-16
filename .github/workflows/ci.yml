@@ -25,6 +25,8 @@ jobs:
         run: npm run build
       - name: Frontend tests
         run: npm test
+      - name: Bench checks (each fails on its fixture, passes on its solution)
+        run: npm run bench -- --self-test
       - name: Rust format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Rust lint

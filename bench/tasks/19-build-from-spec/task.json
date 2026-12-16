@@ -1,0 +1,7 @@
+{
+  "title": "Implement a module from a spec",
+  "kind": "feature",
+  "prompt": "Implement `src/lru.js` as described in `SPEC.md`. Add tests in `test/lru.test.js` and make sure `npm test` passes.",
+  "maxSteps": 35,
+  "timeoutSecs": 720
+}

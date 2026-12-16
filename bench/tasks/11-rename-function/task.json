@@ -1,0 +1,7 @@
+{
+  "title": "Rename a function across a project",
+  "kind": "refactor",
+  "prompt": "Rename the function `calcTotal` to `computeTotal` everywhere in this project, including its tests and the README. Other code may still import the old name, so keep `calcTotal` exported from `src/total.js` as a deprecated alias (a `/** @deprecated */` comment above it) that calls `computeTotal`. `npm test` must still pass.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

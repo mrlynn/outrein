@@ -1,0 +1,7 @@
+{
+  "title": "Refactor duplicated code",
+  "kind": "refactor",
+  "prompt": "src/report.js formats money in several places with copy-pasted code. Refactor: add src/money.js that exports `formatMoney(cents)` and use it for every money amount in src/report.js, so no formatting code is duplicated. The output of `node src/report.js` must stay exactly the same.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

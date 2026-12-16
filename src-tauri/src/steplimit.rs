@@ -130,6 +130,21 @@ pub fn loop_nudge() -> String {
         .into()
 }
 
+/// The system prompt's order after a step that came back with no text and
+/// no tool call. A small model sometimes ends a turn that way, which would
+/// leave the person (or a headless run) with an empty answer.
+pub fn empty_nudge() -> String {
+    "\n\nYour last reply was empty: no text and no tool call. \
+     If the task isn't finished, call a tool for the next step. \
+     If it is, reply to the user with what you did and what you found."
+        .into()
+}
+
+/// True when a step's reply, with any thinking removed, says nothing.
+pub fn is_empty_reply(answer: &str) -> bool {
+    crate::think::strip(answer).trim().is_empty()
+}
+
 /// The note under a turn stopped for looping.
 pub fn loop_notice() -> String {
     "Stopped because the agent kept making the same calls and getting the same results. It summarized where it got to.".into()
@@ -168,6 +183,15 @@ pub fn stop_notice(max_steps: usize, summarized: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_reply_ignores_thinking_and_whitespace() {
+        assert!(is_empty_reply(""));
+        assert!(is_empty_reply("  \n "));
+        assert!(is_empty_reply("<think>I should answer</think>\n"));
+        assert!(!is_empty_reply("<think>x</think>Done: fixed the test."));
+        assert!(empty_nudge().contains("empty"));
+    }
 
     fn conn() -> Connection {
         db::open_in_memory().unwrap()

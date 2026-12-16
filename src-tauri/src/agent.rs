@@ -1028,9 +1028,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             let mut repeats = crate::steplimit::Repeats::default();
             let mut looping = false;
             let mut step_no = 0usize;
+            // An empty reply (no text, no call) gets one more step with a
+            // reminder before it counts as the answer.
+            let mut empty_retried = false;
+            let mut empty_nudge: Option<String> = None;
             loop {
                 let last = looping || max_steps.is_some_and(|m| step_no >= m);
-                let nudge = if !use_tools {
+                let nudge = if let Some(n) = empty_nudge.take() {
+                    Some(n)
+                } else if !use_tools {
                     None
                 } else if looping {
                     Some(crate::steplimit::loop_nudge())
@@ -1106,6 +1112,18 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                 send(on_event, ChatEvent::Assistant { message })?;
 
                 if stored.is_empty() {
+                    if !last && !empty_retried && crate::steplimit::is_empty_reply(&step.answer) {
+                        empty_retried = true;
+                        empty_nudge = Some(crate::steplimit::empty_nudge());
+                        crate::trace::record_note(
+                            state,
+                            &conv,
+                            "repair",
+                            "Empty reply",
+                            "The model replied with no text and no tool call, so it got one more step with a reminder.",
+                        );
+                        continue;
+                    }
                     if last {
                         summary = Some(step.answer.clone())
                             .filter(|a| !crate::think::strip(a).trim().is_empty());
@@ -1717,6 +1735,9 @@ async fn stream_once(
         },
     )?;
     let mut params = GenParams::from_prefs(prefs, used);
+    if matches!(client, crate::backend::Client::Ollama(_)) {
+        params.num_predict = context::step_num_predict(params.num_predict);
+    }
     params.logprobs = {
         let conn = env.state.db.lock().unwrap();
         db::runtime_prefs(&conn)
@@ -3199,6 +3220,9 @@ fn run_subagent<'a>(
                     .max(128);
                 let used = context::fit_messages(&mut wire, budget).saturating_add(tool_tokens);
                 let mut params = GenParams::from_prefs(prefs, used);
+                if matches!(client, crate::backend::Client::Ollama(_)) {
+                    params.num_predict = context::step_num_predict(params.num_predict);
+                }
                 params.logprobs = false;
                 params.keep_alive = Some(load_keep_alive(state));
                 let known: Vec<String> = defs
@@ -5006,6 +5030,49 @@ mod tests {
         assert_eq!(kinds.first().map(String::as_str), Some("started"));
         assert_eq!(kinds.last().map(String::as_str), Some("finished"));
         assert!(!kinds.contains(&"approvalNeeded".to_string()));
+    }
+
+    #[tokio::test]
+    async fn an_empty_reply_gets_one_more_step_and_steps_are_capped() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"<think>hmm</think>\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Nothing to change; a.txt already says hello.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, Some(ws)).unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "check a.txt".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            msgs.last()
+                .unwrap()
+                .content
+                .starts_with("Nothing to change")
+        );
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 2, "one more step after the empty reply");
+        assert!(reqs[1].contains("Your last reply was empty"));
+        assert!(!reqs[0].contains("Your last reply was empty"));
+        let first: Value = serde_json::from_str(&reqs[0]).unwrap();
+        assert_eq!(
+            first["options"]["num_predict"],
+            crate::context::STEP_NUM_PREDICT
+        );
     }
 
     const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

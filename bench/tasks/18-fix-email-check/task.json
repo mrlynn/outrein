@@ -1,0 +1,7 @@
+{
+  "title": "Tighten an input validator",
+  "kind": "bug fix",
+  "prompt": "`isValidEmail` in `src/validate.js` accepts addresses it shouldn't. Make the existing tests pass, and make sure it still accepts plus-addressing (`a+b@x.io`), subdomains and hyphenated domains. Don't change the tests.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

@@ -1,0 +1,8 @@
+[
+  { "name": "Amir Haddad", "email": "amir@example.org", "city": "Lyon" },
+  { "name": "Chen Li", "email": "chen.li@example.cn", "city": "Shanghai" },
+  { "name": "Doe, Jane", "email": "jane.doe@example.com", "city": "Portland, OR" },
+  { "name": "Mary-Kate Ross", "email": "mk@example.com", "city": "New York, NY" },
+  { "name": "O'Neil, Pat", "email": "pat@oneil.ie", "city": "Dublin" },
+  { "name": "Zoe Park", "email": "zoe@example.com", "city": "Seoul" }
+]

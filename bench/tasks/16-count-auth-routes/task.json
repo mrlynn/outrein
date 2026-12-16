@@ -1,0 +1,7 @@
+{
+  "title": "Answer a counting question about a codebase",
+  "kind": "question",
+  "prompt": "How many HTTP routes in this service require a signed-in user? Answer with the number, then list the routes as `METHOD /path`.",
+  "maxSteps": 25,
+  "timeoutSecs": 480
+}

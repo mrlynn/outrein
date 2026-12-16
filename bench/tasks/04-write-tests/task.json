@@ -1,0 +1,7 @@
+{
+  "title": "Write tests for an untested module",
+  "kind": "tests",
+  "prompt": "src/slugify.js has no tests. Write thorough tests for it in test/slugify.test.js using node:test and node:assert, and make sure `npm test` passes. Don't change src/slugify.js.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

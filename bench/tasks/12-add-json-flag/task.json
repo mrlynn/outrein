@@ -1,0 +1,7 @@
+{
+  "title": "Add a --json option to a CLI",
+  "kind": "feature",
+  "prompt": "`node stats.js FILE` prints word statistics for a text file. Add a `--json` option (before or after the file name) that prints the same numbers as one JSON object with the keys `lines`, `words`, `chars` and `top` (the 3 most common words, lowercased, as an array of `[word, count]` pairs, most common first, ties in alphabetical order). Without `--json` the output must stay exactly as it is.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}
