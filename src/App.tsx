@@ -89,6 +89,8 @@ import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
+import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
+import { TICKER_EVENT, seenAt, tickerEnabled, unseenCount, useReleases } from "./discover/releases";
 import { LessonsView } from "./components/LessonsView";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
@@ -231,6 +233,14 @@ export default function App() {
   const [revealEnergy, setRevealEnergy] = useState(0);
   const [exploreToken, setExploreToken] = useState(0);
   const [exploreVisionToken, setExploreVisionToken] = useState(0);
+  const [openRelease, setOpenRelease] = useState<{ token: number; id?: string }>({ token: 0 });
+  const [showTicker, setShowTicker] = useState(tickerEnabled);
+  useEffect(() => {
+    const sync = () => setShowTicker(tickerEnabled());
+    window.addEventListener(TICKER_EVENT, sync);
+    return () => window.removeEventListener(TICKER_EVENT, sync);
+  }, []);
+  const releaseFeed = useReleases(showTicker);
   const go = useCallback((next: Section) => {
     setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -1920,6 +1930,21 @@ export default function App() {
   const dreamTeaser: DreamTeaser | null = latestNight
     ? { line: dreamLine(latestNight), onOpen: () => openJournal(latestNight.id) }
     : null;
+  const releaseNews =
+    showTicker && releaseFeed.feed && releaseFeed.feed.releases.length > 0 ? (
+      <ReleaseTicker
+        releases={tickerPicks(releaseFeed.feed.releases)}
+        unseen={unseenCount(releaseFeed.feed.releases, seenAt())}
+        onOpen={(release) => {
+          setOpenRelease((cur) => ({ token: cur.token + 1, id: release.id }));
+          go("explore");
+        }}
+        onSeeAll={() => {
+          setOpenRelease((cur) => ({ token: cur.token + 1 }));
+          go("explore");
+        }}
+      />
+    ) : null;
   const homeActions: QuickAction[] = [
     { id: "compare", label: "Compare models", icon: <BalanceIcon />, onClick: newComparison },
     ...(reviewThread
@@ -2172,6 +2197,7 @@ export default function App() {
               active={!learning && section === "explore"}
               openInstalledToken={exploreToken}
               openVisionToken={exploreVisionToken}
+              openRelease={openRelease}
               onCompare={(id) => {
                 setLibraryIds((cur) => [...new Set([...cur, id])].slice(0, 4));
                 go("compare");
@@ -2319,7 +2345,7 @@ export default function App() {
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             {empty ? (
-              <HomeView greeting={greeting.text} plate={greeting.plate} composer={composerEl} actions={homeActions} dream={dreamTeaser}>
+              <HomeView greeting={greeting.text} plate={greeting.plate} composer={composerEl} actions={homeActions} dream={dreamTeaser} news={releaseNews}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}

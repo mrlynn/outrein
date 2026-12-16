@@ -6,6 +6,7 @@ import DarkIcon from "@mui/icons-material/DarkModeOutlined";
 import { api, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
+import { setTickerEnabled, tickerEnabled } from "../discover/releases";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 
 function Setting({
@@ -174,6 +175,7 @@ export function GeneralSection() {
   const [autoTitles, setAutoTitles] = useState(true);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled);
   const [systemAccentOn, setSystemAccentOn] = useState(usesSystemAccent);
+  const [tickerOn, setTickerOn] = useState(tickerEnabled);
   useEffect(() => {
     api
       .getAutoTitles()
@@ -186,6 +188,18 @@ export function GeneralSection() {
       <Setting id="lab-switch-help" checked={lab} onChange={setLab} title="Show Lab and learning">
         Adds Models, Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it
         off hides them and keeps everything they saved.
+      </Setting>
+      <Setting
+        id="ticker-switch-help"
+        checked={tickerOn}
+        onChange={(on) => {
+          setTickerOn(on);
+          setTickerEnabled(on);
+        }}
+        title="Show new open models on Home"
+      >
+        A line under the composer walks through the newest open-weight releases from Hugging Face, checked every 6 hours.
+        Models › New releases keeps the full list either way.
       </Setting>
       <Setting
         id="titles-switch-help"

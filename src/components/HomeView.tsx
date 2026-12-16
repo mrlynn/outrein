@@ -28,6 +28,7 @@ export function HomeView({
   composer,
   actions = [],
   dream,
+  news,
   children,
 }: {
   greeting?: string;
@@ -36,6 +37,8 @@ export function HomeView({
   composer: ReactNode;
   actions?: QuickAction[];
   dream?: DreamTeaser | null;
+  /** The new-releases line, shown above the Dream Journal teaser. */
+  news?: ReactNode;
   /** Notes shown above the plate, such as an error. */
   children?: ReactNode;
 }) {
@@ -110,6 +113,7 @@ export function HomeView({
             ))}
           </Box>
         )}
+        {news}
         {dream && (
           <Box
             component="button"

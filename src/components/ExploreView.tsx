@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Tooltip, Typography } from "@mui/material";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
@@ -22,8 +22,10 @@ import { LineageGraph } from "./LineageGraph";
 import { RadarChart } from "./RadarChart";
 import { ScreenFrame, TabBar, Term, findExplainer } from "./frame";
 import { estimateKvBytes, tileFacts, toolLabel } from "../ui/format";
+import { ReleaseList } from "../discover/ReleaseList";
+import { markSeen, refreshReleases, seenAt, useReleases } from "../discover/releases";
 
-type Source = "installed" | "hub";
+type Source = "installed" | "hub" | "new";
 type SortKey = "name" | "size" | "recent";
 
 interface Props {
@@ -42,6 +44,9 @@ interface Props {
   openVisionToken?: number;
   fixturePullError?: string;
   fixtureErrorOpen?: boolean;
+  /** Changes to open New releases, and the release's card when it names one. */
+  openRelease?: { token: number; id?: string };
+  startOnReleases?: boolean;
 }
 
 export function ExploreView({
@@ -58,9 +63,14 @@ export function ExploreView({
   openVisionToken = 0,
   fixturePullError,
   fixtureErrorOpen,
+  openRelease,
+  startOnReleases,
 }: Props) {
   const [query, setQuery] = useState("");
-  const [source, setSource] = useState<Source>("installed");
+  const [source, setSource] = useState<Source>(startOnReleases ? "new" : "installed");
+  const releases = useReleases(active && source === "new");
+  // Rows after the last visit read "New"; opening the tab counts as a visit.
+  const [releasesSince, setReleasesSince] = useState(0);
   const [page, setPage] = useState<ExplorePage | null>(fixturePage ?? null);
   const [loading, setLoading] = useState(!fixturePage);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +115,27 @@ export function ExploreView({
   }, [openInstalledToken, page]);
 
   useEffect(() => {
+    if (!openRelease?.token) return;
+    setLibraryView("models");
+    setSource("new");
+    setDetailId(openRelease.id ?? null);
+  }, [openRelease?.token, openRelease?.id]);
+
+  const onReleases = source === "new" && active;
+  const visitRef = useRef(false);
+  useEffect(() => {
+    if (!onReleases) {
+      visitRef.current = false;
+      return;
+    }
+    // Once per visit: StrictMode runs effects twice, and the second run must not read our own mark.
+    if (visitRef.current) return;
+    visitRef.current = true;
+    setReleasesSince(seenAt());
+    markSeen();
+  }, [onReleases]);
+
+  useEffect(() => {
     if (!openVisionToken) return;
     setDetailId(null);
     setLibraryView("models");
@@ -112,7 +143,7 @@ export function ExploreView({
     setVisionOnly(true);
   }, [openVisionToken]);
 
-  const cards = source === "installed" ? (page?.installed ?? []) : (page?.hub ?? []);
+  const cards = source === "installed" ? (page?.installed ?? []) : source === "hub" ? (page?.hub ?? []) : [];
   const families = useMemo(() => {
     const names = new Set<string>();
     for (const card of cards) {
@@ -188,6 +219,7 @@ export function ExploreView({
             options={[
               { id: "installed", label: `On this Mac${page ? ` · ${page.installed.length}` : ""}` },
               { id: "hub", label: "Hugging Face" },
+              { id: "new", label: "New releases" },
             ]}
           />
         )}
@@ -203,6 +235,18 @@ export function ExploreView({
 
       {libraryView === "family" ? (
         <LibraryFamily fixture={fixtureLibrary} onOpen={setDetailId} />
+      ) : source === "new" ? (
+        <Box role="tabpanel" id="explore-source" aria-labelledby="explore-source-tab-new">
+          <ReleaseList
+            feed={releases.feed}
+            error={releases.error}
+            loading={releases.loading}
+            since={releasesSince}
+            onOpen={(release) => setDetailId(release.id)}
+            onRefresh={() => void refreshReleases(true)}
+            query={query}
+          />
+        </Box>
       ) : (
       <Box role="tabpanel" id="explore-source" aria-labelledby={`explore-source-tab-${source}`}>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 2.5, alignItems: "center" }}>
