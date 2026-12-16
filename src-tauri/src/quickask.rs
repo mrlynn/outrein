@@ -379,6 +379,23 @@ fn tray_menu<R: Runtime>(
         }
         menu.append(&sep()?)?;
     }
+    // Self-improvement: what it's trying now, and changes waiting.
+    let ratchet = app
+        .try_state::<crate::AppState>()
+        .and_then(|st| crate::ratchet::overview(&st.db.lock().unwrap(), &st.data_dir).ok())
+        .map(|o| crate::ratchet::menu_lines(&o))
+        .unwrap_or_default();
+    if !ratchet.is_empty() {
+        menu.append(&label("tray:ratchet", "Self-improvement")?)?;
+        for (i, (text, id)) in ratchet.iter().enumerate() {
+            if id.is_empty() {
+                menu.append(&label(&format!("tray:ratchet-note:{i}"), text)?)?;
+            } else {
+                menu.append(&item(id.clone(), text)?)?;
+            }
+        }
+        menu.append(&sep()?)?;
+    }
     if !running.is_empty() {
         menu.append(&label("tray:working", "Working")?)?;
         for c in running.iter().take(8) {
@@ -672,6 +689,14 @@ pub fn refresh_tray<R: Runtime>(
                         }
                     } else if let Some(key) = id.strip_prefix("tray:model:") {
                         let _ = app.emit_to("main", "tray-model", key);
+                    } else if id == "tray:ratchet:stop" {
+                        if let Some(st) = app.try_state::<crate::AppState>() {
+                            let _ = crate::ratchet::request_stop(&st.data_dir);
+                        }
+                        rebuild_tray(app);
+                    } else if let Some(project) = id.strip_prefix("tray:ratchet:") {
+                        show_main(app);
+                        let _ = app.emit_to("main", "open-ratchet", project);
                     } else if let Some(chat) = id.strip_prefix("tray:chat:") {
                         crate::menubar::opened(chat);
                         show_main(app);

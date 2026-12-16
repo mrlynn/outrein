@@ -588,7 +588,32 @@ pub fn save_cycle(conn: &Connection, c: &Cycle) -> AppResult<()> {
             c.finished_at
         ],
     )?;
+    changed();
     Ok(())
+}
+
+type Hook = Box<dyn Fn() + Send + Sync>;
+static HOOK: std::sync::OnceLock<Hook> = std::sync::OnceLock::new();
+
+/// Called after any cycle is saved, so the app can refresh its menu bar
+/// and pages. The hook must not lock the database itself (the caller may
+/// hold it): spawn the work instead.
+pub fn on_change(f: impl Fn() + Send + Sync + 'static) {
+    let _ = HOOK.set(Box::new(f));
+}
+
+fn changed() {
+    if let Some(f) = HOOK.get() {
+        f();
+    }
+}
+
+/// Every project's cycles, newest first, at most `limit`.
+pub fn all_cycles(conn: &Connection, limit: u32) -> AppResult<Vec<Cycle>> {
+    let mut stmt = conn
+        .prepare("SELECT data FROM ratchet_cycles ORDER BY started_at DESC, rowid DESC LIMIT ?1")?;
+    let rows = stmt.query_map(params![limit], |r| r.get::<_, String>(0))?;
+    rows.map(|r| parse_cycle(&r?)).collect()
 }
 
 fn parse_cycle(json: &str) -> AppResult<Cycle> {
@@ -730,6 +755,15 @@ fn run_lock(data_dir: &Path) -> AppResult<std::fs::File> {
         )),
         Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
     }
+}
+
+/// Whether a run holds the lock now, in this process or another.
+pub fn run_active(data_dir: &Path) -> bool {
+    let path = data_dir.join("ratchet").join("run.lock");
+    let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) else {
+        return false;
+    };
+    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// The held-out tasks for the fitness gate: `<data>/ratchet/held-out` if it
@@ -947,6 +981,9 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
             code_cycle(state, &charter, &bench, &p, w, &item, &opts).await?
         };
         let stopped = c.status == STOPPED;
+        if let Err(e) = write_log(state, project) {
+            eprintln!("ratchet: the wiki logbook wasn't written: {e}");
+        }
         report.cycles.push(c);
         if stopped {
             report.ended = "Stopped.".into();
@@ -1648,6 +1685,8 @@ pub fn discard(conn: &Connection, id: &str) -> AppResult<Cycle> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    /// A run holds the lock (here or in a terminal).
+    pub active: bool,
     pub running: Option<Cycle>,
     pub stop_requested: bool,
     /// Kept changes waiting for the person.
@@ -1665,8 +1704,15 @@ pub fn status(state: &crate::AppState, project: &str) -> AppResult<Status> {
     for c in &all {
         *counts.entry(c.status.clone()).or_default() += 1;
     }
+    let active = run_active(&state.data_dir);
     Ok(Status {
-        running: all.iter().find(|c| c.status == RUNNING).cloned(),
+        active,
+        // A cycle left running by a run that died isn't running.
+        running: all
+            .iter()
+            .find(|c| c.status == RUNNING)
+            .filter(|_| active)
+            .cloned(),
         stop_requested: stop_requested(&state.data_dir),
         review: all.iter().filter(|c| c.status == KEPT).cloned().collect(),
         counts,
@@ -1675,9 +1721,343 @@ pub fn status(state: &crate::AppState, project: &str) -> AppResult<Status> {
     })
 }
 
+// ---- The logbook ----
+
+pub const LOG_PAGE: &str = "pages/ratchet/log.md";
+
+/// "5/8 → 7/8" per model, from a cycle's last fitness tier.
+pub fn score_lines(c: &Cycle) -> Vec<String> {
+    let Some(last) = c.fitness.as_array().and_then(|t| t.last()) else {
+        return Vec::new();
+    };
+    let tier = last["tier"]["level"].as_u64().unwrap_or(0);
+    let mut out = Vec::new();
+    for m in last["comparison"]["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let model = m["model"].as_str().unwrap_or("");
+        let short = model.split_once("::").map(|(_, n)| n).unwrap_or(model);
+        let side = |k: &str| {
+            format!(
+                "{}/{}",
+                m[k]["passed"].as_u64().unwrap_or(0),
+                m[k]["runs"].as_u64().unwrap_or(0)
+            )
+        };
+        let mut line = format!(
+            "{short} {} → {} (tier {tier})",
+            side("baseline"),
+            side("candidate")
+        );
+        if let Some(h) = m.get("heldOut").filter(|h| !h.is_null()) {
+            line.push_str(if h["ok"].as_bool().unwrap_or(true) {
+                ". Held-out: no regression"
+            } else {
+                ". Held-out: worse"
+            });
+        }
+        out.push(line);
+    }
+    out
+}
+
+fn status_word(status: &str) -> &str {
+    match status {
+        KEPT => "kept, waiting for you",
+        APPLIED => "applied",
+        DISCARDED => "discarded",
+        REJECTED => "not kept",
+        STOPPED => "stopped",
+        FAILED => "failed",
+        RUNNING => "running",
+        other => other,
+    }
+}
+
+/// One logbook entry in Markdown, as the plan's §9 shows it.
+pub fn log_entry(c: &Cycle) -> String {
+    let day = chrono::DateTime::parse_from_rfc3339(&c.started_at)
+        .map(|d| {
+            d.with_timezone(&chrono::Local)
+                .format("%a %b %-d, %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| c.started_at.clone());
+    let mut out = format!(
+        "### {day} · {}\n\n*{}* ({})\n",
+        status_word(&c.status),
+        c.item_title,
+        c.lane
+    );
+    if !c.hypothesis.trim().is_empty() {
+        out.push_str(&format!("\nHypothesis: {}\n", c.hypothesis.trim()));
+    }
+    if !c.changes.is_empty() {
+        let changes: Vec<String> = c
+            .changes
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}"))
+            .collect();
+        out.push_str(&format!("\nChanged: {}.\n", changes.join(", ")));
+    }
+    if !c.files.is_empty() {
+        let branch = c
+            .branch
+            .as_deref()
+            .map(|b| format!(" Branch `{b}`."))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "\nChanged {} file{}: {}.{branch}\n",
+            c.files.len(),
+            if c.files.len() == 1 { "" } else { "s" },
+            c.files.join(", ")
+        ));
+    }
+    let scores = score_lines(c);
+    if !scores.is_empty() {
+        out.push_str(&format!("\n{}.\n", scores.join(". ")));
+    }
+    if !c.result.trim().is_empty() {
+        out.push_str(&format!("\n{}\n", c.result.trim()));
+    }
+    if c.seconds > 0 {
+        out.push_str(&format!("\n{} min.\n", c.seconds.div_ceil(60)));
+    }
+    out
+}
+
+/// Rewrites the project's wiki logbook page (newest 50 cycles), when the
+/// project has a wiki.
+pub fn write_log(state: &crate::AppState, project: &str) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    if !crate::wiki::enabled(&conn, project)? {
+        return Ok(());
+    }
+    let all = cycles(&conn, project)?;
+    let dir = crate::wiki::dir(&state.data_dir, project)?;
+    let mut text = String::from(
+        "# Self-improvement logbook\n\n_Written by the app after every cycle. Editing it here changes nothing._\n",
+    );
+    for c in all.iter().take(50) {
+        text.push('\n');
+        text.push_str(&log_entry(c));
+    }
+    crate::wiki::write_page(
+        &dir,
+        LOG_PAGE,
+        &text,
+        "Self-improvement logbook",
+        "",
+        "replace",
+    )
+    .map_err(AppError::Other)?;
+    Ok(())
+}
+
+/// Kept changes waiting in one project.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectReview {
+    pub project_id: String,
+    pub project_name: String,
+    pub count: u32,
+}
+
+/// Across projects, for Home and the menu bar.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub active: bool,
+    pub stop_requested: bool,
+    /// The cycle running now, if any.
+    pub running: Option<Cycle>,
+    pub running_project: Option<String>,
+    pub review: Vec<ProjectReview>,
+    /// Cycles that finished in the last 24 hours, and how many were kept.
+    pub recent: u32,
+    pub recent_kept: u32,
+    /// The project of the newest cycle, to open from Home.
+    pub latest_project: Option<String>,
+}
+
+pub fn overview(conn: &Connection, data_dir: &Path) -> AppResult<Overview> {
+    let all = all_cycles(conn, 500)?;
+    if all.is_empty() {
+        return Ok(Overview::default());
+    }
+    let names: BTreeMap<String, String> = crate::projects::list(conn)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect();
+    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| "A project".into());
+    let active = run_active(data_dir);
+    let running = all
+        .iter()
+        .find(|c| c.status == RUNNING)
+        .filter(|_| active)
+        .cloned();
+    let mut review: Vec<ProjectReview> = Vec::new();
+    for c in all.iter().filter(|c| c.status == KEPT) {
+        match review.iter_mut().find(|r| r.project_id == c.project_id) {
+            Some(r) => r.count += 1,
+            None => review.push(ProjectReview {
+                project_id: c.project_id.clone(),
+                project_name: name(&c.project_id),
+                count: 1,
+            }),
+        }
+    }
+    let day_ago = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+    let recent: Vec<&Cycle> = all
+        .iter()
+        .filter(|c| {
+            c.finished_at
+                .as_deref()
+                .is_some_and(|f| f >= day_ago.as_str())
+        })
+        .collect();
+    Ok(Overview {
+        active,
+        stop_requested: stop_requested(data_dir),
+        running_project: running.as_ref().map(|c| name(&c.project_id)),
+        running,
+        review,
+        recent: recent.len() as u32,
+        recent_kept: recent
+            .iter()
+            .filter(|c| matches!(c.status.as_str(), KEPT | APPLIED))
+            .count() as u32,
+        latest_project: all.first().map(|c| c.project_id.clone()),
+    })
+}
+
+/// The menu bar's lines for self-improvement: (text, action id), where an
+/// empty id is a label.
+pub fn menu_lines(o: &Overview) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(c) = &o.running {
+        let title: String = c.item_title.chars().take(40).collect();
+        let what = if o.stop_requested {
+            "Stopping…".to_string()
+        } else {
+            format!("Trying: {title}")
+        };
+        out.push((what, String::new()));
+        if !o.stop_requested {
+            out.push(("Stop Self-improvement".into(), "tray:ratchet:stop".into()));
+        }
+    }
+    for r in o.review.iter().take(3) {
+        let name: String = r.project_name.chars().take(32).collect();
+        out.push((
+            format!("{name}\t{} to review", r.count),
+            format!("tray:ratchet:{}", r.project_id),
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logbook_entries_lead_with_the_numbers() {
+        let c = Cycle {
+            item_title: "Strip code fences around tool calls".into(),
+            lane: "fix".into(),
+            status: KEPT.into(),
+            started_at: "2026-12-18T02:10:00+00:00".into(),
+            hypothesis: "Small models wrap calls in fences.".into(),
+            files: vec!["src-tauri/src/prompt_tools.rs".into()],
+            branch: Some("outrein/ratchet-strip-fences".into()),
+            result: "qwen did better on 2 tasks and worse on 0 (p≈0.25)".into(),
+            seconds: 2280,
+            fitness: serde_json::json!([{
+                "tier": {"level": 2},
+                "comparison": {"models": [{
+                    "model": "ollama::qwen3.5:9b",
+                    "baseline": {"passed": 15, "runs": 24},
+                    "candidate": {"passed": 21, "runs": 24},
+                    "heldOut": {"ok": true}
+                }]}
+            }]),
+            ..Cycle::default()
+        };
+        let e = log_entry(&c);
+        assert!(e.contains("· kept, waiting for you"), "{e}");
+        assert!(e.contains("*Strip code fences around tool calls* (fix)"));
+        assert!(e.contains("qwen3.5:9b 15/24 → 21/24 (tier 2). Held-out: no regression."));
+        assert!(e.contains(
+            "Changed 1 file: src-tauri/src/prompt_tools.rs. Branch `outrein/ratchet-strip-fences`."
+        ));
+        assert!(e.contains("38 min."));
+        assert!(score_lines(&Cycle::default()).is_empty());
+    }
+
+    #[test]
+    fn the_overview_counts_reviews_and_the_last_day() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let p = crate::projects::create(
+            &conn,
+            crate::projects::ProjectDraft {
+                name: "Outrein".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("oh-ov-{}", uuid::Uuid::new_v4()));
+        assert_eq!(overview(&conn, &dir).unwrap().recent, 0);
+        let mut a = cyc("i1", KEPT);
+        a.project_id = p.id.clone();
+        a.started_at = now();
+        a.finished_at = Some(now());
+        save_cycle(&conn, &a).unwrap();
+        let mut b = cyc("i2", REJECTED);
+        b.project_id = p.id.clone();
+        b.started_at = now();
+        b.finished_at = Some(now());
+        save_cycle(&conn, &b).unwrap();
+        // Running in the table, but no run holds the lock: not running.
+        let mut r = cyc("i3", RUNNING);
+        r.project_id = p.id.clone();
+        r.started_at = now();
+        save_cycle(&conn, &r).unwrap();
+        let o = overview(&conn, &dir).unwrap();
+        assert!(!o.active);
+        assert!(o.running.is_none());
+        assert_eq!((o.recent, o.recent_kept), (2, 1));
+        assert_eq!(o.review.len(), 1);
+        assert_eq!(o.review[0].project_name, "Outrein");
+        assert_eq!(
+            menu_lines(&o),
+            vec![(
+                "Outrein\t1 to review".to_string(),
+                format!("tray:ratchet:{}", p.id)
+            )]
+        );
+        // With the lock held, the running cycle shows, with Stop.
+        let _lock = run_lock(&dir).unwrap();
+        assert!(run_active(&dir));
+        let o = overview(&conn, &dir).unwrap();
+        assert_eq!(
+            o.running.as_ref().map(|c| c.id.as_str()),
+            Some(r.id.as_str())
+        );
+        let lines = menu_lines(&o);
+        assert_eq!(
+            lines[1],
+            (
+                "Stop Self-improvement".to_string(),
+                "tray:ratchet:stop".to_string()
+            )
+        );
+        drop(_lock);
+        assert!(!run_active(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn code_changes_may_not_touch_the_yardstick() {

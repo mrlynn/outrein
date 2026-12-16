@@ -3207,6 +3207,110 @@ fn ratchet_item_delete(state: State<'_, AppState>, id: String) -> AppResult<()> 
 }
 
 #[tauri::command]
+fn ratchet_status(state: State<'_, AppState>, project: String) -> AppResult<ratchet::Status> {
+    ratchet::status(&state, &project)
+}
+
+#[tauri::command]
+fn ratchet_overview(state: State<'_, AppState>) -> AppResult<ratchet::Overview> {
+    ratchet::overview(&state.db.lock().unwrap(), &state.data_dir)
+}
+
+/// One logbook entry: a cycle and the name of its project.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogEntry {
+    #[serde(flatten)]
+    cycle: ratchet::Cycle,
+    project_name: String,
+}
+
+/// Cycles for the logbook, newest first: one project's, or every project's.
+#[tauri::command]
+fn ratchet_logbook(
+    state: State<'_, AppState>,
+    project: Option<String>,
+) -> AppResult<Vec<LogEntry>> {
+    let conn = state.db.lock().unwrap();
+    let cycles = match &project {
+        Some(p) => ratchet::cycles(&conn, p)?,
+        None => ratchet::all_cycles(&conn, 300)?,
+    };
+    let names: std::collections::HashMap<String, String> = projects::list(&conn)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect();
+    Ok(cycles
+        .into_iter()
+        .map(|c| LogEntry {
+            project_name: names.get(&c.project_id).cloned().unwrap_or_default(),
+            cycle: c,
+        })
+        .collect())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RatchetRunInput {
+    cycles: Option<u32>,
+    hours: Option<f32>,
+}
+
+/// Starts a run in the background. `ratchet-changed` events report it.
+#[tauri::command]
+fn ratchet_run(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project: String,
+    options: RatchetRunInput,
+) -> AppResult<()> {
+    if ratchet::run_active(&state.data_dir) {
+        return Err(AppError::Other(
+            "A self-improvement run is already going.".into(),
+        ));
+    }
+    let opts = ratchet::RunOptions {
+        max_cycles: options.cycles.unwrap_or(3).clamp(1, 50),
+        hours: options.hours,
+        ..Default::default()
+    };
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = handle.state::<AppState>();
+        let result = ratchet::run(&state, &project, opts).await;
+        let ended = match result {
+            Ok(r) => r.ended,
+            Err(e) => e.to_string(),
+        };
+        let _ = handle.emit(
+            "ratchet-changed",
+            serde_json::json!({ "project": project, "ended": ended }),
+        );
+        quickask::rebuild_tray(&handle);
+    });
+    let _ = app.emit("ratchet-changed", serde_json::json!({ "project": "" }));
+    Ok(())
+}
+
+#[tauri::command]
+fn ratchet_stop(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    ratchet::request_stop(&state.data_dir)?;
+    let _ = app.emit("ratchet-changed", serde_json::json!({ "project": "" }));
+    quickask::rebuild_tray(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn ratchet_apply(state: State<'_, AppState>, id: String) -> AppResult<ratchet::Cycle> {
+    ratchet::apply_saved(&state, &id)
+}
+
+#[tauri::command]
+fn ratchet_discard(state: State<'_, AppState>, id: String) -> AppResult<ratchet::Cycle> {
+    ratchet::discard_saved(&state, &id)
+}
+
+#[tauri::command]
 fn list_threads(state: State<'_, AppState>, project: String) -> AppResult<Vec<threads::Thread>> {
     threads::list(&state.db.lock().unwrap(), &project)
 }
@@ -5238,6 +5342,18 @@ pub fn run() {
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
             computer::init(app.handle().clone());
+            {
+                // A saved cycle refreshes the menu bar and any open page.
+                let handle = app.handle().clone();
+                ratchet::on_change(move || {
+                    let handle = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ =
+                            handle.emit("ratchet-changed", serde_json::json!({ "project": "" }));
+                        quickask::rebuild_tray(&handle);
+                    });
+                });
+            }
             menu::install(app.handle(), lab)?;
             *QUICK_SHORTCUT_ERROR.lock().unwrap() = quickask::register(app.handle(), &quick);
             if let Err(e) = quickask::refresh_tray(app.handle(), &quick, &[]) {
@@ -5363,6 +5479,13 @@ pub fn run() {
             ratchet_item_edit,
             ratchet_item_act,
             ratchet_item_delete,
+            ratchet_status,
+            ratchet_overview,
+            ratchet_logbook,
+            ratchet_run,
+            ratchet_stop,
+            ratchet_apply,
+            ratchet_discard,
             list_threads,
             start_thread,
             resume_thread,

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import MoreIcon from "@mui/icons-material/MoreHoriz";
-import { api, modelName, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
+import { RatchetLogbook } from "./RatchetLogbook";
+import { useRatchetChanged } from "../ratchet/cycles";
+import { api, modelName, type RatchetLogEntry, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
 import { formatWhen } from "../ui/format";
 import { Hypnogram, elapsed } from "./SleepScreen";
 import { Vignette } from "../art/Engraving";
@@ -19,7 +21,15 @@ interface Props {
   initialNight?: string | null;
   /** Nights and details without asking the app, for previews and tests. */
   fixture?: { nights: NightSummary[]; details: Record<string, NightDetail> };
+  /** Which tab opens first. */
+  initialTab?: JournalTab;
+  /** Logbook entries without asking the app, for previews and tests. */
+  logbookFixture?: RatchetLogEntry[];
+  /** Opens a project page, from the logbook. */
+  onOpenProject?: (id: string) => void;
 }
+
+export type JournalTab = "nights" | "logbook";
 
 const OP_LABEL: Record<string, string> = {
   add: "New memory",
@@ -181,7 +191,50 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
 }
 
 /** Mornings after each night: what it learned, and what waits for the person. */
-export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Props) {
+/**
+ * The Dream Journal: nights of sleep, and (once self-improvement has run)
+ * a second tab with its logbook.
+ */
+export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProject, ...props }: Props) {
+  const [tab, setTab] = useState<JournalTab>(initialTab);
+  const [log, setLog] = useState<RatchetLogEntry[] | null>(logbookFixture ?? null);
+  const loadLog = useCallback(() => {
+    if (logbookFixture) return;
+    void api
+      .ratchetLogbook(null)
+      .then(setLog)
+      .catch(() => setLog([]));
+  }, [logbookFixture]);
+  useEffect(loadLog, [loadLog]);
+  useRatchetChanged(loadLog);
+  const tabs = tab === "logbook" || (log?.length ?? 0) > 0;
+  return (
+    <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+      {tabs && (
+        <Box sx={{ display: "flex", justifyContent: "center", py: 1, borderBottom: "0.5px solid var(--oh-separator)", flexShrink: 0 }}>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={tab}
+            onChange={(_, v: JournalTab | null) => v && setTab(v)}
+            aria-label="Journal"
+            sx={{ "& .MuiToggleButton-root": { px: 2, py: 0.25, fontSize: 13, textTransform: "none" } }}
+          >
+            <ToggleButton value="nights">Nights</ToggleButton>
+            <ToggleButton value="logbook">Self-improvement</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
+      {tab === "logbook" ? (
+        log && <RatchetLogbook fixture={log} onOpenProject={onOpenProject} />
+      ) : (
+        <Nights {...props} />
+      )}
+    </Box>
+  );
+}
+
+function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Omit<Props, "initialTab" | "logbookFixture" | "onOpenProject">) {
   const [nights, setNights] = useState<NightSummary[] | null>(fixture?.nights ?? null);
   const [selected, setSelected] = useState<string | null>(initialNight ?? fixture?.nights[0]?.id ?? null);
   const [detail, setDetail] = useState<NightDetail | null>(null);
