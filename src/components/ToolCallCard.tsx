@@ -171,6 +171,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Menu", object: a.path ?? "", Icon: AppsIcon };
     case "open_app":
       return { verb: "Open", object: a.app ?? "", Icon: AppsIcon };
+    case "ui_screenshot":
+      return { verb: "See", object: a.app ?? "the window", Icon: AppsIcon };
     case "git_status":
       return { verb: "Git status", object: "", Icon: GitIcon };
     case "git_diff":
@@ -264,6 +266,8 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to pick ${typeof call.arguments.path === "string" ? call.arguments.path : "a menu item"}`;
     case "open_app":
       return `${who} wants to open ${typeof call.arguments.app === "string" ? call.arguments.app : "an app"}`;
+    case "ui_screenshot":
+      return `${who} wants to see another app's window`;
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }

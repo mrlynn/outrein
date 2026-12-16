@@ -8,11 +8,13 @@ use super::{AppInfo, Desktop, Node};
 /// Calculator's window as the accessibility tree shows it: the display,
 /// then an unnamed group of keys.
 pub fn calculator(display: &str) -> Vec<Node> {
-    let key = |title: &str| Node {
+    // Four keys to a row under the display, 50 points apart.
+    let key = |(i, title): (usize, &&str)| Node {
         role: "AXButton".into(),
-        title: title.into(),
+        title: (*title).into(),
         pressable: true,
         size: Some((40.0, 40.0)),
+        position: Some((110.0 + (i % 4) as f64 * 50.0, 190.0 + (i / 4) as f64 * 50.0)),
         ..Node::default()
     };
     let keys = [
@@ -43,7 +45,7 @@ pub fn calculator(display: &str) -> Vec<Node> {
             Node {
                 role: "AXGroup".into(),
                 size: Some((230.0, 300.0)),
-                children: keys.iter().map(|k| key(k)).collect(),
+                children: keys.iter().enumerate().map(key).collect(),
                 ..Node::default()
             },
         ],
@@ -140,6 +142,8 @@ pub struct Fake {
     calc: Mutex<Calc>,
     body: Mutex<String>,
     pub focused_secure: Mutex<bool>,
+    /// Screen Recording is on.
+    pub screen: bool,
     /// What the actions did, in order, such as `key 1+1048576`.
     pub log: Mutex<Vec<String>>,
 }
@@ -156,6 +160,7 @@ impl Fake {
             }),
             body: Mutex::new(String::new()),
             focused_secure: Mutex::new(false),
+            screen: true,
             log: Mutex::new(Vec::new()),
         }
     }
@@ -315,5 +320,29 @@ impl Desktop for Fake {
             }
         }
         Ok(())
+    }
+    fn screen_trusted(&self) -> bool {
+        self.screen
+    }
+    fn capture(&self, app: &AppInfo) -> Result<super::capture::Shot, String> {
+        let roots = self.roots(app);
+        let window = roots.first().ok_or("no window")?;
+        let frame = window.frame().ok_or("the window has no frame")?;
+        let mut boxes = Vec::new();
+        fn walk(n: &Node, out: &mut Vec<(f64, f64, f64, f64)>) {
+            if let Some(f) = n.frame() {
+                out.push(f);
+            }
+            n.children.iter().for_each(|c| walk(c, out));
+        }
+        window.children.iter().for_each(|c| walk(c, &mut boxes));
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("capture {}", app.name));
+        Ok(super::capture::Shot {
+            bytes: super::capture::sketch(frame, &boxes, 2.0),
+            frame,
+        })
     }
 }

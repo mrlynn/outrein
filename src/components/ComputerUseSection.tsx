@@ -8,9 +8,10 @@ interface Props {
 }
 
 const OFF: ComputerUseView = {
-  settings: { enabled: false, apps: [], approve: "each", overlay: true },
+  settings: { enabled: false, apps: [], approve: "each", overlay: true, screenshots: false, marks: false },
   supported: true,
   trusted: false,
+  screenTrusted: false,
   apps: [],
 };
 
@@ -51,7 +52,7 @@ export function ComputerUseSection({ fixture }: Props) {
     }
   };
 
-  const { settings, supported, trusted, apps } = view;
+  const { settings, supported, trusted, screenTrusted, apps } = view;
   const allowed = new Set(settings.apps.map((a) => a.bundleId.toLowerCase()));
   const choices = apps.filter((a) => !allowed.has(a.bundleId.toLowerCase()));
 
@@ -151,6 +152,80 @@ export function ComputerUseSection({ fixture }: Props) {
         }
         label={<Typography variant="body2">Frame the app's window while the agent uses it</Typography>}
       />
+      <FormControlLabel
+        sx={{ alignItems: "flex-start", mb: 1, display: "flex" }}
+        control={
+          <Switch
+            size="small"
+            checked={settings.screenshots}
+            onChange={(e) => void change({ ...settings, screenshots: e.target.checked })}
+            slotProps={{ input: { "aria-label": "Let the agent see app windows" } }}
+          />
+        }
+        label={
+          <Box>
+            <Typography variant="body2">Let the agent see app windows</Typography>
+            <Typography variant="body2" color="text.secondary">
+              For models that can read images. The agent takes a picture of one app's window (never the whole screen)
+              when the outline isn't enough, with each control's ref drawn on it. Only the latest two pictures are kept
+              in what the model is sent.
+            </Typography>
+          </Box>
+        }
+      />
+      {settings.screenshots && (
+        <>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1.5,
+              p: 1.25,
+              mb: 1,
+              borderRadius: "10px",
+              bgcolor: screenTrusted ? "var(--oh-fill)" : "var(--oh-accent-soft)",
+            }}
+          >
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {screenTrusted ? "Screen Recording access is on" : "Needs Screen Recording access"}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {screenTrusted
+                  ? "macOS lets OpenHarness take pictures of app windows."
+                  : "Open Privacy & Security › Screen & System Audio Recording and switch on OpenHarness. macOS may ask you to quit and reopen it."}
+              </Typography>
+            </Box>
+            {!screenTrusted && (
+              <Button
+                variant="contained"
+                size="small"
+                onClick={() => {
+                  if (!fixture) void api.requestScreenRecording();
+                }}
+              >
+                Open Privacy Settings
+              </Button>
+            )}
+            {!screenTrusted && (
+              <Button size="small" onClick={reload}>
+                Check again
+              </Button>
+            )}
+          </Box>
+          <FormControlLabel
+            sx={{ mb: 1.5, ml: 4 }}
+            control={
+              <Switch
+                size="small"
+                checked={settings.marks}
+                onChange={(e) => void change({ ...settings, marks: e.target.checked })}
+              />
+            }
+            label={<Typography variant="body2">Add a labelled picture to every read</Typography>}
+          />
+        </>
+      )}
       <Typography variant="body2" sx={{ mb: 0.75 }}>
         Allowed in every chat
       </Typography>

@@ -1,15 +1,17 @@
-//! Computer use, part 1: the agent reads another Mac app through the
-//! accessibility tree and presses its controls (docs/plan-computer-use.md).
+//! Computer use: the agent reads another Mac app through the accessibility
+//! tree and works its controls (docs/plan-computer-use.md).
 //!
-//! Text first: `ui_read` returns a numbered outline of an app's windows,
-//! and `ui_click` presses an element by its ref with `AXPress`. There are no
-//! synthetic mouse or key events yet, and no screenshots.
+//! Text first: `ui_read` returns a numbered outline of an app's windows, and
+//! the other `ui_` tools act on elements by ref. When the person allows it and
+//! the model can see, `ui_screenshot` adds a picture of the window with the
+//! refs drawn on it.
 //!
 //! Safety: off by default; only apps the person allowed (in Settings, for a
 //! chat, or once); a fixed list of apps that can never be used; nothing for
 //! headless runs, goals, threads or subagents; Esc anywhere stops the run.
 
 pub mod actions;
+pub mod capture;
 pub mod outline;
 mod overlay;
 
@@ -28,6 +30,7 @@ use serde_json::{Value, json};
 
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::ollama::ChatMessage;
 use crate::tools::Permission;
 use outline::Outline;
 
@@ -38,6 +41,9 @@ pub const KEY_TOOL: &str = "ui_key";
 pub const SCROLL_TOOL: &str = "ui_scroll";
 pub const MENU_TOOL: &str = "ui_menu";
 pub const OPEN_TOOL: &str = "open_app";
+pub const SHOT_TOOL: &str = "ui_screenshot";
+/// Tools whose pictures go to the model, not only to the person.
+pub const SEEING_TOOLS: &[&str] = &[READ_TOOL, SHOT_TOOL];
 pub const TOOLS: &[&str] = &[
     READ_TOOL,
     CLICK_TOOL,
@@ -46,6 +52,7 @@ pub const TOOLS: &[&str] = &[
     SCROLL_TOOL,
     MENU_TOOL,
     OPEN_TOOL,
+    SHOT_TOOL,
 ];
 pub const SETTING: &str = "computer_use";
 /// Apps allowed for one chat: `computer_apps.<chat id>`, a JSON list of bundle ids.
@@ -136,6 +143,10 @@ pub struct Settings {
     pub approve: Approve,
     /// Draw a border and a "using" label around the app's window.
     pub overlay: bool,
+    /// Offer `ui_screenshot` to models that can see. Needs Screen Recording.
+    pub screenshots: bool,
+    /// Add a screenshot with refs drawn on it to every `ui_read`.
+    pub marks: bool,
 }
 
 impl Default for Settings {
@@ -145,6 +156,8 @@ impl Default for Settings {
             apps: Vec::new(),
             approve: Approve::Each,
             overlay: true,
+            screenshots: false,
+            marks: false,
         }
     }
 }
@@ -335,6 +348,10 @@ pub trait Desktop: Send + Sync {
     fn installed(&self, query: &str) -> Option<AppInfo>;
     /// Opens the app and waits for it.
     fn launch(&self, app: &AppInfo) -> Result<AppInfo, String>;
+    /// macOS has given the app Screen Recording access.
+    fn screen_trusted(&self) -> bool;
+    /// A picture of the app's front window.
+    fn capture(&self, app: &AppInfo) -> Result<capture::Shot, String>;
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -384,6 +401,12 @@ impl Desktop for Unsupported {
     fn launch(&self, _: &AppInfo) -> Result<AppInfo, String> {
         Err(MAC_ONLY.into())
     }
+    fn screen_trusted(&self) -> bool {
+        false
+    }
+    fn capture(&self, _: &AppInfo) -> Result<capture::Shot, String> {
+        Err(MAC_ONLY.into())
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -408,6 +431,12 @@ pub fn system() -> &'static dyn Desktop {
 pub fn request_access() {
     #[cfg(target_os = "macos")]
     macos::request_access();
+}
+
+/// Asks macOS to list the app under Screen Recording and opens that pane.
+pub fn request_screen_access() {
+    #[cfg(target_os = "macos")]
+    macos::request_screen_access();
 }
 
 /// Finds a running app by name or bundle id, case ignored.
@@ -606,6 +635,145 @@ pub fn read(desktop: &dyn Desktop, conv: &str, app: &AppInfo, args: &Value) -> (
     (true, text)
 }
 
+/// Fewer named controls than this and the outline is called thin: the
+/// window is probably drawn (a canvas, a game, a web view) and a picture
+/// will say more.
+const THIN: usize = 3;
+
+/// Whether the last read of this chat found almost nothing to act on.
+pub fn thin(conv: &str) -> bool {
+    reads().lock().unwrap().get(conv).is_some_and(|r| {
+        r.outline
+            .entries
+            .iter()
+            .filter(|e| !e.name.is_empty())
+            .count()
+            < THIN
+    })
+}
+
+pub const NO_SCREEN: &str = "Error: OpenHarness doesn't have Screen Recording access, so it can't see the window. Ask the person to turn it on in Settings › Computer use (or System Settings › Privacy & Security › Screen & System Audio Recording), then try again. ui_read still works.";
+
+/// `ui_screenshot`, and the picture a read adds: the app's front window, with
+/// the refs from the chat's latest read of that app drawn on it.
+pub fn screenshot(
+    desktop: &dyn Desktop,
+    conv: &str,
+    app: &AppInfo,
+    args: &Value,
+) -> (bool, String, Option<capture::Picture>) {
+    if !desktop.screen_trusted() {
+        return (false, NO_SCREEN.into(), None);
+    }
+    let shot = match desktop.capture(app) {
+        Ok(s) => s,
+        Err(e) => return (false, format!("Error: {e}"), None),
+    };
+    let marks = if args.get("marks").and_then(Value::as_bool).unwrap_or(true) {
+        reads()
+            .lock()
+            .unwrap()
+            .get(conv)
+            .filter(|r| r.app.bundle_id == app.bundle_id)
+            .map(|r| r.outline.entries.clone())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    match capture::prepare(&shot, capture::MAX_EDGE, &marks) {
+        Ok(pic) => {
+            let refs = match pic.marks {
+                0 if marks.is_empty() => " Call ui_read to get refs you can act on.".to_string(),
+                0 => " None of the refs from your latest read are visible in it.".to_string(),
+                n => format!(" {n} refs from your latest ui_read are drawn on it."),
+            };
+            let text = format!(
+                "Screenshot of {}'s window, {}×{} pixels.{refs}",
+                app.name, pic.width, pic.height
+            );
+            (true, text, Some(pic))
+        }
+        Err(e) => (false, format!("Error: {e}"), None),
+    }
+}
+
+/// Screenshots kept in what the model is sent. Older ones become a note,
+/// or a long run would fill a small context window with pictures.
+pub const KEEP_SCREENS: usize = 2;
+const SCREEN_GONE: &str =
+    "(The screenshot taken here was removed to save room. Take a new one to see the window now.)";
+
+/// Moves computer use screenshots from tool results to a user message right
+/// after them, which every backend accepts (OpenAI-style tool messages can't
+/// hold images), and keeps only the latest [`KEEP_SCREENS`].
+pub fn lift_screens(wire: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    let with_screens: Vec<usize> = wire
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.role == "tool" && m.images.as_ref().is_some_and(|i| !i.is_empty()))
+        .map(|(i, _)| i)
+        .collect();
+    let keep_from = with_screens.len().saturating_sub(KEEP_SCREENS);
+    let kept: HashSet<usize> = with_screens[keep_from..].iter().copied().collect();
+    let mut out = Vec::with_capacity(wire.len() + KEEP_SCREENS);
+    let mut pending: Vec<(String, String)> = Vec::new();
+    let flush = |out: &mut Vec<ChatMessage>, pending: &mut Vec<(String, String)>| {
+        if pending.is_empty() {
+            return;
+        }
+        let names = pending
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push(ChatMessage {
+            images: Some(pending.drain(..).map(|(_, b)| b).collect()),
+            ..ChatMessage::text("user", format!("(Screenshot from {names}.)"))
+        });
+    };
+    for (i, mut m) in wire.into_iter().enumerate() {
+        if m.role != "tool" {
+            flush(&mut out, &mut pending);
+        }
+        let screens = if m.role == "tool" {
+            m.images.take()
+        } else {
+            None
+        };
+        if let Some(images) = screens.filter(|i| !i.is_empty()) {
+            if kept.contains(&i) {
+                let name = m.tool_name.clone().unwrap_or_else(|| SHOT_TOOL.into());
+                pending.extend(images.into_iter().map(|b| (name.clone(), b)));
+                m.content.push_str("\n(The screenshot follows.)");
+            } else {
+                m.content.push_str(&format!("\n{SCREEN_GONE}"));
+            }
+        }
+        out.push(m);
+    }
+    flush(&mut out, &mut pending);
+    out
+}
+
+/// Chats whose model can read images, as of the turn's tool list.
+fn seeing() -> &'static Mutex<HashSet<String>> {
+    static SEEING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SEEING.get_or_init(Default::default)
+}
+
+pub fn set_sees(conv: &str, sees: bool) {
+    let mut s = seeing().lock().unwrap();
+    if sees {
+        s.insert(conv.to_string());
+    } else {
+        s.remove(conv);
+    }
+}
+
+pub fn sees(conv: &str) -> bool {
+    seeing().lock().unwrap().contains(conv)
+}
+
 /// `ui_click`: presses an element by ref, then reports what changed.
 pub fn click(desktop: &dyn Desktop, conv: &str, args: &Value) -> (bool, String) {
     let raw = args
@@ -752,7 +920,8 @@ fn def(name: &str, description: &str, parameters: Value) -> Value {
     })
 }
 
-pub fn tool_defs(settings: &Settings) -> Vec<Value> {
+/// `sees`: the chat's model can read images.
+pub fn tool_defs(settings: &Settings, sees: bool) -> Vec<Value> {
     let allowed = if settings.apps.is_empty() {
         "No app is allowed in advance, so the person is asked the first time.".to_string()
     } else {
@@ -767,11 +936,16 @@ pub fn tool_defs(settings: &Settings) -> Vec<Value> {
         )
     };
     let app = json!({ "type": "string", "description": "Optional app name; defaults to the app you read last" });
-    vec![
+    let mut defs = vec![
         def(
             READ_TOOL,
             &format!(
-                "Read a Mac app that is open on the person's screen: its windows, buttons, fields and text, as a numbered outline from the accessibility tree. Each control gets a ref like e12 to use with the other ui_ tools. Read again after things change. Use filter to find something in a long window. {allowed}"
+                "Read a Mac app that is open on the person's screen: its windows, buttons, fields and text, as a numbered outline from the accessibility tree. Each control gets a ref like e12 to use with the other ui_ tools. Read again after things change. Use filter to find something in a long window.{marks} {allowed}",
+                marks = if sees && settings.screenshots && settings.marks {
+                    " A screenshot of the window comes with it, with each ref drawn on its element."
+                } else {
+                    ""
+                }
             ),
             json!({
                 "type": "object",
@@ -857,11 +1031,25 @@ pub fn tool_defs(settings: &Settings) -> Vec<Value> {
                 }
             }),
         ),
-    ]
+    ];
+    if sees && settings.screenshots {
+        defs.push(def(
+            SHOT_TOOL,
+            "See the app's front window as a picture, for what the outline can't show: images, charts, colors, layout, or an app whose outline is nearly empty. The refs from your latest ui_read are drawn on it as pink boxes with labels like e12, so you can act on what you see by ref.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "app": app,
+                    "marks": { "type": "boolean", "description": "Draw the refs on the picture. Defaults to true." }
+                }
+            }),
+        ));
+    }
+    defs
 }
 
 pub fn default_permission(name: &str) -> Permission {
-    if name == READ_TOOL {
+    if SEEING_TOOLS.contains(&name) {
         Permission::Allow
     } else {
         Permission::Ask
@@ -871,6 +1059,9 @@ pub fn default_permission(name: &str) -> Permission {
 /// Whether an action asks first under the approve setting. Reading never
 /// does; the tool's own permission still decides when this says yes.
 pub fn needs_ok(mode: Approve, conv: &str, name: &str, args: &Value) -> bool {
+    if SEEING_TOOLS.contains(&name) {
+        return false;
+    }
     match mode {
         Approve::Each => true,
         Approve::None => false,
@@ -915,6 +1106,11 @@ pub fn describe() -> Vec<(&'static str, &'static str, &'static str)> {
             OPEN_TOOL,
             "Open an installed Mac app.",
             "Launches an allowed app.",
+        ),
+        (
+            SHOT_TOOL,
+            "See an open Mac app's window as a picture. Offered when screenshots are on and the model can see.",
+            "Sends a picture of an allowed app's window to the model, including whatever it shows.",
         ),
     ]
 }
@@ -1267,16 +1463,115 @@ mod tests {
     }
 
     #[test]
+    fn screenshots_show_the_refs_from_the_last_read() {
+        let fake = Fake::new(vec![calc()]);
+        let conv = "calc-shot";
+        let app = target(&fake, conv, SHOT_TOOL, &json!({"app": "Calculator"})).unwrap();
+        let (ok, text, pic) = screenshot(&fake, conv, &app, &json!({}));
+        assert!(ok, "{text}");
+        assert!(text.contains("Call ui_read"), "{text}");
+        assert_eq!(pic.unwrap().marks, 0);
+        read(&fake, conv, &app, &json!({}));
+        let (ok, text, pic) = screenshot(&fake, conv, &app, &json!({}));
+        let pic = pic.unwrap();
+        assert!(ok, "{text}");
+        // 11 keys; the display has no position, so it gets no mark.
+        assert_eq!(pic.marks, 11, "{text}");
+        assert!(
+            text.contains("460×800") && text.contains("11 refs"),
+            "{text}"
+        );
+        let (_, _, pic) = screenshot(&fake, conv, &app, &json!({"marks": false}));
+        assert_eq!(pic.unwrap().marks, 0);
+        assert!(!thin(conv));
+        forget(conv);
+    }
+
+    #[test]
+    fn screenshots_need_screen_recording() {
+        let mut fake = Fake::new(vec![calc()]);
+        fake.screen = false;
+        let app = calc();
+        let (ok, text, pic) = screenshot(&fake, "no-screen", &app, &json!({}));
+        assert!(!ok && pic.is_none());
+        assert_eq!(text, NO_SCREEN);
+        assert!(fake.log().is_empty());
+    }
+
+    #[test]
+    fn only_the_latest_screenshots_reach_the_model() {
+        let tool = |name: &str, img: Option<&str>| ChatMessage {
+            tool_name: Some(name.into()),
+            images: img.map(|i| vec![i.to_string()]),
+            ..ChatMessage::text("tool", "result")
+        };
+        let call = || ChatMessage::text("assistant", "");
+        let wire = vec![
+            ChatMessage {
+                images: Some(vec!["U".into()]),
+                ..ChatMessage::text("user", "add 7 and 2")
+            },
+            call(),
+            tool(SHOT_TOOL, Some("A")),
+            call(),
+            tool(READ_TOOL, Some("B")),
+            tool(CLICK_TOOL, None),
+            call(),
+            tool(SHOT_TOOL, Some("C")),
+            ChatMessage::text("assistant", "done"),
+        ];
+        let out = lift_screens(wire);
+        let roles: Vec<&str> = out.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(
+            roles,
+            [
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "tool",
+                "tool",
+                "user",
+                "assistant",
+                "tool",
+                "user",
+                "assistant"
+            ]
+        );
+        assert_eq!(out[0].images.as_deref(), Some(&["U".to_string()][..]));
+        assert!(out[2].content.contains("removed to save room") && out[2].images.is_none());
+        assert!(out[4].content.ends_with("(The screenshot follows.)"));
+        assert_eq!(out[6].images.as_deref(), Some(&["B".to_string()][..]));
+        assert_eq!(out[6].content, "(Screenshot from ui_read.)");
+        assert_eq!(out[9].images.as_deref(), Some(&["C".to_string()][..]));
+        assert!(
+            out.iter()
+                .filter(|m| m.role == "tool")
+                .all(|m| m.images.is_none())
+        );
+    }
+
+    #[test]
     fn tools_and_permissions() {
-        let defs = tool_defs(&Settings {
+        let mut settings = Settings {
             enabled: true,
             apps: vec![AllowedApp {
                 bundle_id: "com.apple.calculator".into(),
                 name: "Calculator".into(),
             }],
             ..Settings::default()
-        });
+        };
+        let defs = tool_defs(&settings, true);
+        // No screenshots until the person turns them on, and never for a
+        // model that can't see.
+        assert_eq!(defs.len(), TOOLS.len() - 1);
+        settings.screenshots = true;
+        assert_eq!(tool_defs(&settings, false).len(), TOOLS.len() - 1);
+        let defs = tool_defs(&settings, true);
         assert_eq!(defs.len(), TOOLS.len());
+        assert_eq!(defs.last().unwrap()["function"]["name"], SHOT_TOOL);
+        assert_eq!(default_permission(SHOT_TOOL), Permission::Allow);
+        assert!(!needs_ok(Approve::Each, "c", SHOT_TOOL, &json!({})));
         assert!(
             defs[0]["function"]["description"]
                 .as_str()
@@ -1504,6 +1799,40 @@ mod mac_e2e {
         let (_, after) = read(desktop, conv, &app, &json!({}));
         println!("{after}");
         assert!(after.contains("\"9\""), "display should show 9:\n{after}");
+        forget(conv);
+    }
+
+    #[test]
+    #[ignore]
+    fn calculator_screenshot_has_marks() {
+        let desktop = system();
+        assert!(
+            desktop.trusted(),
+            "give the test runner Accessibility access first"
+        );
+        assert!(
+            desktop.screen_trusted(),
+            "give the test runner Screen Recording access first"
+        );
+        let conv = "mac-e2e-shot";
+        let app = target(desktop, conv, OPEN_TOOL, &json!({"app": "Calculator"})).unwrap();
+        let (ok, out) = actions::open(desktop, &app);
+        assert!(ok, "{out}");
+        let app = target(desktop, conv, READ_TOOL, &json!({"app": "Calculator"})).unwrap();
+        read(desktop, conv, &app, &json!({}));
+        let (ok, text, pic) = screenshot(desktop, conv, &app, &json!({}));
+        println!("{text}");
+        assert!(ok, "{text}");
+        let pic = pic.unwrap();
+        assert!(pic.marks >= 10, "{text}");
+        let path = std::env::temp_dir().join("openharness-calculator-marks.jpg");
+        std::fs::write(
+            &path,
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &pic.base64)
+                .unwrap(),
+        )
+        .unwrap();
+        println!("saved {}", path.display());
         forget(conv);
     }
 
