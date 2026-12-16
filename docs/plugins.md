@@ -25,6 +25,24 @@ The plan behind this, and what comes next, is in [plan-plugins.md](plan-plugins.
 
 Not used yet, and listed in the install dialog: hooks on other events (such as `SessionStart`), `prompt`/`agent`/`http` hooks, `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
 
+## Marketplaces
+
+A marketplace is a catalog of plugins: a `.claude-plugin/marketplace.json` in a repository, the format Claude Code, VS Code and Copilot read. Settings › **Plugins** › **Add marketplace…**, then paste `owner/repo` (for example `anthropics/claude-plugins-official`), a github.com link to the file or its folder, an `https` link to a `marketplace.json`, or a folder on this Mac. **Browse** lists its plugins; **Install…** opens the usual install dialog.
+
+| Plugin source in the catalog | Here |
+| --- | --- |
+| `./path`, or a bare name under `metadata.pluginRoot` | Installed from the marketplace's repository, at the commit the catalog was read at (or read in place from a local marketplace) |
+| `github` (`repo`, `ref`, `sha`) | Installed from GitHub, pinned when the entry pins it |
+| `url` and `git-subdir` on github.com | Installed from GitHub (`git-subdir` takes just that folder) |
+| other git hosts, `npm`, `archive` | Listed, not installable yet |
+| `command` | Never: it runs a program on your Mac just to find the plugin |
+
+A plugin installed from a marketplace remembers `name@marketplace`, and its updates are looked up there, so a new pin or a moved plugin is followed. Removing a marketplace keeps the plugins installed from it.
+
+## Updates
+
+Once a day the app looks for newer commits of every GitHub and marketplace plugin and marks them **Update available**. Nothing installs on its own: **Update…** opens the dialog, where servers and hooks whose commands or scripts changed start off again.
+
 ## Hooks
 
 Plugin hooks are written for Claude Code and run through an adapter, so existing scripts work unchanged:
@@ -82,6 +100,11 @@ openharness plugins hooks my-plugin on                # approve and run its hook
 openharness plugins agents my-plugin off
 openharness plugins disable my-plugin
 openharness plugins update my-plugin
+openharness plugins check                             # look for updates now
+openharness plugins marketplace add anthropics/claude-plugins-official
+openharness plugins marketplace browse claude-plugins-official
+openharness plugins add hookify@claude-plugins-official
+openharness plugins marketplace refresh|list|remove …
 openharness plugins remove my-plugin [--keep-data]
 openharness plugins validate ~/code/my-plugin         # exit 3 on problems
 openharness plugins try ~/code/my-plugin db [--set KEY=VALUE]  # start one server, list its tools

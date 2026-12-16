@@ -40,7 +40,7 @@ import { PACK_PREVIEW, SKILL_CHAT, SKILL_SETTINGS, SLASH_COMMANDS } from "./skil
 import { SkillPackDialog } from "./components/SkillPackDialog";
 import { PluginDialog } from "./components/PluginDialog";
 import { PluginsSection } from "./components/PluginsSection";
-import { PLUGIN_INSTALL_PREVIEW, PLUGIN_TRIED, PLUGINS_PREVIEW } from "./plugins/fixture";
+import { MARKETS_PREVIEW, PLUGIN_INSTALL_PREVIEW, PLUGIN_TRIED, PLUGINS_PREVIEW } from "./plugins/fixture";
 import { WIKI, WIKI_PAGE } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
@@ -1229,6 +1229,7 @@ type Screen =
   | "plugins"
   | "plugin-install"
   | "plugin-settings"
+  | "plugin-market"
   | "slash"
   | "subagent-ask"
   | "folder-ask"
@@ -1389,6 +1390,7 @@ function screenFromHash(): Screen {
     case "plugins":
     case "plugin-install":
     case "plugin-settings":
+    case "plugin-market":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -1510,6 +1512,7 @@ function sectionFor(screen: Screen): Section {
     case "plugins":
     case "plugin-install":
     case "plugin-settings":
+    case "plugin-market":
     case "slash":
     case "subagent-ask":
     case "folder-ask":
@@ -2325,7 +2328,14 @@ function PreviewScreens() {
         {screen === "plugins" && (
           <ScreenFrame title="Settings · Plugins" active width={860}>
             <Box sx={{ p: 2 }}>
-              <PluginsSection fixture={PLUGINS_PREVIEW} />
+              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_PREVIEW} />
+            </Box>
+          </ScreenFrame>
+        )}
+        {screen === "plugin-market" && (
+          <ScreenFrame title="Settings · Plugins" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <PluginsSection fixture={PLUGINS_PREVIEW} marketsFixture={MARKETS_PREVIEW} startBrowsing="example-plugins" />
             </Box>
           </ScreenFrame>
         )}

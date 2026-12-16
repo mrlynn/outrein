@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PLUGIN_INSTALL_PREVIEW, PLUGINS_PREVIEW } from "../plugins/fixture";
+import { MARKETS_PREVIEW, PLUGIN_INSTALL_PREVIEW, PLUGINS_PREVIEW } from "../plugins/fixture";
 
 afterEach(() => cleanup());
 
@@ -17,6 +17,10 @@ const tryPluginServer = vi.fn(() =>
 const discardPluginPreview = vi.fn(() => Promise.resolve());
 const setPluginHooks = vi.fn(() => Promise.resolve());
 const setPluginAgents = vi.fn(() => Promise.resolve());
+const previewMarketplacePlugin = vi.fn(() =>
+  Promise.resolve({ ...PLUGIN_INSTALL_PREVIEW, serversOn: [], marketplace: "db-tools@example-plugins" }),
+);
+const addMarketplace = vi.fn(() => Promise.resolve(MARKETS_PREVIEW[0]));
 const configurePlugin = vi.fn(() => Promise.resolve(PLUGINS_PREVIEW[0].installed));
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
@@ -34,6 +38,9 @@ vi.mock("../api", async (importOriginal) => {
       tryPluginServer: (...a: unknown[]) => tryPluginServer(...(a as [])),
       discardPluginPreview: (...a: unknown[]) => discardPluginPreview(...(a as [])),
       configurePlugin: (...a: unknown[]) => configurePlugin(...(a as [])),
+      listMarketplaces: () => Promise.resolve(MARKETS_PREVIEW),
+      addMarketplace: (...a: unknown[]) => addMarketplace(...(a as [])),
+      previewMarketplacePlugin: (...a: unknown[]) => previewMarketplacePlugin(...(a as [])),
       setPluginHooks: (...a: unknown[]) => setPluginHooks(...(a as [])),
       setPluginAgents: (...a: unknown[]) => setPluginAgents(...(a as [])),
     },
@@ -105,6 +112,7 @@ describe("Plugins settings", () => {
       servers: ["sqlite", "postgres"],
       agents: true,
       hooks: false,
+      marketplace: null,
       config: { database_url: "postgres://db", read_only: true, row_limit: 200, sqlite_folder: "" },
     });
   });
@@ -124,5 +132,27 @@ describe("Plugins settings", () => {
       style: "keep-a-changelog",
       github_token: "ghp_x",
     });
+  });
+
+  it("browses a marketplace and installs a plugin from it", async () => {
+    const user = userEvent.setup();
+    render(<PluginsSection />);
+    const kit = await screen.findByRole("listitem", { name: "Plugin Release Kit" });
+    expect(within(kit).getByText("Update available")).toBeTruthy();
+    expect(within(kit).getByText("@example-plugins")).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Browse" }));
+    const browse = await screen.findByRole("dialog", { name: "example-plugins" });
+    const list = within(browse).getByRole("list", { name: "Plugins in example-plugins" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    // Installed and unsupported entries can't be installed again.
+    expect(within(within(list).getByRole("listitem", { name: "release-kit@example-plugins" })).getByText("Installed")).toBeTruthy();
+    expect(within(within(list).getByRole("listitem", { name: "ide-bridge@example-plugins" })).getByText("Can’t install here")).toBeTruthy();
+    await user.type(within(browse).getByLabelText("Search plugins"), "postgres");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    await user.click(within(list).getByRole("button", { name: "Install…" }));
+    expect(previewMarketplacePlugin).toHaveBeenCalledWith("example-plugins", "db-tools");
+    const dialog = await screen.findByRole("dialog", { name: "Install Database Tools" });
+    await user.click(within(dialog).getByRole("button", { name: "Install" }));
+    expect(installPlugin).toHaveBeenLastCalledWith("fixture", null, expect.objectContaining({ marketplace: "db-tools@example-plugins" }));
   });
 });

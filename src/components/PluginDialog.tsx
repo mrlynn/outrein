@@ -44,6 +44,8 @@ interface Props {
   onInstalled?: (plugin: InstalledPlugin) => void;
   /** Show the newest version of this installed plugin instead of asking for one. */
   updateId?: string | null;
+  /** Show this marketplace plugin instead of asking for one. */
+  entry?: { marketplace: string; plugin: string } | null;
   /** A fixed preview for the screenshot harness and tests. Nothing is fetched or saved. */
   fixture?: PluginPreview;
   /** Tools shown for a tried server when `fixture` is set. */
@@ -77,7 +79,7 @@ function plural(n: number, one: string, many = `${one}s`) {
  * are ticked to start with (text, nothing runs). Each MCP server is a
  * program, so it starts unticked and runs only once the person ticks it.
  */
-export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixture, fixtureTried }: Props) {
+export function PluginDialog({ open, onClose, onInstalled, updateId = null, entry = null, fixture, fixtureTried }: Props) {
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState<PluginPreview | null>(fixture ?? null);
   const [skillsOn, setSkillsOn] = useState(true);
@@ -101,6 +103,17 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
     setTried({});
     setConfig(initialConfig(p.plugin.userConfig, p.savedConfig));
   };
+
+  useEffect(() => {
+    if (!open || fixture || !entry) return;
+    setBusy(`Downloading ${entry.plugin}…`);
+    setError(null);
+    api
+      .previewMarketplacePlugin(entry.marketplace, entry.plugin)
+      .then(load)
+      .catch((e: unknown) => setError(String(e)))
+      .finally(() => setBusy(null));
+  }, [open, entry, fixture]);
 
   useEffect(() => {
     if (!open || fixture || !updateId) return;
@@ -180,6 +193,7 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
         servers: [...servers],
         agents: agentsOn,
         hooks: hooksOn,
+        marketplace: preview.marketplace ?? null,
         config,
       });
       onInstalled?.(installed);
@@ -221,7 +235,7 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
         {p ? (preview?.updateOf ? `Update ${p.displayName ?? p.name}` : `Install ${p.displayName ?? p.name}`) : "Add a plugin"}
       </DialogTitle>
       <DialogContent dividers>
-        {!preview && (
+        {!preview && !entry && !updateId && (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
               A plugin is one folder with skills, slash commands and MCP servers, written for Claude Code, VS Code, Cursor or any
@@ -277,6 +291,7 @@ export function PluginDialog({ open, onClose, onInstalled, updateId = null, fixt
                 </Typography>
               )}
               <Typography variant="caption" color="text.secondary" sx={{ ...mono, display: "block", mt: 0.5 }}>
+                {preview.marketplace ? `${preview.marketplace} · ` : ""}
                 {preview.local
                   ? `${preview.local} · read in place`
                   : `${(preview.url ?? "").replace("https://github.com/", "")} · ${preview.gitRef} @ ${(preview.sha ?? "").slice(0, 7)}`}

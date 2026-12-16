@@ -1,4 +1,4 @@
-import type { PluginConfigField, PluginPreview, PluginServer, PluginView, TriedServer } from "../api";
+import type { Marketplace, PluginConfigField, PluginPreview, PluginServer, PluginView, TriedServer } from "../api";
 
 const server = (s: Partial<PluginServer> & { name: string; runs: string }): PluginServer => ({
   command: "",
@@ -46,6 +46,7 @@ export const PLUGINS_PREVIEW: PluginView[] = [
       secrets: [],
       agentsOn: true,
       hooks: "h1",
+      marketplace: "release-kit@example-plugins",
     },
     plugin: {
       name: "release-kit",
@@ -93,6 +94,7 @@ export const PLUGINS_PREVIEW: PluginView[] = [
     error: null,
     hooksOn: true,
     hooksChanged: false,
+    update: "9c1e44b",
     servers: [
       {
         ...server({ name: "changelog", command: "node", runs: "node ~/Library/Application Support/dev.openharness.app/plugins/release-kit/files/server/index.js" }),
@@ -266,3 +268,91 @@ export const PLUGIN_INSTALL_PREVIEW: PluginPreview = {
 export const PLUGIN_TRIED: Record<string, TriedServer> = {
   sqlite: { tools: [{ name: "query", description: "" }, { name: "tables", description: "" }, { name: "explain", description: "" }], error: null, stderr: [] },
 };
+
+/** Marketplaces for the Settings › Plugins screenshot and tests. */
+export const MARKETS_PREVIEW: Marketplace[] = [
+  {
+    name: "example-plugins",
+    description: "Plugins for release work, databases and docs",
+    owner: "Example Tools",
+    origin: {
+      kind: "github",
+      source: { owner: "example", repo: "agent-plugins", gitRef: null, subpath: "" },
+      gitRef: "main",
+      sha: "4f1c2ab9e0d3",
+      path: ".claude-plugin/marketplace.json",
+    },
+    input: "example/agent-plugins",
+    addedAt: "2026-12-16T08:00:00Z",
+    refreshedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    pluginRoot: "",
+    plugins: [
+      {
+        name: "release-kit",
+        displayName: "Release Kit",
+        description: "Changelogs, release notes and version bumps.",
+        version: "1.4.0",
+        category: "development",
+        tags: ["git"],
+        author: "Example Tools",
+        homepage: null,
+        source: "./plugins/release-kit",
+        from: "./plugins/release-kit",
+        whyNot: null,
+      },
+      {
+        name: "db-tools",
+        displayName: "Database Tools",
+        description: "Query and explain your local databases.",
+        version: "2.1.0",
+        category: "database",
+        tags: ["sql", "postgres"],
+        author: "Example Tools",
+        homepage: null,
+        source: { source: "github", repo: "example/db-tools" },
+        from: "github: example/db-tools",
+        whyNot: null,
+      },
+      {
+        name: "docs-search",
+        displayName: null,
+        description: "Search your team's docs from chat.",
+        version: null,
+        category: "productivity",
+        tags: [],
+        author: null,
+        homepage: null,
+        source: { source: "git-subdir", url: "https://github.com/example/mono.git", path: "plugins/docs" },
+        from: "git-subdir: https://github.com/example/mono.git · plugins/docs",
+        whyNot: null,
+      },
+      {
+        name: "ide-bridge",
+        displayName: "IDE Bridge",
+        description: "Rendered by your IDE for its toolchain.",
+        version: null,
+        category: "development",
+        tags: [],
+        author: null,
+        homepage: null,
+        source: { source: "command", command: "ide claude-plugin-path" },
+        from: "command: ide claude-plugin-path",
+        whyNot: "it runs a program on your Mac to find the plugin, which this app never does",
+      },
+      {
+        name: "slack-notes",
+        displayName: "Slack Notes",
+        description: "Summarize channels into notes.",
+        version: "0.2.0",
+        category: "productivity",
+        tags: [],
+        author: null,
+        homepage: null,
+        source: { source: "npm", package: "@example/slack-notes" },
+        from: "npm: @example/slack-notes",
+        whyNot: "npm packages can't be installed here yet",
+      },
+    ],
+    problems: [],
+  },
+];

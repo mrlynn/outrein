@@ -163,7 +163,7 @@ enum PluginsCmd {
     /// List installed plugins, with their skills and MCP servers.
     List,
     /// Install a plugin: a folder on this Mac (loaded in place), owner/repo,
-    /// or a github.com link to a folder. Skills and commands come along;
+    /// a github.com link to a folder, or plugin@marketplace. Skills and commands come along;
     /// MCP servers run only when named with --servers.
     Add {
         source: String,
@@ -193,6 +193,8 @@ enum PluginsCmd {
         #[arg(value_name = "KEY=VALUE")]
         values: Vec<String>,
     },
+    /// Look for newer versions of GitHub and marketplace plugins. Installs nothing.
+    Check,
     /// Install the newest version, keeping servers whose command didn't change.
     Update { id: String },
     /// Switch a plugin on.
@@ -206,6 +208,9 @@ enum PluginsCmd {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
+    /// Add, list, refresh, browse or remove plugin marketplaces.
+    #[command(subcommand)]
+    Marketplace(MarketCmd),
     /// Turn a plugin's hooks on (approving what they run now) or off.
     Hooks {
         id: String,
@@ -235,6 +240,21 @@ enum PluginsCmd {
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+enum MarketCmd {
+    /// Add a marketplace: owner/repo, a github.com link, a folder, or an
+    /// https link to a marketplace.json.
+    Add { source: String },
+    /// List added marketplaces.
+    List,
+    /// Read a marketplace again (all of them when no name is given).
+    Refresh { name: Option<String> },
+    /// List the plugins a marketplace offers.
+    Browse { name: String },
+    /// Remove a marketplace. Plugins installed from it stay.
+    Remove { name: String },
 }
 
 /// `KEY=VALUE` pairs into plugin settings.
@@ -1756,6 +1776,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 servers,
                 agents: !no_agents,
                 hooks,
+                marketplace: preview.marketplace.clone(),
                 config: plugin_settings(&set)?,
             };
             Outcome::plain(plugins::install(
@@ -1773,6 +1794,7 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 servers: preview.servers_on.clone(),
                 agents: before.agents_on,
                 hooks: preview.hooks_on,
+                marketplace: before.marketplace.clone(),
                 config: before.config.clone(),
             };
             Outcome::plain(plugins::install(
@@ -1796,6 +1818,66 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 "secretsSaved": inst.secrets,
             }))
         }
+        PluginsCmd::Check => Outcome::plain(plugins::check_all(&state.http, dir, true).await),
+        PluginsCmd::Marketplace(cmd) => match cmd {
+            MarketCmd::Add { source } => {
+                Outcome::plain(crate::marketplace::add(&state.http, dir, &source).await?)
+            }
+            MarketCmd::List => Outcome::plain(
+                crate::marketplace::list(dir)
+                    .into_iter()
+                    .map(|m| {
+                        serde_json::json!({
+                            "name": m.name,
+                            "from": m.input,
+                            "plugins": m.plugins.len(),
+                            "refreshedAt": m.refreshed_at,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            MarketCmd::Refresh { name } => {
+                let names: Vec<String> = match name {
+                    Some(n) => vec![n],
+                    None => crate::marketplace::list(dir)
+                        .into_iter()
+                        .map(|m| m.name)
+                        .collect(),
+                };
+                let mut out = Vec::new();
+                for n in names {
+                    let m = crate::marketplace::refresh(&state.http, dir, &n).await?;
+                    out.push(serde_json::json!({ "name": m.name, "plugins": m.plugins.len() }));
+                }
+                Outcome::plain(out)
+            }
+            MarketCmd::Browse { name } => {
+                let m = crate::marketplace::get_market(dir, &name)?;
+                let installed: Vec<String> = plugins::list(dir)
+                    .into_iter()
+                    .filter_map(|i| i.marketplace)
+                    .collect();
+                Outcome::plain(
+                    m.plugins
+                        .iter()
+                        .map(|e| {
+                            let id = format!("{}@{}", e.name, m.name);
+                            serde_json::json!({
+                                "id": id,
+                                "description": e.description,
+                                "from": e.from,
+                                "installed": installed.contains(&id),
+                                "whyNot": e.why_not,
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }
+            MarketCmd::Remove { name } => {
+                crate::marketplace::remove(dir, &name)?;
+                Outcome::plain(serde_json::json!({ "removed": name }))
+            }
+        },
         PluginsCmd::Hooks { id, state } => {
             Outcome::plain(plugins::set_hooks(dir, &id, state == "on")?)
         }
