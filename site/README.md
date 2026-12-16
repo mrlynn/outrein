@@ -38,3 +38,13 @@ Environment variables (all optional):
 | `NEXT_PUBLIC_SITE_URL` | `https://outrein.com` |
 | `NEXT_PUBLIC_DOWNLOAD_URL` | GitHub releases, latest |
 | `NEXT_PUBLIC_SOURCE_URL` | the GitHub repository |
+
+## Docs
+
+The docs live at `/docs`, with a glossary at `/docs/glossary`.
+
+- Pages are MDX in `src/content/docs/<slug>.mdx`. To add one, write the file, add it to a group in `src/lib/docs.ts`, and add it to the `CONTENT` list in `src/app/docs/[slug]/page.tsx`.
+- Glossary terms are in `src/content/glossary.ts`. Link to one with `/docs/glossary#<id>` or `<Term id="...">`.
+- MDX pages can use `Callout`, `Figure`, `Picture`, `Steps`, `Kbd`, `Cards`, `Card` and `Term` (see `src/components/docs/mdx.tsx`).
+- Search reads `/docs/search.json`, built at build time from the MDX and the glossary.
+- `scripts/docs/shots.cjs` takes the app screenshots in `public/shots` (light and dark) from the app's browser preview: run `npx vite --port 5199` in the repo root first.

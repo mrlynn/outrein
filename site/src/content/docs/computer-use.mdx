@@ -1,0 +1,80 @@
+With computer use on, the agent can read another Mac app that's open on your screen, then press, type, scroll, pick menu items and open apps. It works from the app's accessibility tree first, the same outline VoiceOver reads, so a model doesn't need to see to use it. If you allow pictures, a model that reads images can also look at one app's window.
+
+It's off by default, and some apps are off limits whatever you allow.
+
+## Turn it on
+
+<Steps>
+
+1. Open **Settings › Agent & Tools › Computer use** and switch on **Let the agent use other apps**.
+
+2. Click **Open Privacy Settings** and switch on Outrein under **Accessibility**. macOS ties this grant to the app's signature, and builds are ad-hoc signed for now, so after an update you may have to switch it off and on again.
+
+3. For pictures, switch on **Let the agent see app windows**, then **Open Privacy Settings** again and switch on Outrein under **Screen & System Audio Recording**. macOS may ask you to quit and reopen it.
+
+4. Optionally allow some apps in every chat. Otherwise the agent asks the first time it wants an app in a chat.
+
+</Steps>
+
+<Figure name="computer-use" alt="Settings › Computer use: Let the agent use other apps, Accessibility and Screen Recording cards with Open Privacy Settings, Ask before, the frame switch, Let the agent see app windows, and the Pointer model picker." />
+
+## Asking for an app
+
+The first time a chat wants an app, a card names it and says what the agent will do there.
+
+<Figure name="computer-ask" alt="The model asks to use Calculator. The card explains it can read Calculator's windows, never password fields, and press, type and scroll there." />
+
+| Button | What it does |
+| --- | --- |
+| **Allow once** | Only this call. |
+| **Allow for this chat** | The app stays allowed in this chat. |
+| **Always allow** | The app is allowed in every chat, and listed in Settings. |
+| **Deny** | The call fails. |
+
+**Ask before** in Settings decides which actions ask after that: every action (the default), only risky ones, or nothing once the app is allowed. Risky means typing, shortcuts with ⌘ or ⌃, Return, and presses or menu picks named like Send, Delete, Buy or Quit.
+
+## The tools
+
+| Tool | Starts at | What it does |
+| --- | --- | --- |
+| `ui_read` | Allow | A numbered outline of the app's windows, such as `[e6] button "7"`. Refs stay the same while an element stays put. `filter` narrows a long window. |
+| `ui_click` | Ask | Presses an element, or clicks its middle when it has no press action, and reports what changed. |
+| `ui_type` | Ask | Focuses a field and types, or replaces its value. Never into password fields. |
+| `ui_key` | Ask | Keys and shortcuts like `return`, `tab` or `cmd+s`. App switching, Spotlight, Force Quit, lock screen and screenshot shortcuts are refused. |
+| `ui_scroll` | Ask | Scrolls at an element or the window's middle. |
+| `ui_menu` | Ask | Picks a menu item by path, like `File > Export…`. |
+| `open_app` | Ask | Opens an installed app by name or bundle id. |
+| `ui_screenshot` | Allow | A picture of the app's front window, never the whole screen, with the refs from the latest read drawn as labelled boxes. Only with pictures on and a model that can see. |
+| `locate` | Allow | Asks the [pointer model](#pointer-models) where something is in a fresh picture of the window. |
+| `click_at` | Ask | Clicks a point from `locate`, or a point on the latest screenshot. Points outside the window are refused. |
+
+Pictures go to the model right after the tool result, and only the latest two are kept in what it's sent, to save room. You see every picture in the step trace.
+
+<Figure name="computer-see" alt="A chat asking what Calculator shows. The model read the window and answers that Calculator shows 9, while a banner says Outrein is using Calculator, press Esc anywhere to stop." />
+
+## Pointer models
+
+Some windows are mostly icons with no names, which the outline can't describe. A **pointer model** is a small vision model that finds a described control in a picture and returns a point. Pick one in **Settings › Agent & Tools › Computer use › Pointer model**, such as `qwen3-vl:4b` or Holo3.1. **Answers** says how it writes points: by model name (the default), 0 to 1000, pixels, or 0 to 1. `locate` works even when the chat's own model can't see.
+
+The built-in probe suite has two categories to help you choose:
+
+- **Can drive apps**: given an app's outline and a request, the model has to call `ui_click` or `ui_type` on the right ref, such as Bold rather than Italic. No vision needed.
+- **Can click**: synthetic Mac windows with a known target, for vision models. Settings shows each model's latest Can click score and time next to the picker and offers the best one.
+
+## Staying in control
+
+- **Esc anywhere** stops the run.
+- A click-through frame is drawn around the app's window with "Outrein is using Notes · Esc to stop" under it. You can turn it off in Settings.
+- If you click in that window, or type while the app is in front, the agent's next action is refused with **Paused**. It tells you where it stopped and asks whether to go on.
+- While a chat is using an app, the menu bar says so and offers **Stop Using Apps**.
+- A mouse click puts the pointer back where it was.
+
+## What's never allowed
+
+These apps can't be used, whatever you allow: Outrein itself, System Settings, Keychain Access, Passwords, terminals (Terminal, iTerm, Ghostty, Warp, kitty, Alacritty, WezTerm), Script Editor, Automator, Shortcuts, Installer and password managers.
+
+Computer use isn't offered to goals, project threads, subagents or command-line runs. Password fields are listed without their value. A picture shows what the window shows, dots included, so keep pictures off for apps with secrets on screen.
+
+<Callout kind="note" title="Why not AppleScript?">
+A chat that tries `osascript` or System Events through `run_shell` is blocked by the shell sandbox on purpose. Computer use is the supervised way in.
+</Callout>

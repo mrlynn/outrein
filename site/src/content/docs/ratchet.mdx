@@ -1,0 +1,147 @@
+A ratchet only turns one way. **Ratchet** is Outrein's self-improvement loop for a project: it tries one small change at a time, measures it against what you have now, and keeps only what makes things better. It never applies anything by itself. A change that measures better waits for you.
+
+It's built for the case Outrein knows best, getting more out of the local models you run, and it can work on Outrein's own code when the project folder is a checkout of Outrein.
+
+<Callout kind="note" title="Nothing runs without a charter">
+Ratchet does nothing until you approve a charter for the project. You'll find it on the project's **Self-improvement** tab.
+</Callout>
+
+## How it fits together
+
+<Steps>
+
+1. **The charter** says what it works toward and the rules it works under. You approve it.
+
+2. **The backlog** is the list of things it could try, collected from evidence the app already keeps, plus your own ideas. You approve the items it may try.
+
+3. **A cycle** takes one approved item, proposes one small change, and measures it with **fitness** against the current build.
+
+4. **Review.** A change that's better beyond the noise, with nothing worse, waits for you to apply or discard.
+
+</Steps>
+
+## The charter
+
+Open a project's **Self-improvement** tab and find the charter card.
+
+<Figure name="project-runs" alt="The Garden project's Self-improvement tab: an approved charter with its mission, who it's for, metrics with bench pass rate as primary, what must never get worse, off limits paths, lanes tune and fix, and a budget." />
+
+<Steps>
+
+1. **Say it roughly.** For example: "Outrein keeps getting better at finishing coding tasks with the local models I run." Press **Hone the Goal**.
+
+2. **Five questions, one at a time**: who it's for, how you'd know it got better, what must never get worse, what's off limits, and how much it can spend. Each has suggested answers the project's model writes from your goal and folder. Click one or write your own. Every answer is saved as you go.
+
+3. **Draft the Charter.** The model turns your answers into a charter and notes anything vague. If its reply can't be used even after one repair, the charter is written from your answers alone, and the card says so.
+
+4. **Check, edit, approve.** **Edit…** changes any part. **Approve Charter** works only when nothing blocks it. A change after approval needs approving again.
+
+</Steps>
+
+### What a charter holds
+
+- **Mission**: one sentence.
+- **Metrics**, from a fixed list the app can measure: bench pass rate, held-out pass rate, median time per task, tokens per task, probe score, tool-call repairs, unit tests and Sleep bench safety. One is **primary**, and a kept change must improve it.
+- **Gates**: what must never get worse.
+- **Off limits**: paths it may not change.
+- **Lanes**: the kinds of change it may try.
+- **Budget**: models, hours a night, which nights, and disk.
+- **Review**: how many kept changes may wait for you before it pauses.
+
+The app checks the charter, not the model. A charter with no mission, no measurable metric, no gate, no lane, or no model, hours or nights can't be approved. Smaller things, like a mission that says "better" with no metric, are only notes.
+
+### Lanes
+
+| Lane | What it may change |
+| --- | --- |
+| `tune` | Per-model settings only, no code: tool mode, temperature, top_p, top_k, context size, max tokens, thinking, and a short model note added to the system prompt for that model. |
+| `fix` | A small bug fix with a test, on a branch. |
+| `tool` | Better tool behaviour, with tests, on a branch. |
+| `bench` | Proposes new bench tasks. You add them. |
+
+### Always off limits
+
+Whatever the charter says, Ratchet can never change the bench, the charter and loop code, the guard rails (command rules, hooks and folder rules) or `.github`. The loop must never change how it's judged. If the project has a wiki, a copy of the charter goes to `pages/ratchet/charter.md` for reading, but editing it there changes nothing, so a chat can't rewrite the rules through the wiki.
+
+## The backlog
+
+The backlog sits under the charter. **Collect Ideas** looks at evidence the app already has:
+
+| Source | Becomes an item when |
+| --- | --- |
+| Tool-call [repairs](/docs/glossary#repair) | one model needed the same kind of repair three or more times in 14 days |
+| Bench misses | a task didn't pass every run in a model's latest fitness run |
+| Goals | a goal in the project ended stuck, failed or out of budget in 14 days |
+| You | you add it, and it goes on top |
+
+An item is **blocked**, with the reason, when its lane isn't allowed or it lists an off-limits file. For each item you can:
+
+- **Approve** it, so the loop may try it. `fix` and `tool` items need a **check** first: a command that fails now and should pass after.
+- **Park** it for now.
+- **Drop** it and say why. A dropped idea comes back only if its evidence at least doubles, so the loop doesn't go in circles.
+
+## Cycles
+
+A cycle takes the top approved item in a lane it can work and tries one change.
+
+<Steps>
+
+1. **Propose.** The worker model gets the item, its evidence, the model's current settings and every earlier try, and answers with a hypothesis and one to three changes. The code checks them. A change already tried for the item is never proposed again.
+
+2. **Measure.** For `tune`, the same build runs the bench twice: with your current settings, and with those plus the change. For `fix` and `tool`, a [goal](/docs/chat-and-agents#goals) makes the change on an `outrein/ratchet-…` branch, both builds are compiled, and both run the bench. Writes to protected paths are refused while it works.
+
+3. **Decide.** The change is **kept** if [fitness](#fitness) keeps it: better beyond noise, nothing regressed, held-out tasks no worse. Otherwise it's **rejected**, with the reason.
+
+</Steps>
+
+An item tried twice without a kept change is parked with a note.
+
+### Fitness
+
+Fitness asks one question: is the candidate better than the build it would replace? It runs the bench with both, task by task, in tiers that cost more each time, and stops at the first tier that doesn't keep the candidate:
+
+| Tier | Runs | Passes when |
+| --- | --- | --- |
+| 1, smoke | six tasks, once each | nothing regressed |
+| 2, full | every visible task, three times | the candidate is better, and a sign test says it's likely real |
+| 3, held-out | tier 2 plus held-out tasks | the same, and the held-out tasks didn't get worse |
+
+Held-out tasks live outside the repository and stay anonymous, so neither the loop nor a model can learn them.
+
+## Running it
+
+On the Self-improvement tab, the **Runs** card starts a run of 1, 3, 5 or 10 cycles, shows what it's trying now with a **Stop** button, and says why a run paused. A run stops when it has done its cycles, used its hours, reached the charter's review cap, or after five rejected changes in a row.
+
+### Waiting for you
+
+Kept changes wait under **Waiting for you** with their bench numbers, what changed and the verdict:
+
+- **Apply** writes a kept settings change into your settings.
+- **Merge Branch** merges a kept code change into your checkout.
+- **Discard** turns it down.
+
+Branches of rejected and discarded code changes are kept for 7 days so you can look at them.
+
+## Keeping track
+
+- **The logbook.** The [Dream Journal](/docs/sleep#the-dream-journal) gets a **Self-improvement** tab once any cycle has run: every cycle, kept or not, grouped by day, numbers first. ⌘K › Self-improvement Logbook opens it.
+- **Home** shows a line about what's running, or how many cycles ran and how many changes wait.
+- **The menu bar** shows what's being tried with **Stop Self-improvement**, and a row per project with changes to review.
+- **The wiki.** In a project with a wiki, `pages/ratchet/log.md` is rewritten after every cycle.
+
+<Figure name="journal-logbook" alt="The Self-improvement logbook: kept changes waiting for review, such as stripping code fences around tool calls and fewer repairs for JSON tool calls on qwen3.5:9b, and a change that wasn't kept." />
+
+A run started in the app runs in the app and ends if you quit. A run from the terminal shows in the app too.
+
+## From the command line
+
+```sh
+outrein ratchet charter "My Project" -m ollama::qwen4:latest   # hone and draft, on the terminal
+outrein ratchet backlog "My Project" --collect
+outrein ratchet run "My Project"
+outrein ratchet status "My Project"
+outrein ratchet apply CYCLE        # or: outrein ratchet discard CYCLE
+outrein fitness --baseline ./outrein-main --candidate ./outrein-new -m ollama::qwen4:latest
+```
+
+See [the command line](/docs/cli#ratchet).

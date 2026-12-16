@@ -1,0 +1,68 @@
+Pip is Outrein's small pixel bird. It greets you on Home, works beside a running reply, sleeps on the Sleep screen, and sits in your Mac's menu bar, where its pose tells you what Outrein is doing without opening the window.
+
+## Turn on the menu bar
+
+**Settings › General › Show in the menu bar** puts Pip in the menu bar. With it on, closing the window keeps Outrein running there, so agents and nights carry on.
+
+**Icon** picks how it looks:
+
+- **Pip**, animated: the default.
+- **Pip, without animation**: one still frame per mood.
+- **Brackets**: a plain glyph, if you'd rather not have a bird.
+
+## Pip's moods
+
+The menu bar icon is a template glyph, so it takes the menu bar's own colour in light and dark mode. When several things are true at once, the most urgent one shows.
+
+<Picture src="/docs/pip-states-{scheme}.webp" alt="Pip's eight menu bar moods: Idle blinks now and then, Working pecks, Needs you has an exclamation mark, Done hops once and keeps a dot, Went wrong holds until you look, Asleep shows a Z, Offline is greyed out, and Using apps has a pointer." width={1640} height={864} caption="Pip in the menu bar, from most to least urgent: Using apps, Needs you, Went wrong, Working, Asleep, Done, Offline, Idle." />
+
+| Mood | When |
+| --- | --- |
+| **Using apps** | The agent is using another app through [computer use](/docs/computer-use). |
+| **Needs you** | An approval or a question is waiting. |
+| **Went wrong** | A run failed. It stays until you look. |
+| **Working** | A chat or a self-improvement cycle is working. |
+| **Asleep** | Outrein is [sleeping](/docs/sleep). |
+| **Done** | A run finished. Pip hops once and keeps a dot until you look. |
+| **Offline** | No model server is answering. |
+| **Idle** | Nothing going on. Pip blinks now and then. |
+
+Pip is calm by default: only Working, Asleep and the one Done hop move. With Reduce Motion on, every mood holds still.
+
+## The menu
+
+Click Pip for a menu that starts with a greeting and one line on what Outrein is doing. Below that, only the sections that have something in them:
+
+- **Using an app**: which one, with **Stop Using Apps**.
+- **Needs You**: up to three waiting approvals, with the chat each belongs to. Answer right there: **Allow Once**, **Allow in This Chat**, **Always Allow** or **Deny**, or **Make the Branch** and **Stay on This Branch** for git. A plan or a changeset to review opens its chat.
+- **This Morning** (or **To Look At** later in the day): **Dream Journal** with how many memory changes wait for review, and **New Models** with how many [new releases](/docs/discovery) you haven't seen.
+- **Self-improvement**: what [Ratchet](/docs/ratchet) is trying, with **Stop Self-improvement**, and projects with changes to review.
+- **Working**: chats whose agent is running.
+- **Recent**: your latest chats.
+
+Then the everyday items:
+
+- **Quick Ask**, with its shortcut.
+- **New Chat**.
+- **Model**: a submenu with your models, a check on the one new chats use, whether Ollama is running, **Unload All Models** with how much memory it frees, and **Manage Models…**.
+- **Go to Sleep…**, or **Wake Pip** while it sleeps.
+- **Open Outrein**, **Settings…** and **Quit Outrein**.
+
+## Quick Ask
+
+Quick Ask is a small floating window you can open from any app. It answers with one model and no tools, which makes it fast for a quick question.
+
+<Figure name="quick-ask" alt="The Quick Ask window over Outrein: a question about undoing the last git commit, and an answer showing git reset --soft HEAD~1." />
+
+- Turn it on in **Settings › General › Quick Ask**, and pick its shortcut and model. The model can be the first one listed.
+- Ask, and the answer streams in the panel.
+- <Kbd>⌘Return</Kbd> moves the question and answer into a full chat, where tools are back.
+- <Kbd>Esc</Kbd> closes it.
+
+## Pip around the app
+
+- **Home**: Pip sits by the greeting. Late at night it dreams, after a night's sleep it wakes, while a chat works it works, and while you type it listens.
+- **Replies**: Pip works on the status line of a running reply, and at the foot of the chat it shows done, listening while an approval waits, or an error.
+- **The sidebar**: a small working Pip marks a chat whose agent is running.
+- **Empty states**: Pip keeps the Dream Journal, a new project and the Welcome screen company.
+- **Sleep**: Pip sleeps under the night sky.
