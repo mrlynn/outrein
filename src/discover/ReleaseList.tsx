@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
+import DownloadIcon from "@mui/icons-material/DownloadRounded";
+import CheckIcon from "@mui/icons-material/CheckRounded";
 import TrendingIcon from "@mui/icons-material/TrendingUpRounded";
 import RefreshIcon from "@mui/icons-material/RefreshRounded";
-import type { Release, ReleaseFeed } from "../api";
-import { EmptyNote, ErrorNote, FitPill, formatBytes } from "../components/learn";
+import { api, type PullEvent, type Release, type ReleaseFeed } from "../api";
+import { EmptyNote, ErrorNote, FitPill, formatBytes, openLink } from "../components/learn";
 import { EYEBROW_SX } from "../ui/surfaces";
 import { LENSES, groupReleases, inLens, kindLabel, likeYours, releaseAge, type Lens } from "./releases";
 
@@ -38,6 +40,7 @@ export function ReleaseList({
   const yours = useMemo(() => likeYours(currentModel), [currentModel]);
   // Starts on "Like yours" when the model in use says what to look for.
   const [lens, setLens] = useState<Lens>(() => (likeYours(currentModel) ? "yours" : "all"));
+  const [expanded, setExpanded] = useState<string | null>(null);
   const lenses = yours ? [LENSES[0], { id: "yours" as const, label: yours.label }, ...LENSES.slice(1)] : LENSES;
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -136,7 +139,12 @@ export function ReleaseList({
                 release={release}
                 isNew={since > 0 && Date.parse(release.releasedAt) > since}
                 now={now}
-                onOpen={() => onOpen(release)}
+                expanded={expanded === release.repo}
+                onOpen={() => {
+                  // Ollama library models have no card here: the row opens in place with pull buttons.
+                  if (release.source === "ollama") setExpanded((cur) => (cur === release.repo ? null : release.repo));
+                  else onOpen(release);
+                }}
               />
             ))}
           </Box>
@@ -145,7 +153,8 @@ export function ReleaseList({
 
       {feed && feed.releases.length > 0 && (
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1, maxWidth: 640, lineHeight: 1.5 }}>
-          Newest Hugging Face uploads from open-weight labs, plus anything trending. Quantized copies are folded into
+          Newest Hugging Face uploads from the labs you follow (Settings › Models), anything trending there, and the newest
+          models in the Ollama library. Quantized copies are folded into
           the release; open one to pull a version that fits.
           {feed.failed.length > 0 ? ` ${feed.failed.length} source${feed.failed.length === 1 ? "" : "s"} did not answer.` : ""}
         </Typography>
@@ -169,7 +178,20 @@ export function releaseMeta(release: Release): string {
     .join(" · ");
 }
 
-function ReleaseRow({ release, isNew, now, onOpen }: { release: Release; isNew: boolean; now: number; onOpen: () => void }) {
+function ReleaseRow({
+  release,
+  isNew,
+  now,
+  expanded,
+  onOpen,
+}: {
+  release: Release;
+  isNew: boolean;
+  now: number;
+  expanded: boolean;
+  onOpen: () => void;
+}) {
+  const ollama = release.source === "ollama";
   const date = shortDate(release.releasedAt);
   return (
     <Box component="li" sx={{ borderBottom: "1px solid var(--oh-separator)" }}>
@@ -177,7 +199,8 @@ function ReleaseRow({ release, isNew, now, onOpen }: { release: Release; isNew: 
         component="button"
         type="button"
         onClick={onOpen}
-        aria-label={`Open ${release.repo}, released ${releaseAge(release.releasedAt, now)}`}
+        aria-label={`${ollama ? (expanded ? "Close" : "Show") : "Open"} ${release.name}, ${ollama ? "updated" : "released"} ${releaseAge(release.releasedAt, now)}`}
+        aria-expanded={ollama ? expanded : undefined}
         sx={{
           display: "flex",
           alignItems: "center",
@@ -217,6 +240,21 @@ function ReleaseRow({ release, isNew, now, onOpen }: { release: Release; isNew: 
             {releaseMeta(release)}
             {release.community ? " · community" : ""}
           </Typography>
+          {release.summary && (
+            <Typography
+              sx={{
+                fontSize: 14,
+                color: "var(--oh-label)",
+                mt: 0.25,
+                display: "-webkit-box",
+                WebkitLineClamp: expanded ? "unset" : 1,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+              }}
+            >
+              {release.summary}
+            </Typography>
+          )}
         </Box>
         {release.trending && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, color: "var(--oh-label-2)", fontSize: 13 }}>
@@ -233,6 +271,61 @@ function ReleaseRow({ release, isNew, now, onOpen }: { release: Release; isNew: 
           <FitPill fit={release.fit} />
         </Box>
       </Box>
+      {ollama && expanded && <OllamaPull release={release} />}
+    </Box>
+  );
+}
+
+/** Pull buttons for an Ollama library model, one per size, and its page on ollama.com. */
+function OllamaPull({ release }: { release: Release }) {
+  const [status, setStatus] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const pull = (size: string | null) => {
+    const name = size ? `${release.pullName}:${size}` : release.pullName!;
+    const key = size ?? "latest";
+    setError(null);
+    setStatus((cur) => ({ ...cur, [key]: "Starting…" }));
+    api
+      .pullModel(name, (event: PullEvent) => {
+        if (event.event === "progress") {
+          const { completed, total, status: text } = event.data;
+          const label = total && completed != null ? `${Math.round((completed / total) * 100)}%` : text;
+          setStatus((cur) => ({ ...cur, [key]: label }));
+        }
+        if (event.event === "finished") setStatus((cur) => ({ ...cur, [key]: "Installed" }));
+      })
+      .catch((e: unknown) => {
+        setStatus((cur) => ({ ...cur, [key]: "" }));
+        setError(String(e));
+      });
+  };
+  const sizes = release.sizes.length > 0 ? release.sizes : [null];
+  return (
+    <Box sx={{ pl: 7, pr: 1, pb: 1.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+      {sizes.map((size) => {
+        const key = size ?? "latest";
+        const state = status[key];
+        return (
+          <Button
+            key={key}
+            size="small"
+            variant="outlined"
+            startIcon={state === "Installed" ? <CheckIcon /> : <DownloadIcon />}
+            disabled={!!state}
+            onClick={() => pull(size)}
+          >
+            {state ? `${size ?? "Latest"} · ${state}` : `Pull ${size ?? "latest"}`}
+          </Button>
+        );
+      })}
+      <Button size="small" onClick={() => openLink(release.url)}>
+        ollama.com
+      </Button>
+      {error && (
+        <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", width: "100%" }}>
+          {error}
+        </Typography>
+      )}
     </Box>
   );
 }

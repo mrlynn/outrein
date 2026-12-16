@@ -8,13 +8,14 @@ export const TICKER_KEY = "openharness.releaseTicker";
 
 const REFRESH_MS = 6 * 60 * 60 * 1000;
 
-export type Lens = "all" | "yours" | "coding" | "vision" | "fits";
+export type Lens = "all" | "yours" | "coding" | "vision" | "fits" | "ollama";
 
 export const LENSES: { id: Lens; label: string }[] = [
   { id: "all", label: "All" },
   { id: "coding", label: "Coding" },
   { id: "vision", label: "Reads images" },
   { id: "fits", label: "Fits my memory" },
+  { id: "ollama", label: "On Ollama" },
 ];
 
 /** Families by the words that give them away, in a model name or a publisher. */
@@ -82,6 +83,8 @@ export function inLens(release: Release, lens: Lens, currentKey?: string): boole
       return release.kinds.includes("vision");
     case "fits":
       return release.fit === "fits" || release.fit === "tight";
+    case "ollama":
+      return release.source === "ollama";
   }
 }
 
@@ -195,15 +198,27 @@ function set(next: Partial<FeedState>) {
   for (const l of listeners) l();
 }
 
+let again = false;
+
 export function refreshReleases(force = false): Promise<void> {
-  if (state.loading) return Promise.resolve();
+  if (state.loading) {
+    // A change while a check runs (such as a new watchlist) checks again after it.
+    again ||= force;
+    return Promise.resolve();
+  }
   if (!force && state.feed && Date.now() - lastLoad < REFRESH_MS) return Promise.resolve();
   set({ loading: true });
   lastLoad = Date.now();
   return api
-    .modelReleases()
+    .modelReleases(customWatchlist() ?? undefined)
     .then((feed) => set({ feed, error: null, loading: false }))
-    .catch((e: unknown) => set({ error: String(e), loading: false }));
+    .catch((e: unknown) => set({ error: String(e), loading: false }))
+    .finally(() => {
+      if (again) {
+        again = false;
+        void refreshReleases(true);
+      }
+    });
 }
 
 /** For previews and tests. */
@@ -296,4 +311,34 @@ export function weeklyNotice(
   const names = fresh.slice(0, 3).map((r) => r.name);
   const more = fresh.length > 3 ? ` and ${fresh.length - 3} more` : "";
   return { title, body: `${names.join(", ")}${more}. Open Models › New releases to try one.` };
+}
+
+/** The labs the feed follows, when the person changed the list. */
+export const WATCHLIST_KEY = "openharness.releaseWatchlist";
+
+export function customWatchlist(): string[] | null {
+  try {
+    const raw = localStorage.getItem(WATCHLIST_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown) : null;
+    return Array.isArray(list) && list.every((x) => typeof x === "string") && list.length > 0 ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the list (null goes back to the default) and checks again. */
+export function setCustomWatchlist(list: string[] | null) {
+  try {
+    if (list && list.length > 0) localStorage.setItem(WATCHLIST_KEY, JSON.stringify(list));
+    else localStorage.removeItem(WATCHLIST_KEY);
+  } catch {
+    /* private mode */
+  }
+  void refreshReleases(true);
+}
+
+/** A Hugging Face user or org name, from a name or a profile link. Null when it cannot be one. */
+export function cleanLabName(raw: string): string | null {
+  const name = raw.trim().replace(/^https?:\/\/huggingface\.co\//i, "").replace(/\/+$/, "").split("/")[0];
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) ? name : null;
 }

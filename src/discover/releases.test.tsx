@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Release } from "../api";
-import { ageGroup, groupReleases, inLens, likeYours, releaseAge, shortModelName, unseenCount, weeklyNotice } from "./releases";
+import { ageGroup, cleanLabName, groupReleases, inLens, likeYours, releaseAge, shortModelName, unseenCount, weeklyNotice } from "./releases";
 import { ReleaseTicker, tickerPicks } from "./ReleaseTicker";
 import { ReleaseList } from "./ReleaseList";
 
@@ -25,6 +25,11 @@ function rel(repo: string, daysAgo: number, extra: Partial<Release> = {}): Relea
     trending: false,
     community: false,
     license: null,
+    source: "huggingface",
+    summary: null,
+    pullName: null,
+    sizes: [],
+    url: `https://huggingface.co/${repo}`,
     ...extra,
   };
 }
@@ -140,5 +145,35 @@ describe("weekly notice", () => {
     const rows = [...ROWS, rel("google/Gemma-5-4B", 2)];
     expect(weeklyNotice(rows, NOW, 0, "ollama::gemma3:12b")?.title).toBe("2 new open models this week");
     expect(weeklyNotice([], NOW, 0)).toBeNull();
+  });
+});
+
+describe("more sources", () => {
+  it("cleans lab names and links", () => {
+    expect(cleanLabName(" https://huggingface.co/ServiceNow-AI/ ")).toBe("ServiceNow-AI");
+    expect(cleanLabName("Qwen/Qwen4-8B")).toBe("Qwen");
+    expect(cleanLabName("not a lab!")).toBeNull();
+  });
+
+  it("opens an Ollama library row in place with a pull button per size", () => {
+    const ollama = rel("ollama/qwen4-coder", 1, {
+      publisher: "Ollama library",
+      name: "qwen4-coder",
+      source: "ollama",
+      pullName: "qwen4-coder",
+      sizes: ["8b", "30b"],
+      summary: "Qwen's newest coding model.",
+      url: "https://ollama.com/library/qwen4-coder",
+    });
+    const onOpen = vi.fn();
+    const feed = { releases: [ollama, ROWS[0]], fetchedAt: new Date(NOW).toISOString(), fromCache: false, failed: [], detectedVramGb: 24 };
+    render(<ReleaseList feed={feed} error={null} loading={false} since={0} onOpen={onOpen} onRefresh={() => {}} now={NOW} />);
+    expect(screen.getByText("Qwen's newest coding model.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Show qwen4-coder/ }));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Pull 8b/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Pull 30b/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "On Ollama" }));
+    expect(screen.queryByText("Coder-30B")).toBeNull();
   });
 });

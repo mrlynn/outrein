@@ -11,6 +11,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::catalog;
+use crate::error::{AppError, AppResult};
 use crate::huggingface::{self, Hub, HubSummary};
 use crate::ollama::{self, VramFit};
 
@@ -78,6 +79,16 @@ pub struct Release {
     /// Not from a lab on the watchlist: it showed up because it trends.
     pub community: bool,
     pub license: Option<String>,
+    /// "huggingface" or "ollama".
+    pub source: String,
+    /// One line on what the release is for: the model card's opening, or Ollama's blurb.
+    pub summary: Option<String>,
+    /// For an Ollama library model, what `ollama pull` takes without a size tag.
+    pub pull_name: Option<String>,
+    /// Ollama library size tags, such as `8b` and `30b`.
+    pub sizes: Vec<String>,
+    /// The release's page on the web.
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +113,7 @@ pub fn build_feed(
     sources: &[SourceBody<'_>],
     now: DateTime<Utc>,
     budget: Option<u64>,
+    watchlist: &[String],
 ) -> Vec<Release> {
     let oldest = now - Duration::days(MAX_AGE_DAYS);
     let mut by_repo: HashMap<String, Release> = HashMap::new();
@@ -119,7 +131,7 @@ pub fn build_feed(
             match by_repo.get_mut(&row.id) {
                 Some(seen) => seen.trending |= source.trending,
                 None => {
-                    let release = release_from(&row, source.trending, budget);
+                    let release = release_from(&row, source.trending, budget, watchlist);
                     by_repo.insert(row.id.clone(), release);
                 }
             }
@@ -141,8 +153,31 @@ fn parse_time(raw: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.with_timezone(&Utc))
 }
 
-pub fn on_watchlist(publisher: &str) -> bool {
-    WATCHLIST.iter().any(|w| w.eq_ignore_ascii_case(publisher))
+pub fn on_watchlist(publisher: &str, watchlist: &[String]) -> bool {
+    watchlist.iter().any(|w| w.eq_ignore_ascii_case(publisher))
+}
+
+/// The labs to follow: the person's list when it has valid names, else the default.
+pub fn watchlist_or_default(custom: Option<Vec<String>>) -> Vec<String> {
+    let mut seen = Vec::<String>::new();
+    for name in custom.unwrap_or_default() {
+        let name = name
+            .trim()
+            .trim_start_matches("https://huggingface.co/")
+            .trim_matches('/')
+            .to_string();
+        if huggingface::valid_repo_id(&format!("{name}/x"))
+            && !seen.iter().any(|s| s.eq_ignore_ascii_case(&name))
+            && seen.len() < 40
+        {
+            seen.push(name);
+        }
+    }
+    if seen.is_empty() {
+        WATCHLIST.iter().map(|s| s.to_string()).collect()
+    } else {
+        seen
+    }
 }
 
 /// True for an original chat or agent model, false for quantized copies,
@@ -180,7 +215,12 @@ fn name_parts(name: &str) -> impl Iterator<Item = &str> {
     name.split(['-', '_', '.']).filter(|p| !p.is_empty())
 }
 
-fn release_from(row: &HubSummary, trending: bool, budget: Option<u64>) -> Release {
+fn release_from(
+    row: &HubSummary,
+    trending: bool,
+    budget: Option<u64>,
+    watchlist: &[String],
+) -> Release {
     let publisher = row
         .author
         .clone()
@@ -204,8 +244,13 @@ fn release_from(row: &HubSummary, trending: bool, budget: Option<u64>) -> Releas
         downloads: row.downloads,
         likes: row.likes,
         trending,
-        community: !on_watchlist(&publisher),
+        community: !on_watchlist(&publisher, watchlist),
         license: row.license.clone(),
+        source: "huggingface".into(),
+        summary: None,
+        pull_name: None,
+        sizes: Vec::new(),
+        url: format!("https://huggingface.co/{}", row.id),
         released_at: row.created_at.clone().unwrap_or_default(),
         publisher,
         name,
@@ -313,8 +358,13 @@ fn drop_base_twins(rows: &mut Vec<Release>) {
 }
 
 /// Reads every source through the saved-copy cache, then builds the feed.
-pub async fn load_feed(db: &Mutex<Connection>, hub: &Hub, budget: Option<u64>) -> ReleaseFeed {
-    let authors = WATCHLIST.iter().map(|author| async move {
+pub async fn load_feed(
+    db: &Mutex<Connection>,
+    hub: &Hub,
+    budget: Option<u64>,
+    watchlist: &[String],
+) -> ReleaseFeed {
+    let authors = watchlist.iter().map(|author| async move {
         let key = format!("releases:author:{}", author.to_ascii_lowercase());
         (
             author.to_string(),
@@ -330,9 +380,16 @@ pub async fn load_feed(db: &Mutex<Connection>, hub: &Hub, budget: Option<u64>) -
             catalog::cached_text(db, hub.trending(pipeline), &key, TTL_SECS).await,
         )
     });
-    let (mut answers, more) = futures_util::future::join(
+    let library = catalog::cached_text(
+        db,
+        fetch_ollama_newest(),
+        "releases:ollama:newest",
+        TTL_SECS,
+    );
+    let (mut answers, more, library) = futures_util::future::join3(
         futures_util::future::join_all(authors),
         futures_util::future::join_all(trending),
+        library,
     )
     .await;
     answers.extend(more);
@@ -353,8 +410,22 @@ pub async fn load_feed(db: &Mutex<Connection>, hub: &Hub, budget: Option<u64>) -
         }
     }
     let now = Utc::now();
+    let mut releases = build_feed(&bodies, now, budget, watchlist);
+    match &library {
+        Ok((html, cached)) => {
+            all_cached &= *cached;
+            releases.extend(parse_ollama_search(html, now, budget));
+            releases.sort_by(|a, b| {
+                b.released_at
+                    .cmp(&a.released_at)
+                    .then_with(|| a.repo.cmp(&b.repo))
+            });
+        }
+        Err(_) => failed.push("Ollama library".into()),
+    }
+    add_summaries(db, hub, &mut releases).await;
     ReleaseFeed {
-        releases: build_feed(&bodies, now, budget),
+        releases,
         fetched_at: now.to_rfc3339(),
         from_cache: !bodies.is_empty() && all_cached,
         failed,
@@ -362,11 +433,415 @@ pub async fn load_feed(db: &Mutex<Connection>, hub: &Hub, budget: Option<u64>) -
     }
 }
 
+/// How many Hugging Face releases get a summary from their model card.
+const SUMMARY_LIMIT: usize = 12;
+const README_TTL_SECS: i64 = 7 * 24 * 60 * 60;
+
+/// Reads the model cards of the newest Hugging Face releases for a one-line summary.
+async fn add_summaries(db: &Mutex<Connection>, hub: &Hub, releases: &mut [Release]) {
+    let wanted: Vec<usize> = releases
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.source == "huggingface" && r.summary.is_none())
+        .map(|(i, _)| i)
+        .take(SUMMARY_LIMIT)
+        .collect();
+    let reads = wanted.iter().map(|&i| {
+        let repo = releases[i].repo.clone();
+        async move {
+            let key = format!("readme:{repo}");
+            let fetch = async { hub.readme(&repo).await.map(Option::unwrap_or_default) };
+            (
+                i,
+                catalog::cached_text(db, fetch, &key, README_TTL_SECS).await,
+            )
+        }
+    });
+    for (i, answer) in futures_util::future::join_all(reads).await {
+        if let Ok((markdown, _)) = answer {
+            releases[i].summary = first_paragraph(&markdown);
+        }
+    }
+}
+
+const OLLAMA_NEWEST: &str = "https://ollama.com/search?o=newest";
+
+async fn fetch_ollama_newest() -> AppResult<String> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .user_agent(concat!("OpenHarness/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| AppError::Other(format!("could not build the Ollama library client: {e}")))?;
+    let res = http
+        .get(OLLAMA_NEWEST)
+        .send()
+        .await
+        .map_err(|e| AppError::Other(format!("Could not reach ollama.com: {e}")))?;
+    if !res.status().is_success() {
+        return Err(AppError::Other(format!(
+            "ollama.com returned {}",
+            res.status()
+        )));
+    }
+    res.text()
+        .await
+        .map_err(|e| AppError::Other(format!("ollama.com answer was cut off: {e}")))
+}
+
+/// The opening prose of a model card: no front matter, headings, badges,
+/// images, tables or HTML. Cut near 200 characters at a sentence end.
+pub fn first_paragraph(markdown: &str) -> Option<String> {
+    let mut text = markdown.trim_start();
+    if let Some(rest) = text.strip_prefix("---") {
+        text = rest.split_once("\n---").map_or("", |(_, after)| after);
+    }
+    let mut para = String::new();
+    let mut in_fence = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        let skip = line.starts_with('#')
+            || line.starts_with('|')
+            || line.starts_with('<')
+            || line.starts_with("![")
+            || line.starts_with("[![")
+            || line.starts_with('>')
+            || line.starts_with("- ")
+            || line.starts_with("* ")
+            || line.starts_with("---");
+        if line.is_empty() || skip {
+            if plain(&para).chars().count() >= 40 {
+                break;
+            }
+            para.clear();
+            continue;
+        }
+        if !para.is_empty() {
+            para.push(' ');
+        }
+        para.push_str(line);
+    }
+    let out = plain(&para);
+    if out.chars().count() < 40 {
+        return None;
+    }
+    Some(clip_sentence(&out, 200))
+}
+
+/// Markdown links to their text, emphasis and code marks dropped, HTML tags removed.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '[' => {
+                let mut label = String::new();
+                for n in chars.by_ref() {
+                    if n == ']' {
+                        break;
+                    }
+                    label.push(n);
+                }
+                if chars.peek() == Some(&'(') {
+                    for n in chars.by_ref() {
+                        if n == ')' {
+                            break;
+                        }
+                    }
+                }
+                out.push_str(&label);
+            }
+            '<' => {
+                for n in chars.by_ref() {
+                    if n == '>' {
+                        break;
+                    }
+                }
+            }
+            '*' | '_' | '`' => {}
+            _ => out.push(c),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn clip_sentence(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(max).collect();
+    if let Some(end) = cut.rfind(". ").filter(|&i| i >= 60) {
+        return cut[..=end].to_string();
+    }
+    let word = cut.rfind(' ').unwrap_or(cut.len());
+    format!("{}…", cut[..word].trim_end_matches([',', ';', ':']))
+}
+
+/// Models from ollama.com's newest list. Each sits in an `<li x-test-model>`
+/// with `x-test-search-response-title`, `x-test-capability`, `x-test-size`,
+/// `x-test-pull-count` and `x-test-updated` parts.
+pub fn parse_ollama_search(html: &str, now: DateTime<Utc>, budget: Option<u64>) -> Vec<Release> {
+    let oldest = now - Duration::days(MAX_AGE_DAYS);
+    let mut items: Vec<String> = Vec::new();
+    for (i, chunk) in html.split("x-test-model").enumerate() {
+        if i == 0 {
+            continue;
+        }
+        // `x-test-model-name` and friends belong to the item before.
+        match (chunk.starts_with('-'), items.last_mut()) {
+            (true, Some(last)) => {
+                last.push_str("x-test-model");
+                last.push_str(chunk);
+            }
+            _ => items.push(chunk.to_string()),
+        }
+    }
+    let mut out = Vec::new();
+    for item in &items {
+        let Some(slug) = tagged_texts(item, "x-test-search-response-title")
+            .into_iter()
+            .next()
+        else {
+            continue;
+        };
+        if !slug
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':'))
+        {
+            continue;
+        }
+        let capabilities: Vec<String> = tagged_texts(item, "x-test-capability")
+            .into_iter()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        if capabilities.iter().any(|c| c == "embedding") {
+            continue;
+        }
+        let Some(updated) = ollama_date(item, now) else {
+            continue;
+        };
+        if updated < oldest {
+            continue;
+        }
+        let sizes: Vec<String> = tagged_texts(item, "x-test-size")
+            .into_iter()
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
+        let counts: Vec<u64> = sizes.iter().filter_map(|s| size_count(s)).collect();
+        let smallest = counts.iter().copied().min();
+        let label = match (counts.iter().min(), counts.iter().max()) {
+            (Some(lo), Some(hi)) if lo == hi => Some(sizes[0].to_ascii_uppercase()),
+            (Some(_), Some(_)) => {
+                let lo = sizes
+                    .iter()
+                    .min_by_key(|s| size_count(s).unwrap_or(u64::MAX))
+                    .unwrap();
+                let hi = sizes
+                    .iter()
+                    .max_by_key(|s| size_count(s).unwrap_or(0))
+                    .unwrap();
+                Some(format!(
+                    "{}–{}",
+                    lo.to_ascii_uppercase(),
+                    hi.to_ascii_uppercase()
+                ))
+            }
+            _ => None,
+        };
+        let summary = description_of(item);
+        let estimate_bytes =
+            smallest.and_then(|n| catalog::weight_bytes(None, Some(n), Some("Q4_K_M")));
+        let href = attr_after(item, "href=\"")
+            .filter(|h| h.starts_with('/'))
+            .unwrap_or_else(|| format!("/library/{slug}"));
+        let lower = format!("{slug} {}", summary.clone().unwrap_or_default()).to_ascii_lowercase();
+        let mut kinds = Vec::new();
+        if lower.contains("coder")
+            || lower.contains("coding")
+            || lower
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| w == "code")
+        {
+            kinds.push("coding".to_string());
+        }
+        if capabilities.iter().any(|c| c == "thinking") {
+            kinds.push("reasoning".to_string());
+        }
+        if capabilities.iter().any(|c| c == "vision") {
+            kinds.push("vision".to_string());
+        }
+        if smallest.is_some_and(|n| n <= 10_000_000_000) {
+            kinds.push("small".to_string());
+        }
+        out.push(Release {
+            id: format!("ollama-lib:{slug}"),
+            repo: format!("ollama/{slug}"),
+            publisher: "Ollama library".into(),
+            name: slug.clone(),
+            released_at: updated.to_rfc3339(),
+            kinds,
+            parameter_label: label,
+            estimate_bytes,
+            fit: match (estimate_bytes, budget) {
+                (Some(bytes), Some(b)) => Some(ollama::classify_fit(bytes, b)),
+                _ => None,
+            },
+            downloads: tagged_texts(item, "x-test-pull-count")
+                .first()
+                .and_then(|p| pull_count(p)),
+            likes: None,
+            trending: false,
+            community: false,
+            license: None,
+            source: "ollama".into(),
+            summary,
+            pull_name: Some(slug.clone()),
+            sizes,
+            url: format!("https://ollama.com{href}"),
+        });
+    }
+    out
+}
+
+/// The text inside every element that carries `attr`.
+fn tagged_texts(item: &str, attr: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = item;
+    while let Some(at) = rest.find(attr) {
+        rest = &rest[at + attr.len()..];
+        let Some(open_end) = rest.find('>') else {
+            break;
+        };
+        let after = &rest[open_end + 1..];
+        let text = after.split('<').next().unwrap_or_default();
+        let text = decode(text.trim());
+        if !text.is_empty() {
+            out.push(text);
+        }
+    }
+    out
+}
+
+fn attr_after(item: &str, marker: &str) -> Option<String> {
+    let at = item.find(marker)?;
+    let rest = &item[at + marker.len()..];
+    Some(rest.split('"').next()?.to_string())
+}
+
+fn description_of(item: &str) -> Option<String> {
+    let at = item.find("break-words")?;
+    let rest = &item[at..];
+    let open_end = rest.find('>')?;
+    let body = &rest[open_end + 1..];
+    let text = body.split("</p>").next()?;
+    let text = decode(&plain(text));
+    (!text.is_empty()).then(|| clip_sentence(&text, 200))
+}
+
+fn decode(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+}
+
+/// The date in the `x-test-updated` element: its `title` when it holds one,
+/// else the relative text such as "3 days ago".
+fn ollama_date(item: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let at = item.find("x-test-updated")?;
+    // The exact date sits in a title on the wrapper; the nearest one that parses wins.
+    let before = &item[..at];
+    let mut end = before.len();
+    while let Some(i) = before[..end].rfind("title=\"") {
+        if let Some(title) = attr_after(&before[i..], "title=\"")
+            && let Ok(t) = chrono::NaiveDateTime::parse_from_str(
+                title.trim_end_matches(" UTC"),
+                "%b %d, %Y %I:%M %p",
+            )
+        {
+            return Some(t.and_utc());
+        }
+        end = i;
+    }
+    let text = tagged_texts(item, "x-test-updated").into_iter().next()?;
+    relative_date(&text, now)
+}
+
+/// "2 days ago", "yesterday", "a month ago" as a time before `now`.
+pub fn relative_date(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let t = text.trim().to_ascii_lowercase();
+    if t == "today" || t == "just now" {
+        return Some(now);
+    }
+    if t == "yesterday" {
+        return Some(now - Duration::days(1));
+    }
+    let t = t.strip_suffix(" ago")?;
+    let (n, unit) = t.split_once(' ')?;
+    let n: i64 = match n {
+        "a" | "an" => 1,
+        _ => n.parse().ok()?,
+    };
+    let unit = unit.trim_end_matches('s');
+    let span = match unit {
+        "second" | "minute" | "hour" => Duration::zero(),
+        "day" => Duration::days(n),
+        "week" => Duration::days(7 * n),
+        "month" => Duration::days(30 * n),
+        "year" => Duration::days(365 * n),
+        _ => return None,
+    };
+    Some(now - span)
+}
+
+/// "8b" → 8 billion, "0.6b", "e2b" (effective) → 2 billion, "16x17b" → 272 billion.
+fn size_count(size: &str) -> Option<u64> {
+    let s = size.trim().to_ascii_lowercase();
+    let s = s.strip_prefix('e').unwrap_or(s.as_str());
+    if let Some((experts, each)) = s.split_once('x') {
+        return Some(experts.parse::<u64>().ok()? * size_token(each)?);
+    }
+    size_token(s)
+}
+
+/// "1.2M" → 1,200,000.
+fn pull_count(text: &str) -> Option<u64> {
+    let t = text
+        .trim()
+        .trim_end_matches(" Pulls")
+        .trim_end_matches(" pulls")
+        .replace(',', "");
+    let (num, mult) = match t.chars().last()? {
+        'K' | 'k' => (&t[..t.len() - 1], 1e3),
+        'M' | 'm' => (&t[..t.len() - 1], 1e6),
+        'B' | 'b' => (&t[..t.len() - 1], 1e9),
+        _ => (t.as_str(), 1.0),
+    };
+    let n: f64 = num.trim().parse().ok()?;
+    Some((n * mult).round() as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const FIXTURE: &str = include_str!("../fixtures/hf_releases.json");
+
+    const OLLAMA: &str = include_str!("../fixtures/ollama_newest.html");
+
+    fn default_list() -> Vec<String> {
+        watchlist_or_default(None)
+    }
 
     fn now() -> DateTime<Utc> {
         parse_time("2026-12-16T12:00:00Z").unwrap()
@@ -380,6 +855,7 @@ mod tests {
             }],
             now(),
             Some(22_000_000_000),
+            &default_list(),
         )
     }
 
@@ -456,6 +932,7 @@ mod tests {
             ],
             now(),
             None,
+            &default_list(),
         );
         let hits: Vec<_> = rows
             .iter()
@@ -496,7 +973,92 @@ mod tests {
             }],
             now(),
             None,
+            &default_list(),
         );
         assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn reads_the_ollama_newest_page() {
+        let rows = parse_ollama_search(OLLAMA, now(), Some(22_000_000_000));
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        // The embedder and the year-old model are left out.
+        assert_eq!(names, vec!["qwen4-coder", "gemma4", "tinyllm"]);
+        let coder = &rows[0];
+        assert_eq!(coder.source, "ollama");
+        assert_eq!(coder.pull_name.as_deref(), Some("qwen4-coder"));
+        assert_eq!(coder.sizes, vec!["8b", "30b"]);
+        assert_eq!(coder.parameter_label.as_deref(), Some("8B–30B"));
+        assert_eq!(coder.kinds, vec!["coding", "small"]);
+        assert_eq!(coder.downloads, Some(12_300));
+        assert_eq!(coder.url, "https://ollama.com/library/qwen4-coder");
+        assert_eq!(coder.released_at, "2026-12-14T09:30:00+00:00");
+        assert_eq!(
+            coder.summary.as_deref(),
+            Some("Qwen's newest coding model, with tools & long context.")
+        );
+        let gemma = &rows[1];
+        assert_eq!(gemma.kinds, vec!["reasoning", "vision", "small"]);
+        assert_eq!(gemma.parameter_label.as_deref(), Some("E2B–27B"));
+        // Relative text when there is no exact date.
+        assert_eq!(
+            rows[2].released_at,
+            (now() - Duration::days(3)).to_rfc3339()
+        );
+    }
+
+    #[test]
+    fn reads_relative_dates() {
+        assert_eq!(
+            relative_date("yesterday", now()),
+            Some(now() - Duration::days(1))
+        );
+        assert_eq!(
+            relative_date("2 weeks ago", now()),
+            Some(now() - Duration::days(14))
+        );
+        assert_eq!(
+            relative_date("a month ago", now()),
+            Some(now() - Duration::days(30))
+        );
+        assert_eq!(relative_date("5 hours ago", now()), Some(now()));
+        assert_eq!(relative_date("soon", now()), None);
+    }
+
+    #[test]
+    fn keeps_a_valid_watchlist_or_falls_back() {
+        assert_eq!(
+            watchlist_or_default(Some(vec![
+                " Qwen ".into(),
+                "qwen".into(),
+                "https://huggingface.co/google/".into(),
+                "bad name!".into()
+            ])),
+            vec!["Qwen".to_string(), "google".to_string()]
+        );
+        assert_eq!(watchlist_or_default(Some(vec![])).len(), WATCHLIST.len());
+        let rows = build_feed(
+            &[SourceBody {
+                trending: false,
+                body: FIXTURE,
+            }],
+            now(),
+            None,
+            &["google".to_string()],
+        );
+        let qwen = rows.iter().find(|r| r.publisher == "Qwen").unwrap();
+        assert!(qwen.community);
+    }
+
+    #[test]
+    fn summarises_a_model_card() {
+        let card = "---\nlicense: apache-2.0\n---\n# Qwen4-Coder\n\n[![badge](x.svg)](https://x)\n\n<p align=\"center\"><img src=\"a.png\"></p>\n\n## Introduction\n\n**Qwen4-Coder** is the newest [Qwen](https://qwenlm.ai) coding model. It handles agentic coding across whole repositories, with a 256K window and tool calling that works with most agent harnesses out of the box today.\n\nMore text.";
+        assert_eq!(
+            first_paragraph(card).as_deref(),
+            Some(
+                "Qwen4-Coder is the newest Qwen coding model. It handles agentic coding across whole repositories, with a 256K window and tool calling that works with most agent harnesses out of the box today."
+            )
+        );
+        assert_eq!(first_paragraph("# Title\n\n| a | b |\n"), None);
     }
 }

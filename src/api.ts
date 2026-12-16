@@ -1575,6 +1575,14 @@ export interface Release {
   trending: boolean;
   community: boolean;
   license: string | null;
+  source: "huggingface" | "ollama";
+  /** One line on what it is for, from the model card or Ollama's blurb. */
+  summary: string | null;
+  /** Ollama library models: the name `ollama pull` takes, before a size tag. */
+  pullName: string | null;
+  /** Ollama library size tags, such as "8b". */
+  sizes: string[];
+  url: string;
 }
 
 export interface ReleaseFeed {
@@ -2885,7 +2893,8 @@ export const api = {
   cancelGeneration: (conversationId: string) =>
     invoke<void>("cancel_generation", { conversationId }),
   exploreLibrary: (query: string) => invoke<ExplorePage>("explore_library", { query }),
-  modelReleases: () => invoke<ReleaseFeed>("model_releases"),
+  modelReleases: (watchlist?: string[]) => invoke<ReleaseFeed>("model_releases", { watchlist: watchlist ?? null }),
+  releaseWatchlistDefault: () => invoke<string[]>("release_watchlist_default"),
   modelDetail: (id: string) => invoke<ModelProfile>("model_detail", { id }),
   listExplainers: () => invoke<Explainer[]>("list_explainers"),
   compareSpecs: (ids: string[]) => invoke<SpecRow[]>("compare_specs", { ids }),
