@@ -1,0 +1,51 @@
+# Plugins
+
+A plugin is one folder that brings skills, slash commands and MCP servers together. OpenHarness doesn't have a plugin format of its own. It reads the folders other agents already use:
+
+| Layout | Manifest | Used by |
+| --- | --- | --- |
+| Claude Code | `.claude-plugin/plugin.json` | Claude Code, VS Code, Copilot |
+| Agent Plugins 1.0 | `plugin.json` at the root | VS Code, Cursor, Codex and others |
+| OpenPlugin (older) | `.plugin/plugin.json` | older VS Code builds |
+| No manifest | `skills/`, `commands/`, `.mcp.json` | anything with that layout |
+
+The plan behind this, and what comes next, is in [plan-plugins.md](plan-plugins.md).
+
+## What is used today
+
+| In the plugin | Becomes |
+| --- | --- |
+| `skills/*/SKILL.md`, manifest `skills` | Skills. They start as slash commands only; switch on "Model can pick" in Agent & Tools › Skills |
+| `commands/*.md`, manifest `commands` | Slash-only skills. `$ARGUMENTS` is what you type after `/name` |
+| `.mcp.json`, `mcp.json`, manifest `mcpServers` | MCP servers (stdio and HTTP). Their tools are named `<plugin>-<server>__<tool>` and ask before each use, like any MCP tool |
+
+`${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PROJECT_DIR}` are filled in for servers and skills, and are set in each server's environment (with `OPENHARNESS_PLUGIN_ROOT` and `OPENHARNESS_PLUGIN_DATA` as aliases). `${VAR}` and `${VAR:-default}` read your environment. The data folder (`<data dir>/plugin-data/<id>/`) survives updates.
+
+Not used yet, and listed in the install dialog: agents, hooks, plugin settings (`userConfig` and `${user_config.*}`), `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
+
+## Installing
+
+Settings › **Plugins** › **Add plugin…**, then paste `owner/repo`, a `github.com/…/tree/<branch>/<folder>` link, or choose a folder on this Mac. Or headless:
+
+```sh
+openharness plugins add owner/repo --dry-run          # look, install nothing
+openharness plugins add owner/repo                    # skills only, no servers
+openharness plugins add ~/code/my-plugin --servers db # a local folder, one server on
+openharness plugins list
+openharness plugins server my-plugin db off
+openharness plugins disable my-plugin
+openharness plugins update my-plugin
+openharness plugins remove my-plugin [--keep-data]
+openharness plugins validate ~/code/my-plugin         # exit 3 on problems
+openharness plugins try ~/code/my-plugin db           # start one server, list its tools
+```
+
+GitHub plugins are downloaded at one commit into `<data dir>/plugins/<id>/files/`. Only public repositories work. Like skill packs, only text files are kept, so a plugin that ships compiled binaries won't run them; the dialog lists what was left out. A local plugin is read in place, so edits show up after **Reload…**.
+
+## Trust
+
+- Skills and commands are text; nothing runs when they load.
+- Every MCP server starts **off**. The dialog shows exactly what it runs, flags servers that download code when they start (`npx`, `uvx` …), and **Try it** starts one in a throwaway process to list its tools.
+- Turning a server on approves what it runs at that moment. If the command, arguments, environment or URL change later (an update, or an edit to a local plugin), the server stays stopped and shows **Changed** until you switch it on again.
+- Plugin tools go through the normal permission chain and default to Ask.
+- MCP servers run as programs you started, outside the shell sandbox, the same as servers you add in Connections.

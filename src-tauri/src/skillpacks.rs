@@ -187,7 +187,7 @@ pub fn pack_dir(data_dir: &Path, id: &str) -> PathBuf {
     packs_root(data_dir).join(id)
 }
 
-fn slug(raw: &str) -> String {
+pub(crate) fn slug(raw: &str) -> String {
     let s: String = raw
         .to_lowercase()
         .chars()
@@ -208,7 +208,7 @@ fn slug(raw: &str) -> String {
         .collect()
 }
 
-fn valid_part(part: &str) -> bool {
+pub(crate) fn valid_part(part: &str) -> bool {
     !part.is_empty()
         && part != "."
         && part != ".."
@@ -369,7 +369,11 @@ pub async fn resolve(http: &reqwest::Client, source: &PackSource) -> AppResult<(
     Ok((git_ref, sha))
 }
 
-async fn download(http: &reqwest::Client, source: &PackSource, sha: &str) -> AppResult<Vec<u8>> {
+pub(crate) async fn download(
+    http: &reqwest::Client,
+    source: &PackSource,
+    sha: &str,
+) -> AppResult<Vec<u8>> {
     let url = format!(
         "https://codeload.github.com/{}/{}/tar.gz/{}",
         source.owner, source.repo, sha
@@ -405,7 +409,7 @@ async fn download(http: &reqwest::Client, source: &PackSource, sha: &str) -> App
 
 /// Writes the text files of a GitHub tarball under `subpath` into `dest`.
 /// Returns the files left out, with why.
-fn extract(tar_gz: &[u8], subpath: &str, dest: &Path) -> AppResult<Vec<String>> {
+pub(crate) fn extract(tar_gz: &[u8], subpath: &str, dest: &Path) -> AppResult<Vec<String>> {
     let gz = flate2::read::GzDecoder::new(tar_gz);
     let mut archive = tar::Archive::new(gz);
     let mut skipped = Vec::new();
@@ -476,6 +480,13 @@ fn extract(tar_gz: &[u8], subpath: &str, dest: &Path) -> AppResult<Vec<String>> 
             std::fs::create_dir_all(parent).map_err(|e| AppError::Other(e.to_string()))?;
         }
         std::fs::write(&out, &bytes).map_err(|e| AppError::Other(e.to_string()))?;
+        // Keep the executable bit, so a plugin's own scripts can be started
+        // by path. Nothing here runs them.
+        #[cfg(unix)]
+        if entry.header().mode().is_ok_and(|m| m & 0o111 != 0) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755));
+        }
         total += size;
         kept += 1;
     }
@@ -1425,6 +1436,7 @@ mod tests {
             enabled: true,
             invocation: skills::AUTO.into(),
             pack: None,
+            plugin: None,
             notes: Vec::new(),
             body: String::new(),
             tools: Vec::new(),

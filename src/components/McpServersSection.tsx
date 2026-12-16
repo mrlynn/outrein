@@ -26,7 +26,7 @@ interface Props {
   onToolsChanged: () => void;
 }
 
-function statusChip(s: McpStatus) {
+export function statusChip(s: McpStatus) {
   switch (s.state) {
     case "running":
       return (

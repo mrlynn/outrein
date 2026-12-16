@@ -54,6 +54,7 @@ mod ollama;
 mod openai;
 mod packs;
 mod plan;
+mod plugins;
 mod predict;
 mod probes;
 mod profiles;
@@ -1953,6 +1954,262 @@ async fn preview_skill_pack_update(
 #[tauri::command]
 fn remove_skill_pack(state: State<'_, AppState>, id: String) -> AppResult<()> {
     skillpacks::remove(&state.data_dir, &id)
+}
+
+// ---- Plugins (plugins.rs) ----
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginServerView {
+    #[serde(flatten)]
+    server: plugins::PluginServer,
+    /// Approved for what it runs now.
+    on: bool,
+    /// Approved once, but what it runs has changed since.
+    changed: bool,
+    status: mcp::ServerStatus,
+    stderr: Vec<String>,
+    tools: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginView {
+    installed: plugins::Installed,
+    /// What the folder holds now. None when it can't be read.
+    plugin: Option<plugins::Plugin>,
+    error: Option<String>,
+    servers: Vec<PluginServerView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TriedServer {
+    tools: Vec<TriedTool>,
+    error: Option<String>,
+    stderr: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TriedTool {
+    name: String,
+    description: String,
+}
+
+fn plugin_prefix(id: &str) -> String {
+    format!("{}{id}:", plugins::SERVER_ID_PREFIX)
+}
+
+/// Stops a plugin's servers and starts the ones that should run now.
+async fn sync_plugin(state: &AppState, id: &str) {
+    let prefix = plugin_prefix(id);
+    for sid in plugins::all_server_ids(&state.data_dir) {
+        if sid.starts_with(&prefix) {
+            state.mcp.stop(&sid).await;
+        }
+    }
+    for cfg in plugins::active_servers(&state.data_dir, None) {
+        if cfg.id.starts_with(&prefix) {
+            let _ = state.mcp.start(&cfg).await;
+        }
+    }
+}
+
+#[tauri::command]
+async fn list_plugins(state: State<'_, AppState>) -> AppResult<Vec<PluginView>> {
+    let tools = state.mcp.tools().await;
+    let mut out = Vec::new();
+    for installed in plugins::list(&state.data_dir) {
+        let (plugin, error) = match plugins::load(&state.data_dir, &installed) {
+            Ok(p) => (Some(p), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        let servers = plugin
+            .iter()
+            .flat_map(|p| p.servers.iter())
+            .map(|s| {
+                let id = plugins::server_id(&installed.id, &s.name);
+                PluginServerView {
+                    on: installed.approved(s),
+                    changed: installed.changed(s),
+                    status: state.mcp.status(&id),
+                    stderr: state.mcp.recent_stderr(&id),
+                    tools: tools
+                        .iter()
+                        .filter(|t| t.server_id == id)
+                        .map(|t| t.tool_name.clone())
+                        .collect(),
+                    server: s.clone(),
+                }
+            })
+            .collect();
+        out.push(PluginView {
+            installed,
+            plugin,
+            error,
+            servers,
+        });
+    }
+    Ok(out)
+}
+
+/// Looks up a plugin (a folder, or a GitHub repository or folder link) and
+/// lists what it holds. Installs nothing.
+#[tauri::command]
+async fn preview_plugin(
+    state: State<'_, AppState>,
+    source: String,
+) -> AppResult<plugins::PluginPreview> {
+    plugins::preview(&state.http, &state.data_dir, &source).await
+}
+
+#[tauri::command]
+fn read_plugin_file(
+    state: State<'_, AppState>,
+    staging: Option<String>,
+    local: Option<String>,
+    path: String,
+) -> AppResult<String> {
+    plugins::read_file(&state.data_dir, staging.as_deref(), local.as_deref(), &path)
+}
+
+/// Starts one server of a plugin that isn't installed yet, lists its tools
+/// and stops it, so the person sees what the model would get.
+#[tauri::command]
+async fn try_plugin_server(
+    state: State<'_, AppState>,
+    staging: Option<String>,
+    local: Option<String>,
+    server: String,
+) -> AppResult<TriedServer> {
+    let cfg = plugins::staged_server(
+        &state.data_dir,
+        staging.as_deref(),
+        local.as_deref(),
+        &server,
+    )?;
+    let _ = std::fs::create_dir_all(
+        cfg.env
+            .get("CLAUDE_PLUGIN_DATA")
+            .map(PathBuf::from)
+            .unwrap_or_default(),
+    );
+    let trial = mcp::McpManager::default();
+    let started = trial.start(&cfg).await;
+    let tools = trial
+        .tools()
+        .await
+        .into_iter()
+        .map(|t| TriedTool {
+            name: t.tool_name,
+            description: t.description,
+        })
+        .collect();
+    let stderr = trial.recent_stderr(&cfg.id);
+    trial.stop(&cfg.id).await;
+    Ok(TriedServer {
+        tools,
+        error: started.err().map(|e| e.to_string()),
+        stderr,
+    })
+}
+
+#[tauri::command]
+async fn install_plugin(
+    state: State<'_, AppState>,
+    staging: Option<String>,
+    local: Option<String>,
+    choice: plugins::Choice,
+) -> AppResult<plugins::Installed> {
+    let preview_id = match (&staging, &local) {
+        (_, Some(l)) => plugins::preview_local(&state.data_dir, std::path::Path::new(l))?.id,
+        _ => String::new(),
+    };
+    // Stop the old version's servers before its files are swapped.
+    if !preview_id.is_empty() {
+        sync_stop(&state, &preview_id).await;
+    }
+    let installed = plugins::install(
+        &state.data_dir,
+        staging.as_deref(),
+        local.as_deref(),
+        &choice,
+    )?;
+    sync_plugin(&state, &installed.id).await;
+    Ok(installed)
+}
+
+async fn sync_stop(state: &AppState, id: &str) {
+    let prefix = plugin_prefix(id);
+    for sid in plugins::all_server_ids(&state.data_dir) {
+        if sid.starts_with(&prefix) {
+            state.mcp.stop(&sid).await;
+        }
+    }
+}
+
+#[tauri::command]
+fn discard_plugin_preview(state: State<'_, AppState>, staging: String) -> AppResult<()> {
+    plugins::discard(&state.data_dir, &staging)
+}
+
+#[tauri::command]
+async fn set_plugin_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> AppResult<()> {
+    plugins::set_enabled(&state.data_dir, &id, enabled)?;
+    sync_plugin(&state, &id).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn set_plugin_skills(state: State<'_, AppState>, id: String, enabled: bool) -> AppResult<()> {
+    plugins::set_skills(&state.data_dir, &id, enabled).map(|_| ())
+}
+
+/// Turns one of a plugin's servers on (approving what it runs now) or off.
+#[tauri::command]
+async fn set_plugin_server(
+    state: State<'_, AppState>,
+    id: String,
+    server: String,
+    enabled: bool,
+) -> AppResult<()> {
+    plugins::set_server(&state.data_dir, &id, &server, enabled)?;
+    sync_plugin(&state, &id).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn restart_plugin(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    plugins::get(&state.data_dir, &id)?;
+    sync_plugin(&state, &id).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn remove_plugin(state: State<'_, AppState>, id: String, keep_data: bool) -> AppResult<()> {
+    sync_stop(&state, &id).await;
+    plugins::remove(&state.data_dir, &id, keep_data)
+}
+
+#[tauri::command]
+async fn check_plugin_update(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<skillpacks::UpdateCheck> {
+    plugins::check_update(&state.http, &state.data_dir, &id).await
+}
+
+#[tauri::command]
+async fn preview_plugin_update(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<plugins::PluginPreview> {
+    plugins::preview_update(&state.http, &state.data_dir, &id).await
 }
 
 // ---- Sleep mode (night.rs) ----
@@ -4537,6 +4794,9 @@ pub fn run() {
                 for s in servers.into_iter().filter(|s| s.enabled) {
                     let _ = state.mcp.start(&s).await;
                 }
+                for s in plugins::active_servers(&state.data_dir, None) {
+                    let _ = state.mcp.start(&s).await;
+                }
             });
             // Sleep on a schedule or after idle time: checked once a minute.
             let handle = app.handle().clone();
@@ -4759,6 +5019,19 @@ pub fn run() {
             set_mcp_server_enabled,
             restart_mcp_server,
             remove_mcp_server,
+            list_plugins,
+            preview_plugin,
+            read_plugin_file,
+            try_plugin_server,
+            install_plugin,
+            discard_plugin_preview,
+            set_plugin_enabled,
+            set_plugin_skills,
+            set_plugin_server,
+            restart_plugin,
+            remove_plugin,
+            check_plugin_update,
+            preview_plugin_update,
             explore_library,
             model_detail,
             list_explainers,
