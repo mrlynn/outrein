@@ -1,0 +1,7 @@
+{
+  "title": "Move a config file to JSON",
+  "kind": "refactor",
+  "prompt": "Move this app's settings from `config.ini` to a new `config.json` with the same values (numbers as JSON numbers, `true`/`false` as booleans, sections as nested objects). Update `src/config.js` to read `config.json`, delete `config.ini` and the INI parser in `src/ini.js`, and keep `npm test` passing.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

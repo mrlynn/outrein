@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const HERE = import.meta.dirname;
@@ -32,13 +33,19 @@ const HELP = `Usage: node bench/run.mjs [options]
   -m, --model KEY     Model to run (repeatable). "qwen4:latest" means ollama::qwen4:latest.
   -t, --task ID       Only these tasks (repeatable; a prefix such as 03 works).
   -r, --repeat N      Runs per task and model (default 1).
-      --bin PATH      The OpenHarness binary (default $OPENHARNESS_BIN, then "openharness").
+      --bin PATH      The Outrein binary (default $OUTREIN_BIN, then "outrein").
       --data-dir DIR  App data folder for the runs (default: a fresh one per invocation,
                       so Settings are the defaults and your chats stay clean).
       --out DIR       Where to write results.json and results.md
                       (default bench/results/<date>-<time>).
       --baseline FILE A results.json from an earlier run. Tasks that passed there and
                       fail now are listed as regressions, and the exit code is 3.
+      --held-out DIR  Also run the tasks in DIR (default $OUTREIN_BENCH_HELD_OUT). They
+                      count in the totals, but the report names none of them and
+                      keeps no logs, answers or check output for them, so whatever
+                      reads the report (a person tuning, or an improvement loop)
+                      can't learn the tasks. Keep DIR outside the repository.
+      --show-held-out Report held-out tasks like any other (for whoever owns them).
       --keep          Keep each run's workspace instead of deleting it.
       --self-test     Check the checks: each must fail on the bare fixture and pass on
                       the reference solution. Needs no model.
@@ -50,7 +57,9 @@ const { values: opts } = parseArgs({
     model: { type: "string", short: "m", multiple: true, default: [] },
     task: { type: "string", short: "t", multiple: true, default: [] },
     repeat: { type: "string", short: "r", default: "1" },
-    bin: { type: "string", default: process.env.OPENHARNESS_BIN || "openharness" },
+    bin: { type: "string", default: process.env.OUTREIN_BIN || process.env.OPENHARNESS_BIN || "outrein" },
+    "held-out": { type: "string", default: process.env.OUTREIN_BENCH_HELD_OUT },
+    "show-held-out": { type: "boolean", default: false },
     "data-dir": { type: "string" },
     out: { type: "string" },
     baseline: { type: "string" },
@@ -65,16 +74,45 @@ if (opts.help) {
   process.exit(0);
 }
 
-function loadTasks() {
-  return readdirSync(TASKS)
-    .filter((id) => existsSync(join(TASKS, id, "task.json")))
+function tasksIn(root, heldOut) {
+  return readdirSync(root)
+    .filter((id) => existsSync(join(root, id, "task.json")))
     .sort()
-    .filter((id) => opts.task.length === 0 || opts.task.some((t) => id === t || id.startsWith(t)))
-    .map((id) => ({ id, dir: join(TASKS, id), ...JSON.parse(readFileSync(join(TASKS, id, "task.json"), "utf8")) }));
+    // -t picks visible tasks only; held-out tasks always run, since their
+    // names aren't meant to be known.
+    .filter((id) => heldOut || opts.task.length === 0 || opts.task.some((t) => id === t || id.startsWith(t)))
+    .map((id) => ({ id, dir: join(root, id), heldOut, ...JSON.parse(readFileSync(join(root, id, "task.json"), "utf8")) }));
+}
+
+function loadTasks() {
+  const tasks = tasksIn(TASKS, false);
+  const dir = opts["held-out"];
+  if (dir) {
+    if (!existsSync(dir)) {
+      console.error(`held-out folder not found: ${dir}`);
+      process.exit(2);
+    }
+    const held = tasksIn(resolve(dir), true);
+    // Held-out tasks get neutral names unless their owner asks to see them.
+    held.forEach((t, i) => {
+      t.realId = t.id;
+      if (!opts["show-held-out"]) {
+        t.id = `held-out-${String(i + 1).padStart(2, "0")}`;
+        t.title = "(held out)";
+      }
+    });
+    tasks.push(...held);
+  }
+  return tasks;
+}
+
+/** True when a task's details stay out of the report. */
+function hidden(task) {
+  return task.heldOut && !opts["show-held-out"];
 }
 
 function freshWorkspace(task) {
-  const ws = realpathSync(mkdtempSync(join(tmpdir(), `oh-bench-${task.id}-`)));
+  const ws = realpathSync(mkdtempSync(join(tmpdir(), `outrein-bench-${hidden(task) ? "h" : task.id}-`)));
   cpSync(join(task.dir, "fixture"), ws, { recursive: true });
   return ws;
 }
@@ -85,6 +123,9 @@ function check(task, workspace, answer) {
   const out = spawnSync("node", [join(task.dir, "check.mjs"), workspace, answerFile], {
     encoding: "utf8",
     timeout: 300_000,
+    // Held-out tasks live outside the repository, so they find the check
+    // helpers through this instead of a relative import.
+    env: { ...process.env, BENCH_LIB: pathToFileURL(join(HERE, "lib", "check.mjs")).href },
   });
   rmSync(answerFile, { force: true });
   return { pass: out.status === 0, output: `${out.stdout ?? ""}${out.stderr ?? ""}`.trim() };
@@ -122,7 +163,7 @@ function modelKey(name) {
   return name.includes("::") ? name : `ollama::${name}`;
 }
 
-/** Runs one task through `openharness run` and resolves with its result line. */
+/** Runs one task through `outrein run` and resolves with its result line. */
 function runAgent(task, model, workspace, dataDir, logFile) {
   const steps = task.maxSteps ?? 30;
   const timeout = task.timeoutSecs ?? 600;
@@ -146,7 +187,7 @@ function runAgent(task, model, workspace, dataDir, logFile) {
   return new Promise((done) => {
     const started = Date.now();
     const child = spawn(opts.bin, args, { stdio: ["ignore", "pipe", "pipe"] });
-    const log = createWriteStream(logFile);
+    const log = logFile ? createWriteStream(logFile) : { write() {}, end() {} };
     let last = "";
     let pending = "";
     child.stdout.on("data", (chunk) => {
@@ -179,6 +220,26 @@ function runAgent(task, model, workspace, dataDir, logFile) {
   });
 }
 
+/** Per model: runs, passes and costs, overall and for the held-out tasks. */
+function summarize(results, models) {
+  const summary = {};
+  for (const m of models) {
+    const runs = results.filter((r) => r.model === m);
+    const passed = runs.filter((r) => r.pass).length;
+    const held = runs.filter((r) => r.heldOut);
+    const sorted = runs.map((r) => r.seconds ?? 0).sort((a, b) => a - b);
+    summary[m] = {
+      runs: runs.length,
+      passed,
+      passRate: runs.length ? passed / runs.length : 0,
+      medianSeconds: sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0,
+      tokens: runs.reduce((s, r) => s + (r.promptTokens ?? 0) + (r.replyTokens ?? 0), 0),
+      heldOut: held.length ? { runs: held.length, passed: held.filter((r) => r.pass).length } : undefined,
+    };
+  }
+  return summary;
+}
+
 function fmtSeconds(s) {
   if (s == null) return "–";
   if (s < 60) return `${Math.round(s)}s`;
@@ -205,7 +266,7 @@ function markdown(results, models, tasks, meta) {
   lines.push(`${meta.date} · ${meta.host} · ${meta.bin}${meta.commit ? ` @ ${meta.commit}` : ""}`, "");
   lines.push(`| Task | ${models.join(" | ")} |`);
   lines.push(`| --- | ${models.map(() => "---").join(" | ")} |`);
-  for (const task of tasks) {
+  for (const task of tasks.filter((t) => !hidden(t))) {
     const cells = models.map((m) => {
       const runs = results.filter((r) => r.task === task.id && r.model === m);
       const passed = runs.filter((r) => r.pass).length;
@@ -221,17 +282,24 @@ function markdown(results, models, tasks, meta) {
     const secs = runs.reduce((s, r) => s + (r.seconds ?? 0), 0);
     return `**${passed}/${runs.length}** · ${fmtSeconds(secs)}`;
   });
+  if (tasks.some(hidden)) {
+    const held = models.map((m) => {
+      const runs = results.filter((r) => r.model === m && r.heldOut);
+      return `${runs.filter((r) => r.pass).length}/${runs.length}`;
+    });
+    lines.push(`| Held out (${tasks.filter(hidden).length} tasks) | ${held.join(" | ")} |`);
+  }
   lines.push(`| **Total** | ${totals.join(" | ")} |`, "");
   lines.push("Each cell: result · time · model steps · prompt + reply tokens.", "");
   lines.push("## Runs", "");
   lines.push("| Task | Model | Result | Time | Steps | Tool calls (failed) | Prompt tok | Reply tok | Tok/s |");
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
-  for (const r of results) {
+  for (const r of results.filter((r) => !r.hidden)) {
     lines.push(
       `| ${r.task} | ${r.model} | ${outcome(r)} | ${fmtSeconds(r.seconds)} | ${r.modelSteps} | ${r.toolCalls} (${r.failedToolCalls}) | ${fmtTokens(r.promptTokens)} | ${fmtTokens(r.replyTokens)} | ${r.tokensPerSecond?.toFixed(1) ?? "–"} |`,
     );
   }
-  const failures = results.filter((r) => !r.pass);
+  const failures = results.filter((r) => !r.pass && !r.hidden);
   if (failures.length) {
     lines.push("", "## Why runs failed", "");
     for (const r of failures) {
@@ -257,7 +325,7 @@ async function main() {
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
   const out = resolve(opts.out ?? join(HERE, "results", stamp));
   mkdirSync(join(out, "logs"), { recursive: true });
-  const dataDir = opts["data-dir"] ? resolve(opts["data-dir"]) : mkdtempSync(join(tmpdir(), "oh-bench-data-"));
+  const dataDir = opts["data-dir"] ? resolve(opts["data-dir"]) : mkdtempSync(join(tmpdir(), "outrein-bench-data-"));
   const commit = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: HERE, encoding: "utf8" }).stdout?.trim();
   const host = spawnSync("hostname", [], { encoding: "utf8" }).stdout?.trim() || "unknown host";
   const meta = { date: new Date().toISOString(), host, bin: opts.bin, commit, dataDir };
@@ -271,19 +339,22 @@ async function main() {
         n += 1;
         process.stderr.write(`[${n}/${total}] ${task.id} · ${model} … `);
         const workspace = freshWorkspace(task);
-        const logFile = join(out, "logs", `${task.id}--${model.replace(/[^\w.-]+/g, "_")}--${i + 1}.jsonl`);
+        const logFile = hidden(task) ? null : join(out, "logs", `${task.id}--${model.replace(/[^\w.-]+/g, "_")}--${i + 1}.jsonl`);
         const run = await runAgent(task, model, workspace, dataDir, logFile);
         const res = run.result.result ?? {};
         const calls = res.toolCalls ?? [];
         const verdict = run.result.ok ? check(task, workspace, res.answer) : { pass: false, output: "" };
+        const secret = hidden(task);
         const row = {
           task: task.id,
-          kind: task.kind,
+          kind: secret ? undefined : task.kind,
+          heldOut: task.heldOut || undefined,
+          hidden: secret || undefined,
           model,
           attempt: i + 1,
           pass: verdict.pass,
-          check: verdict.output,
-          error: run.result.ok ? undefined : run.result.error,
+          check: secret ? undefined : verdict.output,
+          error: run.result.ok ? undefined : secret ? "(held out)" : run.result.error,
           exitCode: run.exitCode,
           seconds: res.seconds ?? run.wallSeconds,
           modelSteps: res.usage?.modelSteps ?? 0,
@@ -295,14 +366,14 @@ async function main() {
           looping: res.looping ?? false,
           timedOut: res.timedOut ?? false,
           tokensPerSecond: res.tokensPerSecond ?? null,
-          conversationId: res.conversationId,
-          answer: (res.answer ?? "").slice(0, 2000),
+          conversationId: secret ? undefined : res.conversationId,
+          answer: secret ? undefined : (res.answer ?? "").slice(0, 2000),
           workspace: opts.keep ? workspace : undefined,
         };
         results.push(row);
         if (!opts.keep) rmSync(workspace, { recursive: true, force: true });
         process.stderr.write(`${outcome(row)} in ${fmtSeconds(row.seconds)}, ${row.modelSteps} steps\n`);
-        writeFileSync(join(out, "results.json"), JSON.stringify({ meta, models, results }, null, 2));
+        writeFileSync(join(out, "results.json"), JSON.stringify({ meta, models, summary: summarize(results, models), results }, null, 2));
       }
     }
   }

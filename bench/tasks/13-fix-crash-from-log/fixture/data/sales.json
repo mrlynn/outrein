@@ -1,0 +1,43 @@
+{
+  "regions": [
+    {
+      "id": "n",
+      "name": "North"
+    },
+    {
+      "id": "s",
+      "name": "South"
+    },
+    {
+      "id": "e",
+      "name": "East"
+    },
+    {
+      "id": "w",
+      "name": "West"
+    }
+  ],
+  "sales": {
+    "n": [
+      {
+        "amount": 120.5
+      },
+      {
+        "amount": 79.5
+      }
+    ],
+    "s": [
+      {
+        "amount": 42
+      }
+    ],
+    "w": [
+      {
+        "amount": 10.25
+      },
+      {
+        "amount": 5
+      }
+    ]
+  }
+}

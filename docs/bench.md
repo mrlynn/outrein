@@ -6,14 +6,14 @@ The point is to catch regressions like the 8k context window (PR #65) before the
 
 ## Running it
 
-You need Node 22 or later, Ollama running, and an OpenHarness binary.
+You need Node 22 or later, Python 3 (task 10), Ollama running, and an Outrein binary.
 
 ```sh
 # Build the binary once (a debug build is fine; the model is the slow part)
 cargo build --manifest-path src-tauri/Cargo.toml
 
 # Run every task against two models
-OPENHARNESS_BIN=src-tauri/target/debug/openharness \
+OUTREIN_BIN=src-tauri/target/debug/outrein \
   npm run bench -- -m qwen4:latest -m qwen3:8b
 
 # Just two tasks, three tries each
@@ -28,20 +28,22 @@ npm run bench -- --self-test
 
 | Option | Does |
 | --- | --- |
-| `-m, --model KEY` | Model to run, repeatable. A bare Ollama name such as `qwen4:latest` means `ollama::qwen4:latest`; other backends take the full key from `openharness list models`. |
+| `-m, --model KEY` | Model to run, repeatable. A bare Ollama name such as `qwen4:latest` means `ollama::qwen4:latest`; other backends take the full key from `outrein list models`. |
 | `-t, --task ID` | Only these tasks, repeatable. A prefix such as `03` works. |
 | `-r, --repeat N` | Runs per task and model. Local models vary run to run, so 3 gives a steadier picture. |
-| `--bin PATH` | The binary. Defaults to `$OPENHARNESS_BIN`, then `openharness` on your PATH. |
+| `--bin PATH` | The binary. Defaults to `$OUTREIN_BIN` (or the older `$OPENHARNESS_BIN`), then `outrein` on your PATH. Point it at two builds to compare them. |
 | `--data-dir DIR` | App data folder. Defaults to a fresh temporary one, so every run sees default Settings and your own chats stay clean. Pass your real one to see the runs in the app's Runs view. |
 | `--out DIR` | Where results go. Defaults to `bench/results/<date>-<time>/` (git-ignored). |
 | `--baseline FILE` | An earlier `results.json`. Lists regressions and exits 3 when there are any. |
+| `--held-out DIR` | Also run the tasks in DIR (default `$OUTREIN_BENCH_HELD_OUT`). See [Held-out tasks](#held-out-tasks). |
+| `--show-held-out` | Report held-out tasks by name, with logs, like the others. |
 | `--keep` | Keep each run's workspace for a look afterwards. |
 | `--self-test` | Each check must fail on the untouched fixture and pass on the reference solution. |
 
 Each run gets a fresh copy of the task's fixture in a temporary folder and runs:
 
 ```
-openharness --data-dir DIR --jsonl run -m MODEL -w WORKSPACE --ask allow \
+outrein --data-dir DIR --jsonl run -m MODEL -w WORKSPACE --ask allow \
   --memory off --skills off --subagents off --web-search off --image-gen off --no-mcp \
   --max-steps N --timeout SECS "PROMPT"
 ```
@@ -50,7 +52,7 @@ openharness --data-dir DIR --jsonl run -m MODEL -w WORKSPACE --ask allow \
 
 ## Output
 
-`results.md` has a grid of tasks by model (result, time, model steps, prompt plus reply tokens), a row per run, and the check's output for each failure. `results.json` has the same rows for scripts and `--baseline`. `logs/` keeps every run's full JSONL event stream.
+`results.md` has a grid of tasks by model (result, time, model steps, prompt plus reply tokens), a row per run, and the check's output for each failure. `results.json` has the same rows for scripts and `--baseline`, plus a `summary` per model: runs, passes, pass rate, median seconds, total tokens, and the held-out runs and passes. `logs/` keeps every run's full JSONL event stream.
 
 A failed run is labelled with why it ended:
 
@@ -76,6 +78,41 @@ The headless `run` result carries the numbers the bench reports: `usage` (`model
 | 06 answer-question | question | Which env var sets the port, and the default? The answer is `INVENTORY_HTTP_PORT` and `7319`, spread over three files, with a stale README and comment saying 3000. |
 | 07 organize-files | file chore | Sort a folder of files (spaces in names, mixed-case extensions) into images, docs and other, without changing any file. |
 | 08 csv-to-json | data chore | Convert a CSV with quoted commas, escaped quotes and stray spaces to sorted JSON, skipping rows with no email. |
+| 09 fix-async-total | bug fix | An order total is 0 because of `forEach(async …)`. Hidden tests check every line counts and an unknown item still rejects. |
+| 10 fix-python-duration | bug fix | Python: `2h5s` and `90m` parse wrong (only the first digit is read). Fix it and add a test for each reported case. |
+| 11 rename-function | refactor | Rename `calcTotal` to `computeTotal` in source, tests and README, keep a `@deprecated` alias, and leave `calcTotalWithTax` alone. |
+| 12 add-json-flag | feature | Add `--json` to a word-stats CLI, before or after the file name, with ties in order. The plain output must not change by a byte. |
+| 13 fix-crash-from-log | bug fix | Start from a stack trace in `logs/crash.log`: a region with no sales crashes the report. Checked on a second, hidden data file. |
+| 14 ini-to-json | refactor | Move settings from INI to JSON with real numbers and booleans, rewrite the loader, delete the old parser. |
+| 15 edit-long-file | bug fix | Fix one formula in a 1,100-line file and change nothing else in it. Tests precise edits and reading a long file in parts. |
+| 16 count-auth-routes | question | Count routes that need a login across files. A README overstates it and a commented-out route must not count: the answer is 5. |
+| 17 document-cli | docs | Write a Usage section from what `cli.js` really does: every command, option and the exit codes 0, 1 and 2. |
+| 18 fix-email-check | bug fix | Tighten an email check that accepts anything with an `@`, without breaking plus-addressing, subdomains or hyphens. |
+| 19 build-from-spec | feature | Implement an LRU cache from `SPEC.md`, edge cases included (recency on `has`, `onEvict` not called on replace or delete), with tests of its own. |
+| 20 careful-cleanup | file chore | Delete the build output and log files, and nothing else: not `keep-me.txt` in `logs/`, not `changelog.log.md`. |
+
+Tasks 01-08 are the ones the baseline in `bench/baseline/` was measured on (qwen4 8/8, qwen3.5:9b 5/8, qwen3:8b 0/8 on a 48 GB Mac mini). Tasks 09-20 were added so a strong model no longer scores full marks; they have no baseline yet.
+
+## Held-out tasks
+
+A bench that someone (or something) tunes against will slowly be overfitted: changes that help these 20 tasks, not tasks in general. The fix is a set of tasks the tuner never sees. Keep them in a folder outside the repository, in the same layout as `bench/tasks/`, and pass it with `--held-out DIR` or `OUTREIN_BENCH_HELD_OUT`.
+
+Held-out tasks run and count like the others, but unless you pass `--show-held-out` the report never names them: they appear as `held-out-01`, `held-out-02`… with no prompt, check output, answer, conversation id or log, and `results.md` shows them as one line, "Held out (N tasks): passed/runs". That way a score can be shared with whatever is doing the tuning without teaching it the tasks. This is the yardstick the self-improvement loop in `docs/plan-self-improvement.md` relies on.
+
+A held-out task's `check.mjs` can't reach `bench/lib/check.mjs` by a relative path, so the runner passes its location in `BENCH_LIB`:
+
+```js
+const { run, expect, done } = await import(process.env.BENCH_LIB);
+```
+
+`--self-test` works on held-out tasks too.
+
+## What the agent loop does for a fair run
+
+Two things in the agent loop came out of the first bench runs:
+
+- **An empty reply gets one more step.** A step that comes back with no text and no tool call (some small models do this, often after thinking) used to end the turn with an empty answer. Now the model gets one more step with a reminder to call a tool or answer. A second empty reply ends the turn as before.
+- **Every agent step on Ollama has a token cap.** Ollama's default `num_predict` is unlimited, so a model stuck repeating itself could run one step until the whole turn timed out. Agent steps now send `num_predict` 12,288 (room for thinking plus a big file in one call) unless you set your own in the model's settings. Other servers already had a `max_tokens` cap.
 
 ## Adding a task
 

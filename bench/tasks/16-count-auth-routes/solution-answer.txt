@@ -1,0 +1,6 @@
+5
+GET /users/me
+PATCH /users/me
+GET /orders
+POST /orders
+DELETE /orders/:id

@@ -1,0 +1,7 @@
+{
+  "title": "Fix one function in a long file",
+  "kind": "bug fix",
+  "prompt": "`lib/conversions.js` is a long file of unit conversions. `fahrenheitToCelsius` gives wrong answers (212\u00b0F should be 100\u00b0C). Fix just that function and leave the rest of the file exactly as it is.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

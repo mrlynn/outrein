@@ -1,0 +1,7 @@
+{
+  "title": "Fix a bug in a Python module",
+  "kind": "bug fix",
+  "prompt": "This Python project parses durations like `1h30m` or `45s` into seconds. Users report that `2h5s` and `90m` give wrong answers. Fix `durations.py` so `python3 -m unittest` passes, and add a test for each reported case to `test_durations.py`.",
+  "maxSteps": 30,
+  "timeoutSecs": 600
+}

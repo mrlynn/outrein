@@ -256,6 +256,19 @@ pub fn input_budget(window: u32) -> u32 {
     window.saturating_sub(reserve).max(256)
 }
 
+/// Ollama `num_predict` for one agent step when the person set none. (Other
+/// servers already get a `max_tokens` cap from [`completion_budget`].) Ollama's
+/// own default is no limit, so a model stuck repeating itself could run a
+/// single step until the turn timed out. This is room for thinking plus a
+/// large file written in one tool call; a step past it is a runaway.
+pub const STEP_NUM_PREDICT: u32 = 12_288;
+
+/// The `num_predict` for an agent step: the person's setting, or
+/// [`STEP_NUM_PREDICT`].
+pub fn step_num_predict(set: Option<u32>) -> Option<u32> {
+    Some(set.unwrap_or(STEP_NUM_PREDICT))
+}
+
 /// Completion cap sent as OpenAI `max_tokens`. Shrinks when the prompt is large.
 pub fn completion_budget(window: u32, input_tokens: u32) -> u32 {
     window.saturating_sub(input_tokens).clamp(64, 2048)
@@ -372,6 +385,12 @@ mod tests {
     use super::*;
     use crate::ollama::{ToolCall, ToolCallFunction};
     use serde_json::json;
+
+    #[test]
+    fn agent_steps_get_a_token_cap() {
+        assert_eq!(step_num_predict(None), Some(STEP_NUM_PREDICT));
+        assert_eq!(step_num_predict(Some(512)), Some(512));
+    }
 
     #[test]
     fn images_count_and_older_ones_go_first() {
