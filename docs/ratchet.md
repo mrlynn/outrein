@@ -46,3 +46,5 @@ outrein ratchet show "My Project"      # state, flags, charter and its Markdown
 outrein ratchet approve "My Project"
 outrein ratchet reset "My Project"
 ```
+
+Next: [fitness](fitness.md), how a candidate build is judged against the current one.

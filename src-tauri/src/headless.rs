@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "sleep",
     "wiki",
     "ratchet",
+    "fitness",
     "art",
     "help",
     "--help",
@@ -133,6 +134,39 @@ enum RatchetCmd {
     Approve { project: String },
     /// Forget the charter and its interview.
     Reset { project: String },
+}
+
+/// Compare two builds of the app on the bench.
+#[derive(Args, Debug)]
+struct FitnessCmd {
+    /// The build to beat.
+    #[arg(long, value_name = "BIN")]
+    baseline: PathBuf,
+    /// The build to judge.
+    #[arg(long, value_name = "BIN")]
+    candidate: PathBuf,
+    /// Models to run, as keys or names. Repeat for more than one.
+    #[arg(short, long = "model", required = true)]
+    model: Vec<String>,
+    /// Run tiers 1 up to this one: 1 smoke, 2 all tasks × repeat,
+    /// 3 adds the held-out set.
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=3))]
+    tier: u8,
+    /// Runs of each task per side in tiers 2 and 3.
+    #[arg(long, default_value_t = 3)]
+    repeat: u32,
+    /// The held-out tasks folder (default: OUTREIN_BENCH_HELD_OUT).
+    #[arg(long, value_name = "DIR")]
+    held_out: Option<PathBuf>,
+    /// The bench folder, or a checkout that has bench/ (default: here).
+    #[arg(long, value_name = "DIR")]
+    bench: Option<PathBuf>,
+    /// What to judge on: pass, seconds or tokens.
+    #[arg(long, default_value = "pass")]
+    metric: String,
+    /// Run both sides again even if their results are cached.
+    #[arg(long)]
+    no_cache: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -372,6 +406,9 @@ enum Command {
     /// The self-improvement charter: hone the goal, draft, approve.
     #[command(subcommand)]
     Ratchet(RatchetCmd),
+    /// Compare a candidate build with a baseline on the bench, tier by
+    /// tier, and say whether to keep it. Exit 3 when it is not kept.
+    Fitness(FitnessCmd),
     /// Start, show or feed a project's wiki.
     #[command(subcommand)]
     Wiki(WikiCmd),
@@ -886,6 +923,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Sleep(_) => "sleep",
         Command::Wiki(_) => "wiki",
         Command::Ratchet(_) => "ratchet",
+        Command::Fitness(_) => "fitness",
         Command::Art(_) => "art",
     };
     let out = Out {
@@ -947,6 +985,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
         Command::Wiki(cmd) => run_wiki(state, cmd),
         Command::Ratchet(cmd) => Box::pin(run_ratchet(state, cmd)).await,
+        Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::Art(_) => Err(AppError::Other("art needs no app data".into())),
         Command::Transcript {
@@ -1828,6 +1867,84 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
             Outcome::plain(json!({ "reset": id }))
         }
     }
+}
+
+async fn run_fitness(state: &AppState, cmd: FitnessCmd) -> AppResult<Outcome> {
+    use crate::fitness;
+    let metric = fitness::Metric::parse(&cmd.metric).ok_or_else(|| {
+        AppError::Other(format!(
+            "unknown metric {:?}; use pass, seconds or tokens",
+            cmd.metric
+        ))
+    })?;
+    for bin in [&cmd.baseline, &cmd.candidate] {
+        if !bin.is_file() {
+            return Err(AppError::Other(format!("no build at {}", bin.display())));
+        }
+    }
+    let held_out = cmd.held_out.clone().or_else(|| {
+        std::env::var_os("OUTREIN_BENCH_HELD_OUT")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    });
+    if cmd.tier == 3 && held_out.is_none() {
+        return Err(AppError::Other(
+            "tier 3 needs held-out tasks; pass --held-out DIR".into(),
+        ));
+    }
+    let root = match cmd.bench.clone() {
+        Some(dir) => dir,
+        None => std::env::current_dir().map_err(|e| AppError::Other(e.to_string()))?,
+    };
+    let bench = fitness::Bench::find(&root, held_out)?;
+    let builds = model_builds(state, &cmd.model).await;
+    let tiers: Vec<fitness::Tier> = (1..=cmd.tier)
+        .map(|level| fitness::tier(level, cmd.repeat))
+        .collect();
+    let req = fitness::Request {
+        bench: &bench,
+        baseline: &cmd.baseline,
+        candidate: &cmd.candidate,
+        models: &cmd.model,
+        builds: &builds,
+        tiers: &tiers,
+        metric,
+        use_cache: !cmd.no_cache,
+    };
+    // The bench runs for minutes; keep the runtime's other workers free.
+    let results = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req))?;
+    let last = results
+        .last()
+        .ok_or_else(|| AppError::Other("no tier ran".into()))?;
+    let verdict = last.comparison.verdict.clone();
+    // Stopping early (tier 1 rejected, or tier 2 not kept) means no keep.
+    let finished = last.tier.level == cmd.tier;
+    let passed = verdict.keep && finished;
+    let reason = format!("tier {}: {}", last.tier.level, verdict.text);
+    Ok(Outcome {
+        result: json!({ "tiers": to_value(&results)?, "verdict": verdict }),
+        gate: Some(Gate { passed, reason }),
+    })
+}
+
+/// Size and date of each named model, so a re-pulled model isn't served
+/// another build's cached results. Unknown models get an empty string.
+async fn model_builds(
+    state: &AppState,
+    models: &[String],
+) -> std::collections::BTreeMap<String, String> {
+    let list = crate::models_with_runtime(state).await.ok();
+    models
+        .iter()
+        .map(|m| {
+            let build = list
+                .as_ref()
+                .and_then(|l| l.models.iter().find(|e| &e.key == m || &e.name == m))
+                .map(|e| format!("{}@{}", e.size, e.modified_at.clone().unwrap_or_default()))
+                .unwrap_or_default();
+            (m.clone(), build)
+        })
+        .collect()
 }
 
 fn run_wiki(state: &AppState, cmd: WikiCmd) -> AppResult<Outcome> {

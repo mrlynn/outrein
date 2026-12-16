@@ -25,6 +25,7 @@ mod error;
 mod facts;
 mod failures;
 mod fingerprint;
+mod fitness;
 mod folders;
 mod fork;
 mod git;
