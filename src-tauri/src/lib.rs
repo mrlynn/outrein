@@ -859,6 +859,19 @@ async fn write_chat_title(state: State<'_, AppState>, id: String) -> AppResult<O
     search::write_title(&state, &id).await
 }
 
+/// Whether macOS Low Power Mode is on, so the plates on Home can hold still.
+#[tauri::command]
+fn low_power_mode() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_foundation::NSProcessInfo::processInfo().isLowPowerModeEnabled()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[tauri::command]
 fn get_auto_titles(state: State<'_, AppState>) -> AppResult<bool> {
     search::auto_titles_on(&state.db.lock().unwrap())
@@ -5503,6 +5516,7 @@ pub fn run() {
             set_chat_archived,
             write_chat_title,
             get_auto_titles,
+            low_power_mode,
             set_auto_titles,
             delete_conversation,
             scratch_info,

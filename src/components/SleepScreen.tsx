@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { Pip } from "../art/pip/Pip";
 import type { SkyProject, SleepStatus, StageSpan } from "../api";
-import { Engraving } from "../art/Engraving";
+import { DRIFT_SPEED, Panorama } from "../art/Panorama";
 
 /**
  * Sleep is always night, whatever the app's scheme: the dark sea-glass paper
@@ -15,6 +15,8 @@ const NIGHT = {
   text2: "rgba(228,239,236,0.78)",
   text3: "rgba(228,239,236,0.55)",
   lamp: "240,214,150",
+  /** The land at night: darker than the glow above it, so the hills stand against the sky. */
+  ground: "#0d1b19",
   sky: "radial-gradient(120% 80% at 50% 100%, #173430 0%, #0f1f1d 45%, #081110 100%)",
 };
 
@@ -295,7 +297,15 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
       }}
     >
       <Box sx={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-        <Engraving scene="night" seed={11} motion={still ? "none" : "twinkle"} sx={{ color: NIGHT.ink, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }} />
+        <Panorama
+          time="night"
+          at="lighthouse"
+          drift={DRIFT_SPEED / 4}
+          reveal={false}
+          still={still}
+          label="The land at night, the lighthouse lit"
+          sx={{ "--oh-engrave": NIGHT.ink, "--oh-content": NIGHT.ground, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }}
+        />
         <SkyCanvas status={status} still={still} />
       </Box>
       <Box
