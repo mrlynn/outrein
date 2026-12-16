@@ -149,6 +149,10 @@ pub struct GoalSpec {
     /// one the chat was allowed to use. The chat moves to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Path globs, relative to the repository root, that the goal's file
+    /// edits may not touch (self-improvement goals).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected: Vec<String>,
 }
 
 impl GoalSpec {
@@ -1041,6 +1045,19 @@ pub fn continue_prompt(goal: &Goal, last_output: Option<&str>) -> String {
 /// Starts a goal in a chat: makes its worktree, points the chat at it, and
 /// saves the goal as `ready`. [`run`] does the work.
 pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppResult<Goal> {
+    let name = format!("goal {}", short_title(&spec.objective));
+    create_named(state, conversation_id, spec, &name, None)
+}
+
+/// [`create`], with the worktree's name (its branch becomes
+/// `outrein/<slug of name>`) and the ref it starts from (HEAD when `None`).
+pub fn create_named(
+    state: &AppState,
+    conversation_id: &str,
+    spec: GoalSpec,
+    name: &str,
+    base: Option<&str>,
+) -> AppResult<Goal> {
     let spec = spec.normalized()?;
     if is_running(conversation_id) {
         return Err(AppError::Other(
@@ -1110,13 +1127,20 @@ pub fn create(state: &AppState, conversation_id: &str, spec: GoalSpec) -> AppRes
     if info.is_repo {
         let root = info.root.clone().unwrap_or(folder.clone());
         goal.repo_root = Some(root.clone());
-        goal.base_branch = info.branch.clone();
-        goal.base_sha = git::head_sha(Path::new(&root)).ok();
+        goal.base_branch = match base {
+            Some(b) => Some(b.to_string()),
+            None => info.branch.clone(),
+        };
+        goal.base_sha = match base {
+            Some(b) => git::rev_parse(Path::new(&root), b).ok(),
+            None => git::head_sha(Path::new(&root)).ok(),
+        };
         if spec.worktree {
-            let wt = git::add_worktree(
+            let wt = git::add_worktree_at(
                 Path::new(&root),
                 &state.data_dir.join("worktrees"),
-                &format!("goal {}", short_title(&spec.objective)),
+                name,
+                base.unwrap_or("HEAD"),
             )
             .map_err(|e| AppError::Other(format!("could not make the goal's worktree: {e}")))?;
             // A folder inside a bigger repository keeps its place in the
@@ -1309,6 +1333,12 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
     let guard = GoalGuard {
         rules: guard_rules(&goal.spec),
         plan_by_person: opts.plan_by_person,
+        protected: goal.spec.protected.clone(),
+        // Edits land in the worktree, so paths are judged from its root.
+        protected_root: git::info(Path::new(&goal.workspace))
+            .root
+            .map(PathBuf::from)
+            .or_else(|| goal.repo_root.as_ref().map(PathBuf::from)),
     };
 
     if !goal.setup_done {
@@ -1725,6 +1755,7 @@ mod tests {
             allow_ask: false,
             worktree: true,
             folder: None,
+            protected: Vec::new(),
         }
     }
 

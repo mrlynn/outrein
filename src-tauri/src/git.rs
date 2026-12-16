@@ -149,6 +149,16 @@ pub fn slug(text: &str) -> String {
 /// Adds a worktree for `repo` on a new branch from its current HEAD, under
 /// `parent`. The branch name gets a number when one is taken.
 pub fn add_worktree(repo: &Path, parent: &Path, name: &str) -> Result<Worktree, String> {
+    add_worktree_at(repo, parent, name, "HEAD")
+}
+
+/// [`add_worktree`] starting from `base` (a branch, tag or commit) instead of HEAD.
+pub fn add_worktree_at(
+    repo: &Path,
+    parent: &Path,
+    name: &str,
+    start: &str,
+) -> Result<Worktree, String> {
     let info = info(repo);
     let root = info
         .root
@@ -172,10 +182,7 @@ pub fn add_worktree(repo: &Path, parent: &Path, name: &str) -> Result<Worktree, 
             continue;
         }
         let path_str = path.display().to_string();
-        git(
-            &root,
-            &["worktree", "add", "-b", &branch, &path_str, "HEAD"],
-        )?;
+        git(&root, &["worktree", "add", "-b", &branch, &path_str, start])?;
         return Ok(Worktree {
             path: path_str,
             branch,
@@ -202,6 +209,43 @@ pub fn remove_worktree(path: &Path) -> Result<(), String> {
 }
 
 /// The full commit id of HEAD.
+/// The commit `rev` names, in full.
+pub fn rev_parse(dir: &Path, rev: &str) -> Result<String, String> {
+    git(
+        dir,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{rev}^{{commit}}"),
+        ],
+    )
+    .map(|s| s.trim().to_string())
+}
+
+/// Adds a detached worktree at `rev`, for building a commit as it is.
+pub fn add_detached_worktree(repo: &Path, path: &Path, rev: &str) -> Result<(), String> {
+    let path_str = path.display().to_string();
+    git(repo, &["worktree", "add", "--detach", &path_str, rev]).map(|_| ())
+}
+
+/// Removes a worktree whatever its state. For throwaway build trees only.
+pub fn force_remove_worktree(repo: &Path, path: &Path) -> Result<(), String> {
+    let path_str = path.display().to_string();
+    git(repo, &["worktree", "remove", "--force", &path_str]).map(|_| ())
+}
+
+/// Files that differ between two commits.
+pub fn changed_between(dir: &Path, from: &str, to: &str) -> Result<Vec<String>, String> {
+    Ok(
+        git(dir, &["diff", "--name-only", &format!("{from}..{to}")])?
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect(),
+    )
+}
+
 pub fn head_sha(dir: &Path) -> Result<String, String> {
     git(dir, &["rev-parse", "HEAD"])
 }
