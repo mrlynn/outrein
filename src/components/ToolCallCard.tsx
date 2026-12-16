@@ -173,6 +173,10 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Open", object: a.app ?? "", Icon: AppsIcon };
     case "ui_screenshot":
       return { verb: "See", object: a.app ?? "the window", Icon: AppsIcon };
+    case "click_at":
+      return { verb: "Click", object: a.point ?? (a.x !== undefined ? `${a.x}, ${a.y}` : ""), Icon: TouchAppIcon };
+    case "locate":
+      return { verb: "Find", object: a.description ? `“${a.description}”` : "", Icon: AppsIcon };
     case "git_status":
       return { verb: "Git status", object: "", Icon: GitIcon };
     case "git_diff":
@@ -268,6 +272,10 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to open ${typeof call.arguments.app === "string" ? call.arguments.app : "an app"}`;
     case "ui_screenshot":
       return `${who} wants to see another app's window`;
+    case "click_at":
+      return `${who} wants to click a point in another app`;
+    case "locate":
+      return `${who} wants to find something in another app's window`;
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }

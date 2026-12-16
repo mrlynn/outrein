@@ -372,6 +372,10 @@ export interface ComputerUseSettings {
   screenshots: boolean;
   /** Add a screenshot with refs drawn on it to every ui_read. */
   marks: boolean;
+  /** A vision model that finds things on screenshots for locate. Empty: none. */
+  pointer: string;
+  /** How the pointer model writes points. */
+  pointerFormat: "auto" | "pixels" | "rel1000" | "unit";
 }
 
 export interface ComputerUseView {
