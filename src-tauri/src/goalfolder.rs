@@ -488,13 +488,13 @@ mod tests {
         // The chat (and its project) point at the harness's own repository;
         // the game lives in ~/code/breakout.
         let base = tree(&[
-            ("openharness/src/goal.rs", "fn main() {}"),
+            ("outrein/src/goal.rs", "fn main() {}"),
             ("breakout/lib/game.js", "const level = LEVELS[0];"),
             ("breakout/package.json", "{}"),
         ]);
         let cands = vec![
             Candidate {
-                path: base.join("openharness"),
+                path: base.join("outrein"),
                 source: "chat",
             },
             Candidate {
@@ -514,7 +514,7 @@ mod tests {
         // With nothing to go on, the chat's folder stays the default.
         let cands = vec![
             Candidate {
-                path: base.join("openharness"),
+                path: base.join("outrein"),
                 source: "chat",
             },
             Candidate {
@@ -528,7 +528,7 @@ mod tests {
         // The project name alone is enough when the code says nothing.
         let cands = vec![
             Candidate {
-                path: base.join("openharness"),
+                path: base.join("outrein"),
                 source: "chat",
             },
             Candidate {

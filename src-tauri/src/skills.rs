@@ -9,7 +9,7 @@
 //! message, so skills double as custom slash commands.
 //!
 //! Skills come from the app's library (`<data dir>/skills`) and from the
-//! chat's workspace (`.openharness/skills`, `.agents/skills`, `.claude/skills`),
+//! chat's workspace (`.outrein/skills`, `.agents/skills`, `.claude/skills`),
 //! and from skill packs installed from GitHub (`<data dir>/skillpacks`, see
 //! `skillpacks.rs`). A workspace skill replaces a library skill with the same
 //! name, and a library skill replaces a pack skill. Skills and commands of
@@ -37,7 +37,13 @@ pub const SETTING_SKILLS_INVOCATION: &str = "skills_invocation";
 pub const AUTO: &str = "auto";
 pub const MANUAL: &str = "manual";
 /// Workspace folders searched for skills, in order of precedence.
-pub const WORKSPACE_DIRS: &[&str] = &[".openharness/skills", ".agents/skills", ".claude/skills"];
+pub const WORKSPACE_DIRS: &[&str] = &[
+    ".outrein/skills",
+    // The folder name from before the rename from OpenHarness.
+    ".openharness/skills",
+    ".agents/skills",
+    ".claude/skills",
+];
 /// Longest skill body handed to a model, in characters.
 pub const MAX_BODY_CHARS: usize = 20_000;
 /// Longest description shown in the catalog, in characters.

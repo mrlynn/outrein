@@ -229,7 +229,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
             maxRows={5}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={models.length === 0 ? "No models found. Open OpenHarness to add one." : answered ? "Ask a follow-up" : "Ask anything"}
+            placeholder={models.length === 0 ? "No models found. Open Outrein to add one." : answered ? "Ask a follow-up" : "Ask anything"}
             inputProps={{ "aria-label": "Question" }}
             sx={{ flex: 1, fontSize: 21, lineHeight: 1.4, "& textarea::placeholder": { color: "var(--oh-label-3)", opacity: 1 } }}
           />

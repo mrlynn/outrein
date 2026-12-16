@@ -19,7 +19,7 @@ describe("panel bridge", () => {
     expect(head).toContain("connect-src 'none'");
     expect(head).toContain("--oh-label:#fff");
     expect(head).toContain("color-scheme:dark");
-    expect(head).toContain("window.openharness");
+    expect(head).toContain("window.outrein");
     expect(panelDocument("<p>bare</p>", { dark: false, tokens: {} })).toMatch(/^<head><meta/);
   });
 

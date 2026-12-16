@@ -391,7 +391,7 @@ describe("Threads", () => {
     const onDiscard = vi.fn(async () => Promise.reject(new Error("the main checkout has uncommitted changes")));
     const onRun = vi.fn();
     const threads = [
-      thread("t1", "review", { report: "Added beep.wav.", branch: "openharness/add-sound", changed: ["src/sound.ts", "beep.wav"] }),
+      thread("t1", "review", { report: "Added beep.wav.", branch: "outrein/add-sound", changed: ["src/sound.ts", "beep.wav"] }),
       thread("t2", "queued"),
       thread("t3", "done", { report: "Paddle is faster." }),
     ];
@@ -410,7 +410,7 @@ describe("Threads", () => {
     );
     const list = screen.getByRole("region", { name: "Threads" });
     const review = within(list).getByRole("listitem", { name: "Thread t1, Ready for review" });
-    expect(within(review).getByText(/openharness\/add-sound · 2 files changed/)).toBeTruthy();
+    expect(within(review).getByText(/outrein\/add-sound · 2 files changed/)).toBeTruthy();
     await user.click(within(review).getByRole("button", { name: "Merge" }));
     expect(onMerge).toHaveBeenCalledWith(threads[0]);
     await user.click(within(review).getByRole("button", { name: "Discard" }));

@@ -40,11 +40,11 @@ fn facts_held(conn: &Connection) -> AppResult<usize> {
     Ok(n as usize)
 }
 
-/// The note every chat gets: that OpenHarness sleeps, and what its last
+/// The note every chat gets: that Outrein sleeps, and what its last
 /// night did. `tool` says whether dream_journal is offered in this chat.
 pub fn prompt_note(conn: &Connection, tool: bool) -> AppResult<String> {
     let mut note = String::from(
-        "## Sleep\n\nOpenHarness (the app you run in) has a Sleep mode. While it sleeps, it reads recent chats, files project facts into project wikis that are turned on, and suggests memory changes that the person keeps or rejects in the morning in the Dream Journal. The person starts it with the moon button or Go to Sleep in ⌘K, or on a schedule or after idle time set in Settings › Sleep. The animated night sky is its dreaming.",
+        "## Sleep\n\nOutrein (the app you run in) has a Sleep mode. While it sleeps, it reads recent chats, files project facts into project wikis that are turned on, and suggests memory changes that the person keeps or rejects in the morning in the Dream Journal. The person starts it with the moon button or Go to Sleep in ⌘K, or on a schedule or after idle time set in Settings › Sleep. The animated night sky is its dreaming.",
     );
     let nights: Vec<NightSummary> = night::list_nights(conn)?;
     match nights.iter().find(|n| n.status != "skipped") {
@@ -96,7 +96,7 @@ pub fn tool_def() -> Value {
         "type": "function",
         "function": {
             "name": DREAM_TOOL,
-            "description": "Read the Dream Journal: what OpenHarness learned while asleep. With no arguments it lists recent nights. With `night` (an id, a date like 2026-12-14, or \"last\") it shows what that night learned: memory changes and their review status, and project facts filed into wikis or waiting for one, with the chats they came from. With only `project` it shows everything known about that project across nights: current facts with confidence, when each was last seen and the files it was checked against, and facts retired as out of date.",
+            "description": "Read the Dream Journal: what Outrein learned while asleep. With no arguments it lists recent nights. With `night` (an id, a date like 2026-12-14, or \"last\") it shows what that night learned: memory changes and their review status, and project facts filed into wikis or waiting for one, with the chats they came from. With only `project` it shows everything known about that project across nights: current facts with confidence, when each was last seen and the files it was checked against, and facts retired as out of date.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -125,8 +125,7 @@ fn find_night<'a>(nights: &'a [NightSummary], want: &str) -> Option<&'a NightSum
 
 fn list(nights: &[NightSummary]) -> String {
     if nights.is_empty() {
-        return "OpenHarness hasn't slept yet. The person can start a night with Go to Sleep."
-            .into();
+        return "Outrein hasn't slept yet. The person can start a night with Go to Sleep.".into();
     }
     let mut out = String::from("Nights, newest first:\n");
     for n in nights.iter().take(14) {

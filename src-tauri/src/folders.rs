@@ -232,7 +232,7 @@ pub fn refusal(path: &Path, places: &Places) -> Option<String> {
     }
     for d in spellings(data_dir) {
         if overlaps(&path, &d) {
-            return Some("it holds OpenHarness's own data and settings".into());
+            return Some("it holds Outrein's own data and settings".into());
         }
     }
     // A home folder may sit under a system folder (root's is `/root`).
@@ -728,7 +728,7 @@ mod tests {
         std::fs::create_dir_all(home.join("code")).unwrap();
         std::fs::create_dir_all(root.join("Users/other/code")).unwrap();
         Places {
-            data_dir: home.join("Library/Application Support/openharness"),
+            data_dir: home.join("Library/Application Support/outrein"),
             home,
             temps: Vec::new(),
         }

@@ -33,7 +33,7 @@ export function ChangesetReview({ review, disabled, onDecide, commitTitle, git: 
   const pending = review.status === "pending";
   const [git, setGit] = useState<GitInfo | null>(gitFixture ?? null);
   const [commit, setCommit] = useState(commitWanted);
-  const [message, setMessage] = useState(commitTitle?.trim() || "Apply edits from OpenHarness");
+  const [message, setMessage] = useState(commitTitle?.trim() || "Apply edits from Outrein");
 
   useEffect(() => {
     if (gitFixture !== undefined || !pending || review.source !== "turn") return;

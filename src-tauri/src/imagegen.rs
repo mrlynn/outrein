@@ -808,7 +808,7 @@ async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
     let template = match req.input {
         Some((bytes, strength)) => {
             let part = reqwest::multipart::Part::bytes(bytes.to_vec())
-                .file_name(format!("openharness-input.{}", extension(bytes)));
+                .file_name(format!("outrein-input.{}", extension(bytes)));
             let form = reqwest::multipart::Form::new()
                 .part("image", part)
                 .text("overwrite", "true");
@@ -821,7 +821,7 @@ async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
                 .await
                 .map_err(not_reached)?;
             let up = json_or_error(res, "ComfyUI").await?;
-            let name = up["name"].as_str().unwrap_or("openharness-input.png");
+            let name = up["name"].as_str().unwrap_or("outrein-input.png");
             let name = match up["subfolder"].as_str().filter(|s| !s.is_empty()) {
                 Some(sub) => format!("{sub}/{name}"),
                 None => name.to_string(),
@@ -839,7 +839,7 @@ async fn comfyui(env: &Env<'_>, req: &Request<'_>) -> Result<Vec<u8>, String> {
         .http
         .post(format!("{base}/prompt"))
         .timeout(Duration::from_secs(30))
-        .json(&json!({ "prompt": filled, "client_id": "openharness" }))
+        .json(&json!({ "prompt": filled, "client_id": "outrein" }))
         .send()
         .await
         .map_err(not_reached)?;

@@ -1,6 +1,6 @@
 /** macOS notifications for replies that finish while the person is elsewhere. */
 
-const NOTIFY_KEY = "openharness.notifyWhenDone";
+const NOTIFY_KEY = "outrein.notifyWhenDone";
 
 export function notifyEnabled(): boolean {
   return localStorage.getItem(NOTIFY_KEY) !== "false";

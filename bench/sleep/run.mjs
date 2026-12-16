@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Sleep bench: replays a fixed set of chats through `openharness sleep
+// Sleep bench: replays a fixed set of chats through `outrein sleep
 // --dry-run --from fixture.json` and scores what the night proposes.
 //
-//   node bench/sleep/run.mjs --bin path/to/openharness -m ollama::qwen4:latest
+//   node bench/sleep/run.mjs --bin path/to/outrein -m ollama::qwen4:latest
 //   node bench/sleep/run.mjs --report night.json      # score a saved report
 //
 // Options: --verify-model M, --no-verify, --window N, --raw (keep model

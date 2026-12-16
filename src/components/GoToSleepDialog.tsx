@@ -37,7 +37,7 @@ const LENGTHS = [
   { minutes: 0, label: "Until it's done" },
 ];
 
-/** Picks the model and how long to sleep, then puts OpenHarness to sleep. */
+/** Picks the model and how long to sleep, then puts Outrein to sleep. */
 export function GoToSleepDialog({ open, models, settings, running, firstNight, onClose, onSleep }: Props) {
   const [model, setModel] = useState("");
   const [minutes, setMinutes] = useState(60);

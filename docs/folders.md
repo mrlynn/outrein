@@ -48,7 +48,7 @@ Asking for these, or for anything inside them, fails straight away, with no card
 - System folders: `/System`, `/usr`, `/bin`, `/sbin`, `/etc`, `/var`, `/private` (except the temp folders), `/Library`, `/Applications`, `/opt`
 - `~/Library`, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.config`, `~/.local/bin`, `~/.cargo/bin`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.gitconfig`
 - Shell startup files: `~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.zlogin`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`
-- OpenHarness's own data folder, where its settings and permissions live
+- Outrein's own data folder, where its settings and permissions live
 
 The Seatbelt profile ends with a deny for every home-folder entry in that list (plus `~/Library/Keychains` and `~/Library/LaunchAgents`), so they stay closed inside an allowed folder, and even when the chat's own folder contains them (for example, if you chose your home folder as a workspace). File tools refuse them the same way. Two kinds of folder are opened again after that deny: the package caches above, and a chat folder that is the app's own goal worktree or scratch folder, which live in the app's data folder under `~/Library/Application Support`.
 
@@ -59,7 +59,7 @@ The Seatbelt profile ends with a deny for every home-folder entry in that list (
 ## Where folder cards never appear
 
 - **Goal mode** keeps its rules: a goal works in its worktree, and a path outside it is refused without asking.
-- **Headless runs** (`openharness run`) and the bake-off have nobody to ask, so other folders stay closed. Pass `--add-dir DIR` (repeatable) to open folders up front. See [headless.md](headless.md).
+- **Headless runs** (`outrein run`) and the bake-off have nobody to ask, so other folders stay closed. Pass `--add-dir DIR` (repeatable) to open folders up front. See [headless.md](headless.md).
 - Subagents ask like the main agent, with the subagent named on the card.
 
 ## What this does and does not enforce

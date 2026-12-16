@@ -124,7 +124,7 @@ pub fn render(
         out.push_str(&format!("- Profile: {name}\n"));
     }
     out.push_str(&format!("- Started: {}\n", conv.created_at));
-    out.push_str(&format!("- Exported from OpenHarness: {exported_at}\n"));
+    out.push_str(&format!("- Exported from Outrein: {exported_at}\n"));
     if !opts.include_tools {
         out.push_str("- Tool calls are left out of this export.\n");
     }

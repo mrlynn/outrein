@@ -8,7 +8,7 @@ export const FALLBACK_ACCENT = "#007aff";
 export const BRAND_ACCENT = { light: "#047a62", dark: "#5cc4a6" } as const;
 
 /** localStorage key for Settings › General › "Use the macOS accent color". */
-export const SYSTEM_ACCENT_KEY = "openharness.systemAccent";
+export const SYSTEM_ACCENT_KEY = "outrein.systemAccent";
 /** Fired on window when that setting changes, so the theme rebuilds without a restart. */
 export const ACCENT_EVENT = "oh-accent-change";
 
@@ -45,7 +45,7 @@ export function systemAccent(): string {
 /** Settings › General › Appearance: follow macOS, or always light, or always dark. */
 export type Appearance = "system" | "light" | "dark";
 /** localStorage key for the Appearance setting. index.html reads it too, before first paint. */
-export const APPEARANCE_KEY = "openharness.appearance";
+export const APPEARANCE_KEY = "outrein.appearance";
 /** Fired on window when the Appearance setting changes in this window. */
 export const APPEARANCE_EVENT = "oh-appearance-change";
 

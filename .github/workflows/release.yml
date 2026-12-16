@@ -50,7 +50,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
-          releaseName: OpenHarness v__VERSION__
+          releaseName: Outrein v__VERSION__
           releaseBody: |
             Unsigned preview build. On first launch, open System Settings > Privacy & Security and choose "Open Anyway".
             Pick the aarch64 build for Apple Silicon Macs and x64 for Intel Macs.
@@ -71,7 +71,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: v__VERSION__
-          releaseName: OpenHarness v__VERSION__
+          releaseName: Outrein v__VERSION__
           releaseBody: Pick the aarch64 build for Apple Silicon Macs and x64 for Intel Macs.
           releaseDraft: true
           prerelease: false

@@ -32,7 +32,7 @@ const ESTIMATE: CostEstimate = {
   assumptions: [
     "Estimated 18 W for Apple M3 Pro, from the built-in chip table. Not a measurement of this run.",
     "Duration is Ollama's total_duration, which covers load, prompt evaluation, and generation.",
-    "Hosted prices are public list prices. OpenHarness does not fetch them.",
+    "Hosted prices are public list prices. Outrein does not fetch them.",
   ],
 };
 

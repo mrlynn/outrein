@@ -340,7 +340,7 @@ pub fn system_prompt(
         None => "No workspace folder is set, so file and shell tools will fail.".into(),
     };
     let mut prompt = format!(
-        "You are `{}`, a subagent of OpenHarness running locally on the user's Mac. \
+        "You are `{}`, a subagent of Outrein running locally on the user's Mac. \
          The main agent gave you one task. You cannot see its conversation, only the task below. \
          {ws} Use your tools to do the task, then reply without calling a tool. \
          That reply is your report, and it is the only thing the main agent sees: keep it under 250 words, \

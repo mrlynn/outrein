@@ -7,14 +7,14 @@ Give the agent one objective and a command that proves it is done. It keeps taki
 check: cargo test --manifest-path src-tauri/Cargo.toml && npm test
 ```
 
-"Done" is never the model's say-so. After every turn OpenHarness runs the check itself. The goal counts as met only when the check exits 0.
+"Done" is never the model's say-so. After every turn Outrein runs the check itself. The goal counts as met only when the check exits 0.
 
 ## How a goal runs
 
-1. **Setup.** The Goal dialog shows the folders the goal could work on: the chat's folder, its project's folder, and the other folders the chat may use (or **Other…**). It recommends the one whose code mentions names from the goal (`LEVELS`, `drawBall`, `game.js`) or whose name matches the project, and offers to make that the project's folder when the project points elsewhere. A chat still sitting in an earlier goal's worktree starts the new goal from that goal's original folder. `next lint` is not suggested when the folder has no ESLint config, because it stops to ask how to set ESLint up. The check and setup suggestions come from that folder's own project files, such as `package.json` scripts (`test`, `typecheck`, `lint`, `build`; never `dev` or `start`, which don't finish), and the lockfile picks npm, pnpm, Yarn or Bun. A folder inside a bigger repository keeps its suggestions, and its goal works in the same subfolder of the worktree. In a git repository the goal gets its own worktree on a new `openharness/goal-…` branch, under the app's data folder (`worktrees/`). The chat moves into it. The checkout you started from is not touched until you merge. An optional setup command (such as `npm ci`, since a fresh worktree has no `node_modules`) runs once. If it fails, the goal says why in a sentence (such as which folder a write was refused in) and keeps the command's output behind **Show output**.
+1. **Setup.** The Goal dialog shows the folders the goal could work on: the chat's folder, its project's folder, and the other folders the chat may use (or **Other…**). It recommends the one whose code mentions names from the goal (`LEVELS`, `drawBall`, `game.js`) or whose name matches the project, and offers to make that the project's folder when the project points elsewhere. A chat still sitting in an earlier goal's worktree starts the new goal from that goal's original folder. `next lint` is not suggested when the folder has no ESLint config, because it stops to ask how to set ESLint up. The check and setup suggestions come from that folder's own project files, such as `package.json` scripts (`test`, `typecheck`, `lint`, `build`; never `dev` or `start`, which don't finish), and the lockfile picks npm, pnpm, Yarn or Bun. A folder inside a bigger repository keeps its suggestions, and its goal works in the same subfolder of the worktree. In a git repository the goal gets its own worktree on a new `outrein/goal-…` branch, under the app's data folder (`worktrees/`). The chat moves into it. The checkout you started from is not touched until you merge. An optional setup command (such as `npm ci`, since a fresh worktree has no `node_modules`) runs once. If it fails, the goal says why in a sentence (such as which folder a write was refused in) and keeps the command's output behind **Show output**.
 2. **Baseline.** The check runs before any work. If it already passes, the goal stops there without changing anything, because a check that passes before any work can't show when the goal is met (a build passes with a runtime error in it). Pick a check that fails now, such as a test that reproduces the problem. Otherwise the first turn sees how it fails.
 3. **Plan.** With "Plan first" on, the first turn plans with read-only tools and waits for you to approve, edit or reject the plan, once. Rejecting it stops the goal. Headless goals approve the plan as proposed. Planning gets at most 20 read steps (fewer if the tool step limit is lower); with 3 left the model is reminded, and the last step offers no tools, so it has to answer with a plan.
-4. **Turns.** Each turn is an ordinary agent turn in the chat, so it shows up in Runs with its full trace. After it ends, OpenHarness commits what changed (`Goal turn 3: …`), runs the check, and writes a progress entry: check result, files changed, commit, tokens, time, and the model's own progress note. The next turn's message carries the check's output and the last few progress entries.
+4. **Turns.** Each turn is an ordinary agent turn in the chat, so it shows up in Runs with its full trace. After it ends, Outrein commits what changed (`Goal turn 3: …`), runs the check, and writes a progress entry: check result, files changed, commit, tokens, time, and the model's own progress note. The next turn's message carries the check's output and the last few progress entries.
 5. **Stop.** The goal stops when:
    - the check passes (**passed**),
    - it runs out of turns, minutes or tokens (**out of budget**),
@@ -36,12 +36,12 @@ Your own command rules and hooks still apply, and a deny from any of them wins. 
 
 Per-turn commits use `--no-verify`, so your git hooks don't block a checkpoint. The check command is the gate.
 
-## Working on OpenHarness itself
+## Working on Outrein itself
 
-Open a chat on your OpenHarness checkout, then:
+Open a chat on your Outrein checkout, then:
 
 ```
-/goal Add a --json flag to `openharness list` that prints compact JSON
+/goal Add a --json flag to `outrein list` that prints compact JSON
 ```
 
 with the check `cargo test --manifest-path src-tauri/Cargo.toml && npm test` and the setup `npm ci`. The app you are using is never edited live: the work happens in the goal's worktree, and you merge it when you are happy, then rebuild.
@@ -51,11 +51,11 @@ The first `cargo test` in a new worktree compiles everything from scratch, which
 ## Headless
 
 ```sh
-openharness goal "Make the CSV importer accept quoted newlines" \
+outrein goal "Make the CSV importer accept quoted newlines" \
   --check "cargo test" --workspace ~/code/project --model ollama::qwen3-coder:30b \
   --max-turns 20 --max-minutes 60 --jsonl
 ```
 
 Options: `--setup CMD`, `--max-tokens N`, `--stuck-turns N`, `--check-timeout SECS`, `--plan on|off`, `--ask deny|allow`, `--in-place` (work in the folder itself, no branch, nothing committed), `--resume ID` (continue a goal that stopped), `--profile NAME`, `--no-mcp`.
 
-The result is the goal (status, reason, branch, progress log) plus `diffStat`. The exit code is 0 when the check passed and 3 when it didn't. The branch is left for you; merge it with git, or open the chat in the app and use Merge. `openharness list goals` prints every goal.
+The result is the goal (status, reason, branch, progress log) plus `diffStat`. The exit code is 0 when the check passed and 3 when it didn't. The branch is left for you; merge it with git, or open the chat in the app and use Merge. `outrein list goals` prints every goal.

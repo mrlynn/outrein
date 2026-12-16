@@ -432,7 +432,7 @@ fn client_config() -> ClientConfig {
     capabilities.roots = Some(roots);
     ClientConfig::new(
         capabilities,
-        Implementation::new("OpenHarness", env!("CARGO_PKG_VERSION")),
+        Implementation::new("Outrein", env!("CARGO_PKG_VERSION")),
     )
 }
 

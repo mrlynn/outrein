@@ -193,7 +193,7 @@ pub struct Plugin {
     /// Hash of the hooks that run here. Turning hooks on approves this hash.
     #[serde(default)]
     pub hooks_hash: String,
-    /// Panels it adds (`extensions."dev.openharness".panels`).
+    /// Panels it adds (`extensions."com.outrein".panels`).
     #[serde(default)]
     pub panels: Vec<PluginPanel>,
     /// Parts of the plugin this version doesn't use, such as "2 agents".
@@ -1009,13 +1009,16 @@ fn find_unsupported(root: &Path, m: Option<&Value>) -> Vec<String> {
 // Panels
 
 /// The key this app's own manifest extras live under.
-pub const EXTENSION_KEY: &str = "dev.openharness";
+pub const EXTENSION_KEY: &str = "com.outrein";
 
-/// `extensions."dev.openharness".panels`: `[{ id, title, entry }]`.
+/// The key from before the rename from OpenHarness, still read.
+pub const OLD_EXTENSION_KEY: &str = "dev.openharness";
+
+/// `extensions."com.outrein".panels`: `[{ id, title, entry }]`.
 fn read_panels(root: &Path, m: Option<&Value>, problems: &mut Vec<String>) -> Vec<PluginPanel> {
     let Some(list) = m
         .and_then(|m| m.get("extensions"))
-        .and_then(|e| e.get(EXTENSION_KEY))
+        .and_then(|e| e.get(EXTENSION_KEY).or_else(|| e.get(OLD_EXTENSION_KEY)))
         .and_then(|e| e.get("panels"))
     else {
         return Vec::new();
@@ -2252,8 +2255,10 @@ pub fn vars(data_dir: &Path, inst: &Installed, project: Option<&str>) -> HashMap
         .unwrap_or_default();
     HashMap::from([
         ("CLAUDE_PLUGIN_ROOT".to_string(), root.clone()),
+        ("OUTREIN_PLUGIN_ROOT".to_string(), root.clone()),
         ("OPENHARNESS_PLUGIN_ROOT".to_string(), root),
         ("CLAUDE_PLUGIN_DATA".to_string(), data.clone()),
+        ("OUTREIN_PLUGIN_DATA".to_string(), data.clone()),
         ("OPENHARNESS_PLUGIN_DATA".to_string(), data),
         ("CLAUDE_PROJECT_DIR".to_string(), project),
     ])
@@ -3838,7 +3843,7 @@ mod tests {
             }]
         );
         let html = panel_html(&root, &plugin.panels[0]).unwrap();
-        assert!(html.contains("openharness.callTool(\"now\""));
+        assert!(html.contains("outrein.callTool(\"now\""));
         assert!(html.contains("<style>body {"));
         assert!(html.contains("src=\"data:image/svg+xml;base64,"));
         assert!(!html.contains("panel.js"));
@@ -3851,7 +3856,7 @@ mod tests {
             &[
                 (
                     "plugin.json",
-                    r#"{"name":"bad","extensions":{"dev.openharness":{"panels":[
+                    r#"{"name":"bad","extensions":{"com.outrein":{"panels":[
                         {"id":"Up Per","entry":"a.html"},
                         {"id":"out","entry":"../a.html"},
                         {"id":"txt","entry":"notes.txt"},
@@ -3874,6 +3879,28 @@ mod tests {
         let html = panel_html(&bad, &plugin.panels[0]).unwrap();
         assert!(html.contains("https://cdn.example/x.js"));
         assert!(html.contains("../../etc/passwd"));
+    }
+
+    #[test]
+    fn panels_under_the_old_extension_key_still_load() {
+        let tmp = Tmp::new();
+        let old = tmp.path().join("old");
+        write(
+            &old,
+            &[
+                (
+                    "plugin.json",
+                    r#"{"name":"old","extensions":{"dev.openharness":{"panels":[
+                        {"id":"clock","title":"Clock","entry":"a.html"}
+                    ]}}}"#,
+                ),
+                ("a.html", "<p>tick</p>"),
+            ],
+        );
+        let plugin = scan(&old).unwrap();
+        assert!(plugin.problems.is_empty(), "{:?}", plugin.problems);
+        assert_eq!(plugin.panels.len(), 1);
+        assert_eq!(plugin.panels[0].id, "clock");
     }
 
     #[test]

@@ -114,10 +114,10 @@ import { useAgentRun } from "./useAgentRun";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
 
-const LAST_MODEL_KEY = "openharness.lastModel";
-const USE_TOOLS_KEY = "openharness.useTools";
-const SIDEBAR_KEY = "openharness.sidebar";
-const FILES_PANE_KEY = "openharness.filesPane";
+const LAST_MODEL_KEY = "outrein.lastModel";
+const USE_TOOLS_KEY = "outrein.useTools";
+const SIDEBAR_KEY = "outrein.sidebar";
+const FILES_PANE_KEY = "outrein.filesPane";
 const SIDEBAR_W = 272;
 const CONTINUE_PROMPT =
   "Continue the task from where you stopped. Don't redo finished steps or re-read files you already have; pick up with what is left to do.";

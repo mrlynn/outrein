@@ -83,7 +83,7 @@ describe("Sidebar", () => {
 
   it("opens and closes Model Lab", async () => {
     const user = userEvent.setup();
-    localStorage.removeItem("openharness.labOpen");
+    localStorage.removeItem("outrein.labOpen");
     renderSidebar("chat");
     const toggle = screen.getByRole("button", { name: "Model Lab" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");

@@ -139,8 +139,8 @@ export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: 
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {trusted
-              ? "macOS lets OpenHarness read and press other apps' controls."
-              : "Open Privacy & Security › Accessibility and switch on OpenHarness. If it's already on after an update, switch it off and on again."}
+              ? "macOS lets Outrein read and press other apps' controls."
+              : "Open Privacy & Security › Accessibility and switch on Outrein. If it's already on after an update, switch it off and on again."}
           </Typography>
         </Box>
         {!trusted && (
@@ -225,8 +225,8 @@ export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: 
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {screenTrusted
-                  ? "macOS lets OpenHarness take pictures of app windows."
-                  : "Open Privacy & Security › Screen & System Audio Recording and switch on OpenHarness. macOS may ask you to quit and reopen it."}
+                  ? "macOS lets Outrein take pictures of app windows."
+                  : "Open Privacy & Security › Screen & System Audio Recording and switch on Outrein. macOS may ask you to quit and reopen it."}
               </Typography>
             </Box>
             {!screenTrusted && (

@@ -2,9 +2,9 @@
   "name": "claude-demo",
   "displayName": "Claude Demo",
   "version": "0.1.0",
-  "description": "A Claude Code layout plugin used by OpenHarness tests: one skill, one command, one stdio MCP server, one panel.",
+  "description": "A Claude Code layout plugin used by Outrein tests: one skill, one command, one stdio MCP server, one panel.",
   "author": {
-    "name": "OpenHarness"
+    "name": "Outrein"
   },
   "userConfig": {
     "label": {
@@ -27,7 +27,7 @@
     }
   },
   "extensions": {
-    "dev.openharness": {
+    "com.outrein": {
       "panels": [
         {
           "id": "clock",

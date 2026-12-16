@@ -64,6 +64,7 @@ mod projects;
 mod prompt_tools;
 mod quickask;
 mod releases;
+pub mod rename;
 mod repo_map;
 mod repro;
 mod router;
@@ -141,12 +142,13 @@ impl AppState {
     pub(crate) fn open(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&dir)?;
         folders::set_app_data_dir(&dir);
-        let conn = db::open(&dir.join("openharness.db"))?;
+        rename::rename_db(&dir)?;
+        let conn = db::open(&dir.join(rename::DB_FILE))?;
         let _ = std::fs::create_dir_all(dir.join("probes"));
         Ok(AppState {
             db: Mutex::new(conn),
             http: reqwest::Client::builder()
-                .user_agent(concat!("OpenHarness/", env!("CARGO_PKG_VERSION")))
+                .user_agent(concat!("Outrein/", env!("CARGO_PKG_VERSION")))
                 .build()?,
             running: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
@@ -1216,8 +1218,8 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
     });
     out.push(ToolSetting {
         name: dreams::DREAM_TOOL.into(),
-        description:
-            "Read the Dream Journal: what OpenHarness learned while asleep, night by night.".into(),
+        description: "Read the Dream Journal: what Outrein learned while asleep, night by night."
+            .into(),
         risk: "Reads the app's sleep records. Changes nothing.".into(),
         source: "Built-in".into(),
         permission: agent::permission_for(&state, dreams::DREAM_TOOL)?,
@@ -2525,7 +2527,7 @@ fn sleep_status() -> night::Status {
 #[tauri::command]
 async fn go_to_sleep(app: tauri::AppHandle, options: night::StartOptions) -> AppResult<()> {
     if night::status().state != "awake" {
-        return Err(AppError::Other("OpenHarness is already asleep.".into()));
+        return Err(AppError::Other("Outrein is already asleep.".into()));
     }
     // Battery and model problems are reported before the screen changes.
     {
@@ -2541,7 +2543,7 @@ async fn go_to_sleep(app: tauri::AppHandle, options: night::StartOptions) -> App
         }
         if settings.only_on_ac && !options.allow_battery && night::on_battery() {
             return Err(AppError::Other(
-                "This Mac is on battery, so OpenHarness won't sleep. Plug it in, or allow sleeping on battery.".into(),
+                "This Mac is on battery, so Outrein won't sleep. Plug it in, or allow sleeping on battery.".into(),
             ));
         }
     }
@@ -4837,9 +4839,9 @@ struct ComputerUseView {
     settings: computer::Settings,
     /// Computer use works on this platform (macOS).
     supported: bool,
-    /// macOS has given OpenHarness Accessibility access.
+    /// macOS has given Outrein Accessibility access.
     trusted: bool,
-    /// macOS has given OpenHarness Screen Recording access.
+    /// macOS has given Outrein Screen Recording access.
     screen_trusted: bool,
     /// Open apps to pick from, without the ones that can never be used.
     apps: Vec<computer::AppInfo>,
@@ -4878,7 +4880,7 @@ fn request_accessibility() {
     computer::request_access();
 }
 
-/// Asks macOS to list OpenHarness under Screen Recording and opens that pane.
+/// Asks macOS to list Outrein under Screen Recording and opens that pane.
 #[tauri::command]
 fn request_screen_recording() {
     computer::request_screen_access();
@@ -5086,7 +5088,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let db_path = dir.join("openharness.db");
+            let db_path = dir.join(rename::DB_FILE);
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
@@ -5451,7 +5453,7 @@ pub fn run() {
                 label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
-            } if label == "main" && app.tray_by_id("openharness-tray").is_some() => {
+            } if label == "main" && app.tray_by_id("outrein-tray").is_some() => {
                 api.prevent_close();
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();

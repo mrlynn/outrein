@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { GitSection } from "./GitSection";
 
 const fixture = {
-  settings: { enabled: true, onMain: "ask" as const, trailer: "Assisted-by: OpenHarness ({model})", remote: true },
+  settings: { enabled: true, onMain: "ask" as const, trailer: "Assisted-by: Outrein ({model})", remote: true },
   gh: true,
 };
 
@@ -15,7 +15,7 @@ describe("GitSection", () => {
     fireEvent.mouseDown(select);
     fireEvent.click(within(screen.getByRole("listbox")).getByText("Make a branch without asking"));
     expect(screen.getByRole("combobox").textContent).toContain("Make a branch without asking");
-    expect(screen.getByLabelText("Credit line")).toHaveProperty("value", "Assisted-by: OpenHarness ({model})");
+    expect(screen.getByLabelText("Credit line")).toHaveProperty("value", "Assisted-by: Outrein ({model})");
     expect(screen.getByText(/open as drafts with the GitHub CLI/)).toBeTruthy();
   });
 

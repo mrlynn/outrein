@@ -384,7 +384,7 @@ pub fn list_infos(conn: &Connection, packs_root: &Path) -> AppResult<Vec<PackInf
         version: BUILTIN_VERSION.into(),
         author: builtin_manifest()
             .map(|m| m.author)
-            .unwrap_or_else(|_| "OpenHarness".into()),
+            .unwrap_or_else(|_| "Outrein".into()),
         source: "built-in".into(),
         path: None,
         git_url: None,
@@ -935,9 +935,9 @@ mod tests {
             &work,
             &[
                 "-c",
-                "user.email=openharness@example.com",
+                "user.email=outrein@example.com",
                 "-c",
-                "user.name=OpenHarness",
+                "user.name=Outrein",
                 "init",
                 "-b",
                 "main",
@@ -948,9 +948,9 @@ mod tests {
             &work,
             &[
                 "-c",
-                "user.email=openharness@example.com",
+                "user.email=outrein@example.com",
                 "-c",
-                "user.name=OpenHarness",
+                "user.name=Outrein",
                 "commit",
                 "-m",
                 "pack",

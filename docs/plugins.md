@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin is one folder that brings skills, slash commands and MCP servers together. OpenHarness doesn't have a plugin format of its own. It reads the folders other agents already use:
+A plugin is one folder that brings skills, slash commands and MCP servers together. Outrein doesn't have a plugin format of its own. It reads the folders other agents already use:
 
 | Layout | Manifest | Used by |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ What an entry brings comes from its catalog entry (`mcpServers`, `skills`, `comm
 | `agents/*.md`, manifest `agents` | Helper agents named `<plugin>:<agent>`, offered to the model through `delegate` when Subagents are on. `tools` is mapped to this app's tools (`Read` → `read_file`, `Bash` → `run_shell`, `mcp__<server>__<tool>` → the plugin's server tool); `model: haiku` uses the assistant's fast model, `sonnet`/`opus` the heavy one, anything else the chat's model |
 | `hooks/hooks.json`, manifest `hooks` | Hooks, run through an adapter for Claude Code's format (below). Off until you turn them on |
 
-`${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PROJECT_DIR}` are filled in for servers and skills, and are set in each server's environment (with `OPENHARNESS_PLUGIN_ROOT` and `OPENHARNESS_PLUGIN_DATA` as aliases). `${VAR}` and `${VAR:-default}` read your environment. The data folder (`<data dir>/plugin-data/<id>/`) survives updates.
+`${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PROJECT_DIR}` are filled in for servers and skills, and are set in each server's environment (with `OUTREIN_PLUGIN_ROOT` and `OUTREIN_PLUGIN_DATA` as aliases). `${VAR}` and `${VAR:-default}` read your environment. The data folder (`<data dir>/plugin-data/<id>/`) survives updates.
 
 Not used yet, and listed in the install dialog: hooks on other events (such as `SessionStart`), `prompt`/`agent`/`http` hooks, `bin/`, language servers, output styles, themes, monitors, workflows, channels and `.mcpb` bundles.
 
@@ -74,13 +74,13 @@ Settings and each project page warn when a request there would carry more than a
 
 ## Panels
 
-A plugin can add panels: small HTML pages that open beside a chat. They are an OpenHarness extra, declared in the manifest under `extensions."dev.openharness"`:
+A plugin can add panels: small HTML pages that open beside a chat. They are an Outrein extra, declared in the manifest under `extensions."com.outrein"`:
 
 ```json
 {
   "name": "claude-demo",
   "extensions": {
-    "dev.openharness": {
+    "com.outrein": {
       "panels": [{ "id": "clock", "title": "Clock", "entry": "./panel/index.html" }]
     }
   }
@@ -89,11 +89,11 @@ A plugin can add panels: small HTML pages that open beside a chat. They are an O
 
 The panel button above a chat (or ⌘K, *Open Clock Panel*) lists the panels of plugins that are on there. A panel opens in place of the files pane and is read from disk only then.
 
-A panel runs in a sandboxed frame. It has no network, no same-origin access, and no way to load anything. The page's own `<script src>`, `<link rel="stylesheet">` and `<img src>` files from the plugin folder are folded into it when it opens, up to 2 MB. It talks to the app only through `window.openharness`, and the app checks every call:
+A panel runs in a sandboxed frame. It has no network, no same-origin access, and no way to load anything. The page's own `<script src>`, `<link rel="stylesheet">` and `<img src>` files from the plugin folder are folded into it when it opens, up to 2 MB. It talks to the app only through `window.outrein`, and the app checks every call:
 
 | Call | What it does |
 | --- | --- |
-| `theme()` | The app's colours and fonts. They are also set as `--oh-*` CSS variables, and the page gets an `openharness:theme` event when they change. |
+| `theme()` | The app's colours and fonts. They are also set as `--oh-*` CSS variables, and the page gets an `outrein:theme` event when they change. |
 | `callTool(name, args)` | Runs one of this plugin's own MCP tools, by its name on the server (`now`). Its setting in Agent & Tools applies. Deny refuses. Ask shows **Allow once / Deny** in the panel. No other plugin's tools and no built-in ones. Resolves to `{ ok, output }`. |
 | `insertText(text)` | Puts text in the message box (up to 20,000 characters). It never sends. |
 | `workspace()` | The chat's folder path, or `null`. |
@@ -133,7 +133,7 @@ A plugin can ask for settings with `userConfig` in its manifest, as in Claude Co
 Types are `string`, `number`, `boolean`, `directory` and `file`; a string can have `options` and `multiple`. The install dialog shows a form for them, and **Settings…** on the plugin card changes them later (its servers restart with the new values).
 
 - `${user_config.KEY}` is filled in for MCP server commands, arguments, environment, URLs and headers, and for skill text.
-- **Sensitive** values go to the macOS Keychain (service `dev.openharness.app`), never into the app's files or database. They are masked in the form, never shown again, and never put into skill text: a skill sees `[KEY: kept secret]` instead.
+- **Sensitive** values go to the macOS Keychain (service `com.outrein.app`), never into the app's files or database. They are masked in the form, never shown again, and never put into skill text: a skill sees `[KEY: kept secret]` instead.
 - A server that names a setting with no value doesn't start. Its card says **Needs …** until you fill it in.
 - Removing a plugin forgets its secrets, unless you keep its data.
 
@@ -144,35 +144,35 @@ Auth tokens for MCP servers you add in Connections live in the Keychain too. Tok
 Settings › **Plugins** › **Add** › **Plugin from GitHub or a folder…**, then paste `owner/repo`, a `github.com/…/tree/<branch>/<folder>` link, or choose a folder on this Mac. Or headless:
 
 ```sh
-openharness plugins add owner/repo --dry-run          # look, install nothing
-openharness plugins add owner/repo                    # skills only, no servers
-openharness plugins add ~/code/my-plugin --servers db # a local folder, one server on
-openharness plugins add ~/code/my-plugin --hooks [--no-agents]
-openharness plugins add ~/code/my-plugin --set api_token=… --set limit=50
-openharness plugins configure my-plugin               # show settings (secrets by name only)
-openharness plugins configure my-plugin limit=10      # change some, keep the rest
-openharness plugins list
-openharness plugins server my-plugin db off
-openharness plugins hooks my-plugin on                # approve and run its hooks
-openharness plugins agents my-plugin off
-openharness plugins disable my-plugin
-openharness plugins update my-plugin
-openharness plugins check                             # look for updates now
-openharness plugins add owner/repo --project Garden   # on in one project only
-openharness plugins scope my-plugin only --project Garden --project Breakout
-openharness plugins scope my-plugin except --project Breakout
-openharness plugins scope my-plugin everywhere
-openharness plugins cost [--project Garden] [--model qwen3:8b]  # tokens and tools per plugin
-openharness plugins suggest ~/code/garden [--project Garden]    # what .claude/settings.json asks for
-openharness plugins panels [--project Garden]          # panels that are on there
-openharness plugins panels --html claude-demo/clock    # the page a panel opens with
-openharness plugins marketplace add anthropics/claude-plugins-official
-openharness plugins marketplace browse claude-plugins-official
-openharness plugins add hookify@claude-plugins-official
-openharness plugins marketplace refresh|list|remove …
-openharness plugins remove my-plugin [--keep-data]
-openharness plugins validate ~/code/my-plugin         # exit 3 on problems
-openharness plugins try ~/code/my-plugin db [--set KEY=VALUE]  # start one server, list its tools
+outrein plugins add owner/repo --dry-run          # look, install nothing
+outrein plugins add owner/repo                    # skills only, no servers
+outrein plugins add ~/code/my-plugin --servers db # a local folder, one server on
+outrein plugins add ~/code/my-plugin --hooks [--no-agents]
+outrein plugins add ~/code/my-plugin --set api_token=… --set limit=50
+outrein plugins configure my-plugin               # show settings (secrets by name only)
+outrein plugins configure my-plugin limit=10      # change some, keep the rest
+outrein plugins list
+outrein plugins server my-plugin db off
+outrein plugins hooks my-plugin on                # approve and run its hooks
+outrein plugins agents my-plugin off
+outrein plugins disable my-plugin
+outrein plugins update my-plugin
+outrein plugins check                             # look for updates now
+outrein plugins add owner/repo --project Garden   # on in one project only
+outrein plugins scope my-plugin only --project Garden --project Breakout
+outrein plugins scope my-plugin except --project Breakout
+outrein plugins scope my-plugin everywhere
+outrein plugins cost [--project Garden] [--model qwen3:8b]  # tokens and tools per plugin
+outrein plugins suggest ~/code/garden [--project Garden]    # what .claude/settings.json asks for
+outrein plugins panels [--project Garden]          # panels that are on there
+outrein plugins panels --html claude-demo/clock    # the page a panel opens with
+outrein plugins marketplace add anthropics/claude-plugins-official
+outrein plugins marketplace browse claude-plugins-official
+outrein plugins add hookify@claude-plugins-official
+outrein plugins marketplace refresh|list|remove …
+outrein plugins remove my-plugin [--keep-data]
+outrein plugins validate ~/code/my-plugin         # exit 3 on problems
+outrein plugins try ~/code/my-plugin db [--set KEY=VALUE]  # start one server, list its tools
 ```
 
 GitHub plugins are downloaded at one commit into `<data dir>/plugins/<id>/files/`. Only public repositories work. Like skill packs, only text files are kept, so a plugin that ships compiled binaries won't run them; the dialog lists what was left out. A local plugin is read in place, so edits show up after **Reload…**.

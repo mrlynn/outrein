@@ -131,7 +131,7 @@ describe("go to sleep", () => {
   });
 
   it("shows why it couldn't sleep", async () => {
-    const onSleep = vi.fn(() => Promise.reject("This Mac is on battery, so OpenHarness won't sleep."));
+    const onSleep = vi.fn(() => Promise.reject("This Mac is on battery, so Outrein won't sleep."));
     render(<GoToSleepDialog open models={models} settings={SLEEP_SETTINGS} running={0} firstNight={false} onClose={() => {}} onSleep={onSleep} />);
     expect(screen.queryByText(/running chat/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Go to Sleep" }));

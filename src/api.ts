@@ -174,7 +174,7 @@ export type ToolMode = "auto" | "native" | "prompt";
 export interface ModelPrefs {
   /** The window in use: the chosen one, or the automatic one when numCtxAuto. */
   numCtx: number;
-  /** No window chosen: OpenHarness sizes it from the model's limit and the Mac's memory. */
+  /** No window chosen: Outrein sizes it from the model's limit and the Mac's memory. */
   numCtxAuto?: boolean;
   /** The model's trained context length, when its server says. */
   maxCtx?: number | null;
@@ -382,9 +382,9 @@ export interface ComputerUseView {
   settings: ComputerUseSettings;
   /** Computer use works here (macOS). */
   supported: boolean;
-  /** macOS has given OpenHarness Accessibility access. */
+  /** macOS has given Outrein Accessibility access. */
   trusted: boolean;
-  /** macOS has given OpenHarness Screen Recording access. */
+  /** macOS has given Outrein Screen Recording access. */
   screenTrusted: boolean;
   /** Open apps to pick from, without ones that can never be used. */
   apps: MacApp[];
@@ -394,7 +394,7 @@ export interface ComputerUseView {
 export interface BranchAsk {
   /** The branch the folder is on, such as main. */
   current: string;
-  /** The branch the agent would make, such as openharness/fix-csv. */
+  /** The branch the agent would make, such as outrein/fix-csv. */
   proposed: string;
   /** Uncommitted files, which come along to the new branch. */
   changed: number;
@@ -749,7 +749,7 @@ export interface PluginSuggestion {
   marketSource: string | null;
 }
 
-/** A panel a plugin adds (`extensions."dev.openharness".panels`). */
+/** A panel a plugin adds (`extensions."com.outrein".panels`). */
 export interface PluginPanel {
   id: string;
   title: string;

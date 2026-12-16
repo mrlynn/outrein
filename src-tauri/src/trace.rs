@@ -956,7 +956,7 @@ fn without_images(messages: &[ChatMessage]) -> Vec<ChatMessage> {
 
 pub fn render_chat(messages: &[ChatMessage]) -> String {
     let mut out = String::from(
-        "The harness sends these messages in order. The model server then applies this model's chat template. OpenHarness does not rewrite that template.\n\n",
+        "The harness sends these messages in order. The model server then applies this model's chat template. Outrein does not rewrite that template.\n\n",
     );
     for message in messages {
         out.push_str(&format!("<|{}|>\n{}\n", message.role, message.content));
@@ -1271,7 +1271,7 @@ mod tests {
     fn records_a_round_trip_and_rebuilds_when_nothing_was_saved() {
         let conn = db::open_in_memory().unwrap();
         let mut builder = Builder::new("ollama::qwen");
-        builder.step("system", "System prompt", "You are OpenHarness.", None);
+        builder.step("system", "System prompt", "You are Outrein.", None);
         builder.step("tools", "Tool schemas", "[{\"name\":\"read_file\"}]", None);
         builder.step(
             "template",

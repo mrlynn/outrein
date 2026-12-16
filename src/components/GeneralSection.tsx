@@ -122,7 +122,7 @@ function QuickAskSettingsBlock() {
       <Box sx={{ mt: 2.5 }}>
         <Setting id="menubar-switch-help" checked={view.menuBar} onChange={(on) => save({ menuBar: on })} title="Show in the menu bar">
           An icon in the menu bar opens Quick Ask and lists chats whose agent is still working. With it on, closing the
-          window keeps OpenHarness running there.
+          window keeps Outrein running there.
         </Setting>
       </Box>
     </Box>
@@ -144,7 +144,7 @@ function AppearanceSetting() {
         Appearance
       </Typography>
       <Typography id="appearance-help" variant="body2" color="text.secondary" sx={{ mt: 0.25, mb: 1.25, maxWidth: 520 }}>
-        System follows macOS and switches with it, for example at sunset with Auto. Light and Dark keep OpenHarness that way.
+        System follows macOS and switches with it, for example at sunset with Auto. Light and Dark keep Outrein that way.
       </Typography>
       <ToggleButtonGroup
         exclusive
@@ -245,7 +245,7 @@ export function GeneralSection() {
         }}
         title="Use the macOS accent color"
       >
-        Buttons, links and highlights follow System Settings › Appearance instead of OpenHarness green.
+        Buttons, links and highlights follow System Settings › Appearance instead of Outrein green.
       </Setting>
       <QuickAskSettingsBlock />
     </Box>

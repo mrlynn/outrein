@@ -52,7 +52,7 @@ interface Props {
   onClose: () => void;
 }
 
-const WIDTH_KEY = "openharness.artifactWidth";
+const WIDTH_KEY = "outrein.artifactWidth";
 const MIN_WIDTH = 320;
 
 const ROW_ICON = { code: CodeIcon, doc: DocIcon, image: ImageIcon, web: WebIcon } as const;

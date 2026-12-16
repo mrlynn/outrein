@@ -637,7 +637,7 @@ pub fn estimate(samples: &[TimingSample], ctx: &CostContext) -> CostEstimate {
     }
     if have_tokens {
         assumptions.push(format!(
-            "Hosted prices are public list prices as of {}, in dollars per million tokens. They are not a quote. OpenHarness does not fetch them. {}",
+            "Hosted prices are public list prices as of {}, in dollars per million tokens. They are not a quote. Outrein does not fetch them. {}",
             ctx.prices.as_of, ctx.prices.note
         ));
         if tokens_incomplete {

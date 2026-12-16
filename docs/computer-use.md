@@ -5,8 +5,8 @@ The agent can read another Mac app that is open on your screen, then press, type
 ## Turning it on
 
 1. Settings › Agent & Tools › Computer use › **Let the agent use other apps**.
-2. **Open Privacy Settings** and switch on OpenHarness under Accessibility. macOS ties this to the app's signature. Builds are ad-hoc signed, so after each rebuild you may have to switch it off and on again.
-3. For pictures: switch on **Let the agent see app windows**, then **Open Privacy Settings** and switch on OpenHarness under Screen & System Audio Recording. macOS may ask you to quit and reopen it.
+2. **Open Privacy Settings** and switch on Outrein under Accessibility. macOS ties this to the app's signature. Builds are ad-hoc signed, so after each rebuild you may have to switch it off and on again.
+3. For pictures: switch on **Let the agent see app windows**, then **Open Privacy Settings** and switch on Outrein under Screen & System Audio Recording. macOS may ask you to quit and reopen it.
 4. Optionally allow an app in every chat (pick it from the open apps). Otherwise the agent asks the first time it wants an app in a chat: **Allow once**, **Allow for this chat**, **Always allow** or **Deny**.
 
 ## Tools
@@ -27,7 +27,7 @@ The agent can read another Mac app that is open on your screen, then press, type
 
 With **Add a labelled picture to every read**, `ui_read` also attaches that picture. When pictures are on but that switch is off, a read that finds fewer than 3 named controls suggests `ui_screenshot`.
 
-Pictures reach the model on a user message right after the tool result, because OpenAI-style APIs don't take images on tool messages. Only the latest 2 are kept in what the model is sent. Older ones become "(The screenshot taken here was removed to save room…)". You see every picture in the step trace. Windows are captured with macOS's `screencapture -l <window id>`, which uses ScreenCaptureKit under OpenHarness's own Screen Recording grant.
+Pictures reach the model on a user message right after the tool result, because OpenAI-style APIs don't take images on tool messages. Only the latest 2 are kept in what the model is sent. Older ones become "(The screenshot taken here was removed to save room…)". You see every picture in the step trace. Windows are captured with macOS's `screencapture -l <window id>`, which uses ScreenCaptureKit under Outrein's own Screen Recording grant.
 
 Settings › Computer use › **Ask before** decides when actions ask: every action (the default), only risky ones (typing, shortcuts with ⌘ or ⌃, Return, and presses or menu picks named like Send, Delete, Buy or Quit), or nothing once the app is allowed. A tool you set to Allow or Ask yourself in the tools table keeps that setting.
 
@@ -47,10 +47,10 @@ Settings › Computer use shows each model's latest **Can click** score and medi
 ## Safety
 
 - Password fields are listed without their value. A picture shows what the window shows, password dots included, so keep pictures off for apps with secrets on screen.
-- These are never usable, whatever you allow: OpenHarness itself, System Settings, Keychain Access, Passwords, terminals (Terminal, iTerm, Ghostty, Warp, kitty, Alacritty, WezTerm), Script Editor, Automator, Shortcuts, Installer, and password managers. The list is `computer::NEVER`.
+- These are never usable, whatever you allow: Outrein itself, System Settings, Keychain Access, Passwords, terminals (Terminal, iTerm, Ghostty, Warp, kitty, Alacritty, WezTerm), Script Editor, Automator, Shortcuts, Installer, and password managers. The list is `computer::NEVER`.
 - Not offered to goals, project threads, subagents or headless runs.
 - While a chat is using an app, the menu bar says so and has **Stop Using Apps**, and **Esc anywhere** stops the run.
-- A click-through frame is drawn around the app's window with "OpenHarness is using Notes · Esc to stop" below it. You can turn it off in Settings.
+- A click-through frame is drawn around the app's window with "Outrein is using Notes · Esc to stop" below it. You can turn it off in Settings.
 - If you click inside that window, or type while the app is in front, the agent's next action is refused with "Paused". It then tells you where it stopped and asks whether to go on.
 - The agent's own events carry a marker, so the watcher can tell them from yours. A mouse click puts the pointer back where it was.
 

@@ -2,9 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // `openharness run|probes|lab|card|list ...` runs headless and prints JSON.
-    if let Some(code) = openharness_lib::headless::main_from_args() {
+    // Move data saved under the old name (OpenHarness) before anything opens it.
+    outrein_lib::rename::migrate();
+    // `outrein run|probes|lab|card|list ...` runs headless and prints JSON.
+    if let Some(code) = outrein_lib::headless::main_from_args() {
         std::process::exit(code);
     }
-    openharness_lib::run()
+    outrein_lib::run()
 }

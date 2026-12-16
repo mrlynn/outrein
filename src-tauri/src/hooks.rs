@@ -525,10 +525,14 @@ pub async fn run_hook(
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        .env("OUTREIN_HOOK_EVENT", hook.event.token())
+        .env("OUTREIN_CONVERSATION_ID", env.conversation_id)
+        // The names from before the rename, so older hook scripts keep working.
         .env("OPENHARNESS_HOOK_EVENT", hook.event.token())
         .env("OPENHARNESS_CONVERSATION_ID", env.conversation_id)
         .kill_on_drop(true);
     if let Some(tool) = tool {
+        command.env("OUTREIN_TOOL_NAME", tool);
         command.env("OPENHARNESS_TOOL_NAME", tool);
     }
     for (k, v) in &hook.env {
@@ -541,7 +545,10 @@ pub async fn run_hook(
     }
     match env.workspace {
         Some(ws) => {
-            command.current_dir(ws).env("OPENHARNESS_WORKSPACE", ws);
+            command
+                .current_dir(ws)
+                .env("OUTREIN_WORKSPACE", ws)
+                .env("OPENHARNESS_WORKSPACE", ws);
         }
         None => {
             if let Some(home) = std::env::var_os("HOME") {

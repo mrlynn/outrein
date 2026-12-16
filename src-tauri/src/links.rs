@@ -1,6 +1,6 @@
 //! Keeps the app's own window on the app. A link to anything else, such as a
 //! dev server the agent started on localhost:3002, opens in the person's
-//! default browser instead of replacing the OpenHarness window.
+//! default browser instead of replacing the Outrein window.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Manager, Runtime, Url};

@@ -117,19 +117,19 @@ describe("GoalDialog", () => {
     render(
       <GoalDialog
         {...props}
-        workspace="/Users/me/code/openharness"
+        workspace="/Users/me/code/outrein"
         initialObjective="Runtime ReferenceError: LEVELS is not defined"
         onStart={onStart}
         onProjectFolder={onProjectFolder}
         suggestionsFixture={byFolder}
         choicesFixture={{
           choices: [
-            { path: "/Users/me/code/openharness", source: "chat", recommended: false },
+            { path: "/Users/me/code/outrein", source: "chat", recommended: false },
             { path: "/Users/me/code/breakout", source: "allowed", recommended: true, reason: "Its code mentions `LEVELS`." },
           ],
           projectId: "p1",
           projectName: "Breakout Game.",
-          projectFolder: "/Users/me/code/openharness",
+          projectFolder: "/Users/me/code/outrein",
         }}
       />,
     );
@@ -150,7 +150,7 @@ describe("GoalDialog", () => {
 
   it("starts from the original folder when the chat is still in an old goal's worktree", async () => {
     const onStart = vi.fn();
-    const wt = "/Users/me/Library/Application Support/dev.openharness.app/worktrees/openharness-goal-x";
+    const wt = "/Users/me/Library/Application Support/com.outrein.app/worktrees/outrein-goal-x";
     render(
       <GoalDialog
         {...props}

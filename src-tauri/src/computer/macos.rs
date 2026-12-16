@@ -265,7 +265,7 @@ fn ax_message(err: AXError) -> &'static str {
         -25204 => "the app didn't answer in time (it may be busy)",
         -25205 => "this element can't do that",
         -25202 => "the element is gone",
-        -25211 => "macOS refused: OpenHarness needs Accessibility access",
+        -25211 => "macOS refused: Outrein needs Accessibility access",
         -25212 | -25213 => "the app can't be read through accessibility",
         _ => "the accessibility call failed",
     }
@@ -484,7 +484,7 @@ impl Desktop for Mac {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or_default();
-        let path = std::env::temp_dir().join(format!("openharness-shot-{}-{nanos}.png", app.pid));
+        let path = std::env::temp_dir().join(format!("outrein-shot-{}-{nanos}.png", app.pid));
         // screencapture asks ScreenCaptureKit for one window, under this
         // app's Screen Recording grant. -o leaves out the shadow, -x the sound.
         let status = std::process::Command::new("/usr/sbin/screencapture")

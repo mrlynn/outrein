@@ -42,7 +42,7 @@ export function PackManager({
         </Button>
       </Box>
       <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, maxWidth: 680, lineHeight: 1.45 }}>
-        A pack is a folder of probes: a name, a version, and a line about what each probe teaches. Packs are JSON and TOML only. OpenHarness never runs code from a pack you import. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses.
+        A pack is a folder of probes: a name, a version, and a line about what each probe teaches. Packs are JSON and TOML only. Outrein never runs code from a pack you import. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses.
       </Typography>
       {error && (
         <Typography role="alert" sx={{ fontSize: 15, color: "var(--oh-red)", mb: 1.5 }}>
@@ -85,7 +85,7 @@ export function PackManager({
           {trustGit && (
             <Trust
               title={`Clone ${url.trim()}?`}
-              body="OpenHarness will clone this repository into your packs folder, then keep it only if the manifest and the probes are JSON or TOML. It will not run code from the pack. If the pack is not valid, the clone is deleted and nothing is enabled."
+              body="Outrein will clone this repository into your packs folder, then keep it only if the manifest and the probes are JSON or TOML. It will not run code from the pack. If the pack is not valid, the clone is deleted and nothing is enabled."
               confirm="Clone and validate"
               onCancel={() => setTrustGit(false)}
               onConfirm={() => {
@@ -102,7 +102,7 @@ export function PackManager({
           body={`${pending.author} · version ${pending.version} · ${pending.probeCount} probes. ${pending.probes
             .slice(0, 3)
             .map((probe) => probe.teaches)
-            .join(" ")} OpenHarness will copy the folder and will not run code from it.`}
+            .join(" ")} Outrein will copy the folder and will not run code from it.`}
           confirm="Import pack"
           onCancel={onDismissPreview}
           onConfirm={onImportFolder}

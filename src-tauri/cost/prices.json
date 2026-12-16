@@ -1,6 +1,6 @@
 {
   "asOf": "2025-12-02",
-  "note": "Public list prices in US dollars per million tokens, standard interactive rates, not batch or cached rates. They are not a bill. Edit them to match what you pay. OpenHarness does not fetch prices.",
+  "note": "Public list prices in US dollars per million tokens, standard interactive rates, not batch or cached rates. They are not a bill. Edit them to match what you pay. Outrein does not fetch prices.",
   "models": [
     {
       "id": "gpt-4.1",

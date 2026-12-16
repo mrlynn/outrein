@@ -75,7 +75,7 @@ function classify(lower: string): { message: string; next: string } {
     lower.includes("temporarily unavailable")
   ) {
     return {
-      message: "OpenHarness could not reach Ollama.",
+      message: "Outrein could not reach Ollama.",
       next: "Check that Ollama is running and that this machine is online, then try again.",
     };
   }

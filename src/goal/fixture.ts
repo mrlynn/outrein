@@ -20,7 +20,7 @@ const PROGRESS: GoalProgress[] = [
   entry(0, {
     note: "Baseline check before any work.",
     checkTail:
-      "error[E0599]: no variant named `Json` found for enum `ListFormat`\n  --> src/headless.rs:318:22\n\nerror: could not compile `openharness` (lib test) due to 1 previous error",
+      "error[E0599]: no variant named `Json` found for enum `ListFormat`\n  --> src/headless.rs:318:22\n\nerror: could not compile `outrein` (lib test) due to 1 previous error",
     checkSeconds: 212,
   }),
   entry(1, {
@@ -47,7 +47,7 @@ const BASE: Goal = {
   id: "goal-1",
   conversationId: "chat-goal",
   spec: {
-    objective: "Add a --json flag to `openharness list` that prints compact JSON, with tests",
+    objective: "Add a --json flag to `outrein list` that prints compact JSON, with tests",
     checkCommand: "cargo test --manifest-path src-tauri/Cargo.toml && npm test",
     setupCommand: "npm ci",
     maxTurns: 20,
@@ -61,9 +61,9 @@ const BASE: Goal = {
   },
   status: "running",
   phase: "working",
-  workspace: "~/Library/Application Support/dev.openharness.app/worktrees/openharness-goal-add-a-json-flag-to-openharness",
-  repoRoot: "/Users/me/code/openharness",
-  branch: "openharness/goal-add-a-json-flag-to-openharness",
+  workspace: "~/Library/Application Support/com.outrein.app/worktrees/outrein-goal-add-a-json-flag-to-outrein",
+  repoRoot: "/Users/me/code/outrein",
+  branch: "outrein/goal-add-a-json-flag-to-outrein",
   baseBranch: "main",
   baseSha: "edf8ffe",
   commits: true,
@@ -133,7 +133,7 @@ export const GOAL_CHAT: Message[] = [
   msg(
     "g-u3",
     "user",
-    "Goal turn 3 of 20. Goal: Add a --json flag to `openharness list` that prints compact JSON, with tests\n\nThe check failed (exit 1). The end of its output:\n```\nFAIL src/api.test.ts > listChats > parses compact JSON\nAssertionError: expected undefined to deeply equal [ … ]\n```\n\nProgress so far:\n- Turn 1: 2 files changed, check failed. Added a --json flag…\n- Turn 2: 1 files changed, check failed. Printed with serde_json::to_string…\n\nKeep going: fix what the check reports.",
+    "Goal turn 3 of 20. Goal: Add a --json flag to `outrein list` that prints compact JSON, with tests\n\nThe check failed (exit 1). The end of its output:\n```\nFAIL src/api.test.ts > listChats > parses compact JSON\nAssertionError: expected undefined to deeply equal [ … ]\n```\n\nProgress so far:\n- Turn 1: 2 files changed, check failed. Added a --json flag…\n- Turn 2: 1 files changed, check failed. Printed with serde_json::to_string…\n\nKeep going: fix what the check reports.",
   ),
   msg("g-a1", "assistant", "", {
     toolCalls: [{ id: "gc1", name: "read_file", arguments: { path: "src/api.test.ts" } }],

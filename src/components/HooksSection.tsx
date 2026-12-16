@@ -318,7 +318,7 @@ export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixtur
         <TextField
           size="small"
           sx={{ flex: 1, minWidth: 240 }}
-          placeholder="~/.openharness/hooks/guard.sh"
+          placeholder="~/.outrein/hooks/guard.sh"
           value={command}
           onChange={(e) => setCommand(e.target.value)}
           slotProps={{ htmlInput: { "aria-label": "Hook command", spellCheck: false, style: mono } }}

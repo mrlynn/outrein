@@ -470,7 +470,7 @@ async fn fetch_ollama_newest() -> AppResult<String> {
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .connect_timeout(std::time::Duration::from_secs(8))
-        .user_agent(concat!("OpenHarness/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Outrein/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| AppError::Other(format!("could not build the Ollama library client: {e}")))?;
     let res = http

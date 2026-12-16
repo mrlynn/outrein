@@ -34,7 +34,7 @@ const sub = (atMs: number, step: Omit<TraceStep, "atMs">): TraceStep => ({ atMs,
 
 /** A chat run where the main model hands exploration to the explorer. */
 export const SUBAGENT_TRACE_STEPS: TraceStep[] = [
-  { kind: "system", title: "System prompt", body: "You are OpenHarness, an agent running locally on the user's Mac…", atMs: 3, durationMs: null },
+  { kind: "system", title: "System prompt", body: "You are Outrein, an agent running locally on the user's Mac…", atMs: 3, durationMs: null },
   { kind: "tools", title: "Tool schemas", body: "list_dir, glob, grep, search_code, read_file, search_replace, write_file, run_shell, fetch_url, delegate", atMs: 6, durationMs: null },
   {
     kind: "model",
@@ -53,7 +53,7 @@ export const SUBAGENT_TRACE_STEPS: TraceStep[] = [
     atMs: 4300,
     durationMs: 3460,
     children: [
-      sub(2, { kind: "system", title: "System prompt", body: "You are `explorer`, a subagent of OpenHarness… You cannot see its conversation, only the task below.", durationMs: null }),
+      sub(2, { kind: "system", title: "System prompt", body: "You are `explorer`, a subagent of Outrein… You cannot see its conversation, only the task below.", durationMs: null }),
       sub(4, { kind: "tools", title: "Tool schemas", body: "list_dir, glob, grep, search_code, read_file", durationMs: null }),
       sub(620, {
         kind: "model",

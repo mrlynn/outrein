@@ -91,14 +91,14 @@ describe("Folder ask", () => {
 
 describe("Git asks", () => {
   const WRITE: ToolCall = { id: "c4", name: "write_file", arguments: { path: "src/csv.ts", content: "x" } };
-  const branch = { current: "main", proposed: "openharness/fix-csv-quoting", changed: 2 };
+  const branch = { current: "main", proposed: "outrein/fix-csv-quoting", changed: 2 };
 
   it("offers a branch off main, with branching as the default and Esc to stay", async () => {
     const user = userEvent.setup();
     const onDecide = vi.fn();
     render(<ToolCallCard call={WRITE} result={undefined} awaitingApproval approvalHint={{ branch }} running model="qwen4" onDecide={onDecide} />);
     expect(screen.getByText("qwen4 is about to change files on main")).toBeTruthy();
-    expect(screen.getByText("openharness/fix-csv-quoting")).toBeTruthy();
+    expect(screen.getByText("outrein/fix-csv-quoting")).toBeTruthy();
     expect(screen.getByText(/2 uncommitted files come along/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Make branch" }));

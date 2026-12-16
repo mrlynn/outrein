@@ -429,7 +429,7 @@ pub(crate) fn system_prompt(workspace: Option<&str>, scratch: bool, num_ctx: u32
         None => "No workspace folder is set, so file and shell tools will fail. If the user wants file work, ask them to choose a workspace folder.".into(),
     };
     let mut prompt = format!(
-        "You are OpenHarness, an agent running locally on the user's Mac. \
+        "You are Outrein, an agent running locally on the user's Mac. \
          You can call tools to inspect and change files, run shell commands and fetch web pages. \
          {ws} Prefer search_code when the workspace is indexed, and grep or glob for exact text. Use read_file with offset and limit for long files. \
          Edit existing files with search_replace: old_string must match exactly once. Use write_file only to create a file or replace it entirely. \
@@ -462,15 +462,20 @@ fn image_note(tool_defs: &[Value]) -> String {
     if offered {
         "When the user asks for a picture, illustration or photo, call image_generate: it saves the image to the folder and shows it in the chat. Don't say you can't make images. For a logo, icon or diagram, an SVG file written with write_file also works.".into()
     } else {
-        "Image generation isn't set up in OpenHarness, so there is no image_generate tool. If the user asks for a picture, tell them they can turn it on in Settings › Images, and offer to draw it as an SVG file with write_file in the meantime.".into()
+        "Image generation isn't set up in Outrein, so there is no image_generate tool. If the user asks for a picture, tell them they can turn it on in Settings › Images, and offer to draw it as an SVG file with write_file in the meantime.".into()
     }
 }
 
-/// OPENHARNESS.md and AGENTS.md from the workspace, capped so they cannot fill the window.
+/// OUTREIN.md (or OPENHARNESS.md, its name before the rename) and AGENTS.md from the workspace, capped so they cannot fill the window.
 fn project_instructions(workspace: &str) -> Option<String> {
     let root = std::path::Path::new(workspace);
     let mut chunks = Vec::new();
-    for name in ["OPENHARNESS.md", "AGENTS.md"] {
+    let own = if root.join("OUTREIN.md").exists() {
+        "OUTREIN.md"
+    } else {
+        "OPENHARNESS.md"
+    };
+    for name in [own, "AGENTS.md"] {
         let Ok(text) = std::fs::read_to_string(root.join(name)) else {
             continue;
         };
@@ -1805,7 +1810,7 @@ async fn stream_once(
                 env.on_event,
                 ChatEvent::Notice {
                     text: format!(
-                        "{model_name} has no native tool calling, so OpenHarness switched it to prompt-based tool calling. You can change this next to the Tools switch."
+                        "{model_name} has no native tool calling, so Outrein switched it to prompt-based tool calling. You can change this next to the Tools switch."
                     ),
                 },
             )?;
@@ -3829,10 +3834,7 @@ async fn run_computer(
         send(
             on_event,
             ChatEvent::Notice {
-                text: format!(
-                    "OpenHarness is using {}. Press Esc anywhere to stop.",
-                    app.name
-                ),
+                text: format!("Outrein is using {}. Press Esc anywhere to stop.", app.name),
             },
         )?;
         crate::trace::record_note(state, ctx.trace_key, "computer", "Using an app", &app.name);
@@ -4230,7 +4232,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oh-instr-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "Always run the tests.").unwrap();
-        std::fs::write(dir.join("OPENHARNESS.md"), "Prefer small patches.").unwrap();
+        std::fs::write(dir.join("OUTREIN.md"), "Prefer small patches.").unwrap();
         let prompt = system_prompt(Some(dir.to_str().unwrap()), false, 8192);
         assert!(prompt.contains("Always run the tests."));
         assert!(prompt.contains("Prefer small patches."));
@@ -4768,7 +4770,7 @@ mod tests {
         let goal =
             crate::goal::create(&state, &conv.id, goal_spec("grep -q fixed a.txt", 3)).unwrap();
         let branch = goal.branch.clone().unwrap();
-        assert!(branch.starts_with("openharness/goal-fix-a-txt"), "{branch}");
+        assert!(branch.starts_with("outrein/goal-fix-a-txt"), "{branch}");
         assert_ne!(goal.workspace, repo.display().to_string());
         let (emit, events) = goal_emit();
         let done = crate::goal::run(
@@ -5441,10 +5443,7 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(asks[0]["data"]["branch"]["current"], "main");
-        assert_eq!(
-            asks[0]["data"]["branch"]["proposed"],
-            "openharness/change-b"
-        );
+        assert_eq!(asks[0]["data"]["branch"]["proposed"], "outrein/change-b");
         assert!(
             asks[2]["data"]["gitSafety"]
                 .as_str()
@@ -5452,17 +5451,14 @@ mod tests {
                 .contains("reset --hard")
         );
         let r = crate::gitops::repo(&repo).unwrap();
-        assert_eq!(r.branch.as_deref(), Some("openharness/change-b"));
+        assert_eq!(r.branch.as_deref(), Some("outrein/change-b"));
         let msg = std::process::Command::new("git")
             .args(["-C", &ws, "log", "-1", "--format=%B"])
             .output()
             .unwrap();
         let msg = String::from_utf8_lossy(&msg.stdout);
         assert!(msg.starts_with("Update b\n"), "{msg}");
-        assert!(
-            msg.contains("Assisted-by: OpenHarness (qwen4:latest)"),
-            "{msg}"
-        );
+        assert!(msg.contains("Assisted-by: Outrein (qwen4:latest)"), "{msg}");
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
         assert!(
@@ -8296,7 +8292,7 @@ mod tests {
 
     fn workspace_with_skill() -> String {
         let ws = workspace_with("a.txt", "");
-        let dir = std::path::Path::new(&ws).join(".openharness/skills/review");
+        let dir = std::path::Path::new(&ws).join(".outrein/skills/review");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("SKILL.md"),

@@ -8,11 +8,11 @@ export function NotInTauri() {
     <Box sx={{ height: "100vh", display: "grid", placeItems: "center", p: 3 }}>
       <Paper variant="outlined" sx={{ p: 4, maxWidth: 520 }}>
         <Typography variant="h5" gutterBottom>
-          Open OpenHarness in its app window
+          Open Outrein in its app window
         </Typography>
         <Typography sx={{ mb: 2 }}>
           This page is the app's interface running in a web browser. Models, tools and storage live in the app's
-          native core, which only exists inside the OpenHarness window.
+          native core, which only exists inside the Outrein window.
         </Typography>
         <Typography sx={{ mb: 1 }}>From the project folder, run:</Typography>
         <Box component="pre" sx={{ ...mono, p: 1.5, borderRadius: 1, bgcolor: "action.hover", m: 0 }}>
