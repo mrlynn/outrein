@@ -8,6 +8,10 @@ name: macOS checks
 #     while the label stays on), for changes to macOS-only code such as
 #     computer use, the menu bar or the keychain.
 # Everything else is covered on Linux by ci.yml.
+#
+# With the repository variable RUNNER set to "self-hosted", both jobs run on
+# our own Mac (free) instead of GitHub's. Pull requests from forks always stay
+# on GitHub's runners. See docs/self-hosted-runner.md.
 
 on:
   schedule:
@@ -23,7 +27,7 @@ concurrency:
 jobs:
   gate:
     name: Decide whether to run
-    runs-on: ubuntu-latest
+    runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.decide.outputs.run }}
@@ -58,8 +62,8 @@ jobs:
     name: Rust and frontend (macOS)
     needs: gate
     if: needs.gate.outputs.run == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'macos-latest' }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
