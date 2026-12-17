@@ -1830,7 +1830,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [empty, sleep.pending, projects]);
+  }, [empty, sleep.pending, projects, threadsVersion]);
   // Shown on first run, or when asked for from ⌘K; never over an open chat.
   const pageProject = projectPage ? projects.find((p) => p.id === projectPage) : undefined;
   const draftProject = !selectedId && draftProjectId ? projects.find((p) => p.id === draftProjectId) : undefined;
@@ -2456,7 +2456,7 @@ export default function App() {
                   setDraft(prompt);
                   focusComposer();
                 }}
-                onOpenChat={(id) => selectChat(id)}
+                onOpenChat={selectChat}
                 onChooseFolder={chooseProjectFolder}
                 currentModel={model || null}
                 kickoff={kickoffs[pageProject.id]}
@@ -2488,7 +2488,10 @@ export default function App() {
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             {empty ? (
-              <HomeView greeting={greeting.text} plate={greeting.plate} pip={draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
+              <HomeView desk={{
+                projects, chats: conversations, threads: homeFacts.threads, night: homeFacts.night,
+                project: openProject, chat: selectChat, journal: openJournal,
+              }} greeting={greeting.text} plate={greeting.plate} pip={draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}
@@ -2544,6 +2547,7 @@ export default function App() {
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
                   <MessageList
+                    onOpenChat={selectChat}
                     messages={run.messages}
                     streamingText={run.streamingText}
                     streamingThink={run.streamingThink}

@@ -9,6 +9,7 @@ const COLOURS: Record<string, string> = {
   tools: "var(--oh-lane-setup)",
   harness: "color-mix(in srgb, var(--oh-lane-setup) 60%, transparent)",
   sleep: "color-mix(in srgb, var(--oh-lane-setup) 35%, transparent)",
+  ideas: "var(--oh-lane-tool)",
   memory: "var(--oh-lane-tool)",
   instructions: "var(--oh-accent)",
   files: "color-mix(in srgb, var(--oh-accent) 65%, transparent)",

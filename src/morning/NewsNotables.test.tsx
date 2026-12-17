@@ -1,0 +1,45 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { NewsNotables } from './NewsNotables';
+import { api } from '../api';
+import { NEWS_DEFAULTS, type NewsFeed, type NewsSettings } from './news';
+vi.mock('../api', () => ({ api: { getChronicleNews: vi.fn(), setChronicleNews: vi.fn(), chronicleNews: vi.fn() } }));
+vi.mock('../components/WebSearchSection', () => ({ WebSearchSection: () => <div>Provider settings</div> }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+const projects = [{ id: 'p', name: 'Local models' }];
+const enabled: NewsSettings = { ...NEWS_DEFAULTS, enabled: true, topics: [{ projectId: 'p', query: 'local language models' }] };
+const feed: NewsFeed = { fetchedAt: '2026-12-17T10:00:00Z', warnings: [], articles: [{ title: 'A local model release', url: 'https://example.org/news', snippet: 'An article excerpt.', publisher: 'example.org', published: null, topic: 'local language models', projectId: 'p' }] };
+it('does not search until the user enables news and saves public topics', async () => {
+  vi.mocked(api.getChronicleNews).mockResolvedValue(NEWS_DEFAULTS);
+  vi.mocked(api.setChronicleNews).mockImplementation(async s => s);
+  vi.mocked(api.chronicleNews).mockResolvedValue(feed);
+  render(<NewsNotables projects={projects} preview={false} />);
+  await screen.findByText(/Follow the news around/);
+  expect(api.chronicleNews).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Configure news' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start with project names' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search topic 1' }), { target: { value: 'local language models' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save news settings' }));
+  await screen.findByRole('link', { name: /A local model release/ });
+  expect(api.setChronicleNews).toHaveBeenCalledWith(enabled);
+  expect(screen.getByText(/Matched “local language models”/)).toBeTruthy();
+  expect(screen.getByText('Publication date unavailable')).toBeTruthy();
+});
+it('keeps cached articles visible when a manual refresh fails', async () => {
+  vi.mocked(api.getChronicleNews).mockResolvedValue(enabled);
+  vi.mocked(api.chronicleNews).mockResolvedValueOnce(feed).mockRejectedValueOnce(new Error('Provider unavailable'));
+  render(<NewsNotables projects={projects} preview={false} />);
+  await screen.findByRole('link', { name: /A local model release/ });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh news' }).hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh news' }));
+  await screen.findByText(/Provider unavailable/);
+  expect(screen.getByRole('link', { name: /A local model release/ })).toBeTruthy();
+  expect(api.chronicleNews).toHaveBeenLastCalledWith(true);
+});
+it('keeps the preview local and clearly labeled', () => {
+  render(<NewsNotables projects={projects} preview />);
+  expect(screen.getByText(/Saving and live article searches require the desktop app/)).toBeTruthy();
+  expect(api.getChronicleNews).not.toHaveBeenCalled();
+  expect(api.chronicleNews).not.toHaveBeenCalled();
+});

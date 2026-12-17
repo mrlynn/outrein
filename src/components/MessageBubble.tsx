@@ -20,6 +20,7 @@ import type { Attachment } from "../api";
 import { ChatPip, type ChatPose } from "../art/PipScene";
 
 interface Props {
+  onOpenChat?: (chatId: string, messageId?: string) => void;
   role: "user" | "assistant" | "system";
   content: string;
   model?: string | null;
@@ -122,11 +123,36 @@ const markdownComponents: Components = {
   },
 };
 
+export function parseSourceLink(href: string): { chatId: string; messageId?: string } | null {
+  const match = /^#outrein\/chat\/([a-zA-Z0-9_-]+)(?:\/message\/([a-zA-Z0-9_-]+))?$/.exec(href);
+  return match ? { chatId: match[1], messageId: match[2] } : null;
+}
+
+function replyComponents(onOpenChat?: Props["onOpenChat"]): Components {
+  return {
+    ...markdownComponents,
+    a({ href, children, title }) {
+      const source = parseSourceLink(href ?? "");
+      if (source) {
+        return onOpenChat
+          ? <a href={href} title={title ?? "Open supporting source"} onClick={event => {
+              event.preventDefault();
+              onOpenChat(source.chatId, source.messageId);
+            }}>{children}</a>
+          : <span title="Open this reply in the main chat to view its source">{children}</span>;
+      }
+      // Malformed internal references must not navigate away from the reply.
+      if (href?.startsWith("#outrein/")) return <span>{children}</span>;
+      return <a href={href} title={title}>{children}</a>;
+    },
+  };
+}
+
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [[rehypeKatex, { throwOnError: false, strict: "ignore" }]] as Parameters<typeof Markdown>[0]["rehypePlugins"];
 
 /** Markdown drawn the way replies are, for the artifacts panel's Preview. */
-export function MarkdownText({ text }: { text: string }) {
+export function MarkdownText({ text, onOpenChat }: { text: string; onOpenChat?: Props["onOpenChat"] }) {
   return (
     <Box
       className="selectable"
@@ -150,7 +176,7 @@ export function MarkdownText({ text }: { text: string }) {
         "& img": { maxWidth: "100%" },
       }}
     >
-      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
+      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={replyComponents(onOpenChat)}>
         {prepareMath(text)}
       </Markdown>
     </Box>
@@ -275,6 +301,7 @@ export function MessageBubble({
   attachments,
   onEdit,
   editDisabled = false,
+  onOpenChat,
 }: Props) {
   const [tokensOn, setTokensOn] = useState(tokensOpen);
   const [editing, setEditing] = useState<string | null>(null);
@@ -525,7 +552,7 @@ export function MessageBubble({
           }}
         >
           <StreamingContext.Provider value={!!streaming}>
-            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
+            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={replyComponents(onOpenChat)}>
               {prepareMath(visible)}
             </Markdown>
           </StreamingContext.Provider>

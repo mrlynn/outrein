@@ -178,6 +178,7 @@ pub fn image(name: &str) -> Option<tauri::image::Image<'static>> {
 /// The mood the icon shows now, for the menu's header Pip.
 static MOOD: Mutex<Mood> = Mutex::new(Mood::Idle);
 
+#[cfg(target_os = "macos")]
 pub fn current_mood() -> Mood {
     *MOOD.lock().unwrap()
 }

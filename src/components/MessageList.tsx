@@ -15,6 +15,7 @@ import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { ChatPip, type ChatPose } from "../art/PipScene";
 
 interface Props {
+  onOpenChat?: (chatId: string, messageId?: string) => void;
   messages: Message[];
   streamingText: string | null;
   streamingThink?: string;
@@ -284,6 +285,7 @@ export function InlineNote({ tone, children, onClose }: { tone: "info" | "error"
 
 /** Messages, the agent's tool steps, notices and the in-progress reply for one chat. */
 export function MessageList({
+  onOpenChat,
   messages,
   streamingText,
   streamingThink = "",
@@ -385,6 +387,7 @@ export function MessageList({
             )}
             {words && (
               <MessageBubble
+          onOpenChat={onOpenChat}
                 role={m.role}
                 content={m.content}
                 model={name}
@@ -493,6 +496,7 @@ export function MessageList({
       )}
       {busy && awaiting.size === 0 && (
         <MessageBubble
+          onOpenChat={onOpenChat}
           role="assistant"
           content={streamingText ?? ""}
           reasoning={streamingThink}

@@ -665,6 +665,19 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_ratchet_cycles_project ON ratchet_cycles(project_id, started_at);
     ALTER TABLE fitness_runs ADD COLUMN settings TEXT;
     "#,
+    // v38: evidence-backed cross-project hypotheses from nightly synthesis.
+    r#"CREATE TABLE sleep_ideas (
+        id TEXT PRIMARY KEY, night_id TEXT NOT NULL REFERENCES sleep_nights(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'pending', dedupe TEXT NOT NULL UNIQUE,
+        data TEXT NOT NULL, created_at TEXT NOT NULL
+    );"#,
+    // v39: one task per kept idea and destination project.
+    r#"CREATE TABLE sleep_idea_tasks (
+        idea_id TEXT NOT NULL REFERENCES sleep_ideas(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        thread_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        PRIMARY KEY (idea_id, project_id)
+    );"#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

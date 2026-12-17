@@ -30,6 +30,7 @@ const MEMORY: (u32, u32) = (5, 4_000);
 const INSTRUCTIONS: (u32, u32) = (5, 2_000);
 const WIKI: (u32, u32) = (5, 3_000);
 const BRIEF: (u32, u32) = (5, 1_500);
+const IDEAS: (u32, u32) = (8, 2_000);
 const FILES: (u32, u32) = (10, 15_000);
 
 /// What each layer of the system prompt may use, in characters.
@@ -40,6 +41,7 @@ pub struct Budgets {
     pub wiki: usize,
     pub files: usize,
     pub brief: usize,
+    pub ideas: usize,
 }
 
 impl Budgets {
@@ -54,6 +56,7 @@ impl Budgets {
             wiki: chars(WIKI),
             files: chars(FILES),
             brief: chars(BRIEF),
+            ideas: chars(IDEAS),
         }
     }
 }
@@ -236,7 +239,17 @@ pub fn project_report(
     } else {
         (String::new(), String::new())
     };
+    let ideas_full =
+        crate::synthesis::prompt_note(conn, &project.id, usize::MAX)?.unwrap_or_default();
+    let ideas_sent = crate::synthesis::prompt_note(conn, &project.id, b.ideas)?.unwrap_or_default();
     let parts = [
+        Part {
+            key: "ideas",
+            label: "Kept cross-project ideas",
+            full: &ideas_full,
+            sent: &ideas_sent,
+            budget: Some(b.ideas),
+        },
         Part {
             key: "harness",
             label: "Harness and folder map",

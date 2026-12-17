@@ -28,6 +28,7 @@ export const STAGE_LABELS: Record<string, string> = {
   consolidate: "Connecting the dots",
   verify: "Checking what it learned",
   file: "Filing it away",
+  synthesize: "Finding cross-project ideas",
   wake: "Waking up",
 };
 

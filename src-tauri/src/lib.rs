@@ -43,6 +43,7 @@ mod imagemodels;
 mod imageops;
 mod imagereview;
 mod index;
+mod knowledge;
 mod lab;
 mod lessons;
 mod library;
@@ -54,6 +55,7 @@ mod mcp;
 mod memory;
 mod menu;
 mod menubar;
+mod news;
 mod nextstep;
 mod night;
 mod ollama;
@@ -86,6 +88,7 @@ mod sleepwhen;
 mod starters;
 mod steplimit;
 mod subagent;
+mod synthesis;
 mod think;
 mod threads;
 mod tokens;
@@ -1868,16 +1871,76 @@ async fn test_image_engine(
 }
 
 #[tauri::command]
-fn get_web_search(state: State<'_, AppState>) -> AppResult<websearch::WebSearchSettings> {
-    websearch::load(&state.db.lock().unwrap())
+fn get_chronicle_news(state: State<'_, AppState>) -> AppResult<news::Settings> {
+    news::load(&state.db.lock().unwrap())
+}
+#[tauri::command]
+fn set_chronicle_news(
+    state: State<'_, AppState>,
+    settings: news::Settings,
+) -> AppResult<news::Settings> {
+    news::save(&state.db.lock().unwrap(), settings)
+}
+#[tauri::command]
+async fn chronicle_news(state: State<'_, AppState>, refresh: bool) -> AppResult<news::Feed> {
+    let (settings, provider, previous) = {
+        let conn = state.db.lock().unwrap();
+        let settings = news::load(&conn)?;
+        if !settings.enabled {
+            return Ok(news::Feed::default());
+        }
+        let provider = websearch::load(&conn)?;
+        if !provider.ready() {
+            return Err(AppError::Other(
+                "Configure web search in Settings → Tools.".into(),
+            ));
+        }
+        if !refresh && let Some(feed) = news::cached(&conn, &settings, &provider, true)? {
+            return Ok(feed);
+        }
+        let previous = news::cached(&conn, &settings, &provider, false)?;
+        (settings, provider, previous)
+    };
+    let mut feed = news::fetch(&state.http, &provider, &settings).await;
+    // A changed setting cancels delivery of an obsolete request.
+    let conn = state.db.lock().unwrap();
+    if news::load(&conn)? != settings {
+        return Ok(news::Feed::default());
+    }
+    if feed.articles.is_empty() && !feed.warnings.is_empty() {
+        if let Some(mut previous) = previous {
+            previous.warnings = feed.warnings;
+            previous
+                .warnings
+                .push("Showing the previous edition because the refresh failed.".into());
+            return Ok(previous);
+        }
+        return Ok(feed);
+    }
+    news::store(&conn, &settings, &provider, &feed)?;
+    if !feed.warnings.is_empty() {
+        feed.warnings
+            .insert(0, "Some topic searches could not be completed.".into());
+    }
+    Ok(feed)
+}
+
+#[tauri::command]
+fn get_web_search(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
+    Ok(websearch::public_settings(websearch::load(
+        &state.db.lock().unwrap(),
+    )?))
 }
 
 #[tauri::command]
 fn set_web_search(
     state: State<'_, AppState>,
     settings: websearch::WebSearchSettings,
-) -> AppResult<websearch::WebSearchSettings> {
-    websearch::save(&state.db.lock().unwrap(), settings)
+) -> AppResult<serde_json::Value> {
+    Ok(websearch::public_settings(websearch::save(
+        &state.db.lock().unwrap(),
+        settings,
+    )?))
 }
 
 /// Runs one search with the given settings, saved or not, so Settings can
@@ -2608,6 +2671,55 @@ fn sleep_night(state: State<'_, AppState>, id: String) -> AppResult<night::Night
     let conn = state.db.lock().unwrap();
     night::mark_seen(&conn, &id)?;
     night::night_detail(&conn, &id)
+}
+
+#[tauri::command]
+fn synthesis_ideas(state: State<'_, AppState>) -> AppResult<Vec<serde_json::Value>> {
+    synthesis::list(&state.db.lock().unwrap())
+}
+#[tauri::command]
+fn review_synthesis(state: State<'_, AppState>, id: String, status: String) -> AppResult<()> {
+    synthesis::review(&state.db.lock().unwrap(), &id, &status)
+}
+
+#[tauri::command]
+fn create_synthesis_task(
+    state: State<'_, AppState>,
+    id: String,
+    project: String,
+    title: String,
+    action: String,
+) -> AppResult<threads::Thread> {
+    synthesis::create_task(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &id,
+        &project,
+        &title,
+        &action,
+    )
+}
+
+#[tauri::command]
+fn knowledge_browse(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
+    knowledge::browse(&state.db.lock().unwrap())
+}
+#[tauri::command]
+fn knowledge_connections(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    knowledge::connections(&state.db.lock().unwrap(), &id)
+}
+#[tauri::command]
+fn knowledge_context(
+    state: State<'_, AppState>,
+    project: Option<String>,
+    window: u32,
+) -> AppResult<serde_json::Value> {
+    knowledge::context(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        project.as_deref(),
+        window,
+    )
 }
 
 /// The map of one night for the Dream Journal: what it read, learned, and linked.
@@ -3489,6 +3601,7 @@ fn set_project_style(
 #[tauri::command]
 fn resume_thread(state: State<'_, AppState>, id: String) -> AppResult<threads::Thread> {
     let conn = state.db.lock().unwrap();
+    threads::prepare_draft(&conn, &state.data_dir, &id)?;
     let t = threads::start(&conn, &id)?;
     desk::post_event(&conn, &t)?;
     Ok(t)
@@ -5673,6 +5786,9 @@ pub fn run() {
             get_skill_settings,
             set_skills_enabled,
             get_web_search,
+            get_chronicle_news,
+            set_chronicle_news,
+            chronicle_news,
             get_image_gen,
             set_image_gen,
             check_image_gen,
@@ -5692,6 +5808,12 @@ pub fn run() {
             sleep_nights,
             sleep_night,
             sleep_night_map,
+            knowledge_browse,
+            synthesis_ideas,
+            review_synthesis,
+            create_synthesis_task,
+            knowledge_connections,
+            knowledge_context,
             sleep_pending_count,
             sleep_decide,
             sleep_undo,

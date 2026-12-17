@@ -1,3 +1,6 @@
+import type { SynthesisIdea } from "./sleep/synthesis";
+import type { NewsSettings, NewsFeed } from "./morning/news";
+import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { TokenLens } from "./tokens/lens";
 
@@ -1665,7 +1668,7 @@ export interface ShortName {
   source: "model" | "repaired" | "line" | "heuristic";
 }
 
-export type ThreadState = "queued" | "working" | "review" | "done" | "failed" | "stopped";
+export type ThreadState = "draft" | "queued" | "working" | "review" | "done" | "failed" | "stopped";
 
 /** How the person wants a project run (desk.rs Style). */
 export interface ProjectStyle {
@@ -2782,14 +2785,15 @@ export interface EngineTestResult {
   text: string;
 }
 
-export type WebSearchProvider = "off" | "searxng" | "brave";
+export type WebSearchProvider = "off" | "searxng" | "brave" | "tavily";
 
 export interface WebSearchSettings {
   provider: WebSearchProvider;
   /** The SearXNG instance, such as http://localhost:8080. */
   url: string;
-  /** The Brave Search API key. */
+  /** Typed key; saved Tavily credentials stay in the backend secret store. */
   apiKey: string;
+  tavilyKeyAvailable?: boolean;
   /** Results the model gets when it doesn't ask for a number. */
   results: number;
 }
@@ -2958,6 +2962,9 @@ export const api = {
     channel.onmessage = onEvent;
     return invoke<EngineTestResult>("test_image_engine", { onEvent: channel });
   },
+  getChronicleNews: () => invoke<NewsSettings>("get_chronicle_news"),
+  setChronicleNews: (settings: NewsSettings) => invoke<NewsSettings>("set_chronicle_news", { settings }),
+  chronicleNews: (refresh = false) => invoke<NewsFeed>("chronicle_news", { refresh }),
   getWebSearch: () => invoke<WebSearchSettings>("get_web_search"),
   setWebSearch: (settings: WebSearchSettings) => invoke<WebSearchSettings>("set_web_search", { settings }),
   testWebSearch: (settings: WebSearchSettings, query: string) =>
@@ -2973,6 +2980,11 @@ export const api = {
   wakeUp: () => invoke<boolean>("wake_up"),
   sleepNights: () => invoke<NightSummary[]>("sleep_nights"),
   sleepNight: (id: string) => invoke<NightDetail>("sleep_night", { id }),
+  synthesisIdeas: () => invoke<SynthesisIdea[]>("synthesis_ideas"),
+  reviewSynthesis: (id: string, status: SynthesisIdea['status']) => invoke<void>("review_synthesis", { id, status }),
+  knowledgeBrowse: () => invoke<KnowledgeData>("knowledge_browse"),
+  knowledgeConnections: (id: string) => invoke<KnowledgeConnection[]>("knowledge_connections", { id }),
+  knowledgeContext: (project: string | null, window: number) => invoke<KnowledgeContextLayer[]>("knowledge_context", { project, window }),
   sleepNightMap: (id: string) => invoke<DreamMap>("sleep_night_map", { id }),
   sleepPendingCount: () => invoke<number>("sleep_pending_count"),
   sleepDecide: (id: string, action: SleepDecision, text?: string) =>
@@ -2988,6 +3000,7 @@ export const api = {
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   /** Plans the start from the goal and folder: a brief and up to three first steps. */
   kickoffProject: (id: string, model: string | null) => invoke<{ project: Project; brief: string }>("kickoff_project", { id, model }),
+  createSynthesisTask: (id: string, project: string, title: string, action: string) => invoke<Thread>("create_synthesis_task", { id, project, title, action }),
   listThreads: (project: string) => invoke<Thread[]>("list_threads", { project }),
   startThread: (project: string, title: string | null, brief: string, queued: boolean, model: string | null) =>
     invoke<Thread>("start_thread", { project, title, brief, queued, isolate: true, model }),

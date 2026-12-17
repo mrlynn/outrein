@@ -1,5 +1,6 @@
+import { MarkdownText } from "./MessageBubble";
 import { useState } from "react";
-import { Box, Button, CircularProgress, InputBase, Typography } from "@mui/material";
+import { Box, Button, CircularProgress, Collapse, InputBase, Typography } from "@mui/material";
 import BranchIcon from "@mui/icons-material/AltRouteRounded";
 import type { Thread, ThreadState } from "../api";
 import { formatWhen } from "../ui/format";
@@ -7,6 +8,7 @@ import { useRunMarks } from "../runState";
 import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
 
 const STATES: Record<ThreadState, { label: string; colour: string }> = {
+  draft: { label: "Draft task", colour: "var(--oh-label-2)" },
   working: { label: "Working", colour: "var(--oh-accent)" },
   queued: { label: "Queued", colour: "var(--oh-label-3)" },
   review: { label: "Ready for review", colour: "var(--oh-orange)" },
@@ -69,7 +71,7 @@ export function NewThread({ projectName, onStart }: { projectName: string; onSta
 
 interface ListProps {
   threads: Thread[];
-  onOpen: (id: string) => void;
+  onOpen: (id: string, messageId?: string) => void;
   onRun?: (t: Thread) => void;
   onMerge?: (t: Thread) => Promise<void>;
   onDiscard?: (t: Thread) => Promise<void>;
@@ -80,6 +82,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
   const marks = useRunMarks();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
+  const [draftOpen, setDraftOpen] = useState<string | null>(null);
   if (threads.length === 0) return null;
   const anyWorking = threads.some((t) => t.state === "working");
 
@@ -121,7 +124,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
                 <Box
                   component="button"
                   type="button"
-                  onClick={() => onOpen(t.id)}
+                  onClick={() => t.state === "draft" ? setDraftOpen(draftOpen === t.id ? null : t.id) : onOpen(t.id)}
                   sx={{ flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: "transparent", color: "var(--oh-label)", font: "inherit", fontSize: 15, fontWeight: 600, textAlign: "left", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", "&:hover": { color: "var(--oh-accent)" }, "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
                 >
                   {t.title}
@@ -131,6 +134,10 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
                   {t.state !== "working" && t.state !== "queued" ? ` · ${formatWhen(t.updatedAt)}` : ""}
                 </Typography>
               </Box>
+              {t.state === "draft" && <Box sx={{ mt: 1 }}>
+                <Button size="small" aria-expanded={draftOpen === t.id} onClick={() => setDraftOpen(draftOpen === t.id ? null : t.id)}>Task brief, evidence and uncertainty</Button>
+                <Collapse in={draftOpen === t.id}><MarkdownText text={t.brief} onOpenChat={onOpen} /></Collapse>
+              </Box>}
               {t.report && t.state !== "queued" && (
                 <Typography sx={{ mt: 0.5, ml: 2, fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                   {t.report}
@@ -141,7 +148,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
                   {t.brief}
                 </Typography>
               )}
-              {(t.branch || t.state === "review" || (t.state === "queued" && !anyWorking && onRun)) && (
+              {(t.branch || t.state === "review" || ((t.state === "queued" || t.state === "draft") && !anyWorking && onRun)) && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.75, ml: 2 }}>
                   {t.branch && (
                     <Typography component="span" sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: 12.5, fontFamily: "var(--oh-mono)", color: "var(--oh-label-3)", flex: 1, minWidth: 0 }}>
@@ -151,7 +158,7 @@ export function ThreadList({ threads, onOpen, onRun, onMerge, onDiscard }: ListP
                     </Typography>
                   )}
                   {!t.branch && <Box sx={{ flex: 1 }} />}
-                  {t.state === "queued" && !anyWorking && onRun && (
+                  {(t.state === "queued" || t.state === "draft") && !anyWorking && onRun && (
                     <Button size="small" onClick={() => onRun(t)}>
                       Run Now
                     </Button>

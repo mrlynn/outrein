@@ -56,7 +56,7 @@ export function WebSearchSection({ fixture, onSaved }: Props) {
   };
 
   const { provider } = settings;
-  const ready = (provider === "searxng" && settings.url.trim() !== "") || (provider === "brave" && settings.apiKey.trim() !== "");
+  const ready = (provider === "searxng" && settings.url.trim() !== "") || (provider === "brave" && settings.apiKey.trim() !== "") || (provider === "tavily" && (!!settings.tavilyKeyAvailable || settings.apiKey.trim() !== ""));
 
   return (
     <Box sx={{ mt: 3 }}>
@@ -69,13 +69,14 @@ export function WebSearchSection({ fixture, onSaved }: Props) {
         <Select
           size="small"
           value={provider}
-          onChange={(e) => update({ provider: e.target.value as WebSearchProvider })}
+          onChange={(e) => update({ provider: e.target.value as WebSearchProvider, apiKey: "" })}
           inputProps={{ "aria-label": "Search provider" }}
           sx={{ minWidth: 170 }}
         >
           <MenuItem value="off">Off</MenuItem>
           <MenuItem value="searxng">SearXNG</MenuItem>
           <MenuItem value="brave">Brave Search API</MenuItem>
+          <MenuItem value="tavily">Tavily</MenuItem>
         </Select>
         {provider === "searxng" && (
           <TextField
@@ -87,11 +88,12 @@ export function WebSearchSection({ fixture, onSaved }: Props) {
             sx={{ minWidth: 260 }}
           />
         )}
-        {provider === "brave" && (
+        {(provider === "brave" || provider === "tavily") && (
           <TextField
             size="small"
             type="password"
             label="API key"
+            helperText={provider === "tavily" && settings.tavilyKeyAvailable ? "Backend key available. Leave blank to use it." : undefined}
             value={settings.apiKey}
             onChange={(e) => update({ apiKey: e.target.value })}
             sx={{ minWidth: 260 }}
@@ -130,6 +132,12 @@ export function WebSearchSection({ fixture, onSaved }: Props) {
             brave.com/search/api
           </Link>
           . The key is stored in this app's local database.
+        </Typography>
+      )}
+      {provider === "tavily" && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          Supports web search and Chronicle news. Development reads TAVILY_API_KEY from .env.local on the Rust side.
+          Keys entered here are saved in the system secret store. An environment key takes precedence over a saved key.
         </Typography>
       )}
       {error && (
