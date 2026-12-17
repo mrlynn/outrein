@@ -2662,8 +2662,15 @@ fn wake_up() -> bool {
 }
 
 #[tauri::command]
-fn sleep_nights(state: State<'_, AppState>) -> AppResult<Vec<night::NightSummary>> {
-    night::list_nights(&state.db.lock().unwrap())
+fn sleep_nights(
+    state: State<'_, AppState>,
+    archive: Option<bool>,
+) -> AppResult<Vec<night::NightSummary>> {
+    if archive.unwrap_or(false) {
+        night::archive_nights(&state.db.lock().unwrap())
+    } else {
+        night::list_nights(&state.db.lock().unwrap())
+    }
 }
 
 #[tauri::command]

@@ -386,6 +386,15 @@ pub fn list_nights(conn: &Connection) -> AppResult<Vec<NightSummary>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Complete lightweight history for the grouped archive. Details remain loaded on selection.
+pub fn archive_nights(conn: &Connection) -> AppResult<Vec<NightSummary>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SUMMARY_SQL} ORDER BY n.started_at DESC, n.id DESC"
+    ))?;
+    let rows = stmt.query_map([], summary_row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Memory proposals and held wiki pages waiting on the person, across nights.
 pub fn pending_count(conn: &Connection) -> AppResult<usize> {
     let n: i64 = conn.query_row(
@@ -1704,6 +1713,18 @@ pub fn decide(conn: &Connection, id: &str, action: &str, text: Option<&str>) -> 
 mod tests {
     use super::*;
     use crate::sleep::{Episode, Item, Proposal, Stats};
+
+    #[test]
+    fn archive_keeps_nights_beyond_the_recent_limit() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        for i in 0..75 {
+            conn.execute("INSERT INTO sleep_nights (id,started_at,trigger,status,model,summary) VALUES (?1,?2,'manual','done','model','')",
+                params![format!("night-{i}"), format!("2025-{:02}-01T12:00:00Z", i % 12 + 1)]).unwrap();
+        }
+        assert_eq!(list_nights(&conn).unwrap().len(), 60);
+        assert_eq!(archive_nights(&conn).unwrap().len(), 75);
+    }
 
     fn temp_dir() -> PathBuf {
         let d = std::env::temp_dir().join(format!("oh-night-{}", uuid::Uuid::new_v4()));

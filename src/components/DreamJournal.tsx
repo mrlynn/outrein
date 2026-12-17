@@ -1,3 +1,4 @@
+import { NightArchive } from "./NightArchive";
 import { SynthesisIdeas } from "./SynthesisIdeas";
 import { KnowledgeBrowser } from "./KnowledgeBrowser";
 import { PipScene } from "../art/PipScene";
@@ -60,7 +61,7 @@ function seedOf(id: string): number {
 
 function nightTitle(n: NightSummary): string {
   const d = new Date(n.startedAt);
-  return Number.isNaN(d.getTime()) ? n.startedAt : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  return Number.isNaN(d.getTime()) ? n.startedAt : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 }
 
 function greeting(n: NightSummary): string {
@@ -271,7 +272,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMa
 
   const loadNights = useCallback(async () => {
     if (fixture) return;
-    const list = await api.sleepNights().catch(() => []);
+    const list = await api.sleepNights(true).catch(() => []);
     setNights(list);
     setSelected((cur) => (cur && list.some((n) => n.id === cur) ? cur : list[0]?.id ?? null));
   }, [fixture]);
@@ -395,44 +396,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMa
         sx={{ width: 220, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)", overflowY: "auto", py: 2 }}
       >
         <Typography component="h2" sx={{ ...EYEBROW_SX, fontSize: 12, px: 2.25, pb: 1 }}>Nights</Typography>
-        {(nights ?? []).map((night) => (
-          <Box
-            key={night.id}
-            component="button"
-            type="button"
-            aria-current={night.id === selected ? "page" : undefined}
-            onClick={() => setSelected(night.id)}
-            sx={{
-              display: "block",
-              width: "calc(100% - 16px)",
-              mx: 1,
-              px: 1.25,
-              py: 0.75,
-              border: 0,
-              borderRadius: "var(--oh-radius-xs)",
-              bgcolor: night.id === selected ? "var(--oh-fill-2)" : "transparent",
-              color: "var(--oh-label)",
-              font: "inherit",
-              textAlign: "left",
-              cursor: "pointer",
-              "&:hover": { bgcolor: "var(--oh-fill)" },
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-              <Typography noWrap sx={{ fontSize: 15, fontWeight: night.seen ? 400 : 600, flex: 1 }}>
-                {nightTitle(night)}
-              </Typography>
-              {night.pending > 0 && (
-                <Box sx={{ minWidth: 18, px: 0.5, borderRadius: 9, bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", fontSize: 12, textAlign: "center" }}>
-                  {night.pending}
-                </Box>
-              )}
-            </Box>
-            <Typography noWrap sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
-              {night.status === "done" ? formatWhen(night.startedAt) : `${greeting(night)} · ${formatWhen(night.startedAt)}`}
-            </Typography>
-          </Box>
-        ))}
+        <NightArchive nights={nights ?? []} selected={selected} onSelect={setSelected} />
       </Box>
 
       <Box sx={{ flex: 1, overflowY: "auto" }}>

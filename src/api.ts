@@ -2978,7 +2978,7 @@ export const api = {
   sleepStatus: () => invoke<SleepStatus>("sleep_status"),
   goToSleep: (options: StartSleep) => invoke<void>("go_to_sleep", { options }),
   wakeUp: () => invoke<boolean>("wake_up"),
-  sleepNights: () => invoke<NightSummary[]>("sleep_nights"),
+  sleepNights: (archive = false) => invoke<NightSummary[]>("sleep_nights", { archive }),
   sleepNight: (id: string) => invoke<NightDetail>("sleep_night", { id }),
   synthesisIdeas: () => invoke<SynthesisIdea[]>("synthesis_ideas"),
   reviewSynthesis: (id: string, status: SynthesisIdea['status']) => invoke<void>("review_synthesis", { id, status }),

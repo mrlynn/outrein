@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- Group Dream Journal nights into collapsible weeks, months, and years, with pending-review counts and access to history beyond the latest 60 nights.
+
 - Explore memories, thoughts, and context in a navigable Knowledge graph with expandable connections, readable labels, breadcrumbs, and side-by-side details.
 - Review cross-project synthesis ideas, follow their source citations, and turn kept ideas into draft tasks.
 - Add the Morning Chronicle and configurable news sources, including Tavily-backed search.
