@@ -1,3 +1,4 @@
+import { PipInk } from "../art/pip/PipInk";
 import type { Metadata, Viewport } from "next";
 import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
 import { ThemeProvider } from "@mui/material/styles";
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AppRouterCacheProvider>
           <ThemeProvider theme={theme}>
             <CssBaseline enableColorScheme />
+            <PipInk />
             {children}
           </ThemeProvider>
         </AppRouterCacheProvider>

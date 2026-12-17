@@ -127,17 +127,21 @@ export function describeCall(call: ToolCall): string {
   }
 }
 
+function pendingCall(turn: Message[]) {
+  const results = new Set(turn.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+  const lastAssistant = [...turn].reverse().find((m) => m.role === "assistant");
+  return lastAssistant?.toolCalls?.find((c) => !results.has(c.id));
+}
+
 /**
  * What a running turn is doing now, from its messages so far (assistant and
  * tool messages after the user's message): the call waiting on its result,
  * or the step it is on while the model decides what to do next.
  */
 export function liveStatus(turn: Message[], maxSteps?: number | null): string {
-  const results = new Set(turn.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+  const pending = pendingCall(turn);
   let steps = 0;
   for (const m of turn) steps += m.toolCalls?.length ?? 0;
-  const lastAssistant = [...turn].reverse().find((m) => m.role === "assistant");
-  const pending = lastAssistant?.toolCalls?.find((c) => !results.has(c.id));
   let text: string;
   if (pending) text = describeCall(pending);
   else if (steps > 0) text = "Deciding what to do next";
@@ -147,9 +151,21 @@ export function liveStatus(turn: Message[], maxSteps?: number | null): string {
   return `${text} · ${count}${near}`;
 }
 
-/** Pip's pose for a running turn: working while a tool runs, thinking otherwise. */
-export function livePip(turn: Message[]): "thinking" | "working" {
-  const results = new Set(turn.filter((m) => m.role === "tool").map((m) => m.toolCallId));
-  const lastAssistant = [...turn].reverse().find((m) => m.role === "assistant");
-  return lastAssistant?.toolCalls?.some((c) => !results.has(c.id)) ? "working" : "thinking";
+/** Match the illustration to the same outstanding call as the status text. */
+export function livePip(turn: Message[]) {
+  const call = pendingCall(turn);
+  if (!call) return "thinking";
+  if (LOOK.has(call.name) || call.name === "web_search") return "search";
+  switch (call.name) {
+    case "read_file":
+    case "fetch_url":
+    case "load_skill":
+      return "journal";
+    case "delegate":
+      return "subagents";
+    case "write_file":
+      return "project";
+    default:
+      return "working";
+  }
 }

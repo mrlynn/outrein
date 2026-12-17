@@ -1,0 +1,131 @@
+Every conversation in Outrein is a chat, and every chat can be an agent. The model streams its reply, and when it needs to look at something or change something it calls a tool, reads the result and keeps going until it has an answer. You see each step, and anything you haven't allowed waits for you.
+
+## Chat
+
+Pick a model with <Kbd>⇧⌘M</Kbd> or the model pill, write, and press <Kbd>Return</Kbd>. Replies stream as Markdown. <Kbd>⌘.</Kbd> stops one, and <Kbd>⌘R</Kbd> retries it.
+
+- **Reply actions.** Under a reply you can retry it, retry with another model, retry from that point, or branch into a new chat from there. Retries keep the earlier versions, and arrows step between them.
+- **Images.** Paste, drop or attach an image to ask a [vision model](/docs/glossary#vision-model) about it. A model that can't see is told so before anything is sent, and you can mark one with "This model can see" if Outrein guessed wrong.
+- **Files.** Attach PDFs, text and code. The model gets the text in a `<file>` block ahead of your message. Scanned PDFs with no text are refused.
+- **Thinking.** A [reasoning model](/docs/glossary#reasoning)'s `<think>` text is folded in the transcript and left out of the next request, so it doesn't eat the context window.
+- **Titles.** After the first reply, the chat's model writes a short title. Chats you rename keep your title.
+- **Finding chats.** <Kbd>⌘F</Kbd> finds a chat, and <Kbd>⇧⌘F</Kbd> searches everything written in all of them. Every word must match, and results come as you type. Chats can be pinned and archived.
+- **Export.** <Kbd>⇧⌘E</Kbd> saves the chat as Markdown: the model, folder and assistant, every message, and each tool call folded in `<details>` so it reads well on GitHub.
+
+## Agent mode
+
+A new chat has tools on. The **Tools** button in the composer turns them off, along with the chat's mode, context window, folder and assistant.
+
+<Figure name="agent-run" alt="The agent working on a Breakout game: list_dir, read_file and search_replace steps, each one a line with its result." caption="Each tool call is a card with its arguments and result." />
+
+### The built-in tools
+
+| Tool | What it does | Starts at |
+| --- | --- | --- |
+| `list_dir`, `glob`, `grep`, `read_file` | Look around the chat's folder. Listings skip `.git` and what `.gitignore` ignores. `read_file` takes a line offset and limit. | Allow |
+| `search_code` | Searches an embedded index of the folder for the closest snippets, with an Ollama embedding model. | Allow |
+| `search_replace` | Replaces one exact, unique snippet in a file. | Ask |
+| `write_file` | Creates or replaces a whole file. | Ask |
+| `run_shell` | Runs a command in the folder through your login shell, with a 60-second timeout, inside the [shell sandbox](/docs/approvals-and-safety#the-shell-sandbox). | Ask |
+| `fetch_url` | Reads a web page or text file. | Ask |
+| `web_search` | Searches with SearXNG or the Brave Search API, once you pick a provider. | Ask |
+| `image_generate`, `image_edit` | Make or edit images with a local image backend. | Ask |
+| `transform_image` | Resize, crop, rotate, flip, convert or annotate an image, with no model. | Ask |
+
+Other tools join when their feature is on: the git tools, the [wiki](/docs/projects#the-wiki) and library tools in a project, `load_skill` for [skills](/docs/skills-and-plugins#skills), `delegate` for [subagents](#subagents), `remember` for [memory](/docs/settings-and-privacy#memory), the `ui_` tools for [computer use](/docs/computer-use), and the tools of your [MCP servers](/docs/mcp).
+
+### The folder
+
+Every chat works in one folder. The folder chip sets it. Without one, the chat gets its own **scratch folder** in the app's data folder, which you can open, save from, or move into a real folder that then becomes the chat's workspace. Tools can't reach outside it unless you allow another folder. See [Folders outside the chat](/docs/approvals-and-safety#folders-outside-the-chat).
+
+### What the model knows before it starts
+
+Outrein builds the system prompt for each turn from the pieces that apply, and fits them into the model's [context window](/docs/glossary#context-window):
+
+- the assistant's instructions, your About you note and saved memories,
+- the project's brief, instructions and pinned files, in a project,
+- `AGENTS.md` or `OUTREIN.md` from the folder,
+- a short **repository map**, the folder's tree and top-level signatures, so the model can find its way before reading files,
+- a git note in a repository, and the names and descriptions of available skills.
+
+As a chat grows, older tool output is compacted to fit. The toolbar shows tokens used against the window.
+
+### When a turn stops
+
+In the app a turn has no step limit, like Claude Code. It runs until the model answers or you press Stop. What ends a stuck turn is the loop guard: the same call giving the same result again and again gets a warning, and after four times the turn stops with a summary. **Settings › Agent & Tools** can set a step limit if you want one.
+
+## Assistants
+
+An assistant is a saved setup for a chat: instructions, an icon, a default model, a fast and a heavy model for routing steps, a verify command, and an allow-list of tools, including "all tools from this MCP server". Its tools are the only ones the model sees, and calls to anything else are refused. Manage them from ⌘K › Manage Assistants. Older docs call these profiles.
+
+## Plan mode
+
+Switch the composer to **Plan** (<Kbd>⇧⌘T</Kbd> steps through Chat, Plan and Goal). The model reads first with read-only tools and must end with a numbered plan. Then you approve it, edit it, ask for a revision or reject it. Only an approved plan unlocks the tools that change things.
+
+<Figure name="plan" alt="Plan mode: the model proposes a four-step plan for adding a --json flag, and an Approve the plan card offers Reject, Revise and Approve." />
+
+Planning gets at most 20 read steps. With three left the model is reminded, and the last step offers no tools, so it has to answer with a plan.
+
+## Changeset review
+
+Review stages edits instead of writing them. Later steps in the turn read the proposed files, so the model still sees its own work. At the end of the turn you get one review: a file list with +/- counts and each diff. Apply or reject the whole changeset, a file, or a single hunk. Rejected edits go back to the model. Turn it on for one chat or for an assistant. It's off by default.
+
+## Revert this turn
+
+Before an edit, Outrein snapshots the file. **Revert this turn** under a reply puts the chat's folder back the way it was before that turn, and **Restore again** undoes the revert. Edits in folders outside the chat's own aren't covered, and the tool result says so.
+
+## Goals
+
+A goal is one objective and a [check command](/docs/glossary#check-command) that proves it's done. The agent keeps taking turns until the check passes, then hands you a branch to review. Done is never the model's say-so.
+
+<Figure name="goal-dialog" alt="The Start a goal dialog: a goal, a recommended folder, a check command (npm run build), an optional setup command, turn, minute and token budgets, and Plan first." />
+
+<Steps>
+
+1. **Start it.** Switch the composer to **Goal** and send, type `/goal …`, or use ⌘K › Start a Goal. The dialog suggests the folder whose code mentions names from your goal, and a check and setup command from the folder's own project files, such as `npm test` from `package.json`.
+
+2. **Baseline.** The check runs before any work. If it already passes, the goal stops, because it couldn't show when the goal is met. Pick a check that fails now, like a test that reproduces the bug.
+
+3. **Turns.** In a git repository the goal works in its own [worktree](/docs/glossary#worktree) on an `outrein/goal-…` branch. After each turn Outrein commits what changed, runs the check and writes a progress entry, and the next turn sees the check's output.
+
+4. **Stop.** It stops when the check passes, when it runs out of turns, minutes or tokens, when it's stuck (three turns with no change, or the same failure), when you press Stop, or after two model errors.
+
+5. **Review.** You get the diff, the progress log and each turn's trace. **Merge** brings the branch into the checkout it came from. **Discard** deletes it. A goal that stopped can **Continue** with a fresh budget.
+
+</Steps>
+
+Goals run unattended under extra rules: `git push`, `reset --hard`, `rm -rf`, `sudo` and other risky commands are denied, common build and read commands are allowed, file edits in the worktree don't ask, and anything else set to Ask is refused unless you allow it.
+
+## Subagents
+
+With **Settings › Agent & Tools › Subagents** on, the model gets a `delegate` tool. It hands a self-contained task to a subagent, which starts with a clean context, its own short prompt and the brief, never the chat. Only its final report comes back, which keeps a small model's window clear.
+
+Two come built in: a read-only `explorer` on the fast model and a `worker` with every tool on the heavy model. You can add your own with a model and a tool allow-list. A subagent's tool calls go through the same checks as the main agent's, approval cards name it, and its steps nest under the delegate call in Runs. Subagents can't delegate further.
+
+## Suggested next step
+
+An optional turn-stop hook in **Settings › Advanced › Hooks**. When a turn ends, a model reads your prompt and the final answer and writes the message you'd most likely send next. It shows in the empty composer: <Kbd>Tab</Kbd> fills it in, <Kbd>Esc</Kbd> dismisses it, and typing hides it. Nothing is sent on its own.
+
+## Git
+
+When the chat's folder is a git repository, Outrein works with git the way Claude Code does, and enforces it in code because small models forget rules:
+
+- Every turn gets a short git note: the branch, uncommitted files, the last commit and unpushed commits.
+- `git_status`, `git_diff` and `git_log` read freely. `git_commit` tidies the message, adds an `Assisted-by: Outrein (model)` line and leaves out anything that looks like a secret.
+- On the first edit on main, a card offers a new `outrein/<chat title>` branch or staying put.
+- `git_push` and `open_pull_request` (a draft PR through `gh`) always ask. Force pushes and deletes of main are always refused.
+- `run_shell` can't commit or push behind the tools' back, and destructive commands like `reset --hard` always ask.
+
+The folder menu also offers **Work in a New Git Worktree**, which moves the chat to its own branch so its edits stay off your checkout. Changeset review gets a **Commit to branch** box for the files you applied.
+
+## Web search and images
+
+- **Web search** is off until you pick SearXNG (which can run on the same Mac) or the Brave Search API in **Settings › Connections**. Each query leaves the Mac, so the tool starts at Ask.
+- **Image generation** uses a local backend you choose in **Settings › Images**: an OpenAI-compatible images server, Draw Things, a ComfyUI workflow, or the built-in engine. The built-in engine installs a private Python with mflux into the app's own folder and downloads a FLUX.2 Klein model sized for your Mac. It needs Apple silicon and macOS 14. Images are saved under `images/` in the folder.
+- **See and redo**: after an image is made, a vision model can check it and ask for a redo with concrete fixes, up to a set number of times per turn.
+
+## The files pane
+
+<Kbd>⌃⌘I</Kbd> opens a pane beside the chat with every file the chat touched and the project's files. Open one to read it, see an image, or look at the **Changes** the agent made.
+
+<Figure name="files" alt="The files pane beside a chat, listing files the chat made and changed." />

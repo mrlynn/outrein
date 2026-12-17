@@ -27,17 +27,35 @@ describe("Pip in the chat", () => {
   it("sits beside the status line before any words, then at the foot while writing", () => {
     const { rerender, container } = render(<MessageList {...base} messages={asked} streamingText="" />);
     expect(foot()).toBeNull();
-    expect(container.querySelector(".pip-thinking")).toBeTruthy();
+    expect(container.querySelector(".engraved-thinking")).toBeTruthy();
     rerender(<MessageList {...base} messages={asked} streamingText="Hel" />);
     expect(foot()).toBe("thinking");
   });
 
   it("works while a tool runs and listens while a step waits on the person", () => {
     const calling = [...asked, msg("m2", "assistant", { toolCalls: [{ id: "t1", name: "bash", arguments: { cmd: "ls" } }] } as Partial<Message>)];
-    const { rerender } = render(<MessageList {...base} messages={calling} streamingText="ok" />);
+    const { rerender, container } = render(<MessageList {...base} messages={calling} streamingText="ok" />);
     expect(foot()).toBe("working");
     rerender(<MessageList {...base} messages={calling} streamingText="" awaiting={new Set(["t1"])} />);
-    expect(foot()).toBe("listening");
+    expect(foot()).toBeNull();
+    expect(container.querySelectorAll(".engraved-listening")).toHaveLength(1);
+  });
+
+  it.each([
+    ["web_search", "search"], ["grep", "search"], ["read_file", "journal"],
+    ["write_file", "project"], ["delegate", "subagents"],
+  ])("uses one illustration during %s and retires it on completion", (name, scene) => {
+    const messages = [...asked, msg("m2", "assistant", {
+      toolCalls: [{ id: "t1", name, arguments: {} }],
+    } as Partial<Message>)];
+    const { container, rerender } = render(<MessageList {...base} messages={messages} streamingText="" />);
+    expect(container.querySelector("[data-scene]")?.getAttribute("data-scene")).toBe(scene);
+    rerender(<MessageList {...base} messages={messages} streamingText="Working" />);
+    expect(foot()).toBe(scene);
+    expect(container.querySelectorAll(".pip")).toHaveLength(1);
+    rerender(<MessageList {...base} messages={[...messages, msg("m3", "tool", { toolCallId: "t1" })]} streamingText="" />);
+    expect(container.querySelector("[data-scene]")).toBeNull();
+    expect(container.querySelector(".engraved-thinking")).toBeTruthy();
   });
 
   it("cheers when a run ends, rests after, and shows the error pose on failure", () => {

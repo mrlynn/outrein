@@ -1,3 +1,4 @@
+import { PipGallery } from "./PipGallery";
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import SystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
@@ -202,6 +203,7 @@ export function GeneralSection() {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <AppearanceSetting />
+      <PipGallery />
       <Setting
         id="plates-switch-help"
         checked={platesOn}

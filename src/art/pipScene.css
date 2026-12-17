@@ -1,0 +1,20 @@
+.pip.pip-scene {
+  flex: none;
+  background-image: url("./pip/scenes.png");
+  --pose-a: var(--first) var(--scene-row);
+  --pose-b: var(--second) var(--scene-row);
+  image-rendering: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pip.pip-scene:not([data-still]) {
+    animation: pip-glance 2.8s steps(1, end) 1;
+  }
+  .pip.pip-scene[data-active]:not([data-still]),
+  .pip-preview .pip.pip-scene:not([data-still]) {
+    animation-iteration-count: infinite;
+  }
+}
+@keyframes pip-glance {
+  0%, 90%, 100% { --show-b: 0; }
+  40% { --show-b: 1; }
+}

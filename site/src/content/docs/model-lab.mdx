@@ -1,0 +1,117 @@
+Outrein started as a way to learn how an agent harness and a local model behave together, and that part is still here. The **Model Lab** is a set of screens for seeing what a model really does on your Mac: what it is, how it scores, where it hesitates and what every step of a run sent.
+
+## Show the Lab
+
+The Lab is tucked away until you want it. Turn on **Settings › General › Show Lab and learning** and the sidebar gets a **Model Lab** fold with Models, Compare, Test, Runs and Lessons. Replies also get a token view and a link to their run. Turning it off hides them and keeps everything they saved.
+
+| Shortcut | Screen |
+| --- | --- |
+| <Kbd>⌘1</Kbd> | Models |
+| <Kbd>⌘2</Kbd> | Compare |
+| <Kbd>⌘3</Kbd> | Test |
+| <Kbd>⌘4</Kbd> | Runs |
+
+## Models
+
+**Models** is a library of what's installed and what's on Hugging Face, in plain language. Tabs across the top switch between **On this Mac**, **Hugging Face**, **New releases** ([discovery](/docs/discovery)) and **Family**. Filters narrow to models that fit your memory, support tools or read images.
+
+<Figure name="explore" alt="Models › On this Mac: cards for gemma3:4b, llama3.1:8b and qwen2.5:7b with their context, tool support and quantization, and filters for Fits my memory, Supports tools and Reads images." />
+
+A model's page shows:
+
+- architecture, parameter count, context length and [quantization](/docs/glossary#quantization),
+- an estimated memory fit for this Mac, with the cache at the current context drawn on top of the weights,
+- the [chat template](/docs/glossary#chat-template) and whether it calls tools,
+- benchmarks copied from the model card, with the source named,
+- its fingerprint and its branch of the family.
+
+A Hugging Face repo with only the original weights doesn't offer Install. The page says Ollama needs a [GGUF](/docs/glossary#gguf), estimates memory from the parameter count or the safetensors size, and lists a few GGUF versions with their fit. Hub pages are cached, so the library works offline once you've looked.
+
+## Fingerprint
+
+A fingerprint is a radar of how a model behaved on this Mac across nine axes: instruction following, JSON, tool calling, reasoning, code, long-context recall, refusal, verbosity and speed.
+
+<Figure name="fingerprint" alt="The qwen2.5:7b model page: 4.4 GB, a 32,768 context, native tools, a memory bar against detected memory, and a fingerprint radar." />
+
+Each axis is the mean of your own probe scores. An axis with one sample is drawn dashed, and an axis with none is left empty, never filled from a model card. Hover an axis to see which probes produced it, how many samples and when. **Fingerprint this model** runs only the probes still missing.
+
+## Family
+
+The Family graph shows base models, fine-tunes, quantizations, merges and adapters. Links come from the Hugging Face card (`base_model` and its relation) and from Ollama (`parent_model`, quantization and the Modelfile's `FROM` line).
+
+<Figure name="lineage" alt="The Family graph: Qwen2.5-7B with fine-tune, quantized, merge and adapter edges to qwen2.5:7b, Qwen2.5-7B-Instruct, qwen-lora and others, with installed models highlighted." />
+
+A solid edge was named by its source. A dashed edge is inferred, and the table says so. Installed models are highlighted. If Hugging Face doesn't answer, the saved graph still draws.
+
+## Compare
+
+Pick two to four models. A spec table highlights what differs, the fingerprints overlay in each model's color, and one prompt streams in every column with tokens per second, time and tool calls for each. <Kbd>⇧⌘N</Kbd> starts a comparison. Comparisons use the chat's folder and assistant, so every model can work in the same place.
+
+<Figure name="compare" alt="Compare: a radar overlaying the fingerprints of qwen2.5:7b, llama3.1:8b and mistral:7b." />
+
+With the [token lens](#token-lens) on, Compare marks the first token where two replies diverge, and each model's confidence there.
+
+## Test
+
+Test is where you measure. Its tabs:
+
+### Probes
+
+A curated suite of short tests: tool calling, instruction following, reasoning, coding with a Python check, needle in a haystack, structured output, refusal, verbosity, latency and tokens per second. The suite also has categories for [computer use](/docs/computer-use#pointer-models) and vision. The scorecard shows the raw reply and the harness trace for each, and the repair rate.
+
+**Guess** first if you like: pick which model you think will pass each probe, and the scorecard keeps a running intuition score.
+
+### Bake-off
+
+Pin a prompt, a folder and optionally an assistant, then run it on two or more models. Each gets its own temporary copy of the folder, one after another. Scores cover the verify command, steps, tool calls, diff size, tokens per second, wall time, errors and repairs. Applying a winner opens its patch in [changeset review](/docs/chat-and-agents#changeset-review) against the real folder.
+
+### Lab
+
+A harness A/B test: one model, two variants that differ in one dial, repeated N times. The dial can be the system prompt, the tool mode, how verbose the tool schemas are, temperature, top_p, top_k, seed, max tokens, context size, thinking, plan first, a subagent or a [skill](/docs/skills-and-plugins#skills). The scorecard shows the mean, the spread, and whether the gap is within the noise. A request diff shows exactly what was sent. Change more than one dial and the scorecard says the result is confounded.
+
+<Figure name="lab-score" alt="A Lab scorecard for qwen2.5:7b and temperature: pass rate, repair rate, tokens per second, latency, prompt tokens and steps for A and B, with deltas labelled within noise or clear of the noise." />
+
+### Recall
+
+The [recall map](/docs/glossary#recall-map) plants one fact at several depths in prompts of several lengths and draws whether the model still finds it. It runs in the background a cell at a time and can be cancelled.
+
+### Board
+
+A leaderboard of your own probe and Lab runs on this Mac: model, quantization, tokens per second, [time to first token](/docs/glossary#ttft), memory from Ollama, probe score and when you last ran it. An optional column shows watt-hours per passed probe. Filter to models that fit and score above a line you choose.
+
+<Figure name="board" alt="Test › Board: qwen2.5:7b, mistral:7b, llama3.1:8b and phi3:mini with quantization, tokens per second, time to first token, memory, probe score and watt-hours per passed probe." />
+
+### Cards
+
+Save a probe scorecard, a bake-off or a Lab result as a card: the question, the dials, the verdict, a small chart, the fingerprint when the run measured one, and the facts needed to run it again, from the model digest and quantization to the chip, memory and OS. Export JSON or a PNG. Open a card someone else exported and re-run it here. The comparison says **similar** or **different**, never identical, because the same settings can diverge across hardware even at temperature 0.
+
+### Packs
+
+The built-in suite ships as a pack. Add another from a folder or a Git URL: a manifest with a name, version, author, categories and a line about what each probe teaches. Packs are JSON and TOML only. Outrein never runs code from one, and asks before copying it. A probe that checks code uses Outrein's own Python checker inside its sandbox.
+
+## Runs
+
+Runs is a debugger for every chat, comparison, probe, bake-off, fork and Lab trial.
+
+<Figure name="runs-fork" alt="Runs: a fork beside the original run, both turns side by side, lanes for setup, model turns and tool calls on a timeline, and a model turn's messages and options." />
+
+- **Lanes** show setup, model turns, tool calls, results, repairs and verify, sized by duration. <Kbd>←</Kbd> <Kbd>→</Kbd> step and <Kbd>Space</Kbd> plays.
+- **Every model step keeps the exact request**: the messages, tool schemas and options sent, plus the server's prompt and reply counts.
+- **The context meter** shows system, tools, history and reply against the window, and flags a prompt the server truncated.
+- **Fork** from a model step: edit the system prompt, a message, a tool result or a sampling setting, and re-run from there on a temporary copy of the folder. Your folder changes only if you stage the result for review.
+- **Repairs** open the raw model text with the first bad character marked, what the schema expected, and what the harness sent back. **Failures** collects them across runs.
+
+### Cost
+
+A run, a probe suite, a bake-off, a Lab experiment and a card can show what the local work cost: watt-hours from the recorded time and a wattage, electricity at a price you set, and the same token counts at public list prices. The wattage is yours, a short powermetrics sample when that works without administrator rights, or a per-chip default. Prices live in a local table with an as-of date and a source, and Outrein doesn't fetch them. Every figure is labelled estimate or measured, and the assumptions are one click away. Set the wattage and price in **Settings › Advanced › Cost and energy**.
+
+## The token lens
+
+With the token lens on, any reply can be read token by token. A faint token was nearly certain. A heavy underline is where the model hesitated, which is usually where it goes wrong. Click a token to see the alternatives the server weighed, with a bar and a percent each.
+
+
+The strip shows mean confidence, the lowest-confidence spans and a [perplexity](/docs/glossary#perplexity) estimate. On a reply you can also guess the next word before revealing the model's top choices. It uses [log probabilities](/docs/glossary#logprobs), which Ollama sends since 0.12.11. A reply saved without them says so instead of pretending the model was certain. It's on by default in **Settings › Models**.
+
+## Lessons
+
+Lessons are short readings that open the screens already in the app with the dials preset: temperature in the Lab, token confidence, quantization against the leaderboard, context and lost-in-the-middle on the recall map, tool calling in Runs, and fingerprinting. Each ends with a try step and one check question. Progress stays on your Mac. Find them under Model Lab or in ⌘K.

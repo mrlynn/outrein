@@ -1,14 +1,16 @@
 import { Box, Button, Link } from "@mui/material";
-import { Logo } from "@/art/Logo";
+import { Logo, wordmarkFont } from "@/art/Logo";
 import { DOWNLOAD_URL } from "@/lib/links";
 
 const LINKS = [
-  ["Demo", "#demo"],
-  ["Features", "#features"],
-  ["Local first", "#local"],
+  ["Demo", "/#demo"],
+  ["Features", "/#features"],
+  ["Local first", "/#local"],
+  ["Docs", "/docs"],
+  ["About", "/about"],
 ] as const;
 
-export function Nav() {
+export function Nav({ wide = false }: { wide?: boolean }) {
   return (
     <Box
       component="header"
@@ -22,21 +24,22 @@ export function Nav() {
         borderBottom: "1px solid color-mix(in srgb, var(--oh-separator) 70%, transparent)",
       }}
     >
-      <Box component="nav" aria-label="Main" sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2, sm: 3 }, height: 60, display: "flex", alignItems: "center", gap: 3 }}>
+      <Box component="nav" aria-label="Main" sx={{ maxWidth: wide ? 1440 : 1200, mx: "auto", px: { xs: 2, sm: 3 }, height: 60, display: "flex", alignItems: "center", gap: { xs: 1, sm: 1.5, md: 3 } }}>
         <Link href="/" underline="none" sx={{ display: "flex", alignItems: "center", gap: 1, color: "var(--oh-mark)" }} aria-label="Outrein home">
           <Logo size={28} />
-          <Box component="span" sx={{ fontWeight: 700, fontSize: 21, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
+          <Box component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, fontSize: 21, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
             Outrein
           </Box>
         </Link>
         <Box sx={{ flex: 1 }} />
-        <Box sx={{ display: { xs: "none", sm: "flex" }, gap: 3 }}>
+        <Box sx={{ display: { xs: "none", sm: "flex" }, gap: { sm: 1.5, md: 3 } }}>
           {LINKS.map(([label, href]) => (
             <Link key={href} href={href} underline="none" sx={{ color: "var(--oh-label-2)", fontSize: 15, "&:hover": { color: "var(--oh-label)" } }}>
               {label}
             </Link>
           ))}
         </Box>
+        <Link href="/about" sx={{ display: { sm: "none" }, color: "var(--oh-label-2)", fontSize: 14 }}>About</Link>
         <Button variant="contained" href={DOWNLOAD_URL} size="small" sx={{ minHeight: 36, fontSize: 15, px: 2 }}>
           Download
         </Button>

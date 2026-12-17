@@ -20,6 +20,7 @@ mod cost;
 mod db;
 mod desk;
 mod diff;
+mod dreammap;
 mod dreams;
 mod error;
 mod facts;
@@ -2607,6 +2608,12 @@ fn sleep_night(state: State<'_, AppState>, id: String) -> AppResult<night::Night
     let conn = state.db.lock().unwrap();
     night::mark_seen(&conn, &id)?;
     night::night_detail(&conn, &id)
+}
+
+/// The map of one night for the Dream Journal: what it read, learned, and linked.
+#[tauri::command]
+fn sleep_night_map(state: State<'_, AppState>, id: String) -> AppResult<dreammap::DreamMap> {
+    dreammap::night_map(&state.db.lock().unwrap(), &id)
 }
 
 #[tauri::command]
@@ -5606,6 +5613,7 @@ pub fn run() {
             wake_up,
             sleep_nights,
             sleep_night,
+            sleep_night_map,
             sleep_pending_count,
             sleep_decide,
             sleep_undo,

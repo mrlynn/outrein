@@ -1,6 +1,6 @@
 import { Box, Button, Link, Typography } from "@mui/material";
 import AppleIcon from "@mui/icons-material/Apple";
-import { Logo } from "@/art/Logo";
+import { Logo, wordmarkFont } from "@/art/Logo";
 import { Pip } from "@/art/pip/Pip";
 import { DOWNLOAD_URL, SOURCE_URL } from "@/lib/links";
 
@@ -19,13 +19,13 @@ export function Closing() {
   );
 }
 
-export function Footer() {
+export function Footer({ weatherCredit = true }: { weatherCredit?: boolean } = {}) {
   return (
     <Box component="footer" sx={{ borderTop: "1px solid var(--oh-separator)" }}>
       <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2.5, sm: 3 }, py: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, color: "var(--oh-label-2)", fontSize: 14 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Logo size={22} />
-          <Typography component="span" sx={{ fontWeight: 700, color: "var(--oh-label)" }}>
+          <Typography component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, color: "var(--oh-label)" }}>
             Outrein
           </Typography>
         </Box>
@@ -33,12 +33,19 @@ export function Footer() {
           © 2026 Michael Lynn · MIT licensed
         </Typography>
         <Box sx={{ flex: 1 }} />
+        <Link href="/about" underline="hover" sx={{ color: "inherit" }}>About</Link>
+        <Link href="/docs" underline="hover" sx={{ color: "inherit" }}>
+          Docs
+        </Link>
+        <Link href="/docs/glossary" underline="hover" sx={{ color: "inherit" }}>
+          Glossary
+        </Link>
         <Link href={SOURCE_URL} underline="hover" sx={{ color: "inherit" }}>
           Source on GitHub
         </Link>
-        <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
+        {weatherCredit && <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
           The sky up top is Philadelphia&apos;s, from Open-Meteo.
-        </Typography>
+        </Typography>}
       </Box>
     </Box>
   );

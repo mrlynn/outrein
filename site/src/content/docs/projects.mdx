@@ -1,0 +1,128 @@
+A chat is good for a question. A project is for work that lasts: a game you're building, a site, a garden plan. It keeps a goal, a folder, instructions and files that every chat in it shares, plus a **brief** every chat reads first, a **wiki** the model maintains, and **threads** that work on their own branch while you do something else.
+
+## Make a project
+
+Click **New project** in the sidebar.
+
+<Figure name="new-project" alt="The New Project dialog: a name, 'What are you trying to get done?' with a goal about a Breakout game for iPad, and a folder." />
+
+<Steps>
+
+1. **Name it.** Long names get a short name for the sidebar, which the project's model can suggest. **Shorten Name** in the project's menu does it later.
+
+2. **Say what you're trying to get done.** This goal is what every chat reads and what first steps are planned from. You can change it later.
+
+3. **Choose a folder**, or none. With none, each chat gets its own scratch folder.
+
+</Steps>
+
+Outrein then reads the goal and takes a quick look at the folder, and suggests a first **brief**, the command that checks the work when one is obvious, and two or three **first steps**. Nothing starts on its own. Each first step waits on the project page until you start it or dismiss it. The call asks for JSON with no tools, so 8B and 9B models manage it, and if a model's answer can't be used, the project still gets steps from its goal.
+
+## The project page
+
+A project's page has five tabs.
+
+<Figure name="project-desk" alt="The Garden project page on Overview: the project chat with a suggested thread to find blight-resistant tomatoes, the brief, and a six-page wiki." />
+
+| Tab | What's there |
+| --- | --- |
+| **Overview** | The project chat when it's on, first steps, threads, the project's chats, the brief, the project at a glance, and the wiki's pages. |
+| **Wiki** | The wiki's pages, rendered in place, with search, editing and sources. |
+| **Library** | Files you added, files the project's chats made, and the wiki's sources. |
+| **Self-improvement** | [Ratchet](/docs/ratchet): the charter, the backlog and runs. |
+| **Settings** | The name, goal, instructions, model and folder, the working style, how the prompt fits the window, plugins and usage. |
+
+New chats in a project start in its folder with its model. **Instructions** are rules every chat follows, such as style or what not to touch.
+
+## The brief
+
+The brief is a short page with the project's status and the few facts and decisions every chat must know: where the code is, how to check the work, what not to touch. It lives in the wiki at `pages/brief.md`, so it gets the wiki's index, log and undo.
+
+Unlike other wiki pages, the brief is always in the prompt, within its share of the model's window. When a thread stops, the model is asked what a later thread must know, and those lines go under **Recent** in the brief. [Sleep](/docs/sleep) keeps it current too.
+
+### Fitting a small window
+
+Each layer of the prompt, from memory to instructions to files to the wiki index, gets a share of the model's real context window, with a ceiling. A big window behaves as before, and an 8K one stays usable. The project's Settings tab shows the plan as numbers: what each layer would take in full, what it gets, and what's left for the chat.
+
+## Threads
+
+A thread is a project's piece of work: a chat that starts from a brief, has a state, and writes a short report when it stops. Start one from **New thread** on the Overview, with what it should do.
+
+- **Its own branch.** In a project whose folder is a git repository, each thread works in its own [worktree](/docs/glossary#worktree) on an `outrein/…` branch. Threads never edit your checkout or each other.
+- **One at a time.** Only one big model fits in memory, so a project runs one thread at a time. The rest wait as **Queued**, and the next starts when the working one stops.
+- **Review.** A thread that changed files ends **Ready for review**. **Merge** brings its branch in. **Discard** throws it away.
+- **States.** Working, Queued, Ready for review, Done, Failed and Stopped.
+
+Threads ask for approvals the way your tool settings say, unless the project's working style lets them edit on their own branch without asking. Computer use isn't offered in threads.
+
+## The project chat
+
+Turn on **Project chat** in the project's working style to talk to the project as a whole. It reads the goal, the brief and one short card per thread, never a thread's transcript, so a small model can run it. Ask it for work and it suggests or queues threads. Tell it something to keep and it can remember a line in the brief.
+
+The project chat answers in a fixed JSON shape. A model that can't write it still answers in plain text, and nothing is started: routing never depends on the model being good.
+
+### Working style
+
+Three dials decide how much happens without asking.
+
+| Dial | Choices |
+| --- | --- |
+| **Check in with me** | **Rarely**: threads on their own branch edit files without asking, and nothing reaches your folder until you merge. **When it matters**: threads ask the way your tool settings say. **Often**: new threads show a plan for you to approve before they change anything. |
+| **Start new threads** | **Only when I ask**: it suggests threads and you press Start. **When it helps**: it queues threads when you ask for work, and never stops one. **Freely**: it may queue and stop threads on its own. |
+| **Updates** | **Brief**: short replies, and posts only when a thread needs review or fails. **Normal**: posts when a thread finishes, needs review or fails. **Detailed**: longer replies, and posts every time a thread starts or stops. |
+
+You can give the project chat its own model.
+
+## The wiki
+
+A project can keep a wiki: Markdown pages the model reads before it works and updates as it learns. The idea comes from Andrej Karpathy's [LLM wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). The model doesn't reread raw material in every chat. It files what it learns into short pages and keeps an index, so a small window pays for the index and the few pages a task needs.
+
+<Figure name="project-wiki" alt="The Garden wiki: a page list with Overview, Bed plan, Soil and compost and Drip irrigation, and the Garden overview page rendered beside it." />
+
+New projects start with the wiki on. For an older one, click **Start a wiki** on its page.
+
+### What the model gets
+
+In a chat inside a project with its wiki on, the system prompt explains the wiki and includes its index. Three tools, all set to Allow:
+
+- `wiki_read` reads a page, a source, the index, the log or the rules.
+- `wiki_search` returns lines in pages and sources that contain every word.
+- `wiki_write` creates, replaces or appends to a page, updates its index line and logs it. It can't write under `sources/` or outside the wiki.
+
+The model is told to read the pages that bear on a task first, to file what will still matter later, and to fix a page in the same turn when the files show it's wrong.
+
+### Ingest, query, lint
+
+- **Ingest.** **Add sources…** takes PDFs, text and Markdown. **Ingest in a new chat** opens a chat that reads each source, writes a summary page and updates the pages it touches.
+- **Query.** Ask in any project chat. The model reads the index and pages first.
+- **Lint.** **Check the wiki** opens a chat that looks for contradictions, stale claims, missing pages and missing links, and fixes them.
+
+### Where it lives
+
+Each wiki is a folder in the app's data folder, so it never mixes with your code. **Show in Finder** opens it, and you can point Obsidian at it.
+
+| File | What it holds |
+| --- | --- |
+| `index.md` | One line per page, grouped by category. |
+| `log.md` | An append-only log of every change. |
+| `pages/` | The wiki itself. |
+| `sources/` | Raw material as text. The model reads these but never changes them. |
+| `SCHEMA.md` | The conventions, which you can change under **Rules**. |
+
+You can open, edit or delete any page by hand. Saving goes through the same path as `wiki_write`, so the index and log stay right.
+
+## The library
+
+The **Library** tab lists what the project has to work from:
+
+- **Added**: files you dropped on the project. A **pinned** file is pasted into every chat's prompt. An unpinned one is only named there and found with `library_search`, so a 40-page spec doesn't eat a small model's window.
+- **Made in this project**: files the project's chats and threads wrote, and images they saved.
+- **Sources**: the wiki's sources.
+
+## Usage
+
+Locally tokens are free and time isn't, so the Usage card on the Settings tab leads with time: the last 14 days, the slowest chats, and a breakdown per model.
+
+## Plugins per project
+
+The **Plugins** card on a project's Settings tab has one switch per plugin for that project. If the folder has a `.claude/settings.json` with `enabledPlugins`, as Claude Code teams commit it, the card lists those plugins with a button to turn each on, install it or add its marketplace. Nothing installs from the file by itself. See [Plugins](/docs/skills-and-plugins#plugins).
