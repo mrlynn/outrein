@@ -27,5 +27,5 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
-[Unreleased]: https://github.com/mrlynn/openharness/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/mrlynn/openharness/releases/tag/v0.1.0
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0

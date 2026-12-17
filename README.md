@@ -6,7 +6,7 @@
   </picture>
 </h1>
 
-[![Latest release](https://img.shields.io/github/v/release/mrlynn/openharness?label=download&logo=apple&color=2f6f6a)](https://github.com/mrlynn/openharness/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/mrlynn/outrein?label=download&logo=apple&color=2f6f6a)](https://github.com/mrlynn/outrein/releases/latest)
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-555)](#install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
@@ -16,7 +16,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 ## Install
 
-**[Download Outrein for Mac](https://github.com/mrlynn/openharness/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), or browse every version on the [Releases](https://github.com/mrlynn/openharness/releases) page.
+**[Download Outrein for Mac](https://github.com/mrlynn/outrein/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), or browse every version on the [Releases](https://github.com/mrlynn/outrein/releases) page.
 
 Open the `.dmg` and drag Outrein to Applications. You also need a local model server running, such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
 
