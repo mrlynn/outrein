@@ -6,6 +6,7 @@ import BoltIcon from "@mui/icons-material/BoltRounded";
 import { QuickCheck } from "./QuickCheck";
 import { bestFitSize } from "./checkLogic";
 import TrendingIcon from "@mui/icons-material/TrendingUpRounded";
+import PickIcon from "@mui/icons-material/StarRounded";
 import RefreshIcon from "@mui/icons-material/RefreshRounded";
 import { api, type PullEvent, type Release, type ReleaseFeed } from "../api";
 import { EmptyNote, ErrorNote, FitPill, formatBytes, openLink } from "../components/learn";
@@ -51,8 +52,12 @@ export function ReleaseList({
   const lenses = yours ? [LENSES[0], { id: "yours" as const, label: yours.label }, ...LENSES.slice(1)] : LENSES;
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (feed?.releases ?? []).filter((r) => (lens === "yours" ? !!yours?.test(r) : inLens(r, lens)) && (!q || r.repo.toLowerCase().includes(q)));
+    return (feed?.releases ?? []).filter(
+      (r) => (lens === "yours" ? !r.tooBig && !!yours?.test(r) : inLens(r, lens)) && (!q || r.repo.toLowerCase().includes(q)),
+    );
   }, [feed, lens, query, yours]);
+  const tooBig = useMemo(() => (feed?.releases ?? []).filter((r) => r.tooBig).length, [feed]);
+  const budget = feed ? `${Math.round(feed.vetBudgetGb)} GB` : "";
   const groups = useMemo(() => groupReleases(rows, now), [rows, now]);
 
   return (
@@ -80,6 +85,7 @@ export function ReleaseList({
             }}
           >
             {option.label}
+            {option.id === "too-big" && tooBig > 0 ? ` (${tooBig})` : ""}
           </Box>
         ))}
         <Box sx={{ flex: 1 }} />
@@ -127,10 +133,23 @@ export function ReleaseList({
         </Box>
       )}
 
+      {feed && lens === "too-big" && rows.length > 0 && (
+        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mb: 2, maxWidth: 640, lineHeight: 1.5 }}>
+          These need more than the {budget} {feed.vetBudgetTypical ? "a typical 64 GB Mac" : "this Mac"} can give a model at Q4_K_M, with
+          room for the cache. They are never featured.
+        </Typography>
+      )}
+
       {feed && rows.length === 0 && (
         <EmptyNote
-          title="Nothing new here yet"
-          body={lens === "all" ? "No open-weight releases in the last 60 days showed up." : "Try another lens, or check back after the next release."}
+          title={lens === "too-big" ? "Everything here fits" : "Nothing new here yet"}
+          body={
+            lens === "too-big"
+              ? "No release in the feed needs more memory than this Mac has."
+              : lens === "all"
+                ? "No open-weight releases in the last 60 days showed up."
+                : "Try another lens, or check back after the next release."
+          }
         />
       )}
 
@@ -163,7 +182,9 @@ export function ReleaseList({
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 1, maxWidth: 640, lineHeight: 1.5 }}>
           Newest Hugging Face uploads from the labs you follow (Settings › Models), anything trending there, and the newest
           models in the Ollama library. Quantized copies are folded into
-          the release; open one to pull a version that fits.
+          the release; open one to pull a version that fits. Picks, marked with a star, run on{" "}
+          {feed.vetBudgetTypical ? "a typical 64 GB Mac" : "this Mac"}: a GGUF or MLX version exists, and at Q4_K_M they fit in
+          the {budget} it has for models.
           {feed.failed.length > 0 ? ` ${feed.failed.length} source${feed.failed.length === 1 ? "" : "s"} did not answer.` : ""}
         </Typography>
       )}
@@ -209,7 +230,8 @@ function ReleaseRow({
         component="button"
         type="button"
         onClick={onOpen}
-        aria-label={`${ollama ? (expanded ? "Close" : "Show") : "Open"} ${release.name}, ${ollama ? "updated" : "released"} ${releaseAge(release.releasedAt, now)}`}
+        title={release.vetting ?? undefined}
+        aria-label={`${ollama ? (expanded ? "Close" : "Show") : "Open"} ${release.name}${release.featured ? ", a pick for this Mac" : ""}, ${ollama ? "updated" : "released"} ${releaseAge(release.releasedAt, now)}`}
         aria-expanded={ollama ? expanded : undefined}
         sx={{
           display: "flex",
@@ -240,6 +262,9 @@ function ReleaseRow({
             <Typography sx={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em" }} noWrap>
               {release.name}
             </Typography>
+            {release.featured && (
+              <PickIcon aria-hidden sx={{ fontSize: 17, color: "var(--oh-accent)", flexShrink: 0 }} />
+            )}
             {isNew && (
               <Box component="span" sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
                 New
@@ -250,6 +275,9 @@ function ReleaseRow({
             {releaseMeta(release)}
             {release.community ? " · community" : ""}
           </Typography>
+          {release.tooBig && release.vetting && (
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.25 }}>{release.vetting}</Typography>
+          )}
           {release.summary && (
             <Typography
               sx={{

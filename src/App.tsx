@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -144,7 +144,10 @@ function chatOrder(conversations: Conversation[]): Conversation[] {
   });
 }
 
+const AboutOutrein = lazy(() => import("./components/AboutOutrein"));
+
 type CommandId =
+  | "about"
   | "new-chat"
   | "new-comparison"
   | "export-chat"
@@ -314,6 +317,7 @@ export default function App() {
   selectedIdRef.current = selectedId;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   const openSettings = (tab?: SettingsTab) => {
@@ -1471,6 +1475,7 @@ export default function App() {
     "export-chat": () => {
       if (selectedId) exportChat(selectedId);
     },
+    about: () => setAboutOpen(true),
     settings: () => setSettingsOpen(true),
     palette: () => setPaletteOpen((o) => !o),
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
@@ -1671,6 +1676,7 @@ export default function App() {
       { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
+      { id: "a-about", section: "Actions", title: "About Outrein", icon: <PersonIcon />, run: () => setAboutOpen(true) },
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
       ...(
         [
@@ -2435,6 +2441,7 @@ export default function App() {
             ) : pageProject ? (
               <ProjectView
                 project={pageProject}
+                onSuggestName={(text, goal) => api.shortProjectName(text, goal, pageProject.model ?? (model || null))}
                 onOpenLogbook={() => openJournal("latest", "logbook")}
                 chats={conversations.filter((c) => c.projectId === pageProject.id && !c.archivedAt)}
                 models={models}
@@ -2904,6 +2911,8 @@ export default function App() {
         onClose={() => setCreatingProject(false)}
         onCreate={createProject}
         onChooseFolder={chooseProjectFolder}
+        onSuggestName={(text, goal) => api.shortProjectName(text, goal, model || null)}
+        modelLabel={model ? modelName(model) : undefined}
       />
       <DeleteProjectDialog
         project={deletingProject?.project ?? null}
@@ -2921,6 +2930,7 @@ export default function App() {
         onClose={() => setSleepDialog(false)}
         onSleep={goToSleep}
       />
+      {aboutOpen && <Suspense fallback={null}><AboutOutrein close={() => setAboutOpen(false)} /></Suspense>}
       {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
       <ProfilesDialog

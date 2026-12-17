@@ -1,0 +1,108 @@
+People don't file what they learned during the day while they're still busy. They sleep on it. Outrein does the same. While it sleeps, it reads the chats you had since it last slept, pulls out the facts and decisions worth keeping, files project facts into the wikis you've turned on, and leaves changes to your memory for you to check in the morning.
+
+Nothing it learns is taken on faith. Every proposal is checked against the real text of the messages it came from, and a night never changes your memory by itself.
+
+## Put it to sleep
+
+- Click the **moon** in the sidebar, or use **Go to Sleep** in ⌘K or the [menu bar](/docs/menu-bar).
+- Pick the model and when it should wake up: after 30 minutes, an hour, two hours, or when it's done.
+- Choose whether it should wait for a chat that's still running, and whether it may sleep on battery.
+
+<Figure name="go-to-sleep" alt="The Go to Sleep dialog: it reads your chats from the last 7 days, files project facts into wikis that are on and saves memory changes for the morning. A model picker, Wake up after 30 minutes, 1 hour, 2 hours or Until it's done, and Sleep even on battery." />
+
+The first night reads the last 7 days. After that, each night starts where the last one stopped, so a chat with nothing new costs nothing.
+
+## While it sleeps
+
+The window goes dark and shows the land at night, with the lighthouse lit and Pip asleep.
+
+<Figure name="sleep" alt="The Sleep screen: a night sky over an engraved harbour and lighthouse, project names as stars, Pip asleep, 'Asleep · Sorting the day · 9 of 25', and Wake Up." caption="Each project is a star. The line under Pip says what the night is doing." />
+
+A night goes through four stages, named after sleep and shaped by small context windows:
+
+<Steps>
+
+1. **Settle.** Gather the chats that changed since the last night. No model calls. Everything goes through a secret scrubber first, which removes API keys, tokens, private keys and passwords in URLs.
+
+2. **Sort.** One digest per chat, with long chats read in pieces that fit the model's window: a summary, and items that are each a fact, decision, preference, procedure or question, scoped to you, a project or the chat, and citing the messages they came from.
+
+3. **Consolidate.** Personal items are weighed against your saved memories: add, update, merge or retire. Project items become wiki page proposals.
+
+4. **Verify.** A separate short call checks each proposal against the real text of the messages it cites. Anything unsupported is dropped, with the reason.
+
+</Steps>
+
+Before sorting, a night also rechecks facts it filed earlier. When the files a fact was about have changed, the fact is retired and its wiki line is struck through.
+
+**Wake Up** or <Kbd>Esc</Kbd> stops the night. It finishes up and saves what it has.
+
+## The Dream Journal
+
+The Dream Journal is where each night is recorded. Open it from the sidebar. A badge shows when something waits for you.
+
+Each night has:
+
+- **The night**: when it ran, how long, how many chats it read, and whether it finished, was woken early or didn't go well.
+- **What it learned**: the facts it filed, page by page and project by project. **Undo This Night** puts a project's wiki pages back the way they were.
+- **Morning review**: the memory changes it proposes.
+
+### Morning review
+
+Each proposal is a new memory, an update to one, a merge of two, or forgetting one. For each you can:
+
+| Choice | What happens |
+| --- | --- |
+| **Keep** | The change is made. |
+| **Edit** | Change the text, then keep it. |
+| **No** | It isn't kept. |
+| **Wrong** | It isn't kept, and later nights are told it isn't true so they won't suggest it again. |
+
+### Facts for projects without a wiki
+
+A night writes straight into a project's wiki only when that wiki is on. Facts for other projects, and for chats outside any project, are held in the journal. **Turn On the Wiki and File N Facts** files them in one step.
+
+When a fact goes into a page that already exists, the night only appends a dated section. Nothing you wrote is ever rewritten, and each wiki is copied before the night's first write so it can be undone.
+
+## The agent knows it slept
+
+Every chat gets a short note about Sleep in its system prompt, and a read-only `dream_journal` tool. Ask "what did you dream about last night?" and the model can look it up and tell you.
+
+## Settings
+
+**Settings › Sleep** decides when Outrein sleeps and what it may touch.
+
+<Figure name="sleep-settings" alt="Settings › Sleep: On a schedule at 02:00 every day, When I'm away after 60 minutes, the model, Read chats with, Spot repeats with, and Only when plugged in." />
+
+### When it sleeps
+
+- **On a schedule**: a time and the days of the week. If the Mac is busy or asleep then, it still starts within 3 hours.
+- **When I'm away**: after a set time with no typing, clicks or chat replies in Outrein. It sleeps once, then waits until you come back.
+- **Only when plugged in**: on battery, scheduled and idle nights wait, and Go to Sleep asks first.
+
+Sleeping on its own needs a model picked here.
+
+### How it sleeps
+
+- **Model**: the model that runs the night. Larger models file more facts.
+- **Read chats with**: an optional smaller model for the Sort stage. It helps when the main model is large and dense. The main model still consolidates and checks.
+- **Spot repeats with**: an optional Ollama [embedding model](/docs/glossary#embedding-model), such as `nomic-embed-text`, that folds repeated items together and matches facts it already knows.
+
+### What it may change
+
+- **File facts into project wikis that are on**, with each night undoable. The default.
+- **Hold every fact in the Dream Journal for me**, so nothing is written until you file it.
+
+### What it reads
+
+- **Chats outside projects**: whether chats with no project are read.
+- **Projects to dream about**: limit nights to some projects.
+- To leave one chat out, use **Don't Dream About This Chat** in its menu.
+
+## From the command line
+
+```sh
+outrein sleep -m ollama::qwen3:8b            # a real night, the same one the app runs
+outrein sleep --dry-run -m ollama::qwen3:8b  # what a night would propose; writes nothing
+```
+
+A dry run prints the memory and wiki changes a night would make, with timings, and changes nothing. See [the command line](/docs/cli#sleep).

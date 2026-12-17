@@ -4,15 +4,23 @@ import SparkIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import PrevIcon from "@mui/icons-material/ChevronLeftRounded";
 import NextIcon from "@mui/icons-material/ChevronRightRounded";
 import type { Release } from "../api";
+import { formatBytes } from "../components/learn";
 import { releaseMeta } from "./ReleaseList";
 import { releaseAge } from "./releases";
 
 const ROTATE_MS = 7000;
 
-/** The releases the ticker shows: lab releases and trending ones first, newest first. */
+/**
+ * The releases the ticker features: only picks, which run on this Mac (a GGUF
+ * or MLX version, or the Ollama library, and they fit in its memory at
+ * Q4_K_M). Best score first, then newest. Empty when nothing qualifies: the
+ * ticker never falls back to a model this Mac cannot run.
+ */
 export function tickerPicks(rows: Release[], max = 6): Release[] {
-  const notable = rows.filter((r) => !r.community || r.trending);
-  return (notable.length > 0 ? notable : rows).slice(0, max);
+  return rows
+    .filter((r) => r.featured && !r.tooBig)
+    .sort((a, b) => b.score - a.score || b.releasedAt.localeCompare(a.releasedAt))
+    .slice(0, max);
 }
 
 function prefersReducedMotion(): boolean {
@@ -129,7 +137,8 @@ export function ReleaseTicker({
               {current.name}
             </Typography>
             <Typography noWrap sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>
-              {releaseMeta(current)} · {releaseAge(current.releasedAt, now)}
+              {releaseMeta(current)}
+              {current.estimateBytes != null ? ` · ~${formatBytes(current.estimateBytes)}` : ""} · {releaseAge(current.releasedAt, now)}
             </Typography>
           </Box>
         </Box>

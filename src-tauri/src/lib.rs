@@ -20,6 +20,7 @@ mod cost;
 mod db;
 mod desk;
 mod diff;
+mod dreammap;
 mod dreams;
 mod error;
 mod facts;
@@ -77,6 +78,7 @@ mod rules;
 mod scratch;
 mod search;
 mod secrets;
+mod shortname;
 mod skillpacks;
 mod skills;
 mod sleep;
@@ -92,6 +94,7 @@ mod trace;
 mod transcript;
 mod usage;
 mod verify;
+mod vetting;
 mod vision;
 mod websearch;
 mod wiki;
@@ -2607,6 +2610,12 @@ fn sleep_night(state: State<'_, AppState>, id: String) -> AppResult<night::Night
     night::night_detail(&conn, &id)
 }
 
+/// The map of one night for the Dream Journal: what it read, learned, and linked.
+#[tauri::command]
+fn sleep_night_map(state: State<'_, AppState>, id: String) -> AppResult<dreammap::DreamMap> {
+    dreammap::night_map(&state.db.lock().unwrap(), &id)
+}
+
 #[tauri::command]
 fn sleep_pending_count(state: State<'_, AppState>) -> AppResult<usize> {
     night::pending_count(&state.db.lock().unwrap())
@@ -3049,6 +3058,24 @@ fn create_project(
         )?;
     }
     Ok(p)
+}
+
+/// Proposes a short name (2 to 4 words) for a long project name, with the
+/// model when one is set up and a heuristic when not (shortname.rs). Never fails.
+#[tauri::command]
+async fn short_project_name(
+    state: State<'_, AppState>,
+    text: String,
+    goal: Option<String>,
+    model: Option<String>,
+) -> AppResult<shortname::ShortName> {
+    Ok(shortname::suggest(
+        &state,
+        model.as_deref(),
+        &text,
+        goal.as_deref().unwrap_or(""),
+    )
+    .await)
 }
 
 #[derive(Serialize)]
@@ -5540,6 +5567,7 @@ pub fn run() {
             new_project_chat,
             project_context,
             kickoff_project,
+            short_project_name,
             ratchet_menu,
             ratchet_get,
             ratchet_begin,
@@ -5663,6 +5691,7 @@ pub fn run() {
             wake_up,
             sleep_nights,
             sleep_night,
+            sleep_night_map,
             sleep_pending_count,
             sleep_decide,
             sleep_undo,

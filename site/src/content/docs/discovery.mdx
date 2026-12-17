@@ -1,0 +1,66 @@
+New open-weight models come out every week, and the one that beats what you run might be a day old. Outrein keeps a feed of new releases, puts forward the ones that will actually run on your Mac, and lets you check one against your current model in a few minutes.
+
+## Where to see new releases
+
+- **Home.** A quiet line under the composer walks through the newest featured releases. Arrows step through it, hovering pauses it, and clicking opens the model. It stands still with Reduce Motion. Turn it off with **Settings › General › Show new open models on Home**.
+- **Models › New releases.** The full list, newest first, grouped by This week, Earlier this month and Older. Rows you haven't seen carry a **New** mark.
+- **The menu bar.** A **New Models** row with a count when there's something you haven't looked at.
+- **A weekly note.** **Settings › General › Tell me about new coding models each week** sends at most one notification a week naming new coding models and new models like the one you use. It's off by default.
+
+<Figure name="releases" alt="Models › New releases: lenses for All, Like qwen4-coder, Coding, Reads images, Fits my memory, On Ollama and Too big for this Mac, with Qwen4-Coder-30B and qwen4-coder this week and Devstral-Small-2-24B earlier this month." />
+
+## Where releases come from
+
+- **Labs you follow.** The newest repos on Hugging Face from a watchlist of labs that publish open weights, such as Qwen, Mistral, Google, Meta, DeepSeek, Microsoft, NVIDIA and IBM. Edit the list in **Settings › Models › New releases**: type a Hugging Face user or organisation, or paste a link.
+- **Trending.** What the Hub ranks as trending among text and vision models, if it was created in the last 60 days, so a community release that takes off shows up even if its lab isn't on your list.
+- **The Ollama library.** The newest models on ollama.com, marked **On Ollama**, which you can pull in one step.
+
+Quantized copies, adapters and merges are folded away so one release is one row. Everything is cached, refreshed in the background every 6 hours, and still there when you're offline. When Hugging Face can't be reached, the list says so and shows the saved copy.
+
+## What gets featured
+
+Outrein people run models on their own Macs, so a release is only **featured**, on Home and at the top of the list, when it runs there:
+
+- it has a GGUF or MLX version, or is in the Ollama library,
+- its size is known,
+- at [Q4_K_M](/docs/glossary#q4-k-m), with room for the cache, it fits in this Mac's model memory,
+- it isn't an uncensored re-upload or a merge.
+
+Among those, picks are ranked by fit, popularity, an instruct or tool-use focus, and who published them. The ticker only ever shows featured releases. If the Mac's memory isn't known, Outrein checks fit against a typical 64 GB Mac.
+
+## Lenses
+
+Lenses narrow the list:
+
+| Lens | Shows |
+| --- | --- |
+| **All** | Everything in the feed that runs here. |
+| **Like** your model | Releases in the same family or with the same strengths as the model you use. The default. |
+| **Coding** | Coding models, from names like coder, devstral or codestral. |
+| **Reads images** | Vision models. |
+| **Fits my memory** | Releases that fit this Mac. |
+| **On Ollama** | Releases in the Ollama library. |
+| **Too big for this Mac** | The ones that don't fit, kept out of everything else. |
+
+## Try one
+
+A release opens its model page, the same one Models uses, with its size, fit, license and the GGUF versions you can pull. From there:
+
+- **Compare with** your current model opens [Compare](/docs/model-lab#compare) with both, so "is this better than what I use?" is one click.
+- **Quick check** does the whole job for you.
+
+## Quick check
+
+<Figure name="quick-check" alt="Quick check for qwen4-coder: pulling qwen4-coder:30b, running eight quick probes on both models, then a verdict that qwen4-coder:30b passed 7 of 8 and qwen3:8b passed 5 of 8, with a table by category." />
+
+<Steps>
+
+1. **Run the quick check** on a release's page. Outrein pulls the model.
+
+2. It runs **eight quick probes** on the new model and on your current one: coding, tool calls, instructions, reasoning, structured output and a speed probe.
+
+3. You get a **verdict** in a sentence, and a table per category with tokens per second. **Try both in Compare** and **Open the Leaderboard** go further.
+
+</Steps>
+
+The results are ordinary probe runs, so they land in [Test › Board](/docs/model-lab#board) next to everything else you've measured.

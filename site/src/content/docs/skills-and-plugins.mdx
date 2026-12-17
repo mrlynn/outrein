@@ -1,0 +1,144 @@
+Outrein speaks the formats other agents already use. A **skill** is a folder with a `SKILL.md`, the format Claude Code, Cursor and Codex share. A **plugin** is a folder that brings skills, slash commands, MCP servers, helper agents and hooks together, in the layouts Claude Code and VS Code read. You don't have to write anything new for Outrein.
+
+## Skills
+
+A skill teaches the model one kind of task. Its `SKILL.md` starts with front matter, then the instructions:
+
+```md
+---
+name: release-notes
+description: Write release notes grouped by area from a list of merged changes.
+---
+
+Group the changes under Features, Fixes and Chores...
+```
+
+### Where skills come from
+
+- **Your library**, the app's skills folder. **Show library folder** in Settings opens it.
+- **The project's folder**: `.outrein/skills`, `.agents/skills` or `.claude/skills`. A project skill replaces a library skill with the same name.
+- **Skill packs** and **plugins**, below.
+
+### How the model uses them
+
+The system prompt lists only each skill's name and description, so a small window pays one line per skill. When a task matches, the model loads the full instructions with the `load_skill` tool. Each skill is either:
+
+- **Model can pick**: listed in the prompt, so the model can load it itself.
+- **Slash only**: you load it with `/name`. It costs nothing until then.
+
+<Figure name="skills" alt="Settings › Skills: Let the model load skills, three skills (/review, /release-notes and /repro) with Model can pick switches, and Skill packs with gstack installed." />
+
+### Slash commands
+
+Type `/` in the composer to see your skills. `/name` loads that skill for the message, and the rest of the message is what to apply it to. The load is saved in the chat like a tool call, so later turns keep it.
+
+<Figure name="slash" alt="A chat titled Review the CSV parser: the composer lists /review and /release-notes as you type /re." />
+
+To check whether a skill actually helps a model, use the **Skill** dial in the [Lab](/docs/model-lab#lab): it adds the skill to one side's system prompt and keeps the text it ran with.
+
+## Skill packs
+
+A skill pack is a GitHub repository, or a folder in one, full of skills. Some that work:
+
+| Pack | Paste this | What's in it |
+| --- | --- | --- |
+| gstack (Garry Tan) | `garrytan/gstack` | 73 skills, among them `/review`, `/qa` and `/ship`. |
+| pstack (Lauren Tan) | `https://github.com/cursor/plugins/tree/main/pstack` | 63 skills, most slash-only. |
+| Matt Pocock's skills | `mattpocock/skills` | 40 skills, such as `/code-review` and `/tdd`. |
+
+**Settings › Agent & Tools › Skills › Add from GitHub…** downloads the pack at one commit and lists every skill it found, with its size, its files and notes on what may not work here. **Read** shows any file. Nothing is installed until you press **Install**, and then only the skills you ticked.
+
+- Only text files are kept. Symlinks, binaries and files over 512 KB are left out and listed.
+- Nothing runs when a pack is installed or a skill loads. Claude Code's `` !`command` `` lines show as text.
+- Scripts that come with a skill are listed with a warning. The model could only run one through `run_shell`, which follows your permissions and the sandbox.
+- Pack skills start as slash only, so a 70-skill pack costs a small model nothing until you switch on Model can pick for the few you want.
+
+Only public repositories work, and GitHub allows 60 unauthenticated requests an hour.
+
+## Plugins
+
+A plugin is one folder that brings several things at once. Outrein doesn't have a plugin format of its own. It reads these layouts:
+
+| Layout | Manifest | Used by |
+| --- | --- | --- |
+| Claude Code | `.claude-plugin/plugin.json` | Claude Code, VS Code, Copilot |
+| Agent Plugins 1.0 | `plugin.json` at the root | VS Code, Cursor, Codex and others |
+| OpenPlugin | `.plugin/plugin.json` | older VS Code builds |
+| No manifest | `skills/`, `commands/`, `.mcp.json` | anything with that layout |
+
+### What a plugin brings
+
+| In the plugin | Becomes |
+| --- | --- |
+| `skills/*/SKILL.md` | Skills, starting as slash only. |
+| `commands/*.md` | Slash-only skills. `$ARGUMENTS` is what you type after `/name`. |
+| `.mcp.json` or `mcpServers` | [MCP servers](/docs/mcp), whose tools are named `<plugin>-<server>__<tool>` and ask before each use. |
+| `agents/*.md` | Helper agents offered through `delegate` when [subagents](/docs/chat-and-agents#subagents) are on. Claude's tool names are mapped to Outrein's, and `haiku` maps to the fast model, `sonnet` and `opus` to the heavy one. |
+| `hooks/hooks.json` | [Hooks](/docs/approvals-and-safety#hooks), through an adapter for Claude Code's format. Off until you turn them on. |
+
+### The Plugins page
+
+**Settings › Plugins** is laid out like Claude's plugin page.
+
+<Figure name="plugins" alt="Settings › Plugins: a search field, All, Plugins, Connectors and Skills filters, a notice about tool count, your plugins with their token cost and switches, and plugins from your marketplaces." />
+
+- **Search** filters your plugins, connectors, skills and marketplace entries.
+- **All, Plugins, Connectors, Skills** pick what the page shows.
+- **Add** installs a plugin from GitHub or a folder, adds a marketplace, a connector or a skill.
+- **Your plugins** lists each one with what it brings, about how many tokens it adds to each request, and a switch. Click a row for its servers, hooks, agents, settings and where it's on.
+- Below that, plugins from your marketplaces wait in a grid. Click one to install it.
+
+### Marketplaces
+
+A marketplace is a catalog of plugins, a `.claude-plugin/marketplace.json` in a repository, the format Claude Code, VS Code and Copilot read. Add one under **Add › Marketplace…** with `owner/repo`, a link, or a folder. With none yet, **Add Anthropic's marketplace** adds `anthropics/claude-plugins-official` in one click.
+
+<Figure name="plugin-market" alt="A marketplace's plugin list: Release Kit installed, Database Tools and docs-search with Install buttons, and IDE Bridge and Slack Notes marked Can't install here." />
+
+Plugins from GitHub sources install at a pinned commit. Plugins whose source would run a program on your Mac just to be found are never installed. Once a day Outrein looks for newer commits and marks **Update available**. Nothing installs on its own.
+
+### Trust
+
+- Skills, commands and agents are text. Nothing runs when they load.
+- Every MCP server a plugin brings starts **off**. The install dialog shows exactly what it runs, flags servers that download code when they start (`npx`, `uvx`…), and **Try it** starts one in a throwaway process to list its tools.
+- Hooks start off and are approved as a whole, with the scripts they name.
+- If a server's command or a hook's script changes later, it stops and shows **Changed** until you turn it on again.
+- Plugin tools go through the normal permission checks and start at Ask.
+
+### Settings and secrets
+
+A plugin can ask for settings with `userConfig`, as in Claude Code. The install dialog shows a form, and **Settings…** on the plugin changes them later. Values marked **sensitive** go to the macOS Keychain, never into the app's files. A skill sees `[KEY: kept secret]` instead of the value.
+
+### Per project
+
+A plugin is on everywhere to start. The **Where** button keeps it to some projects or out of some, and each project's Settings tab has a switch per plugin. Where a plugin is off, chats there don't get its tools, skills, agents or hooks.
+
+### What plugins cost
+
+Each plugin's row shows about how many tokens it adds to every request: its tools' definitions, the skills it lists, and its helper agents. Settings and each project warn when a request would carry more than about 40 tools, or when plugins take more than 15% of the context window, naming the costliest first.
+
+### Panels
+
+A plugin can add **panels**: small HTML pages that open beside a chat, declared under `extensions."com.outrein"` in its manifest. A panel runs in a sandboxed frame with no network, and talks to the app only through `window.outrein`:
+
+| Call | What it does |
+| --- | --- |
+| `theme()` | The app's colours and fonts, also set as `--oh-*` CSS variables. |
+| `callTool(name, args)` | Runs one of this plugin's own MCP tools, under its permission. |
+| `insertText(text)` | Puts text in the message box. It never sends. |
+| `workspace()` | The chat's folder, or `null`. |
+
+Nothing a panel does reaches the model unless you send it.
+
+### From the command line
+
+```sh
+outrein plugins add owner/repo --dry-run           # look, install nothing
+outrein plugins add owner/repo                     # skills only, no servers
+outrein plugins marketplace add anthropics/claude-plugins-official
+outrein plugins add hookify@claude-plugins-official
+outrein plugins list
+outrein plugins cost --project Garden              # tokens and tools per plugin
+outrein plugins validate ~/code/my-plugin          # exit 3 on problems
+```
+
+See [the command line](/docs/cli#skills-and-plugins) for more.

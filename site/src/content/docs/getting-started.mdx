@@ -1,0 +1,93 @@
+Outrein doesn't ship a model. It brings the harness: the agent loop, the tools, the approvals, projects and memory. You bring a model server and a model. This page gets you from nothing to a first agent run.
+
+## What you need
+
+- A Mac on **macOS 13 Ventura or later**. Apple silicon is best, since local models run on the GPU and share the Mac's memory. Builds are made for Apple silicon and Intel.
+- **A model server** running on the same Mac, or on one you can reach. [Ollama](/docs/model-servers#ollama) is the easiest. [LM Studio](/docs/model-servers#lm-studio), [MLX](/docs/model-servers#mlx), [oMLX](/docs/model-servers#omlx) and any other [OpenAI-compatible](/docs/glossary#openai-compatible) server work too.
+- **Memory for the model.** A model has to fit in memory with room for its [context](/docs/glossary#context-window). As a rough guide, an 8B model at [Q4_K_M](/docs/glossary#q4-k-m) takes about 5 GB and a 30B one about 18 GB. Outrein tells you what fits before you download.
+
+## Install the app
+
+<Steps>
+
+1. **Download the disk image** for your Mac from the Download button on [outrein.com](/), and drag Outrein to Applications.
+
+2. **Open it the first time with Open Anyway.** Builds are ad-hoc signed for now, not signed with an Apple Developer ID, so macOS stops the first launch. Open **System Settings › Privacy & Security**, scroll to the message about Outrein and click **Open Anyway**. You only do this once per version.
+
+3. **Start your model server** if it isn't running. With Ollama that's opening the Ollama app.
+
+</Steps>
+
+<Callout kind="note" title="Building from source">
+Outrein is a Tauri 2 app: a Rust core with a React and Material UI window. With Node 22+, Rust stable and the Xcode Command Line Tools installed, `npm install` then `npm run tauri dev` runs it, and `npm run tauri build` makes a `.app` and `.dmg`.
+</Callout>
+
+## The first launch
+
+The Welcome screen does the setup with you.
+
+<Figure name="welcome" alt="Outrein's Welcome screen: an engraved plate, 'Welcome to Outrein', a green check for Found Ollama, and 'Get a model that fits this Mac' with gpt-oss 20B recommended and Qwen3 14B as a lighter choice." caption="Welcome finds your server, then suggests models sized for this Mac's memory." />
+
+<Steps>
+
+1. **Find a model server.** Outrein looks for Ollama, LM Studio and MLX at their usual addresses and skips any that isn't running. When one answers you'll see a green check. If yours runs somewhere else, add it in **Settings › Models**. See [Model servers](/docs/model-servers).
+
+2. **Get a model that fits this Mac.** Outrein reads how much memory the Mac has and offers a few models that fit and handle tools well, with the download size. With Ollama you can download one right there. With other servers, download it in that server's app.
+
+3. **Start a chat.** Pick one of the starter prompts or write your own.
+
+</Steps>
+
+## Your first agent run
+
+Tools are on in a new chat, so the model can do things, not only talk. The **Tools** button in the composer holds the chat's options: the mode (Chat, Plan or Goal), tools on or off, the context window, the folder and the profile.
+
+<Figure name="agent-run" alt="An agent run: the model lists a Breakout project, reads files and edits lib/game.js, with each tool call shown as a step." caption="With Tools on, each step the model takes is a line you can open." />
+
+<Steps>
+
+1. **Choose a folder.** The folder chip in the composer sets the chat's workspace. Without one, the chat gets its own [scratch folder](/docs/glossary#scratch-folder), so the agent always has somewhere to write.
+
+2. **Ask for something real.** For example, "Read this project and add a README with setup steps."
+
+3. **Answer the approval cards.** Reads are allowed. Writes, shell commands and the web ask first. Press <Kbd>Return</Kbd> to allow once or <Kbd>Esc</Kbd> to deny. **Always allow** remembers. See [Approvals and safety](/docs/approvals-and-safety).
+
+4. **Read the trace.** Every tool call is a card with its arguments and result. When the run ends, the reply says what changed.
+
+</Steps>
+
+<Callout kind="tip" title="Which models handle tools">
+Tool calling works best with models trained for it, such as Qwen 3, Llama 3.1 and later, Mistral and GPT-OSS. Models without native support still work through a prompt-based fallback. See [tool calling](/docs/glossary#prompt-tool-calling).
+</Callout>
+
+## Find your way around
+
+| Shortcut | Does |
+| --- | --- |
+| <Kbd>⌘K</Kbd> | Command palette: actions, models, profiles, lessons and chats |
+| <Kbd>⌘N</Kbd> | New chat |
+| <Kbd>⇧⌘M</Kbd> | Choose a model |
+| <Kbd>⇧⌘T</Kbd> | Next mode: Chat, Plan, Goal |
+| <Kbd>⌘L</Kbd> | Write a message |
+| <Kbd>⌘R</Kbd> | Retry the reply |
+| <Kbd>⌘.</Kbd> | Stop generating |
+| <Kbd>⌘F</Kbd> / <Kbd>⇧⌘F</Kbd> | Find chats / search all chats |
+| <Kbd>⇧⌘N</Kbd> | Compare two models |
+| <Kbd>⇧⌘E</Kbd> | Export the chat as Markdown |
+| <Kbd>⌘1</Kbd> … <Kbd>⌘4</Kbd> | Models, Compare, Test, Runs |
+| <Kbd>⌘5</Kbd> | Back to the chat |
+| <Kbd>⌃⌘I</Kbd> | Show or hide the files pane |
+| <Kbd>⌥⌘↑</Kbd> <Kbd>⌥⌘↓</Kbd> | Previous or next chat |
+| <Kbd>⌃⌘S</Kbd> | Show or hide the sidebar |
+| <Kbd>⌘,</Kbd> | Settings |
+
+Every command is also in the menu bar. The window follows your Mac's light or dark appearance, and you can pin it to one in **Settings › General**.
+
+## Where to go next
+
+<Cards>
+<Card href="/docs/chat-and-agents" title="Chat and agent runs">The tools, plan mode, review, goals and subagents.</Card>
+<Card href="/docs/projects" title="Projects">A brief, threads and a wiki for work that lasts more than a chat.</Card>
+<Card href="/docs/model-lab" title="The Model Lab">See how a model really behaves on this Mac.</Card>
+<Card href="/docs/sleep" title="Sleep">Let Outrein read your day and file what matters.</Card>
+</Cards>

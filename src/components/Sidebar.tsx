@@ -1,4 +1,5 @@
 import { useEffect, useState, type Ref } from "react";
+import { SidebarPip } from "../art/SidebarPip";
 import { Pip } from "../art/pip/Pip";
 import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
@@ -23,7 +24,7 @@ import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
-import { Logo } from "../art/Logo";
+import { wordmarkFont } from "../art/Logo";
 
 const LAB_OPEN_KEY = "outrein.labOpen";
 
@@ -358,7 +359,7 @@ function SidebarRow({
       {mark === "running" && (
         <Tooltip title="Working…">
           <Box component="span" sx={{ display: "flex", flexShrink: 0, mr: "-3px" }}>
-            <Pip state="working" size={16} label="Working" />
+            <Pip state="working" still size={16} label="Working" />
           </Box>
         </Tooltip>
       )}
@@ -531,15 +532,14 @@ export function Sidebar({
       }}
     >
       <Box data-tauri-drag-region sx={{ height: 44, flexShrink: 0 }} />
-      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 2, flexShrink: 0 }}>
-        <Logo size={28} />
+      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 1.5, flexShrink: 0 }}>
+        <SidebarPip />
         <Typography
           data-tauri-drag-region
-          aria-hidden
           sx={{
-            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif',
+            fontFamily: wordmarkFont,
             fontSize: 22,
-            fontWeight: 700,
+            fontWeight: 500,
             letterSpacing: "-0.025em",
             color: "var(--oh-label)",
             lineHeight: 1,
@@ -759,7 +759,7 @@ export function Sidebar({
                   }}
                 >
                   <FolderIcon sx={{ fontSize: 19, color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
-                  <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <Box component="span" title={p.name} sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {p.name}
                   </Box>
                   {n > 0 && (

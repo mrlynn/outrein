@@ -1,0 +1,54 @@
+The [Model Context Protocol](https://modelcontextprotocol.io) is the common way to give an agent tools from outside: a database, an issue tracker, a browser, your notes. Outrein is an MCP client. Servers you add run beside the built-in tools, and their tools get the same approval cards.
+
+## Add a server
+
+Open **Settings › Connections**. There are three ways in.
+
+### A local command (stdio)
+
+**Add server**, choose **Local command (stdio)**, and give it a name and the command line that starts it. Add environment values one per line, like `API_KEY=…`. **Add and start** launches it as a child process.
+
+```sh
+npx -y @modelcontextprotocol/server-filesystem ~/Documents/notes
+```
+
+### A remote server (Streamable HTTP)
+
+**Add server**, choose **Remote Streamable HTTP**, and give it the server's URL. Optional headers go one per line, like `X-Team=platform`, and an optional bearer token goes in its own field.
+
+### Paste the JSON you already have
+
+**Import JSON** takes the `mcpServers` config from Claude Desktop, Cursor or VS Code. Servers with a `command` or a `url` are imported, and a bearer token in `headers` is stored as the auth token.
+
+```json
+{
+  "mcpServers": {
+    "notes": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/notes"] },
+    "tracker": { "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer …" } }
+  }
+}
+```
+
+## How MCP tools behave
+
+- **Names.** A server's tools join as `server__tool`, such as `notes__read_file`. Tools from a [plugin](/docs/skills-and-plugins#plugins)'s servers are `plugin-server__tool`.
+- **Permissions.** New MCP tools start at Ask, and you get the usual approval card. Set any of them to Allow or Deny in **Settings › Agent & Tools**. An [assistant](/docs/chat-and-agents#assistants) can allow "all tools from this MCP server" at once.
+- **Roots.** The active chat's folder is passed to servers as an MCP root, so a server that respects roots works in the same place the chat does.
+- **Debugging.** Each server shows whether it's starting, running, stopped or failed. Recent stderr from local servers is shown, so a failed server can be fixed. **Restart** and **Remove** are on each row.
+- **Secrets.** Auth tokens live in the macOS Keychain, not in the app's files.
+
+Outrein uses the official Rust SDK, which speaks both the 2026-07-28 stateless protocol and older servers.
+
+## Things to know
+
+<Callout kind="warn" title="Servers run outside the sandbox">
+An MCP server is a program you started. It runs with your user's rights, outside the shell sandbox. Only add servers you trust, and check what a command runs before you start it, especially `npx` and `uvx` lines that download code.
+</Callout>
+
+- **Every tool costs context.** Each tool's definition is sent with every request. Small models do better with fewer tools. Settings warns when a request would carry more than about 40 tools. An assistant's allow-list is the easy way to keep a chat to the tools it needs.
+- **Remote servers see what you send them.** A remote server gets the tool arguments the model writes, which may include parts of your chat or files.
+- **Command-line runs.** `outrein run --no-mcp` leaves MCP tools out of a run.
+
+## MCP in plugins
+
+A plugin can bring MCP servers in `.mcp.json` or its manifest. They start off, the install dialog shows what each would run, and **Try it** starts one in a throwaway process to list its tools before you switch it on. See [Plugins](/docs/skills-and-plugins#trust).

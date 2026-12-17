@@ -1047,6 +1047,34 @@ export interface NightDetail {
   projects: Record<string, string>;
 }
 
+/** One point on a night's map in the Dream Journal. */
+export interface MapNode {
+  id: string;
+  kind: "you" | "project" | "chat" | "page" | "fact" | "memory" | "known" | "old-memory";
+  label: string;
+  projectId: string | null;
+  status: string | null;
+  /** A chat id for chats, a proposal id for facts and memories. */
+  refId: string | null;
+  /** Read or learned this night, rather than known before. */
+  tonight: boolean;
+}
+
+/** A thread between two points: where a thing came from, or what it echoes. */
+export interface MapLink {
+  source: string;
+  target: string;
+  kind: "from" | "filed" | "in" | "about" | "changes" | "echo" | "bridge";
+  /** 0..1, how alike, for echoes and bridges. */
+  strength: number;
+}
+
+export interface DreamMap {
+  nodes: MapNode[];
+  links: MapLink[];
+  projects: Record<string, string>;
+}
+
 export type SleepDecision = "keep" | "edit" | "reject" | "wrong";
 
 export interface PackUpdateCheck {
@@ -1583,6 +1611,18 @@ export interface Release {
   /** Ollama library size tags, such as "8b". */
   sizes: string[];
   url: string;
+  /** uncensored, merge, finetune, base, instruct, tools. */
+  flags: string[];
+  /** Ways to run it on a Mac that were found: gguf, mlx, ollama. */
+  formats: string[];
+  formatsChecked: boolean;
+  /** Needs more than this Mac has for models at Q4_K_M, with cache. */
+  tooBig: boolean;
+  /** Runs on this Mac and ranks among the picks. Only these are featured. */
+  featured: boolean;
+  score: number;
+  /** One line on why it is or is not featured. */
+  vetting: string | null;
 }
 
 export interface ReleaseFeed {
@@ -1591,6 +1631,10 @@ export interface ReleaseFeed {
   fromCache: boolean;
   failed: string[];
   detectedVramGb: number | null;
+  /** The memory picks must fit in, in GB. */
+  vetBudgetGb: number;
+  /** True when this Mac's memory is unknown and a typical 64 GB Mac stood in. */
+  vetBudgetTypical: boolean;
 }
 
 export interface ExplorePage {
@@ -1613,6 +1657,12 @@ export interface ProjectDraft {
   files: Attachment[];
   /** What the person is trying to get done. Every chat reads it. */
   goal: string;
+}
+
+/** A proposed short project name (shortname.rs). */
+export interface ShortName {
+  name: string;
+  source: "model" | "repaired" | "line" | "heuristic";
 }
 
 export type ThreadState = "queued" | "working" | "review" | "done" | "failed" | "stopped";
@@ -2923,6 +2973,7 @@ export const api = {
   wakeUp: () => invoke<boolean>("wake_up"),
   sleepNights: () => invoke<NightSummary[]>("sleep_nights"),
   sleepNight: (id: string) => invoke<NightDetail>("sleep_night", { id }),
+  sleepNightMap: (id: string) => invoke<DreamMap>("sleep_night_map", { id }),
   sleepPendingCount: () => invoke<number>("sleep_pending_count"),
   sleepDecide: (id: string, action: SleepDecision, text?: string) =>
     invoke<string>("sleep_decide", { id, action, text: text ?? null }),
@@ -3084,6 +3135,9 @@ export const api = {
   /** With `wiki`, also starts the project's wiki, its overview page taken from the instructions. */
   /** Creates a project with its wiki on and a seed brief. */
   createProject: (draft: ProjectDraft) => invoke<Project>("create_project", { draft }),
+  /** A 2 to 4 word name for a long project name: the model's when it can, a heuristic's when not. Never fails. */
+  shortProjectName: (text: string, goal: string, model: string | null) =>
+    invoke<ShortName>("short_project_name", { text, goal, model }),
   updateProject: (id: string, draft: ProjectDraft) => invoke<Project>("update_project", { id, draft }),
   /** Deletes the project and its wiki, and its chats with `deleteChats`. Never touches its folder on disk. */
   deleteProject: (id: string, deleteChats = false) =>

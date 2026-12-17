@@ -1530,6 +1530,8 @@ fn interrupts() -> &'static Mutex<HashMap<String, String>> {
 
 /// The person clicked or typed in the app the agent is using: every chat
 /// using an app stops acting until the person says to go on.
+/// Only the macOS event tap calls it outside tests, so Linux CI sees it unused.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn interrupt_all(what: &str) {
     let convs: Vec<String> = driving().lock().unwrap().keys().cloned().collect();
     let mut i = interrupts().lock().unwrap();

@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useEffect, useState } from "react";
 import { Box, Button, Chip, FormControlLabel, IconButton, MenuItem, Select, Switch, TextField, Typography } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/DeleteOutlineRounded";
@@ -100,7 +101,8 @@ export function SubagentsSection({ toolNames = BUILTIN_TOOL_NAMES, fixture }: Pr
 
   return (
     <Box sx={{ pt: 1 }}>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1, "& > .pip": { float: "right", ml: 2 } }}>
+        <PipScene scene="subagents" size={80} />
         When this is on, the model gets a delegate tool. It can hand a self-contained task to a subagent, which starts with
         a clean context: its own short prompt and the brief, never the chat. Only its final report comes back. A long
         exploration then costs the main agent one tool result instead of every file it read, which matters most on

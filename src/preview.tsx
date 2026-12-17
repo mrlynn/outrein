@@ -1,3 +1,6 @@
+import { lazy as lazyPreview, Suspense as PreviewBoundary } from "react";
+import { Panorama } from "./art/Panorama";
+import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
@@ -51,7 +54,7 @@ import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { BACKLOG, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
-import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
+import { ASLEEP, DROWSY, NIGHT, NIGHT_MAP, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
@@ -1221,15 +1224,30 @@ function release(repo: string, daysAgo: number, extra: Partial<Release>): Releas
     pullName: null,
     sizes: [],
     url: `https://huggingface.co/${repo}`,
+    flags: ["instruct"],
+    formats: ["gguf", "mlx"],
+    formatsChecked: true,
+    tooBig: false,
+    featured: false,
+    score: 30,
+    vetting: null,
     ...extra,
   };
 }
+
+const PICK = (score: number, size: string) => ({
+  featured: true,
+  score,
+  vetting: `Has a GGUF and MLX version, and fits this Mac: about ${size} of 21 GB at Q4_K_M.`,
+});
 
 const RELEASE_FEED: ReleaseFeed = {
   fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
   fromCache: false,
   failed: [],
-  detectedVramGb: 24,
+  detectedVramGb: 21.3,
+  vetBudgetGb: 21.3,
+  vetBudgetTypical: false,
   releases: [
     release("Qwen/Qwen4-Coder-30B-A3B-Instruct", 1, {
       kinds: ["coding"],
@@ -1237,6 +1255,8 @@ const RELEASE_FEED: ReleaseFeed = {
       estimateBytes: 17.7e9,
       fit: "tight",
       trending: true,
+      downloads: 48000,
+      ...PICK(71, "19 GB"),
       summary: "A mixture-of-experts coder that handles agentic coding across whole repositories, with a 256K window and native tool calls.",
     }),
     release("ollama/qwen4-coder", 1.2, {
@@ -1253,21 +1273,67 @@ const RELEASE_FEED: ReleaseFeed = {
       pullName: "qwen4-coder",
       sizes: ["8b", "30b"],
       url: "https://ollama.com/library/qwen4-coder",
+      formats: ["ollama"],
+      featured: true,
+      score: 66,
+      vetting: "In the Ollama library, and fits this Mac: about 4.9 GB of 21 GB at Q4_K_M.",
     }),
-    release("LiquidAI/LFM3-2.6B", 2, { kinds: ["small"], parameterLabel: "2.6B", estimateBytes: 1.5e9, fit: "fits" }),
-    release("someone/Tiny-Reasoner-3B", 4, { kinds: ["reasoning", "small"], parameterLabel: "3B", estimateBytes: 1.8e9, fit: "fits", trending: true, community: true }),
-    release("ibm-granite/granite-5.0-8b-instruct", 5, { kinds: ["small"], parameterLabel: "8B", estimateBytes: 4.7e9, fit: "fits" }),
+    release("dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED", 1.5, {
+      kinds: ["vision"],
+      parameterLabel: "763B",
+      estimateBytes: 420e9,
+      fit: "spill",
+      trending: true,
+      community: true,
+      flags: ["uncensored", "finetune"],
+      formats: [],
+      tooBig: true,
+      score: -2,
+      vetting: "Too big for this Mac: about 411 GB at Q4_K_M with cache, and 21 GB is free for models.",
+    }),
+    release("LiquidAI/LFM3-2.6B", 2, { kinds: ["small"], parameterLabel: "2.6B", estimateBytes: 1.5e9, fit: "fits", downloads: 9000, ...PICK(52, "2.0 GB") }),
+    release("someone/Tiny-Reasoner-3B", 4, {
+      kinds: ["reasoning", "small"],
+      parameterLabel: "3B",
+      estimateBytes: 1.8e9,
+      fit: "fits",
+      trending: true,
+      community: true,
+      flags: ["finetune"],
+      score: 35,
+      vetting: "Fits, but ranks below the picks.",
+    }),
+    release("ibm-granite/granite-5.0-8b-instruct", 5, { kinds: ["small"], parameterLabel: "8B", estimateBytes: 4.7e9, fit: "fits", downloads: 21000, ...PICK(63, "5.2 GB") }),
     release("mistralai/Devstral-Small-2-24B", 12, {
       kinds: ["coding"],
       parameterLabel: "24B",
       estimateBytes: 14.2e9,
       fit: "fits",
+      downloads: 64000,
+      flags: ["instruct", "tools"],
+      ...PICK(74, "15 GB"),
       summary: "An agentic coding model tuned for software engineering tasks: exploring codebases, editing many files and running tools.",
     }),
-    release("deepseek-ai/DeepSeek-V4-Lite", 18, { kinds: ["reasoning"], parameterLabel: "16B", estimateBytes: 9.4e9, fit: "fits", trending: true }),
-    release("google/gemma-4-12b-it", 26, { kinds: ["vision"], parameterLabel: "12B", estimateBytes: 7.1e9, fit: "fits" }),
-    release("Qwen/Qwen4-VL-72B-Instruct", 40, { kinds: ["vision"], parameterLabel: "72B", estimateBytes: 42.5e9, fit: "spill" }),
-    release("nvidia/Nemotron-Code-Nano-9B", 52, { kinds: ["coding", "small"], parameterLabel: "9B", estimateBytes: 5.3e9, fit: "fits" }),
+    release("deepseek-ai/DeepSeek-V4-Lite", 18, { kinds: ["reasoning"], parameterLabel: "16B", estimateBytes: 9.4e9, fit: "fits", trending: true, downloads: 30000, ...PICK(70, "10 GB") }),
+    release("deepseek-ai/DeepSeek-V4.1-Flash", 20, {
+      parameterLabel: "763B",
+      estimateBytes: 420e9,
+      fit: "spill",
+      trending: true,
+      formats: ["gguf"],
+      tooBig: true,
+      vetting: "Too big for this Mac: about 411 GB at Q4_K_M with cache, and 21 GB is free for models.",
+    }),
+    release("google/gemma-4-12b-it", 26, { kinds: ["vision"], parameterLabel: "12B", estimateBytes: 7.1e9, fit: "fits", downloads: 80000, ...PICK(73, "7.6 GB") }),
+    release("Qwen/Qwen4-VL-72B-Instruct", 40, {
+      kinds: ["vision"],
+      parameterLabel: "72B",
+      estimateBytes: 42.5e9,
+      fit: "spill",
+      tooBig: true,
+      vetting: "Too big for this Mac: about 42 GB at Q4_K_M with cache, and 21 GB is free for models.",
+    }),
+    release("nvidia/Nemotron-Code-Nano-9B", 52, { kinds: ["coding", "small"], parameterLabel: "9B", estimateBytes: 5.3e9, fit: "fits", formats: [], vetting: "No GGUF or MLX version yet, so Ollama and MLX cannot run it." }),
   ],
 };
 
@@ -1380,6 +1446,9 @@ type Screen =
   | "quick-ask-empty"
   | "projects"
   | "new-project"
+  | "new-project-long"
+  | "project-long-name"
+  | "project-shorten"
   | "delete-project"
   | "project-context"
   | "project-plugins"
@@ -1560,6 +1629,9 @@ function screenFromHash(): Screen {
     case "quick-ask-empty":
     case "projects":
     case "new-project":
+    case "new-project-long":
+    case "project-long-name":
+    case "project-shorten":
     case "delete-project":
     case "project-context":
     case "project-plugins":
@@ -1692,6 +1764,9 @@ function sectionFor(screen: Screen): Section {
     case "quick-ask-empty":
     case "projects":
     case "new-project":
+    case "new-project-long":
+    case "project-long-name":
+    case "project-shorten":
     case "delete-project":
     case "project-context":
     case "project-plugins":
@@ -1767,6 +1842,9 @@ const SIDEBAR_CHATS: Conversation[] = [
   { ...previewChat("pc8", "Tax checklist 2025", 24 * 200), archivedAt: new Date(PREVIEW_NOW).toISOString() },
 ];
 SIDEBAR_CHATS[4] = { ...SIDEBAR_CHATS[4], pinnedAt: new Date(PREVIEW_NOW).toISOString() };
+
+/** A project named with a whole sentence, for the short-name screens. */
+const LONG_PROJECT_NAME = "Plan and run this year's vegetable garden on weekends, with three raised beds";
 
 const PREVIEW_PROJECTS: Project[] = [
   {
@@ -2169,7 +2247,10 @@ function HomeScreen() {
 }
 
 /** The preview shows Lab and learning unless the URL says `lab=0`. */
+const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
+
 export function PreviewApp() {
+  if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
   primePreviewReleases();
   const lab = new URLSearchParams(window.location.search).get("lab") !== "0";
   return (
@@ -2183,7 +2264,8 @@ function PreviewScreens() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   // `?project=1#home`: the new chat opened by "New chat in Garden".
   const newChatInProject = screen === "home" && new URLSearchParams(window.location.search).get("project") === "1";
-  const projectsScreen = screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review" || screen === "project-nights";
+  const longName = screen === "project-long-name" || screen === "project-shorten";
+  const projectsScreen = longName || screen === "new-project-long" || screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review" || screen === "project-nights";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2191,7 +2273,7 @@ function PreviewScreens() {
       <Box sx={{ width: 272, flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
         <Sidebar
           conversations={projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
-          projects={projectsScreen ? PREVIEW_PROJECTS : []}
+          projects={projectsScreen ? (longName ? [{ ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }, ...PREVIEW_PROJECTS.slice(1)] : PREVIEW_PROJECTS) : []}
           activeProjectId={projectsScreen ? "pp1" : null}
           onOpenProject={() => setScreen("projects")}
           onNewProject={() => setScreen("new-project")}
@@ -2629,7 +2711,12 @@ function PreviewScreens() {
             logbookFixture={screen === "journal-empty" ? [] : LOGBOOK}
             onOpenChat={() => setScreen("chat")}
             onSleep={() => setScreen("go-to-sleep")}
-            fixture={screen === "journal" ? { nights: NIGHTS, details: { n1: NIGHT, n0: { ...NIGHT, night: NIGHTS[1], proposals: [], writes: [] } } } : { nights: [], details: {} }}
+            fixture={
+              screen === "journal"
+                ? { nights: NIGHTS, details: { n1: NIGHT, n0: { ...NIGHT, night: NIGHTS[1], proposals: [], writes: [] } }, maps: { n1: NIGHT_MAP } }
+                : { nights: [], details: {} }
+            }
+            stillMap={new URLSearchParams(window.location.search).has("still")}
           />
         )}
         {(screen === "sleep" || screen === "sleep-dream" || screen === "drowsy") && (
@@ -2663,15 +2750,26 @@ function PreviewScreens() {
           onSleep={async () => setScreen("sleep")}
         />
         <NewProjectDialog
-          open={screen === "new-project"}
+          open={screen === "new-project" || screen === "new-project-long"}
           onClose={() => setScreen("projects")}
           onCreate={async () => setScreen("projects")}
           onChooseFolder={async () => "/Users/michael/code/breakout"}
-          initial={{
-            name: "Breakout game",
-            goal: "Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad.",
-            folder: "/Users/michael/code/breakout",
-          }}
+          onSuggestName={() => new Promise((resolve) => setTimeout(() => resolve({ name: "Breakout iPad Game", source: "model" }), 250))}
+          modelLabel="Gemma 3 12B"
+          initial={
+            screen === "new-project-long"
+              ? {
+                  name: "A browser Breakout game my kids can play on the iPad, with levels and a high-score table",
+                  goal: "",
+                  folder: "/Users/michael/code/breakout",
+                  shorten: true,
+                }
+              : {
+                  name: "Breakout game",
+                  goal: "Ship a browser Breakout game with 5 levels, sound and a high-score table that I can play on an iPad.",
+                  folder: "/Users/michael/code/breakout",
+                }
+          }
         />
         <DeleteProjectDialog
           project={screen === "delete-project" ? { ...PREVIEW_PROJECTS[0], workspace: PREVIEW_PROJECTS[0].workspace ?? "/Users/michael/code/garden" } : null}
@@ -2683,7 +2781,9 @@ function PreviewScreens() {
         {projectsScreen && (
           <ProjectView
             project={
-              screen === "project-desk"
+              longName
+                ? { ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }
+                : screen === "project-desk"
                 ? { ...PREVIEW_PROJECTS[0], style: { coordinator: true, checkIn: "matters", newThreads: "ask", updates: "normal" } }
                 : screen === "project-empty"
                   ? { ...PREVIEW_PROJECTS[0], name: "Recipes", goal: "", starters: [], files: [], workspace: null }
@@ -2721,6 +2821,8 @@ function PreviewScreens() {
             nightFixture={screen === "project-nights" ? NIGHT_PLAN : null}
             digestFixture={screen === "project-nights" ? DIGEST : null}
             onOpenLogbook={() => setScreen("journal-logbook")}
+            onSuggestName={() => new Promise((resolve) => setTimeout(() => resolve({ name: "Weekend Vegetable Garden", source: "model" }), 250))}
+            initialShorten={screen === "project-shorten"}
           />
         )}
         {screen === "home" && <HomeScreen />}
@@ -3581,8 +3683,31 @@ function LensPreview({ screen }: { screen: "tokens" | "tokens-popover" | "diverg
 
 /** Every engraved plate on one page, for checking the art in both schemes. */
 function PlatesScreen() {
+  const [season, setSeason] = useState<Season>("summer");
+  const [weather, setWeather] = useState<Weather>("clear");
+  const [place, setPlace] = useState<Landmark | "auto">("auto");
+  const [still, setStill] = useState(true);
   return (
     <Box sx={{ p: 4, overflow: "auto", height: "100%", display: "grid", gap: 3, gridTemplateColumns: "repeat(3, 1fr)", alignContent: "start" }}>
+      <Box sx={{ gridColumn: "1 / -1", display: "flex", gap: 2, flexWrap: "wrap" }}>
+        <label>Season <select value={season} onChange={e => setSeason(e.target.value as Season)}>
+          {["spring", "summer", "autumn", "winter"].map(s => <option key={s}>{s}</option>)}
+        </select></label>
+        <label>Weather <select value={weather} onChange={e => setWeather(e.target.value as Weather)}>
+          {["clear", "rain", "mist", "snow"].map(w => <option key={w}>{w}</option>)}
+        </select></label>
+        <label>Landmark <select value={place} onChange={e => setPlace(e.target.value as Landmark | "auto")}>
+          {["auto", ...Object.keys(LANDMARKS)].map(l => <option key={l}>{l}</option>)}
+        </select></label>
+        <label><input type="checkbox" checked={still} onChange={e => setStill(e.target.checked)} /> Still</label>
+      </Box>
+      {(["dawn", "day", "dusk", "night"] as const).map((time, i) => (
+        <Box key={time} sx={{ gridColumn: "1 / -1", width: "100%", maxWidth: 960, mx: "auto" }}>
+          <Panorama time={time} weather={weather} season={season} still={still} reveal={false}
+            at={place === "auto" ? (["fields", "windmill", "village", "lighthouse"] as const)[i] : place}
+            label={time} />
+        </Box>
+      ))}
       {(["tree", "path", "lantern"] as const).map((k) => (
         <Box key={k} sx={{ textAlign: "center" }}>
           <Vignette kind={k} sx={{ width: 240 }} />

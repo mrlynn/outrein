@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useEffect, useRef, useState } from "react";
 import {
   Box,
@@ -43,6 +44,8 @@ import type { WikiInfo } from "../api";
 import { useRunMarks } from "../runState";
 import { Vignette } from "../art/Engraving";
 import { CARD_SX, CARD_TITLE_SX, EYEBROW_SX } from "../ui/surfaces";
+import type { ShortName } from "../api";
+import { ShortenNameDialog, isLongName, keepFullName } from "./ShortName";
 
 /** Project files share this many tokens of every chat's prompt (projects.rs FILES_BUDGET / 4). */
 export const FILES_TOKEN_BUDGET = 15_000;
@@ -50,6 +53,10 @@ const MAX_PROJECT_FILES = 20;
 
 interface Props {
   project: Project;
+  /** Proposes a short name for a long one (shortname.rs); offers "Shorten Name" when given. */
+  onSuggestName?: (text: string, goal: string) => Promise<ShortName>;
+  /** Opens with the shorten dialog showing, for the preview. */
+  initialShorten?: boolean;
   chats: Conversation[];
   models: ModelEntry[];
   onSave: (draft: ProjectDraft) => Promise<void>;
@@ -243,13 +250,14 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, wikiFixturePages, initialTab = "overview", initialWikiPage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, backlogFixture, runFixture, nightFixture, digestFixture, onOpenLogbook }: Props) {
+export function ProjectView({ project, onSuggestName, initialShorten = false, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, wikiFixturePages, initialTab = "overview", initialWikiPage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, backlogFixture, runFixture, nightFixture, digestFixture, onOpenLogbook }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [shortening, setShortening] = useState(initialShorten);
   const marks = useRunMarks();
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -312,6 +320,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
           Project
         </Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.75 }}>
+          <PipScene scene="project" size={56} />
           <InputBase
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -320,7 +329,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
               if (e.key === "Escape") setName(project.name);
             }}
-            inputProps={{ "aria-label": "Project name" }}
+            inputProps={{ "aria-label": "Project name", title: name.length > 40 ? name : undefined }}
             sx={{ flex: 1, fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, "& input": { fontVariationSettings: "'opsz' 60" } }}
           />
           <Typography aria-live="polite" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
@@ -330,6 +339,16 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             <MoreIcon />
           </IconButton>
           <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+            {onSuggestName && (
+              <MenuItem
+                onClick={() => {
+                  setMenu(null);
+                  setShortening(true);
+                }}
+              >
+                Shorten Name…
+              </MenuItem>
+            )}
             <MenuItem
               onClick={() => {
                 setMenu(null);
@@ -341,6 +360,26 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             </MenuItem>
           </Menu>
         </Box>
+        {onSuggestName && isLongName(project.name) && (
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)", ml: 0.25, mb: 1, display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
+            This name is long, so it gets cut off in the sidebar.
+            <Button size="small" onClick={() => setShortening(true)} sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 13 }}>
+              Suggest a short name
+            </Button>
+          </Typography>
+        )}
+        {onSuggestName && (
+          <ShortenNameDialog
+            open={shortening}
+            name={project.name}
+            onClose={() => setShortening(false)}
+            suggest={(text) => onSuggestName(text, project.goal)}
+            modelLabel={project.model ? modelLabel(project.model) : currentModel ? modelLabel(currentModel) : undefined}
+            onUse={async (short) => {
+              await onSave({ ...draftOf(project), name: short, goal: keepFullName(project.name, project.goal) });
+            }}
+          />
+        )}
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, ml: 0.25, mb: 1 }}>
           <FlagIcon aria-hidden sx={{ fontSize: 20, mt: "3px", color: goal.trim() ? "var(--oh-label-2)" : "var(--oh-label-3)" }} />
           <InputBase
@@ -434,7 +473,7 @@ export function ProjectView({ project, chats, models, onSave, onDelete, onNewCha
             </Box>
             {plainChats.length === 0 && threads.length === 0 && project.starters.length === 0 && !kickoff?.pending ? (
               <Box sx={{ textAlign: "center", py: 2 }}>
-                <Vignette kind="path" pip="idle" sx={{ width: 220, mb: 1.5 }} />
+                <Vignette kind="path" sx={{ width: 220, mb: 1.5 }} />
                 <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.5 }}>Nothing here yet</Typography>
                 <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5, maxWidth: 420, mx: "auto" }}>
                   Chats you start here share this project's goal, brief, instructions and folder. You can also move a chat in
