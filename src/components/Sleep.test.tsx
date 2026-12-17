@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "../sleep/fixture";
+import { ASLEEP, DROWSY, NIGHT, NIGHT_MAP, NIGHTS, SLEEP_SETTINGS } from "../sleep/fixture";
 import type { ModelEntry } from "../api";
 
 afterEach(() => cleanup());
@@ -19,6 +19,7 @@ vi.mock("../api", async (importOriginal) => {
       ...mod.api,
       sleepNights: () => sleepNights(),
       sleepNight: (id: string) => sleepNight(id),
+      sleepNightMap: (id: string) => (id === "n1" ? Promise.resolve(NIGHT_MAP) : Promise.reject(new Error("no map"))),
       sleepDecide: (id: string, action: string) => sleepDecide(id, action),
       sleepUndo: () => sleepUndo(),
       sleepFileHeld: () => sleepFileHeld(),
@@ -115,6 +116,25 @@ describe("dream journal", () => {
     await userEvent.click(within(learned).getByRole("button", { name: "Turn On the Wiki and File 2 Facts" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Turned on the wiki and filed 2 facts."));
     expect(sleepFileHeld).toHaveBeenCalled();
+  });
+
+  it("draws what it dreamt, and a thread leads back to its chat", async () => {
+    const onOpenChat = vi.fn();
+    render(<DreamJournal onOpenChat={onOpenChat} onSleep={() => {}} stillMap />);
+    const dreamt = await screen.findByRole("region", { name: "What it dreamt" });
+    const chart = within(dreamt).getByRole("img");
+    expect(chart.getAttribute("aria-label")).toMatch(/5 bridges between projects and preferences/);
+    const fact = within(dreamt).getByRole("button", { name: /^Learned tonight: Levels live in src\/levels.json/ });
+    await userEvent.hover(fact);
+    expect(within(dreamt).getByTestId("map-caption").textContent).toMatch(/Echoes 2 things in Garden planner/);
+    await userEvent.click(fact);
+    expect(onOpenChat).toHaveBeenCalledWith("c1");
+  });
+
+  it("leaves the chart out when a night has no map", async () => {
+    render(<DreamJournal onOpenChat={() => {}} onSleep={() => {}} initialNight="n0" />);
+    await screen.findByText("Woken early");
+    expect(screen.queryByRole("region", { name: "What it dreamt" })).toBeNull();
   });
 
   it("invites a first night when there are none", async () => {
