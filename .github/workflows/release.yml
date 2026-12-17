@@ -129,8 +129,10 @@ jobs:
           out=src-tauri/target/universal-apple-darwin/release
           mkdir -p assets
           cp "$out"/bundle/dmg/*.dmg assets/Outrein.dmg
-          lipo -info "$out/outrein"
-          tar -C "$out" -czf assets/outrein-cli-macos-universal.tar.gz outrein
+          # Take the binary from inside the bundle, which is the signed copy.
+          bin="$out/bundle/macos/Outrein.app/Contents/MacOS"
+          lipo -info "$bin/outrein"
+          tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein
           (cd assets && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           codesign -dv --verbose=2 "$out/bundle/macos/Outrein.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
 
