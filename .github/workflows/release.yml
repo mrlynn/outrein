@@ -1,33 +1,99 @@
 name: Release
 
-# Builds macOS app bundles and a .dmg for Apple Silicon and Intel and attaches
-# them to a draft GitHub release. Push a tag like v0.2.0 (matching the version in
-# src-tauri/tauri.conf.json) or run it by hand from the Actions tab.
+# Builds one universal macOS app (Apple Silicon and Intel) and attaches it to a
+# DRAFT GitHub release, which you review and publish by hand.
 #
-# Signing: without Apple secrets the app is ad-hoc signed (bundle.macOS.signingIdentity "-"),
-# so people must allow it in System Settings > Privacy & Security on first launch.
-# To ship signed and notarized builds, add these repository secrets and nothing else changes:
-#   APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
-#   APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
+#   1. npm run version:set 0.2.0     (updates package.json, tauri.conf.json, Cargo.toml and the lockfiles)
+#   2. Add a "## [0.2.0] - YYYY-MM-DD" section to CHANGELOG.md, commit, merge
+#   3. git tag v0.2.0 && git push origin v0.2.0
+#
+# It also runs by hand from the Actions tab. With "release" unticked it only
+# builds and keeps the files as a workflow artifact, which is a cheap dry run.
+#
+# macOS runners cost about ten times the Linux rate, so this never runs on
+# pushes or pull requests: only on a v* tag or by hand.
+#
+# Assets on each release:
+#   Outrein.dmg                         the app (stable name, so
+#                                       /releases/latest/download/Outrein.dmg always works)
+#   outrein-cli-macos-universal.tar.gz  the same binary for the terminal (see docs/headless.md)
+#   SHA256SUMS.txt
+#
+# Signing: without Apple secrets the app is ad-hoc signed (bundle.macOS.signingIdentity "-")
+# and the release notes tell people how to open it past Gatekeeper. To ship
+# signed and notarized builds, add these repository secrets; nothing else changes:
+#   APPLE_CERTIFICATE           base64 of the "Developer ID Application" .p12
+#   APPLE_CERTIFICATE_PASSWORD  the .p12 export password
+#   APPLE_SIGNING_IDENTITY      e.g. "Developer ID Application: Your Name (TEAMID)"
+#   APPLE_ID                    the Apple ID email used for notarization
+#   APPLE_PASSWORD              an app-specific password for that Apple ID
+#   APPLE_TEAM_ID               the 10-character team ID
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Create or update the draft release (untick for a build-only dry run)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
+  prepare:
+    name: Check version and notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Versions agree with the tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          pkg=$(jq -r .version package.json)
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "package.json $pkg, tauri.conf.json $conf, Cargo.toml $cargo"
+          if [ "$pkg" != "$conf" ] || [ "$conf" != "$cargo" ]; then
+            echo "::error::Versions differ. Run: npm run version:set $conf"; exit 1
+          fi
+          if [ "$EVENT" = push ] && [ "$REF_NAME" != "v$conf" ]; then
+            echo "::error::Tag $REF_NAME does not match version $conf. Run npm run version:set ${REF_NAME#v} first."; exit 1
+          fi
+          echo "version=$conf" >> "$GITHUB_OUTPUT"
+          echo "tag=v$conf" >> "$GITHUB_OUTPUT"
+      - name: Changelog has this version
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no \"## [$VERSION]\" section"; exit 1
+          fi
+
   build:
+    name: Build universal app
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 75
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-          - target: x86_64-apple-darwin
-    runs-on: macos-latest
     env:
       HAS_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      MAKE_RELEASE: ${{ github.event_name == 'push' || inputs.release }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,39 +106,93 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ${{ matrix.target }}
+          key: universal
       - run: npm ci
 
       - name: Build (ad-hoc signed)
         if: env.HAS_SIGNING != 'true'
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: v__VERSION__
-          releaseName: Outrein v__VERSION__
-          releaseBody: |
-            Unsigned preview build. On first launch, open System Settings > Privacy & Security and choose "Open Anyway".
-            Pick the aarch64 build for Apple Silicon Macs and x64 for Intel Macs.
-          releaseDraft: true
-          prerelease: true
-          args: --target ${{ matrix.target }}
+        run: npm run tauri build -- --target universal-apple-darwin
 
       - name: Build (signed and notarized)
         if: env.HAS_SIGNING == 'true'
-        uses: tauri-apps/tauri-action@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npm run tauri build -- --target universal-apple-darwin
+
+      - name: Collect assets
+        run: |
+          out=src-tauri/target/universal-apple-darwin/release
+          mkdir -p assets
+          cp "$out"/bundle/dmg/*.dmg assets/Outrein.dmg
+          lipo -info "$out/outrein"
+          tar -C "$out" -czf assets/outrein-cli-macos-universal.tar.gz outrein
+          (cd assets && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          codesign -dv --verbose=2 "$out/bundle/macos/Outrein.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
+
+      - name: Keep as workflow artifact
+        uses: actions/upload-artifact@v4
         with:
-          tagName: v__VERSION__
-          releaseName: Outrein v__VERSION__
-          releaseBody: Pick the aarch64 build for Apple Silicon Macs and x64 for Intel Macs.
-          releaseDraft: true
-          prerelease: false
-          args: --target ${{ matrix.target }}
+          name: outrein-${{ env.VERSION }}-macos
+          path: assets/
+          retention-days: 14
+
+      - name: Write release notes
+        if: env.MAKE_RELEASE == 'true'
+        run: |
+          {
+            awk -v v="$VERSION" '
+              $0 ~ "^## \\[" v "\\]" { on = 1; next }
+              on && /^## \[/ { exit }
+              on && /^\[[^]]+\]: / { next }
+              on { print }
+            ' CHANGELOG.md
+            echo
+            echo "## Install"
+            echo
+            echo "Download **Outrein.dmg**, open it, and drag Outrein to Applications. One download runs natively on Apple Silicon and Intel Macs with macOS 13 or later."
+            echo
+            if [ "$HAS_SIGNING" = true ]; then
+              echo "This build is signed with a Developer ID and notarized by Apple."
+            else
+              echo "This build is not yet signed with an Apple Developer ID, so macOS will say it cannot check it for malicious software the first time. To open it:"
+              echo
+              echo "1. Open Outrein once from Applications and click **Done**."
+              echo "2. Go to **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Outrein."
+              echo
+              echo "Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Outrein.app\`"
+            fi
+            echo
+            echo "You also need a local model server: [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), MLX, or any OpenAI-compatible server."
+            echo
+            echo "### Command line"
+            echo
+            echo "The app's binary is also a headless CLI. Link it from the installed app:"
+            echo
+            echo '```sh'
+            echo 'ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein'
+            echo '```'
+            echo
+            echo "or use the standalone \`outrein-cli-macos-universal.tar.gz\`. See [docs/headless.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/headless.md)."
+            echo
+            echo "Checksums are in \`SHA256SUMS.txt\`."
+          } > notes.md
+          cat notes.md
+
+      - name: Create or update the draft release
+        if: env.MAKE_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --draft --title "Outrein $VERSION" \
+              --target "$GITHUB_SHA" --notes-file notes.md
+          fi
+          gh release upload "$TAG" assets/* --clobber
+          echo "Draft release ready: $(gh release view "$TAG" --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"

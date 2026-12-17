@@ -6,9 +6,23 @@
   </picture>
 </h1>
 
+[![Latest release](https://img.shields.io/github/v/release/mrlynn/openharness?label=download&logo=apple&color=2f6f6a)](https://github.com/mrlynn/openharness/releases/latest)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-555)](#install)
+[![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
+
 A native Mac app for learning how an agent harness and a local model behave together. Point it at Ollama, or at LM Studio, MLX, or any OpenAI-compatible server such as llama.cpp or vLLM. The probes, the cards, and the leaderboard stay on this machine. Nothing from those tools is uploaded.
 
 Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite.
+
+## Install
+
+**[Download Outrein for Mac](https://github.com/mrlynn/openharness/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), or browse every version on the [Releases](https://github.com/mrlynn/openharness/releases) page.
+
+Open the `.dmg` and drag Outrein to Applications. You also need a local model server running, such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
+
+Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway** next to Outrein. (Or run `xattr -dr com.apple.quarantine /Applications/Outrein.app` once.)
+
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What you can learn
 
@@ -164,13 +178,17 @@ Tool calls set to Ask are refused unless you pass `--ask allow`, and command rul
 
 ## Releases
 
-Tag a version to build it. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then:
+Releases are built by `.github/workflows/release.yml`, only for a `v*` tag or when run by hand (macOS runners are costly, so it never runs on pushes or pull requests). To cut one:
 
 ```sh
+npm run version:set 0.2.0     # package.json, tauri.conf.json, Cargo.toml and the lockfiles
+# add a "## [0.2.0] - YYYY-MM-DD" section to CHANGELOG.md, commit and merge
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The Release workflow builds Apple Silicon and Intel `.app`/`.dmg` files and attaches them to a **draft** GitHub release for you to review and publish. Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of `.github/workflows/release.yml`), so people must click "Open Anyway" in System Settings › Privacy & Security on first launch.
+The workflow checks that the tag, the three versions and the changelog agree, builds one universal (Apple Silicon + Intel) app, and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz` and `SHA256SUMS.txt` to a **draft** release whose notes come from the changelog. Review it and press Publish. Running it by hand with "release" unticked is a build-only dry run that keeps the files as a workflow artifact.
+
+Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of the workflow). With them, the same workflow signs and notarizes, and the release notes drop the Gatekeeper steps.
 
 ## Layout
 
