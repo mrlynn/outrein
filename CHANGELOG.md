@@ -4,6 +4,10 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- Explore memories, thoughts, and context in a navigable Knowledge graph with expandable connections, readable labels, breadcrumbs, and side-by-side details.
+- Review cross-project synthesis ideas, follow their source citations, and turn kept ideas into draft tasks.
+- Add the Morning Chronicle and configurable news sources, including Tavily-backed search.
+
 ## [0.1.0] - 2026-12-17
 
 The first public release. Outrein is a native Mac agent harness for open-weight models that run on your own machine.

@@ -41,6 +41,7 @@ const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia
  * at all under Reduce motion: the plate is a still print of the place.
  */
 export function Panorama({
+  foreground,
   time,
   weather = "clear",
   at = "windmill",
@@ -55,6 +56,7 @@ export function Panorama({
 }: {
   /** Leave out to follow the clock. */
   time?: TimeOfDay;
+  foreground?: (period: number) => React.ReactNode;
   weather?: Weather;
   /** The place the view rests on, and glides to when it changes. */
   at?: Landmark;
@@ -343,6 +345,7 @@ export function Panorama({
                 <g key={dx} transform={dx ? `translate(${dx} 0)` : undefined}>
                   {!pictures[band.id] && <Strokes strokes={band.strokes.filter((x) => !isLive(x))} />}
                   <LiveStrokes strokes={band.strokes.filter(isLive)} />
+                  {band.id === "fore" && foreground?.(band.period)}
                   {band.id === "near" && <NearActors actors={actors} night={tod === "night"} lit={lit} />}
                 </g>
               ))}

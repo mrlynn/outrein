@@ -121,20 +121,23 @@ describe("dream journal", () => {
   it("draws what it dreamt, and a thread leads back to its chat", async () => {
     const onOpenChat = vi.fn();
     render(<DreamJournal onOpenChat={onOpenChat} onSleep={() => {}} stillMap />);
-    const dreamt = await screen.findByRole("region", { name: "What it dreamt" });
+    const dreamt = await screen.findByRole("region", { name: "Dream Observatory" });
     const chart = within(dreamt).getByRole("img");
     expect(chart.getAttribute("aria-label")).toMatch(/5 bridges between projects and preferences/);
     const fact = within(dreamt).getByRole("button", { name: /^Learned tonight: Levels live in src\/levels.json/ });
     await userEvent.hover(fact);
     expect(within(dreamt).getByTestId("map-caption").textContent).toMatch(/Echoes 2 things in Garden planner/);
     await userEvent.click(fact);
+    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(fact.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(within(dreamt).getByRole("button", { name: "Open source chat" }));
     expect(onOpenChat).toHaveBeenCalledWith("c1");
   });
 
   it("leaves the chart out when a night has no map", async () => {
     render(<DreamJournal onOpenChat={() => {}} onSleep={() => {}} initialNight="n0" />);
     await screen.findByText("Woken early");
-    expect(screen.queryByRole("region", { name: "What it dreamt" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Dream Observatory" })).toBeNull();
   });
 
   it("invites a first night when there are none", async () => {

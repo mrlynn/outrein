@@ -991,7 +991,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     // Each layer gets a share of this model's window (budget.rs).
     let budgets =
         crate::budget::Budgets::for_window(crate::effective_prefs(state, &model).await?.num_ctx);
-    let (memory_prompt, sleep_prompt, project_prompt) = {
+    let (memory_prompt, sleep_prompt, project_prompt, idea_context) = {
         let conn = state.db.lock().unwrap();
         let sleep = Some(crate::dreams::prompt_note(&conn, dream_tool)?);
         let memory = if memory_on() {
@@ -999,20 +999,28 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         } else {
             None
         };
+        let mut idea_context = None;
         // The brief follows the goal and instructions; it is always sent.
-        let project = crate::projects::for_chat(&conn, &conv)?.map(|p| {
-            let brief = crate::brief::read(&state.data_dir, &p.id);
-            let brief =
-                crate::brief::prompt_note(&brief, budgets.brief, use_tools && wiki_dir.is_some());
-            let main = crate::projects::prompt_within(&p, budgets.instructions, budgets.files);
-            [main, brief]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        });
+        let project = crate::projects::for_chat(&conn, &conv)?
+            .map(|p| -> AppResult<String> {
+                let brief = crate::brief::read(&state.data_dir, &p.id);
+                let brief = crate::brief::prompt_note(
+                    &brief,
+                    budgets.brief,
+                    use_tools && wiki_dir.is_some(),
+                );
+                let main = crate::projects::prompt_within(&p, budgets.instructions, budgets.files);
+                let ideas = crate::synthesis::prompt_note(&conn, &p.id, budgets.ideas)?;
+                idea_context = ideas.clone();
+                Ok([main, brief, ideas]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("\n\n"))
+            })
+            .transpose()?;
         let project = project.filter(|p| !p.is_empty());
-        (memory, sleep, project)
+        (memory, sleep, project, idea_context)
     };
     let wiki_prompt = wiki_dir
         .as_deref()
@@ -1191,18 +1199,24 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
                         }),
                     })
                     .collect();
+                // App-authored provenance is saved with the reply, independent of
+                // whether this model remembered to produce inline citations.
+                let footer = if stored.is_empty() && !crate::steplimit::is_empty_reply(&step.answer) {
+                    crate::synthesis::evidence_footer(idea_context.as_deref())
+                } else { String::new() };
+                let displayed_answer = format!("{}{footer}", step.answer);
                 let message = {
                     let conn = state.db.lock().unwrap();
                     db::insert_message_with(
                         &conn,
                         &conv,
                         "assistant",
-                        &step.answer,
+                        &displayed_answer,
                         Some(&step.model_key),
                         MessageExtras {
                             tool_calls: (!stored.is_empty()).then(|| stored.clone()),
                             route: step.route.clone(),
-                            tokens: Some(step.tokens.clone()),
+                            tokens: footer.is_empty().then(|| step.tokens.clone()),
                             ..Default::default()
                         },
                     )?
@@ -9049,6 +9063,115 @@ mod tests {
         assert!(request_tool_names(&reqs[0]).contains(&"web_search".to_string()));
         assert!(reqs[1].contains("https://ollama.com"), "{}", reqs[1]);
         assert_eq!(searched.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn kept_ideas_reach_chat_with_evidence_and_disappear_after_dismissal() {
+        let (url, seen) = fake_ollama(vec![text_reply("ok"), text_reply("ok")]).await;
+        let state = state_for(&url);
+        let (conv, idea_id) = {
+            let conn = state.db.lock().unwrap();
+            conn.execute_batch("INSERT INTO sleep_nights (id,started_at,trigger,status,model) VALUES ('idea-night','2026-12-17','manual','done','fake')").unwrap();
+            let mut facts = vec![];
+            let mut project_id = String::new();
+            for name in ["Garden", "Clock"] {
+                let p = crate::projects::create(
+                    &conn,
+                    crate::projects::ProjectDraft {
+                        name: name.into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                project_id = p.id.clone();
+                let source_chat = db::create_conversation(&conn, None, None).unwrap();
+                let source =
+                    db::insert_message(&conn, &source_chat.id, "user", "Source evidence", None)
+                        .unwrap();
+                conn.execute(
+                    "UPDATE messages SET id=?1 WHERE id=?2",
+                    rusqlite::params![format!("{name}-message"), source.id],
+                )
+                .unwrap();
+                let f = crate::facts::Fact {
+                    id: name.into(),
+                    project_id: p.id,
+                    text: format!("{name} uses discrete ticks."),
+                    status: "active".into(),
+                    confidence: 1.0,
+                    last_seen: chrono::Utc::now().to_rfc3339(),
+                    sources: vec![format!("{name}-message")],
+                    ..Default::default()
+                };
+                crate::facts::insert(&conn, &f).unwrap();
+                facts.push(f);
+            }
+            crate::synthesis::save_candidates(&conn, "idea-night", "fake", &serde_json::json!({
+                "ideas":[{"title":"Reusable tick experiment","explanation":"Try the same clock abstraction.",
+                "action":"Compare tests.","caveat":"Timing needs may differ.","factIds":["Garden","Clock"]}]
+            }), &facts).unwrap();
+            let id = crate::synthesis::list(&conn).unwrap()[0]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            crate::synthesis::review(&conn, &id, "kept").unwrap();
+            (
+                crate::projects::new_chat(&conn, &project_id, None).unwrap(),
+                id,
+            )
+        };
+        for turn in 0..2 {
+            if turn == 1 {
+                crate::synthesis::review(&state.db.lock().unwrap(), &idea_id, "dismissed").unwrap();
+            }
+            let (ch, _events) = recording_channel();
+            run(
+                &state,
+                RunArgs {
+                    attachments: vec![],
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "What should we try?".into(),
+                    use_tools: false,
+                    images: vec![],
+                },
+                &ch,
+            )
+            .await
+            .unwrap();
+        }
+        let requests = seen.lock().unwrap();
+        assert!(requests[0].contains("Reusable tick experiment"));
+        assert!(requests[0].contains("Garden-message"));
+        assert!(requests[0].contains("Clock-message"));
+        assert!(requests[0].contains("Timing needs may differ"));
+        let second: serde_json::Value = serde_json::from_str(&requests[1]).unwrap();
+        let system: String = second["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["role"] == "system")
+            .filter_map(|m| m["content"].as_str())
+            .collect();
+        assert!(!system.contains("Reusable tick experiment"));
+        let messages = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let answers: Vec<_> = messages.iter().filter(|m| m.role == "assistant").collect();
+        assert!(
+            answers[0]
+                .content
+                .contains("Kept idea context · added by Outrein")
+        );
+        assert!(
+            answers[0]
+                .content
+                .contains("**Uncertainty:** Timing needs may differ.")
+        );
+        assert!(answers[0].content.contains("/message/Garden-message)"));
+        assert!(
+            !answers[1]
+                .content
+                .contains("Kept idea context · added by Outrein")
+        );
     }
 
     #[tokio::test]

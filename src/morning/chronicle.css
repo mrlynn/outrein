@@ -1,0 +1,53 @@
+.edition-link {
+  display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px;
+  border:0; border-block:1px solid var(--oh-separator); background:none;
+  font: 19px Georgia,serif; color:var(--oh-engrave); cursor:pointer;
+}
+.edition-link:hover { background:var(--oh-fill) }
+.edition-link small,.chronicle small { font:600 11px var(--oh-font-ui); text-transform:uppercase; letter-spacing:.14em; color:var(--oh-engrave) }
+.edition-link small { margin-left:auto }
+.chronicle {
+  background:var(--oh-content); color:var(--oh-label); padding:12px 6% 32px;
+  font:18px/1.45 Georgia,serif; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text;
+}
+.chronicle header { display:flex; justify-content:space-between; align-items:center; border-bottom:3px double var(--oh-engrave); padding-bottom:4px }
+.chronicle h2 { font:500 clamp(32px,6vw,70px)/1 Georgia,serif; letter-spacing:-.055em; text-align:center; margin:20px 0 14px }
+.paper-date { text-align:center; font-style:italic; color:var(--oh-engrave); padding:5px; border-block:1px solid var(--oh-separator) }
+.paper-columns { border-block:3px double var(--oh-engrave); padding:24px 0; display:grid; grid-template-columns:1.15fr 1fr }
+.paper-columns section { min-width:0 }
+.paper-columns section:first-child { padding-right:26px }
+.paper-columns section+section { border-left:1px solid var(--oh-separator); padding-left:26px }
+.chronicle h3 { font:500 32px/1.1 Georgia,serif; margin:10px 0; letter-spacing:-.03em }
+.chronicle time { display:block; font:13px/1.6 var(--oh-font-ui); color:var(--oh-label-2) }
+.chronicle p { margin:10px 0; white-space:pre-line }
+.chronicle hr { margin:20px 0; border:0; border-top:1px solid var(--oh-separator) }
+.paper-columns button { display:block; width:100%; color:var(--oh-engrave); margin:6px 0; font:inherit; text-align:left; background:none; border:none; cursor:pointer; padding:5px 0; overflow-wrap:anywhere }
+.paper-columns button:hover { text-decoration:underline; text-underline-offset:3px }
+.chronicle footer { display:flex; gap:20px; align-items:center; padding-top:18px; font-style:italic }
+.chronicle footer .pip { flex:none }
+.pip-away.pip-brand > .pip,main.pip-away .home-perch { visibility:hidden }
+.edition-flight { position:fixed; top:0; left:0; width:62px; height:62px; pointer-events:none; z-index:1100 }
+.edition-flight div { width:100%; height:100%; background-size:200% 200%; filter:url("#pip-ink"); animation:carry .36s steps(1,end) infinite }
+.edition-flight i { position:absolute; bottom:1px; right:6px; width:28px; height:14px; background:repeating-linear-gradient(var(--oh-content) 0 2px,var(--oh-engrave) 2px 3px); border:2px solid var(--oh-engrave); transform:rotate(-12deg) }
+@keyframes carry {
+  0% {background-position:0 0} 16%,83% {background-position:100% 0}
+  33%,66% {background-position:0 100%} 50% {background-position:100% 100%}
+}
+@media (max-width:640px) {
+  .paper-columns { display:block }
+  .paper-columns section:first-child { padding:0 }
+  .paper-columns section+section { border:none; padding:12px 0 0 }
+  .edition-link small { display:none }
+}
+.edition-link svg { order:1 }
+@media (max-width:640px) { .edition-link svg { margin-left:auto } }
+.news-notables { padding:24px 0; border-bottom:3px double var(--oh-engrave) }
+.news-heading,.news-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+.news-articles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; margin-top:16px }
+.news-articles article { border-top:1px solid var(--oh-separator); padding-top:14px }
+.news-articles h4 { font:500 24px/1.2 Georgia,serif; margin:8px 0 }
+.news-articles a { color:var(--oh-engrave); text-decoration:none }
+.news-articles a:hover { text-decoration:underline; text-underline-offset:3px }
+.news-articles a:focus-visible { outline:2px solid var(--oh-accent); outline-offset:3px }
+.news-match { font:12px/1.5 var(--oh-font-ui); color:var(--oh-label-2) }
+@media (max-width:640px) { .news-articles { grid-template-columns:1fr } }

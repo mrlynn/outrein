@@ -2242,6 +2242,46 @@ pub fn save_last(conn: &Connection, report: &Report) -> AppResult<()> {
     Ok(())
 }
 
+/// A bounded synthesis call using the same backend and cancellation as Sleep.
+pub(crate) async fn synthesis_call(
+    state: &AppState,
+    opts: &Options,
+    prompt: String,
+) -> AppResult<String> {
+    let progress = |_: Value| {};
+    let window = match opts.window {
+        Some(w) => w,
+        None => crate::auto_window(state, &opts.model).await.0,
+    };
+    if crate::context::estimate_tokens(&prompt) + crate::llmjson::budget(1800) + 512 > window {
+        return Err(crate::error::AppError::Other(
+            "Synthesis evidence exceeds this model's context window".into(),
+        ));
+    }
+    let mut night = Night {
+        state,
+        opts,
+        window,
+        stats: Stats::default(),
+        deadline: None,
+        cancel: opts.cancel.clone(),
+        progress: &progress,
+        messages: HashMap::new(),
+        raw: vec![],
+        embedder: None,
+    };
+    night
+        .ask_as(
+            "synthesize",
+            &opts.model,
+            prompt,
+            1800,
+            Some(crate::llmjson::format_for(None)),
+        )
+        .await
+        .map_err(crate::error::AppError::Other)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

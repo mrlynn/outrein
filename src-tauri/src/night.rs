@@ -636,6 +636,19 @@ async fn run_inner(
             }
         });
     };
+    let synthesis_started = Instant::now();
+    let allowed: Vec<String> = inputs
+        .projects
+        .iter()
+        .filter(|p| {
+            !settings.excluded_projects.contains(&p.id)
+                && (start.projects.is_empty()
+                    || start.projects.iter().any(|want| {
+                        want.eq_ignore_ascii_case(&p.id) || want.eq_ignore_ascii_case(&p.name)
+                    }))
+        })
+        .map(|p| p.id.clone())
+        .collect();
     let report = match sleep::dry_run(state, inputs, &opts, &progress).await {
         Ok(r) => r,
         Err(e) => {
@@ -654,9 +667,34 @@ async fn run_inner(
         }
     };
 
-    update(emit, |s| enter_stage(s, "wake"));
     let woken = cancel.load(Ordering::Relaxed);
     let applied = apply(state, &id, &report, &settings)?;
+    let mut synthesis_count = 0;
+    let mut synthesis_error = None;
+    if !woken && !report.stopped_early {
+        let remaining = opts
+            .max_minutes
+            .map(|m| (m * 60).saturating_sub(synthesis_started.elapsed().as_secs()))
+            .unwrap_or(90);
+        if allowed.len() > 1 && remaining > 0 {
+            update(emit, |s| enter_stage(s, "synthesize"));
+            match crate::synthesis::run(
+                state,
+                &id,
+                &opts,
+                &allowed,
+                &settings.excluded_chats,
+                remaining,
+            )
+            .await
+            {
+                Ok(count) => synthesis_count = count,
+                Err(e) => synthesis_error = Some(e.to_string()),
+            }
+        }
+    }
+    update(emit, |s| enter_stage(s, "wake"));
+    let woken = woken || cancel.load(Ordering::Relaxed);
     let mut stages = status().hypnogram;
     if let Some(last) = stages.last_mut() {
         last.ended_at.get_or_insert_with(now);
@@ -666,10 +704,24 @@ async fn run_inner(
     } else {
         "done"
     };
-    let summary = summary_line(&report, &applied, status_word == "woken");
+    let mut summary = summary_line(&report, &applied, status_word == "woken");
+    if synthesis_count > 0 {
+        summary.push_str(&format!(
+            " Found {synthesis_count} cross-project idea(s) for review."
+        ));
+    }
+    if synthesis_error.is_some() {
+        summary.push_str(
+            " Cross-project synthesis could not finish; the night's other work was saved.",
+        );
+    }
     let mut stored = serde_json::to_value(&report).unwrap_or(Value::Null);
     if let Some(o) = stored.as_object_mut() {
         o.remove("raw");
+        o.insert(
+            "synthesis".into(),
+            serde_json::json!({"saved":synthesis_count,"error":synthesis_error}),
+        );
         o.insert(
             "applied".into(),
             serde_json::to_value(&applied).unwrap_or(Value::Null),

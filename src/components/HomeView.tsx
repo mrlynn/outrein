@@ -1,4 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Chronicle } from "../morning/Chronicle";
+import { Hamlet } from "../morning/Hamlet";
+import { edition, type Desk, type Paper } from "../morning/edition";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ArrowIcon from "@mui/icons-material/EastRounded";
@@ -25,7 +28,7 @@ export interface DreamTeaser {
 let cutThisLaunch = false;
 
 /** The long plate, resting on the place the greeting is about. */
-function HomePlate({ plate, now }: { plate?: HomePlate; now?: Date }) {
+const HomePlateView = memo(function HomePlate({ plate, now, paper }: { paper?: Paper; plate?: HomePlate; now?: Date }) {
   const [reveal] = useState(() => !cutThisLaunch);
   useEffect(() => {
     cutThisLaunch = true;
@@ -40,18 +43,20 @@ function HomePlate({ plate, now }: { plate?: HomePlate; now?: Date }) {
       season={season}
       weather={weatherFor(day, season)}
       at={placeFor(plate)}
+      foreground={paper ? period => <Hamlet lots={paper.lots} period={period} /> : undefined}
       busy={busy}
       reveal={reveal}
       sx={{ mx: { xs: 0, md: -4 }, mb: 1 }}
     />
   );
-}
+});
 
 /**
  * The new-chat screen: an engraved plate, a greeting, the composer in the middle
  * of the page, a few quick actions, and what the last night of sleep turned up.
  */
 export function HomeView({
+  desk,
   greeting = "Where should we pick up?",
   plate,
   composer,
@@ -63,6 +68,7 @@ export function HomeView({
   now,
   children,
 }: {
+  desk?: Desk;
   greeting?: string;
   /** The plate that pictures the greeting: where the long plate comes to rest. The windmill when left out. */
   plate?: HomePlate;
@@ -80,6 +86,20 @@ export function HomeView({
   /** Notes shown above the plate, such as an error. */
   children?: ReactNode;
 }) {
+  const live = !!desk && !now;
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    if (!live) return;
+    const update = () => setClock(new Date());
+    const id = window.setInterval(update, 60000);
+    window.addEventListener("focus", update);
+    return () => { clearInterval(id); window.removeEventListener("focus", update); };
+  }, [live]);
+  const date = now ?? clock;
+  const { projects, chats, threads, night } = desk ?? {};
+  const paper = useMemo(() => projects && chats && threads
+    ? edition({ projects, chats, threads, night: night ?? null }, date)
+    : undefined, [projects, chats, threads, night, date]);
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
       <Box
@@ -97,9 +117,10 @@ export function HomeView({
         }}
       >
         {children}
-        <HomePlate plate={plate} now={now} />
+        <HomePlateView plate={plate} now={date} paper={paper} />
+        {desk && paper && <Chronicle desk={desk} paper={paper} date={date} />}
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, mt: 2, mb: 3.5 }}>
-        <Box data-testid="home-pip" data-pip={pip} sx={{ display: "flex", flexShrink: 0, ml: "-6px" }}>
+        <Box className="home-perch" data-testid="home-pip" data-pip={pip} sx={{ display: "flex", flexShrink: 0, ml: "-6px" }}>
           <Pip state={pip} size={48} />
         </Box>
         <Typography

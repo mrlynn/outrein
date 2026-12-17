@@ -63,7 +63,7 @@ interface Props {
   /** Asks to delete the project; the caller confirms. */
   onDelete: () => void;
   onNewChat: () => void;
-  onOpenChat: (id: string) => void;
+  onOpenChat: (id: string, messageId?: string) => void;
   /** Opens a folder picker; null when the person cancels. */
   onChooseFolder: () => Promise<string | null>;
   readFile?: ReadFile;

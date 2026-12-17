@@ -1,5 +1,5 @@
 //! Web search, through a provider the user picks: a SearXNG instance (which
-//! can run on the same Mac) or the Brave Search API. Off until one is set up,
+//! can run on the same Mac) or the Brave and Tavily Search APIs. Off until one is set up,
 //! so a fresh install sends nothing anywhere.
 //!
 //! Results change from day to day, which makes runs harder to repeat, so the
@@ -17,6 +17,8 @@ use crate::error::{AppError, AppResult};
 
 pub const WEB_SEARCH_TOOL: &str = "web_search";
 pub const SETTING_WEB_SEARCH: &str = "web_search";
+pub const TAVILY_URL: &str = "https://api.tavily.com/search";
+const TAVILY_ACCOUNT: &str = "web_search.tavily";
 const BRAVE_URL: &str = "https://api.search.brave.com/res/v1/web/search";
 pub const MAX_RESULTS: u32 = 10;
 const SNIPPET_CHARS: usize = 300;
@@ -24,13 +26,13 @@ const SNIPPET_CHARS: usize = 300;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSearchSettings {
-    /// `off`, `searxng` or `brave`.
+    /// `off`, `searxng`, `brave` or `tavily`.
     #[serde(default = "off")]
     pub provider: String,
     /// The SearXNG instance, such as `http://localhost:8080`.
     #[serde(default)]
     pub url: String,
-    /// The Brave Search API key.
+    /// A typed API key. Tavily keys are moved to the secret store on save.
     #[serde(default)]
     pub api_key: String,
     /// How many results the model gets when it doesn't ask for a number.
@@ -63,6 +65,7 @@ impl WebSearchSettings {
         match self.provider.as_str() {
             "searxng" => !self.url.trim().is_empty(),
             "brave" => !self.api_key.trim().is_empty(),
+            "tavily" => tavily_key(self).is_some(),
             _ => false,
         }
     }
@@ -80,7 +83,7 @@ pub fn save(conn: &Connection, mut settings: WebSearchSettings) -> AppResult<Web
     settings.api_key = settings.api_key.trim().to_string();
     settings.results = settings.results.clamp(1, MAX_RESULTS);
     match settings.provider.as_str() {
-        "off" | "brave" => {}
+        "off" | "brave" | "tavily" => {}
         "searxng" => {
             if !settings.url.is_empty()
                 && !(settings.url.starts_with("http://") || settings.url.starts_with("https://"))
@@ -92,9 +95,13 @@ pub fn save(conn: &Connection, mut settings: WebSearchSettings) -> AppResult<Web
         }
         other => {
             return Err(AppError::Other(format!(
-                "`{other}` is not a search provider: use off, searxng or brave"
+                "`{other}` is not a search provider: use off, searxng, brave or tavily"
             )));
         }
+    }
+    if settings.provider == "tavily" && !settings.api_key.is_empty() {
+        crate::secrets::set(TAVILY_ACCOUNT, &settings.api_key)?;
+        settings.api_key.clear();
     }
     db::set_setting(
         conn,
@@ -102,6 +109,62 @@ pub fn save(conn: &Connection, mut settings: WebSearchSettings) -> AppResult<Web
         &serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into()),
     )?;
     Ok(settings)
+}
+
+/// Resolve server-side only. Development reads the repository's .env.local
+/// without mutating process environment; packaged apps use env or Keychain.
+fn key_from_dotenv(path: &std::path::Path) -> Option<String> {
+    dotenvy::from_path_iter(path)
+        .ok()?
+        .filter_map(Result::ok)
+        .find(|(key, value)| key == "TAVILY_API_KEY" && !value.trim().is_empty())
+        .map(|(_, value)| value.trim().to_string())
+}
+pub fn tavily_key(settings: &WebSearchSettings) -> Option<String> {
+    if !settings.api_key.trim().is_empty() {
+        return Some(settings.api_key.trim().to_string());
+    }
+    std::env::var("TAVILY_API_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            if cfg!(debug_assertions) {
+                key_from_dotenv(
+                    &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.env.local"),
+                )
+            } else {
+                None
+            }
+        })
+        .or_else(|| crate::secrets::get(TAVILY_ACCOUNT))
+}
+/// Only availability crosses IPC; environment/Keychain credentials stay in Rust.
+pub fn public_settings(settings: WebSearchSettings) -> Value {
+    let available = tavily_key(&WebSearchSettings::default()).is_some();
+    let mut value = json!(settings);
+    value["tavilyKeyAvailable"] = json!(available);
+    if settings.provider == "tavily" {
+        value["apiKey"] = json!("");
+    }
+    value
+}
+pub fn tavily_request(
+    http: &reqwest::Client,
+    settings: &WebSearchSettings,
+    query: &str,
+    count: u32,
+    period: Option<&str>,
+) -> Result<reqwest::RequestBuilder, String> {
+    let key = tavily_key(settings).ok_or_else(|| {
+        "Set TAVILY_API_KEY in .env.local or configure a Tavily key in Settings → Tools."
+            .to_string()
+    })?;
+    let mut body = json!({"query":query,"topic":if period.is_some() {"news"} else {"general"},"max_results":count.clamp(1,20),"search_depth":"basic","include_answer":false,"include_raw_content":false,"include_images":false});
+    if let Some(period) = period {
+        body["time_range"] = json!(period);
+        body["include_published_date"] = json!(true);
+    }
+    Ok(http.post(TAVILY_URL).bearer_auth(key.trim()).json(&body))
 }
 
 pub fn tool_def(settings: &WebSearchSettings) -> Value {
@@ -213,6 +276,7 @@ pub async fn search(
         Ok(url)
     };
     let request = match settings.provider.as_str() {
+        "tavily" => tavily_request(http, settings, query, count as u32, None)?,
         "searxng" if !settings.url.is_empty() => http.get(with_query(
             &format!("{}/search", settings.url),
             &[("q", query), ("format", "json")],
@@ -238,7 +302,9 @@ pub async fn search(
                 ": turn on the json format under search.formats in SearXNG's settings.yml"
             }
             ("brave", 401 | 403) => ": check the API key",
-            ("brave", 429) => ": the API key's rate limit was reached",
+            ("brave", 429) | ("tavily", 429) => ": the API key's rate limit was reached",
+            ("tavily", 401 | 403) => ": check the Tavily API key",
+            ("tavily", 432 | 433) => ": check the Tavily account credit balance",
             _ => "",
         };
         return Err(format!("the search provider answered HTTP {status}{hint}"));
@@ -390,5 +456,64 @@ mod tests {
         .await;
         assert!(!ok);
         assert!(text.contains("not set up"));
+    }
+    #[test]
+    fn tavily_credentials_stay_out_of_settings_and_request_body() {
+        let conn = db::open_in_memory().unwrap();
+        let saved = save(
+            &conn,
+            WebSearchSettings {
+                provider: "tavily".into(),
+                api_key: "tvly-test-placeholder".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(saved.api_key.is_empty());
+        assert!(
+            !db::get_setting(&conn, SETTING_WEB_SEARCH)
+                .unwrap()
+                .unwrap()
+                .contains("tvly-test-placeholder")
+        );
+        assert_eq!(
+            crate::secrets::get(TAVILY_ACCOUNT).as_deref(),
+            Some("tvly-test-placeholder")
+        );
+        let public = public_settings(saved);
+        assert_eq!(public["apiKey"], "");
+        assert_eq!(public["tavilyKeyAvailable"], true);
+        let s = WebSearchSettings {
+            provider: "tavily".into(),
+            api_key: "tvly-request-placeholder".into(),
+            ..Default::default()
+        };
+        let request = tavily_request(&reqwest::Client::new(), &s, "local AI", 3, Some("week"))
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(request.method(), reqwest::Method::POST);
+        assert_eq!(request.url().as_str(), TAVILY_URL);
+        assert!(request.url().query().is_none());
+        let body: Value =
+            serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(body["topic"], "news");
+        assert_eq!(body["time_range"], "week");
+        assert_eq!(body["search_depth"], "basic");
+        assert_eq!(body["max_results"], 3);
+        assert!(body.get("api_key").is_none());
+        assert_eq!(parse_searxng(&json!({"results":[{"title":"Release","url":"https://example.org","content":"An update"}]})).len(),1);
+    }
+    #[test]
+    fn reads_only_tavily_key_from_dotenv() {
+        let path = std::env::temp_dir().join(format!("outrein-env-{}", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &path,
+            "UNRELATED=value\nexport TAVILY_API_KEY=\"tvly-fixture\"\n",
+        )
+        .unwrap();
+        let key = key_from_dotenv(&path);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(key.as_deref(), Some("tvly-fixture"));
     }
 }

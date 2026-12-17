@@ -23,6 +23,7 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::ollama::ChatMessage;
 
+pub const DRAFT: &str = "draft";
 pub const QUEUED: &str = "queued";
 pub const WORKING: &str = "working";
 pub const REVIEW: &str = "review";
@@ -212,11 +213,36 @@ fn set_state(conn: &Connection, id: &str, state: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Give a draft task its isolated workspace only when the person starts it.
+pub fn prepare_draft(conn: &Connection, data_dir: &Path, id: &str) -> AppResult<()> {
+    let Some(t) = get(conn, id)? else {
+        return Err(AppError::Other("Task not found.".into()));
+    };
+    if t.state != DRAFT || t.branch.is_some() {
+        return Ok(());
+    }
+    if let Some(ws) = t.workspace.as_deref()
+        && crate::git::info(Path::new(ws)).is_repo
+    {
+        let wt = crate::git::add_worktree(Path::new(ws), &data_dir.join("worktrees"), &t.title)
+            .map_err(AppError::Other)?;
+        let base = crate::git::head_sha(Path::new(&wt.path)).ok();
+        let root = crate::git::info(Path::new(ws)).root;
+        conn.execute("UPDATE conversations SET workspace=?2,thread_branch=?3,thread_base=?4,thread_root=?5 WHERE id=?1", params![id,wt.path,wt.branch,base,root])?;
+    }
+    Ok(())
+}
+
 /// Marks a queued thread as started.
 pub fn start(conn: &Connection, id: &str) -> AppResult<Thread> {
     let t =
         get(conn, id)?.ok_or_else(|| AppError::Other("That thread no longer exists.".into()))?;
-    if t.state == QUEUED || t.state == STOPPED || t.state == FAILED || t.state == DONE {
+    if t.state == DRAFT
+        || t.state == QUEUED
+        || t.state == STOPPED
+        || t.state == FAILED
+        || t.state == DONE
+    {
         set_state(conn, id, WORKING)?;
     }
     get(conn, id)?.ok_or_else(|| AppError::Other("That thread no longer exists.".into()))

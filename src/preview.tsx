@@ -2205,6 +2205,15 @@ function HomeScreen() {
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   return (
     <HomeView
+      desk={{
+        projects: PREVIEW_PROJECTS, chats: PROJECT_SIDEBAR_CHATS,
+        threads: [
+          {id:"garden", projectId:"pp1", title:"Draw up the bed plan", state:"review", updatedAt:new Date().toISOString()},
+          {id:"site", projectId:"pp2", title:"Review the new landing page", state:"working", updatedAt:new Date().toISOString()},
+        ],
+        night: {id:"last", endedAt:new Date().toISOString(), summary:"Three chats point to the same streaming bug.", pending:3},
+        project: () => {}, chat: () => {}, journal: () => {},
+      }}
       greeting={g?.text}
       plate={g?.plate}
       now={which && GREET_CASES[which] ? GREET_CASES[which].now : undefined}

@@ -13,7 +13,7 @@
  * print. The loop pauses when the window is hidden or the chart is offscreen.
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
 import type { DreamMap, MapNode } from "../api";
 import { rng } from "../art/engrave";
 import { useLowPower, usePlatesLiving } from "../art/plates";
@@ -331,6 +331,7 @@ export function NightMap({ map, onOpenChat, onShowProposal, still: stillAsked }:
   const lowPower = useLowPower();
   const still = !!stillAsked || !living || lowPower || reducedMotion();
   const [drawn, setDrawn] = useState(still);
+  const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const glintRefs = useRef<(SVGCircleElement | null)[]>([]);
@@ -399,9 +400,10 @@ export function NightMap({ map, onOpenChat, onShowProposal, still: stillAsked }:
     };
   }, [still, bridges, settled]);
 
-  const near = useMemo(() => (hover ? neighbours(lay, hover) : null), [hover, lay]);
+  const active = selected ?? hover;
+  const near = useMemo(() => (active ? neighbours(lay, active) : null), [active, lay]);
   const quiet = useMemo(() => crowdedPages(lay.nodes, lay.frame.cx), [lay]);
-  const hovered = hover ? lay.byId.get(hover) ?? null : null;
+  const hovered = active ? lay.byId.get(active) ?? null : null;
 
   const sourceChat = (n: Placed): string | null => {
     if (n.kind === "chat" || n.kind === "known") return n.refId;
@@ -412,16 +414,10 @@ export function NightMap({ map, onOpenChat, onShowProposal, still: stillAsked }:
     return null;
   };
 
-  const activate = (n: Placed) => {
-    if (n.kind === "memory" && n.refId) {
-      onShowProposal?.(n.refId);
-      return;
-    }
-    const chat = sourceChat(n);
-    if (chat) onOpenChat?.(chat);
-  };
+  const activate = (n: Placed) => setSelected(n.id);
 
   const onKey = (e: KeyboardEvent, n: Placed) => {
+    if (e.key === "Escape") { setSelected(null); setHover(null); }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       activate(n);
@@ -547,7 +543,8 @@ export function NightMap({ map, onOpenChat, onShowProposal, still: stillAsked }:
               <g
                 key={n.id}
                 className={`oh-node oh-hit${dim ? " dim" : ""}`}
-                tabIndex={n.kind === "page" || n.kind === "old-memory" ? -1 : 0}
+                tabIndex={0}
+                aria-pressed={selected === n.id}
                 role="button"
                 aria-label={label}
                 onMouseEnter={() => setHover(n.id)}
@@ -590,6 +587,22 @@ export function NightMap({ map, onOpenChat, onShowProposal, still: stillAsked }:
               {tipText?.where && hovered.kind !== "project" ? ` · ${tipText.where}` : ""}
             </Typography>
             <Typography sx={{ fontSize: 14.5, lineHeight: 1.4, mt: 0.25 }}>{hovered.label}</Typography>
+            {selected && (
+              <Box sx={{ mt: 1 }}>
+                {hovered.kind === "project" && (
+                  <Box component="ul" sx={{ pl: 2, my: 1 }}>
+                    {lay.nodes.filter((star) => star.projectId === hovered.projectId && star.tonight && (star.kind === "fact" || star.kind === "memory")).map((star) => (
+                      <Box component="li" key={star.id}>
+                        <Button size="small" onClick={() => setSelected(star.id)} sx={{ textAlign: "left", textTransform: "none", justifyContent: "flex-start" }}>{star.label}</Button>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+                {sourceChat(hovered) && onOpenChat && <Button size="small" onClick={() => onOpenChat(sourceChat(hovered)!)}>Open source chat</Button>}
+                {hovered.kind === "memory" && hovered.refId && onShowProposal && <Button size="small" onClick={() => onShowProposal(hovered.refId!)}>Review memory</Button>}
+                <Button size="small" onClick={() => { setSelected(null); setHover(null); }}>Return to the sky</Button>
+              </Box>
+            )}
             {tipText?.extra && <Typography sx={{ fontSize: 12.5, fontStyle: "italic", color: "var(--oh-label-2)", mt: 0.25 }}>{tipText.extra}</Typography>}
           </>
         ) : (

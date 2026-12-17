@@ -1,3 +1,5 @@
+import { SynthesisIdeas } from "./SynthesisIdeas";
+import { KnowledgeBrowser } from "./KnowledgeBrowser";
 import { PipScene } from "../art/PipScene";
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
@@ -33,7 +35,7 @@ interface Props {
   onOpenProject?: (id: string) => void;
 }
 
-export type JournalTab = "nights" | "logbook";
+export type JournalTab = "nights" | "logbook" | "knowledge" | "ideas";
 
 const OP_LABEL: Record<string, string> = {
   add: "New memory",
@@ -202,6 +204,7 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
  */
 export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProject, ...props }: Props) {
   const [tab, setTab] = useState<JournalTab>(initialTab);
+  const [knowledgeNight, setKnowledgeNight] = useState<string | null>(null);
   const [log, setLog] = useState<RatchetLogEntry[] | null>(logbookFixture ?? null);
   const loadLog = useCallback(() => {
     if (logbookFixture) return;
@@ -212,7 +215,7 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProj
   }, [logbookFixture]);
   useEffect(loadLog, [loadLog]);
   useRatchetChanged(loadLog);
-  const tabs = tab === "logbook" || (log?.length ?? 0) > 0;
+  const tabs = true;
   return (
     <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
       {tabs && (
@@ -226,14 +229,20 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProj
             sx={{ "& .MuiToggleButton-root": { px: 2, py: 0.25, fontSize: 13, textTransform: "none" } }}
           >
             <ToggleButton value="nights">Nights</ToggleButton>
+            <ToggleButton value="knowledge">Knowledge</ToggleButton>
+            <ToggleButton value="ideas">Ideas</ToggleButton>
             <ToggleButton value="logbook">Self-improvement</ToggleButton>
           </ToggleButtonGroup>
         </Box>
       )}
-      {tab === "logbook" ? (
+      {tab === "ideas" ? (
+        <SynthesisIdeas onOpenProject={onOpenProject} preview={!!props.fixture} onOpenChat={props.onOpenChat} onOpenNight={id => { setKnowledgeNight(id); setTab("nights"); }} />
+      ) : tab === "knowledge" ? (
+        <KnowledgeBrowser fixture={props.fixture} onOpenChat={props.onOpenChat} onOpenProject={onOpenProject} onOpenNight={id => { setKnowledgeNight(id); setTab("nights"); }} />
+      ) : tab === "logbook" ? (
         log && <RatchetLogbook fixture={log} onOpenProject={onOpenProject} />
       ) : (
-        <Nights {...props} />
+        <Nights {...props} initialNight={knowledgeNight ?? props.initialNight} />
       )}
     </Box>
   );
@@ -454,12 +463,12 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMa
             )}
 
             {worthDrawing(map) && (
-              <Box component="section" aria-label="What it dreamt" sx={{ mt: 4 }}>
-                <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 0.5 }}>
-                  What it dreamt
+              <Box component="section" aria-label="Dream Observatory" sx={{ mt: 4 }}>
+                <Typography component="h2" sx={{ fontSize: 28, fontWeight: 600, mb: 0.5 }}>
+                  Dream Observatory
                 </Typography>
                 <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
-                  What it read and learned, and the threads it found between your projects and you. Hover to follow a thread.
+                  Your projects form constellations of what the night discovered. Select a star to read its finding, or a project to explore its constellation.
                 </Typography>
                 <Box sx={{ ...CARD_SX, p: 1.25 }}>
                   <NightMap key={n.id} map={map} still={stillMap} onOpenChat={(id) => onOpenChat(id)} onShowProposal={showProposal} />
