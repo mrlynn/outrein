@@ -1,9 +1,14 @@
 name: CI
 
-# Runs on every pull request and every merge to main, all on Linux runners,
+# Runs on every pull request and every merge to main, on GitHub's Linux runners,
 # which bill at about a tenth of the macOS rate. The Rust code builds on Linux
 # with the macOS-only modules switched off by cfg; those are checked on macOS
 # by macos.yml (nightly, by hand, or with the mac-ci label on a PR).
+#
+# Set the repository variable RUNNER to "self-hosted" (Settings > Secrets and
+# variables > Actions > Variables) to run these jobs on our own Mac instead,
+# which costs nothing. Pull requests from forks always stay on GitHub's runners.
+# See docs/self-hosted-runner.md.
 
 on:
   push:
@@ -20,8 +25,8 @@ concurrency:
 jobs:
   web:
     name: Frontend, tests and bench
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'ubuntu-latest' }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 30 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,11 +43,12 @@ jobs:
 
   rust:
     name: Rust (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'ubuntu-latest' }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - name: Tauri system libraries
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
