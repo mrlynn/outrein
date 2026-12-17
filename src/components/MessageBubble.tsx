@@ -17,7 +17,7 @@ import { useFeatures } from "../features";
 import { toDataUrl } from "../ui/images";
 import { FileChip } from "./FileChip";
 import type { Attachment } from "../api";
-import { Pip, type PipState } from "../art/pip/Pip";
+import { ChatPip, type ChatPose } from "../art/PipScene";
 
 interface Props {
   role: "user" | "assistant" | "system";
@@ -29,7 +29,7 @@ interface Props {
   /** While streaming with no text yet: what the agent is doing, in place of "Thinking". */
   status?: string | null;
   /** Pip's pose beside the status line while nothing has been written yet. */
-  pip?: PipState;
+  pip?: ChatPose;
   /** Live reasoning while a reply is streaming. Saved messages keep it inside `content`. */
   reasoning?: string;
   onRevert?: () => void;
@@ -461,7 +461,7 @@ export function MessageBubble({
       )}
       {empty && streaming && !thought && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, ml: "-4px" }}>
-        <Pip state={pip} size={32} />
+        <ChatPip pose={pip} />
         <Typography
           sx={{
             fontSize: 16,

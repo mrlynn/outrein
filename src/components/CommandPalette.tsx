@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, Dialog, InputBase, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
@@ -167,6 +168,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
       )}
       {results.length === 0 && (
         <Typography sx={{ px: 2, py: 2, fontSize: 15, color: "var(--oh-label-2)", borderTop: "0.5px solid var(--oh-separator)" }}>
+          <PipScene scene="search" size={48} />{" "}
           Nothing matches “{q}”.
         </Typography>
       )}

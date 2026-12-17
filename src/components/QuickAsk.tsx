@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Box, ButtonBase, CircularProgress, InputBase, Menu, MenuItem, Typography } from "@mui/material";
-import SparkIcon from "@mui/icons-material/AutoAwesomeRounded";
+import { Box, ButtonBase, InputBase, Menu, MenuItem, Typography } from "@mui/material";
+import { Pip } from "../art/pip/Pip";
 import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -217,11 +217,11 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture }: Prop
         }}
       >
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2, minHeight: 72, flexShrink: 0 }} data-tauri-drag-region>
-          {busy ? (
-            <CircularProgress size={20} aria-label="Answering" />
-          ) : (
-            <SparkIcon sx={{ fontSize: 24, color: "var(--oh-accent)" }} />
-          )}
+          <Pip
+            size={40}
+            state={busy ? (streaming ? "working" : "thinking") : draft.trim() ? "listening" : error ? "error" : "idle"}
+            label={busy ? "Answering" : undefined}
+          />
           <InputBase
             inputRef={input}
             autoFocus

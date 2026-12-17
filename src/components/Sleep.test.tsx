@@ -63,6 +63,20 @@ describe("sleep screen", () => {
     expect(onWake).toHaveBeenCalledTimes(2);
   });
 
+  it("tracks dusk, sleep and both ways of waking without requiring motion", () => {
+    const scene = (status: typeof ASLEEP) => <SleepScreen status={status} onWake={() => {}} still />;
+    const { container, rerender } = render(scene(DROWSY));
+    expect(container.querySelector('[data-time="dusk"]')).toBeTruthy();
+    rerender(scene(ASLEEP));
+    expect(container.querySelector('[data-time="night"]')).toBeTruthy();
+    expect(container.querySelector(".engraved-dreaming[data-still]")).toBeTruthy();
+    for (const status of [{ ...ASLEEP, stage: "wake" }, { ...ASLEEP, state: "waking" as const }]) {
+      rerender(scene(status));
+      expect(container.querySelector('[data-time="dawn"]')).toBeTruthy();
+      expect(container.querySelector(".engraved-waking[data-still]")).toBeTruthy();
+    }
+  });
+
   it("offers to stay awake while drowsy", () => {
     render(<SleepScreen status={DROWSY} onWake={() => {}} still />);
     expect(screen.getByRole("button", { name: "Stay Awake" })).toBeTruthy();

@@ -1,3 +1,6 @@
+import { PipProvider } from "./art/PipPreferences";
+import { usePlatesLiving, useLowPower } from "./art/plates";
+import "./art/pipMotion.css";
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import { CssBaseline, ThemeProvider, useColorScheme } from "@mui/material";
@@ -67,6 +70,15 @@ function AppearanceSync() {
 
 /** Rebuilds the theme when Settings › General › "Use the macOS accent color" changes. */
 function Themed({ children }: { children: ReactNode }) {
+  const living = usePlatesLiving();
+  const lowPower = useLowPower();
+  useEffect(() => {
+    const root = document.getElementById("root")!;
+    const sync = () => root.toggleAttribute("data-pip-still", !living || lowPower || document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [living, lowPower]);
   const [system, setSystem] = useState(usesSystemAccent);
   useEffect(() => {
     const onChange = () => setSystem(usesSystemAccent());
@@ -77,7 +89,7 @@ function Themed({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider theme={theme} defaultMode={colorMode} storageManager={null} disableTransitionOnChange>
       <AppearanceSync />
-      {children}
+      <PipProvider paused={!living || lowPower}>{children}</PipProvider>
     </ThemeProvider>
   );
 }

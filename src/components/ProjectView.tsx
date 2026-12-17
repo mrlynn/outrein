@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useEffect, useRef, useState } from "react";
 import {
   Box,
@@ -317,6 +318,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
           Project
         </Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.75 }}>
+          <PipScene scene="project" size={56} />
           <InputBase
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -469,7 +471,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
             </Box>
             {plainChats.length === 0 && threads.length === 0 && project.starters.length === 0 && !kickoff?.pending ? (
               <Box sx={{ textAlign: "center", py: 2 }}>
-                <Vignette kind="path" pip="idle" sx={{ width: 220, mb: 1.5 }} />
+                <Vignette kind="path" sx={{ width: 220, mb: 1.5 }} />
                 <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.5 }}>Nothing here yet</Typography>
                 <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5, maxWidth: 420, mx: "auto" }}>
                   Chats you start here share this project's goal, brief, instructions and folder. You can also move a chat in

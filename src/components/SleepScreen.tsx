@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { useEffect, useRef, useState } from "react";
+import { useLowPower, usePlatesLiving } from "../art/plates";
+import { Box, Button, Typography, useMediaQuery } from "@mui/material";
 import { Pip } from "../art/pip/Pip";
 import type { SkyProject, SleepStatus, StageSpan } from "../api";
 import { DRIFT_SPEED, Panorama } from "../art/Panorama";
 
-/**
- * Sleep is always night, whatever the app's scheme: the dark sea-glass paper
- * with the engraving ink, so the plate and the canvas read as one picture.
- */
+// Keep the controls on dark paper as the horizon changes.
 const NIGHT = {
   ink: "#8fd1bd",
   inkRgb: "143,209,189",
@@ -121,10 +119,11 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
         canvas.height = Math.round(h * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const t = (time - start) / 1000;
+      const t = still ? 0 : (time - start) / 1000;
       const s = statusRef.current;
       ctx.clearRect(0, 0, w, h);
 
+      ctx.globalAlpha = s.state === "waking" || s.stage === "wake" ? 0 : s.state === "drowsy" ? 0.25 : 1;
       for (const st of stars) {
         const a = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * 0.8 + st.phase));
         ctx.fillStyle = `rgba(${NIGHT.inkRgb},${(a * 0.8).toFixed(3)})`;
@@ -133,6 +132,7 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
         ctx.fill();
       }
 
+      ctx.globalAlpha = 1;
       const placed = placeProjects(s.projects).map((q) => ({ ...q, px: q.x * w, py: q.y * h }));
 
       // Connecting the dots: threads between projects while it correlates.
@@ -202,8 +202,14 @@ function SkyCanvas({ status, still }: { status: SleepStatus; still: boolean }) {
       if (!still) raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [still]);
+    const observer = still && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => draw(start)) : null;
+    observer?.observe(canvas);
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [still, still ? status : null]);
 
   return <Box component="canvas" ref={ref} aria-hidden sx={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />;
 }
@@ -254,8 +260,12 @@ export function Hypnogram({ spans, now, height = 44, light = true }: { spans: St
 /** The full-window night sky shown while Outrein sleeps. */
 export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }: Props) {
   const [tick, setTick] = useState(() => fixedNow ?? Date.now());
-  const reduced = useMemo(() => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, []);
-  const still = forceStill ?? reduced;
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const living = usePlatesLiving();
+  const lowPower = useLowPower();
+  const still = !!forceStill || reduced || !living || lowPower;
+  const dawn = status.state === "waking" || status.stage === "wake";
+  const time = dawn ? "dawn" : status.state === "drowsy" ? "dusk" : "night";
 
   useEffect(() => {
     if (fixedNow != null) return;
@@ -275,7 +285,7 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
   }, [onWake]);
 
   const now = fixedNow ?? tick;
-  const title = status.state === "drowsy" ? "Getting sleepy…" : status.state === "waking" ? "Waking up…" : "Asleep";
+  const title = status.state === "drowsy" ? "Getting sleepy…" : dawn ? "Waking up…" : "Asleep";
   const since = status.state === "asleep" && status.startedAt ? elapsed(now - Date.parse(status.startedAt)) : null;
 
   return (
@@ -297,14 +307,24 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
       }}
     >
       <Box sx={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+        {(["dusk", "dawn"] as const).map((phase) => (
+          <Box key={phase} aria-hidden sx={{
+            position: "absolute", inset: 0, pointerEvents: "none",
+            background: phase === "dusk"
+              ? "radial-gradient(ellipse at 30% 85%, #a56045, #493849 38%, transparent 78%)"
+              : "radial-gradient(ellipse at 68% 85%, #ecbb78, #8b625a 30%, #30545a 60%, transparent 96%)",
+            opacity: time === phase ? 0.85 : 0,
+            transition: still ? "none" : "opacity 1.6s ease",
+          }} />
+        ))}
         <Panorama
-          time="night"
+          time={time}
           at="lighthouse"
           drift={DRIFT_SPEED / 4}
           reveal={false}
           still={still}
-          label="The land at night, the lighthouse lit"
-          sx={{ "--oh-engrave": NIGHT.ink, "--oh-content": NIGHT.ground, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }}
+          label={time === "night" ? "The land at night, the lighthouse lit" : `The lighthouse at ${time}`}
+          sx={{ "--oh-engrave": time === "night" ? NIGHT.ink : "#ffe2ac", "--oh-content": NIGHT.ground, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }}
         />
         <SkyCanvas status={status} still={still} />
       </Box>
@@ -320,8 +340,12 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
           gap: 1,
         }}
       >
-        <Box data-testid="sleep-pip" sx={{ display: "flex", mb: -0.5 }}>
-          <Pip state={status.state === "waking" ? "waking" : status.state === "drowsy" ? "idle" : "dreaming"} size={64} still={still} />
+        <Box data-testid="sleep-pip" sx={{
+          display: "flex", mb: -0.5,
+          // The half-closed eyes in the first frame of the sleep row.
+          ...(time === "dusk" && { "& .pip": { backgroundPosition: "0 100%" } }),
+        }}>
+          <Pip state={dawn ? "waking" : "dreaming"} size={80} still={still || time === "dusk"} />
         </Box>
         <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 40, fontWeight: 600, letterSpacing: "-0.01em" }}>{title}</Typography>
         <Typography aria-live="polite" sx={{ fontSize: 17, color: NIGHT.text2 }}>

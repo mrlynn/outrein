@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
@@ -409,6 +410,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Omit<
             {/* Each night rests on its own stretch of the land, in mist, as if half remembered. */}
             <Panorama key={n.id} time="night" weather="mist" rest={seedOf(n.id) * 61} drift={1.5} reveal={false} sx={{ mb: 2.5, opacity: 0.9 }} />
             <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
+              <PipScene scene="journal" size={76} />
               <Box sx={{ flex: 1 }}>
                 <Typography sx={{ ...EYEBROW_SX }}>{nightTitle(n)}</Typography>
                 <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>

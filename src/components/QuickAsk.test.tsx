@@ -83,10 +83,14 @@ describe("Quick Ask", () => {
     render(<QuickAsk embedded />);
     expect(await screen.findByRole("button", { name: "Model: qwen3:4b" })).toBeTruthy();
 
-    await user.type(screen.getByRole("textbox", { name: "Question" }), "Capital of France?{Enter}");
+    await user.type(screen.getByRole("textbox", { name: "Question" }), "Capital of France?");
+    expect(document.querySelector(".engraved-listening")).toBeTruthy();
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("Answering").classList.contains("engraved-thinking")).toBe(true);
     expect(quickAsk).toHaveBeenCalledWith(expect.any(String), "ollama::qwen3:4b", [{ role: "user", content: "Capital of France?" }], expect.any(Function));
     act(() => send({ event: "delta", data: { text: "Paris" } }));
     expect(await screen.findByText("Paris")).toBeTruthy();
+    expect(screen.getByLabelText("Answering").classList.contains("engraved-working")).toBe(true);
     await act(async () => {
       send({ event: "done" });
       finish();

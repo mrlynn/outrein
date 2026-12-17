@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import {
@@ -271,7 +272,10 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
         {error && <ErrorNote>{error}</ErrorNote>}
         {showSetup && (
           <>
-            {intro}
+            <Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
+              <PipScene scene="lab" size={72} />
+              {intro}
+            </Box>
             <StepHeading n="1" title="Model" />
             <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1 }}>
               Both variants call this model. The digest is saved with the experiment so a later pull of the same name is visible.

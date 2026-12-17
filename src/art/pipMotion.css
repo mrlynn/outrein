@@ -1,0 +1,45 @@
+/* A single sprite holds its neutral frame when another Pip is animated. */
+.pip-brand {
+  display: flex;
+  flex: 0 0 50px;
+  height: 50px;
+}
+.pip-brand > .pip {
+  pointer-events: none;
+  animation-duration: 8s;
+}
+.pip-brand:hover > .engraved-idle {
+  animation-name: engraved-listen;
+  animation-duration: 2.4s;
+}
+#root:has(.pip:not([data-still], .pip-brand > .pip)) .pip-brand > .pip,
+#root[data-pip-still] .pip,
+body .pip[data-still] { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  body .pip { animation: none !important; }
+}
+
+/* Swap sheets only inside the animation. Cancelling it restores the idle bird. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.pip-brand, .pip-preview)[data-gesture]:not(.pip-brand:hover) > .pip {
+    animation: pip-gesture var(--duration) steps(1, end) 1;
+  }
+  :is(.pip-brand, .pip-preview)[data-gesture="sleep"]:not(.pip-brand:hover) > .pip { animation-fill-mode: forwards; }
+}
+:is(.pip-brand, .pip-preview)[data-gesture="preen"] { --row: 0%; --duration: 1.6s; }
+:is(.pip-brand, .pip-preview)[data-gesture="hop"] { --row: 33.333%; --duration: 600ms; }
+:is(.pip-brand, .pip-preview)[data-gesture="stretch"] { --row: 66.667%; --duration: 1.4s; }
+:is(.pip-brand, .pip-preview)[data-gesture="sleep"] { --row: 100%; --duration: 4s; }
+@keyframes pip-gesture {
+  0%, 100% { background-image: url("./pip/personality.png"); }
+  0% { background-position: 0 var(--row); }
+  25% { background-position: 33.333% var(--row); }
+  50% { background-position: 66.667% var(--row); }
+  75%, 100% { background-position: 100% var(--row); }
+}
+body:has(.pip-preview) .pip-brand > .pip { animation: none !important; }
+/* Show a representative gesture frame even when system motion is off. */
+.pip-preview[data-gesture] > .pip {
+  background-image: url("./pip/personality.png");
+  background-position: 33.333% var(--row);
+}
