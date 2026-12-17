@@ -32,6 +32,13 @@ function renderSidebar(section: Section, onSection = vi.fn(), lab = true, onNewC
 }
 
 describe("Sidebar", () => {
+  it("renders one brand image above New chat", () => {
+    renderSidebar("chat");
+    const bird = document.querySelector(".pip-brand > .pip")!;
+    expect(bird.parentElement?.childElementCount).toBe(1);
+    expect(bird.classList.contains("engraved-idle")).toBe(true);
+  });
+
   it("activates a Lab section with Space and does not nest the Lab nav", async () => {
     const user = userEvent.setup();
     const onSection = renderSidebar("explore");

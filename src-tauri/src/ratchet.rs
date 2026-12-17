@@ -1,4 +1,5 @@
-//! The self-improvement cycle (plan §4) and its first lane, **tune**.
+//! The self-improvement cycle (plan §4) and its lanes: **tune** (settings)
+//! and **fix**/**tool** (code changes on a branch, built and measured).
 //!
 //! A cycle takes the top approved backlog item, proposes a small settings
 //! change for it (the worker model's idea, checked in code, or a rule when
@@ -10,8 +11,6 @@
 //! Rails: a run stops at its cycle and hour budget, when changes waiting for
 //! review reach the charter's cap, after a streak of rejections, and when
 //! `<data>/ratchet/STOP` appears (`outrein ratchet stop` writes it).
-//!
-//! The fix and tool lanes (code changes, built candidates) come next.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -559,6 +558,14 @@ pub struct Cycle {
     pub started_at: String,
     pub finished_at: Option<String>,
     pub seconds: u64,
+    /// Code lanes: the Goal that made the change, its branch and base.
+    pub goal_id: Option<String>,
+    pub branch: Option<String>,
+    pub base_sha: Option<String>,
+    /// Code lanes: the files the change touched.
+    pub files: Vec<String>,
+    /// A rejected branch removed after [`KEEP_BRANCH_DAYS`].
+    pub pruned: bool,
 }
 
 fn now() -> String {
@@ -581,7 +588,32 @@ pub fn save_cycle(conn: &Connection, c: &Cycle) -> AppResult<()> {
             c.finished_at
         ],
     )?;
+    changed();
     Ok(())
+}
+
+type Hook = Box<dyn Fn() + Send + Sync>;
+static HOOK: std::sync::OnceLock<Hook> = std::sync::OnceLock::new();
+
+/// Called after any cycle is saved, so the app can refresh its menu bar
+/// and pages. The hook must not lock the database itself (the caller may
+/// hold it): spawn the work instead.
+pub fn on_change(f: impl Fn() + Send + Sync + 'static) {
+    let _ = HOOK.set(Box::new(f));
+}
+
+fn changed() {
+    if let Some(f) = HOOK.get() {
+        f();
+    }
+}
+
+/// Every project's cycles, newest first, at most `limit`.
+pub fn all_cycles(conn: &Connection, limit: u32) -> AppResult<Vec<Cycle>> {
+    let mut stmt = conn
+        .prepare("SELECT data FROM ratchet_cycles ORDER BY started_at DESC, rowid DESC LIMIT ?1")?;
+    let rows = stmt.query_map(params![limit], |r| r.get::<_, String>(0))?;
+    rows.map(|r| parse_cycle(&r?)).collect()
 }
 
 fn parse_cycle(json: &str) -> AppResult<Cycle> {
@@ -661,13 +693,13 @@ pub fn pause_reason(all: &[Cycle], charter: &Charter) -> Option<String> {
     None
 }
 
-/// The next item to work on: approved, in the tune lane, with no change
+/// The next item to work on: approved, in one of `lanes`, with no change
 /// already waiting for review. Returns items to park on the way (tried
 /// [`TRIES_PER_ITEM`] times without a kept change).
-pub fn pick(items: &[Item], all: &[Cycle]) -> (Option<Item>, Vec<Item>) {
+pub fn pick(items: &[Item], all: &[Cycle], lanes: &[&str]) -> (Option<Item>, Vec<Item>) {
     let mut park = Vec::new();
     for item in items.iter().filter(|i| i.state == backlog::APPROVED) {
-        if item.lane != "tune" {
+        if !lanes.contains(&item.lane.as_str()) {
             continue;
         }
         let mine = || {
@@ -723,6 +755,15 @@ fn run_lock(data_dir: &Path) -> AppResult<std::fs::File> {
         )),
         Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
     }
+}
+
+/// Whether a run holds the lock now, in this process or another.
+pub fn run_active(data_dir: &Path) -> bool {
+    let path = data_dir.join("ratchet").join("run.lock");
+    let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) else {
+        return false;
+    };
+    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// The held-out tasks for the fitness gate: `<data>/ratchet/held-out` if it
@@ -853,6 +894,24 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
         .cloned()
         .or(p.model.clone())
         .filter(|m| state.client_for(m).is_ok());
+    // Code lanes need the app's own repository as the project folder (to
+    // branch from and build) and a model to do the work.
+    let repo = p
+        .workspace
+        .as_deref()
+        .and_then(|f| crate::git::info(Path::new(f)).root)
+        .is_some_and(|r| Path::new(&r).join("src-tauri").join("Cargo.toml").is_file());
+    let lanes: Vec<&str> = if repo && worker.is_some() {
+        vec!["tune", "fix", "tool"]
+    } else {
+        vec!["tune"]
+    };
+    if repo {
+        let n = prune(state, project)?;
+        if n > 0 {
+            eprintln!("ratchet: removed {n} rejected branches older than {KEEP_BRANCH_DAYS} days");
+        }
+    }
     let mut report = RunReport {
         cycles: Vec::new(),
         ended: String::new(),
@@ -879,7 +938,7 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
             report.ended = format!("Paused: {why}");
             break;
         }
-        let (item, park) = pick(&items, &all);
+        let (item, park) = pick(&items, &all, &lanes);
         for it in park {
             let conn = state.db.lock().unwrap();
             backlog::act(
@@ -894,23 +953,37 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
             report.parked.push(it.title.clone());
         }
         let Some(item) = item else {
-            report.ended =
-                "Nothing approved in the tune lane is left to try. Approve more in the backlog."
-                    .into();
+            report.ended = format!(
+                "Nothing approved is left to try in the {} lane{}. Approve more in the backlog.",
+                lanes.join(" or "),
+                if lanes.len() == 1 { "" } else { "s" }
+            );
             break;
         };
-        let c = cycle(
-            state,
-            &charter,
-            &bench,
-            &bin,
-            worker.as_deref(),
-            &item,
-            &all,
-            &opts,
-        )
-        .await?;
+        let c = if item.lane == "tune" {
+            cycle(
+                state,
+                &charter,
+                &bench,
+                &bin,
+                worker.as_deref(),
+                &item,
+                &all,
+                &opts,
+            )
+            .await?
+        } else {
+            let Some(w) = worker.as_deref() else {
+                report.ended =
+                    "Code lanes need a worker model: add one to the charter's budget.".into();
+                break;
+            };
+            code_cycle(state, &charter, &bench, &p, w, &item, &opts).await?
+        };
         let stopped = c.status == STOPPED;
+        if let Err(e) = write_log(state, project) {
+            eprintln!("ratchet: the wiki logbook wasn't written: {e}");
+        }
         report.cycles.push(c);
         if stopped {
             report.ended = "Stopped.".into();
@@ -999,14 +1072,7 @@ async fn cycle(
     let base_file = write_overlay(&dir, &format!("{}-baseline.json", c.id), &current)?;
     let cand_file = write_overlay(&dir, &format!("{}-candidate.json", c.id), &candidate)?;
     let builds = model_builds(state, &models).await;
-    let has_held_out = bench.held_out.is_some();
-    // Tier 3 needs held-out tasks; without them the gate stops at tier 2.
-    let top = if has_held_out {
-        opts.tier.clamp(1, 3)
-    } else {
-        opts.tier.clamp(1, 2)
-    };
-    let tiers: Vec<fitness::Tier> = (1..=top).map(|l| fitness::tier(l, opts.repeat)).collect();
+    let (top, tiers) = tiers_for(bench, opts);
     let data_dir = state.data_dir.clone();
     let stop = move || stop_requested(&data_dir);
     let req = fitness::Request {
@@ -1025,32 +1091,559 @@ async fn cycle(
     let outcome = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req));
     let _ = base_file.map(std::fs::remove_file);
     let _ = cand_file.map(std::fs::remove_file);
+    settle(&mut c, outcome, top, &finish)?;
+    Ok(c)
+}
+
+// ---- The code lanes: fix and tool ----
+
+/// Rejected branches older than this are removed at the next run.
+pub const KEEP_BRANCH_DAYS: i64 = 7;
+/// Turns and minutes one code cycle's Goal may use.
+pub const GOAL_TURNS: u32 = 12;
+pub const GOAL_MINUTES: u32 = 60;
+/// A build may take this long before it counts as failed.
+pub const BUILD_MINUTES: u64 = 60;
+
+/// Paths a code change may not touch: the always-off-limits list and the
+/// charter's own.
+pub fn protected(charter: &Charter) -> Vec<String> {
+    let mut out: Vec<String> = charter::ALWAYS_OFF_LIMITS
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    for p in &charter.off_limits {
+        if !out.contains(p) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// What the Goal is asked to do for an item.
+pub fn objective(item: &Item, charter: &Charter) -> String {
+    let lane = match item.lane.as_str() {
+        "fix" => {
+            "Fix this bug. First make sure a test shows it, then make the smallest change that fixes it."
+        }
+        _ => "Improve this tool's behaviour with the smallest change that does it, with a test.",
+    };
+    let mut out = format!("{lane}\n\n{}", item.title);
+    if !item.why.trim().is_empty() {
+        out.push_str(&format!("\n\nEvidence: {}", item.why.trim()));
+    }
+    if !charter.mission.trim().is_empty() {
+        out.push_str(&format!("\n\nThe wider aim: {}", charter.mission.trim()));
+    }
+    out.push_str(&format!(
+        "\n\nKeep it to one small change. Don't touch these paths: {}. Don't refactor or restyle anything else.",
+        protected(charter).join(", ")
+    ));
+    out
+}
+
+/// The protected pattern a changed file hits, if any.
+pub fn diff_hit(files: &[String], charter: &Charter) -> Option<(String, String)> {
+    let patterns = protected(charter);
+    files.iter().find_map(|f| {
+        patterns
+            .iter()
+            .find(|p| backlog::path_matches(p, f))
+            .map(|p| (f.clone(), p.clone()))
+    })
+}
+
+pub fn target_dir(data_dir: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir.join("ratchet").join("target"))
+}
+
+fn exe_name() -> &'static str {
+    if cfg!(windows) {
+        "outrein.exe"
+    } else {
+        "outrein"
+    }
+}
+
+/// Builds the app in `src` (a checkout) with the `ratchet` profile into the
+/// shared target folder, and copies the binary to `out`. The log goes next
+/// to `out`.
+pub fn build(src: &Path, target: &Path, out: &Path, stop: &fitness::StopFn) -> AppResult<PathBuf> {
+    let cargo = std::env::var("OUTREIN_CARGO").unwrap_or_else(|_| "cargo".into());
+    build_with(&cargo, src, target, out, stop)
+}
+
+fn build_with(
+    cargo: &str,
+    src: &Path,
+    target: &Path,
+    out: &Path,
+    stop: &fitness::StopFn,
+) -> AppResult<PathBuf> {
+    let manifest = src.join("src-tauri").join("Cargo.toml");
+    if !manifest.is_file() {
+        return Err(AppError::Other(format!(
+            "{} has no src-tauri/Cargo.toml to build.",
+            src.display()
+        )));
+    }
+    // The app embeds the web UI at compile time; the headless runner doesn't
+    // use it, so a placeholder lets the build go ahead without npm.
+    let dist = src.join("dist");
+    if !dist.join("index.html").is_file() {
+        std::fs::create_dir_all(&dist)?;
+        std::fs::write(
+            dist.join("index.html"),
+            "<!doctype html><title>Outrein</title>",
+        )?;
+    }
+    std::fs::create_dir_all(out)?;
+    let log_path = out.join("build.log");
+    let log = std::fs::File::create(&log_path)?;
+    let mut child = std::process::Command::new(cargo)
+        .args([
+            "build",
+            "--profile",
+            "ratchet",
+            "--bin",
+            "outrein",
+            "--manifest-path",
+        ])
+        .arg(&manifest)
+        .env("CARGO_TARGET_DIR", target)
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .spawn()
+        .map_err(|e| AppError::Other(format!("could not start {cargo}: {e}")))?;
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        if stop() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(AppError::Other(fitness::STOPPED.into()));
+        }
+        if started.elapsed().as_secs() > BUILD_MINUTES * 60 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(AppError::Other(format!(
+                "The build took over {BUILD_MINUTES} minutes. Log: {}",
+                log_path.display()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    };
+    if !status.success() {
+        let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let tail: String = text
+            .lines()
+            .filter(|l| l.starts_with("error"))
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" · ");
+        return Err(AppError::Other(format!(
+            "The build failed: {}. Log: {}",
+            if tail.is_empty() {
+                "see the log"
+            } else {
+                &tail
+            },
+            log_path.display()
+        )));
+    }
+    let built = target.join("ratchet").join(exe_name());
+    let dest = out.join(exe_name());
+    std::fs::copy(&built, &dest)
+        .map_err(|e| AppError::Other(format!("could not copy {}: {e}", built.display())))?;
+    Ok(dest)
+}
+
+/// The baseline binary for commit `sha`: built once in a throwaway worktree
+/// and kept under `<data>/ratchet/builds/base-<sha>`.
+pub fn baseline_build(
+    data_dir: &Path,
+    repo: &Path,
+    sha: &str,
+    stop: &fitness::StopFn,
+) -> AppResult<PathBuf> {
+    let short: String = sha.chars().take(12).collect();
+    let out = data_dir
+        .join("ratchet")
+        .join("builds")
+        .join(format!("base-{short}"));
+    let bin = out.join(exe_name());
+    if bin.is_file() {
+        return Ok(bin);
+    }
+    let tree = data_dir
+        .join("ratchet")
+        .join("trees")
+        .join(format!("base-{short}"));
+    if tree.exists() {
+        let _ = crate::git::force_remove_worktree(repo, &tree);
+        let _ = std::fs::remove_dir_all(&tree);
+    }
+    std::fs::create_dir_all(tree.parent().unwrap())?;
+    crate::git::add_detached_worktree(repo, &tree, sha).map_err(AppError::Other)?;
+    let result = build(&tree, &target_dir(data_dir), &out, stop);
+    let _ = crate::git::force_remove_worktree(repo, &tree);
+    result
+}
+
+/// The base a code change starts from: `main` if the repository has it,
+/// else what the checkout has out.
+pub fn base_ref(repo: &Path) -> &'static str {
+    if crate::git::rev_parse(repo, "main").is_ok() {
+        "main"
+    } else {
+        "HEAD"
+    }
+}
+
+async fn code_cycle(
+    state: &crate::AppState,
+    charter: &Charter,
+    bench: &fitness::Bench,
+    project: &crate::projects::Project,
+    worker: &str,
+    item: &Item,
+    opts: &RunOptions,
+) -> AppResult<Cycle> {
+    let started = std::time::Instant::now();
+    let models = subjects(item, charter);
+    let mut c = Cycle {
+        id: uuid::Uuid::new_v4().to_string(),
+        project_id: item.project_id.clone(),
+        item_id: Some(item.id.clone()),
+        item_title: item.title.clone(),
+        lane: item.lane.clone(),
+        status: RUNNING.into(),
+        models: models.clone(),
+        proposed_by: "goal".into(),
+        hypothesis: item.why.clone(),
+        started_at: now(),
+        ..Cycle::default()
+    };
+    let finish = |c: &mut Cycle, status: &str, result: String| -> AppResult<()> {
+        c.status = status.into();
+        c.result = result;
+        c.finished_at = Some(now());
+        c.seconds = started.elapsed().as_secs();
+        save_cycle(&state.db.lock().unwrap(), c)
+    };
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+    if models.is_empty() {
+        finish(&mut c, FAILED, "No model to measure with.".into())?;
+        return Ok(c);
+    }
+    let Some(folder) = project.workspace.clone() else {
+        finish(&mut c, FAILED, "The project has no folder.".into())?;
+        return Ok(c);
+    };
+    let repo = crate::git::info(Path::new(&folder))
+        .root
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&folder));
+    let base = base_ref(&repo);
+
+    // 1. The Goal: a branch off main, the item's check as its finish line.
+    let goal = {
+        let conn = state.db.lock().unwrap();
+        let conv =
+            crate::db::create_conversation(&conn, Some(worker.to_string()), Some(folder.clone()))?;
+        crate::projects::set_chat_project(&conn, &conv.id, Some(&project.id))?;
+        crate::db::rename_conversation(
+            &conn,
+            &conv.id,
+            &crate::title_from(&format!("Ratchet: {}", item.title)),
+        )?;
+        conv
+    };
+    let spec = crate::goal::GoalSpec {
+        objective: objective(item, charter),
+        check_command: item.check.clone(),
+        setup_command: None,
+        max_turns: GOAL_TURNS,
+        max_minutes: GOAL_MINUTES,
+        max_tokens: None,
+        stuck_turns: 3,
+        check_timeout_secs: 30 * 60,
+        plan_first: true,
+        allow_ask: false,
+        worktree: true,
+        folder: None,
+        protected: protected(charter),
+    };
+    let name = format!("ratchet {}", crate::goal::short_title(&item.title));
+    let g = match crate::goal::create_named(state, &goal.id, spec, &name, Some(base)) {
+        Ok(g) => g,
+        Err(e) => {
+            finish(&mut c, FAILED, format!("Could not start the Goal: {e}"))?;
+            return Ok(c);
+        }
+    };
+    c.goal_id = Some(g.id.clone());
+    c.branch = g.branch.clone();
+    c.base_sha = g.base_sha.clone();
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+
+    // A STOP file stops the Goal's turn the same way the Stop button does.
+    let watch = {
+        let data_dir = state.data_dir.clone();
+        let conv = goal.id.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                if stop_requested(&data_dir) {
+                    crate::goal::request_stop(&conv);
+                    break;
+                }
+            }
+        })
+    };
+    let emit: crate::goal::Emit = std::sync::Arc::new(|v: Value| {
+        if v["event"] == "notice"
+            && let Some(t) = v["data"]["text"].as_str()
+        {
+            eprintln!("ratchet: {t}");
+        }
+    });
+    let ran = Box::pin(crate::goal::run(
+        state,
+        &g.id,
+        crate::goal::RunOptions {
+            model: worker.to_string(),
+            plan_by_person: false,
+            more_turns: None,
+        },
+        emit,
+    ))
+    .await;
+    watch.abort();
+    let g = match ran {
+        Ok(g) => g,
+        Err(e) => {
+            finish(&mut c, FAILED, format!("The Goal failed: {e}"))?;
+            return Ok(c);
+        }
+    };
+    if stop_requested(&state.data_dir) {
+        finish(&mut c, STOPPED, "Stopped during the Goal.".into())?;
+        return Ok(c);
+    }
+    if g.status != crate::goal::GoalStatus::Passed {
+        let why = g.reason.clone().unwrap_or_default();
+        finish(
+            &mut c,
+            REJECTED,
+            format!("The Goal ended {}: {why}", g.status.label()),
+        )?;
+        return Ok(c);
+    }
+
+    // 2. The diff: nothing protected, and something changed.
+    let (Some(branch), Some(base_sha)) = (g.branch.clone(), g.base_sha.clone()) else {
+        finish(&mut c, FAILED, "The Goal has no branch to measure.".into())?;
+        return Ok(c);
+    };
+    let _ = crate::git::commit_all(Path::new(&g.workspace), "Ratchet: last changes");
+    c.files = crate::git::changed_between(&repo, &base_sha, &branch).unwrap_or_default();
+    if c.files.is_empty() {
+        finish(
+            &mut c,
+            REJECTED,
+            "The Goal passed without changing anything.".into(),
+        )?;
+        return Ok(c);
+    }
+    if let Some((file, pattern)) = diff_hit(&c.files, charter) {
+        finish(
+            &mut c,
+            REJECTED,
+            format!("It changed {file}, which is off limits ({pattern}). Not measured."),
+        )?;
+        return Ok(c);
+    }
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+
+    // 3. Build both sides, then 4. measure.
+    let data_dir = state.data_dir.clone();
+    let stop = move || stop_requested(&data_dir);
+    let tree = crate::git::info(Path::new(&g.workspace))
+        .root
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&g.workspace));
+    let out = state.data_dir.join("ratchet").join("builds").join(&c.id);
+    let built = tokio::task::block_in_place(|| {
+        let base_bin = baseline_build(&state.data_dir, &repo, &base_sha, &stop)?;
+        let cand_bin = build(&tree, &target_dir(&state.data_dir), &out, &stop)?;
+        Ok::<_, AppError>((base_bin, cand_bin))
+    });
+    let (base_bin, cand_bin) = match built {
+        Ok(b) => b,
+        Err(e) if e.to_string() == fitness::STOPPED => {
+            finish(&mut c, STOPPED, "Stopped during the build.".into())?;
+            return Ok(c);
+        }
+        Err(e) => {
+            finish(&mut c, FAILED, e.to_string())?;
+            return Ok(c);
+        }
+    };
+    let current = current(&state.db.lock().unwrap(), &models)?;
+    let dir = state.data_dir.join("ratchet").join("overlays");
+    let overlay = write_overlay(&dir, &format!("{}-settings.json", c.id), &current)?;
+    let builds = model_builds(state, &models).await;
+    let (top, tiers) = tiers_for(bench, opts);
+    let req = fitness::Request {
+        bench,
+        baseline: &base_bin,
+        candidate: &cand_bin,
+        baseline_overlay: overlay.as_deref(),
+        candidate_overlay: overlay.as_deref(),
+        stop: Some(&stop),
+        models: &models,
+        builds: &builds,
+        tiers: &tiers,
+        metric: fitness::Metric::Pass,
+        use_cache: true,
+    };
+    let outcome = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req));
+    let _ = overlay.map(std::fs::remove_file);
+    // The candidate binary is only for measuring; the branch is what's kept.
+    let _ = std::fs::remove_dir_all(&out);
+    settle(&mut c, outcome, top, &finish)?;
+    Ok(c)
+}
+
+/// The tiers a cycle runs. Tier 3 needs held-out tasks; without them the
+/// gate stops at tier 2.
+fn tiers_for(bench: &fitness::Bench, opts: &RunOptions) -> (u8, Vec<fitness::Tier>) {
+    let top = if bench.held_out.is_some() {
+        opts.tier.clamp(1, 3)
+    } else {
+        opts.tier.clamp(1, 2)
+    };
+    (
+        top,
+        (1..=top).map(|l| fitness::tier(l, opts.repeat)).collect(),
+    )
+}
+
+/// Records the fitness outcome on a cycle.
+fn settle(
+    c: &mut Cycle,
+    outcome: AppResult<Vec<fitness::TierResult>>,
+    top: u8,
+    finish: &dyn Fn(&mut Cycle, &str, String) -> AppResult<()>,
+) -> AppResult<()> {
     match outcome {
         Ok(results) => {
             c.fitness = serde_json::to_value(&results).unwrap_or(Value::Null);
             let last = results.last();
             let finished = last.is_some_and(|t| t.tier.level == top);
-            let verdict = last.map(|t| t.comparison.verdict.clone());
-            match verdict {
-                Some(v) if v.keep && finished => finish(&mut c, KEPT, v.text)?,
-                Some(v) => {
-                    let level = last.map(|t| t.tier.level).unwrap_or(1);
-                    finish(&mut c, REJECTED, format!("Tier {level}: {}", v.text))?
-                }
-                None => finish(&mut c, FAILED, "No tier ran.".into())?,
+            match last.map(|t| (t.tier.level, t.comparison.verdict.clone())) {
+                Some((_, v)) if v.keep && finished => finish(c, KEPT, v.text),
+                Some((level, v)) => finish(c, REJECTED, format!("Tier {level}: {}", v.text)),
+                None => finish(c, FAILED, "No tier ran.".into()),
             }
         }
         Err(e) if e.to_string().contains(fitness::STOPPED) => {
-            finish(&mut c, STOPPED, "Stopped during the bench run.".into())?
+            finish(c, STOPPED, "Stopped during the bench run.".into())
         }
-        Err(e) => finish(&mut c, FAILED, e.to_string())?,
+        Err(e) => finish(c, FAILED, e.to_string()),
     }
-    Ok(c)
+}
+
+/// Removes the branches of code cycles that weren't kept, once they are
+/// older than [`KEEP_BRANCH_DAYS`]. Returns how many went.
+pub fn prune(state: &crate::AppState, project: &str) -> AppResult<usize> {
+    let cutoff = (chrono::Utc::now() - chrono::Duration::days(KEEP_BRANCH_DAYS)).to_rfc3339();
+    let old: Vec<Cycle> = cycles(&state.db.lock().unwrap(), project)?
+        .into_iter()
+        .filter(|c| c.goal_id.is_some() && !c.pruned)
+        .filter(|c| matches!(c.status.as_str(), REJECTED | FAILED | STOPPED | DISCARDED))
+        .filter(|c| {
+            c.finished_at
+                .as_deref()
+                .is_some_and(|f| f < cutoff.as_str())
+        })
+        .collect();
+    let mut n = 0;
+    for mut c in old {
+        let id = c.goal_id.clone().unwrap_or_default();
+        let gone = match crate::goal::get(&state.db.lock().unwrap(), &id) {
+            Ok(g) if g.status.can_settle() => crate::goal::discard(state, &id).is_ok(),
+            _ => true,
+        };
+        if gone {
+            c.pruned = true;
+            save_cycle(&state.db.lock().unwrap(), &c)?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 // ---- The person's decisions ----
 
-/// Writes a kept change into the person's settings and marks its item done.
+/// Applies a kept change: a tune change goes into your settings; a code
+/// change's branch is merged into your checkout (which must be on the branch
+/// it started from). Marks the item done.
+pub fn apply_saved(state: &crate::AppState, id: &str) -> AppResult<Cycle> {
+    let c = get_cycle(&state.db.lock().unwrap(), id)?;
+    let Some(goal) = c.goal_id.clone() else {
+        return apply(&state.db.lock().unwrap(), id);
+    };
+    if c.status != KEPT {
+        return Err(AppError::Other(format!(
+            "Only a kept change can be applied; this one is {}.",
+            c.status
+        )));
+    }
+    let g = crate::goal::merge(state, &goal)?;
+    let conn = state.db.lock().unwrap();
+    let mut c = c;
+    c.status = APPLIED.into();
+    c.result = format!("{} {}", c.result, g.reason.unwrap_or_default());
+    save_cycle(&conn, &c)?;
+    finish_item(&conn, &c)?;
+    Ok(c)
+}
+
+/// Turns down a kept change; a code change's branch and worktree go.
+pub fn discard_saved(state: &crate::AppState, id: &str) -> AppResult<Cycle> {
+    let c = get_cycle(&state.db.lock().unwrap(), id)?;
+    if let Some(goal) = &c.goal_id
+        && c.status == KEPT
+    {
+        crate::goal::discard(state, goal)?;
+        let mut c = c;
+        c.pruned = true;
+        c.status = DISCARDED.into();
+        save_cycle(&state.db.lock().unwrap(), &c)?;
+        return Ok(c);
+    }
+    discard(&state.db.lock().unwrap(), id)
+}
+
+fn finish_item(conn: &Connection, c: &Cycle) -> AppResult<()> {
+    if let Some(item) = &c.item_id
+        && let Ok(mut it) = backlog::get(conn, item)
+    {
+        it.state = backlog::DONE.into();
+        it.note = Some(format!("Applied: {}", c.result));
+        it.updated_at = now();
+        backlog::save(conn, &it)?;
+    }
+    Ok(())
+}
+
 pub fn apply(conn: &Connection, id: &str) -> AppResult<Cycle> {
     let mut c = get_cycle(conn, id)?;
     if c.status != KEPT {
@@ -1071,14 +1664,7 @@ pub fn apply(conn: &Connection, id: &str) -> AppResult<Cycle> {
     }
     c.status = APPLIED.into();
     save_cycle(conn, &c)?;
-    if let Some(item) = &c.item_id
-        && let Ok(mut it) = backlog::get(conn, item)
-    {
-        it.state = backlog::DONE.into();
-        it.note = Some(format!("Applied: {}", c.result));
-        it.updated_at = now();
-        backlog::save(conn, &it)?;
-    }
+    finish_item(conn, &c)?;
     Ok(c)
 }
 
@@ -1099,6 +1685,8 @@ pub fn discard(conn: &Connection, id: &str) -> AppResult<Cycle> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    /// A run holds the lock (here or in a terminal).
+    pub active: bool,
     pub running: Option<Cycle>,
     pub stop_requested: bool,
     /// Kept changes waiting for the person.
@@ -1116,8 +1704,15 @@ pub fn status(state: &crate::AppState, project: &str) -> AppResult<Status> {
     for c in &all {
         *counts.entry(c.status.clone()).or_default() += 1;
     }
+    let active = run_active(&state.data_dir);
     Ok(Status {
-        running: all.iter().find(|c| c.status == RUNNING).cloned(),
+        active,
+        // A cycle left running by a run that died isn't running.
+        running: all
+            .iter()
+            .find(|c| c.status == RUNNING)
+            .filter(|_| active)
+            .cloned(),
         stop_requested: stop_requested(&state.data_dir),
         review: all.iter().filter(|c| c.status == KEPT).cloned().collect(),
         counts,
@@ -1126,9 +1721,445 @@ pub fn status(state: &crate::AppState, project: &str) -> AppResult<Status> {
     })
 }
 
+// ---- The logbook ----
+
+pub const LOG_PAGE: &str = "pages/ratchet/log.md";
+
+/// "5/8 → 7/8" per model, from a cycle's last fitness tier.
+pub fn score_lines(c: &Cycle) -> Vec<String> {
+    let Some(last) = c.fitness.as_array().and_then(|t| t.last()) else {
+        return Vec::new();
+    };
+    let tier = last["tier"]["level"].as_u64().unwrap_or(0);
+    let mut out = Vec::new();
+    for m in last["comparison"]["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let model = m["model"].as_str().unwrap_or("");
+        let short = model.split_once("::").map(|(_, n)| n).unwrap_or(model);
+        let side = |k: &str| {
+            format!(
+                "{}/{}",
+                m[k]["passed"].as_u64().unwrap_or(0),
+                m[k]["runs"].as_u64().unwrap_or(0)
+            )
+        };
+        let mut line = format!(
+            "{short} {} → {} (tier {tier})",
+            side("baseline"),
+            side("candidate")
+        );
+        if let Some(h) = m.get("heldOut").filter(|h| !h.is_null()) {
+            line.push_str(if h["ok"].as_bool().unwrap_or(true) {
+                ". Held-out: no regression"
+            } else {
+                ". Held-out: worse"
+            });
+        }
+        out.push(line);
+    }
+    out
+}
+
+fn status_word(status: &str) -> &str {
+    match status {
+        KEPT => "kept, waiting for you",
+        APPLIED => "applied",
+        DISCARDED => "discarded",
+        REJECTED => "not kept",
+        STOPPED => "stopped",
+        FAILED => "failed",
+        RUNNING => "running",
+        other => other,
+    }
+}
+
+/// One logbook entry in Markdown, as the plan's §9 shows it.
+pub fn log_entry(c: &Cycle) -> String {
+    let day = chrono::DateTime::parse_from_rfc3339(&c.started_at)
+        .map(|d| {
+            d.with_timezone(&chrono::Local)
+                .format("%a %b %-d, %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| c.started_at.clone());
+    let mut out = format!(
+        "### {day} · {}\n\n*{}* ({})\n",
+        status_word(&c.status),
+        c.item_title,
+        c.lane
+    );
+    if !c.hypothesis.trim().is_empty() {
+        out.push_str(&format!("\nHypothesis: {}\n", c.hypothesis.trim()));
+    }
+    if !c.changes.is_empty() {
+        let changes: Vec<String> = c
+            .changes
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}"))
+            .collect();
+        out.push_str(&format!("\nChanged: {}.\n", changes.join(", ")));
+    }
+    if !c.files.is_empty() {
+        let branch = c
+            .branch
+            .as_deref()
+            .map(|b| format!(" Branch `{b}`."))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "\nChanged {} file{}: {}.{branch}\n",
+            c.files.len(),
+            if c.files.len() == 1 { "" } else { "s" },
+            c.files.join(", ")
+        ));
+    }
+    let scores = score_lines(c);
+    if !scores.is_empty() {
+        out.push_str(&format!("\n{}.\n", scores.join(". ")));
+    }
+    if !c.result.trim().is_empty() {
+        out.push_str(&format!("\n{}\n", c.result.trim()));
+    }
+    if c.seconds > 0 {
+        out.push_str(&format!("\n{} min.\n", c.seconds.div_ceil(60)));
+    }
+    out
+}
+
+/// Rewrites the project's wiki logbook page (newest 50 cycles), when the
+/// project has a wiki.
+pub fn write_log(state: &crate::AppState, project: &str) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    if !crate::wiki::enabled(&conn, project)? {
+        return Ok(());
+    }
+    let all = cycles(&conn, project)?;
+    let dir = crate::wiki::dir(&state.data_dir, project)?;
+    let mut text = String::from(
+        "# Self-improvement logbook\n\n_Written by the app after every cycle. Editing it here changes nothing._\n",
+    );
+    for c in all.iter().take(50) {
+        text.push('\n');
+        text.push_str(&log_entry(c));
+    }
+    crate::wiki::write_page(
+        &dir,
+        LOG_PAGE,
+        &text,
+        "Self-improvement logbook",
+        "",
+        "replace",
+    )
+    .map_err(AppError::Other)?;
+    Ok(())
+}
+
+/// Kept changes waiting in one project.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectReview {
+    pub project_id: String,
+    pub project_name: String,
+    pub count: u32,
+}
+
+/// Across projects, for Home and the menu bar.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub active: bool,
+    pub stop_requested: bool,
+    /// The cycle running now, if any.
+    pub running: Option<Cycle>,
+    pub running_project: Option<String>,
+    pub review: Vec<ProjectReview>,
+    /// Cycles that finished in the last 24 hours, and how many were kept.
+    pub recent: u32,
+    pub recent_kept: u32,
+    /// The project of the newest cycle, to open from Home.
+    pub latest_project: Option<String>,
+}
+
+pub fn overview(conn: &Connection, data_dir: &Path) -> AppResult<Overview> {
+    let all = all_cycles(conn, 500)?;
+    if all.is_empty() {
+        return Ok(Overview::default());
+    }
+    let names: BTreeMap<String, String> = crate::projects::list(conn)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect();
+    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| "A project".into());
+    let active = run_active(data_dir);
+    let running = all
+        .iter()
+        .find(|c| c.status == RUNNING)
+        .filter(|_| active)
+        .cloned();
+    let mut review: Vec<ProjectReview> = Vec::new();
+    for c in all.iter().filter(|c| c.status == KEPT) {
+        match review.iter_mut().find(|r| r.project_id == c.project_id) {
+            Some(r) => r.count += 1,
+            None => review.push(ProjectReview {
+                project_id: c.project_id.clone(),
+                project_name: name(&c.project_id),
+                count: 1,
+            }),
+        }
+    }
+    let day_ago = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+    let recent: Vec<&Cycle> = all
+        .iter()
+        .filter(|c| {
+            c.finished_at
+                .as_deref()
+                .is_some_and(|f| f >= day_ago.as_str())
+        })
+        .collect();
+    Ok(Overview {
+        active,
+        stop_requested: stop_requested(data_dir),
+        running_project: running.as_ref().map(|c| name(&c.project_id)),
+        running,
+        review,
+        recent: recent.len() as u32,
+        recent_kept: recent
+            .iter()
+            .filter(|c| matches!(c.status.as_str(), KEPT | APPLIED))
+            .count() as u32,
+        latest_project: all.first().map(|c| c.project_id.clone()),
+    })
+}
+
+/// The menu bar's lines for self-improvement: (text, action id), where an
+/// empty id is a label.
+pub fn menu_lines(o: &Overview) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(c) = &o.running {
+        let title: String = c.item_title.chars().take(40).collect();
+        let what = if o.stop_requested {
+            "Stopping…".to_string()
+        } else {
+            format!("Trying: {title}")
+        };
+        out.push((what, String::new()));
+        if !o.stop_requested {
+            out.push(("Stop Self-improvement".into(), "tray:ratchet:stop".into()));
+        }
+    }
+    for r in o.review.iter().take(3) {
+        let name: String = r.project_name.chars().take(32).collect();
+        out.push((
+            format!("{name}\t{} to review", r.count),
+            format!("tray:ratchet:{}", r.project_id),
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logbook_entries_lead_with_the_numbers() {
+        let c = Cycle {
+            item_title: "Strip code fences around tool calls".into(),
+            lane: "fix".into(),
+            status: KEPT.into(),
+            started_at: "2026-12-18T02:10:00+00:00".into(),
+            hypothesis: "Small models wrap calls in fences.".into(),
+            files: vec!["src-tauri/src/prompt_tools.rs".into()],
+            branch: Some("outrein/ratchet-strip-fences".into()),
+            result: "qwen did better on 2 tasks and worse on 0 (p≈0.25)".into(),
+            seconds: 2280,
+            fitness: serde_json::json!([{
+                "tier": {"level": 2},
+                "comparison": {"models": [{
+                    "model": "ollama::qwen3.5:9b",
+                    "baseline": {"passed": 15, "runs": 24},
+                    "candidate": {"passed": 21, "runs": 24},
+                    "heldOut": {"ok": true}
+                }]}
+            }]),
+            ..Cycle::default()
+        };
+        let e = log_entry(&c);
+        assert!(e.contains("· kept, waiting for you"), "{e}");
+        assert!(e.contains("*Strip code fences around tool calls* (fix)"));
+        assert!(e.contains("qwen3.5:9b 15/24 → 21/24 (tier 2). Held-out: no regression."));
+        assert!(e.contains(
+            "Changed 1 file: src-tauri/src/prompt_tools.rs. Branch `outrein/ratchet-strip-fences`."
+        ));
+        assert!(e.contains("38 min."));
+        assert!(score_lines(&Cycle::default()).is_empty());
+    }
+
+    #[test]
+    fn the_overview_counts_reviews_and_the_last_day() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let p = crate::projects::create(
+            &conn,
+            crate::projects::ProjectDraft {
+                name: "Outrein".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("oh-ov-{}", uuid::Uuid::new_v4()));
+        assert_eq!(overview(&conn, &dir).unwrap().recent, 0);
+        let mut a = cyc("i1", KEPT);
+        a.project_id = p.id.clone();
+        a.started_at = now();
+        a.finished_at = Some(now());
+        save_cycle(&conn, &a).unwrap();
+        let mut b = cyc("i2", REJECTED);
+        b.project_id = p.id.clone();
+        b.started_at = now();
+        b.finished_at = Some(now());
+        save_cycle(&conn, &b).unwrap();
+        // Running in the table, but no run holds the lock: not running.
+        let mut r = cyc("i3", RUNNING);
+        r.project_id = p.id.clone();
+        r.started_at = now();
+        save_cycle(&conn, &r).unwrap();
+        let o = overview(&conn, &dir).unwrap();
+        assert!(!o.active);
+        assert!(o.running.is_none());
+        assert_eq!((o.recent, o.recent_kept), (2, 1));
+        assert_eq!(o.review.len(), 1);
+        assert_eq!(o.review[0].project_name, "Outrein");
+        assert_eq!(
+            menu_lines(&o),
+            vec![(
+                "Outrein\t1 to review".to_string(),
+                format!("tray:ratchet:{}", p.id)
+            )]
+        );
+        // With the lock held, the running cycle shows, with Stop.
+        let _lock = run_lock(&dir).unwrap();
+        assert!(run_active(&dir));
+        let o = overview(&conn, &dir).unwrap();
+        assert_eq!(
+            o.running.as_ref().map(|c| c.id.as_str()),
+            Some(r.id.as_str())
+        );
+        let lines = menu_lines(&o);
+        assert_eq!(
+            lines[1],
+            (
+                "Stop Self-improvement".to_string(),
+                "tray:ratchet:stop".to_string()
+            )
+        );
+        drop(_lock);
+        assert!(!run_active(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_changes_may_not_touch_the_yardstick() {
+        let charter = Charter {
+            mission: "Be a better local agent".into(),
+            off_limits: vec!["docs/**".into()],
+            ..Charter::default()
+        };
+        let p = protected(&charter);
+        assert!(p.contains(&"bench/**".to_string()));
+        assert!(p.contains(&"docs/**".to_string()));
+        let files = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            diff_hit(&files(&["src-tauri/src/agent.rs"]), &charter),
+            None
+        );
+        assert_eq!(
+            diff_hit(
+                &files(&["src/App.tsx", "bench/tasks/01/check.mjs"]),
+                &charter
+            ),
+            Some(("bench/tasks/01/check.mjs".into(), "bench/**".into()))
+        );
+        assert_eq!(
+            diff_hit(&files(&["src-tauri/src/ratchet_backlog.rs"]), &charter).map(|h| h.1),
+            Some("src-tauri/src/ratchet*.rs".into())
+        );
+        assert!(diff_hit(&files(&["docs/x.md"]), &charter).is_some());
+
+        let mut it = item("repair:x", "repairs");
+        it.lane = "fix".into();
+        it.why = "12 repair steps in 14 days".into();
+        let o = objective(&it, &charter);
+        assert!(o.starts_with("Fix this bug."));
+        assert!(o.contains("Evidence: 12 repair steps"));
+        assert!(o.contains("The wider aim: Be a better local agent"));
+        assert!(o.contains("bench/**"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_build_copies_the_binary_and_reports_failures() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("oh-build-{}", uuid::Uuid::new_v4()));
+        let src = root.join("src");
+        std::fs::create_dir_all(src.join("src-tauri")).unwrap();
+        std::fs::write(src.join("src-tauri/Cargo.toml"), "[package]\n").unwrap();
+        let fake = |name: &str, body: &str| {
+            let p = root.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p.to_string_lossy().to_string()
+        };
+        let ok = fake(
+            "cargo-ok",
+            "echo \"$@\"; mkdir -p \"$CARGO_TARGET_DIR/ratchet\"; echo bin > \"$CARGO_TARGET_DIR/ratchet/outrein\"",
+        );
+        let bad = fake("cargo-bad", "echo 'error[E0425]: nope'; exit 101");
+        let never = || false;
+        let target = root.join("target");
+
+        let out = root.join("out");
+        let bin = build_with(&ok, &src, &target, &out, &never).unwrap();
+        assert_eq!(bin, out.join("outrein"));
+        assert_eq!(std::fs::read_to_string(&bin).unwrap(), "bin\n");
+        assert!(src.join("dist/index.html").is_file());
+        let log = std::fs::read_to_string(out.join("build.log")).unwrap();
+        assert!(log.contains("--profile ratchet --bin outrein"));
+
+        let err = build_with(&bad, &src, &target, &root.join("out2"), &never)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("The build failed: error[E0425]: nope"),
+            "{err}"
+        );
+
+        let slow = fake("cargo-slow", "sleep 30");
+        let stop = || true;
+        let err = build_with(&slow, &src, &target, &root.join("out3"), &stop)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, fitness::STOPPED);
+
+        let none = build_with(&ok, &root.join("nowhere"), &target, &out, &never);
+        assert!(none.is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn code_changes_start_from_main_when_there_is_one() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        assert_eq!(base_ref(&repo), "main");
+        let _ = std::process::Command::new("git")
+            .args(["branch", "-m", "main", "trunk"])
+            .current_dir(&repo)
+            .output();
+        assert_eq!(base_ref(&repo), "HEAD");
+        let _ = std::fs::remove_dir_all(&repo);
+    }
 
     fn item(dedupe: &str, source: &str) -> Item {
         Item {
@@ -1248,7 +2279,7 @@ mod tests {
         let mut d = item("d", "person");
         d.id = "d".into();
         let all = vec![cyc("b", KEPT), cyc("c", REJECTED), cyc("c", DISCARDED)];
-        let (next, park) = pick(&[a, b, c, d], &all);
+        let (next, park) = pick(&[a, b, c, d], &all, &["tune"]);
         assert_eq!(next.unwrap().id, "d");
         assert_eq!(park.len(), 1);
         assert_eq!(park[0].id, "c");

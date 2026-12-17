@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -171,6 +172,7 @@ export function Explainers({ items }: { items: Explainer[] }) {
 export function EmptyNote({ title, body }: { title: string; body: string }) {
   return (
     <Box sx={{ py: 8, textAlign: "center" }}>
+      <PipScene scene="empty" size={88} />
       <Typography sx={{ fontSize: 19, fontWeight: 600, mb: 0.75 }}>{title}</Typography>
       <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", maxWidth: 420, mx: "auto", lineHeight: 1.5 }}>{body}</Typography>
     </Box>

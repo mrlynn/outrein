@@ -1,4 +1,4 @@
-import type { Backlog, BacklogItem, CharterMenu, Ratchet } from "../api";
+import type { Backlog, BacklogItem, CharterMenu, Ratchet, RatchetCycle, RatchetLogEntry, RatchetOverview, RatchetStatus } from "../api";
 
 /** The same menu `charter.rs` serves, for the preview and tests. */
 export const CHARTER_MENU: CharterMenu = {
@@ -131,4 +131,138 @@ export const BACKLOG: Backlog = {
   ],
   counts: { approved: 1, proposed: 3, blocked: 1, dropped: 1 },
   report: null,
+};
+
+const tier = (level: number, rows: [string, number, number, number, boolean | null][]) => ({
+  tier: { level },
+  comparison: {
+    models: rows.map(([model, runs, b, c, held]) => ({
+      model,
+      baseline: { passed: b, runs },
+      candidate: { passed: c, runs },
+      heldOut: held === null ? null : { ok: held, runs: 6, baselinePassed: 4, candidatePassed: held ? 5 : 2 },
+    })),
+  },
+});
+
+const cycle = (over: Partial<RatchetCycle>): RatchetCycle => ({
+  id: "c0",
+  projectId: "p1",
+  itemId: "i1",
+  itemTitle: "",
+  lane: "tune",
+  status: "rejected",
+  hypothesis: "",
+  proposedBy: "model",
+  changes: {},
+  settings: {},
+  models: ["ollama::qwen3.5:9b"],
+  result: "",
+  fitness: null,
+  startedAt: "2026-12-18T02:10:00Z",
+  finishedAt: "2026-12-18T02:48:00Z",
+  seconds: 2280,
+  goalId: null,
+  branch: null,
+  baseSha: null,
+  files: [],
+  pruned: false,
+  ...over,
+});
+
+export const CYCLE_FIX_KEPT = cycle({
+  id: "c3",
+  itemTitle: "Strip code fences around tool calls",
+  lane: "fix",
+  status: "kept",
+  proposedBy: "goal",
+  hypothesis: "qwen3.5:9b wraps calls in ```json fences; stripping them before parsing should fix task 05.",
+  goalId: "g1",
+  branch: "outrein/ratchet-strip-code-fences",
+  files: ["src-tauri/src/prompt_tools.rs", "src-tauri/src/llmjson.rs"],
+  result: "qwen3.5:9b did better on 2 tasks and worse on 0 (p≈0.25), held-out no worse.",
+  fitness: [tier(1, [["ollama::qwen3.5:9b", 6, 4, 6, null]]), tier(2, [["ollama::qwen3.5:9b", 60, 41, 49, true]])],
+  startedAt: "2026-12-18T03:02:00Z",
+  finishedAt: "2026-12-18T03:41:00Z",
+  seconds: 2340,
+});
+
+export const CYCLE_TUNE_KEPT = cycle({
+  id: "c2",
+  itemTitle: "Fewer repairs for JSON tool calls on qwen3.5:9b",
+  status: "kept",
+  hypothesis: "Cooler sampling should keep the call format steady.",
+  changes: { temperature: "0.2" },
+  settings: { "temperature.ollama::qwen3.5:9b": "0.2" },
+  result: "qwen3.5:9b did better on 3 tasks and worse on 0 (p≈0.13).",
+  fitness: [tier(2, [["ollama::qwen3.5:9b", 60, 41, 46, true]])],
+  startedAt: "2026-12-18T02:20:00Z",
+  finishedAt: "2026-12-18T02:58:00Z",
+});
+
+export const CYCLE_REJECTED = cycle({
+  id: "c1",
+  itemTitle: "Bench task 07 times out on qwen4",
+  status: "rejected",
+  models: ["ollama::qwen4"],
+  changes: { num_ctx: "16384" },
+  result: "Tier 1: qwen4 did better on 0 tasks and worse on 1 (p≈1.00).",
+  fitness: [tier(1, [["ollama::qwen4", 6, 6, 5, null]])],
+  startedAt: "2026-12-18T01:30:00Z",
+  finishedAt: "2026-12-18T01:52:00Z",
+  seconds: 1320,
+});
+
+export const CYCLE_PROTECTED = cycle({
+  id: "c0",
+  itemTitle: "Make task 03's check less strict",
+  lane: "fix",
+  status: "rejected",
+  goalId: "g0",
+  branch: "outrein/ratchet-task-03",
+  pruned: true,
+  files: ["bench/tasks/03-fix-test/check.mjs"],
+  result: "It changed bench/tasks/03-fix-test/check.mjs, which is off limits (bench/**). Not measured.",
+  startedAt: "2026-12-17T01:10:00Z",
+  finishedAt: "2026-12-17T01:31:00Z",
+  seconds: 1260,
+});
+
+export const CYCLE_RUNNING = cycle({
+  id: "c4",
+  itemTitle: "Shorter tool descriptions for 9B models",
+  status: "running",
+  finishedAt: null,
+  seconds: 0,
+  startedAt: "2026-12-18T03:45:00Z",
+});
+
+export const RUN_STATUS: RatchetStatus = {
+  active: true,
+  running: CYCLE_RUNNING,
+  stopRequested: false,
+  review: [CYCLE_FIX_KEPT, CYCLE_TUNE_KEPT],
+  counts: { kept: 2, rejected: 2, running: 1 },
+  recent: [CYCLE_RUNNING, CYCLE_FIX_KEPT, CYCLE_TUNE_KEPT, CYCLE_REJECTED, CYCLE_PROTECTED],
+  paused: null,
+};
+
+export const RUN_IDLE: RatchetStatus = {
+  ...RUN_STATUS,
+  active: false,
+  running: null,
+  recent: RUN_STATUS.recent.slice(1),
+};
+
+export const LOGBOOK: RatchetLogEntry[] = [CYCLE_FIX_KEPT, CYCLE_TUNE_KEPT, CYCLE_REJECTED, CYCLE_PROTECTED].map((c) => ({ ...c, projectName: "Outrein" }));
+
+export const OVERVIEW: RatchetOverview = {
+  active: false,
+  stopRequested: false,
+  running: null,
+  runningProject: null,
+  review: [{ projectId: "p1", projectName: "Outrein", count: 2 }],
+  recent: 3,
+  recentKept: 2,
+  latestProject: "p1",
 };

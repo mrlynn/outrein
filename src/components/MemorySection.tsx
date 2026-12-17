@@ -1,3 +1,4 @@
+import { PipScene } from "../art/PipScene";
 import { useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, IconButton, InputBase, Switch, Tooltip, Typography } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/DeleteOutlineRounded";
@@ -171,7 +172,8 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
       />
 
       <Box sx={{ pt: 1, borderTop: "0.5px solid var(--oh-separator)" }}>
-        <Typography component="h3" sx={{ fontSize: 17, fontWeight: 700, mb: 1 }}>
+        <Typography component="h3" sx={{ fontSize: 17, fontWeight: 700, mb: 1, display: "flex", alignItems: "center", gap: 1 }}>
+          <PipScene scene="memory" />
           Memories
         </Typography>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>

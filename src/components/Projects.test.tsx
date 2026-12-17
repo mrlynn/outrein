@@ -131,11 +131,13 @@ describe("Project page", () => {
   it("saves instructions on blur, and starts and opens chats", async () => {
     const user = userEvent.setup();
     const h = page();
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
     const box = screen.getByRole("textbox", { name: "Project instructions" });
     await user.clear(box);
     await user.type(box, "Use metric.");
     await user.tab();
     expect(h.onSave).toHaveBeenCalledWith({ ...draftOf(garden), instructions: "Use metric." });
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
     await user.click(screen.getByRole("button", { name: "New chat in Garden" }));
     expect(h.onNewChat).toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Bed layout/ }));
@@ -147,7 +149,9 @@ describe("Project page", () => {
     const file: Attachment = { name: "beds.md", kind: "text", size: 20, text: "Three raised beds", truncated: false };
     const readFile = vi.fn(async () => file);
     const h = page(garden, { readFile });
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
     await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("tab", { name: "Library" }));
     await waitFor(() => expect(h.onSave).toHaveBeenCalledWith({ ...draftOf(garden), workspace: "/Users/me/garden" }));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File(["Three raised beds"], "beds.md", { type: "text/markdown" }));
@@ -157,7 +161,7 @@ describe("Project page", () => {
   it("unpins a file so chats search it instead of getting it whole", async () => {
     const user = userEvent.setup();
     const file: Attachment = { name: "spec.pdf", kind: "pdf", size: 900, text: "Long spec", truncated: false };
-    const h = page({ ...garden, files: [file] });
+    const h = page({ ...garden, files: [file] }, { initialTab: "library" });
     await user.click(screen.getByRole("button", { name: "Unpin spec.pdf" }));
     expect(h.onSave).toHaveBeenLastCalledWith({ ...draftOf(garden), files: [{ ...file, unpinned: true }] });
   });
@@ -272,7 +276,7 @@ describe("Context meter", () => {
       onOpenChat: vi.fn(),
       onChooseFolder: vi.fn(async () => null),
     };
-    const { unmount } = render(<ProjectView project={garden} chats={[]} models={[model]} {...h} contextFixture={CONTEXT_ROOMY} />);
+    const { unmount } = render(<ProjectView project={garden} chats={[]} models={[model]} {...h} contextFixture={CONTEXT_ROOMY} initialTab="settings" />);
     const meter = screen.getByRole("region", { name: "Context" });
     expect(within(meter).getByText(/qwen4/)).toBeTruthy();
     expect(within(meter).getByText("3.2k tokens of 11k tokens")).toBeTruthy();
@@ -282,7 +286,7 @@ describe("Context meter", () => {
     expect(within(meter).getByText(/This week: 41 min of model time over 184 steps/)).toBeTruthy();
     expect(within(meter).queryByRole("status")).toBeNull();
     unmount();
-    render(<ProjectView project={garden} chats={[]} models={[model]} {...h} contextFixture={CONTEXT_TIGHT} />);
+    render(<ProjectView project={garden} chats={[]} models={[model]} {...h} contextFixture={CONTEXT_TIGHT} initialTab="settings" />);
     const tight = screen.getByRole("region", { name: "Context" });
     expect(within(tight).getByRole("status").textContent).toMatch(/Less than half the window/);
     expect(within(tight).getByText(/Tools \(estimate\)/)).toBeTruthy();
@@ -328,6 +332,9 @@ describe("Goal, first steps and brief", () => {
     await user.type(goal, "Grow more tomatoes.{Enter}");
     expect(handlers.onSave).toHaveBeenCalledWith(expect.objectContaining({ goal: "Grow more tomatoes." }));
 
+    const brief0 = screen.getByRole("region", { name: "Brief" });
+    expect(within(brief0).getByText(/Just started\./)).toBeTruthy();
+    await user.click(within(brief0).getByRole("button", { name: "Edit brief" }));
     const brief = screen.getByRole("textbox", { name: "Project brief" }) as HTMLTextAreaElement;
     expect(brief.value).toContain("Just started.");
   });

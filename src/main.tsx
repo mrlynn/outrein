@@ -1,3 +1,8 @@
+import { SecretFlight } from "./flight/SecretFlight";
+import { PipInk } from "./art/pip/PipInk";
+import { PipProvider } from "./art/PipPreferences";
+import { usePlatesLiving, useLowPower } from "./art/plates";
+import "./art/pipMotion.css";
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import { CssBaseline, ThemeProvider, useColorScheme } from "@mui/material";
@@ -23,6 +28,7 @@ import { DrivingOverlay } from "./components/DrivingOverlay";
 import { FeaturesProvider } from "./features";
 import "./styles/native.css";
 import { installExternalLinks } from "./ui/externalLinks";
+import { preloadLand } from "./art/landCache";
 
 if (isTauri()) {
   document.documentElement.classList.add("native");
@@ -31,6 +37,8 @@ if (isTauri()) {
 const quickPanel = isTauri() && getCurrentWindow().label === "quick";
 const drivingOverlay = new URLSearchParams(window.location.search).get("overlay") === "1";
 if (quickPanel) document.documentElement.classList.add("quick-panel");
+// Home's long plate takes a moment to engrave: start it now, off the main thread.
+else if (!drivingOverlay) preloadLand();
 const scheme = initialScheme();
 document.documentElement.setAttribute("data-oh-scheme", scheme);
 document.documentElement.style.colorScheme = scheme;
@@ -64,6 +72,15 @@ function AppearanceSync() {
 
 /** Rebuilds the theme when Settings › General › "Use the macOS accent color" changes. */
 function Themed({ children }: { children: ReactNode }) {
+  const living = usePlatesLiving();
+  const lowPower = useLowPower();
+  useEffect(() => {
+    const root = document.getElementById("root")!;
+    const sync = () => root.toggleAttribute("data-pip-still", !living || lowPower || document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [living, lowPower]);
   const [system, setSystem] = useState(usesSystemAccent);
   useEffect(() => {
     const onChange = () => setSystem(usesSystemAccent());
@@ -74,7 +91,7 @@ function Themed({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider theme={theme} defaultMode={colorMode} storageManager={null} disableTransitionOnChange>
       <AppearanceSync />
-      {children}
+      <PipProvider paused={!living || lowPower}>{children}</PipProvider>
     </ThemeProvider>
   );
 }
@@ -83,6 +100,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <Themed>
       <CssBaseline enableColorScheme />
+      <PipInk />
+      {!quickPanel && !drivingOverlay && <SecretFlight />}
       <ChromeProvider>
         {drivingOverlay ? (
           <DrivingOverlay />

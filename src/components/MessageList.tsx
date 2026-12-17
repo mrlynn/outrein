@@ -12,7 +12,7 @@ import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
-import { Pip, type PipState } from "../art/pip/Pip";
+import { ChatPip, type ChatPose } from "../art/PipScene";
 
 interface Props {
   messages: Message[];
@@ -523,8 +523,7 @@ export function MessageList({
 
 /**
  * Pip at the foot of the conversation, the way a chat app keeps a small mark under
- * its latest reply: at work while a reply streams, listening while a step waits on
- * the person, a short cheer when a run ends, then resting. While nothing has been
+ * its latest reply: at work while a reply streams, a short cheer when a run ends, then resting. While nothing has been
  * written yet the reply's own status line carries Pip instead.
  */
 function PipFoot({
@@ -543,14 +542,15 @@ function PipFoot({
   answered: boolean;
 }) {
   const cheer = useCheer(busy, error);
-  let state: PipState | null = null;
-  if (busy) state = waiting ? "listening" : writing ? livePip(turn) : null;
+  let state: ChatPose | null = null;
+  if (waiting) return null; // The approval card owns Pip until the decision.
+  if (busy) state = writing ? livePip(turn) : null;
   else if (error) state = "error";
   else if (answered) state = cheer ? "done" : "idle";
   if (!state) return null;
   return (
     <Box data-testid="pip-foot" data-pip={state} sx={{ display: "flex", mt: -1, mb: 2, ml: "-4px" }}>
-      <Pip state={state} size={32} />
+      <ChatPip pose={state} />
     </Box>
   );
 }

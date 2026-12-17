@@ -1,16 +1,29 @@
-# Self-improvement (Ratchet): cycles and the tune lane
+# Self-improvement (Ratchet): cycles
 
 A **cycle** takes one approved item from the [backlog](backlog.md), tries one small change for it, and measures the change with [fitness](fitness.md). The loop never applies anything. A change that measures better waits for you to apply it.
 
-This first version runs the **tune** lane only: changes to per-model settings, with no code and no build. Fix and tool items wait for the code lanes, which come next.
+There are three lanes. **Tune** changes per-model settings, with no code and no build. **Fix** and **tool** change the app's own code: see [Code lanes](#code-lanes). The code lanes run when the project folder is a checkout of Outrein (a git repository with `src-tauri/Cargo.toml`) and a worker model is set; otherwise a run works the tune lane only.
 
 ## One cycle
 
-1. **Pick.** The top approved item in the tune lane. Items that already have a change waiting for you are skipped. An item tried twice without a kept change (rejected or discarded) is parked with a note.
+1. **Pick.** The top approved item in a lane the run can work. Items that already have a change waiting for you are skipped. An item tried twice without a kept change (rejected or discarded) is parked with a note.
 2. **Propose.** The worker model (the first model in the charter's budget, else the project's) gets the item, its evidence, the model's current settings and every earlier try. It answers with a hypothesis and 1 to 3 setting changes. The code checks them. If the model has no usable answer, after one repair turn, a rule for that kind of problem proposes instead. A change already tried for the item is never proposed again. When nothing new is left, the item is parked.
 3. **Measure.** The same build of Outrein runs the bench twice: once with your current settings for the model, once with those plus the change. Tiers 1 and 2, plus tier 3 when `<data>/ratchet/held-out` (or `OUTREIN_BENCH_HELD_OUT`) has tasks. `--tier` lowers the cap. The settings reach the app under test through `OUTREIN_SETTINGS_OVERLAY`, a file only read for this. Nothing is saved to your settings.
 4. **Decide.** The cycle is **kept** if fitness keeps it at the last tier: better beyond noise, nothing regressed, held-out no worse. Otherwise it is **rejected**, with the tier and reason.
-5. **Review.** `outrein ratchet apply CYCLE` writes a kept change into your settings and marks the item done. `outrein ratchet discard CYCLE` turns it down. The Ratchet page in the app comes in a later update.
+5. **Review.** `outrein ratchet apply CYCLE` writes a kept change into your settings and marks the item done. `outrein ratchet discard CYCLE` turns it down. In the app, the same two choices are on the project page: **Apply** (or **Merge Branch** for a code change) and **Discard**.
+
+## Code lanes
+
+A fix or tool item needs a check command (a test that fails now and should pass) before it can be approved. Its cycle goes like this:
+
+1. **Goal.** A [Goal](goal.md) runs in its own worktree on a branch `outrein/ratchet-…` cut from `main` (or the checkout's `HEAD` when there is no `main`). Its objective names the item, its evidence and the charter's mission; its finish line is the item's check. It gets 12 turns and 60 minutes, plans first, and never asks you anything. Its chat is titled "Ratchet: …" in the project.
+2. **Guard.** While the Goal runs, `write_file` and `search_replace` refuse any path on the protected list: the always-off-limits list (bench, charter, ratchet and fitness code, rules, hooks, folders, `.github`) plus the charter's own off-limits paths. The trace shows "Protected path · blocked".
+3. **Diff check.** If the Goal didn't pass, changed nothing, or its branch touches a protected path anyway (for example through `run_shell`), the cycle is rejected before anything is built.
+4. **Build.** Both sides are built with the `ratchet` cargo profile (release without LTO, incremental) into one shared target folder, `CARGO_TARGET_DIR` or `<data>/ratchet/target`, so the second build reuses most of the first. The baseline for a commit is built once in a throwaway worktree and kept in `<data>/ratchet/builds/base-<sha>`. The candidate's binary is deleted after measuring. Builds don't need npm: a placeholder `dist/index.html` is written when there is none, since the headless runner never shows the web UI. A build that fails or takes over an hour fails the cycle, with the log next to the binary.
+5. **Measure.** Fitness runs both binaries with your current settings for the model on both sides, so only the code differs.
+6. **Review.** `outrein ratchet apply CYCLE` merges the branch into your checkout, which must be on the branch the change started from. `outrein ratchet discard CYCLE` removes the branch and worktree.
+
+Branches of rejected, failed, stopped and discarded code cycles are kept for 7 days so you can look at them, then removed at the start of the next run. Kept changes stay until you decide.
 
 ## What the tune lane may change
 
@@ -31,13 +44,22 @@ Per model, stored as `<name>.<model key>`:
 
 The step limit isn't on the list, because the bench sets its own for each task, so a change to it couldn't be measured. Anything else, such as permissions, hooks or folders, is refused when the overlay is read and again when a change is applied.
 
+## In the app
+
+- **Project page.** Under the charter, the **Runs** card starts a run (1, 3, 5 or 10 cycles), shows what it is trying now with a **Stop** button, says why a run paused, and lists kept changes under **Waiting for you** with their bench numbers, what changed and the verdict. The backlog stays below it.
+- **Logbook.** The Dream Journal gets a **Self-improvement** tab once any cycle has run: every cycle, kept or not, grouped by day, with the numbers first. ⌘K "Self-improvement Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
+- **Home.** A line under the Dream Journal teaser: what is running, or how many cycles ran in the last day and how many changes wait for review. It opens the project with changes waiting.
+- **Menu bar.** A Self-improvement section while a run goes or changes wait: "Trying: …" with **Stop Self-improvement**, and one row per project with changes to review. ⌘K "Stop Self-improvement" does the same while a run goes.
+
+A run started in the app runs in the app's process and ends if you quit it. A run from a terminal shows in the app too, since both use the same lock and database.
+
 ## When a run stops
 
 - It has run `--cycles` cycles (default 3), or used up its hours (`--hours`, default the charter's hours per night).
 - The number of kept changes waiting for you reaches the charter's review cap (default 5).
 - The last 5 measured changes were all rejected.
-- There's nothing approved in the tune lane left to try.
-- `outrein ratchet stop` was run. It writes `<data>/ratchet/STOP`, and the running bench is killed within a second. The cycle is recorded as stopped. A new run clears the file.
+- There's nothing approved left to try in the lanes the run can work.
+- `outrein ratchet stop` was run. It writes `<data>/ratchet/STOP`, and the running Goal turn, build or bench is stopped within a second or two. The cycle is recorded as stopped. A new run clears the file.
 
 Only one run can go at a time. A lock file in `<data>/ratchet/` enforces it, and the lock goes away when the process ends. If a run dies, its unfinished cycle is marked stopped at the next run.
 
@@ -56,4 +78,4 @@ outrein ratchet discard CYCLE_ID
 outrein ratchet stop
 ```
 
-A cycle is slow. With one model, tier 2 at k=3 is 120 agent runs, half of them for the baseline. Cached baseline runs are reused while your settings, the build and the model don't change.
+A cycle is slow. A code cycle adds a Goal and two builds on top of measuring. With one model, tier 2 at k=3 is 120 agent runs, half of them for the baseline. Cached baseline runs are reused while your settings, the build and the model don't change.

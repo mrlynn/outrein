@@ -53,11 +53,20 @@ tauri-plugin-global-shortcut = "2"
 core-foundation = "0.10"
 security-framework = "3"
 objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSAccessibility"] }
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSString"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSProcessInfo"] }
 objc2 = "0.6"
 block2 = "0.6"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# Self-improvement builds of candidate and baseline (ratchet.rs): release
+# speed without LTO, so a build after a small change takes minutes.
+[profile.ratchet]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+
 [profile.release]
 codegen-units = 1
 lto = true

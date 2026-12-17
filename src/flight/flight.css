@@ -1,0 +1,24 @@
+.flight {
+  width: min(900px, calc(100vw - 68px), calc(200vh - 340px));
+  background: var(--oh-content);
+  color: var(--oh-engrave);
+  text-align: center;
+  font-size: 14px;
+}
+.flight header { display:flex; align-items:center; padding: 10px 16px; gap:10px; font-variant-numeric:tabular-nums }
+.flight strong { font: 500 26px Georgia, serif }
+.flight header strong { margin-right:auto }
+.flight-field { position:relative; touch-action:none; cursor:pointer; isolation:isolate; overflow:hidden; border-block:1px solid var(--oh-separator); background:linear-gradient(var(--oh-accent-soft), transparent 60%) }
+.flight-field > svg { position:relative; width:100%; display:block }
+.flight-card { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:var(--oh-content); border:1px solid currentColor; outline:1px solid var(--oh-content); border-radius:14px; padding:20px; width:44%; box-shadow:0 8px 30px #0001 }
+.flight-card div { margin:10px auto 16px }
+.flight-card button { color:var(--oh-content); background:var(--oh-engrave); padding:9px 24px; border:0; border-radius:22px; font:inherit; cursor:pointer }
+.flight footer { padding:14px }
+.flight:focus { outline: none }
+@media (max-width: 680px), (max-height: 570px) {
+  .flight header { padding:4px; gap:2px; font-size:12px }
+  .flight strong { font-size:18px }
+  .flight-card { width:55%; padding:8px; font-size:12px }
+  .flight-card div { margin:4px auto }
+  .flight footer { padding:6px; font-size:12px }
+}

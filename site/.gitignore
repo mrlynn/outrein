@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+# Copied from the app by scripts/sync-art.mjs
+src/art/
+public/brand/

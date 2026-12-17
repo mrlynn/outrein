@@ -1,0 +1,102 @@
+Outrein is local first. Your chats, memories, wikis and runs live in one folder on your Mac, models run on servers you choose, and the app only reaches the internet for the things listed on this page. Open Settings with <Kbd>⌘,</Kbd>.
+
+<Figure name="settings" alt="Settings › General: Appearance with System, Light and Dark, and switches for Bring the plates to life, Show Lab and learning, Show new open models on Home, Tell me about new coding models each week, Name chats after the first reply, and notifications." />
+
+## Settings, tab by tab
+
+### General
+
+- **Appearance**: System follows macOS and switches with it, for example at sunset with Auto. Light and Dark keep Outrein that way.
+- **Bring the plates to life**: the engravings on Home, Welcome, Sleep and the Dream Journal drift slowly across their land, turn to the place the greeting is about, and follow the time of day. Off, they're still prints. They're always still with Reduce Motion or in Low Power Mode.
+- **Show Lab and learning**: adds the [Model Lab](/docs/model-lab) to the sidebar.
+- **Show new open models on Home** and **Tell me about new coding models each week**: see [discovery](/docs/discovery).
+- **Name chats after the first reply**: the chat's model writes a short title. Chats you rename keep yours.
+- **Notify me when a reply finishes in the background**: a macOS notification and a dot in the sidebar.
+- **Use the macOS accent color** instead of Outrein green.
+- **Quick Ask** and **Show in the menu bar**: see [The menu bar and Pip](/docs/menu-bar).
+
+### Memory
+
+Memory is personal context that follows you from chat to chat.
+
+<Figure name="memory" alt="Settings › Memory: What should I call you, About you, How you like answers, the Use memories in chats and Let models suggest memories switches, and a list of saved memories." />
+
+- **What should I call you?** Your first name. Home greets you by it now and then, and models use it.
+- **About you**: what every model should know about you.
+- **How you like answers**: tone, length and format.
+- **Use memories in chats**: whether saved memories go into the prompt.
+- **Let models suggest memories**: when you mention something worth keeping, a model can ask to remember it with the `remember` tool. It asks before saving.
+- **Memories**: the list. Add, edit or forget any of them.
+
+[Sleep](/docs/sleep) can propose memory changes too. They always wait for you in Morning review.
+
+### Models
+
+Your [model servers](/docs/model-servers), the **VRAM budget** (detected, or a number of GB), how long Ollama **keeps models loaded**, the **token lens**, the **embedding model** for code search, and the labs you follow for **new releases**.
+
+### Agent & Tools
+
+The step limit, each tool's Allow, Ask or Deny, the shell sandbox, command rules, git, computer use, the scratch folder's age limit, folders every chat may use, skills and subagents. See [Approvals and safety](/docs/approvals-and-safety).
+
+### Connections
+
+[MCP servers](/docs/mcp) and the web search provider.
+
+### Plugins
+
+Your plugins, connectors, skills and marketplaces. See [Plugins](/docs/skills-and-plugins#plugins).
+
+### Images
+
+The image backend for `image_generate` and `image_edit`: an OpenAI-compatible server, Draw Things, ComfyUI, or the built-in engine, plus the see-and-redo review and `transform_image`.
+
+### Sleep
+
+When Outrein sleeps, with which models, and what it may change. See [Sleep settings](/docs/sleep#settings).
+
+### Advanced
+
+**Hooks**, including the built-in suggested next step, and **Cost and energy**: the watts for this machine and the price of electricity used for estimates.
+
+## What leaves your Mac
+
+Model calls go only to the servers you set up. With the built-in servers, that's your own Mac. Outrein has no analytics and no telemetry. It reaches the internet for these things, and only these:
+
+| What | Where it goes | When |
+| --- | --- | --- |
+| Model cards, configs and file lists | Hugging Face | When you browse Models, open a model page or the Family graph. Cached. |
+| The new release feed | Hugging Face and ollama.com | In the background every 6 hours, and when you look. |
+| Model downloads | Your model server (Ollama pulls from its library) | When you press Download or Pull. |
+| Skill packs, plugins and marketplaces | GitHub | When you add one, and once a day to look for updates. |
+| `fetch_url` and `web_search` | The page, or SearXNG or Brave | Only when the agent uses them. Both ask first by default. |
+| Remote MCP servers | The server's URL | When a tool on it is called. |
+| The built-in image engine | PyPI and Hugging Face | When you press Set up, to install it and download a model. |
+| Links in chats | Your default browser | When you click one. |
+
+Before Sleep reads your chats, a scrubber removes API keys, tokens, private keys and passwords in URLs, so they never reach a prompt, even a local one.
+
+## Where your data lives
+
+Everything Outrein keeps is in its data folder:
+
+```text
+~/Library/Application Support/com.outrein.app/
+```
+
+| In it | What |
+| --- | --- |
+| `outrein.db` | The SQLite database: chats, runs, settings, memories, projects, nights and cycles. |
+| `scratch/` | Scratch folders for chats without a workspace. |
+| `wikis/` | One folder per project wiki. |
+| `worktrees/` | Worktrees for goals and threads. |
+| `skillpacks/`, `plugins/`, `plugin-data/` | Installed skill packs and plugins, and plugins' own data. |
+| `engine/` | The built-in image engine, if you set it up. |
+
+Secrets don't go in that folder. Sensitive plugin settings and MCP auth tokens are kept in the macOS Keychain under `com.outrein.app`.
+
+## Taking your data with you
+
+- **Export a chat** as Markdown with <Kbd>⇧⌘E</Kbd>, or `outrein transcript ID -o chat.md`.
+- **Wikis** are plain Markdown folders. **Show in Finder** opens one.
+- **Experiment cards** export as JSON or PNG.
+- **Remove a scratch folder** with its chat, or set an age limit in Settings.

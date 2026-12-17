@@ -2,7 +2,7 @@
 //! event; the interface runs the matching command, so every shortcut is listed
 //! where Mac users look for it.
 
-use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>> {
@@ -15,7 +15,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
         "Outrein",
         true,
         &[
-            &PredefinedMenuItem::about(app, Some("About Outrein"), Some(AboutMetadata::default()))?,
+            &item("about", "About Outrein", None)?,
             &sep()?,
             &item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
             &sep()?,
@@ -149,6 +149,11 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<()> {
         let id = event.id().0.as_str();
         // The menu bar icon handles its own items.
         if id.starts_with("tray:") {
+            return;
+        }
+        if id == "about" {
+            crate::quickask::show_main(app);
+            let _ = app.emit_to("main", "menu", id);
             return;
         }
         // Shortcuts go to the window in front, so ⌘N in Quick Ask clears the

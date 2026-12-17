@@ -1,3 +1,4 @@
+import { PipGallery } from "./PipGallery";
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import SystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
@@ -7,6 +8,7 @@ import { api, type MenuIcon, type ModelEntry, type QuickAskSettings, type QuickA
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
 import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
+import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 
 function Setting({
@@ -190,6 +192,7 @@ export function GeneralSection() {
   const [notifyOn, setNotifyOn] = useState(notifyEnabled);
   const [systemAccentOn, setSystemAccentOn] = useState(usesSystemAccent);
   const [tickerOn, setTickerOn] = useState(tickerEnabled);
+  const [platesOn, setPlatesOn] = useState(platesLiving);
   const [releaseNoticeOn, setReleaseNoticeOn] = useState(noticeEnabled);
   useEffect(() => {
     api
@@ -200,6 +203,20 @@ export function GeneralSection() {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <AppearanceSetting />
+      <PipGallery />
+      <Setting
+        id="plates-switch-help"
+        checked={platesOn}
+        onChange={(on) => {
+          setPlatesOn(on);
+          setPlatesLiving(on);
+        }}
+        title="Bring the plates to life"
+      >
+        The engravings on Home, Welcome, Sleep and the Dream Journal drift slowly across their land, turn to the place
+        the greeting is about, and follow the time of day. Off, they are still prints. They are always still with
+        Reduce motion or in Low Power Mode.
+      </Setting>
       <Setting id="lab-switch-help" checked={lab} onChange={setLab} title="Show Lab and learning">
         Adds Models, Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it
         off hides them and keeps everything they saved.

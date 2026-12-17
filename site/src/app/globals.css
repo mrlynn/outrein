@@ -1,0 +1,221 @@
+/*
+ * The engraved look, as the app has it (src/styles/native.css): evergreen ink on
+ * sea-glass paper, the system sans, and the same --oh-* names, so the app's plate
+ * and Pip draw here exactly as they do in Outrein.
+ */
+:root {
+  color-scheme: light dark;
+  --oh-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
+  --oh-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --oh-accent: #047a62;
+  --oh-on-accent: #ffffff;
+  --oh-engrave: #0b6650;
+  --pip-shadow: var(--oh-engrave);
+  --pip-highlight: var(--oh-content);
+  --oh-mark: #005737;
+  --oh-accent-soft: color-mix(in srgb, var(--oh-accent) 14%, transparent);
+  --oh-content: #f4f9f9;
+  --oh-sidebar: #e1ecec;
+  --oh-elevated: #ffffff;
+  --oh-label: #0f1d24;
+  --oh-label-2: #4b5e63;
+  --oh-label-3: #8a9a9e;
+  --oh-separator: #d5dfdf;
+  --oh-fill: rgba(4, 80, 64, 0.05);
+  --oh-fill-2: rgba(4, 80, 64, 0.09);
+  --oh-shadow-card: 0 0 0 1px rgba(15, 40, 35, 0.06), 0 1px 2px rgba(15, 40, 35, 0.05), 0 8px 24px rgba(15, 40, 35, 0.05);
+  --oh-shadow-shot: 0 0 0 1px rgba(15, 40, 35, 0.1), 0 24px 60px -12px rgba(15, 40, 35, 0.28), 0 4px 12px rgba(15, 40, 35, 0.08);
+  --oh-amber: #a35d00;
+  --oh-code-bg: #eaf2f1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --oh-content: #0f1817;
+    --oh-sidebar: #0b1312;
+    --oh-elevated: #172322;
+    --oh-label: #e4efec;
+    --oh-label-2: #9fb3af;
+    --oh-label-3: #5f726f;
+    --oh-separator: rgba(200, 235, 225, 0.12);
+    --oh-fill: rgba(170, 230, 210, 0.06);
+    --oh-fill-2: rgba(170, 230, 210, 0.1);
+    --oh-accent: #5cc4a6;
+    --oh-on-accent: #06201a;
+    --oh-engrave: #8fd1bd;
+    --pip-shadow: var(--oh-content);
+    --pip-highlight: color-mix(in srgb, var(--oh-engrave) 80%, #fff9ed);
+    --oh-mark: #fff9ed;
+    --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
+    --oh-shadow-shot: 0 0 0 1px rgba(200, 235, 225, 0.12), 0 30px 70px -14px rgba(0, 0, 0, 0.7);
+    --oh-amber: #e3a650;
+    --oh-code-bg: #0b1312;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 72px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+body {
+  margin: 0;
+  background: var(--oh-content);
+  color: var(--oh-label);
+  font: 17px/1.55 var(--oh-font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+a {
+  color: inherit;
+}
+::selection {
+  background: var(--oh-accent-soft);
+}
+
+/* Light/dark pairs of app screenshots: show the one that matches the visitor. */
+.oh-dark-only {
+  display: none !important;
+}
+@media (prefers-color-scheme: dark) {
+  .oh-dark-only {
+    display: block !important;
+  }
+  .oh-light-only {
+    display: none !important;
+  }
+}
+
+/* ---------- Docs: the article ---------- */
+.oh-prose {
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--oh-label);
+}
+.oh-prose > :first-child {
+  margin-top: 0;
+}
+.oh-prose p,
+.oh-prose ul,
+.oh-prose ol {
+  margin: 0 0 1.1em;
+}
+.oh-prose ul,
+.oh-prose ol {
+  padding-left: 1.4em;
+}
+.oh-prose li {
+  margin: 0.3em 0;
+}
+.oh-prose li::marker {
+  color: var(--oh-label-3);
+}
+.oh-prose h2 {
+  font-size: 27px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  margin: 2em 0 0.6em;
+  padding-top: 1.1em;
+  border-top: 1px solid var(--oh-separator);
+}
+.oh-prose h3 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  margin: 1.9em 0 0.5em;
+}
+.oh-prose h4 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 1.6em 0 0.4em;
+}
+.oh-doc-heading {
+  position: relative;
+  scroll-margin-top: 84px;
+}
+.oh-anchor {
+  margin-left: 0.4em;
+  color: var(--oh-label-3);
+  text-decoration: none;
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.oh-doc-heading:hover .oh-anchor,
+.oh-anchor:focus-visible {
+  opacity: 1;
+}
+.oh-prose a:not(.oh-anchor):not([class*="Mui"]) {
+  color: var(--oh-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--oh-accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.oh-prose a:not(.oh-anchor):not([class*="Mui"]):hover {
+  text-decoration-color: currentColor;
+}
+.oh-prose a.oh-term {
+  color: inherit;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--oh-accent);
+}
+.oh-prose :not(pre) > code {
+  font: 0.86em/1 var(--oh-mono);
+  padding: 0.18em 0.4em;
+  border-radius: 6px;
+  background: var(--oh-fill-2);
+  overflow-wrap: anywhere;
+}
+.oh-prose strong {
+  font-weight: 600;
+}
+.oh-prose blockquote {
+  margin: 1.5em 0;
+  padding: 0.2em 0 0.2em 1.1em;
+  border-left: 3px solid var(--oh-separator);
+  color: var(--oh-label-2);
+}
+.oh-prose hr {
+  border: 0;
+  border-top: 1px solid var(--oh-separator);
+  margin: 2.5em 0;
+}
+.oh-table-wrap {
+  margin: 1.5em 0;
+  overflow-x: auto;
+  border-radius: 12px;
+  box-shadow: var(--oh-shadow-card);
+  background: var(--oh-elevated);
+}
+.oh-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.oh-prose th,
+.oh-prose td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--oh-separator);
+}
+.oh-prose tr:last-child td {
+  border-bottom: 0;
+}
+.oh-prose th {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--oh-label-2);
+  background: var(--oh-fill);
+}
+.oh-prose td code {
+  white-space: nowrap;
+}

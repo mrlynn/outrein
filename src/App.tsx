@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -77,13 +77,14 @@ import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
-import { DreamJournal } from "./components/DreamJournal";
+import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { NightSummary, SleepSettings, StartSleep } from "./api";
+import type { NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { Onboarding, ONBOARDED_KEY } from "./components/Onboarding";
 import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
@@ -143,7 +144,10 @@ function chatOrder(conversations: Conversation[]): Conversation[] {
   });
 }
 
+const AboutOutrein = lazy(() => import("./components/AboutOutrein"));
+
 type CommandId =
+  | "about"
   | "new-chat"
   | "new-comparison"
   | "export-chat"
@@ -313,6 +317,7 @@ export default function App() {
   selectedIdRef.current = selectedId;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   const openSettings = (tab?: SettingsTab) => {
@@ -471,6 +476,15 @@ export default function App() {
   // Sleep: the Dream Journal page ("latest" opens the newest night), the
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
+  const [journalTab, setJournalTab] = useState<JournalTab>("nights");
+  // Self-improvement across projects, for Home and ⌘K.
+  const [ratchetOv, setRatchetOv] = useState<RatchetOverview | null>(null);
+  const loadRatchet = useCallback(() => {
+    if (!isTauri()) return;
+    void api.ratchetOverview().then(setRatchetOv).catch(() => {});
+  }, []);
+  useEffect(loadRatchet, [loadRatchet]);
+  useRatchetChanged(loadRatchet);
   const [sleepDialog, setSleepDialog] = useState(false);
   const [sleepSettings, setSleepSettings] = useState<SleepSettings | null>(null);
   const [nightCount, setNightCount] = useState(0);
@@ -919,7 +933,8 @@ export default function App() {
     setProjectPage(id);
   };
 
-  const openJournal = (night: string = "latest") => {
+  const openJournal = (night: string = "latest", tab: JournalTab = "nights") => {
+    setJournalTab(tab);
     go("chat");
     setView("chat");
     setSelectedId(null);
@@ -927,6 +942,15 @@ export default function App() {
     setJournal(night);
   };
   openJournalRef.current = openJournal;
+  // The menu bar's self-improvement rows open the project.
+  const openProjectRef = useRef<(id: string) => void>(() => {});
+  openProjectRef.current = openProject;
+  useEffect(() => {
+    const unlisten = listen<string>("open-ratchet", (e) => openProjectRef.current(e.payload));
+    return () => {
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, []);
 
   const openSleepDialog = async () => {
     const [settings, nights] = await Promise.all([api.getSleepSettings(), api.sleepNights()]).catch((e) => {
@@ -1099,6 +1123,15 @@ export default function App() {
     setDraftProjectId(p.id);
     setDraftWorkspace(p.workspace);
     if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
+  };
+
+  /** Put the unsent new chat in a project, or take it out, keeping what was typed. */
+  const chooseDraftProject = (id: string | null) => {
+    const p = id ? projects.find((x) => x.id === id) : undefined;
+    setDraftProjectId(p?.id ?? null);
+    setDraftWorkspace(p?.workspace ?? null);
+    if (p?.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    focusComposer();
   };
 
   const moveToProject = async (chat: string, project: string | null) => {
@@ -1437,6 +1470,7 @@ export default function App() {
     "export-chat": () => {
       if (selectedId) exportChat(selectedId);
     },
+    about: () => setAboutOpen(true),
     settings: () => setSettingsOpen(true),
     palette: () => setPaletteOpen((o) => !o),
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
@@ -1563,6 +1597,26 @@ export default function App() {
         run: () => openJournal(),
       },
       {
+        id: "go-logbook",
+        section: "Go",
+        title: "Self-improvement Logbook",
+        icon: <BookIcon />,
+        keywords: "ratchet self improvement cycles kept rejected review",
+        run: () => openJournal("latest", "logbook"),
+      },
+      ...(ratchetOv?.active
+        ? [
+            {
+              id: "a-ratchet-stop",
+              section: "Actions",
+              title: "Stop Self-improvement",
+              icon: <StopIcon />,
+              keywords: "ratchet stop cancel run",
+              run: () => void api.ratchetStop().then(loadRatchet).catch(() => {}),
+            },
+          ]
+        : []),
+      {
         id: "a-new-project",
         section: "Actions",
         title: "New Project",
@@ -1617,6 +1671,7 @@ export default function App() {
       { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
+      { id: "a-about", section: "Actions", title: "About Outrein", icon: <PersonIcon />, run: () => setAboutOpen(true) },
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
       ...(
         [
@@ -1699,7 +1754,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, busy, lab, projects, projectPage, appearanceNow, panels],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, busy, lab, projects, projectPage, appearanceNow, panels, ratchetOv],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -1974,6 +2029,18 @@ export default function App() {
   const dreamTeaser: DreamTeaser | null = latestNight
     ? { line: dreamLine(latestNight), onOpen: () => openJournal(latestNight.id) }
     : null;
+  const ratchetText = ratchetOv ? overviewLine(ratchetOv) : null;
+  const ratchetTeaser: DreamTeaser | null =
+    ratchetOv && ratchetText
+      ? {
+          line: ratchetText,
+          onOpen: () => {
+            const target = ratchetOv.review[0]?.projectId ?? ratchetOv.running?.projectId;
+            if (target) openProject(target);
+            else openJournal("latest", "logbook");
+          },
+        }
+      : null;
   // Weekly: new coding models, and models like the one in use. Off unless turned on in Settings.
   const releaseRows = releaseFeed.feed?.releases;
   useEffect(() => {
@@ -2121,9 +2188,10 @@ export default function App() {
               <>
                 <ProjectPicker
                   projects={projects}
-                  currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : null)}
+                  currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : (draftProject?.id ?? null))}
                   onOpen={openProject}
                   onNew={newProject}
+                  onChoose={view === "chat" && !pageProject && !selectedId && !journal ? chooseDraftProject : undefined}
                 />
                 <Box sx={{ width: "1px", height: 22, bgcolor: "var(--oh-separator)", flexShrink: 0 }} />
                 <Tooltip title="New chat (⌘N)">
@@ -2357,8 +2425,10 @@ export default function App() {
               />
             ) : journal ? (
               <DreamJournal
-                key={journal}
+                key={`${journal}-${journalTab}`}
                 initialNight={journal === "latest" ? null : journal}
+                initialTab={journalTab}
+                onOpenProject={openProject}
                 onOpenChat={selectChat}
                 onSleep={() => void openSleepDialog()}
                 onChanged={sleep.refreshPending}
@@ -2366,6 +2436,8 @@ export default function App() {
             ) : pageProject ? (
               <ProjectView
                 project={pageProject}
+                onSuggestName={(text, goal) => api.shortProjectName(text, goal, pageProject.model ?? (model || null))}
+                onOpenLogbook={() => openJournal("latest", "logbook")}
                 chats={conversations.filter((c) => c.projectId === pageProject.id && !c.archivedAt)}
                 models={models}
                 onSave={async (d) => {
@@ -2411,7 +2483,7 @@ export default function App() {
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
             {empty ? (
-              <HomeView greeting={greeting.text} plate={greeting.plate} pip={draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} news={releaseNews}>
+              <HomeView greeting={greeting.text} plate={greeting.plate} pip={draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}
@@ -2834,6 +2906,8 @@ export default function App() {
         onClose={() => setCreatingProject(false)}
         onCreate={createProject}
         onChooseFolder={chooseProjectFolder}
+        onSuggestName={(text, goal) => api.shortProjectName(text, goal, model || null)}
+        modelLabel={model ? modelName(model) : undefined}
       />
       <DeleteProjectDialog
         project={deletingProject?.project ?? null}
@@ -2851,6 +2925,7 @@ export default function App() {
         onClose={() => setSleepDialog(false)}
         onSleep={goToSleep}
       />
+      {aboutOpen && <Suspense fallback={null}><AboutOutrein close={() => setAboutOpen(false)} /></Suspense>}
       {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
       <ProfilesDialog

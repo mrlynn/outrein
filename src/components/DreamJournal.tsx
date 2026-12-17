@@ -1,12 +1,17 @@
+import { PipScene } from "../art/PipScene";
 import { useCallback, useEffect, useState } from "react";
-import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Chip, IconButton, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import MoreIcon from "@mui/icons-material/MoreHoriz";
-import { api, modelName, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
+import { RatchetLogbook } from "./RatchetLogbook";
+import { useRatchetChanged } from "../ratchet/cycles";
+import { api, modelName, type DreamMap, type RatchetLogEntry, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
 import { formatWhen } from "../ui/format";
 import { Hypnogram, elapsed } from "./SleepScreen";
-import { Engraving, Vignette } from "../art/Engraving";
+import { Vignette } from "../art/Engraving";
+import { Panorama } from "../art/Panorama";
 import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
+import { NightMap, NightMapKey } from "./NightMap";
 
 interface Props {
   /** Opens a chat, at the message when one is given. */
@@ -17,8 +22,18 @@ interface Props {
   /** The night to open first. The newest by default. */
   initialNight?: string | null;
   /** Nights and details without asking the app, for previews and tests. */
-  fixture?: { nights: NightSummary[]; details: Record<string, NightDetail> };
+  fixture?: { nights: NightSummary[]; details: Record<string, NightDetail>; maps?: Record<string, DreamMap> };
+  /** A still chart, for screenshots and tests. */
+  stillMap?: boolean;
+  /** Which tab opens first. */
+  initialTab?: JournalTab;
+  /** Logbook entries without asking the app, for previews and tests. */
+  logbookFixture?: RatchetLogEntry[];
+  /** Opens a project page, from the logbook. */
+  onOpenProject?: (id: string) => void;
 }
+
+export type JournalTab = "nights" | "logbook";
 
 const OP_LABEL: Record<string, string> = {
   add: "New memory",
@@ -98,6 +113,7 @@ export function ReviewCard({
   return (
     <Box
       component="article"
+      id={`proposal-${p.id}`}
       aria-label={OP_LABEL[p.op] ?? p.op}
       sx={{
         ...CARD_SX,
@@ -180,10 +196,67 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
 }
 
 /** Mornings after each night: what it learned, and what waits for the person. */
-export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Props) {
+/**
+ * The Dream Journal: nights of sleep, and (once self-improvement has run)
+ * a second tab with its logbook.
+ */
+export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProject, ...props }: Props) {
+  const [tab, setTab] = useState<JournalTab>(initialTab);
+  const [log, setLog] = useState<RatchetLogEntry[] | null>(logbookFixture ?? null);
+  const loadLog = useCallback(() => {
+    if (logbookFixture) return;
+    void api
+      .ratchetLogbook(null)
+      .then(setLog)
+      .catch(() => setLog([]));
+  }, [logbookFixture]);
+  useEffect(loadLog, [loadLog]);
+  useRatchetChanged(loadLog);
+  const tabs = tab === "logbook" || (log?.length ?? 0) > 0;
+  return (
+    <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+      {tabs && (
+        <Box sx={{ display: "flex", justifyContent: "center", py: 1, borderBottom: "0.5px solid var(--oh-separator)", flexShrink: 0 }}>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={tab}
+            onChange={(_, v: JournalTab | null) => v && setTab(v)}
+            aria-label="Journal"
+            sx={{ "& .MuiToggleButton-root": { px: 2, py: 0.25, fontSize: 13, textTransform: "none" } }}
+          >
+            <ToggleButton value="nights">Nights</ToggleButton>
+            <ToggleButton value="logbook">Self-improvement</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
+      {tab === "logbook" ? (
+        log && <RatchetLogbook fixture={log} onOpenProject={onOpenProject} />
+      ) : (
+        <Nights {...props} />
+      )}
+    </Box>
+  );
+}
+
+/** True when a map has more on it than you and the projects: something to see. */
+function worthDrawing(m: DreamMap | null): m is DreamMap {
+  return !!m && m.nodes.filter((n) => n.kind !== "you" && n.kind !== "project").length >= 3;
+}
+
+/** Brings a memory change's card into view and lights it briefly. */
+function showProposal(id: string) {
+  const el = document.getElementById(`proposal-${id}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.animate?.([{ boxShadow: "0 0 0 2px var(--oh-accent-ring)" }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1600, easing: "ease-out" });
+}
+
+function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMap }: Omit<Props, "initialTab" | "logbookFixture" | "onOpenProject">) {
   const [nights, setNights] = useState<NightSummary[] | null>(fixture?.nights ?? null);
   const [selected, setSelected] = useState<string | null>(initialNight ?? fixture?.nights[0]?.id ?? null);
   const [detail, setDetail] = useState<NightDetail | null>(null);
+  const [map, setMap] = useState<DreamMap | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
 
@@ -198,9 +271,12 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
     async (id: string) => {
       if (fixture) {
         setDetail(fixture.details[id] ?? null);
+        setMap(fixture.maps?.[id] ?? null);
         return;
       }
       setDetail(await api.sleepNight(id).catch(() => null));
+      // The map is a nicety: a night without one still reads in full.
+      setMap(await Promise.resolve().then(() => api.sleepNightMap(id)).catch(() => null));
     },
     [fixture],
   );
@@ -211,6 +287,7 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
 
   useEffect(() => {
     setNote(null);
+    setMap(null);
     if (selected) void loadDetail(selected);
     else setDetail(null);
   }, [selected, loadDetail]);
@@ -352,8 +429,10 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
       <Box sx={{ flex: 1, overflowY: "auto" }}>
         {n && detail && (
           <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 3, pb: 5 }}>
-            <Engraving key={n.id} scene="dreaming" motion="drift" seed={seedOf(n.id)} sx={{ mb: 2.5, opacity: 0.9 }} />
+            {/* Each night rests on its own stretch of the land, in mist, as if half remembered. */}
+            <Panorama key={n.id} time="night" weather="mist" rest={seedOf(n.id) * 61} drift={1.5} reveal={false} sx={{ mb: 2.5, opacity: 0.9 }} />
             <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
+              <PipScene scene="journal" size={76} />
               <Box sx={{ flex: 1 }}>
                 <Typography sx={{ ...EYEBROW_SX }}>{nightTitle(n)}</Typography>
                 <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>
@@ -372,6 +451,21 @@ export function DreamJournal({ onOpenChat, onSleep, onChanged, initialNight, fix
               <Typography role="status" sx={{ mt: 1.5, fontSize: 15, color: "var(--oh-accent)" }}>
                 {note}
               </Typography>
+            )}
+
+            {worthDrawing(map) && (
+              <Box component="section" aria-label="What it dreamt" sx={{ mt: 4 }}>
+                <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 0.5 }}>
+                  What it dreamt
+                </Typography>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
+                  What it read and learned, and the threads it found between your projects and you. Hover to follow a thread.
+                </Typography>
+                <Box sx={{ ...CARD_SX, p: 1.25 }}>
+                  <NightMap key={n.id} map={map} still={stillMap} onOpenChat={(id) => onOpenChat(id)} onShowProposal={showProposal} />
+                </Box>
+                <NightMapKey />
+              </Box>
             )}
 
             {memory.length > 0 && (

@@ -1014,6 +1014,16 @@ fn run_cli(args: Vec<OsString>) -> i32 {
             crate::fitness::OVERLAY_ENV
         );
     }
+    // Code cycles build and test in worktrees; one shared target folder
+    // keeps each from compiling everything again. Set before any thread
+    // starts, so the Goal's own commands (cargo test) share it too.
+    if matches!(cli.command, Command::Ratchet(RatchetCmd::Run { .. }))
+        && std::env::var_os("CARGO_TARGET_DIR").is_none()
+    {
+        let target = crate::ratchet::target_dir(&dir);
+        // SAFETY: single-threaded here; the runtime is built below.
+        unsafe { std::env::set_var("CARGO_TARGET_DIR", &target) };
+    }
     let state = match AppState::open(dir) {
         Ok(state) => state,
         Err(err) => {
@@ -1476,6 +1486,7 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
                     allow_ask: cmd.ask == AskArg::Allow,
                     worktree: !cmd.in_place,
                     folder: None,
+                    protected: Vec::new(),
                 };
                 (crate::goal::create(state, &conv.id, spec)?.id, model)
             }
@@ -2000,11 +2011,9 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
             let id = project_id(&project)?;
             Outcome::plain(crate::ratchet::status(state, &id)?)
         }
-        RatchetCmd::Apply { cycle } => {
-            Outcome::plain(crate::ratchet::apply(&state.db.lock().unwrap(), &cycle)?)
-        }
+        RatchetCmd::Apply { cycle } => Outcome::plain(crate::ratchet::apply_saved(state, &cycle)?),
         RatchetCmd::Discard { cycle } => {
-            Outcome::plain(crate::ratchet::discard(&state.db.lock().unwrap(), &cycle)?)
+            Outcome::plain(crate::ratchet::discard_saved(state, &cycle)?)
         }
         RatchetCmd::Reset { project } => {
             let id = project_id(&project)?;

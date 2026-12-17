@@ -1,0 +1,63 @@
+/* A single sprite holds its neutral frame when another Pip is animated. */
+.pip-brand {
+  display: flex;
+  flex: 0 0 50px;
+  height: 50px;
+}
+.pip-brand > .pip {
+  pointer-events: none;
+  animation-duration: 8s;
+}
+.pip-brand:hover > .engraved-idle {
+  animation-name: engraved-listen, pip-lean;
+  animation-duration: 2.4s;
+}
+#root:has(.pip:not([data-still], .pip-brand > .pip)) .pip-brand > .pip,
+#root[data-pip-still] .pip,
+body .pip[data-still] { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  body .pip { animation: none !important; }
+}
+
+/* Each gesture spans two rows. The drawings include the movement, so the
+   perch should stay anchored throughout takeoff, landing and stretching. */
+:is(.pip-brand, .pip-preview)[data-gesture] {
+  --sheet: url("./pip/preen-sleep.png");
+  --top: 0%;
+  --bottom: 33.333%;
+  --pip-fade: 75ms;
+}
+:is(.pip-brand, .pip-preview):is([data-gesture="hop"], [data-gesture="stretch"]) {
+  --sheet: url("./pip/hop-stretch.png");
+}
+:is(.pip-brand, .pip-preview):is([data-gesture="stretch"], [data-gesture="sleep"]) {
+  --top: 66.667%;
+  --bottom: 100%;
+}
+:is(.pip-brand, .pip-preview)[data-gesture="preen"] { --duration: 1.6s; }
+:is(.pip-brand, .pip-preview)[data-gesture="hop"] { --duration: 640ms; --pip-fade: 32ms; }
+:is(.pip-brand, .pip-preview)[data-gesture="stretch"] { --duration: 1.4s; }
+:is(.pip-brand, .pip-preview)[data-gesture="sleep"] { --duration: 4s; --pip-fade: 160ms; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.pip-brand, .pip-preview)[data-gesture]:not(.pip-brand:hover) > .pip {
+    animation: pip-gesture var(--duration) steps(1, end) 1 forwards;
+  }
+}
+@keyframes pip-gesture {
+  0%, 100% { background-image: var(--sheet); }
+  0%  { --pose-a: 0 var(--top); --pose-b: 33.333% var(--top); --show-b: 0; }
+  10% { --pose-a: 0 var(--top); --pose-b: 33.333% var(--top); --show-b: 1; }
+  23% { --pose-a: 66.667% var(--top); --pose-b: 33.333% var(--top); --show-b: 0; }
+  34% { --pose-a: 66.667% var(--top); --pose-b: 100% var(--top); --show-b: 1; }
+  47% { --pose-a: 0 var(--bottom); --pose-b: 100% var(--top); --show-b: 0; }
+  64% { --pose-a: 0 var(--bottom); --pose-b: 33.333% var(--bottom); --show-b: 1; }
+  76% { --pose-a: 66.667% var(--bottom); --pose-b: 33.333% var(--bottom); --show-b: 0; }
+  89%, 100% { --pose-a: 66.667% var(--bottom); --pose-b: 100% var(--bottom); --show-b: 1; }
+}
+body:has(.pip-preview) .pip-brand > .pip { animation: none !important; }
+/* Show the expressive midpoint even when motion is off. */
+.pip-preview[data-gesture] > .pip {
+  background-image: var(--sheet);
+  background-position: 0 var(--bottom);
+}

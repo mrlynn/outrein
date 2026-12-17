@@ -1,3 +1,4 @@
+import { Pip } from "../art/pip/Pip";
 import { useEffect, useRef, useState } from "react";
 import { isPanelFile } from "../ui/artifacts";
 import { Box, Button, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
@@ -421,7 +422,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
       >
         {awaitingApproval && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
-            <Icon sx={{ fontSize: 17, color: "var(--oh-label-2)" }} />
+            <Pip state="listening" size={36} />
             <Typography sx={{ fontWeight: 600, fontSize: 15 }}>
               {approvalHint?.app
                 ? appAskLine(approvalHint.app, model)

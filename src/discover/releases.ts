@@ -8,7 +8,7 @@ export const TICKER_KEY = "outrein.releaseTicker";
 
 const REFRESH_MS = 6 * 60 * 60 * 1000;
 
-export type Lens = "all" | "yours" | "coding" | "vision" | "fits" | "ollama";
+export type Lens = "all" | "yours" | "coding" | "vision" | "fits" | "ollama" | "too-big";
 
 export const LENSES: { id: Lens; label: string }[] = [
   { id: "all", label: "All" },
@@ -16,6 +16,7 @@ export const LENSES: { id: Lens; label: string }[] = [
   { id: "vision", label: "Reads images" },
   { id: "fits", label: "Fits my memory" },
   { id: "ollama", label: "On Ollama" },
+  { id: "too-big", label: "Too big for this Mac" },
 ];
 
 /** Families by the words that give them away, in a model name or a publisher. */
@@ -72,6 +73,9 @@ export function likeYours(currentKey: string | undefined): { label: string; test
 }
 
 export function inLens(release: Release, lens: Lens, currentKey?: string): boolean {
+  // Models this Mac cannot hold live only under their own lens.
+  if (lens === "too-big") return release.tooBig;
+  if (release.tooBig) return false;
   switch (lens) {
     case "all":
       return true;

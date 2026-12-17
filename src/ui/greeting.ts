@@ -8,6 +8,7 @@
  * every morning, and the person's name turns up in about one greeting in three.
  */
 import type { Story } from "../art/scenes";
+import type { Landmark } from "../art/land";
 
 /** Which plate goes with a greeting: a landscape plate, or a story plate. */
 export type HomePlate = { scene: "dawn" | "night" | "dreaming" } | { story: Story };
@@ -199,4 +200,19 @@ export function greetingPip(why: Greeting["why"]): "idle" | "dreaming" | "waking
   if (why === "slept") return "waking";
   if (why === "working") return "working";
   return "idle";
+}
+
+/** Where the long plate on Home comes to rest for a greeting's plate. */
+export function placeFor(plate: HomePlate | undefined): Landmark {
+  if (!plate) return "windmill";
+  if ("scene" in plate) return plate.scene === "dreaming" ? "village" : "windmill";
+  const places: Record<Story, Landmark> = {
+    fields: "fields",
+    windmill: "windmill",
+    dusk: "village",
+    window: "lighthouse",
+    harbor: "harbor",
+    gate: "gate",
+  };
+  return places[plate.story];
 }
