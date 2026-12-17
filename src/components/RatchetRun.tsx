@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Box, Button, Chip, CircularProgress, MenuItem, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Chip, CircularProgress, MenuItem, Switch, TextField, Tooltip, Typography } from "@mui/material";
 import PlayIcon from "@mui/icons-material/PlayArrowRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
-import { api, type RatchetCycle, type RatchetStatus } from "../api";
+import { api, type RatchetCycle, type RatchetDigest, type RatchetNightPlan, type RatchetStatus } from "../api";
 import { formatWhen } from "../ui/format";
 import { CARD_SX, CARD_TITLE_SX, EYEBROW_SX } from "../ui/surfaces";
 import { CycleEntry } from "./RatchetLogbook";
-import { isCode, useRatchetChanged } from "../ratchet/cycles";
+import { isCode, nightLine, useRatchetChanged } from "../ratchet/cycles";
 
 interface Props {
   projectId: string;
@@ -15,6 +15,9 @@ interface Props {
   onOpenLogbook?: () => void;
   /** A fixed status for the preview and tests; actions then stay local. */
   fixture?: RatchetStatus;
+  /** Fixed nights and digest for the preview and tests. */
+  nightFixture?: RatchetNightPlan | null;
+  digestFixture?: RatchetDigest | null;
 }
 
 const clean = (e: unknown) => String(e).replace(/^Error: /, "");
@@ -27,9 +30,11 @@ export const IDLE: RatchetStatus = { active: false, running: null, stopRequested
  * trying, stop it, and decide on the changes it kept. Nothing is applied
  * until you press Apply (a setting) or Merge (a branch).
  */
-export function RatchetRun({ projectId, approved, onOpenLogbook, fixture }: Props) {
+export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightFixture = null, digestFixture = null }: Props) {
   const local = fixture !== undefined;
   const [s, setS] = useState<RatchetStatus | null>(fixture ?? null);
+  const [plan, setPlan] = useState<RatchetNightPlan | null>(local ? nightFixture : null);
+  const [digest, setDigest] = useState<RatchetDigest | null>(local ? digestFixture : null);
   const [cycles, setCycles] = useState(3);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +46,8 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture }: Prop
       .ratchetStatus(projectId)
       .then(setS)
       .catch((e) => setError(clean(e)));
+    void api.ratchetNightPlan(projectId).then(setPlan).catch(() => {});
+    void api.ratchetDigest(projectId, 7).then(setDigest).catch(() => {});
   }, [local, projectId]);
   useEffect(() => {
     if (local) setS(fixture ?? null);
@@ -92,13 +99,34 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture }: Prop
     }
   };
 
+  const setNightly = async (on: boolean) => {
+    if (!plan) return;
+    setError(null);
+    setPlan({ ...plan, enabled: on });
+    if (local) return;
+    try {
+      await api.ratchetSetNightly(projectId, on);
+    } catch (e) {
+      setPlan({ ...plan, enabled: !on });
+      setError(clean(e));
+    }
+  };
+
   const decide = async (c: RatchetCycle, apply: boolean) => {
     setError(null);
     setBusy(c.id);
     try {
       const done: RatchetCycle = local ? { ...c, status: apply ? "applied" : "discarded" } : await (apply ? api.ratchetApply(c.id) : api.ratchetDiscard(c.id));
       setS((cur) => (cur ? { ...cur, review: cur.review.filter((r) => r.id !== c.id), recent: cur.recent.map((r) => (r.id === c.id ? done : r)) } : cur));
-      setNote(apply ? (isCode(c) ? `Merged ${c.branch ?? "the branch"} into your checkout.` : "Applied to your settings.") : "Discarded.");
+      setNote(
+        apply
+          ? isCode(c)
+            ? `Merged ${c.branch ?? "the branch"} into your checkout.`
+            : c.lane === "bench"
+              ? "Marked as added to the bench."
+              : "Applied to your settings."
+          : "Discarded.",
+      );
     } catch (e) {
       setError(clean(e));
     } finally {
@@ -189,6 +217,27 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture }: Prop
         </>
       )}
 
+      {plan && (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1.5, pt: 1.25, borderTop: "0.5px solid var(--oh-separator)" }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography sx={{ fontSize: 14, fontWeight: 600 }}>Run on its nights</Typography>
+            <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)" }}>
+              {nightLine(plan)}. It waits until you've been away 15 minutes, and stops if you start chatting.
+            </Typography>
+          </Box>
+          <Switch checked={plan.enabled} disabled={!approved} onChange={(e) => void setNightly(e.target.checked)} slotProps={{ input: { "aria-label": "Run on its nights" } }} />
+        </Box>
+      )}
+      {digest && digest.cycles > 0 && (
+        <Box sx={{ mt: 1.25 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+            <b>This week: </b>
+            {digest.line}
+            {digest.trend.length > 0 && ` Bench baseline: ${digest.trend.join("; ")}.`}
+          </Typography>
+        </Box>
+      )}
+
       {note && (
         <Typography role="status" sx={{ fontSize: 13, color: "var(--oh-accent)", mt: 1 }}>
           {note}
@@ -216,10 +265,18 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture }: Prop
                     <Button size="small" disabled={busy !== null} onClick={() => void decide(c, false)}>
                       Discard
                     </Button>
-                    <Tooltip title={isCode(c) ? `Merges ${c.branch ?? "its branch"} into your checkout` : "Writes the change into your settings for this model"}>
+                    <Tooltip
+                      title={
+                        isCode(c)
+                          ? `Merges ${c.branch ?? "its branch"} into your checkout`
+                          : c.lane === "bench"
+                            ? "You finished the draft and copied it into bench/tasks"
+                            : "Writes the change into your settings for this model"
+                      }
+                    >
                       <span>
                         <Button size="small" variant="contained" disabled={busy !== null} onClick={() => void decide(c, true)}>
-                          {isCode(c) ? "Merge Branch" : "Apply"}
+                          {isCode(c) ? "Merge Branch" : c.lane === "bench" ? "Mark as Added" : "Apply"}
                         </Button>
                       </span>
                     </Tooltip>

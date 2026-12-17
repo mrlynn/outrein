@@ -1834,6 +1834,34 @@ export interface RatchetStatus {
   paused: string | null;
 }
 
+/** What a project's loop did lately (`ratchet::Digest`). */
+export interface RatchetDigest {
+  days: number;
+  since: string;
+  cycles: number;
+  waiting: number;
+  applied: number;
+  discarded: number;
+  rejected: number;
+  failed: number;
+  stopped: number;
+  minutes: number;
+  trend: string[];
+  stuck: string[];
+  merged: string[];
+  line: string;
+}
+
+/** When a project's nights run (`ratchet::NightPlan`). */
+export interface RatchetNightPlan {
+  enabled: boolean;
+  start: string;
+  nights: number[];
+  hours: number;
+  acOnly: boolean;
+  afterSleep: boolean;
+}
+
 export interface RatchetOverview {
   active: boolean;
   stopRequested: boolean;
@@ -3000,6 +3028,9 @@ export const api = {
   ratchetStop: () => invoke<void>("ratchet_stop"),
   ratchetApply: (id: string) => invoke<RatchetCycle>("ratchet_apply", { id }),
   ratchetDiscard: (id: string) => invoke<RatchetCycle>("ratchet_discard", { id }),
+  ratchetDigest: (project: string, days?: number) => invoke<RatchetDigest>("ratchet_digest", { project, days: days ?? null }),
+  ratchetNightPlan: (project: string) => invoke<RatchetNightPlan | null>("ratchet_night_plan", { project }),
+  ratchetSetNightly: (project: string, on: boolean) => invoke<void>("ratchet_set_nightly", { project, on }),
   dismissStarter: (id: string, index: number) => invoke<Project>("dismiss_starter", { id, index }),
   getBrief: (id: string) => invoke<string>("get_brief", { id }),
   saveBrief: (id: string, text: string) => invoke<void>("save_brief", { id, text }),

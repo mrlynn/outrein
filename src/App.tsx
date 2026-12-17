@@ -78,7 +78,7 @@ import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
-import { overviewLine, useRatchetChanged } from "./ratchet/cycles";
+import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
@@ -484,7 +484,12 @@ export default function App() {
     void api.ratchetOverview().then(setRatchetOv).catch(() => {});
   }, []);
   useEffect(loadRatchet, [loadRatchet]);
-  useRatchetChanged(loadRatchet);
+  useRatchetChanged((e) => {
+    loadRatchet();
+    // A night run tells you how it went, like a night of Sleep does.
+    const notice = nightNotice(e);
+    if (notice && notifyEnabled()) void notify(notice.title, notice.body);
+  });
   const [sleepDialog, setSleepDialog] = useState(false);
   const [sleepSettings, setSleepSettings] = useState<SleepSettings | null>(null);
   const [nightCount, setNightCount] = useState(0);

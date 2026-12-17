@@ -52,7 +52,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
-import { BACKLOG, LOGBOOK, OVERVIEW, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_STATUS } from "./ratchet/fixture";
+import { BACKLOG, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, NIGHT, NIGHT_MAP, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
@@ -1459,6 +1459,7 @@ type Screen =
   | "project-backlog"
   | "project-runs"
   | "project-review"
+  | "project-nights"
   | "journal-logbook"
   | "project-wiki"
   | "project-settings"
@@ -1641,6 +1642,7 @@ function screenFromHash(): Screen {
     case "project-backlog":
     case "project-runs":
     case "project-review":
+    case "project-nights":
     case "project-wiki":
     case "project-settings":
     case "project-empty":
@@ -1775,6 +1777,7 @@ function sectionFor(screen: Screen): Section {
     case "project-backlog":
     case "project-runs":
     case "project-review":
+    case "project-nights":
     case "project-wiki":
     case "project-settings":
     case "project-empty":
@@ -2262,7 +2265,7 @@ function PreviewScreens() {
   // `?project=1#home`: the new chat opened by "New chat in Garden".
   const newChatInProject = screen === "home" && new URLSearchParams(window.location.search).get("project") === "1";
   const longName = screen === "project-long-name" || screen === "project-shorten";
-  const projectsScreen = longName || screen === "new-project-long" || screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review";
+  const projectsScreen = longName || screen === "new-project-long" || screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-review" || screen === "project-nights";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
   return (
@@ -2796,7 +2799,7 @@ function PreviewScreens() {
             onStartChat={() => setScreen("chat")}
             wikiFixture={GARDEN_WIKI}
             wikiFixturePages={GARDEN_WIKI_PAGES}
-            initialTab={screen === "project-wiki" ? "wiki" : screen === "project-settings" || screen === "project-context" || screen === "project-plugins" ? "settings" : screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-runs" || screen === "project-review" ? "improve" : "overview"}
+            initialTab={screen === "project-wiki" ? "wiki" : screen === "project-settings" || screen === "project-context" || screen === "project-plugins" ? "settings" : screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? "improve" : "overview"}
             contextFixture={screen === "project-context" ? CONTEXT_TIGHT : CONTEXT_ROOMY}
             pluginsFixture={screen === "project-plugins" ? PROJECT_PLUGINS : { plugins: [], budget: null, suggestions: [] }}
             briefFixture={BRIEF}
@@ -2812,9 +2815,11 @@ function PreviewScreens() {
             deskFixture={DESK}
             libraryFixture={LIBRARY}
             usageFixture={USAGE}
-            ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : screen === "project-backlog" || screen === "project-runs" || screen === "project-review" ? RATCHET_APPROVED : null}
-            backlogFixture={screen === "project-backlog" || screen === "project-runs" || screen === "project-review" ? BACKLOG : undefined}
-            runFixture={screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : undefined}
+            ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? RATCHET_APPROVED : null}
+            backlogFixture={screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? BACKLOG : undefined}
+            runFixture={screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : screen === "project-nights" ? RUN_NIGHTS : undefined}
+            nightFixture={screen === "project-nights" ? NIGHT_PLAN : null}
+            digestFixture={screen === "project-nights" ? DIGEST : null}
             onOpenLogbook={() => setScreen("journal-logbook")}
             onSuggestName={() => new Promise((resolve) => setTimeout(() => resolve({ name: "Weekend Vegetable Garden", source: "model" }), 250))}
             initialShorten={screen === "project-shorten"}

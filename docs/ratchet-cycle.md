@@ -2,7 +2,7 @@
 
 A **cycle** takes one approved item from the [backlog](backlog.md), tries one small change for it, and measures the change with [fitness](fitness.md). The loop never applies anything. A change that measures better waits for you to apply it.
 
-There are three lanes. **Tune** changes per-model settings, with no code and no build. **Fix** and **tool** change the app's own code: see [Code lanes](#code-lanes). The code lanes run when the project folder is a checkout of Outrein (a git repository with `src-tauri/Cargo.toml`) and a worker model is set; otherwise a run works the tune lane only.
+There are four lanes. **Tune** changes per-model settings, with no code and no build. **Fix** and **tool** change the app's own code: see [Code lanes](#code-lanes). **Bench** drafts new bench tasks from real failures for you to finish: see [Bench lane](#bench-lane). The code lanes run when the project folder is a checkout of Outrein (a git repository with `src-tauri/Cargo.toml`) and a worker model is set; otherwise a run works the tune lane only.
 
 ## One cycle
 
@@ -24,6 +24,26 @@ A fix or tool item needs a check command (a test that fails now and should pass)
 6. **Review.** `outrein ratchet apply CYCLE` merges the branch into your checkout, which must be on the branch the change started from. `outrein ratchet discard CYCLE` removes the branch and worktree.
 
 Branches of rejected, failed, stopped and discarded code cycles are kept for 7 days so you can look at them, then removed at the start of the next run. Kept changes stay until you decide.
+
+## Bench lane
+
+The bench is how the loop is judged, so the loop never changes it. A bench item instead gets a **draft**: the worker model is asked for a task (title, kind, prompt, the fixture it needs, how the check should decide), with one repair turn, and a plain draft from the item itself when the model's answer can't be used. The draft is written to `<data>/ratchet/bench-drafts/<cycle>/` as `task.json` and a `README.md` that says what is left to build. It waits for review like a kept change, with nothing measured. **Mark as Added** (headless `apply`) records that you finished it and copied it into `bench/tasks`; **Discard** deletes the draft. Collecting ideas adds a bench item next to the fix item for every stuck or failed goal.
+
+## Nights
+
+Turn on **Run on its nights** on the Runs card (or `outrein ratchet nightly PROJECT on`). The app then starts a run by itself:
+
+- On the charter's nights, from Sleep's scheduled time when Sleep is scheduled (02:00 when it isn't), up to three hours late if the Mac was busy or asleep, once a night.
+- After Sleep, on a night both are scheduled: it waits for Sleep's night to start and end first. Sleep never starts while a run is going, and a run never starts while Sleep is.
+- Only after 15 minutes without you using the app, and plugged in when the charter says so.
+- For the charter's hours a night, up to 50 cycles.
+- If you start chatting while it runs, it stops after the current step so the model is yours again. The cycle is recorded as stopped and its branch kept.
+
+When a night run ends, the app sends a notification (if notifications are on) with how many cycles ran and how many wait for review, and Home shows the same.
+
+## Weekly digest
+
+The Runs card shows **This week**: cycles, applied, waiting, not kept, what it is stuck on (items tried twice without a kept change), and the bench baseline at the start and end of the week. After a night run, when the last digest is six days old or more, the app writes it to the project wiki as `pages/ratchet/week-YYYY-MM-DD.md`. `outrein ratchet digest PROJECT [--days N]` prints it as JSON.
 
 ## What the tune lane may change
 
