@@ -4,12 +4,13 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import MoreIcon from "@mui/icons-material/MoreHoriz";
 import { RatchetLogbook } from "./RatchetLogbook";
 import { useRatchetChanged } from "../ratchet/cycles";
-import { api, modelName, type RatchetLogEntry, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
+import { api, modelName, type DreamMap, type RatchetLogEntry, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
 import { formatWhen } from "../ui/format";
 import { Hypnogram, elapsed } from "./SleepScreen";
 import { Vignette } from "../art/Engraving";
 import { Panorama } from "../art/Panorama";
 import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
+import { NightMap, NightMapKey } from "./NightMap";
 
 interface Props {
   /** Opens a chat, at the message when one is given. */
@@ -20,7 +21,9 @@ interface Props {
   /** The night to open first. The newest by default. */
   initialNight?: string | null;
   /** Nights and details without asking the app, for previews and tests. */
-  fixture?: { nights: NightSummary[]; details: Record<string, NightDetail> };
+  fixture?: { nights: NightSummary[]; details: Record<string, NightDetail>; maps?: Record<string, DreamMap> };
+  /** A still chart, for screenshots and tests. */
+  stillMap?: boolean;
   /** Which tab opens first. */
   initialTab?: JournalTab;
   /** Logbook entries without asking the app, for previews and tests. */
@@ -109,6 +112,7 @@ export function ReviewCard({
   return (
     <Box
       component="article"
+      id={`proposal-${p.id}`}
       aria-label={OP_LABEL[p.op] ?? p.op}
       sx={{
         ...CARD_SX,
@@ -234,10 +238,24 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProj
   );
 }
 
-function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Omit<Props, "initialTab" | "logbookFixture" | "onOpenProject">) {
+/** True when a map has more on it than you and the projects: something to see. */
+function worthDrawing(m: DreamMap | null): m is DreamMap {
+  return !!m && m.nodes.filter((n) => n.kind !== "you" && n.kind !== "project").length >= 3;
+}
+
+/** Brings a memory change's card into view and lights it briefly. */
+function showProposal(id: string) {
+  const el = document.getElementById(`proposal-${id}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.animate?.([{ boxShadow: "0 0 0 2px var(--oh-accent-ring)" }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1600, easing: "ease-out" });
+}
+
+function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMap }: Omit<Props, "initialTab" | "logbookFixture" | "onOpenProject">) {
   const [nights, setNights] = useState<NightSummary[] | null>(fixture?.nights ?? null);
   const [selected, setSelected] = useState<string | null>(initialNight ?? fixture?.nights[0]?.id ?? null);
   const [detail, setDetail] = useState<NightDetail | null>(null);
+  const [map, setMap] = useState<DreamMap | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
 
@@ -252,9 +270,12 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Omit<
     async (id: string) => {
       if (fixture) {
         setDetail(fixture.details[id] ?? null);
+        setMap(fixture.maps?.[id] ?? null);
         return;
       }
       setDetail(await api.sleepNight(id).catch(() => null));
+      // The map is a nicety: a night without one still reads in full.
+      setMap(await Promise.resolve().then(() => api.sleepNightMap(id)).catch(() => null));
     },
     [fixture],
   );
@@ -265,6 +286,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Omit<
 
   useEffect(() => {
     setNote(null);
+    setMap(null);
     if (selected) void loadDetail(selected);
     else setDetail(null);
   }, [selected, loadDetail]);
@@ -427,6 +449,21 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture }: Omit<
               <Typography role="status" sx={{ mt: 1.5, fontSize: 15, color: "var(--oh-accent)" }}>
                 {note}
               </Typography>
+            )}
+
+            {worthDrawing(map) && (
+              <Box component="section" aria-label="What it dreamt" sx={{ mt: 4 }}>
+                <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 0.5 }}>
+                  What it dreamt
+                </Typography>
+                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
+                  What it read and learned, and the threads it found between your projects and you. Hover to follow a thread.
+                </Typography>
+                <Box sx={{ ...CARD_SX, p: 1.25 }}>
+                  <NightMap key={n.id} map={map} still={stillMap} onOpenChat={(id) => onOpenChat(id)} onShowProposal={showProposal} />
+                </Box>
+                <NightMapKey />
+              </Box>
             )}
 
             {memory.length > 0 && (

@@ -51,7 +51,7 @@ import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
 import { BACKLOG, LOGBOOK, OVERVIEW, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
-import { ASLEEP, DROWSY, NIGHT, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
+import { ASLEEP, DROWSY, NIGHT, NIGHT_MAP, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
@@ -2702,7 +2702,12 @@ function PreviewScreens() {
             logbookFixture={screen === "journal-empty" ? [] : LOGBOOK}
             onOpenChat={() => setScreen("chat")}
             onSleep={() => setScreen("go-to-sleep")}
-            fixture={screen === "journal" ? { nights: NIGHTS, details: { n1: NIGHT, n0: { ...NIGHT, night: NIGHTS[1], proposals: [], writes: [] } } } : { nights: [], details: {} }}
+            fixture={
+              screen === "journal"
+                ? { nights: NIGHTS, details: { n1: NIGHT, n0: { ...NIGHT, night: NIGHTS[1], proposals: [], writes: [] } }, maps: { n1: NIGHT_MAP } }
+                : { nights: [], details: {} }
+            }
+            stillMap={new URLSearchParams(window.location.search).has("still")}
           />
         )}
         {(screen === "sleep" || screen === "sleep-dream" || screen === "drowsy") && (

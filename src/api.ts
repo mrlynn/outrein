@@ -1047,6 +1047,34 @@ export interface NightDetail {
   projects: Record<string, string>;
 }
 
+/** One point on a night's map in the Dream Journal. */
+export interface MapNode {
+  id: string;
+  kind: "you" | "project" | "chat" | "page" | "fact" | "memory" | "known" | "old-memory";
+  label: string;
+  projectId: string | null;
+  status: string | null;
+  /** A chat id for chats, a proposal id for facts and memories. */
+  refId: string | null;
+  /** Read or learned this night, rather than known before. */
+  tonight: boolean;
+}
+
+/** A thread between two points: where a thing came from, or what it echoes. */
+export interface MapLink {
+  source: string;
+  target: string;
+  kind: "from" | "filed" | "in" | "about" | "changes" | "echo" | "bridge";
+  /** 0..1, how alike, for echoes and bridges. */
+  strength: number;
+}
+
+export interface DreamMap {
+  nodes: MapNode[];
+  links: MapLink[];
+  projects: Record<string, string>;
+}
+
 export type SleepDecision = "keep" | "edit" | "reject" | "wrong";
 
 export interface PackUpdateCheck {
@@ -2917,6 +2945,7 @@ export const api = {
   wakeUp: () => invoke<boolean>("wake_up"),
   sleepNights: () => invoke<NightSummary[]>("sleep_nights"),
   sleepNight: (id: string) => invoke<NightDetail>("sleep_night", { id }),
+  sleepNightMap: (id: string) => invoke<DreamMap>("sleep_night_map", { id }),
   sleepPendingCount: () => invoke<number>("sleep_pending_count"),
   sleepDecide: (id: string, action: SleepDecision, text?: string) =>
     invoke<string>("sleep_decide", { id, action, text: text ?? null }),
