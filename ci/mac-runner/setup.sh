@@ -17,7 +17,8 @@
 #      and nobody logs in as it.
 #   3. Downloads the official GitHub runner and checks its SHA-256.
 #   4. Installs Rust for that user with both Mac targets, so the universal
-#      (Apple Silicon + Intel) app can be built on an Intel Mac.
+#      (Apple Silicon + Intel) app can be built on an Intel Mac, and the
+#      GitHub CLI, which the release workflow uses to upload builds.
 #   5. Registers the runner with the repository, labelled "outrein". The
 #      one-time registration token comes straight from GitHub to this Mac:
 #      through the gh CLI if it is signed in here, otherwise you copy it from
@@ -202,6 +203,28 @@ as_runner ".cargo/bin/rustup component add clippy rustfmt >/dev/null 2>&1"
 as_runner ".cargo/bin/rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null"
 note "$(as_runner '.cargo/bin/rustc --version') with Apple Silicon and Intel targets"
 
+# GitHub CLI, which the release workflow uses to upload the build.
+say "Installing the GitHub CLI for ${RUNNER_USER}"
+if as_runner "PATH=\"\$HOME/bin:/usr/local/bin:/opt/homebrew/bin:\$PATH\" command -v gh >/dev/null"; then
+  note "Already available."
+else
+  gh_json=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest) || die "could not reach api.github.com."
+  gh_version=$(printf '%s' "$gh_json" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)
+  [ -n "$gh_version" ] || die "could not read the latest gh version."
+  gh_arch=$([ "$runner_arch" = x64 ] && echo amd64 || echo arm64)
+  gh_zip="gh_${gh_version}_macOS_${gh_arch}.zip"
+  gh_tmp=$(mktemp -d /tmp/outrein-gh.XXXXXX)
+  gh_base="https://github.com/cli/cli/releases/download/v${gh_version}"
+  curl -fsSL -o "${gh_tmp}/${gh_zip}" "${gh_base}/${gh_zip}"
+  curl -fsSL -o "${gh_tmp}/sums.txt" "${gh_base}/gh_${gh_version}_checksums.txt"
+  (cd "$gh_tmp" && grep " ${gh_zip}\$" sums.txt | shasum -a 256 -c - >/dev/null) || die "the gh download's SHA-256 does not match. Not installing it."
+  (cd "$gh_tmp" && unzip -q "$gh_zip")
+  sudo -u "$RUNNER_USER" mkdir -p "${RUNNER_HOME}/bin"
+  sudo install -o "$RUNNER_USER" -m 755 "${gh_tmp}/gh_${gh_version}_macOS_${gh_arch}/bin/gh" "${RUNNER_HOME}/bin/gh"
+  rm -rf "$gh_tmp"
+  note "Installed gh ${gh_version}."
+fi
+
 # 5. Register with GitHub ----------------------------------------------------
 say "Registering the runner with ${REPO}"
 token=$(get_token registration-token)
@@ -218,7 +241,7 @@ say "Installing the safety hook"
 # cannot switch the hook off.
 sudo mkdir -p "$SUPPORT_DIR"
 sudo install -o root -g wheel -m 755 "${HERE}/job-started.sh" "${SUPPORT_DIR}/job-started.sh"
-job_path="${RUNNER_HOME}/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+job_path="${RUNNER_HOME}/.cargo/bin:${RUNNER_HOME}/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 sudo tee "${RUNNER_DIR}/.env" >/dev/null <<ENV
 LANG=en_US.UTF-8
 ACTIONS_RUNNER_HOOK_JOB_STARTED=${SUPPORT_DIR}/job-started.sh
