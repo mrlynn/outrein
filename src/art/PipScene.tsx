@@ -27,7 +27,7 @@ export function PipScene({ scene, size = 64, preview = false, active = false }: 
         width: size, height: size,
         "--first": (x * 100 / 3) + "%",
         "--second": ((x + 1) * 100 / 3) + "%",
-        backgroundPositionY: (Math.floor(index / 2) * 100 / 3) + "%",
+        "--scene-row": (Math.floor(index / 2) * 100 / 3) + "%",
       } as CSSProperties}
     />
   );

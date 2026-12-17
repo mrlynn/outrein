@@ -1,3 +1,6 @@
+import { lazy as lazyPreview, Suspense as PreviewBoundary } from "react";
+import { Panorama } from "./art/Panorama";
+import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
@@ -2241,7 +2244,10 @@ function HomeScreen() {
 }
 
 /** The preview shows Lab and learning unless the URL says `lab=0`. */
+const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
+
 export function PreviewApp() {
+  if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
   primePreviewReleases();
   const lab = new URLSearchParams(window.location.search).get("lab") !== "0";
   return (
@@ -3667,8 +3673,31 @@ function LensPreview({ screen }: { screen: "tokens" | "tokens-popover" | "diverg
 
 /** Every engraved plate on one page, for checking the art in both schemes. */
 function PlatesScreen() {
+  const [season, setSeason] = useState<Season>("summer");
+  const [weather, setWeather] = useState<Weather>("clear");
+  const [place, setPlace] = useState<Landmark | "auto">("auto");
+  const [still, setStill] = useState(true);
   return (
     <Box sx={{ p: 4, overflow: "auto", height: "100%", display: "grid", gap: 3, gridTemplateColumns: "repeat(3, 1fr)", alignContent: "start" }}>
+      <Box sx={{ gridColumn: "1 / -1", display: "flex", gap: 2, flexWrap: "wrap" }}>
+        <label>Season <select value={season} onChange={e => setSeason(e.target.value as Season)}>
+          {["spring", "summer", "autumn", "winter"].map(s => <option key={s}>{s}</option>)}
+        </select></label>
+        <label>Weather <select value={weather} onChange={e => setWeather(e.target.value as Weather)}>
+          {["clear", "rain", "mist", "snow"].map(w => <option key={w}>{w}</option>)}
+        </select></label>
+        <label>Landmark <select value={place} onChange={e => setPlace(e.target.value as Landmark | "auto")}>
+          {["auto", ...Object.keys(LANDMARKS)].map(l => <option key={l}>{l}</option>)}
+        </select></label>
+        <label><input type="checkbox" checked={still} onChange={e => setStill(e.target.checked)} /> Still</label>
+      </Box>
+      {(["dawn", "day", "dusk", "night"] as const).map((time, i) => (
+        <Box key={time} sx={{ gridColumn: "1 / -1", width: "100%", maxWidth: 960, mx: "auto" }}>
+          <Panorama time={time} weather={weather} season={season} still={still} reveal={false}
+            at={place === "auto" ? (["fields", "windmill", "village", "lighthouse"] as const)[i] : place}
+            label={time} />
+        </Box>
+      ))}
       {(["tree", "path", "lantern"] as const).map((k) => (
         <Box key={k} sx={{ textAlign: "center" }}>
           <Vignette kind={k} sx={{ width: 240 }} />

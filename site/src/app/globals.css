@@ -10,6 +10,8 @@
   --oh-accent: #047a62;
   --oh-on-accent: #ffffff;
   --oh-engrave: #0b6650;
+  --pip-shadow: var(--oh-engrave);
+  --pip-highlight: var(--oh-content);
   --oh-mark: #005737;
   --oh-accent-soft: color-mix(in srgb, var(--oh-accent) 14%, transparent);
   --oh-content: #f4f9f9;
@@ -41,6 +43,8 @@
     --oh-accent: #5cc4a6;
     --oh-on-accent: #06201a;
     --oh-engrave: #8fd1bd;
+    --pip-shadow: var(--oh-content);
+    --pip-highlight: color-mix(in srgb, var(--oh-engrave) 80%, #fff9ed);
     --oh-mark: #fff9ed;
     --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
     --oh-shadow-shot: 0 0 0 1px rgba(200, 235, 225, 0.12), 0 30px 70px -14px rgba(0, 0, 0, 0.7);

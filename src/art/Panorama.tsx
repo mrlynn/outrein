@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useId, useEffect, useMemo, useRef, useState } from "react";
 import { Box, type SxProps, type Theme } from "@mui/material";
 import { Batch, rng, type Stroke } from "./engrave";
 import {
@@ -100,6 +100,7 @@ export function Panorama({
   const root = useRef<HTMLDivElement>(null);
   const bandEls = useRef(new Map<string, HTMLElement>());
   const birdsEl = useRef<SVGGElement>(null);
+  const patternId = useId();
   const rainEls = useRef<SVGGElement[]>([]);
   const cam = useRef({ x: rest ?? cameraFor(at), glide: null as null | { from: number; to: number; t0: number; dur: number }, ramp: 0, last: 0, sails: 0 });
   const pointer = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
@@ -113,6 +114,7 @@ export function Panorama({
     if (d < -NEAR_PERIOD / 2) d += NEAR_PERIOD;
     if (Math.abs(d) < 1) return;
     if (stillProp || reducedMotion()) {
+      c.glide = null;
       c.x += d;
       return;
     }
@@ -234,7 +236,7 @@ export function Panorama({
       window.removeEventListener("pointermove", onMove);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [bands, world, drift, weather, stillProp, busy]);
+  }, [bands, world, drift, weather, stillProp, busy, at, rest]);
 
   const pictures = useBitmaps(root, bands);
   const lit = tod === "dusk" || tod === "night";
@@ -287,13 +289,18 @@ export function Panorama({
             opacity: tod === "dawn" || tod === "dusk" ? 1 : 0.6,
             animation: "oh-fade 2400ms ease both, oh-breathe 14s 2400ms ease-in-out infinite",
           },
+          "& .oh-canopy": {
+            transformOrigin: tod === "dusk" ? "right top" : "left top",
+            animation: reveal && !motionless ? "oh-fade 1.5s 1.5s both, oh-branch 11s ease-in-out infinite alternate" : "oh-branch 11s ease-in-out infinite alternate",
+          },
+          "@keyframes oh-branch": { to: { transform: "rotate(-0.65deg)" } },
           "& [data-life='glow']": { display: lit ? "inline" : "none" },
           "&[data-paused='true'] *": { animationPlayState: "paused !important" },
           "&.oh-pano-still *": { animation: "none !important" },
           "&.oh-pano-still .oh-birds": { display: "none" },
           "@media (prefers-reduced-motion: reduce)": {
             "& *, &.oh-pano-reveal .oh-band-wrap": { animation: "none !important" },
-            "& .oh-birds, & .oh-weather": { display: "none" },
+            "& .oh-birds": { display: "none" },
           },
           "@keyframes oh-burin": {
             from: { WebkitMaskPosition: "100% 0", maskPosition: "100% 0", opacity: 0.4 },
@@ -358,11 +365,18 @@ export function Panorama({
           ))}
         </g>
       </svg>
+      {world && (
+        <svg className="oh-canopy" aria-hidden viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+          fill="none" stroke="currentColor" strokeLinecap="round">
+          <Strokes strokes={world.canopy} />
+        </svg>
+      )}
       {(weather === "rain" || weather === "snow") && (
         <svg className="oh-weather" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} fill="none" stroke="currentColor">
           <defs>
             {PRECIP.map((layer, i) => (
-              <pattern key={i} id={`oh-precip-${i}`} width={layer.tile} height={layer.tile} patternUnits="userSpaceOnUse">
+              <pattern key={i} id={`oh-precip-${patternId}-${i}`} width={layer.tile} height={layer.tile} patternUnits="userSpaceOnUse">
                 <Precip kind={weather} layer={i} />
               </pattern>
             ))}
@@ -374,7 +388,7 @@ export function Panorama({
                   if (n) rainEls.current[i] = n;
                 }}
               >
-                <rect x={-300} y={-300} width={1600} height={900} fill={`url(#oh-precip-${i})`} stroke="none" />
+                <rect x={-300} y={-300} width={1600} height={900} fill={`url(#oh-precip-${patternId}-${i})`} stroke="none" />
               </g>
             </g>
           ))}

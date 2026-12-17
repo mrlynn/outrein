@@ -1,60 +1,141 @@
-/* Four columns and four rows. Hold each drawing until the next keyframe. */
+/* Step between whole drawings while a second track eases the body. */
 .pip:where([class*="engraved-"]) {
   background-image: url("./engraved.png");
-  background-size: 400% 400%;
-  animation-timing-function: steps(1, end);
+  image-rendering: auto;
+  animation-timing-function: steps(1, end), ease-in-out;
   animation-fill-mode: forwards;
   animation-iteration-count: infinite;
 }
-.engraved-idle { animation-name: engraved-blink; animation-duration: 4.4s; }
-.engraved-listening { animation-name: engraved-listen; animation-duration: 2.4s; }
-.engraved-thinking { background-position: 0 33.333%; animation-name: engraved-think; animation-duration: 3s; }
-.engraved-working { background-position: 66.667% 33.333%; animation-name: engraved-peck; animation-duration: 1s; }
-.engraved-dreaming { background-position: 66.667% 100%; animation-name: engraved-sleep; animation-duration: 5s; }
-.pip.engraved-done { animation-iteration-count: 1; background-position: 0 66.667%; animation-name: engraved-cheer; animation-duration: 1s; }
-.pip.engraved-error { animation-iteration-count: 1; background-position: 100% 66.667%; animation-name: engraved-startle; animation-duration: 900ms; }
-.pip.engraved-waking { animation-iteration-count: 1; animation-name: engraved-stretch; animation-duration: 1.8s; }
+.engraved-idle { animation-name: engraved-blink, pip-breathe; animation-duration: 4.4s; }
+.engraved-listening { animation-name: engraved-listen, pip-lean; animation-duration: 2.4s; }
+.engraved-thinking { background-position: 0 33.333%; animation-name: engraved-think, pip-ponder; animation-duration: 3s; }
+.engraved-working { background-position: 66.667% 33.333%; animation-name: engraved-peck, pip-dip; animation-duration: 1s; }
+.engraved-dreaming { background-position: 66.667% 100%; animation-name: engraved-sleep, pip-rest; animation-duration: 5s; }
+.pip.engraved-done { animation-iteration-count: 1; background-position: 0 66.667%; animation-name: engraved-cheer, pip-bounce; animation-duration: 1s; }
+.pip.engraved-error { animation-iteration-count: 1; background-position: 100% 66.667%; animation-name: engraved-startle, pip-recoil; animation-duration: 900ms; }
+.pip.engraved-waking { animation-iteration-count: 1; animation-name: engraved-stretch, pip-rise; animation-duration: 1.8s; }
 
 @keyframes engraved-blink {
-  0%, 100% { background-position: 0 0; }
-  96% { background-position: 100% 0; }
+  0% { --pose-a: 0 0; --pose-b: 100% 0; --show-b: 0; }
+  96% { --pose-a: 0 0; --pose-b: 100% 0; --show-b: 1; }
+  100% { --pose-a: 0 0; --pose-b: 100% 0; --show-b: 0; }
 }
 @keyframes engraved-listen {
-  0%, 100% { background-position: 0 0; }
-  18%, 80% { background-position: 33.333% 0; }
-  34% { background-position: 66.667% 0; }
+  0% { --pose-a: 0 0; --pose-b: 33.333% 0; --show-b: 0; }
+  18% { --pose-a: 0 0; --pose-b: 33.333% 0; --show-b: 1; }
+  34% { --pose-a: 66.667% 0; --pose-b: 33.333% 0; --show-b: 0; }
+  80% { --pose-a: 66.667% 0; --pose-b: 33.333% 0; --show-b: 1; }
+  100% { --pose-a: 0 0; --pose-b: 33.333% 0; --show-b: 0; }
 }
 @keyframes engraved-think {
-  0%, 100% { background-position: 0 33.333%; }
-  45% { background-position: 0 0; }
-  56% { background-position: 33.333% 33.333%; }
-  88% { background-position: 0 0; }
+  0% { --pose-a: 0 33.333%; --pose-b: 0 0; --show-b: 0; }
+  45% { --pose-a: 0 33.333%; --pose-b: 0 0; --show-b: 1; }
+  56% { --pose-a: 33.333% 33.333%; --pose-b: 0 0; --show-b: 0; }
+  88% { --pose-a: 33.333% 33.333%; --pose-b: 0 0; --show-b: 1; }
+  100% { --pose-a: 0 33.333%; --pose-b: 0 0; --show-b: 0; }
 }
 @keyframes engraved-peck {
-  0%, 100% { background-position: 33.333% 33.333%; }
-  25%, 60% { background-position: 66.667% 33.333%; }
-  40% { background-position: 100% 33.333%; }
+  0% { --pose-a: 33.333% 33.333%; --pose-b: 66.667% 33.333%; --show-b: 0; }
+  25% { --pose-a: 33.333% 33.333%; --pose-b: 66.667% 33.333%; --show-b: 1; }
+  40% { --pose-a: 100% 33.333%; --pose-b: 66.667% 33.333%; --show-b: 0; }
+  60% { --pose-a: 100% 33.333%; --pose-b: 66.667% 33.333%; --show-b: 1; }
+  100% { --pose-a: 33.333% 33.333%; --pose-b: 66.667% 33.333%; --show-b: 0; }
 }
 @keyframes engraved-sleep {
-  0%, 100% { background-position: 66.667% 100%; }
-  64% { background-position: 33.333% 100%; }
+  0% { --pose-a: 66.667% 100%; --pose-b: 33.333% 100%; --show-b: 0; }
+  64% { --pose-a: 66.667% 100%; --pose-b: 33.333% 100%; --show-b: 1; }
+  100% { --pose-a: 66.667% 100%; --pose-b: 33.333% 100%; --show-b: 0; }
 }
 @keyframes engraved-cheer {
-  0%, 78%, 100% { background-position: 0 66.667%; }
-  18% { background-position: 33.333% 66.667%; }
+  0% { --pose-a: 0 66.667%; --pose-b: 0 66.667%; --show-b: 0; }
+  18% { --pose-a: 0 66.667%; --pose-b: 33.333% 66.667%; --show-b: 1; }
+  78% { --pose-a: 0 66.667%; --pose-b: 33.333% 66.667%; --show-b: 0; }
+  100% { --pose-a: 0 66.667%; --pose-b: 33.333% 66.667%; --show-b: 0; }
 }
 @keyframes engraved-startle {
-  0% { background-position: 66.667% 66.667%; }
-  42%, 100% { background-position: 100% 66.667%; }
+  0% { --pose-a: 66.667% 66.667%; --pose-b: 66.667% 66.667%; --show-b: 0; }
+  42% { --pose-a: 66.667% 66.667%; --pose-b: 100% 66.667%; --show-b: 1; }
+  100% { --pose-a: 66.667% 66.667%; --pose-b: 100% 66.667%; --show-b: 1; }
 }
 @keyframes engraved-stretch {
-  0% { background-position: 66.667% 100%; }
-  20% { background-position: 33.333% 100%; }
-  38% { background-position: 0 100%; }
-  55% { background-position: 100% 100%; }
-  86%, 100% { background-position: 0 0; }
+  0% { --pose-a: 66.667% 100%; --pose-b: 66.667% 100%; --show-b: 0; }
+  20% { --pose-a: 66.667% 100%; --pose-b: 33.333% 100%; --show-b: 1; }
+  38% { --pose-a: 0 100%; --pose-b: 33.333% 100%; --show-b: 0; }
+  55% { --pose-a: 0 100%; --pose-b: 100% 100%; --show-b: 1; }
+  86% { --pose-a: 0 0; --pose-b: 100% 100%; --show-b: 0; }
+  100% { --pose-a: 0 0; --pose-b: 100% 100%; --show-b: 0; }
 }
 .pip[data-still] { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .pip[class*="engraved-"] { animation: none; }
+}
+
+/* Pixel Pip retains her own palette. The filter follows every illustrated atlas. */
+.pip:is([class*="engraved-"], .pip-scene) {
+  filter: var(--pip-filter, url("#pip-ink"));
+}
+
+/* Each swap updates only the hidden layer. Blend briefly to avoid a double
+   outline. The parent still supplies the sheet and the static fallback pose. */
+.pip:is([class*="engraved-"], .pip-scene) {
+  position: relative;
+  isolation: isolate;
+  background-size: 0 0;
+  transform-origin: 50% 88%;
+}
+.pip:is([class*="engraved-"], .pip-scene)::before,
+.pip:is([class*="engraved-"], .pip-scene)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: inherit;
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
+  background-position: var(--pose-a, inherit);
+  opacity: calc(1 - var(--show-b, 0));
+  mix-blend-mode: plus-lighter;
+}
+.pip:is([class*="engraved-"], .pip-scene)::after {
+  background-position: var(--pose-b, inherit);
+  opacity: var(--show-b, 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pip:is([class*="engraved-"], .pip-scene):not([data-still])::before,
+  .pip:is([class*="engraved-"], .pip-scene):not([data-still])::after {
+    transition: opacity var(--pip-fade, 85ms) ease-in-out;
+  }
+}
+.engraved-working { --pip-fade: 55ms; }
+.engraved-dreaming { --pip-fade: 180ms; }
+@keyframes pip-breathe {
+  50% { transform: scaleY(1.025); }
+}
+@keyframes pip-lean {
+  42% { transform: rotate(3deg) scaleY(1.035); }
+  82% { transform: rotate(-1deg); }
+}
+@keyframes pip-ponder {
+  28% { transform: rotate(-2deg); }
+  70% { transform: rotate(2deg) scaleY(1.025); }
+}
+@keyframes pip-dip {
+  22% { transform: rotate(-2deg) scaleY(1.03); }
+  46% { transform: rotate(5deg) scaleY(.94); }
+  72% { transform: rotate(-1deg) scaleY(1.02); }
+}
+@keyframes pip-rest {
+  48% { transform: scale(1.015, 1.045); }
+}
+@keyframes pip-bounce {
+  14% { transform: scale(1.035, .94); }
+  40% { transform: translateY(-9%) scaleY(1.03); }
+  72% { transform: scale(1.025, .96); }
+}
+@keyframes pip-recoil {
+  15% { transform: translateY(-5%) rotate(-5deg); }
+  52% { transform: rotate(2deg); }
+}
+@keyframes pip-rise {
+  24% { transform: scaleY(.96); }
+  62% { transform: scaleY(1.06) rotate(-2deg); }
 }

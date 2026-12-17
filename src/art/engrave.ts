@@ -126,6 +126,14 @@ export function cloud(b: Batch, r: () => number, cx: number, cy: number, scale: 
     }
     b.knock("cloud", [...top, [x1, base + 1.5], [x0, base + 1.5]]);
   }
+  if (solid) {
+    // Curved inner hatch marks describe the folds beneath the sunlit cloud tops.
+    for (const { x, y, r: radius } of bumps) {
+      for (let i = 1; i <= 5; i++) {
+        b.arc("cloud", x, y, radius * (1 - i * .105), .25 + i * .13, 1.85 + i * .15, .43, .62);
+      }
+    }
+  }
   // Outline: the upper arc of each bump that is not inside a neighbour.
   for (const p of bumps) {
     const seg: [number, number][] = [];

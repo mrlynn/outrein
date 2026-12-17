@@ -1,3 +1,5 @@
+import { SecretFlight } from "./flight/SecretFlight";
+import { PipInk } from "./art/pip/PipInk";
 import { PipProvider } from "./art/PipPreferences";
 import { usePlatesLiving, useLowPower } from "./art/plates";
 import "./art/pipMotion.css";
@@ -98,6 +100,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <Themed>
       <CssBaseline enableColorScheme />
+      <PipInk />
+      {!quickPanel && !drivingOverlay && <SecretFlight />}
       <ChromeProvider>
         {drivingOverlay ? (
           <DrivingOverlay />

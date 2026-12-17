@@ -19,7 +19,7 @@ export function Closing() {
   );
 }
 
-export function Footer() {
+export function Footer({ weatherCredit = true }: { weatherCredit?: boolean } = {}) {
   return (
     <Box component="footer" sx={{ borderTop: "1px solid var(--oh-separator)" }}>
       <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2.5, sm: 3 }, py: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, color: "var(--oh-label-2)", fontSize: 14 }}>
@@ -33,6 +33,7 @@ export function Footer() {
           © 2026 Michael Lynn · MIT licensed
         </Typography>
         <Box sx={{ flex: 1 }} />
+        <Link href="/about" underline="hover" sx={{ color: "inherit" }}>About</Link>
         <Link href="/docs" underline="hover" sx={{ color: "inherit" }}>
           Docs
         </Link>
@@ -42,9 +43,9 @@ export function Footer() {
         <Link href={SOURCE_URL} underline="hover" sx={{ color: "inherit" }}>
           Source on GitHub
         </Link>
-        <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
+        {weatherCredit && <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
           The sky up top is Philadelphia&apos;s, from Open-Meteo.
-        </Typography>
+        </Typography>}
       </Box>
     </Box>
   );

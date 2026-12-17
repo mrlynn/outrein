@@ -1,3 +1,4 @@
+import { PipInk } from "../art/pip/PipInk";
 import { useEffect, useRef, useState } from "react";
 import { useLowPower, usePlatesLiving } from "../art/plates";
 import { Box, Button, Typography, useMediaQuery } from "@mui/material";
@@ -302,10 +303,15 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
         flexDirection: "column",
         color: NIGHT.text,
         background: NIGHT.sky,
+        "--oh-engrave": time === "night" ? NIGHT.ink : "#ffe2ac",
+        "--pip-shadow": NIGHT.ground,
+        "--pip-highlight": "color-mix(in srgb, var(--oh-engrave) 80%, #fff9ed)",
+        "--pip-filter": 'url("#pip-sleep-ink")',
         animation: still ? undefined : "oh-sleep-fade 1.2s ease-out",
         "@keyframes oh-sleep-fade": { from: { opacity: 0 }, to: { opacity: 1 } },
       }}
     >
+      <PipInk id="pip-sleep-ink" />
       <Box sx={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
         {(["dusk", "dawn"] as const).map((phase) => (
           <Box key={phase} aria-hidden sx={{
@@ -324,7 +330,7 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
           reveal={false}
           still={still}
           label={time === "night" ? "The land at night, the lighthouse lit" : `The lighthouse at ${time}`}
-          sx={{ "--oh-engrave": time === "night" ? NIGHT.ink : "#ffe2ac", "--oh-content": NIGHT.ground, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }}
+          sx={{ "--oh-content": NIGHT.ground, width: "100%", maxWidth: 1400, mx: "auto", opacity: 0.95 }}
         />
         <SkyCanvas status={status} still={still} />
       </Box>
