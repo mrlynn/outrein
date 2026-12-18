@@ -1,8 +1,7 @@
 .pip.pip-scene {
   flex: none;
   background-image: url("./pip/scenes.png");
-  --pose-a: var(--first) var(--scene-row);
-  --pose-b: var(--second) var(--scene-row);
+  background-position: var(--first) var(--scene-row);
   image-rendering: auto;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -15,6 +14,6 @@
   }
 }
 @keyframes pip-glance {
-  0%, 90%, 100% { --show-b: 0; }
-  40% { --show-b: 1; }
+  0%, 90%, 100% { background-position: var(--first) var(--scene-row); }
+  40% { background-position: var(--second) var(--scene-row); }
 }

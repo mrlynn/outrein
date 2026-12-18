@@ -25,7 +25,6 @@ body .pip[data-still] { animation: none !important; }
   --sheet: url("./pip/preen-sleep.png");
   --top: 0%;
   --bottom: 33.333%;
-  --pip-fade: 75ms;
 }
 :is(.pip-brand, .pip-preview):is([data-gesture="hop"], [data-gesture="stretch"]) {
   --sheet: url("./pip/hop-stretch.png");
@@ -35,25 +34,26 @@ body .pip[data-still] { animation: none !important; }
   --bottom: 100%;
 }
 :is(.pip-brand, .pip-preview)[data-gesture="preen"] { --duration: 1.6s; }
-:is(.pip-brand, .pip-preview)[data-gesture="hop"] { --duration: 640ms; --pip-fade: 32ms; }
+:is(.pip-brand, .pip-preview)[data-gesture="hop"] { --duration: 640ms; }
 :is(.pip-brand, .pip-preview)[data-gesture="stretch"] { --duration: 1.4s; }
-:is(.pip-brand, .pip-preview)[data-gesture="sleep"] { --duration: 4s; --pip-fade: 160ms; }
+:is(.pip-brand, .pip-preview)[data-gesture="sleep"] { --duration: 4s; }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.pip-brand, .pip-preview)[data-gesture]:not(.pip-brand:hover) > .pip {
     animation: pip-gesture var(--duration) steps(1, end) 1 forwards;
   }
 }
+/* Gesture atlases use the same single-drawing rendering as all other poses. */
 @keyframes pip-gesture {
   0%, 100% { background-image: var(--sheet); }
-  0%  { --pose-a: 0 var(--top); --pose-b: 33.333% var(--top); --show-b: 0; }
-  10% { --pose-a: 0 var(--top); --pose-b: 33.333% var(--top); --show-b: 1; }
-  23% { --pose-a: 66.667% var(--top); --pose-b: 33.333% var(--top); --show-b: 0; }
-  34% { --pose-a: 66.667% var(--top); --pose-b: 100% var(--top); --show-b: 1; }
-  47% { --pose-a: 0 var(--bottom); --pose-b: 100% var(--top); --show-b: 0; }
-  64% { --pose-a: 0 var(--bottom); --pose-b: 33.333% var(--bottom); --show-b: 1; }
-  76% { --pose-a: 66.667% var(--bottom); --pose-b: 33.333% var(--bottom); --show-b: 0; }
-  89%, 100% { --pose-a: 66.667% var(--bottom); --pose-b: 100% var(--bottom); --show-b: 1; }
+  0%  { background-position: 0 var(--top); }
+  10% { background-position: 33.333% var(--top); }
+  23% { background-position: 66.667% var(--top); }
+  34% { background-position: 100% var(--top); }
+  47% { background-position: 0 var(--bottom); }
+  64% { background-position: 33.333% var(--bottom); }
+  76% { background-position: 66.667% var(--bottom); }
+  89%, 100% { background-position: 100% var(--bottom); }
 }
 body:has(.pip-preview) .pip-brand > .pip { animation: none !important; }
 /* Show the expressive midpoint even when motion is off. */
