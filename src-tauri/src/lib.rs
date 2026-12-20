@@ -77,6 +77,7 @@ mod repo_map;
 mod repro;
 mod router;
 mod rules;
+mod runtime;
 mod scratch;
 mod search;
 mod secrets;
@@ -89,12 +90,14 @@ mod starters;
 mod steplimit;
 mod subagent;
 mod synthesis;
+mod tauri_events;
 mod think;
 mod threads;
 mod tokens;
 mod tools;
 mod trace;
 mod transcript;
+pub mod tui;
 mod usage;
 mod verify;
 mod vetting;
@@ -1100,52 +1103,14 @@ fn cancel_generation(state: State<'_, AppState>, conversation_id: String) {
 /// Stops a chat's run and refuses whatever it is waiting on. The Stop
 /// button, Esc during computer use and the menu bar all come here.
 pub(crate) fn stop_chat(state: &AppState, conversation_id: &str) {
-    let conversation_id = conversation_id.to_string();
-    // Stopping a chat that runs a goal stops the goal, not only its current turn.
-    goal::request_stop(&conversation_id);
-    if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
-        flag.store(true, Ordering::SeqCst);
-    }
-    // Unblock any approval the run is waiting on.
-    let mut pending = state.pending.lock().unwrap();
-    let ids: Vec<String> = pending
-        .iter()
-        .filter(|(_, p)| p.conversation_id == conversation_id)
-        .map(|(id, _)| id.clone())
-        .collect();
-    for id in ids {
-        if let Some(p) = pending.remove(&id) {
-            let _ = p.tx.send(Decision::Deny);
-        }
-    }
-    drop(pending);
-    let mut reviews = state.reviews.lock().unwrap();
-    let review_ids: Vec<String> = reviews
-        .iter()
-        .filter(|(_, r)| r.conversation_id == conversation_id)
-        .map(|(id, _)| id.clone())
-        .collect();
-    for id in review_ids {
-        if let Some(r) = reviews.remove(&id) {
-            let _ = r.tx.send(changeset::ChangesetDecision::reject_all());
-        }
-    }
-    drop(reviews);
-    state
-        .plans
-        .lock()
-        .unwrap()
-        .retain(|_, p| p.conversation_id != conversation_id);
+    runtime::stop_chat(state, conversation_id);
 }
 
 /// Hands the user's plan decision to the waiting agent loop. Returns false when
 /// no run is waiting on this plan (it was cancelled or the app restarted).
 #[tauri::command]
 fn respond_plan(state: State<'_, AppState>, plan_id: String, decision: plan::PlanDecision) -> bool {
-    match state.plans.lock().unwrap().remove(&plan_id) {
-        Some(wait) => wait.tx.send(decision).is_ok(),
-        None => false,
-    }
+    runtime::respond_plan(&state, plan_id, decision)
 }
 
 #[tauri::command]
@@ -1160,9 +1125,7 @@ fn set_conversation_plan(
 
 #[tauri::command]
 fn respond_tool_call(state: State<'_, AppState>, call_id: String, decision: Decision) {
-    if let Some(p) = state.pending.lock().unwrap().remove(&call_id) {
-        let _ = p.tx.send(decision);
-    }
+    runtime::respond_tool_call(&state, call_id, decision);
 }
 
 #[derive(Serialize)]
@@ -2910,44 +2873,7 @@ async fn respond_changeset(
     changeset_id: String,
     decision: changeset::ChangesetDecision,
 ) -> AppResult<Option<changeset::ChangesetView>> {
-    if let Some(wait) = state.reviews.lock().unwrap().remove(&changeset_id) {
-        let _ = wait.tx.send(decision);
-        return Ok(None);
-    }
-    let outcome = {
-        let conn = state.db.lock().unwrap();
-        changeset::resolve(&conn, &changeset_id, &decision)?
-    };
-    if outcome.applied_any {
-        let command = outcome
-            .view
-            .verify_command
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        if let Some(command) = command {
-            let shell = {
-                let conn = state.db.lock().unwrap();
-                let raw = db::get_setting(&conn, db::SETTING_SHELL_SANDBOX)
-                    .ok()
-                    .flatten();
-                tools::ShellPolicy::from_setting(raw.as_deref())
-            };
-            let workspace = std::path::PathBuf::from(&outcome.view.workspace);
-            let (ok, output) = changeset::run_verify_command(&workspace, &command, shell).await;
-            let conn = state.db.lock().unwrap();
-            changeset::save_verify(&conn, &changeset_id, ok, &output)?;
-        }
-    }
-    if outcome.rejected_any
-        && let Some(feedback) = outcome.feedback.clone()
-        && let Some(conv) = outcome.view.conversation_id.clone()
-    {
-        agent::save_rejection_feedback(&state, &conv, &feedback)?;
-    }
-    let conn = state.db.lock().unwrap();
-    Ok(Some(changeset::load(&conn, &changeset_id)?))
+    runtime::respond_changeset(&state, changeset_id, decision).await
 }
 
 #[tauri::command]

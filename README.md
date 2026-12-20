@@ -24,6 +24,10 @@ Until builds are signed with an Apple Developer ID, macOS says it can't check Ou
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
+## Terminal preview
+
+Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals and staged-diff review in a terminal. See the [terminal guide](docs/tui.md) for development builds, session resume and current limitations.
+
 ## What you can learn
 
 **Explore.** Installed Ollama models and Hugging Face model cards, in plain language: architecture, parameter count, context length, quantization, an estimated VRAM fit, the chat template, tool calling, and benchmarks copied from the model card with the source named. A model’s page also shows its fingerprint and its family. A repo that only has the original weights does not offer Install. The page says Ollama needs a GGUF file, estimates memory from the parameter count or the safetensors size, and lists a few GGUF versions with a fit for this machine. If a pull fails, the message says what to try next, and Ollama’s own words stay under Details.

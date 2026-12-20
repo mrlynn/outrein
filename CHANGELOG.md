@@ -4,6 +4,11 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- Add `outrein tui` with a shared agent runtime, terminal-safe capabilities, streamed activity, a multiline composer, model/session pickers, tool details, and interactive approvals.
+- Bring Pip into the terminal with sprite/text animations, gestures, an offline comparison preview, tunable global/workspace timings, automatic reload, and an in-session settings panel.
+- Prevent concurrent runs in the same conversation across desktop, headless, and terminal clients using an OS-backed session lock.
+- Reduce flashing in the native Pip animations.
+
 - Group Dream Journal nights into collapsible weeks, months, and years, with pending-review counts and access to history beyond the latest 60 nights.
 
 - Explore memories, thoughts, and context in a navigable Knowledge graph with expandable connections, readable labels, breadcrumbs, and side-by-side details.

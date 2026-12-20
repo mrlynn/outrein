@@ -49,6 +49,9 @@ flate2 = "1"
 tar = "0.4"
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
+crossterm = "0.29"
+unicode-width = "0.2"
+unicode-segmentation = "1.14"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

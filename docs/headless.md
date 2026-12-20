@@ -10,9 +10,11 @@ ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein
 cargo run --manifest-path src-tauri/Cargo.toml -- list models
 ```
 
+Interactive chat is available through [`outrein tui`](tui.md). It requires a terminal and uses interactive approvals.
+
 ## Why one binary
 
-A second binary would have to be shipped as a Tauri sidecar, built per target triple and signed separately, and it could drift from the app's database schema. A mode in the same binary is always the version of the app you installed and adds nothing to bundle. A plain launch, or a launch with any other first argument, still opens the window.
+A second binary would have to be shipped as a Tauri sidecar, built per target triple and signed separately, and it could drift from the app's database schema. A mode in the same binary is always the version of the app you installed and adds nothing to bundle. A plain launch still opens the window; `tui` selects the interactive terminal client.
 
 ## Commands
 
