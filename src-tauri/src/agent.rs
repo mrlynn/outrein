@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use crate::runtime::EventSink;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(test)]
 use tauri::ipc::Channel;
 use tokio::sync::oneshot;
 
@@ -241,7 +243,7 @@ pub async fn run_unattended(
     state: &AppState,
     args: RunArgs,
     policy: Unattended,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
 ) -> AppResult<()> {
     UNATTENDED.scope(policy, run(state, args, on_event)).await
 }
@@ -489,9 +491,8 @@ pub fn permission_for(state: &AppState, tool: &str) -> AppResult<Permission> {
         .unwrap_or_else(|| tools::default_permission(tool)))
 }
 
-fn send(ch: &Channel<ChatEvent>, ev: ChatEvent) -> AppResult<()> {
+fn send(ch: &dyn EventSink, ev: ChatEvent) -> AppResult<()> {
     ch.send(ev)
-        .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))
 }
 
 const MAX_INSTRUCTIONS: usize = 6_000;
@@ -718,7 +719,7 @@ pub struct RunArgs {
     pub attachments: Vec<crate::attach::Attachment>,
 }
 
-pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>) -> AppResult<()> {
+pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> AppResult<()> {
     let RunArgs {
         conversation_id: conv,
         model,
@@ -727,6 +728,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
         images,
         attachments,
     } = args;
+    let _session_lock = crate::runtime::conversation_lock(state, &conv)?;
     crate::attach::check(&attachments)?;
 
     // Images are checked before anything is saved, so a refused message leaves no trace.
@@ -807,7 +809,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
             tool_defs.push(crate::websearch::tool_def(&web));
         }
     }
-    if use_tools && IMAGE_GEN.try_with(|v| *v).unwrap_or(true) {
+    if use_tools && !crate::runtime::terminal_mode() && IMAGE_GEN.try_with(|v| *v).unwrap_or(true) {
         let gen_settings = crate::imagegen::load(&state.db.lock().unwrap())?;
         let ready = crate::imageengine::model_ready(&state.data_dir, &gen_settings.engine_model);
         tool_defs.extend(crate::imagegen::tool_defs(&gen_settings, ready));
@@ -815,11 +817,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if use_tools && memory_on() && crate::memory::offered(&state.db.lock().unwrap())? {
         tool_defs.push(crate::memory::tool_def());
     }
-    if use_tools && crate::imageops::enabled(&state.db.lock().unwrap())? {
+    if use_tools
+        && !crate::runtime::terminal_mode()
+        && crate::imageops::enabled(&state.db.lock().unwrap())?
+    {
         tool_defs.push(crate::imageops::tool_def());
     }
     // Computer use: only with a person watching, never in goals or threads.
-    if use_tools && folder_asks_possible() {
+    if use_tools && !crate::runtime::terminal_mode() && folder_asks_possible() {
         let settings = {
             let conn = state.db.lock().unwrap();
             if crate::computer::offered(&conn, &conv)? {
@@ -882,6 +887,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     if let Some(p) = &profile {
         tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
     }
+    tool_defs.retain(|d| {
+        d["function"]["name"]
+            .as_str()
+            .is_some_and(crate::runtime::tool_allowed)
+    });
     let offered = |name: &str| tool_defs.iter().any(|d| d["function"]["name"] == name);
     let git_note = git_dir
         .as_deref()
@@ -1048,7 +1058,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &Channel<ChatEvent>)
     let review_on = {
         let conn = state.db.lock().unwrap();
         let chat = db::review_edits(&conn, &conv)?;
-        changeset::enabled(profile.as_ref(), chat)
+        crate::runtime::terminal_mode() || changeset::enabled(profile.as_ref(), chat)
     };
     let review_note = review_on.then_some(REVIEW_NOTE);
     let plan_on = use_tools && {
@@ -1482,7 +1492,7 @@ async fn suggest_next_step(
     answer: &str,
     prior: &[PriorTool],
     from_hook: Option<String>,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<()> {
     if cancel.load(Ordering::SeqCst) {
@@ -1545,7 +1555,7 @@ struct StepEnv<'a> {
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     prior: &'a [PriorTool],
-    on_event: &'a Channel<ChatEvent>,
+    on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
     tps: &'a mut Option<f64>,
 }
@@ -2041,7 +2051,7 @@ async fn run_verify(
     max_attempts: u32,
     overlay: &mut Overlay,
     review: bool,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<VerifyOutcome> {
     let call = StoredToolCall {
@@ -2129,7 +2139,7 @@ async fn review_round(
     overlay: &mut Overlay,
     shell: tools::ShellPolicy,
     prior: &mut Vec<PriorTool>,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<ReviewRound> {
     if overlay.is_empty() {
@@ -2158,31 +2168,38 @@ async fn review_round(
             },
         )?
     };
+    let auto = unattended().map(|u| u.edits);
+    // Register the decision before publishing the event. An in-process client
+    // may respond synchronously; publishing first loses that response.
+    let receiver = if auto.is_none() {
+        let (tx, rx) = oneshot::channel();
+        state.reviews.lock().unwrap().insert(
+            view.id.clone(),
+            ReviewWait {
+                conversation_id: conv.to_string(),
+                tx,
+            },
+        );
+        Some(rx)
+    } else {
+        None
+    };
     send(
         on_event,
         ChatEvent::ChangesetReady {
             review: view.clone(),
         },
     )?;
-    let auto = unattended().map(|u| u.edits);
     let decision = match auto {
         Some(EditsPolicy::Apply) => changeset::ChangesetDecision {
             commit_message: commit_message(),
             ..changeset::ChangesetDecision::apply_all(&view)
         },
         Some(EditsPolicy::Reject) => changeset::ChangesetDecision::reject_all(),
-        None => {
-            let (tx, rx) = oneshot::channel();
-            state.reviews.lock().unwrap().insert(
-                view.id.clone(),
-                ReviewWait {
-                    conversation_id: conv.to_string(),
-                    tx,
-                },
-            );
-            rx.await
-                .unwrap_or_else(|_| changeset::ChangesetDecision::reject_all())
-        }
+        None => receiver
+            .expect("interactive review has a receiver")
+            .await
+            .unwrap_or_else(|_| changeset::ChangesetDecision::reject_all()),
     };
     let cancelled = cancel.load(Ordering::SeqCst);
     let decision = if cancelled {
@@ -2258,7 +2275,7 @@ fn insert_feedback(
     state: &AppState,
     conv: &str,
     feedback: &str,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
 ) -> AppResult<()> {
     insert_synthetic(
         state,
@@ -2288,7 +2305,7 @@ fn insert_synthetic(
     state: &AppState,
     conv: &str,
     synthetic: Synthetic<'_>,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
 ) -> AppResult<()> {
     let call = StoredToolCall {
         id: uuid::Uuid::new_v4().to_string(),
@@ -2354,7 +2371,7 @@ struct PlanPhase<'a> {
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     shell: tools::ShellPolicy,
-    on_event: &'a Channel<ChatEvent>,
+    on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
 }
 
@@ -2630,7 +2647,7 @@ fn status_label(status: PlanStatus) -> &'static str {
 /// Records a rejected changeset for the model's next turn when no agent loop is
 /// waiting (the review was resolved after the run, or from a bake-off).
 pub fn save_rejection_feedback(state: &AppState, conv: &str, feedback: &str) -> AppResult<()> {
-    let sink = Channel::new(|_| Ok(()));
+    let sink = |_: ChatEvent| Ok(());
     insert_feedback(state, conv, feedback, &sink)
 }
 
@@ -2643,7 +2660,7 @@ fn invoke_skill(
     model: &str,
     skill: &skills::Skill,
     args: &str,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
 ) -> AppResult<()> {
     let call_id = format!("skill_{}", uuid::Uuid::new_v4().simple());
     let (assistant, result) = {
@@ -2700,9 +2717,18 @@ async fn run_one(
     call: &StoredToolCall,
     overlay: &mut Overlay,
     review: bool,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
+    if !crate::runtime::tool_allowed(&call.name) {
+        return Ok((
+            false,
+            format!(
+                "Error: `{}` is unavailable in terminal sessions.",
+                call.name
+            ),
+        ));
+    }
     if let Some(err) = &call.parse_error {
         return Ok((false, crate::failures::invalid_json_sent_back(err)));
     }
@@ -3278,7 +3304,7 @@ fn run_subagent<'a>(
     call: &'a StoredToolCall,
     overlay: &'a mut Overlay,
     review: bool,
-    on_event: &'a Channel<ChatEvent>,
+    on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
 ) -> BoxedToolRun<'a> {
     Box::pin(async move {
@@ -3738,7 +3764,7 @@ async fn maybe_branch(
     state: &AppState,
     ctx: &ToolCtx<'_>,
     call: &StoredToolCall,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<Option<String>> {
     if !crate::gitops::EDIT_TOOLS.contains(&call.name.as_str())
@@ -3858,7 +3884,7 @@ async fn ask_folder(
     ctx: &ToolCtx<'_>,
     call: &StoredToolCall,
     ask: &crate::folders::FolderAsk,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<Option<Vec<std::path::PathBuf>>> {
     if !folder_asks_possible() {
@@ -3937,7 +3963,7 @@ async fn ask_app(
     ctx: &ToolCtx<'_>,
     call: &StoredToolCall,
     app: &crate::computer::AppInfo,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<bool> {
     if cancel.load(Ordering::SeqCst) {
@@ -3994,7 +4020,7 @@ async fn run_computer(
     ctx: &ToolCtx<'_>,
     call: &StoredToolCall,
     app: crate::computer::AppInfo,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
 ) -> AppResult<(bool, String)> {
     if let Some(paused) = crate::computer::interrupted(ctx.conv) {
         return Ok((false, paused));
@@ -4183,7 +4209,7 @@ async fn retry_blocked_shell(
     first: (bool, String),
     overlay: &mut Overlay,
     review: bool,
-    on_event: &Channel<ChatEvent>,
+    on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<(bool, String)> {
     let (ok, output) = &first;
@@ -4495,6 +4521,325 @@ mod tests {
             image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
             engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
+    }
+
+    #[test]
+    fn terminal_session_preparation_preserves_resume_and_rejects_invalid_inputs() {
+        use crate::runtime::{SessionOptions, prepare_session};
+        let state = state_for("http://localhost:1");
+        let ws = workspace_with("a.txt", "original");
+        let first = prepare_session(
+            &state,
+            SessionOptions {
+                conversation: None,
+                model: Some("m".into()),
+                workspace: Some(ws.clone().into()),
+            },
+        )
+        .unwrap();
+        let resumed = prepare_session(
+            &state,
+            SessionOptions {
+                conversation: Some(first.id.clone()),
+                model: None,
+                workspace: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(resumed.model, "m");
+        assert_eq!(resumed.workspace, first.workspace);
+        assert!(
+            prepare_session(
+                &state,
+                SessionOptions {
+                    conversation: Some(first.id.clone()),
+                    model: Some("missing::model".into()),
+                    workspace: None
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            prepare_session(
+                &state,
+                SessionOptions {
+                    conversation: Some("missing".into()),
+                    model: Some("m".into()),
+                    workspace: None
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            prepare_session(
+                &state,
+                SessionOptions {
+                    conversation: None,
+                    model: Some("m".into()),
+                    workspace: Some(PathBuf::from(&ws).join("a.txt"))
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(
+            db::list_conversations(&state.db.lock().unwrap())
+                .unwrap()
+                .len(),
+            1
+        );
+        let lock = crate::runtime::conversation_lock(&state, &first.id).unwrap();
+        assert!(crate::runtime::conversation_lock(&state, &first.id).is_err());
+        assert!(
+            prepare_session(
+                &state,
+                SessionOptions {
+                    conversation: Some(first.id.clone()),
+                    model: None,
+                    workspace: None
+                }
+            )
+            .is_err()
+        );
+        drop(lock);
+        assert!(crate::runtime::conversation_lock(&state, &first.id).is_ok());
+        std::fs::remove_dir_all(ws).unwrap();
+    }
+
+    #[tokio::test]
+    async fn terminal_capabilities_are_scoped_and_deny_unadvertised_calls() {
+        use crate::runtime::{Capabilities, tool_allowed, with_capabilities};
+        assert!(tool_allowed("ui_read"));
+        with_capabilities(Capabilities::Terminal, async {
+            assert!(!tool_allowed("ui_read"));
+            assert!(!tool_allowed(crate::imagegen::GENERATE_TOOL));
+            assert!(!tool_allowed(crate::imageops::TRANSFORM_TOOL));
+            assert!(tool_allowed("read_file"));
+            let (url, seen) = fake_ollama(vec![
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"ui_read\",\"arguments\":{}}}]},\"done\":true}\n".into(),
+                text_reply("Done."),
+            ]).await;
+            let state = state_for(&url);
+            let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+            let events = Mutex::new(Vec::new());
+            let sink = |event: ChatEvent| { events.lock().unwrap().push(event); Ok(()) };
+            run(&state, RunArgs { conversation_id: conv.id.clone(), model: "m".into(), content: "go".into(), use_tools: true, images: vec![], attachments: vec![] }, &sink).await.unwrap();
+            let messages = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+            assert!(messages.iter().any(|m| m.role == "tool" && m.tool_ok == Some(false) && m.content.contains("unavailable in terminal")));
+            for request in seen.lock().unwrap().iter() {
+                let request: Value = serde_json::from_str(request).unwrap();
+                if let Some(tools) = request["tools"].as_array() {
+                    assert!(tools.iter().all(|t| tool_allowed(t["function"]["name"].as_str().unwrap())));
+                }
+            }
+        }).await;
+        assert!(tool_allowed("ui_read"));
+    }
+
+    #[tokio::test]
+    async fn terminal_edits_are_staged_without_changing_saved_preferences() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"changed\"}}}]},\"done\":true}\n".into(),
+            text_reply("Done."),
+        ]).await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ws = workspace_with("a.txt", "original");
+        let conv =
+            db::create_conversation(&state.db.lock().unwrap(), None, Some(ws.clone())).unwrap();
+        let reviewed = std::sync::atomic::AtomicBool::new(false);
+        let sink = |event: ChatEvent| {
+            if let ChatEvent::ChangesetReady { review } = event {
+                assert_eq!(
+                    std::fs::read_to_string(Path::new(&ws).join("a.txt")).unwrap(),
+                    "original"
+                );
+                reviewed.store(true, Ordering::SeqCst);
+                assert!(crate::runtime::respond_waiting_changeset(
+                    &state,
+                    &review.id,
+                    changeset::ChangesetDecision::apply_all(&review)
+                ));
+            }
+            Ok(())
+        };
+        crate::runtime::with_capabilities(
+            crate::runtime::Capabilities::Terminal,
+            run(
+                &state,
+                RunArgs {
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "edit".into(),
+                    use_tools: true,
+                    images: vec![],
+                    attachments: vec![],
+                },
+                &sink,
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(reviewed.load(Ordering::SeqCst));
+        assert_eq!(
+            std::fs::read_to_string(Path::new(&ws).join("a.txt")).unwrap(),
+            "changed"
+        );
+        assert_eq!(
+            db::review_edits(&state.db.lock().unwrap(), &conv.id).unwrap(),
+            None
+        );
+        std::fs::remove_dir_all(ws).unwrap();
+    }
+
+    #[tokio::test]
+    async fn terminal_saved_changeset_can_be_resolved_without_a_waiting_run() {
+        let state = state_for("http://localhost:1");
+        let ws = workspace_with("a.txt", "original");
+        let conv =
+            db::create_conversation(&state.db.lock().unwrap(), None, Some(ws.clone())).unwrap();
+        let mut overlay = Overlay::new();
+        overlay
+            .stage(
+                Path::new(&ws),
+                "write_file",
+                &serde_json::json!({"path":"a.txt", "content":"resumed"}),
+            )
+            .unwrap();
+        let review = changeset::insert(
+            &state.db.lock().unwrap(),
+            changeset::NewChangeset {
+                conversation_id: Some(conv.id.clone()),
+                message_id: None,
+                workspace: ws.clone(),
+                source: "turn".into(),
+                bakeoff_run_id: None,
+                verify_command: None,
+                files: overlay.files().cloned().collect(),
+            },
+        )
+        .unwrap();
+        let pending = changeset::pending_for(&state.db.lock().unwrap(), &conv.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.id, review.id);
+        let result = crate::runtime::respond_changeset(
+            &state,
+            pending.id.clone(),
+            changeset::ChangesetDecision::apply_all(&pending),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(result.status, "applied");
+        assert_eq!(
+            std::fs::read_to_string(Path::new(&ws).join("a.txt")).unwrap(),
+            "resumed"
+        );
+        assert!(
+            changeset::pending_for(&state.db.lock().unwrap(), &conv.id)
+                .unwrap()
+                .is_none()
+        );
+        std::fs::remove_dir_all(ws).unwrap();
+    }
+
+    #[test]
+    fn runtime_cancel_unblocks_only_the_selected_conversation() {
+        let state = state_for("http://localhost:1");
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        state
+            .running
+            .lock()
+            .unwrap()
+            .insert("chat".into(), flag.clone());
+        let (tx, mut tool_rx) = tokio::sync::oneshot::channel();
+        state.pending.lock().unwrap().insert(
+            "tool".into(),
+            Pending {
+                conversation_id: "chat".into(),
+                tx,
+                label: "test".into(),
+                kind: AskKind::Tool,
+            },
+        );
+        let (tx, mut other_rx) = tokio::sync::oneshot::channel();
+        state.pending.lock().unwrap().insert(
+            "other".into(),
+            Pending {
+                conversation_id: "other".into(),
+                tx,
+                label: "test".into(),
+                kind: AskKind::Tool,
+            },
+        );
+        let (tx, mut review_rx) = tokio::sync::oneshot::channel();
+        state.reviews.lock().unwrap().insert(
+            "review".into(),
+            ReviewWait {
+                conversation_id: "chat".into(),
+                tx,
+            },
+        );
+        let (tx, mut plan_rx) = tokio::sync::oneshot::channel();
+        state.plans.lock().unwrap().insert(
+            "plan".into(),
+            plan::PlanWait {
+                conversation_id: "chat".into(),
+                tx,
+            },
+        );
+        crate::runtime::stop_chat(&state, "chat");
+        assert!(flag.load(Ordering::SeqCst));
+        assert!(matches!(tool_rx.try_recv(), Ok(Decision::Deny)));
+        assert!(review_rx.try_recv().is_ok());
+        assert!(matches!(
+            plan_rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+        assert!(matches!(
+            other_rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+        assert!(!crate::runtime::respond_plan(
+            &state,
+            "plan".into(),
+            plan::PlanDecision::Reject
+        ));
+        crate::runtime::respond_tool_call(&state, "other".into(), Decision::Approve);
+        assert!(matches!(other_rx.try_recv(), Ok(Decision::Approve)));
+    }
+
+    #[test]
+    fn runtime_event_sink_preserves_tauri_payload_and_reports_failure() {
+        let (channel, events) = recording_channel();
+        let event = ChatEvent::Delta {
+            text: "hello".into(),
+        };
+        let expected = serde_json::to_value(&event).unwrap();
+        send(&channel, event.clone()).unwrap();
+        let recorded = Mutex::new(Vec::new());
+        let sink = |event: ChatEvent| {
+            recorded
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(event).unwrap());
+            Ok(())
+        };
+        send(&sink, event).unwrap();
+        assert_eq!(recorded.lock().unwrap()[0], expected);
+        assert_eq!(events.lock().unwrap()[0], expected);
+        let closed = |_: ChatEvent| Err(AppError::Other("consumer closed".into()));
+        assert_eq!(
+            send(
+                &closed,
+                ChatEvent::Notice {
+                    text: "test".into()
+                }
+            )
+            .unwrap_err()
+            .to_string(),
+            "consumer closed"
+        );
     }
 
     fn recording_channel() -> (Channel<ChatEvent>, Arc<Mutex<Vec<Value>>>) {

@@ -28,13 +28,11 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::agent::{self, AskPolicy, EditsPolicy, Unattended};
 use crate::error::{AppError, AppResult};
+use crate::runtime::{start_mcp, stop_mcp};
 use crate::{AppState, cards, db, lab, probes, profiles};
 
 /// The output contract version. Bump it when a field changes meaning or goes away.
 pub const SCHEMA: u32 = 1;
-
-/// Must match `identifier` in tauri.conf.json, so the runner opens the app's own data.
-const APP_IDENTIFIER: &str = crate::rename::IDENTIFIER;
 
 /// First arguments that start the headless runner instead of the window.
 const COMMANDS: &[&str] = &[
@@ -1060,7 +1058,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
 
 /// The folder Tauri's `app_data_dir()` resolves to for this app.
 fn default_data_dir() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join(APP_IDENTIFIER))
+    crate::runtime::default_data_dir()
 }
 
 async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
@@ -1555,26 +1553,6 @@ fn finished_rate(raw: &str) -> Option<Option<f64>> {
     }
     let value: Value = serde_json::from_str(raw).ok()?;
     (value["event"] == "finished").then(|| value["data"]["tokensPerSecond"].as_f64())
-}
-
-async fn start_mcp(state: &AppState) {
-    let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
-    for server in servers.into_iter().filter(|s| s.enabled) {
-        let _ = state.mcp.start(&server).await;
-    }
-    for server in crate::plugins::active_servers(&state.data_dir, None) {
-        let _ = state.mcp.start(&server).await;
-    }
-}
-
-async fn stop_mcp(state: &AppState) {
-    let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
-    for server in servers {
-        state.mcp.stop(&server.id).await;
-    }
-    for id in crate::plugins::all_server_ids(&state.data_dir) {
-        state.mcp.stop(&id).await;
-    }
 }
 
 /// Picks probe ids from `--probe`, `--pack` and `--all`, keeping the order the
@@ -2619,7 +2597,7 @@ mod tests {
     #[test]
     fn identifier_matches_tauri_config() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(conf["identifier"], APP_IDENTIFIER);
+        assert_eq!(conf["identifier"], crate::rename::IDENTIFIER);
     }
 
     #[test]
