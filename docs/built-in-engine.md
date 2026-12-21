@@ -35,6 +35,11 @@ staged in `models/.downloads/<name>/` until all are good. One file becomes
 `models/<name>.gguf`; a model with a vision projector or several shards becomes
 `models/<name>/`. The engine restarts afterwards so the router sees it.
 
+Explore offers the same download for any Hugging Face GGUF repo (Get for
+Built-in on a GGUF version, Get on a row of a GGUF repo's file list).
+`src/ui/engineGguf.ts` turns the file into a request: every shard of a split
+model, plus the repo's `mmproj` (F16 first) for vision.
+
 The router names a model after its file: `Qwen3-8B-Q4_K_M.gguf` becomes
 `engine::Qwen3-8B-Q4_K_M`. Split and vision models live in a folder of their
 own (`<name>/…-00001-of-0000N.gguf`, `<name>/mmproj-*.gguf`). Settings ›

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EngineGetButton } from "../discover/EngineGetButton";
 import { Box, Button, Tooltip, Typography } from "@mui/material";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
@@ -473,15 +474,21 @@ function VariantCard({
           </Box>
         ))}
       </Box>
-      <Button
-        variant="contained"
-        startIcon={<DownloadIcon />}
-        aria-label={`Install ${variant.id}`}
-        disabled={!!pulling}
-        onClick={() => onPull(variant.pullName)}
-      >
-        Install
-      </Button>
+      <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <Button
+          variant="contained"
+          startIcon={<DownloadIcon />}
+          aria-label={`Install ${variant.id}`}
+          disabled={!!pulling}
+          onClick={() => onPull(variant.pullName)}
+        >
+          Install
+        </Button>
+        {(() => {
+          const chosen = variant.files.find((f) => f.quant === variant.quant && !/mmproj/i.test(f.filename));
+          return chosen ? <EngineGetButton repo={variant.id} file={chosen} all={variant.files} /> : null;
+        })()}
+      </Box>
     </Box>
   );
 }
@@ -984,6 +991,9 @@ function ModelDetail({
                       {file.filename}
                     </Typography>
                     <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{formatBytes(file.size)}</Typography>
+                    {profile.source === "huggingface" && (
+                      <EngineGetButton repo={profile.id} file={file} all={profile.gguf} compact />
+                    )}
                   </Box>
                 ))}
               </Box>
