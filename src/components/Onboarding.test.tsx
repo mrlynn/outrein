@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Onboarding, STARTERS } from "./Onboarding";
 import { formatGB, recommendModels } from "../ui/recommend";
-import type { ModelEntry, PullEvent } from "../api";
+import type { EngineDownloadEvent, GgufRequest, ModelEntry, PullEvent } from "../api";
 
 const GB = 1024 ** 3;
 
@@ -61,6 +61,16 @@ describe("recommendModels", () => {
       expect(recs.length).toBeGreaterThan(1);
       // Never suggest a first download bigger than the memory it has to fit in.
       expect(recs[0].sizeBytes).toBeLessThan(ram * GB * 0.75);
+    }
+  });
+
+  it("gives every pick a GGUF build for the built-in engine", () => {
+    for (const ram of [8, 16, 24, 64, 128]) {
+      for (const rec of recommendModels(ram * GB)) {
+        expect(rec.gguf.repo).toMatch(/^[\w.-]+\/[\w.-]+-GGUF$/);
+        expect(rec.gguf.files.every((f) => f.endsWith(".gguf"))).toBe(true);
+        expect(rec.gguf.name).not.toMatch(/[/.]{2}|^\./);
+      }
     }
   });
 
@@ -134,5 +144,49 @@ describe("Onboarding", () => {
     expect(h.onStart).toHaveBeenCalledWith(plan);
     await userEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
     expect(h.onStart).toHaveBeenLastCalledWith(null);
+  });
+
+  describe("with the built-in engine", () => {
+    it("is ready without any server and downloads from Hugging Face", async () => {
+      let send: (e: EngineDownloadEvent) => void = () => {};
+      let finish: (name: string) => void = () => {};
+      const download = vi.fn(
+        (_req: GgufRequest, onEvent: (e: EngineDownloadEvent) => void) =>
+          new Promise<string>((resolve) => {
+            send = onEvent;
+            finish = resolve;
+          }),
+      );
+      const cancelDownload = vi.fn(() => Promise.resolve());
+      const h = setup({ reachable: [], engineAvailable: true, download, cancelDownload });
+      expect(screen.getByRole("heading", { name: "The built-in engine is ready" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: "Download Qwen3 8B" }));
+      expect(download).toHaveBeenCalledWith(
+        { name: "Qwen3-8B-Q4_K_M", repo: "Qwen/Qwen3-8B-GGUF", files: ["Qwen3-8B-Q4_K_M.gguf"], sizeBytes: expect.any(Number) },
+        expect.any(Function),
+      );
+      send({ event: "progress", data: { file: "Qwen3-8B-Q4_K_M.gguf", done: 1 * GB, total: 4 * GB, bytesPerSec: 50_000_000 } });
+      const bar = await screen.findByRole("progressbar", { name: "Downloading qwen3:8b" });
+      expect(bar.getAttribute("aria-valuenow")).toBe("25");
+      expect(screen.getByText(/Downloading from Hugging Face/)).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+      expect(cancelDownload).toHaveBeenCalled();
+
+      finish("Qwen3-8B-Q4_K_M");
+      await waitFor(() => expect(h.onUseModel).toHaveBeenCalledWith("engine::Qwen3-8B-Q4_K_M"));
+      expect(h.onRefresh).toHaveBeenCalled();
+    });
+
+    it("names the other servers it found too", () => {
+      setup({ reachable: ["Ollama"], engineAvailable: true });
+      expect(screen.getByRole("heading", { name: "Ready: the built-in engine and Ollama" })).toBeTruthy();
+    });
+
+    it("offers downloads even when only LM Studio answers", () => {
+      setup({ reachable: ["LM Studio"], engineAvailable: true });
+      expect(screen.getByRole("button", { name: "Download Qwen3 8B" })).toBeTruthy();
+    });
   });
 });

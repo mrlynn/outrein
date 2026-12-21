@@ -177,12 +177,44 @@ export interface ModelList {
 export interface BackendConfig {
   id: string;
   name: string;
-  kind: "ollama" | "openai" | "omlx";
+  kind: "ollama" | "openai" | "omlx" | "engine";
   baseUrl: string;
   apiKey: string | null;
   enabled: boolean;
   builtin: boolean;
 }
+
+/** A GGUF model in the built-in engine's folder. */
+export interface LlamaModel {
+  name: string;
+  size: number;
+  path: string;
+}
+
+/** The built-in llama.cpp engine. */
+export interface LlamaStatus {
+  available: boolean;
+  problem: string | null;
+  running: boolean;
+  port: number | null;
+  version: string | null;
+  modelsDir: string;
+  models: LlamaModel[];
+  context: number;
+  lastError: string | null;
+  logPath: string;
+}
+
+/** A Hugging Face download for the built-in engine (see ui/recommend.ts). */
+export interface GgufRequest {
+  name: string;
+  repo: string;
+  files: string[];
+}
+
+export type EngineDownloadEvent =
+  | { event: "progress"; data: { file: string; done: number; total: number; bytesPerSec: number } }
+  | { event: "finished"; data: { name: string } };
 
 export type ToolMode = "auto" | "native" | "prompt";
 
@@ -3210,6 +3242,19 @@ export const api = {
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
+  engineStatus: () => invoke<LlamaStatus>("engine_status"),
+  engineAddModel: (path: string) => invoke<string>("engine_add_model", { path }),
+  engineRemoveModel: (name: string) => invoke<void>("engine_remove_model", { name }),
+  engineRestart: () => invoke<void>("engine_restart"),
+  /** Downloads into the built-in engine and restarts it; resolves to the engine's model name. */
+  engineDownload: (request: GgufRequest, onEvent: (e: EngineDownloadEvent) => void) => {
+    const channel = new Channel<EngineDownloadEvent>();
+    channel.onmessage = onEvent;
+    return invoke<string>("engine_download", { request, onEvent: channel });
+  },
+  engineCancelDownload: () => invoke<void>("engine_cancel_download"),
+  enginePartialBytes: (request: GgufRequest) => invoke<number>("engine_partial_bytes", { request }),
+  engineDiscardDownload: (name: string) => invoke<void>("engine_discard_download", { name }),
   getMemorySettings: () => invoke<MemorySettings>("get_memory_settings"),
   saveMemorySettings: (settings: MemorySettings) => invoke<MemorySettings>("save_memory_settings", { settings }),
   listMemories: () => invoke<Memory[]>("list_memories"),

@@ -389,7 +389,8 @@ export default function App() {
       const { models: list, unreachable } = await api.listModels();
       api
         .listBackends()
-        .then((b) => setBackendNames(b.filter((x) => x.enabled).map((x) => x.name)))
+        // The built-in engine always answers, so it isn't a server the welcome found.
+        .then((b) => setBackendNames(b.filter((x) => x.enabled && x.kind !== "engine").map((x) => x.name)))
         .catch(() => {});
       setModels(list);
       setUnreachable(unreachable.map((u) => u.backendName));

@@ -40,6 +40,8 @@ import { GoalDialog } from "./components/GoalDialog";
 import { GOAL_CHAT, GOAL_PASSED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/fixture";
 import { HooksSection } from "./components/HooksSection";
 import { FoldersSection } from "./components/FoldersSection";
+import { LlamaEngineSection } from "./components/LlamaEngineSection";
+import { BackendsSection } from "./components/BackendsSection";
 import { WebSearchSection } from "./components/WebSearchSection";
 import { IMAGE_GEN_DEFAULTS, ImageGenSection } from "./components/ImageGenSection";
 import { SubagentsSection } from "./components/SubagentsSection";
@@ -1415,6 +1417,7 @@ type Screen =
   | "computer-see"
   | "computer-locate"
   | "folders"
+  | "engine"
   | "runs-subagent"
   | "tokens"
   | "tokens-popover"
@@ -1597,6 +1600,7 @@ function screenFromHash(): Screen {
     case "computer-see":
     case "computer-locate":
     case "folders":
+    case "engine":
     case "runs-subagent":
     case "tokens":
     case "tokens-popover":
@@ -1746,6 +1750,7 @@ function sectionFor(screen: Screen): Section {
     case "computer-see":
     case "computer-locate":
     case "folders":
+    case "engine":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -2037,7 +2042,7 @@ const QUICK_EXCHANGE: QuickMessage[] = [
   },
 ];
 
-/** First run: Ollama answers with no models on a 36 GB Mac; Download plays a fake pull. */
+/** First run on a 36 GB Mac: the built-in engine and Ollama, no models; Download plays a fake download. Empty: no engine, no server. */
 function WelcomeScreen({ empty }: { empty: boolean }) {
   const fakePull = (name: string, onEvent: (e: PullEvent) => void) =>
     new Promise<void>(() => {
@@ -2053,6 +2058,13 @@ function WelcomeScreen({ empty }: { empty: boolean }) {
         currentModel=""
         ramBytes={36 * 1024 ** 3}
         pull={fakePull}
+        engineAvailable={!empty}
+        download={(req, onEvent) =>
+          new Promise<string>(() => {
+            const total = 11.3 * 1024 ** 3;
+            onEvent({ event: "progress", data: { file: req.files[0], done: total * 0.42, total, bytesPerSec: 48_000_000 } });
+          })
+        }
         onRefresh={() => {}}
         onUseModel={() => {}}
         onStart={() => {}}
@@ -3234,6 +3246,38 @@ function PreviewScreens() {
               notices={[]}
               onDecide={() => {}}
             />
+          </ScreenFrame>
+        )}
+        {screen === "engine" && (
+          <ScreenFrame title="Settings · Models" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <LlamaEngineSection
+                ramBytes={36 * 1024 ** 3}
+                fixture={{
+                  available: true,
+                  problem: null,
+                  running: true,
+                  port: 52114,
+                  version: "b13581",
+                  modelsDir: "~/Library/Application Support/com.outrein.app/llm/models",
+                  models: [
+                    { name: "Qwen3-8B-Q4_K_M", size: 5_027_784_000, path: "" },
+                    { name: "gemma-3-4b-it-Q4_K_M", size: 3_340_000_000, path: "" },
+                  ],
+                  context: 16384,
+                  lastError: null,
+                  logPath: "",
+                }}
+              />
+              <BackendsSection
+                backends={[
+                  { id: "engine", name: "Built-in", kind: "engine", baseUrl: "", apiKey: null, enabled: true, builtin: true },
+                  { id: "ollama", name: "Ollama", kind: "ollama", baseUrl: "http://localhost:11434", apiKey: null, enabled: true, builtin: true },
+                  { id: "omlx", name: "OMLX", kind: "omlx", baseUrl: "http://localhost:8000/v1", apiKey: null, enabled: false, builtin: true },
+                ]}
+                onChange={() => {}}
+              />
+            </Box>
           </ScreenFrame>
         )}
         {screen === "folders" && (

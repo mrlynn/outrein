@@ -3,7 +3,7 @@ import { Box, Button, CircularProgress, LinearProgress, Link, Typography } from 
 import CheckIcon from "@mui/icons-material/CheckCircleRounded";
 import WarnIcon from "@mui/icons-material/ErrorOutlineRounded";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
-import { api, formatBytes, type ModelEntry, type PullEvent } from "../api";
+import { api, formatBytes, type EngineDownloadEvent, type GgufRequest, type ModelEntry, type PullEvent } from "../api";
 import { formatGB, recommendModels, type Recommendation } from "../ui/recommend";
 import type { ChatMode } from "./ModeSwitch";
 import { Panorama } from "../art/Panorama";
@@ -17,7 +17,7 @@ const TOUR: { at: Landmark; line: string }[] = [
   { at: "lighthouse", line: "It asks before it does anything you haven't allowed." },
   { at: "gate", line: "Your files and chats stay home." },
   { at: "windmill", line: "Agents that keep working while you're away." },
-  { at: "bridge", line: "It bridges Ollama, LM Studio and MLX." },
+  { at: "bridge", line: "Its own engine, and a bridge to Ollama, LM Studio and MLX." },
   { at: "fields", line: "Projects that grow, a thread at a time." },
   { at: "village", line: "And a memory that settles in overnight." },
 ];
@@ -80,6 +80,7 @@ export const STARTERS: Starter[] = [
 ];
 
 type Pull = (name: string, onEvent: (e: PullEvent) => void) => Promise<void>;
+type EngineDownload = (request: GgufRequest, onEvent: (e: EngineDownloadEvent) => void) => Promise<string>;
 
 interface Props {
   models: ModelEntry[];
@@ -95,6 +96,10 @@ interface Props {
   /** This Mac's memory; read from the app when left out. */
   ramBytes?: number | null;
   pull?: Pull;
+  /** Whether this build has the built-in engine; read from the app when left out. */
+  engineAvailable?: boolean;
+  download?: EngineDownload;
+  cancelDownload?: () => Promise<void>;
 }
 
 function Step({ n, done, title, children }: { n: number; done: boolean; title: string; children: React.ReactNode }) {
@@ -139,8 +144,12 @@ export function Onboarding({
   onOpenSettings,
   ramBytes,
   pull = api.pullModel,
+  engineAvailable,
+  download = api.engineDownload,
+  cancelDownload = api.engineCancelDownload,
 }: Props) {
   const [ram, setRam] = useState<number | null | undefined>(ramBytes);
+  const [engine, setEngine] = useState<boolean>(engineAvailable ?? false);
   const [pulling, setPulling] = useState<{ name: string; status: string; done: number | null; total: number | null } | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
 
@@ -152,12 +161,48 @@ export function Onboarding({
       .catch(() => setRam(null));
   }, [ramBytes]);
 
+  useEffect(() => {
+    if (engineAvailable !== undefined) {
+      setEngine(engineAvailable);
+      return;
+    }
+    api
+      .engineStatus()
+      .then((s) => setEngine(s.available))
+      .catch(() => setEngine(false));
+  }, [engineAvailable]);
+
   const recs = recommendModels(ram ?? null);
-  const server = reachable.length > 0;
+  const server = engine || reachable.length > 0;
   const hasModels = models.length > 0;
   const ollama = reachable.some((r) => /ollama/i.test(r));
+  // The built-in engine downloads by itself, so it goes first when this build has it.
+  const canDownload = engine || ollama;
+  const sizeOf = (rec: Recommendation) => (engine ? rec.gguf.sizeBytes : rec.sizeBytes);
+
+  const getBuiltIn = async (rec: Recommendation) => {
+    setPullError(null);
+    setPulling({ name: rec.name, status: "Starting…", done: null, total: null });
+    try {
+      const name = await download(rec.gguf, (e) => {
+        if (e.event === "progress") {
+          const speed = e.data.bytesPerSec > 0 ? ` · ${formatBytes(e.data.bytesPerSec)}/s` : "";
+          setPulling({ name: rec.name, status: `Downloading from Hugging Face${speed}`, done: e.data.done, total: e.data.total });
+        } else {
+          setPulling({ name: rec.name, status: "Starting the engine…", done: null, total: null });
+        }
+      });
+      await onRefresh();
+      onUseModel(`engine::${name}`);
+    } catch (err) {
+      setPullError(`Couldn't download ${rec.label}: ${err}`);
+    } finally {
+      setPulling(null);
+    }
+  };
 
   const get = async (rec: Recommendation) => {
+    if (engine) return getBuiltIn(rec);
     setPullError(null);
     setPulling({ name: rec.name, status: "Starting…", done: null, total: null });
     try {
@@ -189,8 +234,29 @@ export function Onboarding({
           ask before doing anything you haven't allowed.
         </Typography>
 
-        <Step n={1} done={server} title={server ? `Found ${reachable.join(" and ")}` : "Find a model server"}>
-          {loading && !server ? (
+        <Step
+          n={1}
+          done={server}
+          title={
+            engine
+              ? reachable.length
+                ? `Ready: the built-in engine and ${reachable.join(" and ")}`
+                : "The built-in engine is ready"
+              : server
+                ? `Found ${reachable.join(" and ")}`
+                : "Find a model server"
+          }
+        >
+          {engine ? (
+            <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
+              Outrein runs models itself, on this Mac, with nothing else to install.{" "}
+              {reachable.length ? "Models on your other servers show up in the model menu too. " : "Ollama, LM Studio and MLX work too: "}
+              <Link component="button" onClick={onOpenSettings} sx={{ fontSize: 15, verticalAlign: "baseline" }}>
+                Settings › Models
+              </Link>
+              .
+            </Typography>
+          ) : loading && !server ? (
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "var(--oh-label-2)", fontSize: 15 }}>
               <CircularProgress size={14} /> Looking for Ollama, LM Studio and other servers…
             </Box>
@@ -269,7 +335,7 @@ export function Onboarding({
             <>
               <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25 }}>
                 {ram ? `This Mac has ${formatGB(ram)} of memory. ` : ""}
-                {ollama ? "These fit well and handle tools:" : "Download one in your server's app. With Ollama, these fit well:"}
+                {canDownload ? "These fit well and handle tools:" : "Download one in your server's app. With Ollama, these fit well:"}
               </Typography>
               <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
                 {recs.map((rec, i) => (
@@ -295,7 +361,7 @@ export function Onboarding({
                         )}
                       </Typography>
                       <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
-                        {rec.why} {formatGB(rec.sizeBytes)} download.
+                        {rec.why} {formatGB(sizeOf(rec))} download.
                       </Typography>
                       {pulling?.name === rec.name && (
                         <Box sx={{ mt: 1 }}>
@@ -304,14 +370,21 @@ export function Onboarding({
                             value={pct ?? undefined}
                             aria-label={`Downloading ${rec.name}`}
                           />
-                          <Typography sx={{ mt: 0.5, fontSize: 12, color: "var(--oh-label-2)" }}>
-                            {pulling.status}
-                            {pulling.total ? ` · ${formatBytes(pulling.done ?? 0)} of ${formatBytes(pulling.total)}` : ""}
-                          </Typography>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5 }}>
+                            <Typography sx={{ flex: 1, fontSize: 12, color: "var(--oh-label-2)" }}>
+                              {pulling.status}
+                              {pulling.total ? ` · ${formatGB(pulling.done ?? 0)} of ${formatGB(pulling.total)}` : ""}
+                            </Typography>
+                            {engine && (
+                              <Button size="small" onClick={() => void cancelDownload()} sx={{ minWidth: 0, py: 0 }}>
+                                Stop
+                              </Button>
+                            )}
+                          </Box>
                         </Box>
                       )}
                     </Box>
-                    {ollama && (
+                    {canDownload && (
                       <Button
                         size="small"
                         variant={i === 0 ? "contained" : "outlined"}

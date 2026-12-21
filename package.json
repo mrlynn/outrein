@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "bench": "node bench/run.mjs",
-    "version:set": "node scripts/set-version.mjs"
+    "version:set": "node scripts/set-version.mjs",
+    "engine:build": "scripts/build-llama-server.sh"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

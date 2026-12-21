@@ -4,6 +4,14 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+### Built-in engine
+
+- Outrein now carries its own model engine: llama.cpp's `llama-server`, built for Apple silicon (Metal) and Intel, inside the app. It runs GGUF models with no Ollama, LM Studio or oMLX installed, and shows up in the model picker as **Built-in**. It starts the first time you use one of its models, keeps one model in memory, unloads it after ten idle minutes, and stops when Outrein quits. It listens only on this Mac, with its own key.
+- Settings › Models › Built-in engine lists its models, adds a GGUF file from disk (a hard link when it can, so no second copy), deletes one, restarts the engine and shows its log. Ollama, OMLX, LM Studio and MLX work as before.
+- **Get a model without leaving Outrein**: the welcome and Settings › Models suggest a model that fits this Mac's memory (gpt-oss, Qwen3, Qwen3 Coder or Gemma 3) and download its GGUF from Hugging Face into the engine. Downloads are pinned to one revision, resume where they stopped, are checked against the Hub's SHA-256, and need room on disk before they start. The welcome no longer asks you to install a model server first.
+- **Explore › any GGUF repo**: Get for Built-in downloads the suggested quant (or any file in the GGUF list) into the engine, with every shard of a split model and the vision projector when the repo has one.
+- Building from source: `npm run engine:build` builds the engine for this Mac (needs CMake). Without it the app still builds, and Settings says the engine isn't included.
+
 ### Ratchet on your own project
 
 - In a project that isn't an Outrein checkout, the charter is measured by the project's own commands. Outrein finds them in the folder (tests, type check, lint, build for npm, pnpm, yarn, bun, Python, Rust, Go and Make), suggests them while you hone the goal, and drafts the charter from them, with fix and tidy lanes and draft pull requests. Edit them as rows, with a pattern that reads a number such as the test count.

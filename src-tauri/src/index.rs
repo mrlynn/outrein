@@ -876,7 +876,11 @@ mod tests {
         {
             let conn = db.lock().unwrap();
             let mut backends = crate::backend::load(&conn).unwrap();
-            backends[0].base_url = base.clone();
+            let ollama = backends
+                .iter_mut()
+                .find(|b| b.kind == crate::backend::Kind::Ollama)
+                .unwrap();
+            ollama.base_url = base.clone();
             crate::backend::save(&conn, &backends).unwrap();
         }
         let model = "nomic-embed-text";

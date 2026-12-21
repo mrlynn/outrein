@@ -113,6 +113,21 @@ jobs:
           key: universal
       - run: npm ci
 
+      # The built-in engine: llama.cpp's llama-server for both architectures,
+      # joined with lipo, bundled as a Tauri sidecar and signed with the app.
+      - name: Cache the built-in engine
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/outrein-llama
+          key: llama-universal-${{ hashFiles('src-tauri/llama/VERSION', 'scripts/build-llama-server.sh') }}
+      - name: Build the built-in engine (universal)
+        run: |
+          mkdir -p ~/.cache/outrein-llama
+          LLAMA_BUILD_DIR=~/.cache/outrein-llama scripts/build-llama-server.sh universal
+          bin=src-tauri/binaries/llama-server-universal-apple-darwin
+          lipo -info "$bin" | grep -q "x86_64 arm64\|arm64 x86_64" || { echo "::error::llama-server is not universal"; exit 1; }
+          "$bin" --version
+
       - name: Build (ad-hoc signed)
         if: env.HAS_SIGNING != 'true'
         run: npm run tauri build -- --target universal-apple-darwin
@@ -136,9 +151,15 @@ jobs:
           # Take the binary from inside the bundle, which is the signed copy.
           bin="$out/bundle/macos/Outrein.app/Contents/MacOS"
           lipo -info "$bin/outrein"
-          tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein
+          tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein llama-server
           (cd assets && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           codesign -dv --verbose=2 "$out/bundle/macos/Outrein.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
+          # The engine ships inside the app, signed like it; never the build.rs stub.
+          engine="$bin/llama-server"
+          lipo -info "$engine"
+          if grep -q outrein-engine-stub "$engine"; then echo "::error::the bundled llama-server is the stub"; exit 1; fi
+          codesign --verify --strict --verbose=2 "$engine"
+          codesign -dv --verbose=2 "$engine" 2>&1 | grep -E "Authority|flags" || true
 
       - name: Keep as workflow artifact
         uses: actions/upload-artifact@v4
@@ -173,7 +194,7 @@ jobs:
               echo "Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Outrein.app\`"
             fi
             echo
-            echo "You also need a local model server: [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), MLX, or any OpenAI-compatible server."
+            echo "Outrein runs models itself with its built-in engine (llama.cpp) and downloads one that fits your Mac on first run. It also works with [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), MLX, OMLX or any OpenAI-compatible server."
             echo
             echo "### Command line"
             echo

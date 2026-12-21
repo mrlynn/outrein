@@ -77,6 +77,22 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      # The built-in engine with Metal, and a tiny model the engine test serves.
+      - name: Cache the built-in engine
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/outrein-llama
+          key: llama-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('src-tauri/llama/VERSION', 'scripts/build-llama-server.sh') }}
+      - name: Build the built-in engine
+        run: |
+          mkdir -p ~/.cache/outrein-llama
+          LLAMA_BUILD_DIR=~/.cache/outrein-llama scripts/build-llama-server.sh native
+          python3 -m pip install --quiet numpy 2>/dev/null || python3 -m pip install --quiet --user --break-system-packages numpy
+          tag=$(sed -n 's/^tag=//p' src-tauri/llama/VERSION)
+          python3 scripts/tiny-gguf.py ~/.cache/outrein-llama/src-$tag "$RUNNER_TEMP/tiny.gguf"
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          echo "OUTREIN_LLAMA_SERVER=$PWD/src-tauri/binaries/llama-server-$triple" >> "$GITHUB_ENV"
+          echo "OUTREIN_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
       - name: Frontend build
         run: npm run build
       - name: Rust lint

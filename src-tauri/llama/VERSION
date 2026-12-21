@@ -1,0 +1,4 @@
+# llama.cpp release that the built-in engine is built from.
+# Bump both lines together; scripts/build-llama-server.sh checks the commit.
+tag=b13581
+commit=50283ac0e2d0eb3ff3b7b12cbf24cb46ffad9abb

@@ -30,6 +30,7 @@ import { api, type BackendConfig, type IndexStatus, type Permission, type PriceT
 import { rovingIndex } from "../ui/keys";
 import { ReleaseSourcesSection } from "../discover/ReleaseSourcesSection";
 import { BackendsSection } from "./BackendsSection";
+import { LlamaEngineSection } from "./LlamaEngineSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { GitSection } from "./GitSection";
 import { ComputerUseSection } from "./ComputerUseSection";
@@ -397,6 +398,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
                     : "Not indexed yet."}
               </Typography>
             </Stack>
+            <LlamaEngineSection />
             <BackendsSection backends={backends} onChange={setBackends} />
             <ReleaseSourcesSection />
             {saveError && (

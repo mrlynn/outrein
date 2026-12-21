@@ -44,7 +44,7 @@ jobs:
   rust:
     name: Rust (Linux)
     runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'ubuntu-latest' }}
-    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 30 }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 45 }}
     steps:
       - uses: actions/checkout@v4
       - name: Tauri system libraries
@@ -60,6 +60,23 @@ jobs:
           workspaces: src-tauri
       - name: Rust format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      # The built-in engine (llama.cpp's llama-server), built once per
+      # llama.cpp version and cached, so the engine test runs a real model.
+      - name: Cache the built-in engine
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/outrein-llama
+          key: llama-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/llama/VERSION', 'scripts/build-llama-server.sh') }}
+      - name: Build the built-in engine
+        run: |
+          mkdir -p ~/.cache/outrein-llama
+          LLAMA_BUILD_DIR=~/.cache/outrein-llama scripts/build-llama-server.sh host
+          python3 -m pip install --quiet numpy 2>/dev/null || python3 -m pip install --quiet --break-system-packages numpy
+          tag=$(sed -n 's/^tag=//p' src-tauri/llama/VERSION)
+          python3 scripts/tiny-gguf.py ~/.cache/outrein-llama/src-$tag "$RUNNER_TEMP/tiny.gguf"
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          echo "OUTREIN_LLAMA_SERVER=$PWD/src-tauri/binaries/llama-server-$triple" >> "$GITHUB_ENV"
+          echo "OUTREIN_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
       # tauri-build wants the frontend folder to exist; the Rust checks don't need its contents.
       - run: mkdir -p dist
       - name: Rust lint
