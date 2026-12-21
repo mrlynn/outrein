@@ -22,6 +22,8 @@ pub enum Kind {
     Ollama,
     /// Any server with OpenAI's `/models` and `/chat/completions`.
     OpenAi,
+    /// OMLX uses the OpenAI transport with capability-aware discovery.
+    Omlx,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +39,18 @@ pub struct BackendConfig {
     /// Built-in presets can be edited and disabled but not removed.
     #[serde(default)]
     pub builtin: bool,
+}
+
+fn omlx_preset() -> BackendConfig {
+    BackendConfig {
+        id: "omlx".into(),
+        name: "OMLX".into(),
+        kind: Kind::Omlx,
+        base_url: "http://localhost:8000/v1".into(),
+        api_key: None,
+        enabled: false,
+        builtin: true,
+    }
 }
 
 fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
@@ -68,13 +82,19 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             enabled: true,
             builtin: true,
         },
+        omlx_preset(),
     ]
 }
 
 pub fn load(conn: &Connection) -> AppResult<Vec<BackendConfig>> {
     if let Some(json) = db::get_setting(conn, SETTING_BACKENDS)?
-        && let Ok(list) = serde_json::from_str(&json)
+        && let Ok(mut list) = serde_json::from_str::<Vec<BackendConfig>>(&json)
     {
+        // Add the new opt-in preset without overwriting existing IDs, URLs,
+        // credentials, disabled choices or custom OpenAI-compatible servers.
+        if !list.iter().any(|c| c.id == "omlx") {
+            list.push(omlx_preset());
+        }
         return Ok(list);
     }
     Ok(defaults(db::get_setting(conn, LEGACY_OLLAMA_URL)?))
@@ -100,6 +120,7 @@ impl Client {
         match c.kind {
             Kind::Ollama => Client::Ollama(Ollama::new(&c.base_url)),
             Kind::OpenAi => Client::OpenAi(OpenAiCompat::new(&c.base_url, c.api_key.clone())),
+            Kind::Omlx => Client::OpenAi(OpenAiCompat::omlx(&c.base_url, c.api_key.clone())),
         }
     }
 
@@ -127,12 +148,25 @@ impl Client {
         }
     }
 
-    async fn list_models(&self) -> AppResult<Vec<ollama::ModelInfo>> {
+    async fn list_models(&self) -> AppResult<(Vec<ollama::ModelInfo>, Vec<String>)> {
         match self {
-            Client::Ollama(c) => c.list_models().await,
+            Client::Ollama(c) => c.list_models().await.map(|m| (m, Vec::new())),
             Client::OpenAi(c) => c.list_models().await,
         }
     }
+}
+
+/// Advertised capabilities, never inferred from successful HTTP status or model size.
+/// None means the server did not tell us; it does not mean unsupported.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCapabilities {
+    pub chat: Option<bool>,
+    pub vision: Option<bool>,
+    pub tools: Option<bool>,
+    pub embeddings: Option<bool>,
+    pub model_type: Option<String>,
+    pub context_length: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -146,7 +180,7 @@ pub struct ModelEntry {
     pub size: u64,
     pub parameter_size: Option<String>,
     pub quantization: Option<String>,
-    /// True when this Ollama model is currently loaded in memory.
+    /// True when this server reports the model loaded in memory.
     pub loaded: bool,
     /// Bytes of the loaded copy that Ollama reports are in VRAM.
     pub size_vram: Option<u64>,
@@ -159,6 +193,7 @@ pub struct ModelEntry {
     pub modified_at: Option<String>,
     /// Model family from the server, used to group the library.
     pub family: Option<String>,
+    pub capabilities: ModelCapabilities,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -173,39 +208,53 @@ pub struct Unreachable {
 pub struct ModelList {
     pub models: Vec<ModelEntry>,
     pub unreachable: Vec<Unreachable>,
+    pub warnings: Vec<String>,
 }
 
 /// Asks every enabled backend for its models at once. A backend that isn't
 /// running is reported, not treated as an error.
 pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
     let enabled: Vec<BackendConfig> = configs.into_iter().filter(|c| c.enabled).collect();
-    let results = join_all(
-        enabled
-            .iter()
-            .map(|c| async move { Client::for_config(c).list_models().await }),
-    )
+    let results = join_all(enabled.iter().map(|c| async move {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(12),
+            Client::for_config(c).list_models(),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            Err(crate::error::AppError::Other(
+                "Connection timed out. Check the server URL and that the server is running.".into(),
+            ))
+        })
+    }))
     .await;
     let mut out = ModelList {
         models: Vec::new(),
         unreachable: Vec::new(),
+        warnings: Vec::new(),
     };
     for (cfg, res) in enabled.iter().zip(results) {
         match res {
-            Ok(models) => out.models.extend(models.into_iter().map(|m| ModelEntry {
-                key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
-                name: m.name,
-                backend_id: cfg.id.clone(),
-                backend_name: cfg.name.clone(),
-                size: m.size,
-                parameter_size: m.parameter_size,
-                quantization: m.quantization,
-                loaded: false,
-                size_vram: None,
-                expires_at: None,
-                fit: None,
-                modified_at: m.modified_at,
-                family: m.family,
-            })),
+            Ok((models, warnings)) => {
+                out.warnings
+                    .extend(warnings.into_iter().map(|w| format!("{}: {w}", cfg.name)));
+                out.models.extend(models.into_iter().map(|m| ModelEntry {
+                    key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
+                    name: m.name,
+                    backend_id: cfg.id.clone(),
+                    backend_name: cfg.name.clone(),
+                    size: m.size,
+                    parameter_size: m.parameter_size,
+                    quantization: m.quantization,
+                    loaded: m.loaded,
+                    size_vram: None,
+                    expires_at: None,
+                    fit: None,
+                    modified_at: m.modified_at,
+                    family: m.family,
+                    capabilities: m.capabilities,
+                }));
+            }
             Err(e) => out.unreachable.push(Unreachable {
                 backend_name: cfg.name.clone(),
                 error: e.to_string(),
@@ -216,7 +265,7 @@ pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
 }
 
 /// Marks Ollama models that are loaded and classifies each against the VRAM budget.
-/// Other backends are left without a loaded flag or a fit, so the picker can hide both.
+/// Other backends retain their own load metadata and are not assigned Ollama VRAM estimates.
 pub fn annotate_runtime(
     list: &mut ModelList,
     ollama_ids: &std::collections::HashSet<String>,
@@ -224,13 +273,13 @@ pub fn annotate_runtime(
     budget: Option<u64>,
 ) {
     for entry in &mut list.models {
+        if !ollama_ids.contains(&entry.backend_id) {
+            continue;
+        }
         entry.loaded = false;
         entry.size_vram = None;
         entry.expires_at = None;
         entry.fit = None;
-        if !ollama_ids.contains(&entry.backend_id) {
-            continue;
-        }
         if let Some((_, live)) = running.iter().find(|(id, live)| {
             id == &entry.backend_id && ollama::same_model(&entry.name, &live.name)
         }) {
@@ -273,7 +322,7 @@ mod tests {
         db::set_setting(&conn, LEGACY_OLLAMA_URL, "http://box:11434").unwrap();
         let list = load(&conn).unwrap();
         assert_eq!(list[0].base_url, "http://box:11434");
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.len(), 4);
         let mut edited = list.clone();
         edited[1].enabled = false;
         save(&conn, &edited).unwrap();
@@ -325,6 +374,7 @@ mod tests {
             fit: None,
             modified_at: None,
             family: None,
+            capabilities: ModelCapabilities::default(),
         }
     }
 
@@ -339,6 +389,7 @@ mod tests {
                 entry("lmstudio", "qwen2.5:7b", 4 * gb),
             ],
             unreachable: Vec::new(),
+            warnings: Vec::new(),
         };
         let ids = std::collections::HashSet::from(["ollama".to_string()]);
         let running = [(
@@ -366,5 +417,53 @@ mod tests {
 
         annotate_runtime(&mut list, &ids, &[], None);
         assert!(list.models.iter().all(|m| !m.loaded && m.fit.is_none()));
+    }
+    #[test]
+    fn omlx_preset_migration_preserves_saved_servers_and_credentials() {
+        let conn = db::open_in_memory().unwrap();
+        let mut old = defaults(None);
+        old.retain(|b| b.id != "omlx");
+        old[2].base_url = "http://my-mlx:8080/v1".into();
+        old[2].api_key = Some("saved-key".into());
+        old[2].enabled = false;
+        save(&conn, &old).unwrap();
+        let migrated = load(&conn).unwrap();
+        assert_eq!(&migrated[..old.len()], old.as_slice());
+        let preset = migrated.last().unwrap();
+        assert_eq!(preset.kind, Kind::Omlx);
+        assert!(!preset.enabled);
+        assert!(preset.api_key.is_none());
+        save(&conn, &migrated).unwrap();
+        assert_eq!(load(&conn).unwrap(), migrated);
+        let mut existing = preset.clone();
+        existing.kind = Kind::OpenAi;
+        existing.base_url = "http://existing:9000/v1".into();
+        existing.api_key = Some("existing-key".into());
+        save(&conn, &[existing.clone()]).unwrap();
+        assert_eq!(load(&conn).unwrap(), vec![existing]);
+    }
+    #[tokio::test]
+    async fn discovery_has_a_deadline_even_when_a_server_never_sends_headers() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (_socket, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        });
+        let config = BackendConfig {
+            id: "stalled".into(),
+            name: "Stalled".into(),
+            kind: Kind::Ollama,
+            base_url: format!("http://{addr}"),
+            api_key: None,
+            enabled: true,
+            builtin: false,
+        };
+        let list = tokio::time::timeout(std::time::Duration::from_secs(15), list_all(vec![config]))
+            .await
+            .unwrap();
+        server.abort();
+        assert!(list.models.is_empty());
+        assert!(list.unreachable[0].error.contains("Connection timed out"));
     }
 }

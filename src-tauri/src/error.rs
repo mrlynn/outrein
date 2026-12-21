@@ -11,6 +11,12 @@ pub enum AppError {
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
+    IncompleteOutput(String),
+    #[error("{0}")]
+    OutputLimit(String),
+    #[error("{0}")]
+    ToolProtocol(String),
+    #[error("{0}")]
     Other(String),
 }
 

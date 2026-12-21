@@ -46,6 +46,8 @@ const HELP = `Usage: node bench/run.mjs [options]
                       reads the report (a person tuning, or an improvement loop)
                       can't learn the tasks. Keep DIR outside the repository.
       --show-held-out Report held-out tasks like any other (for whoever owns them).
+      --acceptance-checks  Run public checks during repair (01/06/08, or an external
+                      held-out task's acceptance.mjs; never its final check.mjs).
       --keep          Keep each run's workspace instead of deleting it.
       --self-test     Check the checks: each must fail on the bare fixture and pass on
                       the reference solution. Needs no model.
@@ -64,6 +66,7 @@ const { values: opts } = parseArgs({
     out: { type: "string" },
     baseline: { type: "string" },
     keep: { type: "boolean", default: false },
+    "acceptance-checks": { type: "boolean", default: false },
     "self-test": { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -142,17 +145,52 @@ function applySolution(task, workspace) {
   return existsSync(answer) ? readFileSync(answer, "utf8") : "";
 }
 
+// The public checker and withheld final oracle are deliberately distinct files.
+function prepareAcceptance(task, workspace) {
+  const manifest = `${workspace}.acceptance.json`;
+  const executable = task.heldOut ? process.execPath : "python3";
+  const checker = task.heldOut ? join(task.dir, "acceptance.mjs") : join(HERE, "acceptance.py");
+  const prefix = task.heldOut ? [] : [task.id.slice(0, 2)];
+  const prepared = spawnSync(executable, [checker, "--prepare", ...prefix, workspace, manifest], { encoding: "utf8", timeout: 30_000 });
+  if (prepared.status !== 0) {
+    rmSync(manifest, { force: true });
+    throw new Error(hidden(task) ? "Held-out public acceptance setup failed." : `Acceptance setup failed: ${prepared.stderr || prepared.stdout}`);
+  }
+  const quote = (value) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+  const args = [checker, manifest];
+  return { manifest, executable, args, command: [executable, ...args].map(quote).join(" ") };
+}
+
+function checkAcceptance(task, workspace, answer) {
+  const prepared = prepareAcceptance(task, workspace);
+  const answerFile = `${workspace}.acceptance-answer.txt`;
+  try {
+    writeFileSync(answerFile, answer ?? "");
+    const result = spawnSync(prepared.executable, prepared.args, {
+      encoding: "utf8", timeout: 30_000,
+      env: { ...process.env, OUTREIN_ANSWER_FILE: answerFile },
+    });
+    return result.status === 0;
+  } finally {
+    rmSync(answerFile, { force: true });
+    rmSync(prepared.manifest, { force: true });
+  }
+}
+
 function selfTest(tasks) {
   let ok = true;
   for (const task of tasks) {
     const bare = freshWorkspace(task);
     const before = check(task, bare, "");
     const solved = freshWorkspace(task);
-    const after = check(task, solved, applySolution(task, solved));
-    const good = !before.pass && after.pass;
+    const answer = applySolution(task, solved);
+    const after = check(task, solved, answer);
+    const acceptanceGood = !opts["acceptance-checks"] || (!checkAcceptance(task, bare, "") && checkAcceptance(task, solved, answer));
+    const good = !before.pass && after.pass && acceptanceGood;
     ok &&= good;
     console.log(`${good ? "ok  " : "BAD "} ${task.id}  fixture ${before.pass ? "passes (should fail)" : "fails"}, solution ${after.pass ? "passes" : "fails (should pass)"}`);
     if (!after.pass) console.log(after.output.replace(/^/gm, "      "));
+    if (!acceptanceGood) console.log("      public acceptance self-test failed");
     rmSync(bare, { recursive: true, force: true });
     rmSync(solved, { recursive: true, force: true });
   }
@@ -184,6 +222,12 @@ function runAgent(task, model, workspace, dataDir, logFile) {
     "--timeout", String(timeout),
     task.prompt,
   ];
+  let acceptanceFile;
+  if (opts["acceptance-checks"]) {
+    const prepared = prepareAcceptance(task, workspace);
+    acceptanceFile = prepared.manifest;
+    args.splice(args.length - 1, 0, "--check", prepared.command, "--check-retries", "2");
+  }
   return new Promise((done) => {
     const started = Date.now();
     const child = spawn(opts.bin, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -203,12 +247,14 @@ function runAgent(task, model, workspace, dataDir, logFile) {
     child.on("error", (err) => {
       clearTimeout(killer);
       log.end();
+      if (acceptanceFile) rmSync(acceptanceFile, { force: true });
       done({ exitCode: null, wallSeconds: 0, result: { ok: false, error: `could not start ${opts.bin}: ${err.message}` } });
     });
     child.on("close", (code) => {
       clearTimeout(killer);
       if (pending.includes('"type":"result"')) last = pending;
       log.end();
+      if (acceptanceFile) rmSync(acceptanceFile, { force: true });
       let result;
       try {
         result = JSON.parse(last);
@@ -315,6 +361,11 @@ async function main() {
     console.error("no tasks match");
     process.exit(2);
   }
+  if (opts["acceptance-checks"] && tasks.some((task) => task.heldOut
+    ? !existsSync(join(task.dir, "acceptance.mjs"))
+    : !["01", "06", "08"].includes(task.id.slice(0, 2)))) {
+    throw new Error("Acceptance feedback requires visible 01/06/08 or a held-out public acceptance.mjs (separate from check.mjs).");
+  }
   if (opts["self-test"]) selfTest(tasks);
   if (opts.model.length === 0) {
     console.error("pass at least one --model (or --self-test)\n\n" + HELP);
@@ -328,7 +379,7 @@ async function main() {
   const dataDir = opts["data-dir"] ? resolve(opts["data-dir"]) : mkdtempSync(join(tmpdir(), "outrein-bench-data-"));
   const commit = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: HERE, encoding: "utf8" }).stdout?.trim();
   const host = spawnSync("hostname", [], { encoding: "utf8" }).stdout?.trim() || "unknown host";
-  const meta = { date: new Date().toISOString(), host, bin: opts.bin, commit, dataDir };
+  const meta = { scoringVersion: 2, acceptanceChecks: opts["acceptance-checks"], date: new Date().toISOString(), host, bin: opts.bin, commit, dataDir };
 
   const results = [];
   const total = tasks.length * models.length * repeat;
@@ -352,9 +403,17 @@ async function main() {
           hidden: secret || undefined,
           model,
           attempt: i + 1,
-          pass: verdict.pass,
+          pass: verdict.pass && run.result.ok && run.exitCode === 0 && !res.timedOut && !res.stepLimit && !res.looping && (res.completion ? res.completion.execution === "finished" : true),
+          artifactPassed: verdict.pass,
+          completion: secret && res.completion
+            ? { ...res.completion, reason: res.completion.reason ? "(held out)" : null,
+              verification: { ...res.completion.verification, command: res.completion.verification?.command ? "(held out)" : null } }
+            : res.completion ?? null,
+          wallSeconds: run.wallSeconds,
           check: secret ? undefined : verdict.output,
-          error: run.result.ok ? undefined : secret ? "(held out)" : run.result.error,
+          error: !run.result.ok ? (secret ? "(held out)" : run.result.error)
+            : run.result.gate?.passed === false ? (secret ? "(held out)" : run.result.gate.reason) : undefined,
+          gate: secret ? undefined : run.result.gate ?? null,
           exitCode: run.exitCode,
           seconds: res.seconds ?? run.wallSeconds,
           modelSteps: res.usage?.modelSteps ?? 0,

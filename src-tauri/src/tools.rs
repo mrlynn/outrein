@@ -1210,13 +1210,18 @@ async fn spawn_shell(
     cmd: &str,
     policy: ShellPolicy,
     timeout: Duration,
+    env: &[(&str, &str)],
 ) -> Result<std::process::Output, String> {
     // Apps launched from Finder get a bare PATH, so on macOS use a login shell
     // to pick up Homebrew, nvm and the like from the user's profile.
     let status = policy.resolve();
     let (program, args) = shell_argv(ws, extra, cmd, status);
     let mut command = tokio::process::Command::new(&program);
-    command.args(&args).current_dir(ws).kill_on_drop(true);
+    command
+        .args(&args)
+        .current_dir(ws)
+        .envs(env.iter().copied())
+        .kill_on_drop(true);
     if matches!(status, SandboxStatus::Active) {
         // A login shell writes history into $HOME, which the profile denies.
         command.env("HISTFILE", "/dev/null");
@@ -1251,7 +1256,28 @@ pub async fn shell_raw_in(
     policy: ShellPolicy,
     timeout: Duration,
 ) -> ShellResult {
-    match spawn_shell(ws, extra, cmd, policy, timeout).await {
+    shell_raw_env_in(ws, extra, cmd, policy, timeout, &[]).await
+}
+
+/// Environment entries are passed as data, never interpolated into shell code.
+pub async fn shell_raw_env(
+    ws: &Path,
+    cmd: &str,
+    policy: ShellPolicy,
+    env: &[(&str, &str)],
+) -> ShellResult {
+    shell_raw_env_in(ws, &[], cmd, policy, SHELL_TIMEOUT, env).await
+}
+
+async fn shell_raw_env_in(
+    ws: &Path,
+    extra: &[PathBuf],
+    cmd: &str,
+    policy: ShellPolicy,
+    timeout: Duration,
+    env: &[(&str, &str)],
+) -> ShellResult {
+    match spawn_shell(ws, extra, cmd, policy, timeout, env).await {
         Err(e) => ShellResult {
             ok: false,
             code: "error".into(),
@@ -1284,10 +1310,22 @@ async fn run_shell(ws: &Path, extra: &[PathBuf], cmd: &str, policy: ShellPolicy)
         result.stdout,
         result.stderr
     );
+    let mut text = truncate(text);
+    if !result.ok && shell_syntax_error(&result.stderr) {
+        text.push_str(SHELL_SYNTAX_NOTE);
+    }
     ToolOutput {
         ok: result.ok,
-        content: truncate(text),
+        content: text,
     }
+}
+
+pub(crate) const SHELL_SYNTAX_NOTE: &str = "\n\n[Shell syntax recovery] The shell or interpreter rejected the syntax. Do not repeat the unchanged command. Read the source directly when that answers the question. For inline Python, avoid nested shell quotes: use a quoted heredoc (python3 <<'PY' followed by the code on separate lines and a closing PY line). Inspect string delimiters and parentheses before trying a corrected command. This error does not establish any fact about the requested result.";
+
+fn shell_syntax_error(stderr: &str) -> bool {
+    stderr.contains("SyntaxError:")
+        || stderr.contains("syntax error near unexpected token")
+        || stderr.contains("unexpected EOF while looking for matching")
 }
 
 async fn fetch_url(http: &reqwest::Client, url: &str) -> ToolOutput {
@@ -1373,6 +1411,24 @@ fn truncate(mut s: String) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn syntax_feedback_does_not_treat_ordinary_failures_as_parse_errors() {
+        for stderr in [
+            "SyntaxError: unterminated string literal",
+            "bash: syntax error near unexpected token `)'",
+            "unexpected EOF while looking for matching quote",
+        ] {
+            assert!(super::shell_syntax_error(stderr));
+        }
+        for stderr in [
+            "Permission denied",
+            "AssertionError: expected 2",
+            "command timed out",
+            "command not found",
+        ] {
+            assert!(!super::shell_syntax_error(stderr));
+        }
+    }
     use super::*;
 
     fn tmp() -> PathBuf {

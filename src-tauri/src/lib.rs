@@ -14,6 +14,7 @@ mod charter;
 mod checkpoint;
 mod claudehooks;
 mod compact;
+mod completion;
 mod computer;
 mod context;
 mod cost;
@@ -33,6 +34,7 @@ mod git;
 mod gitops;
 mod goal;
 mod goalfolder;
+mod grounding;
 pub mod headless;
 mod hooks;
 mod huggingface;
@@ -120,6 +122,9 @@ use db::{Conversation, Message};
 use error::{AppError, AppResult};
 use tools::Permission;
 
+/// When a context window was measured, the window chosen, and the model's own limit.
+type CtxWindowEntry = (std::time::Instant, (u32, Option<u32>));
+
 pub struct AppState {
     db: Mutex<Connection>,
     http: reqwest::Client,
@@ -139,8 +144,8 @@ pub struct AppState {
     /// Ollama capabilities per model key, so vision checks ask `/api/show` once.
     vision_caps: Mutex<HashMap<String, Vec<String>>>,
     /// The automatic context window per model key, and the model's own
-    /// limit, so `/api/show` is asked once per model.
-    ctx_windows: Mutex<HashMap<String, (u32, Option<u32>)>>,
+    /// limit. Cached for one minute and refreshed with the model catalog.
+    ctx_windows: Mutex<HashMap<String, CtxWindowEntry>>,
     /// Images an image tool made, keyed by tool call id, until the call's
     /// result message is saved.
     tool_images: Mutex<HashMap<String, Vec<String>>>,
@@ -210,6 +215,11 @@ pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::
         .collect();
     let ollama_ids: std::collections::HashSet<String> =
         ollama.iter().map(|c| c.id.clone()).collect();
+    let refreshed_ids: Vec<_> = configs
+        .iter()
+        .filter(|c| c.enabled)
+        .map(|c| c.id.clone())
+        .collect();
     let (mut list, groups) = tokio::join!(
         backend::list_all(configs),
         futures_util::future::join_all(ollama.into_iter().map(|cfg| async move {
@@ -224,6 +234,23 @@ pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::
     );
     let running: Vec<_> = groups.into_iter().flatten().collect();
     backend::annotate_runtime(&mut list, &ollama_ids, &running, budget);
+    let mut windows = state.ctx_windows.lock().unwrap();
+    windows.retain(|key, _| {
+        !refreshed_ids
+            .iter()
+            .any(|id| id == backend::split_key(key).0)
+    });
+    for model in &list.models {
+        if let Some(max) = model.capabilities.context_length {
+            windows.insert(
+                model.key.clone(),
+                (
+                    std::time::Instant::now(),
+                    (max.min(context::MAX_NUM_CTX), Some(max)),
+                ),
+            );
+        }
+    }
     Ok(list)
 }
 
@@ -525,7 +552,17 @@ fn save_backends(
             )));
         }
     }
-    backend::save(&state.db.lock().unwrap(), &backends)
+    backend::save(&state.db.lock().unwrap(), &backends)?;
+    state.ctx_windows.lock().unwrap().clear();
+    state.vision_caps.lock().unwrap().clear();
+    Ok(())
+}
+
+/// Tests the edited settings without saving credentials or enabling a backend.
+#[tauri::command]
+async fn test_backend(mut backend: backend::BackendConfig) -> backend::ModelList {
+    backend.enabled = true;
+    backend::list_all(vec![backend]).await
 }
 
 #[tauri::command]
@@ -630,10 +667,12 @@ pub(crate) fn read_model_prefs(conn: &Connection, model: &str) -> AppResult<cont
 }
 
 /// The automatic window for `model` and the model's own limit. Ollama models
-/// are sized from `/api/show` and the Mac's memory; other servers keep the
-/// default, since their window is set when the model is loaded there.
+/// are sized from `/api/show` and the Mac's memory; compatible servers use
+/// their advertised effective limit. Unknown limits retain the default.
 pub(crate) async fn auto_window(state: &AppState, model: &str) -> (u32, Option<u32>) {
-    if let Some(hit) = state.ctx_windows.lock().unwrap().get(model) {
+    if let Some((at, hit)) = state.ctx_windows.lock().unwrap().get(model)
+        && at.elapsed() < std::time::Duration::from_secs(60)
+    {
         return *hit;
     }
     // Unit tests run against fake servers that answer a fixed list of
@@ -645,8 +684,27 @@ pub(crate) async fn auto_window(state: &AppState, model: &str) -> (u32, Option<u
     let Ok((client, name)) = state.client_for(model) else {
         return (context::DEFAULT_NUM_CTX, None);
     };
-    let backend::Client::Ollama(ollama) = &client else {
-        return (context::DEFAULT_NUM_CTX, None);
+    let ollama = match &client {
+        backend::Client::OpenAi(server) => {
+            let Ok((models, _)) = server.list_models().await else {
+                return (context::DEFAULT_NUM_CTX, None);
+            };
+            let max = models
+                .into_iter()
+                .find(|m| m.name == name)
+                .and_then(|m| m.capabilities.context_length);
+            let result = (
+                max.map_or(context::DEFAULT_NUM_CTX, |n| n.min(context::MAX_NUM_CTX)),
+                max,
+            );
+            state
+                .ctx_windows
+                .lock()
+                .unwrap()
+                .insert(model.to_string(), (std::time::Instant::now(), result));
+            return result;
+        }
+        backend::Client::Ollama(ollama) => ollama,
     };
     let Ok(show) = ollama.show(&name).await else {
         // Not cached: the server may just be starting.
@@ -667,11 +725,10 @@ pub(crate) async fn auto_window(state: &AppState, model: &str) -> (u32, Option<u
     let max = show
         .context_length
         .map(|n| n.min(u64::from(u32::MAX)) as u32);
-    state
-        .ctx_windows
-        .lock()
-        .unwrap()
-        .insert(model.to_string(), (window, max));
+    state.ctx_windows.lock().unwrap().insert(
+        model.to_string(),
+        (std::time::Instant::now(), (window, max)),
+    );
     (window, max)
 }
 
@@ -681,8 +738,11 @@ pub(crate) async fn effective_prefs(state: &AppState, model: &str) -> AppResult<
         let conn = state.db.lock().unwrap();
         read_model_prefs(&conn, model)?
     };
+    let (automatic, maximum) = auto_window(state, model).await;
     if prefs.auto_ctx {
-        prefs.num_ctx = auto_window(state, model).await.0;
+        prefs.num_ctx = automatic;
+    } else if let Some(maximum) = maximum {
+        prefs.num_ctx = prefs.num_ctx.min(maximum);
     }
     Ok(prefs)
 }
@@ -5581,6 +5641,7 @@ pub fn run() {
             set_active_workspace,
             list_backends,
             save_backends,
+            test_backend,
             get_tool_mode,
             set_tool_mode,
             model_vision,

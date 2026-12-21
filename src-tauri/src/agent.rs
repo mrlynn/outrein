@@ -97,6 +97,10 @@ pub enum ChatEvent {
     ToolResult { message: Message },
     /// Something the user should know that isn't an error.
     Notice { text: String },
+    /// Evidence from the configured app-run check, not a model claim.
+    Verification {
+        verification: crate::completion::Verification,
+    },
     /// The turn used its tool-step limit without a final answer. The UI offers
     /// Continue, which sends a short message so the agent picks up from here.
     #[serde(rename_all = "camelCase")]
@@ -122,6 +126,7 @@ pub enum ChatEvent {
     Finished {
         tokens_per_second: Option<f64>,
         cancelled: bool,
+        completion: crate::completion::Completion,
     },
 }
 
@@ -500,6 +505,7 @@ const MAX_INSTRUCTIONS: usize = 6_000;
 /// How to work so the person can follow along and the steps go to real files.
 const WORK_NOTE: &str = "How to work:\n\
 - The user watches your steps. Before each tool call, write one short sentence saying what you are about to do and why, such as \"Listing the project to see how it is laid out.\" Keep it to one line.\n\
+- Search matches locate evidence; they do not establish full behavior. Read the relevant definitions and follow imported helpers and configuration/default files before deriving a value. Cite the source paths supporting factual code answers.\n\
 - Orient first. On a task in a folder you haven't looked at yet, list it (list_dir or glob) before reading files, and read files the listing shows. Never guess a path; if a read fails, list the folder.\n\
 - Shell commands run in bash.\n\
 - Don't read a file again that you have already read in this conversation unless it has changed since; scroll back instead. Read a whole file once rather than in many small pieces.\n\
@@ -728,6 +734,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         images,
         attachments,
     } = args;
+    let tracker = std::sync::Mutex::new(crate::completion::Tracker::default());
+    let destination = on_event;
+    let tracked = |event: ChatEvent| {
+        tracker.lock().unwrap().observe(&event);
+        destination.send(event)
+    };
+    let on_event: &dyn EventSink = &tracked;
     let _session_lock = crate::runtime::conversation_lock(state, &conv)?;
     crate::attach::check(&attachments)?;
 
@@ -789,6 +802,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         .insert(conv.clone(), cancel.clone());
     let shell = load_shell_policy(state);
     let mut tool_defs = tools::ollama_tool_defs_for(shell);
+    // Do not offer semantic search when its prerequisites are absent. Lexical
+    // tools remain available, and an explicit unavailable call is a failure.
+    if crate::index::prepare(
+        &state.db.lock().unwrap(),
+        workspace.as_deref().map(Path::new),
+    )
+    .is_err()
+    {
+        tool_defs.retain(|d| d["function"]["name"] != "search_code");
+    }
     // Plugins can be off in this chat's project: their tools, skills, agents
     // and hooks stay out of it.
     let hidden = hidden_plugins(state, &conv);
@@ -1046,14 +1069,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     .into_iter()
     .flatten()
     .reduce(|a, b| format!("{a}\n\n{b}"));
-    let verify_note = profile.as_ref().and_then(|p| {
+    let task_check = verify::task_check();
+    let verify_note = task_check.as_ref().map(|check| format!("\n\nBefore this task is accepted, Outrein runs the caller-provided check `{}` even if you make no edits. The check can inspect files and your final answer. Give a final answer when your draft is ready so the check can run; repeating selected tests does not replace it. Do not call verify yourself; it is an internal Outrein check. On failure, correct the result using the feedback. At most {} repair attempts are allowed. Do not change the checker to make it pass.", check.command, check.retries)).or_else(|| profile.as_ref().and_then(|p| {
         let cmd = p.verify_command.as_deref()?.trim();
         if cmd.is_empty() {
             None
         } else {
             Some(verify::prompt_note(cmd, p.verify_limit()))
         }
-    });
+    }));
     let ws_path = workspace.as_ref().map(PathBuf::from);
     let review_on = {
         let conn = state.db.lock().unwrap();
@@ -1070,6 +1094,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let mut prior: Vec<PriorTool> = Vec::new();
     let mut files_modified = false;
     let mut verify_failures = 0u32;
+    let mut grounding = crate::grounding::Grounding::default();
     let turn_hooks = crate::hooks::for_run(state, Some(&conv))?;
     let hook_env = crate::hooks::HookEnv {
         conversation_id: &conv,
@@ -1136,31 +1161,47 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 PlanOutcome::Cancelled => return Err(AppError::Other("cancelled".into())),
             }
         }
+        // Acceptance repairs share the turn's step/repetition budget.
+        let mut repeats = crate::steplimit::Repeats::default();
+        let mut shell_recovery = crate::steplimit::ShellRecovery::default();
+        let mut generation_retried = false;
+        let mut recovery_ceiling = None;
+        let mut handoff = verify::Handoff::default();
+        let mut looping = false;
+        let mut step_no = 0usize;
         loop {
             let mut answered = false;
             // Tool steps, then one more step with no tools, so a turn that
             // runs out of steps still ends with a summary the person can read.
             let mut summary: Option<String> = None;
-            let mut repeats = crate::steplimit::Repeats::default();
-            let mut looping = false;
-            let mut step_no = 0usize;
             // An empty reply (no text, no call) gets one more step with a
             // reminder before it counts as the answer.
             let mut empty_retried = false;
             let mut empty_nudge: Option<String> = None;
             loop {
                 let last = looping || max_steps.is_some_and(|m| step_no >= m);
-                let nudge = if let Some(n) = empty_nudge.take() {
+                let output_ceiling = recovery_ceiling.take();
+                let handoff_reason = if !last && output_ceiling.is_none() && use_tools
+                    && verify_note.is_some() && (task_check.is_some() || files_modified) {
+                    handoff.reason(max_steps.map(|m| m.saturating_sub(step_no)))
+                } else { None };
+                if handoff_reason.is_some() { handoff.begin(); }
+                let nudge = if let Some(reason) = handoff_reason {
+                    let note = verify::handoff_note(reason);
+                    crate::trace::record_note(state, &conv, "verify", "Verification handoff", &note);
+                    send(on_event, ChatEvent::Notice { text: "Preparing a final answer for the configured acceptance check. Selected test results do not count as verification.".into() })?;
+                    Some(note)
+                } else if looping {
+                    Some(crate::steplimit::loop_nudge())
+                } else if let Some(n) = empty_nudge.take() {
                     Some(n)
                 } else if !use_tools {
                     None
-                } else if looping {
-                    Some(crate::steplimit::loop_nudge())
                 } else {
                     max_steps.and_then(|m| crate::steplimit::nudge(m - step_no, m))
                 };
                 step_no += 1;
-                let step = complete_step(&mut StepEnv {
+                let attempted = complete_step(&mut StepEnv {
                     state,
                     conv: &conv,
                     chat_model: &model,
@@ -1173,13 +1214,42 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     planning: false,
                     nudge: nudge.as_deref(),
                     profile: profile.as_ref(),
-                    tool_defs: if last { &[] } else { &tool_defs },
+                    tool_defs: if last || handoff_reason.is_some() { &[] } else { &tool_defs },
+                    output_ceiling,
                     prior: &prior,
                     on_event,
                     cancel: &cancel,
                     tps: &mut tps,
                 })
-                .await?;
+                .await;
+                let step = match attempted {
+                    Err(AppError::OutputLimit(_)) if use_tools && !last && !generation_retried
+                        && max_steps.is_none_or(|limit| step_no < limit)
+                        && !cancel.load(Ordering::SeqCst) => {
+                        generation_retried = true;
+                        recovery_ceiling = Some(crate::steplimit::RECOVERY_OUTPUT_LIMIT);
+                        let note = crate::steplimit::generation_recovery_nudge();
+                        crate::trace::record_note(state, &conv, "repair", "Output-limit recovery", &note);
+                        send(on_event, ChatEvent::Notice { text: "The model exhausted its output budget. Its pending calls were discarded. Trying one fresh, smaller step within this run's remaining budget.".into() })?;
+                        empty_nudge = Some(note);
+                        continue;
+                    }
+                    Err(AppError::ToolProtocol(reason)) if use_tools && !last && !generation_retried
+                        && max_steps.is_none_or(|limit| step_no < limit)
+                        && !cancel.load(Ordering::SeqCst) => {
+                        generation_retried = true;
+                        recovery_ceiling = Some(crate::steplimit::RECOVERY_OUTPUT_LIMIT);
+                        let note = format!("The previous response was rejected before execution: {reason} Return exactly one complete native tool call using an advertised function and its required arguments. Include the opening and closing tool_call, function, and parameter tags. Do not repeat the rejected response or claim that a tool ran.");
+                        crate::trace::record_note(state, &conv, "repair", "Native tool protocol recovery", &note);
+                        send(on_event, ChatEvent::Notice { text: "The model returned a malformed native tool call. No pending calls were executed. Trying one corrected call within the remaining run budget.".into() })?;
+                        empty_nudge = Some(note);
+                        continue;
+                    }
+                    other => other?,
+                };
+                if handoff_reason.is_some() && !verify::handoff_answer_valid(&step.answer, !step.calls.is_empty()) {
+                    return Err(AppError::IncompleteOutput("The model did not provide a final answer for verification; pending calls were not executed.".into()));
+                }
                 // The summary step offers no tools; a call it makes anyway is
                 // dropped, so no call is left without a result.
                 let stored: Vec<StoredToolCall> = step
@@ -1246,6 +1316,17 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         );
                         continue;
                     }
+                    if !last && use_tools {
+                        match grounding.follow_up(&step.answer, task_check.is_some()) {
+                            Ok(Some(note)) => {
+                                crate::trace::record_note(state, &conv, "repair", "Grounded follow-up", &note);
+                                empty_nudge = Some(note);
+                                continue;
+                            }
+                            Err(reason) => return Err(AppError::IncompleteOutput(reason.into())),
+                            Ok(None) => {}
+                        }
+                    }
                     if last {
                         summary = Some(step.answer.clone())
                             .filter(|a| !crate::think::strip(a).trim().is_empty());
@@ -1268,7 +1349,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     subagent: None,
                 };
                 for call in stored {
-                    let (ok, output) = run_one(
+                    let previous = shell_recovery.previous_failure(&call.name, &call.arguments).map(str::to_owned);
+                    // Hooks can rewrite a command differently on its next attempt.
+                    let previous = if previous.is_some() && !crate::hooks::for_run(state, Some(&conv))?.is_empty() {
+                        None
+                    } else { previous };
+                    let suppressed = previous.is_some();
+                    let (ok, output) = if let Some(output) = previous {
+                        (false, output)
+                    } else { run_one(
                         state,
                         &ctx,
                         &call,
@@ -1277,14 +1366,23 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         on_event,
                         &cancel,
                     )
-                    .await?;
+                    .await? };
+                    shell_recovery.observe(&call.name, &call.arguments, ok, &output);
+                    if !ok && output.contains(tools::SHELL_SYNTAX_NOTE) {
+                        empty_nudge = Some(format!("\n\nThe last shell attempt failed on syntax. Do not retry it unchanged. Inspect source with read_file or use a corrected command with a quoted heredoc.\n{}", tools::SHELL_SYNTAX_NOTE));
+                    }
+                    grounding.observe(&call.name, &call.arguments, ok, &output);
                     let images = take_tool_images(state, &call.id);
                     let times = repeats.record(&call.name, &call.arguments, &output);
+                    handoff.observe(&call.name, ok, ok && router::is_edit(&call.name), times);
                     let output = if times >= crate::steplimit::REPEAT_WARN {
                         format!("{output}{}", crate::steplimit::repeat_note(times))
                     } else {
                         output
                     };
+                    let output = if suppressed {
+                        format!("[Not re-executed: this identical command already failed on syntax. Previous failure follows.]\n{output}")
+                    } else { output };
                     let message = {
                         let conn = state.db.lock().unwrap();
                         db::insert_message_with(
@@ -1348,19 +1446,21 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 )
                 .await?
                 {
-                    ReviewRound::Done => break,
+                    ReviewRound::Done if task_check.is_none() => break,
+                    ReviewRound::Done => {},
                     ReviewRound::Revise => continue,
                     ReviewRound::Cancelled => return Err(AppError::Other("cancelled".into())),
                 }
             }
 
             let verify_state = VerifyState {
-                command: profile.as_ref().and_then(|p| p.verify_command.clone()),
-                max_retries: profile
+                command: task_check.as_ref().map(|check| check.command.clone())
+                    .or_else(|| profile.as_ref().and_then(|p| p.verify_command.clone())),
+                max_retries: task_check.as_ref().map(|check| check.retries).unwrap_or_else(|| profile
                     .as_ref()
                     .map(|p| p.verify_limit())
-                    .unwrap_or(verify::DEFAULT_MAX_RETRIES),
-                files_modified,
+                    .unwrap_or(verify::DEFAULT_MAX_RETRIES)),
+                files_modified: files_modified || task_check.is_some(),
                 failures: verify_failures,
             };
             match verify::next_action(&verify_state) {
@@ -1409,6 +1509,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         }
                         VerifyOutcome::Failed => {
                             verify_failures += 1;
+                            handoff.after_failed_check();
                             prior.push(PriorTool {
                                 name: "verify".into(),
                                 ok: false,
@@ -1448,6 +1549,25 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     }
     .await;
 
+    let cancelled = cancel.load(Ordering::SeqCst);
+    let completion = tracker
+        .lock()
+        .unwrap()
+        .finish(cancelled, result.as_ref().err());
+    let completion_notice = completion.notice();
+    crate::trace::record_note(
+        state,
+        &conv,
+        "completion",
+        "Run outcome",
+        &completion_notice,
+    );
+    let _ = send(
+        on_event,
+        ChatEvent::Notice {
+            text: completion_notice,
+        },
+    );
     crate::trace::finish(state, &conv, &crate::title_from(&content));
     crate::computer::stop_driving(&conv);
     state.running.lock().unwrap().remove(&conv);
@@ -1466,15 +1586,25 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         .lock()
         .unwrap()
         .retain(|_, p| p.conversation_id != conv);
-    let cancelled = cancel.load(Ordering::SeqCst);
     crate::menubar::run_ended(&conv, result.is_ok(), cancelled);
     match result {
-        Err(e) if !cancelled => Err(e),
+        Err(e)
+            if !cancelled
+                && !matches!(
+                    e,
+                    AppError::IncompleteOutput(_)
+                        | AppError::OutputLimit(_)
+                        | AppError::ToolProtocol(_)
+                ) =>
+        {
+            Err(e)
+        }
         _ => send(
             on_event,
             ChatEvent::Finished {
                 tokens_per_second: tps,
                 cancelled,
+                completion,
             },
         ),
     }
@@ -1554,6 +1684,8 @@ struct StepEnv<'a> {
     nudge: Option<&'a str>,
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
+    /// Applies only to the one recovery response, never saved as a preference.
+    output_ceiling: Option<u32>,
     prior: &'a [PriorTool],
     on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
@@ -1814,7 +1946,7 @@ async fn stream_once(
             context::estimate_tokens(&serde_json::to_string(env.tool_defs).unwrap_or_default()),
         );
     }
-    let budget = context::input_budget(prefs.num_ctx)
+    let budget = context::input_budget_for(prefs)
         .saturating_sub(tool_tokens)
         .max(128);
     // Older history is summarized before it would have to be cut, so the
@@ -1865,6 +1997,10 @@ async fn stream_once(
     let mut params = GenParams::from_prefs(prefs, used);
     if matches!(client, crate::backend::Client::Ollama(_)) {
         params.num_predict = context::step_num_predict(params.num_predict);
+    }
+    if let Some(ceiling) = env.output_ceiling {
+        params.max_tokens = params.max_tokens.min(ceiling);
+        params.num_predict = Some(params.num_predict.unwrap_or(params.max_tokens).min(ceiling));
     }
     params.logprobs = {
         let conn = env.state.db.lock().unwrap();
@@ -1946,57 +2082,63 @@ async fn stream_once(
         })
         .await;
 
-    if let Err(e) = stream {
-        if mode == ToolMode::Auto
-            && native_tools.is_some()
-            && text.is_empty()
-            && backend::is_tools_unsupported(&e)
-        {
-            let conn = env.state.db.lock().unwrap();
-            db::set_setting(&conn, &tool_mode_key(model_key), "prompt")?;
-            drop(conn);
-            send(
-                env.on_event,
-                ChatEvent::Notice {
-                    text: format!(
-                        "{model_name} has no native tool calling, so Outrein switched it to prompt-based tool calling. You can change this next to the Tools switch."
-                    ),
-                },
-            )?;
-            crate::trace::record_note(
-                env.state,
-                env.conv,
-                "repair",
-                "Switched to prompt-mode tools",
-                "The server refused native tool calling, so the next turn describes the tools in the system prompt and reads <tool_call> blocks from the reply.",
-            );
-            return Ok(Streamed::RetryPrompt);
+    let protocol_error = match stream {
+        Err(AppError::ToolProtocol(reason)) => Some(reason),
+        other => {
+            if let Err(e) = other {
+                if mode == ToolMode::Auto
+                    && native_tools.is_some()
+                    && text.is_empty()
+                    && backend::is_tools_unsupported(&e)
+                {
+                    let conn = env.state.db.lock().unwrap();
+                    db::set_setting(&conn, &tool_mode_key(model_key), "prompt")?;
+                    drop(conn);
+                    send(
+                        env.on_event,
+                        ChatEvent::Notice {
+                            text: format!(
+                                "{model_name} has no native tool calling, so Outrein switched it to prompt-based tool calling. You can change this next to the Tools switch."
+                            ),
+                        },
+                    )?;
+                    crate::trace::record_note(
+                        env.state,
+                        env.conv,
+                        "repair",
+                        "Switched to prompt-mode tools",
+                        "The server refused native tool calling, so the next turn describes the tools in the system prompt and reads <tool_call> blocks from the reply.",
+                    );
+                    return Ok(Streamed::RetryPrompt);
+                }
+                crate::trace::record_abandoned(env.state, env.conv, &e.to_string());
+                if cancel.load(Ordering::SeqCst) && !text.is_empty() {
+                    let (visible, _) = saved_reply(&text, prompt_mode);
+                    let conn = env.state.db.lock().unwrap();
+                    let message = db::insert_message_with(
+                        &conn,
+                        env.conv,
+                        "assistant",
+                        &visible,
+                        Some(model_key),
+                        MessageExtras {
+                            route: route.map(str::to_string),
+                            tokens: Some(crate::tokens::build_lens(
+                                &stats.wire_logprobs,
+                                stats.logprobs_requested,
+                                stats.saw_logprobs,
+                            )),
+                            ..Default::default()
+                        },
+                    )?;
+                    drop(conn);
+                    send(env.on_event, ChatEvent::Assistant { message })?;
+                }
+                return Err(e);
+            }
+            None
         }
-        crate::trace::record_abandoned(env.state, env.conv, &e.to_string());
-        if cancel.load(Ordering::SeqCst) && !text.is_empty() {
-            let (visible, _) = saved_reply(&text, prompt_mode);
-            let conn = env.state.db.lock().unwrap();
-            let message = db::insert_message_with(
-                &conn,
-                env.conv,
-                "assistant",
-                &visible,
-                Some(model_key),
-                MessageExtras {
-                    route: route.map(str::to_string),
-                    tokens: Some(crate::tokens::build_lens(
-                        &stats.wire_logprobs,
-                        stats.logprobs_requested,
-                        stats.saw_logprobs,
-                    )),
-                    ..Default::default()
-                },
-            )?;
-            drop(conn);
-            send(env.on_event, ChatEvent::Assistant { message })?;
-        }
-        return Err(e);
-    }
+    };
 
     let _ = send(
         env.on_event,
@@ -2007,8 +2149,13 @@ async fn stream_once(
             truncated: crate::tokens::prompt_truncated(stats.prompt_eval_count, params.num_ctx),
         },
     );
+    let incomplete = protocol_error
+        .as_deref()
+        .or_else(|| crate::completion::incomplete_reason(stats.done_reason.as_deref()));
     let (answer, parsed) = saved_reply(&text, prompt_mode);
-    if prompt_mode {
+    if incomplete.is_some() {
+        calls.clear();
+    } else if prompt_mode {
         calls.extend(parsed);
     }
     for call in &mut calls {
@@ -2035,6 +2182,56 @@ async fn stream_once(
         stats.logprobs_requested,
         stats.saw_logprobs,
     );
+    if let Some(reason) = incomplete {
+        if protocol_error.is_some() {
+            crate::trace::record_note(
+                env.state,
+                env.conv,
+                "repair",
+                "Native tool protocol rejected",
+                reason,
+            );
+            let message = db::insert_message_with(
+                &env.state.db.lock().unwrap(),
+                env.conv,
+                "assistant",
+                "[Malformed native tool response discarded. No pending tool calls were executed.]",
+                None,
+                MessageExtras::default(),
+            )?;
+            send(env.on_event, ChatEvent::Assistant { message })?;
+            return Err(AppError::ToolProtocol(reason.into()));
+        }
+        if matches!(stats.done_reason.as_deref(), Some("length" | "max_tokens")) {
+            // Retain partial text in the diagnostic trace, never as an answer
+            // or model context for a recovery attempt.
+            let message = db::insert_message_with(
+                &env.state.db.lock().unwrap(),
+                env.conv,
+                "assistant",
+                "[Output-limit response discarded. No pending tool calls were executed.]",
+                None,
+                MessageExtras::default(),
+            )?;
+            send(env.on_event, ChatEvent::Assistant { message })?;
+            return Err(AppError::OutputLimit(reason.into()));
+        }
+        if !answer.trim().is_empty() {
+            let message = db::insert_message_with(
+                &env.state.db.lock().unwrap(),
+                env.conv,
+                "assistant",
+                &answer,
+                Some(model_key),
+                MessageExtras {
+                    tokens: Some(tokens),
+                    ..Default::default()
+                },
+            )?;
+            send(env.on_event, ChatEvent::Assistant { message })?;
+        }
+        return Err(AppError::IncompleteOutput(reason.into()));
+    }
     Ok(Streamed::Reply {
         answer,
         calls,
@@ -2054,6 +2251,12 @@ async fn run_verify(
     on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> AppResult<VerifyOutcome> {
+    let answer = db::list_messages(&state.db.lock().unwrap(), ctx.conv)?
+        .into_iter()
+        .rev()
+        .find(|m| m.role == "assistant" && m.model.is_some() && !m.content.trim().is_empty())
+        .map(|m| m.content)
+        .unwrap_or_default();
     let call = StoredToolCall {
         id: uuid::Uuid::new_v4().to_string(),
         name: "verify".into(),
@@ -2081,7 +2284,19 @@ async fn run_verify(
         )?
     };
     send(on_event, ChatEvent::Assistant { message })?;
-    let (ok, output) = run_one(state, ctx, &call, overlay, review, on_event, cancel).await?;
+    let check = verify::with_answer(
+        answer,
+        run_one(state, ctx, &call, overlay, review, on_event, cancel),
+    );
+    let stopped = async {
+        while !cancel.load(Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    };
+    let (ok, output) = tokio::select! {
+        result = check => result?,
+        _ = stopped => (false, "The user stopped the run during verification.".into()),
+    };
     let message = {
         let conn = state.db.lock().unwrap();
         db::insert_message_with(
@@ -2100,10 +2315,31 @@ async fn run_verify(
     };
     send(on_event, ChatEvent::ToolResult { message })?;
     crate::trace::record_tool_result(state, ctx.conv, "verify", ok, &output);
+    use crate::completion::{Verification, VerificationStatus};
+    let blocked = !ok
+        && (output == HEADLESS_REFUSAL
+            || output.contains("has blocked")
+            || output.contains("denied this tool call"));
+    let status = if blocked {
+        VerificationStatus::Blocked
+    } else if ok {
+        VerificationStatus::Passed
+    } else {
+        VerificationStatus::Failed
+    };
+    send(
+        on_event,
+        ChatEvent::Verification {
+            verification: Verification {
+                status,
+                command: Some(command.into()),
+            },
+        },
+    )?;
     if cancel.load(Ordering::SeqCst) || output.contains("stopped the run") {
         return Ok(VerifyOutcome::Cancelled);
     }
-    if !ok && (output.contains("has blocked") || output.contains("denied this tool call")) {
+    if blocked {
         let text = if output.contains("has blocked") {
             "Verification was skipped because shell commands are blocked."
         } else {
@@ -2218,6 +2454,7 @@ async fn review_round(
         return Ok(ReviewRound::Cancelled);
     }
     if outcome.applied_any
+        && verify::task_check().is_none()
         && let Some(command) = profile
             .and_then(|p| p.verify_command.as_deref())
             .map(str::trim)
@@ -2434,6 +2671,7 @@ async fn plan_phase(
                 nudge: nudge.as_deref(),
                 profile: p.profile,
                 tool_defs: if last { &[] } else { &defs },
+                output_ceiling: None,
                 prior,
                 on_event: p.on_event,
                 cancel: p.cancel,
@@ -2733,6 +2971,9 @@ async fn run_one(
         return Ok((false, crate::failures::invalid_json_sent_back(err)));
     }
     let verify = call.name == "verify";
+    if verify && !verify::app_check() {
+        return Ok((false, "verify is an internal Outrein check, not a model tool. Correct the files or answer using available tools, then finish; Outrein will run the configured command automatically.".into()));
+    }
     if !verify
         && let Some(p) = ctx.profile
         && !p.allows(&call.name)
@@ -3381,7 +3622,7 @@ fn run_subagent<'a>(
                         context::estimate_tokens(&serde_json::to_string(t).unwrap_or_default())
                     })
                     .unwrap_or(0);
-                let budget = context::input_budget(prefs.num_ctx)
+                let budget = context::input_budget_for(prefs)
                     .saturating_sub(tool_tokens)
                     .max(128);
                 let used = context::fit_messages(&mut wire, budget).saturating_add(tool_tokens);
@@ -3465,8 +3706,11 @@ fn run_subagent<'a>(
                     crate::trace::record_abandoned(state, &key, &e.to_string());
                     return Err(e);
                 }
+                let incomplete = crate::completion::incomplete_reason(stats.done_reason.as_deref());
                 let (answer, parsed) = saved_reply(&text, prompt_mode);
-                if prompt_mode && calls.is_empty() {
+                if incomplete.is_some() {
+                    calls.clear();
+                } else if prompt_mode && calls.is_empty() {
                     calls = parsed;
                 }
                 for c in &mut calls {
@@ -3489,6 +3733,9 @@ fn run_subagent<'a>(
                     turn_started.elapsed().as_millis() as u64,
                     &stats,
                 );
+                if let Some(reason) = incomplete {
+                    return Err(AppError::IncompleteOutput(reason.into()));
+                }
                 let visible = think::strip(&answer).trim().to_string();
                 if calls.is_empty() {
                     report = Some(visible);
@@ -3622,7 +3869,7 @@ async fn execute_call(
                 let out = crate::index::query(&index, &call.arguments).await;
                 Ok((out.ok, out.content))
             }
-            Err(msg) => Ok((true, msg)),
+            Err(msg) => Ok((false, msg)),
         };
     }
     if verify {
@@ -4316,7 +4563,29 @@ async fn run_verify_command(
             ),
         );
     }
-    let raw = tools::shell_raw_with(ws, command, shell).await;
+    let answer = match verify::AnswerFile::current() {
+        Ok(answer) => answer,
+        Err(error) => {
+            return (
+                false,
+                verify::present(
+                    false,
+                    command,
+                    &format!("Could not prepare check input: {error}"),
+                    attempt,
+                    max_attempts,
+                ),
+            );
+        }
+    };
+    let input_path = answer.path.to_string_lossy();
+    let raw = tools::shell_raw_env(
+        ws,
+        command,
+        shell,
+        &[("OUTREIN_ANSWER_FILE", input_path.as_ref())],
+    )
+    .await;
     if let Some(err) = raw.error {
         return (
             false,
@@ -5949,6 +6218,7 @@ mod tests {
                 "{{\"message\":{{\"role\":\"assistant\",\"content\":{}}},\"done\":true,\"done_reason\":\"length\",\"prompt_eval_count\":20,\"eval_count\":8,\"eval_duration\":1000000}}\n",
                 serde_json::to_string(&repeated).unwrap()
             ),
+            text_reply("teal"),
         ])
         .await;
         let state = state_for(&url);
@@ -7627,7 +7897,7 @@ mod tests {
             );
             c
         };
-        let (ch, _) = recording_channel();
+        let (ch, events) = recording_channel();
         run(
             &state,
             RunArgs {
@@ -7651,6 +7921,19 @@ mod tests {
         assert_eq!(verify.len(), 1);
         assert_eq!(verify[0].tool_ok, Some(true));
         assert!(verify[0].content.contains("Verify passed"));
+        let events = events.lock().unwrap();
+        let finished = events.iter().find(|e| e["event"] == "finished").unwrap();
+        assert_eq!(finished["data"]["completion"]["execution"], "finished");
+        assert_eq!(
+            finished["data"]["completion"]["verification"]["status"],
+            "passed"
+        );
+        assert!(
+            finished["data"]["completion"]["verification"]["command"]
+                .as_str()
+                .unwrap()
+                .contains("hello.txt")
+        );
         let _ = std::fs::remove_dir_all(&ws);
     }
 
@@ -7724,6 +8007,19 @@ mod tests {
             notices.iter().all(|n| !n.contains("retry limit")),
             "{notices:?}"
         );
+        let events = events.lock().unwrap();
+        let finished = events.iter().find(|e| e["event"] == "finished").unwrap();
+        assert_eq!(finished["data"]["completion"]["execution"], "finished");
+        assert_eq!(
+            finished["data"]["completion"]["verification"]["status"],
+            "passed"
+        );
+        assert!(
+            finished["data"]["completion"]["verification"]["command"]
+                .as_str()
+                .unwrap()
+                .contains("hello.txt")
+        );
         let _ = std::fs::remove_dir_all(&ws);
     }
 
@@ -7783,6 +8079,11 @@ mod tests {
             notices.iter().any(|n| n.contains("retry limit")),
             "{notices:?}"
         );
+        let events = events.lock().unwrap();
+        let completion =
+            &events.iter().find(|e| e["event"] == "finished").unwrap()["data"]["completion"];
+        assert_eq!(completion["execution"], "finished");
+        assert_eq!(completion["verification"]["status"], "failed");
         let _ = std::fs::remove_dir_all(&ws);
     }
 
@@ -9681,5 +9982,170 @@ mod tests {
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         assert_eq!(msgs.len(), 2);
         assert!(seen.lock().unwrap()[0].contains("/nothing here"));
+    }
+    #[tokio::test]
+    async fn omlx_context_limits_reach_execution_and_refresh_without_overwriting_preferences() {
+        let catalog = |limit| {
+            serde_json::json!({"data":[{"id":"vision-model","max_model_len":limit}]}).to_string()
+        };
+        let status = |limit| {
+            serde_json::json!({"models":[{"id":"vision-model","model_type":"llm","max_context_window":limit}]}).to_string()
+        };
+        let (url, _) = fake_ollama(vec![
+            catalog(40960),
+            status(40960),
+            catalog(8192),
+            status(8192),
+            catalog(8192),
+            status(8192),
+        ])
+        .await;
+        let state = state_for(&url);
+        let config = crate::backend::BackendConfig {
+            id: "omlx".into(),
+            name: "OMLX".into(),
+            kind: crate::backend::Kind::Omlx,
+            base_url: url,
+            api_key: None,
+            enabled: true,
+            builtin: true,
+        };
+        crate::backend::save(&state.db.lock().unwrap(), &[config]).unwrap();
+        crate::context::AUTO_CTX_IN_TESTS
+            .scope(true, async {
+                let key = "omlx::vision-model";
+                assert_eq!(
+                    crate::effective_prefs(&state, key).await.unwrap().num_ctx,
+                    40960
+                );
+                let pref = crate::context::num_ctx_key(key);
+                db::set_setting(&state.db.lock().unwrap(), &pref, "65536").unwrap();
+                assert_eq!(
+                    crate::effective_prefs(&state, key).await.unwrap().num_ctx,
+                    40960
+                );
+                assert_eq!(
+                    db::get_setting(&state.db.lock().unwrap(), &pref)
+                        .unwrap()
+                        .as_deref(),
+                    Some("65536")
+                );
+                db::set_setting(&state.db.lock().unwrap(), &pref, "16384").unwrap();
+                assert_eq!(
+                    crate::effective_prefs(&state, key).await.unwrap().num_ctx,
+                    16384
+                );
+                let refreshed = crate::models_with_runtime(&state).await.unwrap();
+                assert_eq!(refreshed.models[0].capabilities.context_length, Some(8192));
+                assert_eq!(
+                    crate::effective_prefs(&state, key).await.unwrap().num_ctx,
+                    8192
+                );
+                let vision = crate::vision::detect(&state, key).await.unwrap();
+                assert!(
+                    !vision.supported,
+                    "server metadata takes precedence over a vision-like model name"
+                );
+                assert_eq!(vision.source, crate::vision::VisionSource::Server);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn output_limit_never_dispatches_pending_tools_or_claims_completion() {
+        let response = serde_json::json!({
+            "message":{"role":"assistant","content":"Partial work", "tool_calls":[{"function":{"name":"write_file","arguments":{"path":"proof.txt","content":"should not be written"}}}]},
+            "done":true,"done_reason":"length","eval_count":2048
+        }).to_string()+"\n";
+        let (url, seen) = fake_ollama(vec![response.clone(), response]).await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let ws = workspace_with("keep.txt", "original");
+        let conv =
+            db::create_conversation(&state.db.lock().unwrap(), None, Some(ws.clone())).unwrap();
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "write proof".into(),
+                use_tools: true,
+                images: vec![],
+                attachments: vec![],
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(!Path::new(&ws).join("proof.txt").exists());
+        let events = events.lock().unwrap();
+        let finished = events.iter().find(|e| e["event"] == "finished").unwrap();
+        assert_eq!(finished["data"]["completion"]["execution"], "incomplete");
+        assert_eq!(
+            finished["data"]["completion"]["verification"]["status"],
+            "notRun"
+        );
+        let messages = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(messages.iter().all(|m| m.content != "Partial work"));
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.content.contains("Output-limit response discarded"))
+        );
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(!requests[1].contains("Partial work"));
+        assert!(requests[1].contains("exactly one tool call"));
+        assert!(
+            messages
+                .iter()
+                .all(|m| m.tool_calls.as_ref().is_none_or(Vec::is_empty))
+        );
+        let trace =
+            crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            trace
+                .steps
+                .iter()
+                .any(|s| s.kind == "completion" && s.body.contains("Run incomplete"))
+        );
+        assert!(
+            trace
+                .steps
+                .iter()
+                .filter_map(|s| s.response.as_ref())
+                .any(|r| r.eval_count == Some(2048))
+        );
+        let _ = std::fs::remove_dir_all(ws);
+    }
+
+    #[tokio::test]
+    async fn completion_does_not_accept_the_models_claim_of_verification() {
+        let (url, _) = fake_ollama(vec![serde_json::json!({"message":{"role":"assistant","content":"Everything is verified and all tests pass."},"done":true}).to_string()+"\n"]).await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id,
+                model: "m".into(),
+                content: "answer".into(),
+                use_tools: false,
+                images: vec![],
+                attachments: vec![],
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let events = events.lock().unwrap();
+        let finished = events.iter().find(|e| e["event"] == "finished").unwrap();
+        assert_eq!(finished["data"]["completion"]["execution"], "finished");
+        assert_eq!(
+            finished["data"]["completion"]["verification"]["status"],
+            "notRun"
+        );
     }
 }

@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-20T23:01:17.735331+00:00",
+  "binarySha256": "6c1c163b518121b12b0e2f56bb00a269b1826159a8cad74fa935d617ff4daf02",
+  "liveChecks": {
+    "only_chat_model": true,
+    "context_40960": true,
+    "vision_false": true,
+    "authentication_guidance": true,
+    "existing_custom_backend": true
+  },
+  "liveModels": [
+    {
+      "backendId": "omlx",
+      "backendName": "OMLX",
+      "capabilities": {
+        "chat": true,
+        "contextLength": 40960,
+        "embeddings": false,
+        "modelType": "llm",
+        "tools": null,
+        "vision": false
+      },
+      "expiresAt": null,
+      "family": "qwen3",
+      "fit": null,
+      "key": "omlx::Qwen3-1.7B-4bit",
+      "loaded": true,
+      "modifiedAt": null,
+      "name": "Qwen3-1.7B-4bit",
+      "parameterSize": null,
+      "quantization": null,
+      "size": 1016484220,
+      "sizeVram": null
+    }
+  ],
+  "runtimeContextWindows": [
+    40960,
+    40960
+  ],
+  "liveAnswer": "READY.",
+  "contracts": {
+    "passed": 19,
+    "total": 22,
+    "failures": [
+      "openai-model-modalities",
+      "openai-separate-reasoning",
+      "ollama-separate-reasoning"
+    ],
+    "omlx": [
+      {
+        "case": "omlx-model-modalities",
+        "pass": true,
+        "checks": {
+          "chat_present": true,
+          "non_chat_excluded": true,
+          "context_limit": true
+        },
+        "seconds": 0.019,
+        "requests": 0,
+        "result": {
+          "command": "list",
+          "ok": true,
+          "result": {
+            "models": [
+              {
+                "backendId": "fixture",
+                "backendName": "Fixture",
+                "capabilities": {
+                  "chat": true,
+                  "contextLength": 40960,
+                  "embeddings": false,
+                  "modelType": "llm",
+                  "tools": null,
+                  "vision": false
+                },
+                "expiresAt": null,
+                "family": null,
+                "fit": null,
+                "key": "fixture::contract",
+                "loaded": false,
+                "modifiedAt": null,
+                "name": "contract",
+                "parameterSize": null,
+                "quantization": null,
+                "size": 0,
+                "sizeVram": null
+              }
+            ],
+            "unreachable": [],
+            "warnings": []
+          },
+          "schema": 1,
+          "type": "result"
+        }
+      }
+    ]
+  }
+}

@@ -674,6 +674,10 @@ pub struct ModelInfo {
     pub family: Option<String>,
     pub quantization: Option<String>,
     pub modified_at: Option<String>,
+    #[serde(default)]
+    pub capabilities: crate::backend::ModelCapabilities,
+    #[serde(default)]
+    pub loaded: bool,
 }
 
 #[derive(Deserialize)]
@@ -962,6 +966,8 @@ impl Ollama {
                     .and_then(|d| d.quantization_level.clone()),
                 family: m.details.and_then(|d| d.family),
                 modified_at: m.modified_at,
+                capabilities: crate::backend::ModelCapabilities::default(),
+                loaded: false,
             })
             .collect())
     }
@@ -1185,7 +1191,7 @@ impl Ollama {
     }
 
     /// Streams a chat completion, calling `on_chunk` for each parsed line.
-    /// Returns when the backend reports `done`, the stream ends, or `cancel` is set.
+    /// Requires a `done` chunk. A premature EOF or cancellation is an error.
     pub async fn chat_stream<F>(
         &self,
         model: &str,
@@ -1241,7 +1247,7 @@ impl Ollama {
                 break res;
             }
             let status = res.status();
-            let body = res.text().await.unwrap_or_default();
+            let body = read_error_body(res, cancel).await?;
             if allow_retry && crate::tokens::mentions_logprobs(&body) {
                 use_logprobs = false;
                 allow_retry = false;
@@ -1283,9 +1289,16 @@ impl Ollama {
             }
         }
         if !buf.iter().all(u8::is_ascii_whitespace) {
-            on_chunk(parse_line(&buf)?)?;
+            let chunk = parse_line(&buf)?;
+            let done = chunk.done;
+            on_chunk(chunk)?;
+            if done {
+                return Ok(());
+            }
         }
-        Ok(())
+        Err(AppError::Other(
+            "Ollama stream ended before a done chunk".into(),
+        ))
     }
 }
 
@@ -1298,6 +1311,37 @@ pub async fn wait_cancelled(cancel: &AtomicBool) {
     while !cancel.load(Ordering::SeqCst) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
+}
+
+/// Error responses can stall too. Bound both their size and duration, while
+/// allowing Stop to interrupt the body read just like a successful stream.
+pub(crate) async fn read_error_body(
+    response: reqwest::Response,
+    cancel: &AtomicBool,
+) -> AppResult<String> {
+    const LIMIT: usize = 16 * 1024;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    let suffix = loop {
+        let next = tokio::select! {
+            biased;
+            _ = wait_cancelled(cancel) => return Err(cancelled()),
+            _ = tokio::time::sleep_until(deadline) => break " [error body timed out]",
+            next = stream.next() => next,
+        };
+        let Some(bytes) = next else { break "" };
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(_) => break " [error body interrupted]",
+        };
+        let remaining = LIMIT - body.len();
+        body.extend_from_slice(&bytes[..bytes.len().min(remaining)]);
+        if body.len() == LIMIT {
+            break " [error body truncated]";
+        }
+    };
+    Ok(format!("{}{suffix}", String::from_utf8_lossy(&body)))
 }
 
 /// How many times `chat_stream` retries a request Ollama turned away as busy.
@@ -1620,6 +1664,83 @@ mod tests {
             started.elapsed()
         );
         assert!(err.to_string().contains("cancelled"));
+    }
+
+    #[tokio::test]
+    async fn eof_requires_done_even_without_a_trailing_newline() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for (body, valid) in [
+            (
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"partial\"},\"done\":false}\n",
+                false,
+            ),
+            (
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"partial\"},\"done\":false}",
+                false,
+            ),
+            ("{\"done\":true,\"eval_count\":1}", true),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 4096];
+                let _read = socket.read(&mut request).await.unwrap();
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            });
+            let mut completed = false;
+            let result = Ollama::new(format!("http://{addr}"))
+                .chat_stream(
+                    "m",
+                    &[],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        completed |= chunk.done;
+                        Ok(())
+                    },
+                )
+                .await;
+            assert_eq!(result.is_ok(), valid);
+            assert_eq!(completed, valid);
+            if !valid {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("before a done chunk")
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn error_body_is_bounded() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 4096];
+            let _read = socket.read(&mut request).await.unwrap();
+            let body = "x".repeat(32 * 1024);
+            let response = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        });
+        let response = reqwest::get(format!("http://{addr}")).await.unwrap();
+        let body = read_error_body(response, &AtomicBool::new(false))
+            .await
+            .unwrap();
+        assert!(body.ends_with(" [error body truncated]"));
+        assert_eq!(body.len(), 16 * 1024 + " [error body truncated]".len());
     }
 
     #[tokio::test]

@@ -128,3 +128,69 @@ Run `npm run bench -- --self-test -t NN` before committing.
 ## Why not the Lab or probes
 
 Probes score one model reply and never run tools, and the Lab compares settings on probes. These tasks need the whole loop: many tool steps, real files and commands, a growing history. The bench reuses the headless runner instead, so the runs are saved like any other and show up in Runs when you pass your own `--data-dir`.
+
+## Scoring version 2
+
+New runner output records `meta.scoringVersion: 2`, `artifactPassed`, `completion`
+and `wallSeconds`. A passing artifact check is necessary but insufficient: an
+invocation error, nonzero exit, timeout, step/loop limit or explicit incomplete
+execution prevents an overall pass. Artifact rubric logic is unchanged. Old
+binaries have `completion: null`; their legacy stop flags are checked, but the
+runner cannot infer missing completion or verification evidence. Historical
+results keep their original scoring and should not be silently relabelled.
+
+## Acceptance-assisted qualification
+
+`--acceptance-checks` adds caller-owned public checks during repair for visible
+fixtures 01, 06 and 08. External held-out tasks can opt in by providing a separate
+`acceptance.mjs`; other built-in fixtures remain unsupported. Results record `meta.acceptanceChecks`, and must be reported separately
+from unassisted runs. The public checks use `npm test`, configuration behavior and
+CSV input-derived expectations; they do not read reference solutions or hidden
+tests during a model run. Protected input hashes are captured before the run.
+The unchanged benchmark evaluator still judges the final artifacts independently.
+
+```sh
+node bench/run.mjs --bin ./src-tauri/target/debug/outrein \
+  --data-dir /path/to/private-test-data --model omlx::Qwen3-8B-4bit \
+  --task 01 --task 06 --task 08 --repeat 2 --acceptance-checks
+python3 bench/acceptance.test.py
+```
+
+See [grounded exploration qualification](grounded-qualification.md) for the
+failure analysis, implementation boundaries and measured results.
+
+
+### Public checks for external held-out tasks
+
+A held-out owner may supply `acceptance.mjs` alongside `task.json`. This is a
+**public repair check**, distinct from the withheld `check.mjs` final evaluator.
+The runner invokes it as:
+
+```sh
+node acceptance.mjs --prepare WORKSPACE MANIFEST
+node acceptance.mjs MANIFEST
+```
+
+Preparation records protected input hashes and task configuration in a temporary
+manifest outside the workspace. During a run, the check receives the final answer
+through `OUTREIN_ANSWER_FILE`; it should exit zero only when its public criteria
+pass. It must not load reference solutions or call the withheld final evaluator.
+The runner removes the manifest after completion or a child-start failure and
+redacts checker commands from held-out completion reports. Checkers are trusted,
+caller-supplied programs subject to the runtime's existing shell policy.
+
+`--self-test --acceptance-checks` requires both the public and independent checks
+to reject the untouched fixture and accept its reference solution. Add mutation
+checks as well: a deliberately flawed solution that passes public tests should
+still fail the independent oracle when it violates untested requirements.
+
+```sh
+node bench/run.mjs --self-test --acceptance-checks \
+  --task no-visible-task --held-out /private/path/to/tasks
+node --test bench/held-out-acceptance.test.mjs
+```
+
+Held-out means excluded from runtime development/tuning. Keep task trees external,
+freeze their hashes before inference, and report whether the evaluator author
+has seen them. This is experimental separation, not a filesystem security boundary.
+See [stronger OMLX qualification](strong-model-qualification.md).
