@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Built-in engine
 
 - Outrein now carries its own model engine: llama.cpp's `llama-server`, built for Apple silicon (Metal) and Intel, inside the app. It runs GGUF models with no Ollama, LM Studio or oMLX installed, and shows up in the model picker as **Built-in**. It starts the first time you use one of its models, keeps one model in memory, unloads it after ten idle minutes, and stops when Outrein quits. It listens only on this Mac, with its own key.
@@ -68,5 +70,7 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0
