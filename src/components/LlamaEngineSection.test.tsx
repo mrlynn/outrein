@@ -40,6 +40,18 @@ describe("built-in engine", () => {
     expect(section.getByRole("button", { name: "Restart" })).toBeTruthy();
   });
 
+  it("suggests models that fit this Mac and aren't downloaded yet", () => {
+    render(
+      <LlamaEngineSection
+        ramBytes={16 * 1024 ** 3}
+        fixture={{ ...base, models: [{ name: "Qwen3-8B-Q4_K_M", size: 5e9, path: "/m/q.gguf" }] }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Download Qwen3 8B" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download Gemma 3 4B" })).toBeTruthy();
+    expect(screen.getByText(/Fits this Mac's 16 GB/)).toBeTruthy();
+  });
+
   it("hides the actions when this build has no engine", () => {
     render(<LlamaEngineSection fixture={{ ...base, available: false, problem: "This build of Outrein was made without the engine." }} />);
     expect(screen.getByRole("status").textContent).toContain("without the engine");

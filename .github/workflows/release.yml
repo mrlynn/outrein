@@ -194,7 +194,7 @@ jobs:
               echo "Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Outrein.app\`"
             fi
             echo
-            echo "You also need a local model server: [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), MLX, or any OpenAI-compatible server."
+            echo "Outrein runs models itself with its built-in engine (llama.cpp) and downloads one that fits your Mac on first run. It also works with [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), MLX, OMLX or any OpenAI-compatible server."
             echo
             echo "### Command line"
             echo

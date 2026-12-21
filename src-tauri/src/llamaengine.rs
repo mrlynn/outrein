@@ -210,6 +210,9 @@ pub struct LlamaEngine {
     pid: std::sync::Mutex<Option<u32>>,
     last_error: std::sync::Mutex<Option<String>>,
     crashes: std::sync::Mutex<Vec<Instant>>,
+    /// One model download at a time; `cancel` stops it.
+    pub downloading: std::sync::atomic::AtomicBool,
+    pub cancel: std::sync::atomic::AtomicBool,
 }
 
 impl LlamaEngine {
@@ -222,6 +225,8 @@ impl LlamaEngine {
             pid: std::sync::Mutex::new(None),
             last_error: std::sync::Mutex::new(None),
             crashes: std::sync::Mutex::new(Vec::new()),
+            downloading: std::sync::atomic::AtomicBool::new(false),
+            cancel: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

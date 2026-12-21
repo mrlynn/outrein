@@ -2042,7 +2042,7 @@ const QUICK_EXCHANGE: QuickMessage[] = [
   },
 ];
 
-/** First run: Ollama answers with no models on a 36 GB Mac; Download plays a fake pull. */
+/** First run on a 36 GB Mac: the built-in engine and Ollama, no models; Download plays a fake download. Empty: no engine, no server. */
 function WelcomeScreen({ empty }: { empty: boolean }) {
   const fakePull = (name: string, onEvent: (e: PullEvent) => void) =>
     new Promise<void>(() => {
@@ -2058,6 +2058,13 @@ function WelcomeScreen({ empty }: { empty: boolean }) {
         currentModel=""
         ramBytes={36 * 1024 ** 3}
         pull={fakePull}
+        engineAvailable={!empty}
+        download={(req, onEvent) =>
+          new Promise<string>(() => {
+            const total = 11.3 * 1024 ** 3;
+            onEvent({ event: "progress", data: { file: req.files[0], done: total * 0.42, total, bytesPerSec: 48_000_000 } });
+          })
+        }
         onRefresh={() => {}}
         onUseModel={() => {}}
         onStart={() => {}}
@@ -3245,6 +3252,7 @@ function PreviewScreens() {
           <ScreenFrame title="Settings · Models" active width={860}>
             <Box sx={{ p: 2 }}>
               <LlamaEngineSection
+                ramBytes={36 * 1024 ** 3}
                 fixture={{
                   available: true,
                   problem: null,

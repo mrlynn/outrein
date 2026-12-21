@@ -10,35 +10,68 @@ export interface Recommendation {
   /** Download size in bytes, roughly. */
   sizeBytes: number;
   why: string;
+  /** The same model as GGUF files on Hugging Face, for the built-in engine. */
+  gguf: GgufPick;
 }
+
+/** What engine_download fetches: files from a Hugging Face repo, and the engine's name for them. */
+export interface GgufPick {
+  name: string;
+  repo: string;
+  files: string[];
+  /** Download size in bytes, roughly; the Hub's listing has the exact sizes. */
+  sizeBytes: number;
+}
+
+/** GGUF builds checked against the Hub in December 2026: official or ggml-org where they exist. */
+const GGUF = {
+  "gpt-oss:120b": { name: "gpt-oss-120b-MXFP4", repo: "ggml-org/gpt-oss-120b-GGUF", files: ["gpt-oss-120b-MXFP4.gguf"], sizeBytes: 59 * 1024 ** 3 },
+  "gpt-oss:20b": { name: "gpt-oss-20b-MXFP4", repo: "ggml-org/gpt-oss-20b-GGUF", files: ["gpt-oss-20b-MXFP4.gguf"], sizeBytes: 11.3 * 1024 ** 3 },
+  "qwen3-coder:30b": {
+    name: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M",
+    repo: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+    files: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"],
+    sizeBytes: 17.3 * 1024 ** 3,
+  },
+  "qwen3:14b": { name: "Qwen3-14B-Q4_K_M", repo: "Qwen/Qwen3-14B-GGUF", files: ["Qwen3-14B-Q4_K_M.gguf"], sizeBytes: 8.4 * 1024 ** 3 },
+  "qwen3:8b": { name: "Qwen3-8B-Q4_K_M", repo: "Qwen/Qwen3-8B-GGUF", files: ["Qwen3-8B-Q4_K_M.gguf"], sizeBytes: 4.7 * 1024 ** 3 },
+  "gemma3:4b": {
+    name: "gemma-3-4b-it-Q4_K_M",
+    repo: "ggml-org/gemma-3-4b-it-GGUF",
+    files: ["gemma-3-4b-it-Q4_K_M.gguf", "mmproj-model-f16.gguf"],
+    sizeBytes: 3.2 * 1024 ** 3,
+  },
+  "qwen3:4b": { name: "Qwen3-4B-Q4_K_M", repo: "Qwen/Qwen3-4B-GGUF", files: ["Qwen3-4B-Q4_K_M.gguf"], sizeBytes: 2.3 * 1024 ** 3 },
+  "gemma3:1b": { name: "gemma-3-1b-it-Q4_K_M", repo: "ggml-org/gemma-3-1b-it-GGUF", files: ["gemma-3-1b-it-Q4_K_M.gguf"], sizeBytes: 0.8 * 1024 ** 3 },
+} satisfies Record<string, GgufPick>;
 
 const GB = 1024 ** 3;
 
 const TIERS: { minRam: number; pick: Recommendation; also: Recommendation[] }[] = [
   {
     minRam: 96 * GB,
-    pick: { name: "gpt-oss:120b", label: "gpt-oss 120B", sizeBytes: 65 * GB, why: "The strongest open model this Mac can hold, good at tools and reasoning." },
-    also: [{ name: "qwen3-coder:30b", label: "Qwen3 Coder 30B", sizeBytes: 19 * GB, why: "Fast for code and agent work." }],
+    pick: { name: "gpt-oss:120b", label: "gpt-oss 120B", sizeBytes: 65 * GB, why: "The strongest open model this Mac can hold, good at tools and reasoning.", gguf: GGUF["gpt-oss:120b"] },
+    also: [{ name: "qwen3-coder:30b", label: "Qwen3 Coder 30B", sizeBytes: 19 * GB, why: "Fast for code and agent work.", gguf: GGUF["qwen3-coder:30b"] }],
   },
   {
     minRam: 40 * GB,
-    pick: { name: "qwen3-coder:30b", label: "Qwen3 Coder 30B", sizeBytes: 19 * GB, why: "Fast for its size, strong at code and tool calls." },
-    also: [{ name: "gpt-oss:20b", label: "gpt-oss 20B", sizeBytes: 14 * GB, why: "A good all-rounder with reasoning." }],
+    pick: { name: "qwen3-coder:30b", label: "Qwen3 Coder 30B", sizeBytes: 19 * GB, why: "Fast for its size, strong at code and tool calls.", gguf: GGUF["qwen3-coder:30b"] },
+    also: [{ name: "gpt-oss:20b", label: "gpt-oss 20B", sizeBytes: 14 * GB, why: "A good all-rounder with reasoning.", gguf: GGUF["gpt-oss:20b"] }],
   },
   {
     minRam: 20 * GB,
-    pick: { name: "gpt-oss:20b", label: "gpt-oss 20B", sizeBytes: 14 * GB, why: "A good all-rounder with reasoning and reliable tool calls." },
-    also: [{ name: "qwen3:14b", label: "Qwen3 14B", sizeBytes: 9.3 * GB, why: "Lighter, leaves more memory for other apps." }],
+    pick: { name: "gpt-oss:20b", label: "gpt-oss 20B", sizeBytes: 14 * GB, why: "A good all-rounder with reasoning and reliable tool calls.", gguf: GGUF["gpt-oss:20b"] },
+    also: [{ name: "qwen3:14b", label: "Qwen3 14B", sizeBytes: 9.3 * GB, why: "Lighter, leaves more memory for other apps.", gguf: GGUF["qwen3:14b"] }],
   },
   {
     minRam: 12 * GB,
-    pick: { name: "qwen3:8b", label: "Qwen3 8B", sizeBytes: 5.2 * GB, why: "Fits comfortably and handles chat and tools well." },
-    also: [{ name: "gemma3:4b", label: "Gemma 3 4B", sizeBytes: 3.3 * GB, why: "Smaller, and it can read images." }],
+    pick: { name: "qwen3:8b", label: "Qwen3 8B", sizeBytes: 5.2 * GB, why: "Fits comfortably and handles chat and tools well.", gguf: GGUF["qwen3:8b"] },
+    also: [{ name: "gemma3:4b", label: "Gemma 3 4B", sizeBytes: 3.3 * GB, why: "Smaller, and it can read images.", gguf: GGUF["gemma3:4b"] }],
   },
   {
     minRam: 0,
-    pick: { name: "qwen3:4b", label: "Qwen3 4B", sizeBytes: 2.5 * GB, why: "Small enough to leave room for your other apps." },
-    also: [{ name: "gemma3:1b", label: "Gemma 3 1B", sizeBytes: 0.8 * GB, why: "Tiny and quick, for simple chat." }],
+    pick: { name: "qwen3:4b", label: "Qwen3 4B", sizeBytes: 2.5 * GB, why: "Small enough to leave room for your other apps.", gguf: GGUF["qwen3:4b"] },
+    also: [{ name: "gemma3:1b", label: "Gemma 3 1B", sizeBytes: 0.8 * GB, why: "Tiny and quick, for simple chat.", gguf: GGUF["gemma3:1b"] }],
   },
 ];
 

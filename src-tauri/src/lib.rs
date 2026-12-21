@@ -52,6 +52,7 @@ mod library;
 mod lineage;
 mod links;
 pub mod llamaengine;
+mod llamamodels;
 mod llmjson;
 mod marketplace;
 mod mcp;
@@ -3870,6 +3871,77 @@ async fn engine_remove_model(name: String) -> AppResult<()> {
     engine.restart().await.map_err(AppError::Other)
 }
 
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "camelCase")]
+enum EngineDownloadEvent {
+    Progress(llamamodels::Progress),
+    Finished { name: String },
+}
+
+/// Downloads GGUF files from Hugging Face into the engine, then restarts it so
+/// the model shows up. Returns the model's name in the engine.
+#[tauri::command]
+async fn engine_download(
+    state: State<'_, AppState>,
+    request: llamamodels::GgufRequest,
+    on_event: Channel<EngineDownloadEvent>,
+) -> AppResult<String> {
+    use std::sync::atomic::Ordering;
+    let engine = llama()?;
+    llamamodels::validate(&request).map_err(AppError::Other)?;
+    if engine.downloading.swap(true, Ordering::SeqCst) {
+        return Err(AppError::Other(
+            "Another model is downloading; wait for it or stop it first.".into(),
+        ));
+    }
+    engine.cancel.store(false, Ordering::SeqCst);
+    let models = engine.models_dir();
+    let _ = std::fs::create_dir_all(&models);
+    let dl = llamamodels::Download {
+        http: &state.http,
+        hub: llamamodels::HUB,
+        models: &models,
+        cancel: &engine.cancel,
+        free: imagemodels::free_bytes(&models),
+    };
+    let result = dl
+        .run(&request, |p| {
+            let _ = on_event.send(EngineDownloadEvent::Progress(p));
+        })
+        .await;
+    engine.downloading.store(false, Ordering::SeqCst);
+    let name = result.map_err(|e| {
+        if e == llamamodels::CANCELLED {
+            AppError::Other("Download stopped. Start it again to pick up where it left off.".into())
+        } else {
+            AppError::Other(e)
+        }
+    })?;
+    engine.restart().await.map_err(AppError::Other)?;
+    let _ = on_event.send(EngineDownloadEvent::Finished { name: name.clone() });
+    Ok(name)
+}
+
+#[tauri::command]
+fn engine_cancel_download() -> AppResult<()> {
+    llama()?
+        .cancel
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+/// Bytes an unfinished download of `name` left, to say "resume".
+#[tauri::command]
+fn engine_partial_bytes(request: llamamodels::GgufRequest) -> AppResult<u64> {
+    Ok(llamamodels::partial_bytes(&llama()?.models_dir(), &request))
+}
+
+#[tauri::command]
+fn engine_discard_download(name: String) -> AppResult<()> {
+    llamamodels::discard_partial(&llama()?.models_dir(), &name);
+    Ok(())
+}
+
 #[tauri::command]
 async fn engine_restart() -> AppResult<()> {
     llama()?.restart().await.map_err(AppError::Other)
@@ -5733,6 +5805,10 @@ pub fn run() {
             engine_add_model,
             engine_remove_model,
             engine_restart,
+            engine_download,
+            engine_cancel_download,
+            engine_partial_bytes,
+            engine_discard_download,
             get_memory_settings,
             save_memory_settings,
             list_memories,

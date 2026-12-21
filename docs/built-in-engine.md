@@ -26,6 +26,15 @@ OpenAI-compatible servers still work alongside it.
 
 ## Models
 
+The welcome and Settings › Models suggest a model for this Mac's memory (the
+same tiers as the Ollama suggestions in `src/ui/recommend.ts`, each with a
+GGUF build on Hugging Face) and download it with `engine_download`
+(`src-tauri/src/llamamodels.rs`): the files are pinned to the revision the Hub
+lists, resumed with Range requests, checked against the Hub's SHA-256, and
+staged in `models/.downloads/<name>/` until all are good. One file becomes
+`models/<name>.gguf`; a model with a vision projector or several shards becomes
+`models/<name>/`. The engine restarts afterwards so the router sees it.
+
 The router names a model after its file: `Qwen3-8B-Q4_K_M.gguf` becomes
 `engine::Qwen3-8B-Q4_K_M`. Split and vision models live in a folder of their
 own (`<name>/…-00001-of-0000N.gguf`, `<name>/mmproj-*.gguf`). Settings ›

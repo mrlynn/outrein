@@ -205,6 +205,17 @@ export interface LlamaStatus {
   logPath: string;
 }
 
+/** A Hugging Face download for the built-in engine (see ui/recommend.ts). */
+export interface GgufRequest {
+  name: string;
+  repo: string;
+  files: string[];
+}
+
+export type EngineDownloadEvent =
+  | { event: "progress"; data: { file: string; done: number; total: number; bytesPerSec: number } }
+  | { event: "finished"; data: { name: string } };
+
 export type ToolMode = "auto" | "native" | "prompt";
 
 export interface ModelPrefs {
@@ -3233,6 +3244,15 @@ export const api = {
   engineAddModel: (path: string) => invoke<string>("engine_add_model", { path }),
   engineRemoveModel: (name: string) => invoke<void>("engine_remove_model", { name }),
   engineRestart: () => invoke<void>("engine_restart"),
+  /** Downloads into the built-in engine and restarts it; resolves to the engine's model name. */
+  engineDownload: (request: GgufRequest, onEvent: (e: EngineDownloadEvent) => void) => {
+    const channel = new Channel<EngineDownloadEvent>();
+    channel.onmessage = onEvent;
+    return invoke<string>("engine_download", { request, onEvent: channel });
+  },
+  engineCancelDownload: () => invoke<void>("engine_cancel_download"),
+  enginePartialBytes: (request: GgufRequest) => invoke<number>("engine_partial_bytes", { request }),
+  engineDiscardDownload: (name: string) => invoke<void>("engine_discard_download", { name }),
   getMemorySettings: () => invoke<MemorySettings>("get_memory_settings"),
   saveMemorySettings: (settings: MemorySettings) => invoke<MemorySettings>("save_memory_settings", { settings }),
   listMemories: () => invoke<Memory[]>("list_memories"),
