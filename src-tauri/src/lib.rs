@@ -5514,6 +5514,11 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            // Self-improvement measures with the bench bundled here when the
+            // project has none of its own.
+            if let Ok(res) = app.path().resource_dir() {
+                fitness::set_resource_dir(res);
+            }
             let db_path = dir.join(rename::DB_FILE);
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;

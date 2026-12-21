@@ -2,7 +2,9 @@
 
 A **cycle** takes one approved item from the [backlog](backlog.md), tries one small change for it, and measures the change with [fitness](fitness.md). The loop never applies anything. A change that measures better waits for you to apply it.
 
-There are four lanes. **Tune** changes per-model settings, with no code and no build. **Fix** and **tool** change the app's own code: see [Code lanes](#code-lanes). **Bench** drafts new bench tasks from real failures for you to finish: see [Bench lane](#bench-lane). The code lanes run when the project folder is a checkout of Outrein (a git repository with `src-tauri/Cargo.toml`) and a worker model is set; otherwise a run works the tune lane only.
+There are four lanes. **Tune** changes per-model settings, with no code and no build. **Fix** and **tool** change the app's own code: see [Code lanes](#code-lanes). **Bench** drafts new bench tasks from real failures for you to finish: see [Bench lane](#bench-lane). The code and bench lanes run when the project folder is a checkout of Outrein (a git repository with `src-tauri/Cargo.toml`) and a worker model is set; otherwise a run works the tune lane only.
+
+The tune lane works in any project. It measures with the project's own `bench/` when there is one, and otherwise with the bench bundled with the app, so a project folder that isn't an Outrein checkout (or no folder at all) still runs. The bench needs Node.js.
 
 ## One cycle
 

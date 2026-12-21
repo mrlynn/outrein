@@ -4,6 +4,10 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+### Self-improvement
+
+- The app ships its own bench, so Self-improvement runs in any project, not only an Outrein checkout. A project's own `bench/` still wins. The bench finds Homebrew or nvm Node when the app is opened from Finder, and says plainly when Node isn't installed. Bench drafts now run only in an Outrein checkout.
+
 ## [0.2.0] - 2026-12-21
 
 ### OMLX

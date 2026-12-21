@@ -591,26 +591,47 @@ pub struct Bench {
     pub dir: PathBuf,
     pub node: String,
     pub held_out: Option<PathBuf>,
+    /// PATH for the bench and the tools it starts (node, python3, git):
+    /// the login shell's on macOS, since an app opened from Finder gets
+    /// only the system folders.
+    pub path: Option<String>,
 }
 
 impl Bench {
-    /// `bench/` in `root`, or `root` itself if it is the bench folder.
-    pub fn find(root: &Path, held_out: Option<PathBuf>) -> AppResult<Self> {
-        let dir = if root.join("run.mjs").is_file() {
-            root.to_path_buf()
-        } else {
-            root.join("bench")
+    /// The bench to measure with: `bench/` in `root`, `root` itself if it
+    /// is the bench folder, or else the copy bundled with the app, so a
+    /// project that isn't an Outrein checkout still has one.
+    pub fn find(root: Option<&Path>, held_out: Option<PathBuf>) -> AppResult<Self> {
+        let own = root.map(|root| {
+            if root.join("run.mjs").is_file() {
+                root.to_path_buf()
+            } else {
+                root.join("bench")
+            }
+        });
+        let dir = match own.filter(|d| d.join("run.mjs").is_file()) {
+            Some(dir) => dir,
+            None => bundled_bench().ok_or_else(|| {
+                AppError::Other(match root {
+                    Some(root) => format!(
+                        "no bench in {} and none bundled with this build; pass --bench with the folder that has run.mjs",
+                        root.display()
+                    ),
+                    None => "no bench bundled with this build; pass --bench with the folder that has run.mjs".into(),
+                })
+            })?,
         };
-        if !dir.join("run.mjs").is_file() {
-            return Err(AppError::Other(format!(
-                "no bench in {}; pass --bench with the folder that has run.mjs",
-                root.display()
-            )));
-        }
+        let path = login_path();
+        let node = std::env::var("OUTREIN_NODE")
+            .ok()
+            .filter(|n| !n.is_empty())
+            .or_else(|| which("node", path.as_deref()).map(|p| p.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "node".into());
         Ok(Self {
             dir,
-            node: std::env::var("OUTREIN_NODE").unwrap_or_else(|_| "node".into()),
+            node,
             held_out,
+            path,
         })
     }
 
@@ -653,6 +674,9 @@ impl Bench {
     ) -> AppResult<Vec<Row>> {
         let out = std::env::temp_dir().join(format!("outrein-fitness-{}", uuid::Uuid::new_v4()));
         let mut cmd = Command::new(&self.node);
+        if let Some(p) = &self.path {
+            cmd.env("PATH", p);
+        }
         cmd.args(self.args(bin, model, tier, &out))
             // run.mjs reads OUTREIN_BENCH_HELD_OUT itself; only --held-out
             // decides here, so a tier without held-out tasks never gets them.
@@ -664,7 +688,13 @@ impl Bench {
         }
         let mut child = cmd
             .spawn()
-            .map_err(|e| AppError::Other(format!("could not start {}: {e}", self.node)))?;
+            .map_err(|e| {
+                AppError::Other(if e.kind() == std::io::ErrorKind::NotFound {
+                    "Self-improvement measures with a bench that runs on Node.js, and Node isn't installed. Install it from nodejs.org or with `brew install node`, then run again.".into()
+                } else {
+                    format!("could not start {}: {e}", self.node)
+                })
+            })?;
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
@@ -688,6 +718,70 @@ impl Bench {
         let _ = std::fs::remove_dir_all(&out);
         Ok(rows)
     }
+}
+
+/// The app's resource folder, set by the window at start-up. The headless
+/// runner works it out from its own path instead.
+static RESOURCE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
+/// The bench bundled with the app (`bench/` in its resources), if this
+/// build has one. In `Outrein.app` that is `Contents/Resources/bench`.
+pub fn bundled_bench() -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = RESOURCE_DIR.get().cloned().into_iter().collect();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(bin_dir) = exe.parent()
+    {
+        // macOS: Outrein.app/Contents/{MacOS,Resources}. Linux packages:
+        // /usr/bin with /usr/lib/Outrein. Otherwise beside the binary.
+        roots.push(bin_dir.join("../Resources"));
+        roots.push(bin_dir.join("../lib/Outrein"));
+        roots.push(bin_dir.to_path_buf());
+    }
+    roots
+        .into_iter()
+        .map(|r| r.join("bench"))
+        .find(|d| d.join("run.mjs").is_file() && d.join("tasks").is_dir())
+        .map(|d| d.canonicalize().unwrap_or(d))
+}
+
+/// PATH from the user's login shell on macOS, so Homebrew's and nvm's
+/// `node` resolve when the app was opened from Finder.
+fn login_path() -> Option<String> {
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        let out = Command::new("/bin/zsh")
+            .args(["-lc", "printf %s \"$PATH\""])
+            .output()
+            .ok()?;
+        let shell = String::from_utf8(out.stdout).ok()?;
+        let shell = shell.trim();
+        // Keep the usual Homebrew folders even if the shell profile is bare.
+        let mut parts: Vec<&str> = shell.split(':').filter(|p| !p.is_empty()).collect();
+        for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            if !parts.contains(&extra) {
+                parts.push(extra);
+            }
+        }
+        Some(parts.join(":"))
+    })
+    .clone()
+}
+
+/// `name` on `path` (or this process's PATH).
+fn which(name: &str, path: Option<&str>) -> Option<PathBuf> {
+    let path = path
+        .map(str::to_string)
+        .or_else(|| std::env::var("PATH").ok())?;
+    path.split(':')
+        .map(|d| Path::new(d).join(name))
+        .find(|p| p.is_file())
 }
 
 /// One side of a comparison: rows plus whether they came from the cache.
@@ -984,7 +1078,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("tasks/01-a")).unwrap();
         std::fs::write(dir.join("run.mjs"), "").unwrap();
         std::fs::write(dir.join("tasks/01-a/task.json"), "{}").unwrap();
-        let bench = Bench::find(&dir, Some(PathBuf::from("/secret"))).unwrap();
+        let bench = Bench::find(Some(&dir), Some(PathBuf::from("/secret"))).unwrap();
         let args = bench.args(
             Path::new("/b/outrein"),
             "ollama::m",
@@ -1034,6 +1128,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_project_without_a_bench_falls_back_to_the_bundled_one() {
+        let res = std::env::temp_dir().join(format!("fit-res-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(res.join("bench/tasks/01-a")).unwrap();
+        std::fs::write(res.join("bench/run.mjs"), "").unwrap();
+        set_resource_dir(res.clone());
+        let site = std::env::temp_dir().join(format!("fit-site-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&site).unwrap();
+        let bundled = res.join("bench").canonicalize().unwrap();
+        assert_eq!(Bench::find(Some(&site), None).unwrap().dir, bundled);
+        assert_eq!(Bench::find(None, None).unwrap().dir, bundled);
+        // A checkout's own bench still wins.
+        std::fs::create_dir_all(site.join("bench")).unwrap();
+        std::fs::write(site.join("bench/run.mjs"), "").unwrap();
+        assert_eq!(
+            Bench::find(Some(&site), None).unwrap().dir,
+            site.join("bench")
+        );
+        let _ = std::fs::remove_dir_all(&res);
+        let _ = std::fs::remove_dir_all(&site);
+    }
+
     /// A stand-in run.mjs: the "good" binary passes every task, the other
     /// passes only task 01. Skipped when node isn't installed.
     #[test]
@@ -1071,7 +1187,7 @@ writeFileSync(out + "/results.json", JSON.stringify({ results }));
         let log = dir.join("calls.log");
         // SAFETY: test-only; no other test reads FIT_LOG.
         unsafe { std::env::set_var("FIT_LOG", &log) };
-        let bench = Bench::find(&dir, None).unwrap();
+        let bench = Bench::find(Some(&dir), None).unwrap();
         let conn = std::sync::Mutex::new(crate::db::open_in_memory().unwrap());
         let models = vec!["ollama::m".to_string()];
         let builds = BTreeMap::new();

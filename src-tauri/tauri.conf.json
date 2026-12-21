@@ -56,6 +56,12 @@
     "macOS": {
       "minimumSystemVersion": "13.0",
       "signingIdentity": "-"
+    },
+    "resources": {
+      "../bench/run.mjs": "bench/run.mjs",
+      "../bench/acceptance.py": "bench/acceptance.py",
+      "../bench/lib/": "bench/lib/",
+      "../bench/tasks/": "bench/tasks/"
     }
   }
 }

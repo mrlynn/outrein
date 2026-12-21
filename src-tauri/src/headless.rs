@@ -2118,11 +2118,12 @@ async fn run_fitness(state: &AppState, cmd: FitnessCmd) -> AppResult<Outcome> {
             "tier 3 needs held-out tasks; pass --held-out DIR".into(),
         ));
     }
+    // The named folder, else here, else the bench bundled with the app.
     let root = match cmd.bench.clone() {
-        Some(dir) => dir,
-        None => std::env::current_dir().map_err(|e| AppError::Other(e.to_string()))?,
+        Some(dir) => Some(dir),
+        None => std::env::current_dir().ok(),
     };
-    let bench = fitness::Bench::find(&root, held_out)?;
+    let bench = fitness::Bench::find(root.as_deref(), held_out)?;
     let builds = model_builds(state, &cmd.model).await;
     let tiers: Vec<fitness::Tier> = (1..=cmd.tier)
         .map(|level| fitness::tier(level, cmd.repeat))

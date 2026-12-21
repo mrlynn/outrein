@@ -42,10 +42,10 @@ outrein fitness --baseline ./outrein-main --candidate ./outrein-new \
 | `--tier 1\|2\|3` | 2 | run tiers 1 up to this one |
 | `--repeat K` | 3 | runs per task per side in tiers 2 and 3 |
 | `--held-out DIR` | `OUTREIN_BENCH_HELD_OUT` | needed for tier 3 |
-| `--bench DIR` | current folder | the bench folder, or a checkout that has `bench/` |
+| `--bench DIR` | current folder, else the app's own | the bench folder, or a checkout that has `bench/`. Without one, the bench bundled with the app is used (`Outrein.app/Contents/Resources/bench`) |
 | `--metric pass\|seconds\|tokens` | pass | what decides a task |
 | `--no-cache` | off | measure both sides again |
 
-The result lists each tier with both sides (cached or not), per-model stats, wins, losses, ties, p-value and regressions, then the verdict. The gate passes only when the last tier asked for ran and kept the candidate, so exit code 3 means "don't keep it". Node runs the bench (`OUTREIN_NODE` picks another node). Progress goes to stderr.
+The result lists each tier with both sides (cached or not), per-model stats, wins, losses, ties, p-value and regressions, then the verdict. The gate passes only when the last tier asked for ran and kept the candidate, so exit code 3 means "don't keep it". Node runs the bench (`OUTREIN_NODE` picks another node). On macOS the bench gets your login shell's PATH, so a Homebrew or nvm `node` is found even when the app was opened from Finder. Progress goes to stderr.
 
 A full tier 3 run is slow: two models × 20 tasks × 3 repeats × 2 sides is 240 agent runs before the held-out set. The cache means the baseline half is usually free.
