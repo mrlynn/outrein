@@ -4,6 +4,11 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+### Ratchet on your own project
+
+- In a project that isn't an Outrein checkout, the charter is measured by the project's own commands. Outrein finds them in the folder (tests, type check, lint, build for npm, pnpm, yarn, bun, Python, Rust, Go and Make), suggests them while you hone the goal, and drafts the charter from them, with fix and tidy lanes and draft pull requests. Edit them as rows, with a pattern that reads a number such as the test count.
+- **Where It Stands**: Measure Now runs the commands on `main` in a separate worktree (never your folder), with setup cached by lockfile, and shows what passes, the numbers, and why something failed. Headless `ratchet detect` and `ratchet measure`.
+
 ### Self-improvement
 
 - The app ships its own bench, so Self-improvement runs in any project, not only an Outrein checkout. A project's own `bench/` still wins. The bench finds Homebrew or nvm Node when the app is opened from Finder, and says plainly when Node isn't installed. Bench drafts now run only in an Outrein checkout.

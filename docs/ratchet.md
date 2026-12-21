@@ -47,4 +47,6 @@ outrein ratchet approve "My Project"
 outrein ratchet reset "My Project"
 ```
 
+In a project that isn't an Outrein checkout, the charter is measured by the project's own commands instead: see [Ratchet on your own project](ratchet-project.md).
+
 Next: [fitness](fitness.md), how a candidate build is judged against the current one, the [backlog](backlog.md), what the loop may try, and [cycles](ratchet-cycle.md), how it tries them.

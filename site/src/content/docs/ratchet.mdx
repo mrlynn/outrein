@@ -133,10 +133,18 @@ Branches of rejected and discarded code changes are kept for 7 days so you can l
 
 A run started in the app runs in the app and ends if you quit. A run from the terminal shows in the app too.
 
+## On your own project
+
+In a project that isn't an Outrein checkout, Ratchet is judged by the project's own commands instead of the bench. While you hone the goal, Outrein looks through the folder and suggests what it finds: `npm test`, a type check, lint, the build, `pytest`, `cargo test`, `go test`. The drafted charter turns them into the measure: the first one must get better, and every one must keep passing.
+
+The **Where It Stands** card's **Measure Now** runs them on `main` in a separate copy of the project (never your folder) and shows what passes, the numbers they read, such as the test count, and why anything failed. That's the baseline every change is measured against. Runs that change your project's code, one draft pull request at a time, come next.
+
 ## From the command line
 
 ```sh
 outrein ratchet charter "My Project" -m ollama::qwen4:latest   # hone and draft, on the terminal
+outrein ratchet detect "My Site"     # commands found in a project's folder
+outrein ratchet measure "My Site"    # Measure Now
 outrein ratchet backlog "My Project" --collect
 outrein ratchet run "My Project"
 outrein ratchet status "My Project"

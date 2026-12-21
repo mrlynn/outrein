@@ -855,6 +855,13 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
         ));
     }
     let charter = r.charter.clone().unwrap_or_default();
+    if charter.target == crate::ratchet_project::TARGET_PROJECT
+        && !charter.lanes.iter().any(|l| l == "tune")
+    {
+        return Err(AppError::Other(
+            "Runs that change your project's own code come in the next update. For now, Measure Now shows where it stands.".into(),
+        ));
+    }
     let p = crate::projects::get(&state.db.lock().unwrap(), project)?
         .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
     // The project's own bench if it has one (an Outrein checkout), else

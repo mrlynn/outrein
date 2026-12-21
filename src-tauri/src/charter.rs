@@ -133,18 +133,27 @@ pub fn metric_kind(id: &str) -> Option<&'static MetricKind> {
 
 /// Lanes a charter may allow. `refactor` and `ui` aren't offered: they are
 /// hard to measure and easy to make worse (plan §8.3).
-pub const LANES: [(&str, &str); 4] = [
+pub const LANES: [(&str, &str); 5] = [
     (
         "tune",
         "Settings only: prompts, tool descriptions, step limits, per-model options. No code.",
     ),
     ("fix", "Small bug fixes with a test that shows the bug."),
+    (
+        "tidy",
+        "Lint warnings, type errors and dead code, with every gate still passing.",
+    ),
     ("tool", "Better tool behaviour, with tests."),
     (
         "bench",
         "Proposes new bench tasks from real failures. You add them.",
     ),
 ];
+
+/// Lanes that only make sense in an Outrein checkout, judged by the bench.
+pub const OUTREIN_ONLY_LANES: [&str; 2] = ["tool", "bench"];
+/// Lanes that only make sense in your own project, judged by its commands.
+pub const PROJECT_ONLY_LANES: [&str; 1] = ["tidy"];
 const NOT_OFFERED: [&str; 2] = ["refactor", "ui"];
 
 /// Paths that judge the loop or guard it. Always off limits, whatever the
@@ -216,9 +225,46 @@ impl Default for Review {
     }
 }
 
+/// A command that measures the project (target `project`): a test suite, a
+/// type check, a build. It passes when it exits 0; with a `pattern`, it also
+/// reads a number from its output, such as the test count.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectCommand {
+    /// Short and stable, used in metric and gate ids as `cmd:<id>`.
+    pub id: String,
+    pub name: String,
+    /// Run with the login shell in the project's folder.
+    pub run: String,
+    /// A regular expression whose first capture is the number, or empty.
+    pub pattern: String,
+    /// `higher` or `lower`: which way the number should go.
+    pub better: String,
+    pub timeout_min: u32,
+}
+
+impl Default for ProjectCommand {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            run: String::new(),
+            pattern: String::new(),
+            better: "higher".into(),
+            timeout_min: 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Charter {
+    /// `outrein` (judged by the bench; also the old charters, which have
+    /// none) or `project` (judged by `commands`).
+    pub target: String,
+    /// Run once in a fresh copy before the commands, such as `npm ci`.
+    pub setup: String,
+    pub commands: Vec<ProjectCommand>,
     pub mission: String,
     pub audience: String,
     pub metrics: Vec<Metric>,
@@ -490,6 +536,47 @@ pub fn normalize(mut c: Charter) -> Charter {
         }
         out
     }
+    if c.target != crate::ratchet_project::TARGET_PROJECT {
+        c.target = crate::ratchet_project::TARGET_OUTREIN.into();
+    }
+    c.setup = c.setup.trim().chars().take(400).collect();
+    let mut commands: Vec<ProjectCommand> = Vec::new();
+    for mut cmd in std::mem::take(&mut c.commands) {
+        cmd.run = cmd.run.trim().chars().take(600).collect();
+        cmd.name = cmd.name.trim().chars().take(80).collect();
+        cmd.pattern = cmd.pattern.trim().to_string();
+        if cmd.run.is_empty() {
+            continue;
+        }
+        if cmd.name.is_empty() {
+            cmd.name = cmd.run.chars().take(40).collect();
+        }
+        let mut id: String = cmd
+            .id
+            .trim()
+            .to_lowercase()
+            .chars()
+            .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        if id.is_empty() {
+            id = format!("cmd{}", commands.len() + 1);
+        }
+        let mut unique = id.clone();
+        let mut n = 2;
+        while commands.iter().any(|x| x.id == unique) {
+            unique = format!("{id}-{n}");
+            n += 1;
+        }
+        cmd.id = unique;
+        if cmd.better != "lower" {
+            cmd.better = "higher".into();
+        }
+        cmd.timeout_min = cmd.timeout_min.clamp(1, 120);
+        commands.push(cmd);
+    }
+    c.commands = commands;
     c.mission = c.mission.trim().chars().take(600).collect();
     c.audience = c.audience.trim().chars().take(400).collect();
     c.gates = clean(c.gates);
@@ -559,7 +646,38 @@ pub fn lint(c: &Charter) -> Vec<Flag> {
             "Pick at least one metric. Without one the loop can't tell a good change from a bad one.",
         ));
     }
+    let project = c.target == crate::ratchet_project::TARGET_PROJECT;
+    let command = |id: &str| {
+        id.strip_prefix(crate::ratchet_project::CMD_PREFIX)
+            .and_then(|cid| c.commands.iter().find(|x| x.id == cid))
+    };
+    if project && c.commands.is_empty() {
+        flags.push(error(
+            "Add at least one command that measures the project, such as its tests.",
+        ));
+    }
+    for cmd in &c.commands {
+        if !cmd.pattern.is_empty() && regex::Regex::new(&cmd.pattern).is_err() {
+            flags.push(error(format!(
+                "The pattern for {} isn't a valid regular expression.",
+                cmd.name
+            )));
+        }
+    }
     for m in &c.metrics {
+        if m.id.starts_with(crate::ratchet_project::CMD_PREFIX) {
+            if command(&m.id).is_none() {
+                flags.push(error(format!(
+                    "\"{}\" names a command the charter doesn't have.",
+                    m.id
+                )));
+            } else if !project {
+                flags.push(error(
+                    "Command metrics are for your own project. An Outrein checkout is measured by the bench.",
+                ));
+            }
+            continue;
+        }
         match metric_kind(&m.id) {
             None => flags.push(error(format!(
                 "\"{}\" isn't something Outrein can measure. Pick from the list.",
@@ -588,7 +706,15 @@ pub fn lint(c: &Charter) -> Vec<Flag> {
             "Add at least one gate: something that must never get worse, such as the unit tests.",
         ));
     }
-    if !c.metrics.iter().any(|m| m.id == "held_out_pass_rate")
+    for g in &c.gates {
+        if g.starts_with(crate::ratchet_project::CMD_PREFIX) && command(g).is_none() {
+            flags.push(error(format!(
+                "The gate \"{g}\" names a command the charter doesn't have."
+            )));
+        }
+    }
+    if !project
+        && !c.metrics.iter().any(|m| m.id == "held_out_pass_rate")
         && !c.gates.iter().any(|g| g.contains("held_out"))
     {
         flags.push(warn(
@@ -607,6 +733,14 @@ pub fn lint(c: &Charter) -> Vec<Flag> {
             )));
         } else if !LANES.iter().any(|(id, _)| id == lane) {
             flags.push(error(format!("\"{lane}\" isn't a lane.")));
+        } else if project && OUTREIN_ONLY_LANES.contains(&lane.as_str()) {
+            flags.push(error(format!(
+                "The \"{lane}\" lane works on Outrein itself, not on your project."
+            )));
+        } else if !project && PROJECT_ONLY_LANES.contains(&lane.as_str()) {
+            flags.push(error(format!(
+                "The \"{lane}\" lane is for your own project's code."
+            )));
         }
     }
     if c.budget.models.is_empty() {
@@ -659,9 +793,34 @@ pub fn render(c: &Charter, r: &Ratchet) -> String {
     if !c.audience.is_empty() {
         out.push_str(&format!("**For:** {}\n\n", c.audience));
     }
+    let cmd_label = |id: &str| {
+        id.strip_prefix(crate::ratchet_project::CMD_PREFIX)
+            .and_then(|cid| c.commands.iter().find(|x| x.id == cid))
+            .map(|x| format!("{} (`{}`)", x.name, x.run))
+    };
+    if c.target == crate::ratchet_project::TARGET_PROJECT {
+        out.push_str("## Commands\n\n");
+        if !c.setup.is_empty() {
+            out.push_str(&format!("Setup: `{}`\n\n", c.setup));
+        }
+        for x in &c.commands {
+            let reads = if x.pattern.is_empty() {
+                String::new()
+            } else {
+                format!(", reads a number ({} is better)", x.better)
+            };
+            out.push_str(&format!("- {}: `{}`{reads}\n", x.name, x.run));
+        }
+        out.push('\n');
+    }
     out.push_str("## Metrics\n\n");
     for m in &c.metrics {
-        let label = metric_kind(&m.id).map(|k| k.label).unwrap_or(&m.id);
+        let label = cmd_label(&m.id).unwrap_or_else(|| {
+            metric_kind(&m.id)
+                .map(|k| k.label)
+                .unwrap_or(&m.id)
+                .to_string()
+        });
         let model = m
             .model
             .as_deref()
@@ -677,9 +836,11 @@ pub fn render(c: &Charter, r: &Ratchet) -> String {
     }
     out.push_str("\n## Must never get worse\n\n");
     for g in &c.gates {
-        let g = metric_kind(g)
-            .map(|k| k.label.to_string())
-            .unwrap_or_else(|| format!("`{g}`"));
+        let g = cmd_label(g).unwrap_or_else(|| {
+            metric_kind(g)
+                .map(|k| k.label.to_string())
+                .unwrap_or_else(|| format!("`{g}`"))
+        });
         out.push_str(&format!("- {g}\n"));
     }
     out.push_str("\n## Off limits\n\n");
@@ -993,6 +1154,9 @@ pub fn from_answers(interview: &Interview, models: &[String]) -> Charter {
         .map(str::to_string)
         .collect();
     Charter {
+        target: crate::ratchet_project::TARGET_OUTREIN.into(),
+        setup: String::new(),
+        commands: Vec::new(),
         mission: interview.rough.trim().to_string(),
         audience: a(0).to_string(),
         metrics,
@@ -1212,7 +1376,20 @@ pub async fn begin(
         let look = crate::starters::look(p.workspace.as_deref().map(Path::new));
         tailored = suggest(&client, &name, num_ctx, rough, &p.goal, &look).await;
     }
-    let r = start(project, rough, tailored);
+    let mut r = start(project, rough, tailored);
+    // In your own project, its commands are the measures: suggest them first.
+    if let Some(root) = p.workspace.as_deref().map(Path::new) {
+        let d = crate::ratchet_project::detect(root);
+        if d.target == crate::ratchet_project::TARGET_PROJECT && !d.commands.is_empty() {
+            let (better, never) = crate::ratchet_project::suggestions(&d);
+            for (slot, add) in [(1, better), (2, never)] {
+                if let Some(list) = r.interview.suggestions.get_mut(slot) {
+                    let rest: Vec<String> = list.drain(..).filter(|s| !add.contains(s)).collect();
+                    *list = add.into_iter().chain(rest).take(5).collect();
+                }
+            }
+        }
+    }
     save(&state.db.lock().unwrap(), &r)?;
     Ok(r)
 }
@@ -1270,6 +1447,31 @@ pub async fn draft_saved(
         &ordered,
     )
     .await?;
+    // A project that isn't Outrein is judged by its own commands.
+    if let Some(root) = p.workspace.as_deref().map(Path::new)
+        && let Some(c) = r.charter.as_mut()
+    {
+        let d = crate::ratchet_project::detect(root);
+        crate::ratchet_project::apply_detected(c, &d);
+        *c = normalize(std::mem::take(c));
+        let notes: Vec<Flag> = r
+            .flags
+            .iter()
+            .filter(|f| f.level == "warn")
+            .cloned()
+            .collect();
+        r.flags = lint(c);
+        for n in notes {
+            if !r.flags.contains(&n) && !n.text.contains("held-out") {
+                r.flags.push(n);
+            }
+        }
+        if d.target == crate::ratchet_project::TARGET_PROJECT && d.commands.is_empty() {
+            r.flags.push(warn(
+                "No test, type-check or build commands were found in the folder. Add the ones that show the project works.",
+            ));
+        }
+    }
     let conn = state.db.lock().unwrap();
     save(&conn, &r)?;
     write_wiki_copy(&state.data_dir, &conn, &r)?;
@@ -1312,6 +1514,8 @@ pub struct Menu {
 pub struct LaneInfo {
     pub id: &'static str,
     pub what: &'static str,
+    /// Which charter targets offer it: `outrein`, `project` or both.
+    pub targets: Vec<&'static str>,
 }
 
 pub fn menu() -> Menu {
@@ -1320,7 +1524,17 @@ pub fn menu() -> Menu {
         metrics: METRICS.to_vec(),
         lanes: LANES
             .iter()
-            .map(|(id, what)| LaneInfo { id, what })
+            .map(|(id, what)| LaneInfo {
+                id,
+                what,
+                targets: if OUTREIN_ONLY_LANES.contains(id) {
+                    vec!["outrein"]
+                } else if PROJECT_ONLY_LANES.contains(id) {
+                    vec!["project"]
+                } else {
+                    vec!["outrein", "project"]
+                },
+            })
             .collect(),
         always_off_limits: ALWAYS_OFF_LIMITS.to_vec(),
     }

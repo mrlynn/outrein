@@ -1718,8 +1718,51 @@ export interface MetricKind {
 export interface CharterMenu {
   questions: CharterQuestion[];
   metrics: MetricKind[];
-  lanes: { id: string; what: string }[];
+  lanes: { id: string; what: string; targets: ("outrein" | "project")[] }[];
   alwaysOffLimits: string[];
+}
+
+/** A command that measures your own project (`charter::ProjectCommand`). */
+export interface ProjectCommand {
+  /** Used in metric and gate ids as `cmd:<id>`. */
+  id: string;
+  name: string;
+  run: string;
+  /** A regular expression whose first capture is a number, or "". */
+  pattern: string;
+  better: "higher" | "lower";
+  timeoutMin: number;
+}
+
+/** What Find Commands saw in the project's folder. */
+export interface DetectedCommands {
+  target: "outrein" | "project";
+  setup: string;
+  commands: ProjectCommand[];
+  foundIn: string[];
+}
+
+export interface CommandResult {
+  id: string;
+  name: string;
+  run: string;
+  passed: boolean;
+  exit: number | null;
+  seconds: number;
+  value: number | null;
+  timedOut: boolean;
+  tail: string;
+}
+
+/** Measure Now's result: the charter's commands on main (`ratchet_project::Measurement`). */
+export interface Measurement {
+  projectId: string;
+  base: string;
+  sha: string;
+  at: string;
+  setup: CommandResult | null;
+  results: CommandResult[];
+  seconds: number;
 }
 
 export interface CharterMetric {
@@ -1731,6 +1774,10 @@ export interface CharterMetric {
 
 /** What a self-improvement run works toward, and under which rules. */
 export interface Charter {
+  /** "project": judged by `commands`. "outrein" (or "" in old charters): judged by the bench. */
+  target: "outrein" | "project" | "";
+  setup: string;
+  commands: ProjectCommand[];
   mission: string;
   audience: string;
   metrics: CharterMetric[];
@@ -3045,6 +3092,10 @@ export const api = {
   ratchetUpdate: (project: string, charter: Charter) => invoke<Ratchet>("ratchet_update", { project, charter }),
   ratchetApprove: (project: string) => invoke<Ratchet>("ratchet_approve", { project }),
   ratchetReset: (project: string) => invoke<void>("ratchet_reset", { project }),
+  ratchetDetect: (project: string) => invoke<DetectedCommands>("ratchet_detect", { project }),
+  /** Runs the charter's commands on main in a separate copy; resolves when they finish. */
+  ratchetMeasure: (project: string) => invoke<Measurement>("ratchet_measure", { project }),
+  ratchetMeasurement: (project: string) => invoke<Measurement | null>("ratchet_measurement", { project }),
   ratchetBacklog: (project: string) => invoke<Backlog>("ratchet_backlog", { project }),
   /** Gathers ideas from repairs, bench misses and stuck goals, checked against the charter. */
   ratchetBacklogCollect: (project: string) => invoke<Backlog>("ratchet_backlog_collect", { project }),

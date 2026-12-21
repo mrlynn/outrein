@@ -22,10 +22,11 @@ import {
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
-import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type ModelEntry, type Ratchet, type RatchetDigest, type RatchetNightPlan, type RatchetStatus } from "../api";
+import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type Measurement, type ModelEntry, type ProjectCommand, type Ratchet, type RatchetDigest, type RatchetNightPlan, type RatchetStatus } from "../api";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 import { ProjectBacklog } from "./ProjectBacklog";
 import { IDLE, RatchetRun } from "./RatchetRun";
+import { ProjectBaseline } from "./ProjectBaseline";
 import { CHARTER_MENU, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW } from "../ratchet/fixture";
 
 interface Props {
@@ -41,6 +42,8 @@ interface Props {
   runFixture?: RatchetStatus;
   nightFixture?: RatchetNightPlan | null;
   digestFixture?: RatchetDigest | null;
+  /** A fixed Measure Now result for the preview and tests; `null` = never measured. */
+  measurementFixture?: Measurement | null;
   /** Opens the logbook in the Dream Journal. */
   onOpenLogbook?: () => void;
 }
@@ -65,7 +68,7 @@ function firstOpen(r: Ratchet): number {
  * an Approve button that only works when nothing blocks it. Any later change
  * needs approving again. See docs/plan-self-improvement.md §5.
  */
-export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, nightFixture, digestFixture, onOpenLogbook }: Props) {
+export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, nightFixture, digestFixture, measurementFixture, onOpenLogbook }: Props) {
   const local = fixture !== undefined;
   const [menu, setMenu] = useState<CharterMenu>(CHARTER_MENU);
   const [r, setR] = useState<Ratchet | null>(fixture ?? null);
@@ -302,7 +305,7 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
             </Button>
             <Box sx={{ flex: 1 }} />
             {approved ? (
-              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>Approved. Approve items in the backlog, then run it.</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{isProject(r.charter) ? "Approved. Measure Now to see where it stands." : "Approved. Approve items in the backlog, then run it."}</Typography>
             ) : (
               <Tooltip title={errors.length ? errors[0].text : ""}>
                 <span>
@@ -327,13 +330,17 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
           charter={r.charter}
           menu={menu}
           models={models}
+          onFind={local ? undefined : () => api.ratchetDetect(projectId)}
           saving={busy === "save"}
           onClose={() => setEditing(false)}
           onSave={(c) => void saveCharter(c)}
         />
       )}
     </Box>
-    {r?.charter && r.state !== "interview" && !interviewing && (
+    {r?.charter && r.state !== "interview" && !interviewing && isProject(r.charter) && (
+      <ProjectBaseline projectId={projectId} charter={r.charter} fixture={measurementFixture ?? (local ? null : undefined)} />
+    )}
+    {r?.charter && r.state !== "interview" && !interviewing && (!isProject(r.charter) || r.charter.lanes.includes("tune")) && (
       <RatchetRun projectId={projectId} approved={approved} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
@@ -441,14 +448,36 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+const isProject = (c: Charter) => c.target === "project";
+const MONO = "var(--oh-mono, ui-monospace)";
+
 function CharterView({ charter: c, menu }: { charter: Charter; menu: CharterMenu }) {
-  const label = (id: string) => menu.metrics.find((m) => m.id === id)?.label ?? id;
+  const command = (id: string) => (id.startsWith("cmd:") ? c.commands.find((x) => x.id === id.slice(4)) : undefined);
+  const label = (id: string) => command(id)?.name ?? menu.metrics.find((m) => m.id === id)?.label ?? id;
+  const isMetric = (id: string) => !!command(id) || menu.metrics.some((m) => m.id === id);
   const nights = c.budget.nights.map((d) => DAY_NAMES[d]?.slice(0, 3)).join(" ");
   return (
     <Box aria-label="Charter">
       <Typography sx={{ fontSize: 15, lineHeight: 1.5, mb: 1, fontWeight: 500 }}>{c.mission}</Typography>
       {c.audience && <Row label="For">{c.audience}</Row>}
-      <Row label="Metrics">
+      {isProject(c) && (
+        <Row label="Measured by">
+          <Box component="ul" sx={{ m: 0, pl: 2 }}>
+            {c.commands.map((x) => (
+              <li key={x.id}>
+                {x.name} <Box component="span" sx={{ fontFamily: MONO, fontSize: 12.5, color: "var(--oh-label-2)" }}>{x.run}</Box>
+                {x.pattern && <span style={{ color: "var(--oh-label-2)" }}> · reads a number, {x.better} is better</span>}
+              </li>
+            ))}
+          </Box>
+          {c.setup && (
+            <Box sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.25 }}>
+              Setup first: <Box component="span" sx={{ fontFamily: MONO, fontSize: 12.5 }}>{c.setup}</Box>
+            </Box>
+          )}
+        </Row>
+      )}
+      {!isProject(c) && <Row label="Metrics">
         <Box component="ul" sx={{ m: 0, pl: 2 }}>
           {c.metrics.map((m, i) => (
             <li key={i}>
@@ -459,15 +488,23 @@ function CharterView({ charter: c, menu }: { charter: Charter; menu: CharterMenu
             </li>
           ))}
         </Box>
-      </Row>
-      <Row label="Never worse">{c.gates.map((g) => (menu.metrics.some((m) => m.id === g) ? label(g) : `\`${g}\``)).join(", ")}</Row>
+      </Row>}
+      {isProject(c) && (
+        <Row label="Must get better">
+          {c.metrics.filter((m) => m.primary).map((m) => label(m.id)).join(", ") || "—"}
+          {c.metrics.some((m) => m.primary && command(m.id)?.pattern) ? "" : <span style={{ color: "var(--oh-label-2)" }}> · or the item's own check passes</span>}
+        </Row>
+      )}
+      <Row label="Never worse">{c.gates.map((g) => (isMetric(g) ? label(g) : `\`${g}\``)).join(", ")}</Row>
       <Row label="Off limits">
         {c.offLimits.length > 0 && <Box sx={{ fontFamily: "var(--oh-mono, ui-monospace)", fontSize: 12.5 }}>
             {c.offLimits.map((p) => (
               <div key={p}>{p}</div>
             ))}
           </Box>}
-        <Box sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>Always: the bench, the charter, the loop's own code and guard rails, CI.</Box>
+        <Box sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>
+          {isProject(c) ? "Always: your existing tests (it may add new ones), CI." : "Always: the bench, the charter, the loop's own code and guard rails, CI."}
+        </Box>
         {c.nonGoals.length > 0 && <Box sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.25 }}>Not the goal: {c.nonGoals.join("; ")}</Box>}
       </Row>
       <Row label="Lanes">
@@ -491,11 +528,14 @@ function CharterView({ charter: c, menu }: { charter: Charter; menu: CharterMenu
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cmd";
+
 function EditCharter({
   charter,
   menu,
   models,
   saving,
+  onFind,
   onClose,
   onSave,
 }: {
@@ -503,11 +543,56 @@ function EditCharter({
   menu: CharterMenu;
   models: ModelEntry[];
   saving: boolean;
+  /** Looks through the project's folder for commands; absent in the preview. */
+  onFind?: () => Promise<{ setup: string; commands: ProjectCommand[] }>;
   onClose: () => void;
   onSave: (c: Charter) => void;
 }) {
   const [c, setC] = useState<Charter>(charter);
-  const [gates, setGates] = useState(charter.gates.join("\n"));
+  const project = isProject(charter);
+  const [gates, setGates] = useState((project ? charter.gates.filter((g) => !g.startsWith("cmd:")) : charter.gates).join("\n"));
+  // Project charters: which commands are gates, and which one is primary.
+  const [gated, setGated] = useState<string[]>(charter.gates.filter((g) => g.startsWith("cmd:")).map((g) => g.slice(4)));
+  const [primary, setPrimary] = useState<string | null>(charter.metrics.find((m) => m.primary)?.id.replace(/^cmd:/, "") ?? charter.commands[0]?.id ?? null);
+  const [finding, setFinding] = useState<string | null>(null);
+  const setCommand = (i: number, patch: Partial<ProjectCommand>) => setC((x) => ({ ...x, commands: x.commands.map((k, j) => (j === i ? { ...k, ...patch } : k)) }));
+  const addCommands = (found: ProjectCommand[]) =>
+    setC((x) => {
+      const fresh = found.filter((f) => !x.commands.some((k) => k.run === f.run));
+      setGated((g) => [...g, ...fresh.map((f) => f.id).filter((id) => !g.includes(id))]);
+      if (!primary && fresh[0]) setPrimary(fresh[0].id);
+      return { ...x, commands: [...x.commands, ...fresh] };
+    });
+  const find = async () => {
+    if (!onFind) return;
+    setFinding("Looking…");
+    try {
+      const d = await onFind();
+      addCommands(d.commands);
+      if (!c.setup && d.setup) setC((x) => ({ ...x, setup: d.setup }));
+      setFinding(d.commands.length ? null : "Found no test, type-check or build commands in the folder.");
+    } catch (e) {
+      setFinding(clean(e));
+    }
+  };
+  const save = () => {
+    if (!project) {
+      onSave({ ...c, gates: lines(gates), offLimits: lines(off), nonGoals: lines(nonGoals) });
+      return;
+    }
+    // Ids come from names for new rows; the backend makes them unique.
+    const commands = c.commands.map((k) => ({ ...k, id: k.id || slug(k.name || k.run) }));
+    const ids = commands.map((k) => k.id);
+    const top = primary && ids.includes(primary) ? primary : ids[0];
+    onSave({
+      ...c,
+      commands,
+      metrics: commands.map((k) => ({ id: `cmd:${k.id}`, model: null, note: "", primary: k.id === top })),
+      gates: [...gated.filter((g) => ids.includes(g)).map((g) => `cmd:${g}`), ...lines(gates)],
+      offLimits: lines(off),
+      nonGoals: lines(nonGoals),
+    });
+  };
   const [off, setOff] = useState(charter.offLimits.join("\n"));
   const [nonGoals, setNonGoals] = useState(charter.nonGoals.join("\n"));
   const modelKeys = useMemo(() => {
@@ -525,7 +610,64 @@ function EditCharter({
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "8px !important" }}>
         <TextField label="Mission" multiline minRows={2} value={c.mission} onChange={(e) => setC({ ...c, mission: e.target.value })} />
         <TextField label="Who it's for" value={c.audience} onChange={(e) => setC({ ...c, audience: e.target.value })} />
-        <Box>
+        {project && (
+          <Box>
+            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Commands that measure the project</Typography>
+            <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)", mb: 1 }}>
+              Each runs in a copy of the project and passes when it exits 0. A pattern reads a number from its output, such as the test count. The primary one must get better; gates must keep passing.
+            </Typography>
+            {c.commands.map((k, i) => (
+              <Box key={i} sx={{ display: "grid", gridTemplateColumns: "auto 1fr 1.6fr 1.2fr 104px auto auto", gap: 1, alignItems: "center", mb: 1 }}>
+                <Tooltip title="Primary: a kept change must improve this one">
+                  <Radio size="small" checked={primary === k.id} onChange={() => setPrimary(k.id)} disabled={!k.id} slotProps={{ input: { "aria-label": `Make ${k.name || `command ${i + 1}`} primary` } }} />
+                </Tooltip>
+                <TextField size="small" label="Name" value={k.name} onChange={(e) => setCommand(i, { name: e.target.value })} />
+                <TextField size="small" label="Command" value={k.run} onChange={(e) => setCommand(i, { run: e.target.value })} slotProps={{ htmlInput: { style: { fontFamily: MONO, fontSize: 13 } } }} />
+                <TextField size="small" label="Reads a number (pattern)" value={k.pattern} onChange={(e) => setCommand(i, { pattern: e.target.value })} slotProps={{ htmlInput: { style: { fontFamily: MONO, fontSize: 13 } } }} />
+                <TextField select size="small" label="Better" value={k.better} disabled={!k.pattern} onChange={(e) => setCommand(i, { better: e.target.value as "higher" | "lower" })}>
+                  <MenuItem value="higher">Higher</MenuItem>
+                  <MenuItem value="lower">Lower</MenuItem>
+                </TextField>
+                <FormControlLabel
+                  sx={{ m: 0 }}
+                  control={<Checkbox size="small" checked={gated.includes(k.id)} disabled={!k.id} onChange={(e) => setGated((g) => (e.target.checked ? [...g, k.id] : g.filter((x) => x !== k.id)))} />}
+                  label={<span style={{ fontSize: 13 }}>Gate</span>}
+                />
+                <IconButton size="small" aria-label={`Remove ${k.name || `command ${i + 1}`}`} onClick={() => setC({ ...c, commands: c.commands.filter((_, j) => j !== i) })}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            ))}
+            <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+              <Button
+                size="small"
+                onClick={() => {
+                  const id = `cmd${c.commands.length + 1}`;
+                  setC({ ...c, commands: [...c.commands, { id, name: "", run: "", pattern: "", better: "higher", timeoutMin: 10 }] });
+                  setGated((g) => [...g, id]);
+                }}
+              >
+                Add Command
+              </Button>
+              {onFind && (
+                <Button size="small" onClick={() => void find()} disabled={finding === "Looking…"}>
+                  Find Commands
+                </Button>
+              )}
+              {finding && <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)" }}>{finding}</Typography>}
+            </Box>
+            <TextField
+              size="small"
+              label="Setup"
+              helperText="Runs once in a fresh copy before the commands, and again when a lockfile changes."
+              value={c.setup}
+              onChange={(e) => setC({ ...c, setup: e.target.value })}
+              slotProps={{ htmlInput: { style: { fontFamily: MONO, fontSize: 13 } } }}
+              sx={{ mt: 1.5, width: "100%" }}
+            />
+          </Box>
+        )}
+        {!project && <Box>
           <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>Metrics</Typography>
           {c.metrics.map((m, i) => (
             <Box key={i} sx={{ display: "grid", gridTemplateColumns: "auto 1.3fr 1fr 1.4fr auto", gap: 1, alignItems: "center", mb: 1 }}>
@@ -556,20 +698,20 @@ function EditCharter({
           <Button size="small" onClick={() => setC({ ...c, metrics: [...c.metrics, { id: "bench_pass_rate", model: c.budget.models[0] ?? null, note: "", primary: c.metrics.length === 0 }] })}>
             Add Metric
           </Button>
-        </Box>
+        </Box>}
         <TextField
-          label="Must never get worse"
-          helperText={`One per line: a metric (${menu.metrics.map((m) => m.id).join(", ")}) or a command that must pass.`}
+          label={project ? "Other commands that must pass" : "Must never get worse"}
+          helperText={project ? "One per line, on top of the gates above." : `One per line: a metric (${menu.metrics.map((m) => m.id).join(", ")}) or a command that must pass.`}
           multiline
           minRows={2}
           value={gates}
           onChange={(e) => setGates(e.target.value)}
         />
-        <TextField label="Off limits" helperText={`Path patterns, one per line. Always off limits too: ${menu.alwaysOffLimits.join(", ")}`} multiline minRows={2} value={off} onChange={(e) => setOff(e.target.value)} />
+        <TextField label="Off limits" helperText={project ? "Path patterns, one per line. Your existing tests and CI config are always off limits too." : `Path patterns, one per line. Always off limits too: ${menu.alwaysOffLimits.join(", ")}`} multiline minRows={2} value={off} onChange={(e) => setOff(e.target.value)} />
         <TextField label="Not the goal" helperText="One per line." multiline minRows={2} value={nonGoals} onChange={(e) => setNonGoals(e.target.value)} />
         <Box>
           <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Lanes</Typography>
-          {menu.lanes.map((l) => (
+          {menu.lanes.filter((l) => l.targets.includes(project ? "project" : "outrein") || c.lanes.includes(l.id)).map((l) => (
             <FormControlLabel
               key={l.id}
               sx={{ display: "flex", alignItems: "flex-start", m: 0, mt: 0.5 }}
@@ -650,7 +792,7 @@ function EditCharter({
         <Button
           variant="contained"
           disabled={saving}
-          onClick={() => onSave({ ...c, gates: lines(gates), offLimits: lines(off), nonGoals: lines(nonGoals) })}
+          onClick={save}
         >
           Save
         </Button>
