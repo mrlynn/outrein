@@ -1,9 +1,9 @@
-Outrein doesn't ship a model. It brings the harness: the agent loop, the tools, the approvals, projects and memory. You bring a model server and a model. This page gets you from nothing to a first agent run.
+Outrein brings the harness: the agent loop, the tools, the approvals, projects and memory. It also brings a built-in engine that runs models itself, so all you need is a model, and the Welcome screen downloads one. This page gets you from nothing to a first agent run.
 
 ## What you need
 
 - A Mac on **macOS 13 Ventura or later**. Apple silicon is best, since local models run on the GPU and share the Mac's memory. Builds are made for Apple silicon and Intel.
-- **A model server** running on the same Mac, or on one you can reach. [Ollama](/docs/model-servers#ollama) is the easiest. [LM Studio](/docs/model-servers#lm-studio), [MLX](/docs/model-servers#mlx), [oMLX](/docs/model-servers#omlx) and any other [OpenAI-compatible](/docs/glossary#openai-compatible) server work too.
+- **Nothing else to install.** The [built-in engine](/docs/model-servers#built-in-engine) runs [GGUF](/docs/glossary#gguf) models on the Mac's GPU. If you already use [Ollama](/docs/model-servers#ollama), [LM Studio](/docs/model-servers#lm-studio), [MLX](/docs/model-servers#mlx), [oMLX](/docs/model-servers#omlx) or another [OpenAI-compatible](/docs/glossary#openai-compatible) server, Outrein uses those as well.
 - **Memory for the model.** A model has to fit in memory with room for its [context](/docs/glossary#context-window). As a rough guide, an 8B model at [Q4_K_M](/docs/glossary#q4-k-m) takes about 5 GB and a 30B one about 18 GB. Outrein tells you what fits before you download.
 
 ## Install the app
@@ -12,9 +12,7 @@ Outrein doesn't ship a model. It brings the harness: the agent loop, the tools, 
 
 1. **Download the disk image** for your Mac from the Download button on [outrein.com](/), and drag Outrein to Applications.
 
-2. **Open it the first time with Open Anyway.** Builds are ad-hoc signed for now, not signed with an Apple Developer ID, so macOS stops the first launch. Open **System Settings › Privacy & Security**, scroll to the message about Outrein and click **Open Anyway**. You only do this once per version.
-
-3. **Start your model server** if it isn't running. With Ollama that's opening the Ollama app.
+2. **Open it.** Releases are signed with an Apple Developer ID and notarized, so macOS opens them like any other app.
 
 </Steps>
 
@@ -30,9 +28,9 @@ The Welcome screen does the setup with you.
 
 <Steps>
 
-1. **Find a model server.** Outrein looks for Ollama, LM Studio and MLX at their usual addresses and skips any that isn't running. When one answers you'll see a green check. If yours runs somewhere else, add it in **Settings › Models**. See [Model servers](/docs/model-servers).
+1. **Check the engine.** The built-in engine is ready as soon as the app opens. Outrein also looks for Ollama, LM Studio and MLX at their usual addresses and skips any that isn't running. If yours runs somewhere else, add it in **Settings › Models**. See [Model servers](/docs/model-servers).
 
-2. **Get a model that fits this Mac.** Outrein reads how much memory the Mac has and offers a few models that fit and handle tools well, with the download size. With Ollama you can download one right there. With other servers, download it in that server's app.
+2. **Get a model that fits this Mac.** Outrein reads how much memory the Mac has and offers a few models that fit and handle tools well, with the download size. Download one for the built-in engine right there, or pull it into Ollama. With other servers, download it in that server's app.
 
 3. **Start a chat.** Pick one of the starter prompts or write your own.
 

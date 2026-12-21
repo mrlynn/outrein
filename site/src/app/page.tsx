@@ -20,13 +20,13 @@ export default function Home() {
         <Section id="demo" eyebrow="Demo" title="A minute with Outrein." lede="From a question to a finished change, with every step on the record. Recorded in the app's preview build.">
           <Demo />
         </Section>
-        <Section id="features" eyebrow="What it does" title="A whole agent, around the model you already run." lede="Outrein is the harness: the loop, the tools, the permissions, the memory and the instruments to see what your model is really doing.">
+        <Section id="features" eyebrow="What it does" title="A whole agent, around a model on your Mac." lede="Outrein is the harness: the loop, the tools, the permissions, the memory and the instruments to see what your model is really doing.">
           <FeatureRows />
         </Section>
         <Section eyebrow="And more" title="Built to grow with you.">
           <MoreGrid />
         </Section>
-        <Section id="local" eyebrow="Local first" title="Your models. Your Mac. Your data." lede="Point Outrein at the server you already run. It finds Ollama on its own and skips any server that isn't running.">
+        <Section id="local" eyebrow="Local first" title="Your models. Your Mac. Your data." lede="Outrein runs models itself with its built-in engine, so you don't need a server. If you already run one, it finds Ollama on its own and skips any server that isn't running.">
           <Backends />
           <Promises />
         </Section>

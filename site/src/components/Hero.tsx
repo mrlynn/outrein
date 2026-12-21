@@ -40,7 +40,7 @@ export function Hero() {
           </Typography>
         </Box>
         <Typography sx={{ mt: 3, fontSize: { xs: 18, md: 21 }, lineHeight: 1.5, color: "var(--oh-label-2)", textWrap: "pretty", maxWidth: 720, mx: "auto" }}>
-          Outrein is a native Mac app that turns the open-weight models you run with Ollama, LM Studio or MLX into an agent. It reads and writes files, runs
+          Outrein is a native Mac app that turns open-weight models into an agent. It runs them itself, with nothing else to install, or uses the ones you already run with Ollama, LM Studio or MLX. It reads and writes files, runs
           commands, uses your apps, and asks before doing anything you haven&apos;t allowed. Nothing leaves your Mac.
         </Typography>
         <Box sx={{ display: "flex", gap: 1.5, justifyContent: "center", flexWrap: "wrap", mt: 4 }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
