@@ -1588,7 +1588,17 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         .retain(|_, p| p.conversation_id != conv);
     crate::menubar::run_ended(&conv, result.is_ok(), cancelled);
     match result {
-        Err(e) if !cancelled && !matches!(e, AppError::IncompleteOutput(_) | AppError::OutputLimit(_) | AppError::ToolProtocol(_)) => Err(e),
+        Err(e)
+            if !cancelled
+                && !matches!(
+                    e,
+                    AppError::IncompleteOutput(_)
+                        | AppError::OutputLimit(_)
+                        | AppError::ToolProtocol(_)
+                ) =>
+        {
+            Err(e)
+        }
         _ => send(
             on_event,
             ChatEvent::Finished {
@@ -2139,7 +2149,9 @@ async fn stream_once(
             truncated: crate::tokens::prompt_truncated(stats.prompt_eval_count, params.num_ctx),
         },
     );
-    let incomplete = protocol_error.as_deref().or_else(|| crate::completion::incomplete_reason(stats.done_reason.as_deref()));
+    let incomplete = protocol_error
+        .as_deref()
+        .or_else(|| crate::completion::incomplete_reason(stats.done_reason.as_deref()));
     let (answer, parsed) = saved_reply(&text, prompt_mode);
     if incomplete.is_some() {
         calls.clear();
@@ -2172,11 +2184,20 @@ async fn stream_once(
     );
     if let Some(reason) = incomplete {
         if protocol_error.is_some() {
-            crate::trace::record_note(env.state, env.conv, "repair", "Native tool protocol rejected", reason);
+            crate::trace::record_note(
+                env.state,
+                env.conv,
+                "repair",
+                "Native tool protocol rejected",
+                reason,
+            );
             let message = db::insert_message_with(
-                &env.state.db.lock().unwrap(), env.conv, "assistant",
+                &env.state.db.lock().unwrap(),
+                env.conv,
+                "assistant",
                 "[Malformed native tool response discarded. No pending tool calls were executed.]",
-                None, MessageExtras::default(),
+                None,
+                MessageExtras::default(),
             )?;
             send(env.on_event, ChatEvent::Assistant { message })?;
             return Err(AppError::ToolProtocol(reason.into()));
@@ -2185,9 +2206,12 @@ async fn stream_once(
             // Retain partial text in the diagnostic trace, never as an answer
             // or model context for a recovery attempt.
             let message = db::insert_message_with(
-                &env.state.db.lock().unwrap(), env.conv, "assistant",
+                &env.state.db.lock().unwrap(),
+                env.conv,
+                "assistant",
                 "[Output-limit response discarded. No pending tool calls were executed.]",
-                None, MessageExtras::default(),
+                None,
+                MessageExtras::default(),
             )?;
             send(env.on_event, ChatEvent::Assistant { message })?;
             return Err(AppError::OutputLimit(reason.into()));
@@ -10064,7 +10088,11 @@ mod tests {
         );
         let messages = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         assert!(messages.iter().all(|m| m.content != "Partial work"));
-        assert!(messages.iter().any(|m| m.content.contains("Output-limit response discarded")));
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.content.contains("Output-limit response discarded"))
+        );
         let requests = seen.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert!(!requests[1].contains("Partial work"));

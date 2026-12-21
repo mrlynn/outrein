@@ -57,7 +57,7 @@
           "execution": "finished",
           "reason": null,
           "verification": {
-            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-SGL0ge.acceptance.json'",
+            "command": "python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-SGL0ge.acceptance.json'",
             "status": "failed"
           }
         },
@@ -73,7 +73,7 @@
         "stepLimit": null,
         "gate": {
           "passed": false,
-          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-SGL0ge.acceptance.json'`."
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-SGL0ge.acceptance.json'`."
         },
         "exitCode": 3,
         "filesRead": [
@@ -95,7 +95,7 @@
           "execution": "finished",
           "reason": null,
           "verification": {
-            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-1PkEXt.acceptance.json'",
+            "command": "python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-1PkEXt.acceptance.json'",
             "status": "failed"
           }
         },
@@ -111,7 +111,7 @@
         "stepLimit": null,
         "gate": {
           "passed": false,
-          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-1PkEXt.acceptance.json'`."
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-1PkEXt.acceptance.json'`."
         },
         "exitCode": 3,
         "filesRead": [
@@ -134,7 +134,7 @@
           "execution": "finished",
           "reason": null,
           "verification": {
-            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-vcTkyS.acceptance.json'",
+            "command": "python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-vcTkyS.acceptance.json'",
             "status": "passed"
           }
         },
@@ -150,7 +150,7 @@
         "stepLimit": null,
         "gate": {
           "passed": true,
-          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-vcTkyS.acceptance.json'`."
+          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-vcTkyS.acceptance.json'`."
         },
         "exitCode": 0,
         "filesRead": [
@@ -171,7 +171,7 @@
           "execution": "finished",
           "reason": null,
           "verification": {
-            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-rRuOZC.acceptance.json'",
+            "command": "python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-rRuOZC.acceptance.json'",
             "status": "passed"
           }
         },
@@ -187,7 +187,7 @@
         "stepLimit": null,
         "gate": {
           "passed": true,
-          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-rRuOZC.acceptance.json'`."
+          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-rRuOZC.acceptance.json'`."
         },
         "exitCode": 0,
         "filesRead": [
@@ -208,7 +208,7 @@
           "execution": "finished",
           "reason": null,
           "verification": {
-            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-PN2Z0B.acceptance.json'",
+            "command": "python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-PN2Z0B.acceptance.json'",
             "status": "failed"
           }
         },
@@ -224,7 +224,7 @@
         "stepLimit": null,
         "gate": {
           "passed": false,
-          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-PN2Z0B.acceptance.json'`."
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-PN2Z0B.acceptance.json'`."
         },
         "exitCode": 3,
         "filesRead": [
@@ -248,7 +248,7 @@
           "execution": "finished",
           "reason": null,
           "verification": {
-            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-Tnoqmv.acceptance.json'",
+            "command": "python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-Tnoqmv.acceptance.json'",
             "status": "failed"
           }
         },
@@ -264,7 +264,7 @@
         "stepLimit": null,
         "gate": {
           "passed": false,
-          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-Tnoqmv.acceptance.json'`."
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '~/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-Tnoqmv.acceptance.json'`."
         },
         "exitCode": 3,
         "filesRead": [

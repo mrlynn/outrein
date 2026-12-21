@@ -1685,7 +1685,7 @@ mod tests {
             tokio::spawn(async move {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut request = [0u8; 4096];
-                socket.read(&mut request).await.unwrap();
+                let _read = socket.read(&mut request).await.unwrap();
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -1727,7 +1727,7 @@ mod tests {
         tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = [0u8; 4096];
-            socket.read(&mut request).await.unwrap();
+            let _read = socket.read(&mut request).await.unwrap();
             let body = "x".repeat(32 * 1024);
             let response = format!(
                 "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}",

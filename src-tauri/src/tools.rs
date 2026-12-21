@@ -1413,10 +1413,19 @@ fn truncate(mut s: String) -> String {
 mod tests {
     #[test]
     fn syntax_feedback_does_not_treat_ordinary_failures_as_parse_errors() {
-        for stderr in ["SyntaxError: unterminated string literal", "bash: syntax error near unexpected token `)'", "unexpected EOF while looking for matching quote"] {
+        for stderr in [
+            "SyntaxError: unterminated string literal",
+            "bash: syntax error near unexpected token `)'",
+            "unexpected EOF while looking for matching quote",
+        ] {
             assert!(super::shell_syntax_error(stderr));
         }
-        for stderr in ["Permission denied", "AssertionError: expected 2", "command timed out", "command not found"] {
+        for stderr in [
+            "Permission denied",
+            "AssertionError: expected 2",
+            "command timed out",
+            "command not found",
+        ] {
             assert!(!super::shell_syntax_error(stderr));
         }
     }

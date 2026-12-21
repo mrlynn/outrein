@@ -370,7 +370,7 @@
     "readFailure": 1
   },
   "instrumentation": "Direct OMLX endpoint; native traces and server logs, no proxy",
-  "privateEvidenceRoot": "/Users/michael.lynn/.codex/evals/outrein/2026-12-21-verification-planning",
+  "privateEvidenceRoot": "~/.codex/evals/outrein/2026-12-21-verification-planning",
   "cleanup": {
     "time": 1797852192.0547462,
     "cacheClear": {

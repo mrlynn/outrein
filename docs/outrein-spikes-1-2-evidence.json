@@ -41,7 +41,7 @@
     },
     "modelDownload": {
       "repo": "mlx-community/Qwen3-1.7B-4bit",
-      "path": "/Users/michael.lynn/.omlx/models/Qwen3-1.7B-4bit",
+      "path": "~/.omlx/models/Qwen3-1.7B-4bit",
       "purpose": "OMLX compatibility and small-model baseline",
       "files": [
         {

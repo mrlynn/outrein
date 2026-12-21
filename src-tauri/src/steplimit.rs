@@ -131,14 +131,21 @@ pub struct ShellRecovery {
 
 impl ShellRecovery {
     pub fn previous_failure(&self, name: &str, arguments: &serde_json::Value) -> Option<&str> {
-        self.failed.as_ref().filter(|(args, _)| name == "run_shell" && args == arguments)
+        self.failed
+            .as_ref()
+            .filter(|(args, _)| name == "run_shell" && args == arguments)
             .map(|(_, output)| output.as_str())
     }
 
     pub fn observe(&mut self, name: &str, args: &serde_json::Value, ok: bool, output: &str) {
         if name == "run_shell" && !ok && output.contains(crate::tools::SHELL_SYNTAX_NOTE) {
             self.failed = Some((args.clone(), output.to_owned()));
-        } else if ok && !matches!(name, "read_file" | "list_dir" | "grep" | "glob" | "search_code") {
+        } else if ok
+            && !matches!(
+                name,
+                "read_file" | "list_dir" | "grep" | "glob" | "search_code"
+            )
+        {
             self.failed = None;
         }
     }
@@ -259,13 +266,34 @@ mod tests {
         r.observe("run_shell", &args, false, "test failed");
         assert!(r.previous_failure("run_shell", &args).is_none());
         r.observe("run_shell", &args, false, crate::tools::SHELL_SYNTAX_NOTE);
-        r.observe("read_file", &serde_json::json!({"path":"x.py"}), true, "source");
+        r.observe(
+            "read_file",
+            &serde_json::json!({"path":"x.py"}),
+            true,
+            "source",
+        );
         assert!(r.previous_failure("run_shell", &args).is_some());
-        assert!(r.previous_failure("run_shell", &serde_json::json!({"command":"python3 fixed.py"})).is_none());
+        assert!(
+            r.previous_failure(
+                "run_shell",
+                &serde_json::json!({"command":"python3 fixed.py"})
+            )
+            .is_none()
+        );
         assert!(r.previous_failure("other", &args).is_none());
-        r.observe("write_file", &serde_json::json!({"path":"x.py"}), false, "denied");
+        r.observe(
+            "write_file",
+            &serde_json::json!({"path":"x.py"}),
+            false,
+            "denied",
+        );
         assert!(r.previous_failure("run_shell", &args).is_some());
-        r.observe("write_file", &serde_json::json!({"path":"x.py"}), true, "written");
+        r.observe(
+            "write_file",
+            &serde_json::json!({"path":"x.py"}),
+            true,
+            "written",
+        );
         assert!(r.previous_failure("run_shell", &args).is_none());
     }
 

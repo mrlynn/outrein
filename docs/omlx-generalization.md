@@ -71,4 +71,4 @@ After inference stopped, 866 regenerable SSD-cache entries were cleared. Free di
 
 The current stack should not be treated as qualified for unattended general developer work on the strength of the earlier 12/12 result. These tasks are now observed diagnostic cases; future tuning must be followed by another genuinely fresh suite.
 
-[Machine-readable evidence](omlx-generalization-evidence.json) includes every attempt and its completion state. The private reproducibility bundle, fixtures, references, logs, workspaces, and manifests are retained at `/Users/michael.lynn/.codex/evals/outrein/2026-12-21-generalization/`. Only new qualification assets and reports were added; the runtime and refined UI were preserved.
+[Machine-readable evidence](omlx-generalization-evidence.json) includes every attempt and its completion state. The private reproducibility bundle, fixtures, references, logs, workspaces, and manifests are retained at `~/.codex/evals/outrein/2026-12-21-generalization/`. Only new qualification assets and reports were added; the runtime and refined UI were preserved.

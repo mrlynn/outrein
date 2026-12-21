@@ -50,4 +50,4 @@ There will be no post-result runtime tuning, evaluator relaxation, or extra scor
 
 Two repeats measure some repeatability, not statistical reliability. Public repository training overlap is unknown. A seeded bug may be easier for a model familiar with upstream source. These five tasks cannot establish general developer autonomy, security assurance, or performance on large repositories.
 
-Private evidence: `/Users/michael.lynn/.codex/evals/outrein/2026-12-21-generalization/`. Runtime freeze, repository identity, evaluator validation, behavior probes, and the inference manifest remain there for reproduction.
+Private evidence: `~/.codex/evals/outrein/2026-12-21-generalization/`. Runtime freeze, repository identity, evaluator validation, behavior probes, and the inference manifest remain there for reproduction.

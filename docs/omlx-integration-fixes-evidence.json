@@ -27,7 +27,7 @@
         "sha256": "0ea3484a221d674b60c604ea20cb5e5418a2cfd9e61df72c0d7fb5b1622ff5b4"
       }
     ],
-    "path": "/Users/michael.lynn/.omlx/models/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+    "path": "~/.omlx/models/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
     "metadataFiles": {
       ".gitattributes": {
         "bytes": 1570,
@@ -110,7 +110,7 @@
     "think.omlx::Qwen3-Coder-30B-A3B-Instruct-4bit": "false"
   },
   "fixtureManifestSha256": "651971be47d70c1e6215ea2c0f8c90b1a3fc12a2cfc0effe27192eb76dc69824",
-  "privateBundle": "/Users/michael.lynn/.codex/evals/outrein/2026-12-21-omlx-fixes",
+  "privateBundle": "~/.codex/evals/outrein/2026-12-21-omlx-fixes",
   "tests": {
     "rust": {
       "passed": 881,

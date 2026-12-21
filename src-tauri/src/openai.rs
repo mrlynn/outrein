@@ -1032,7 +1032,7 @@ mod tests {
         tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = [0u8; 4096];
-            socket.read(&mut request).await.unwrap();
+            let _read = socket.read(&mut request).await.unwrap();
             socket
                 .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 1000\r\n\r\npartial error")
                 .await

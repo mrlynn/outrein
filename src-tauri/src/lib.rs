@@ -122,6 +122,9 @@ use db::{Conversation, Message};
 use error::{AppError, AppResult};
 use tools::Permission;
 
+/// When a context window was measured, the window chosen, and the model's own limit.
+type CtxWindowEntry = (std::time::Instant, (u32, Option<u32>));
+
 pub struct AppState {
     db: Mutex<Connection>,
     http: reqwest::Client,
@@ -142,7 +145,7 @@ pub struct AppState {
     vision_caps: Mutex<HashMap<String, Vec<String>>>,
     /// The automatic context window per model key, and the model's own
     /// limit. Cached for one minute and refreshed with the model catalog.
-    ctx_windows: Mutex<HashMap<String, (std::time::Instant, (u32, Option<u32>))>>,
+    ctx_windows: Mutex<HashMap<String, CtxWindowEntry>>,
     /// Images an image tool made, keyed by tool call id, until the call's
     /// result message is saved.
     tool_images: Mutex<HashMap<String, Vec<String>>>,

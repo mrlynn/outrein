@@ -390,7 +390,7 @@
     "Run traces do not isolate model output from OMLX parsing; wire-level diagnostics remain necessary.",
     "These tasks have now been inspected and must not be presented as fresh held-out tasks in a future tuning round."
   ],
-  "privateEvidenceDirectory": "/Users/michael.lynn/.codex/evals/outrein/2026-12-21-generalization",
+  "privateEvidenceDirectory": "~/.codex/evals/outrein/2026-12-21-generalization",
   "protocolAudit": {
     "unexecutedToolMarkupResponsesDuringNormalRuns": 9,
     "affectedNormalRuns": 3,

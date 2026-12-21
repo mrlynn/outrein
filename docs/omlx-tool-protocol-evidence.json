@@ -653,5 +653,5 @@
       "Qwen3-Coder-30B-A3B-Instruct-4bit"
     ]
   },
-  "privateEvidenceDirectory": "/Users/michael.lynn/.codex/evals/outrein/2026-12-21-tool-protocol"
+  "privateEvidenceDirectory": "~/.codex/evals/outrein/2026-12-21-tool-protocol"
 }
