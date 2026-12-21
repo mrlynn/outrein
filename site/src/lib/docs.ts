@@ -19,8 +19,8 @@ export const DOC_GROUPS: DocGroup[] = [
   {
     title: "Start here",
     pages: [
-      { slug: "getting-started", title: "Getting started", description: "Install Outrein, connect a model server, pick a model and send your first message." },
-      { slug: "model-servers", title: "Model servers", description: "Ollama, LM Studio, MLX, oMLX and any other OpenAI-compatible server, and how Outrein talks to each." },
+      { slug: "getting-started", title: "Getting started", description: "Install Outrein, get a model for the built-in engine or connect a server, and send your first message." },
+      { slug: "model-servers", title: "Model servers", description: "The built-in engine, Ollama, LM Studio, MLX, oMLX and any other OpenAI-compatible server, and how Outrein talks to each." },
     ],
   },
   {

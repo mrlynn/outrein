@@ -44,7 +44,7 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     aka: ["backend::model"],
     definition:
-      "How Outrein names a model: the server's id, two colons, then the model, such as `ollama::qwen3:8b` or `lmstudio::…`. The command line takes these with `-m`. `outrein list models` prints them.",
+      "How Outrein names a model: the server's id, two colons, then the model, such as `engine::Qwen3-8B-Q4_K_M`, `ollama::qwen3:8b` or `lmstudio::…`. The command line takes these with `-m`. `outrein list models` prints them.",
   },
   {
     id: "bake-off",
@@ -59,6 +59,14 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     definition:
       "A project's short page of status, key facts and decisions, kept at `pages/brief.md` in its [wiki](#wiki). Every chat in the project reads it first. Chats and [Sleep](#sleep) keep it current. See [Projects](/docs/projects#the-brief).",
+  },
+  {
+    id: "built-in-engine",
+    term: "Built-in engine",
+    kind: "outrein",
+    aka: ["engine::"],
+    definition:
+      "The [llama.cpp](#llama-cpp) server that ships inside Outrein, so [GGUF](#gguf) models run with nothing else installed: Metal on Apple silicon, CPU on Intel. Its models are named `engine::<file>`. See [Built-in engine](/docs/model-servers#built-in-engine).",
   },
   {
     id: "card",
@@ -523,7 +531,7 @@ export const GLOSSARY: Term[] = [
     term: "llama.cpp",
     kind: "local",
     definition:
-      "The C/C++ inference engine behind GGUF. Its `llama-server` speaks the OpenAI-compatible API, so Outrein can use it as a custom server.",
+      "The C/C++ inference engine behind GGUF. Outrein ships its `llama-server` as the [built-in engine](/docs/model-servers#built-in-engine), and can also use a `llama-server` you run as a custom server.",
   },
   {
     id: "lm-studio",

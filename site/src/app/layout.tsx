@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   title: "Outrein: an agent harness for the models on your Mac",
   description:
-    "Outrein is a native Mac app that wraps open-weight models from Ollama, LM Studio and MLX in a real agent harness: tools with approvals, projects, computer use, side-by-side compare and a lab to see how a model really behaves. Nothing leaves your Mac.",
+    "Outrein is a native Mac app that runs open-weight models with its built-in engine, or from Ollama, LM Studio and MLX, inside a real agent harness: tools with approvals, projects, computer use, side-by-side compare and a lab to see how a model really behaves. Nothing leaves your Mac.",
   icons: { icon: "/brand/favicon.ico", apple: "/brand/tile-180.png" },
   alternates: { canonical: "/" },
   openGraph: { title: "Outrein", description: "An agent harness for the models on your Mac.", images: ["/og.png"], url: SITE, siteName: "Outrein" },

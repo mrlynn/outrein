@@ -1,8 +1,19 @@
-Outrein talks to models through servers you run. It knows two kinds: **Ollama's own API**, and the **OpenAI-compatible API** that LM Studio, MLX, oMLX, llama.cpp, vLLM and many others speak. Models from every server that's on show up in one model picker.
+Outrein runs models itself with its **built-in engine**, and also talks to servers you run. It knows two kinds of server: **Ollama's own API**, and the **OpenAI-compatible API** that LM Studio, MLX, oMLX, llama.cpp, vLLM and many others speak. Models from the engine and from every server that's on show up in one model picker.
+
+## Built-in engine
+
+The app carries [llama.cpp](/docs/glossary#llama-cpp)'s `llama-server`, so it runs [GGUF](/docs/glossary#gguf) models with nothing else installed. On Apple silicon it uses the GPU through Metal. On Intel it uses the CPU.
+
+- **Getting a model.** The Welcome screen and **Settings › Models › Built-in engine** suggest a model sized for this Mac's memory and download it from Hugging Face. In Explore, **Get for Built-in** downloads any GGUF version, including split models and the vision file a model needs to read images. Downloads resume where they stopped, and each file is checked against the Hub's SHA-256 before it's used.
+- **A GGUF you already have.** **Add GGUF file…** puts it in the engine's folder without copying when it can. **Show models folder** opens that folder, and **Delete** removes a model.
+- **How it runs.** It listens only on this Mac, with a key of its own, and starts the first time a model is asked for. One model is loaded at a time, and it sleeps after ten idle minutes. The [context window](/docs/glossary#context-window) follows the Mac's memory: 8K up to 16 GB, 16K up to 32 GB and 32K above. It stops when you quit Outrein.
+- **When it goes wrong.** **Restart** and **Show log** are on the engine's card. After two crashes in ten minutes it stops restarting itself until you press Restart.
+
+Its models are named `engine::` plus the file name, such as `engine::Qwen3-8B-Q4_K_M`. You can switch the engine off in **Settings › Models** if you only want your own servers.
 
 ## How Outrein finds servers
 
-Three servers are built in, each at its usual address. Outrein asks each one for its models and quietly skips any that isn't running, so you can leave them all on.
+Besides the engine, three servers are built in, each at its usual address. Outrein asks each one for its models and quietly skips any that isn't running, so you can leave them all on.
 
 | Server | API | Address |
 | --- | --- | --- |
@@ -14,7 +25,7 @@ Three servers are built in, each at its usual address. Outrein asks each one for
 
 ### Model names
 
-Outrein names every model by its server and the model, joined by two colons: `ollama::qwen3:8b`, `lmstudio::qwen3-8b`, `mlx::mlx-community/Qwen3-8B-4bit`. That's the [backend key](/docs/glossary#backend-key) the [command line](/docs/cli) takes with `-m`.
+Outrein names every model by its server and the model, joined by two colons: `engine::Qwen3-8B-Q4_K_M`, `ollama::qwen3:8b`, `lmstudio::qwen3-8b`, `mlx::mlx-community/Qwen3-8B-4bit`. That's the [backend key](/docs/glossary#backend-key) the [command line](/docs/cli) takes with `-m`.
 
 ## Ollama
 

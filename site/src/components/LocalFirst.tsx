@@ -1,11 +1,11 @@
 import { Box, Typography } from "@mui/material";
 
-const BACKENDS = ["Ollama", "LM Studio", "MLX", "llama.cpp", "vLLM", "Any OpenAI-compatible server"];
+const BACKENDS = ["Built-in engine", "Ollama", "LM Studio", "MLX", "llama.cpp", "vLLM", "Any OpenAI-compatible server"];
 
 const PROMISES: [string, string][] = [
   ["On this Mac", "Chats, memory, wikis, probes, cards and the leaderboard are kept in SQLite on your Mac. Nothing from them is uploaded."],
   ["Out only when you say", "Web search, remote MCP servers and fetching pages are off or on Ask until you choose otherwise, and each request shows as a step."],
-  ["No cloud model needed", "Every feature runs on the models you already have. Add an API key only if you want to point it at a server of your own."],
+  ["No cloud model needed", "Every feature runs on a model on your Mac, either from the built-in engine or a server you already run. Add an API key only if you want to point Outrein at a server of your own."],
 ];
 
 export function Backends() {
