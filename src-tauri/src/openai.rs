@@ -18,6 +18,7 @@ pub struct OpenAiCompat {
     base_url: String,
     api_key: Option<String>,
     http: reqwest::Client,
+    omlx: bool,
 }
 
 #[derive(Deserialize)]
@@ -28,6 +29,69 @@ struct ModelsResponse {
 #[derive(Deserialize)]
 struct ModelEntry {
     id: String,
+    #[serde(default)]
+    owned_by: Option<String>,
+    #[serde(default)]
+    model_type: Option<String>,
+    #[serde(default)]
+    max_model_len: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct ModelStatuses {
+    models: Vec<ModelStatus>,
+}
+
+#[derive(Deserialize)]
+struct ModelStatus {
+    id: String,
+    #[serde(default)]
+    model_type: Option<String>,
+    #[serde(default)]
+    engine_type: Option<String>,
+    #[serde(default)]
+    max_context_window: Option<u64>,
+    #[serde(default)]
+    model_context_length: Option<u64>,
+    #[serde(default)]
+    loaded: bool,
+    #[serde(default)]
+    estimated_size: u64,
+    #[serde(default)]
+    config_model_type: Option<String>,
+}
+
+fn advertised_context(limits: &[Option<u64>]) -> Option<u32> {
+    limits
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|n| *n > 0)
+        .min()
+        .map(|n| n.min(u64::from(u32::MAX)) as u32)
+}
+
+fn capabilities(
+    model_type: Option<&str>,
+    context_length: Option<u32>,
+) -> crate::backend::ModelCapabilities {
+    let (chat, vision, embeddings) = match model_type {
+        Some("llm") => (Some(true), Some(false), Some(false)),
+        Some("vlm") => (Some(true), Some(true), Some(false)),
+        Some("embedding" | "embeddings") => (Some(false), Some(false), Some(true)),
+        Some("reranker" | "audio_tts" | "audio_stt" | "audio_sts") => {
+            (Some(false), Some(false), Some(false))
+        }
+        _ => (None, None, None),
+    };
+    crate::backend::ModelCapabilities {
+        chat,
+        vision,
+        embeddings,
+        tools: None,
+        model_type: model_type.map(str::to_owned),
+        context_length,
+    }
 }
 
 #[derive(Deserialize, Debug)]
@@ -92,12 +156,122 @@ struct PartialCall {
     args: String,
 }
 
+/// Qwen3-Coder on OMLX can emit `ggrep`/`gglob` in raw generation.
+/// Advertise unambiguous wire names instead of repairing unknown returned names.
+/// Keep this request-scoped: custom tools with a conflicting name win unchanged.
+fn tool_wire_names(omlx: bool, model: &str, tools: Option<&[Value]>) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::new();
+    if !omlx || !model.to_ascii_lowercase().contains("qwen3-coder") {
+        return names;
+    }
+    let offered: Vec<&str> = tools
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["function"]["name"].as_str())
+        .collect();
+    for (local, wire) in [("grep", "search_text"), ("glob", "find_paths")] {
+        if offered.contains(&local) && !offered.contains(&wire) {
+            names.insert(local.into(), wire.into());
+        }
+    }
+    names
+}
+
+fn apply_tool_wire_names(body: &mut Value, names: &BTreeMap<String, String>) {
+    fn rename(function: &mut Value, names: &BTreeMap<String, String>) {
+        if let Some(wire) = function["name"].as_str().and_then(|name| names.get(name)) {
+            function["name"] = json!(wire);
+        }
+    }
+    if names.is_empty() {
+        return;
+    }
+    if let Some(tools) = body["tools"].as_array_mut() {
+        for tool in tools {
+            rename(&mut tool["function"], names);
+        }
+    }
+    if let Some(messages) = body["messages"].as_array_mut() {
+        for message in messages.iter_mut() {
+            if let Some(calls) = message.get_mut("tool_calls").and_then(Value::as_array_mut) {
+                for call in calls {
+                    rename(&mut call["function"], names);
+                }
+            }
+        }
+        let note = tool_wire_note(names);
+        if let Some(content) = messages
+            .first_mut()
+            .filter(|m| m["role"] == "system")
+            .and_then(|m| m["content"].as_str().map(str::to_owned))
+        {
+            messages[0]["content"] = json!(format!("{content}\n\n{note}"));
+        } else {
+            messages.insert(0, json!({"role": "system", "content": note}));
+        }
+    }
+}
+
+fn tool_wire_note(names: &BTreeMap<String, String>) -> String {
+    let aliases = names
+        .iter()
+        .map(|(local, wire)| format!("{wire} for {local}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "For tool calls in this session, use the advertised function names: {aliases}. These names refer to the same file tools described elsewhere in the instructions."
+    )
+}
+
+/// Qwen3-Coder uses XML inside the server's native tool protocol. This is
+/// format guidance, not permission to parse or execute XML found in prose.
+fn native_tool_note(tools: Option<&[Value]>) -> String {
+    let mut note = "Native tool-call format: every call must start with <tool_call>, contain <function=NAME> and complete <parameter=KEY>VALUE</parameter> elements, then close </function> and </tool_call>. Use the exact advertised function and parameter names and provide every required argument. Do not emit <name=...> tags or omit the > after a parameter name.".to_string();
+    if tools
+        .into_iter()
+        .flatten()
+        .any(|t| t["function"]["name"] == "list_dir")
+    {
+        note.push_str(" For example, to list the workspace:\n<tool_call>\n<function=list_dir>\n<parameter=path>\n.\n</parameter>\n</function>\n</tool_call>");
+    }
+    note
+}
+
+/// SSE assembly -> schema / unexecuted-markup check -> dispatch OR retry.
+/// Never reconstruct missing values, close partial envelopes, or execute text.
+fn native_protocol_problem(text: &str, calls: &[ToolCall], tools: &[Value]) -> Option<String> {
+    for call in calls {
+        if let Some(error) = &call.parse_error {
+            return Some(format!(
+                "Native tool `{}` has malformed arguments: {error}",
+                call.function.name
+            ));
+        }
+        if let Some(problem) = crate::failures::argument_problem(
+            &call.function.name,
+            &call.function.arguments,
+            Some(tools),
+        ) {
+            return Some(format!(
+                "Native tool `{}` has invalid arguments: {problem}. Supply the required values from the advertised schema.",
+                call.function.name
+            ));
+        }
+    }
+    crate::completion::native_fragment(text, Some(tools)).map(|name| format!(
+        "The server returned an unexecuted native tool-call fragment for `{name}` as answer text. No call in this response was executed. Send one complete native tool call with its required arguments; do not describe or quote the call."
+    ))
+}
+
 impl OpenAiCompat {
     pub fn new(base_url: impl Into<String>, api_key: Option<String>) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            api_key: api_key.filter(|k| !k.is_empty()),
+            api_key: api_key
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty()),
             http: reqwest::Client::new(),
+            omlx: false,
         }
     }
 
@@ -108,29 +282,83 @@ impl OpenAiCompat {
         }
     }
 
-    pub async fn list_models(&self) -> AppResult<Vec<ModelInfo>> {
-        let res: ModelsResponse = self
-            .req(self.http.get(format!("{}/models", self.base_url)))
+    pub fn omlx(base_url: impl Into<String>, api_key: Option<String>) -> Self {
+        Self {
+            omlx: true,
+            ..Self::new(base_url, api_key)
+        }
+    }
+
+    async fn discovery_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> AppResult<T> {
+        let res = self
+            .req(self.http.get(format!("{}/{path}", self.base_url)))
             .timeout(std::time::Duration::from_secs(5))
             .send()
-            .await?
-            .error_for_status()?
-            .json()
             .await?;
-        Ok(res
+        if matches!(res.status().as_u16(), 401 | 403) {
+            return Err(AppError::Other("Authentication rejected. Enter the server's API key in Settings → Models and test again.".into()));
+        }
+        Ok(res.error_for_status()?.json().await?)
+    }
+
+    /// Ordinary OpenAI servers need only /models. OMLX metadata is optional:
+    /// /models (identity) -> /models/status (type + effective limits) -> chat catalog.
+    pub async fn list_models(&self) -> AppResult<(Vec<ModelInfo>, Vec<String>)> {
+        let res: ModelsResponse = self.discovery_json("models").await?;
+        let is_omlx = self.omlx
+            || res
+                .data
+                .iter()
+                .any(|m| m.owned_by.as_deref() == Some("omlx"));
+        let mut warnings = Vec::new();
+        let statuses = if is_omlx {
+            match self.discovery_json::<ModelStatuses>("models/status").await {
+                Ok(s) => s.models,
+                Err(_) => {
+                    warnings.push("OMLX capability details are unavailable. Check the API key and server version. Model types are unknown unless advertised; chat filtering and context limits may be incomplete.".into());
+                    Vec::new()
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        let models = res
             .data
             .into_iter()
-            // LM Studio lists embedding models too; they can't chat.
-            .filter(|m| !m.id.to_ascii_lowercase().contains("embed"))
-            .map(|m| ModelInfo {
-                name: m.id,
-                size: 0,
-                parameter_size: None,
-                family: None,
-                quantization: None,
-                modified_at: None,
+            .filter_map(|m| {
+                let status = statuses.iter().find(|s| s.id == m.id);
+                let model_type = status
+                    .and_then(|s| s.model_type.as_deref())
+                    .or(m.model_type.as_deref())
+                    .or_else(|| status.and_then(|s| s.engine_type.as_deref()));
+                let caps = capabilities(
+                    model_type,
+                    advertised_context(&[
+                        m.max_model_len,
+                        status.and_then(|s| s.max_context_window),
+                        status.and_then(|s| s.model_context_length),
+                    ]),
+                );
+                // Preserve the generic adapter's legacy embedding filter only when
+                // the server has not positively identified a chat model.
+                if caps.chat == Some(false)
+                    || (caps.chat.is_none() && m.id.to_ascii_lowercase().contains("embed"))
+                {
+                    return None;
+                }
+                Some(ModelInfo {
+                    name: m.id,
+                    size: status.map_or(0, |s| s.estimated_size),
+                    parameter_size: None,
+                    family: status.and_then(|s| s.config_model_type.clone()),
+                    quantization: None,
+                    modified_at: None,
+                    loaded: status.is_some_and(|s| s.loaded),
+                    capabilities: caps,
+                })
             })
-            .collect())
+            .collect();
+        Ok((models, warnings))
     }
 
     /// Streams a completion, translating it into the same chunk shape the
@@ -154,13 +382,48 @@ impl OpenAiCompat {
         let mut allow_retry = params.logprobs;
         let mut response_format = params.format.as_ref().and_then(response_format);
         let started = Instant::now();
+        let wire_names = tool_wire_names(self.omlx, model, tools);
+        let check_protocol = self.omlx
+            && model.to_ascii_lowercase().contains("qwen3-coder")
+            && tools.is_some_and(|t| !t.is_empty());
+        let format_note = check_protocol.then(|| native_tool_note(tools));
+        let input_tokens = crate::context::estimate_messages(messages)
+            .saturating_add(
+                tools
+                    .map(|t| {
+                        crate::context::estimate_tokens(
+                            &serde_json::to_string(t).unwrap_or_default(),
+                        )
+                    })
+                    .unwrap_or(0),
+            )
+            .saturating_add(if wire_names.is_empty() {
+                0
+            } else {
+                crate::context::estimate_tokens(&tool_wire_note(&wire_names)) + 32
+            });
+        let input_tokens = input_tokens.saturating_add(
+            format_note
+                .as_deref()
+                .map(crate::context::estimate_tokens)
+                .unwrap_or(0)
+                + if format_note.is_some() { 32 } else { 0 },
+        );
+        let output_tokens =
+            params
+                .num_predict
+                .unwrap_or(params.max_tokens)
+                .min(crate::context::available_output(
+                    params.num_ctx,
+                    input_tokens,
+                ));
         let res = loop {
             let mut body = json!({
                 "model": model,
                 "messages": to_openai_messages(messages),
                 "stream": true,
                 "stream_options": { "include_usage": true },
-                "max_tokens": params.num_predict.unwrap_or(params.max_tokens),
+                "max_tokens": output_tokens,
             });
             if let Some(t) = params.temperature {
                 body["temperature"] = json!(t);
@@ -188,6 +451,15 @@ impl OpenAiCompat {
             if let Some(f) = &response_format {
                 body["response_format"] = f.clone();
             }
+            apply_tool_wire_names(&mut body, &wire_names);
+            if let Some(note) = &format_note {
+                if body["messages"][0]["role"] == "system" {
+                    let content = body["messages"][0]["content"].as_str().unwrap_or("");
+                    body["messages"][0]["content"] = json!(format!("{content}\n\n{note}"));
+                } else if let Some(messages) = body["messages"].as_array_mut() {
+                    messages.insert(0, json!({"role":"system","content":note}));
+                }
+            }
             let request = self
                 .req(
                     self.http
@@ -203,7 +475,7 @@ impl OpenAiCompat {
             };
             if !res.status().is_success() {
                 let status = res.status();
-                let text = res.text().await.unwrap_or_default();
+                let text = ollama::read_error_body(res, cancel).await?;
                 if allow_retry && crate::tokens::mentions_logprobs(&text) {
                     use_logprobs = false;
                     allow_retry = false;
@@ -221,9 +493,11 @@ impl OpenAiCompat {
         };
 
         let mut calls: BTreeMap<usize, PartialCall> = BTreeMap::new();
+        let mut response_text = String::new();
         let mut completion_tokens = None;
         let mut prompt_tokens = None;
         let mut done_reason = None;
+        let mut completed = false;
         let mut buf: Vec<u8> = Vec::new();
         let mut stream = res.bytes_stream();
         'outer: loop {
@@ -242,6 +516,7 @@ impl OpenAiCompat {
                 };
                 let data = data.trim();
                 if data == "[DONE]" {
+                    completed = true;
                     break 'outer;
                 }
                 let chunk: StreamChunk = serde_json::from_str(data)
@@ -259,6 +534,9 @@ impl OpenAiCompat {
                 }
                 for choice in chunk.choices {
                     let text = choice.delta.content.filter(|t| !t.is_empty());
+                    if check_protocol && let Some(text) = &text {
+                        response_text.push_str(text);
+                    }
                     if text.is_some() || choice.logprobs.is_some() {
                         on_chunk(ChatChunk {
                             message: text.map(|text| ChatMessage::text("assistant", text)),
@@ -281,13 +559,32 @@ impl OpenAiCompat {
                         }
                     }
                     if let Some(reason) = choice.finish_reason.filter(|s| !s.is_empty()) {
+                        completed = true;
                         done_reason = Some(reason);
                     }
                 }
             }
         }
 
-        let tool_calls: Vec<ToolCall> = calls
+        // A transport EOF is not a model completion. In particular, never
+        // dispatch assembled tool calls from an interrupted response.
+        if !completed {
+            return Err(AppError::Other(
+                "server stream ended before a completion marker".into(),
+            ));
+        }
+
+        // Some compatible servers overwrite `length` with `tool_calls` after
+        // parsing a truncated tool envelope. Usage at the requested cap is
+        // conservative evidence of exhaustion, regardless of that label.
+        if done_reason.as_deref() == Some("length")
+            || completion_tokens.is_some_and(|used| used >= u64::from(output_tokens))
+        {
+            done_reason = Some("length".into());
+            calls.clear();
+        }
+
+        let mut tool_calls: Vec<ToolCall> = calls
             .into_values()
             .filter(|p| !p.name.is_empty() || !p.args.trim().is_empty())
             .map(|p| {
@@ -295,7 +592,11 @@ impl OpenAiCompat {
                 let name = if p.name.is_empty() {
                     "_invalid".to_string()
                 } else {
-                    p.name
+                    wire_names
+                        .iter()
+                        .find(|(_, wire)| **wire == p.name)
+                        .map(|(local, _)| local.clone())
+                        .unwrap_or(p.name)
                 };
                 ToolCall {
                     id: p.id,
@@ -305,6 +606,34 @@ impl OpenAiCompat {
                 }
             })
             .collect();
+        let protocol_problem = if check_protocol && done_reason.as_deref() != Some("length") {
+            for call in &mut tool_calls {
+                call.normalize();
+            }
+            // The response text still uses advertised wire names.
+            let wire_tools: Vec<Value> = tools
+                .unwrap()
+                .iter()
+                .cloned()
+                .map(|mut t| {
+                    if let Some(wire) = t["function"]["name"]
+                        .as_str()
+                        .and_then(|n| wire_names.get(n))
+                    {
+                        t["function"]["name"] = json!(wire);
+                    }
+                    t
+                })
+                .collect();
+            native_protocol_problem("", &tool_calls, tools.unwrap())
+                .or_else(|| native_protocol_problem(&response_text, &[], &wire_tools))
+        } else {
+            None
+        };
+        if protocol_problem.is_some() {
+            tool_calls.clear();
+            done_reason = Some("tool_protocol_error".into());
+        }
         let elapsed = started.elapsed();
         on_chunk(ChatChunk {
             message: (!tool_calls.is_empty()).then(|| ChatMessage {
@@ -318,7 +647,11 @@ impl OpenAiCompat {
             prompt_eval_count: prompt_tokens,
             done_reason,
             ..Default::default()
-        })
+        })?;
+        if let Some(reason) = protocol_problem {
+            return Err(AppError::ToolProtocol(reason));
+        }
+        Ok(())
     }
 }
 
@@ -409,6 +742,104 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    #[test]
+    fn wire_names_are_scoped_collision_safe_and_preserve_history_ids() {
+        let tools = vec![
+            json!({"type":"function","function":{"name":"grep","parameters":{"type":"object"}}}),
+            json!({"type":"function","function":{"name":"glob"}}),
+        ];
+        assert!(tool_wire_names(false, "Qwen3-Coder", Some(&tools)).is_empty());
+        assert!(tool_wire_names(true, "Qwen3-8B", Some(&tools)).is_empty());
+        assert!(tool_wire_names(true, "Qwen3-Coder", None).is_empty());
+        let names = tool_wire_names(
+            true,
+            "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+            Some(&tools),
+        );
+        let mut body = json!({"tools":tools,"messages":[
+            {"role":"system","content":"Use grep to search."},
+            {"role":"assistant","tool_calls":[{"id":"call1","function":{"name":"grep","arguments":"{\"pattern\":\"glob\"}"}},
+                {"id":"call2","function":{"name":"verify","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"call1","content":"grep matched"}
+        ]});
+        apply_tool_wire_names(&mut body, &names);
+        assert_eq!(body["tools"][0]["function"]["name"], "search_text");
+        assert_eq!(body["tools"][1]["function"]["name"], "find_paths");
+        assert_eq!(
+            body["tools"][0]["function"]["parameters"],
+            tools[0]["function"]["parameters"]
+        );
+        assert!(
+            body["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .starts_with("Use grep to search.")
+        );
+        assert_eq!(
+            body["messages"][1]["tool_calls"][0]["function"]["name"],
+            "search_text"
+        );
+        assert_eq!(
+            body["messages"][1]["tool_calls"][0]["function"]["arguments"],
+            "{\"pattern\":\"glob\"}"
+        );
+        assert_eq!(
+            body["messages"][1]["tool_calls"][1]["function"]["name"],
+            "verify"
+        );
+        assert_eq!(
+            body["messages"][2],
+            json!({"role":"tool","tool_call_id":"call1","content":"grep matched"})
+        );
+        let mut conflicting = tools.clone();
+        conflicting.push(json!({"function":{"name":"search_text"}}));
+        let collision = tool_wire_names(true, "Qwen3-Coder", Some(&conflicting));
+        assert!(!collision.contains_key("grep"));
+        assert_eq!(collision.get("glob").unwrap(), "find_paths");
+    }
+
+    #[tokio::test]
+    async fn omlx_maps_only_exact_advertised_names_after_fragment_assembly() {
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"search_\",\"arguments\":\"{}\"}},{\"index\":1,\"function\":{\"name\":\"ggrep\",\"arguments\":\"{}\"}},{\"index\":2,\"function\":{\"name\":\"find_paths\",\"arguments\":\"{}\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"text\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+        );
+        for offered in [true, false] {
+            let url = serve_once(body).await;
+            let tools = vec![
+                json!({"function":{"name":"grep"}}),
+                json!({"function":{"name":"glob"}}),
+            ];
+            let mut calls = Vec::new();
+            OpenAiCompat::omlx(url, None)
+                .chat_stream(
+                    "Qwen3-Coder-30B-A3B-Instruct-4bit",
+                    &[],
+                    offered.then_some(tools.as_slice()),
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |ch| {
+                        if let Some(m) = ch.message {
+                            calls.extend(m.tool_calls.unwrap_or_default());
+                        }
+                        Ok(())
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                calls[0].function.name,
+                if offered { "grep" } else { "search_text" }
+            );
+            assert_eq!(calls[0].id.as_deref(), Some("a"));
+            assert_eq!(calls[1].function.name, "ggrep");
+            assert_eq!(
+                calls[2].function.name,
+                if offered { "glob" } else { "find_paths" }
+            );
+        }
+    }
+
     async fn serve_once(body: &'static str) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -424,6 +855,62 @@ mod tests {
             sock.write_all(resp.as_bytes()).await.unwrap();
         });
         format!("http://{addr}/v1")
+    }
+
+    #[tokio::test]
+    async fn usage_at_output_cap_withholds_calls_even_when_server_says_tool_calls() {
+        for (used, reason, expected_length) in [
+            (Some(31), "tool_calls", false),
+            (Some(32), "tool_calls", true),
+            (Some(33), "tool_calls", true),
+            (Some(32), "stop", true),
+            (None, "length", true),
+            (None, "tool_calls", false),
+        ] {
+            let body = format!(
+                "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                json!({
+                    "choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c", "function": {"name": "write_file", "arguments": "{}"}}]}, "finish_reason": reason}]
+                }),
+                json!({"choices":[], "usage": {"completion_tokens": used}})
+            );
+            let url = serve_once(Box::leak(body.into_boxed_str())).await;
+            let c = OpenAiCompat::new(url, None);
+            let params = crate::context::GenParams {
+                num_predict: Some(32),
+                ..Default::default()
+            };
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let mut calls = Vec::new();
+            let mut reason = None;
+            c.chat_stream(
+                "m",
+                &[ChatMessage::text("user", "hi")],
+                Some(&[]),
+                &params,
+                &cancel,
+                |ch| {
+                    if let Some(m) = ch.message {
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    if ch.done {
+                        reason = ch.done_reason;
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                reason.as_deref(),
+                Some(if expected_length {
+                    "length"
+                } else {
+                    "tool_calls"
+                })
+            );
+            assert_eq!(calls.is_empty(), expected_length);
+        }
     }
 
     #[tokio::test]
@@ -480,6 +967,97 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("model not loaded"));
+    }
+
+    #[tokio::test]
+    async fn premature_eof_never_completes_or_dispatches_tools() {
+        for body in [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Partial\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"a\\\",\\\"content\\\":\\\"b\\\"}\"}}]}}]}\n\n",
+        ] {
+            let url = serve_once(body).await;
+            let mut completed = false;
+            let mut calls = Vec::new();
+            let err = OpenAiCompat::new(url, None)
+                .chat_stream(
+                    "m",
+                    &[],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        completed |= chunk.done;
+                        if let Some(message) = chunk.message {
+                            calls.extend(message.tool_calls.unwrap_or_default());
+                        }
+                        Ok(())
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("completion marker"));
+            assert!(!completed);
+            assert!(calls.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_finish_reason_is_a_completion_without_done_sentinel() {
+        let url = serve_once(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\n",
+        ).await;
+        let mut completed = false;
+        OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    completed |= chunk.done;
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert!(completed);
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_a_stalled_http_error_body() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (ready, received) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 4096];
+            socket.read(&mut request).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 1000\r\n\r\npartial error")
+                .await
+                .unwrap();
+            let _ = ready.send(());
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            received.await.unwrap();
+            // Let the client consume the headers and block on the body, so
+            // this exercises body cancellation rather than header cancellation.
+            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let client = OpenAiCompat::new(format!("http://{addr}/v1"), None);
+        let params = GenParams::default();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.chat_stream("m", &[], None, &params, &cancel, |_| Ok(())),
+        )
+        .await
+        .expect("Stop must not wait for the error body");
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
     }
 
     #[test]
@@ -546,5 +1124,301 @@ mod tests {
             "{\"path\":\".\"}"
         );
         assert_eq!(v[1]["tool_call_id"], "c1");
+    }
+    async fn discovery_server(
+        responses: Vec<(&str, u16, String)>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let responses: Vec<_> = responses
+            .into_iter()
+            .map(|(p, s, b)| (p.to_owned(), s, b))
+            .collect();
+        let task = tokio::spawn(async move {
+            for (path, status, body) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                loop {
+                    let mut chunk = [0; 4096];
+                    let n = socket.read(&mut chunk).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                    if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let request = String::from_utf8(request).unwrap();
+                assert!(request.starts_with(&format!("GET /v1/{path} ")));
+                assert!(
+                    request
+                        .to_ascii_lowercase()
+                        .contains("authorization: bearer test-key\r\n")
+                );
+                let response = format!(
+                    "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{addr}/v1"), task)
+    }
+
+    #[tokio::test]
+    async fn omlx_discovery_filters_modalities_and_respects_effective_context() {
+        let models = json!({"data": [
+            {"id":"text", "max_model_len":40960}, {"id":"eyes"},
+            {"id":"voice"}, {"id":"ears"}, {"id":"vectors"}, {"id":"rank"},
+            {"id":"future"}, {"id":"embed-in-chat-name"}
+        ]});
+        let status = json!({"models": [
+            {"id":"text", "model_type":"llm", "loaded":true, "estimated_size":1000, "max_context_window":16384, "model_context_length":40960},
+            {"id":"eyes", "model_type":"vlm", "model_context_length":32768},
+            {"id":"voice", "model_type":"audio_tts"}, {"id":"ears", "model_type":"audio_stt"},
+            {"id":"vectors", "model_type":"embedding"}, {"id":"rank", "model_type":"reranker"},
+            {"id":"future", "model_type":"new-type"}, {"id":"embed-in-chat-name", "model_type":"llm"}
+        ]});
+        let (url, task) = discovery_server(vec![
+            ("models", 200, models.to_string()),
+            ("models/status", 200, status.to_string()),
+        ])
+        .await;
+        let mut list = crate::backend::list_all(vec![crate::backend::BackendConfig {
+            id: "omlx".into(),
+            name: "OMLX".into(),
+            kind: crate::backend::Kind::Omlx,
+            base_url: url,
+            api_key: Some(" test-key ".into()),
+            enabled: true,
+            builtin: true,
+        }])
+        .await;
+        task.await.unwrap();
+        assert!(list.unreachable.is_empty());
+        assert!(list.warnings.is_empty());
+        assert_eq!(
+            list.models
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            ["text", "eyes", "future", "embed-in-chat-name"]
+        );
+        assert_eq!(list.models[0].capabilities.context_length, Some(16384));
+        assert_eq!(list.models[0].capabilities.vision, Some(false));
+        assert_eq!(list.models[1].capabilities.vision, Some(true));
+        assert_eq!(list.models[2].capabilities.chat, None);
+        assert!(list.models.iter().all(|m| m.capabilities.tools.is_none()));
+        crate::backend::annotate_runtime(&mut list, &Default::default(), &[], None);
+        assert!(
+            list.models[0].loaded,
+            "Ollama annotations must preserve OMLX runtime metadata"
+        );
+    }
+
+    #[tokio::test]
+    async fn generic_discovery_does_not_require_omlx_endpoints() {
+        let (url, task) = discovery_server(vec![(
+            "models",
+            200,
+            json!({"data":[{"id":"plain","max_model_len":8192},{"id":"embed-small"}]}).to_string(),
+        )])
+        .await;
+        let (models, warnings) = OpenAiCompat::new(url, Some("test-key".into()))
+            .list_models()
+            .await
+            .unwrap();
+        task.await.unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].capabilities.chat, None);
+        assert_eq!(models[0].capabilities.context_length, Some(8192));
+        assert!(warnings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn custom_omlx_discovery_warns_on_missing_or_unreadable_metadata() {
+        for (status, body) in [(404, "{}"), (403, "{}"), (200, "invalid json")] {
+            let (url, task) = discovery_server(vec![
+                (
+                    "models",
+                    200,
+                    json!({"data":[{"id":"model","owned_by":"omlx","max_model_len":40960}]})
+                        .to_string(),
+                ),
+                ("models/status", status, body.into()),
+            ])
+            .await;
+            let (models, warnings) = OpenAiCompat::new(url, Some("test-key".into()))
+                .list_models()
+                .await
+                .unwrap();
+            task.await.unwrap();
+            assert_eq!(models.len(), 1);
+            assert_eq!(models[0].capabilities.chat, None);
+            assert_eq!(models[0].capabilities.context_length, Some(40960));
+            assert_eq!(warnings.len(), 1);
+            assert!(!warnings[0].contains("test-key"));
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_authentication_error_is_actionable_and_does_not_echo_credentials() {
+        let (url, task) = discovery_server(vec![("models", 401, "test-key".into())]).await;
+        let error = OpenAiCompat::omlx(url, Some("test-key".into()))
+            .list_models()
+            .await
+            .unwrap_err()
+            .to_string();
+        task.await.unwrap();
+        assert!(error.contains("API key"));
+        assert!(!error.contains("test-key"));
+    }
+
+    #[test]
+    fn context_metadata_ignores_unknown_limits_and_never_exceeds_a_known_limit() {
+        assert_eq!(advertised_context(&[None, Some(0)]), None);
+        assert_eq!(
+            advertised_context(&[Some(40960), Some(8192), Some(0)]),
+            Some(8192)
+        );
+        assert_eq!(advertised_context(&[Some(u64::MAX)]), Some(u32::MAX));
+        assert_eq!(advertised_context(&[Some(1024)]), Some(1024));
+    }
+
+    fn protocol_tools() -> Vec<Value> {
+        vec![
+            json!({"function":{"name":"read_file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}),
+            json!({"function":{"name":"write_file","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}}),
+            json!({"function":{"name":"ping","parameters":{"type":"object","properties":{}}}}),
+        ]
+    }
+
+    #[test]
+    fn native_protocol_validates_required_arguments_without_reconstructing_them() {
+        let tools = protocol_tools();
+        for args in [
+            json!({}),
+            json!({"path":null}),
+            json!({"path":3}),
+            json!([]),
+        ] {
+            let calls = vec![ToolCall::ok("read_file", args)];
+            assert!(native_protocol_problem("", &calls, &tools).is_some());
+        }
+        assert!(
+            native_protocol_problem(
+                "",
+                &[ToolCall::ok("read_file", json!({"path":"TASK.md"}))],
+                &tools
+            )
+            .is_none()
+        );
+        assert!(native_protocol_problem("", &[ToolCall::ok("ping", json!({}))], &tools).is_none());
+        let mut broken = ToolCall::ok("read_file", json!({}));
+        broken.parse_error = Some("invalid JSON".into());
+        assert!(
+            native_protocol_problem("", &[broken], &tools)
+                .unwrap()
+                .contains("malformed")
+        );
+    }
+
+    #[test]
+    fn native_protocol_rejects_unexecuted_markup_but_preserves_documentation() {
+        let tools = protocol_tools();
+        let fragment = "<function=read_file>\n<parameter=path>\nTASK.md\n</parameter>\n</function>\n</tool_call>";
+        for text in [
+            fragment.to_string(),
+            format!("I will read the task.\n\n{fragment}"),
+            format!("<tool_call>\n{fragment}"),
+        ] {
+            assert!(native_protocol_problem(&text, &[], &tools).is_some());
+        }
+        for text in [
+            format!("Here is an example:\n```xml\n{fragment}\n```"),
+            format!("~~~xml\n{fragment}\n~~~"),
+            "The `<function=read_file>` tag names the function.".into(),
+            "<function=not_offered> is documentation.".into(),
+            "Done. The tests passed.".into(),
+        ] {
+            assert!(
+                native_protocol_problem(&text, &[], &tools).is_none(),
+                "{text}"
+            );
+        }
+        assert!(!native_tool_note(Some(&tools)).contains("<function=list_dir>"));
+    }
+
+    #[tokio::test]
+    async fn omlx_rejects_an_entire_malformed_batch_before_dispatch_and_retains_usage() {
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"forbidden.txt\\\",\\\"content\\\":\\\"no\\\"}\"}},{\"index\":1,\"function\":{\"name\":\"read_file\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: {\"usage\":{\"completion_tokens\":23,\"prompt_tokens\":50}}\n\ndata: [DONE]\n\n"
+        );
+        let mut calls = Vec::new();
+        let mut stats = crate::ollama::TurnStats::default();
+        let result = OpenAiCompat::omlx(serve_once(body).await, None)
+            .chat_stream(
+                "Qwen3-Coder",
+                &[],
+                Some(&protocol_tools()),
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    stats.observe(&chunk);
+                    if let Some(m) = chunk.message {
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+        assert!(
+            matches!(result, Err(AppError::ToolProtocol(ref why)) if why.contains("missing `path`"))
+        );
+        assert!(calls.is_empty());
+        assert_eq!(stats.eval_count, Some(23));
+        assert_eq!(stats.done_reason.as_deref(), Some("tool_protocol_error"));
+    }
+
+    #[tokio::test]
+    async fn omlx_markup_check_is_scoped_and_never_overrides_output_exhaustion() {
+        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"<function=read_file>\\n<parameter=path>\\nTASK.md\\n</parameter>\\n</function>\\n</tool_call>\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":32}}\n\ndata: [DONE]\n\n";
+        for (omlx, offered, cap, rejected) in [
+            (true, true, 64, true),
+            (false, true, 64, false),
+            (true, false, 64, false),
+            (true, true, 32, false),
+        ] {
+            let url = serve_once(body).await;
+            let client = if omlx {
+                OpenAiCompat::omlx(url, None)
+            } else {
+                OpenAiCompat::new(url, None)
+            };
+            let mut done = None;
+            let tools = protocol_tools();
+            let result = client
+                .chat_stream(
+                    "Qwen3-Coder",
+                    &[],
+                    offered.then_some(tools.as_slice()),
+                    &GenParams {
+                        num_predict: Some(cap),
+                        ..Default::default()
+                    },
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        if chunk.done {
+                            done = chunk.done_reason;
+                        }
+                        Ok(())
+                    },
+                )
+                .await;
+            assert_eq!(matches!(result, Err(AppError::ToolProtocol(_))), rejected);
+            if cap == 32 {
+                assert_eq!(done.as_deref(), Some("length"));
+            }
+        }
     }
 }

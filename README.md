@@ -10,7 +10,7 @@
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-555)](#install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
-A native Mac app for learning how an agent harness and a local model behave together. Point it at Ollama, or at LM Studio, MLX, or any OpenAI-compatible server such as llama.cpp or vLLM. The probes, the cards, and the leaderboard stay on this machine. Nothing from those tools is uploaded.
+A native Mac app for learning how an agent harness and a local model behave together. Point it at Ollama, OMLX, LM Studio, MLX, or any OpenAI-compatible server such as llama.cpp or vLLM. The probes, the cards, and the leaderboard stay on this machine. Nothing from those tools is uploaded.
 
 Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite.
 
@@ -60,7 +60,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **The original four product steps and local-model phases 1–5 are built** (signing is ready but off until there's a Developer ID).
 
-- **One model picker across servers**: Ollama, LM Studio and MLX (`mlx_lm.server`) out of the box, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …) with an optional API key. Servers that aren't running are skipped
+- **One model picker across servers**: Ollama, OMLX, LM Studio and MLX (`mlx_lm.server`) presets, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …). In Settings → Models, enable OMLX, enter its URL (default `http://localhost:8000/v1`) and API key, test the connection, then save. Testing does not save or enable a server. OMLX discovery excludes known audio-only, embedding and reranking models and uses advertised context limits. Missing capability metadata remains unknown. Existing servers and credentials are preserved; the new OMLX preset starts disabled. Servers that aren't running are reported and skipped
 - Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
 - **Agent mode** (the Tools switch): the model can call tools in a loop until it has an answer
   - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
@@ -125,7 +125,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | ← / → | Previous / next step, on the Runs debugger |
 | Space | Play or pause the Runs debugger |
 
-Paste, drop or attach images in the composer to ask a vision model about them. Ollama's own capability list decides which models can see, with a name check for OpenAI-compatible servers. A model that can't see is told so before anything is sent, and Explore marks the models that read images. Runs keep a short note in place of each image, and forking a step puts the images back from the chat. When subagents are on, the `delegate` tool can pass the message's images to a subagent whose model can see.
+Paste, drop or attach images in the composer to ask a vision model about them. Ollama's capability list and OMLX's model types decide which models can see; servers without capability metadata fall back to a name check. A model that can't see is told so before anything is sent, and Explore marks the models that read images. Runs keep a short note in place of each image, and forking a step puts the images back from the chat. When subagents are on, the `delegate` tool can pass the message's images to a subagent whose model can see.
 
 When the agent asks to run a tool, Return allows it once and Esc denies it. Right-click or double-click a chat in the sidebar to rename it.
 

@@ -121,6 +121,36 @@ pub fn repeat_note(times: u32) -> String {
     )
 }
 
+/// One failed syntax command is remembered across reads, but not across edits
+/// or another successful operation that may have changed the workspace.
+/// Suppression is a failed attempt, not a successful cached tool execution.
+#[derive(Default)]
+pub struct ShellRecovery {
+    failed: Option<(serde_json::Value, String)>,
+}
+
+impl ShellRecovery {
+    pub fn previous_failure(&self, name: &str, arguments: &serde_json::Value) -> Option<&str> {
+        self.failed.as_ref().filter(|(args, _)| name == "run_shell" && args == arguments)
+            .map(|(_, output)| output.as_str())
+    }
+
+    pub fn observe(&mut self, name: &str, args: &serde_json::Value, ok: bool, output: &str) {
+        if name == "run_shell" && !ok && output.contains(crate::tools::SHELL_SYNTAX_NOTE) {
+            self.failed = Some((args.clone(), output.to_owned()));
+        } else if ok && !matches!(name, "read_file" | "list_dir" | "grep" | "glob" | "search_code") {
+            self.failed = None;
+        }
+    }
+}
+
+/// A recovery asks for one small call; it must not get another full-size loop.
+pub const RECOVERY_OUTPUT_LIMIT: u32 = 2048;
+
+pub fn generation_recovery_nudge() -> String {
+    "\n\nYour previous response exhausted its output budget. Its text and all proposed tool calls were discarded; none of those calls executed. Resume from the last confirmed tool results. This recovery response has at most 2,048 output tokens (or your lower configured limit). Take one small step: emit exactly one tool call, then wait for its result. Do not generate a batch or repeat calls within the response. If the task is already complete, give a concise final answer. Completion still requires the configured acceptance check.".into()
+}
+
 /// The system prompt's order for the last step of a turn stopped for looping.
 pub fn loop_nudge() -> String {
     "\n\nYou have been repeating the same tool calls and getting the same results, so tools are off for this step. \
@@ -220,6 +250,23 @@ mod tests {
         r.record("read_file", &args, "x");
         assert_eq!(r.record("read_file", &args, "x"), 4);
         assert!(r.stuck());
+    }
+
+    #[test]
+    fn syntax_recovery_requires_changed_command_or_workspace() {
+        let mut r = ShellRecovery::default();
+        let args = serde_json::json!({"command":"python3 -c broken"});
+        r.observe("run_shell", &args, false, "test failed");
+        assert!(r.previous_failure("run_shell", &args).is_none());
+        r.observe("run_shell", &args, false, crate::tools::SHELL_SYNTAX_NOTE);
+        r.observe("read_file", &serde_json::json!({"path":"x.py"}), true, "source");
+        assert!(r.previous_failure("run_shell", &args).is_some());
+        assert!(r.previous_failure("run_shell", &serde_json::json!({"command":"python3 fixed.py"})).is_none());
+        assert!(r.previous_failure("other", &args).is_none());
+        r.observe("write_file", &serde_json::json!({"path":"x.py"}), false, "denied");
+        assert!(r.previous_failure("run_shell", &args).is_some());
+        r.observe("write_file", &serde_json::json!({"path":"x.py"}), true, "written");
+        assert!(r.previous_failure("run_shell", &args).is_none());
     }
 
     #[test]

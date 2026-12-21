@@ -3,8 +3,8 @@
 //! would only fail on them.
 //!
 //! Ollama reports `vision` among a model's capabilities, so that is the first
-//! answer. OpenAI-compatible servers have no standard flag, so their models fall
-//! back to a name check. A per-model setting (`vision.<model key>`) overrides both.
+//! answer. OMLX reports model types; other OpenAI-compatible servers without
+//! capability metadata fall back to a name check. A per-model setting (`vision.<model key>`) overrides both.
 
 use std::path::Path;
 
@@ -42,7 +42,7 @@ pub enum VisionMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VisionSource {
-    /// Ollama listed `vision` in the model's capabilities.
+    /// The server advertised whether the model supports vision.
     Server,
     /// Guessed from the model name.
     Name,
@@ -187,7 +187,22 @@ pub async fn detect(state: &AppState, model_key: &str) -> AppResult<Vision> {
                 },
             }
         }
-        Client::OpenAi(_) => None,
+        Client::OpenAi(server) => {
+            let supported = server
+                .list_models()
+                .await
+                .ok()
+                .and_then(|(models, _)| models.into_iter().find(|m| m.name == name))
+                .and_then(|m| m.capabilities.vision);
+            if let Some(supported) = supported {
+                return Ok(Vision {
+                    supported,
+                    source: VisionSource::Server,
+                    mode,
+                });
+            }
+            None
+        }
     };
     Ok(resolve(mode, caps.as_deref(), &name))
 }

@@ -671,6 +671,15 @@ struct RunCmd {
     /// With `--review on --edits apply`: commit the applied files with this message.
     #[arg(long, value_name = "MESSAGE")]
     commit: Option<String>,
+    /// Exit 3 unless the run finishes and its configured profile check passes.
+    #[arg(long)]
+    require_verified: bool,
+    /// Acceptance command for this run, even without edits. Receives OUTREIN_ANSWER_FILE; implies --require-verified.
+    #[arg(long, value_name = "COMMAND")]
+    check: Option<String>,
+    /// Repair attempts after an acceptance failure (0 to 10).
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(0..=10))]
+    check_retries: u32,
     /// Chat without tools.
     #[arg(long)]
     no_tools: bool,
@@ -1133,6 +1142,8 @@ struct ToolCallSummary {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RunResult {
+    /// Execution ending and check evidence are distinct from transport-level `ok`.
+    completion: crate::completion::Completion,
     conversation_id: String,
     model: String,
     /// The last assistant reply of the turn.
@@ -1160,6 +1171,15 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         None | Some("-") => read_text("-")?,
         Some(text) => text.to_string(),
     };
+    if cmd
+        .check
+        .as_ref()
+        .is_some_and(|command| command.trim().is_empty())
+    {
+        return Err(AppError::Other(
+            "--check must name a nonempty acceptance command".into(),
+        ));
+    }
     if prompt.trim().is_empty() {
         return Err(AppError::Other("the prompt is empty".into()));
     }
@@ -1263,10 +1283,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             EditsArg::Reject => EditsPolicy::Reject,
         },
     };
+    let completion = Arc::new(std::sync::Mutex::new(None::<crate::completion::Completion>));
     let tps = Arc::new(std::sync::Mutex::new(None::<f64>));
     let limit = Arc::new(std::sync::Mutex::new(None::<usize>));
     let looping = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let channel: Channel<agent::ChatEvent> = {
+        let completion = completion.clone();
         let tps = tps.clone();
         let limit = limit.clone();
         let looping = looping.clone();
@@ -1275,6 +1297,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let command = out.command;
         Channel::new(move |body| {
             if let InvokeResponseBody::Json(raw) = &body {
+                if let Ok(event) = serde_json::from_str::<Value>(raw)
+                    && event["event"] == "finished"
+                    && let Ok(value) = serde_json::from_value(event["data"]["completion"].clone())
+                {
+                    *completion.lock().unwrap() = Some(value);
+                }
                 if let Some(rate) = finished_rate(raw) {
                     *tps.lock().unwrap() = rate;
                 }
@@ -1368,6 +1396,21 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             None => inner.await,
         }
     };
+    let run = async {
+        match &cmd.check {
+            Some(command) => {
+                crate::verify::with_task_check(
+                    crate::verify::TaskCheck {
+                        command: command.clone(),
+                        retries: cmd.check_retries,
+                    },
+                    run,
+                )
+                .await
+            }
+            None => run.await,
+        }
+    };
     let started = std::time::Instant::now();
     let mut timed_out = false;
     match cmd.timeout {
@@ -1414,7 +1457,18 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         })
         .collect();
     let tokens_per_second = *tps.lock().unwrap();
-    Outcome::plain(RunResult {
+    let mut completion = completion.lock().unwrap().take().unwrap_or_default();
+    if timed_out {
+        completion.execution = crate::completion::Execution::Cancelled;
+        completion.reason = Some("The run deadline was reached.".into());
+    }
+    let gate = (cmd.require_verified || cmd.check.is_some()).then(|| Gate {
+        passed: completion.execution == crate::completion::Execution::Finished
+            && completion.verification.status == crate::completion::VerificationStatus::Passed,
+        reason: completion.notice(),
+    });
+    let mut outcome = Outcome::plain(RunResult {
+        completion,
         conversation_id,
         model,
         answer,
@@ -1426,7 +1480,9 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         seconds: (seconds * 10.0).round() / 10.0,
         step_limit: *limit.lock().unwrap(),
         looping: looping.load(Ordering::SeqCst),
-    })
+    })?;
+    outcome.gate = gate;
+    Ok(outcome)
 }
 
 #[derive(Serialize)]

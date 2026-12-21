@@ -408,8 +408,14 @@ export function useAgentRun(conversationId: string | null) {
             setReviewLocked(false);
             api.listTurnEdits(id).then(setTurnEdits);
             break;
+          case "verification":
+            // The final outcome notice presents this evidence; tool cards retain its output.
+            break;
           case "finished":
             cancelled = ev.data.cancelled;
+            failedRun = ev.data.completion?.execution === "incomplete"
+              || ev.data.completion?.execution === "failed"
+              || ev.data.completion?.verification.status === "failed";
             drop();
             setStats({
               tokensPerSecond: ev.data.tokensPerSecond,

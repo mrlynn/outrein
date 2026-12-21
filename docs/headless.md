@@ -146,3 +146,67 @@ Run only the vision probes. A model without vision support gets them marked skip
 ```sh
 outrein probes -m ollama::gemma3:4b -m ollama::qwen3:8b -p vision.color -p vision.count -p vision.read -p vision.shape
 ```
+
+## Completion and verification
+
+`ok: true` means the invocation returned a result. It does **not** mean the task
+was accomplished or its artifacts were checked. A run result now includes:
+
+```json
+{"completion":{"execution":"finished","verification":{"status":"notRun","command":null},"reason":null}}
+```
+
+Execution is `finished`, `incomplete`, `cancelled`, or `failed`. Verification is
+`notRun`, `passed`, `failed`, or `blocked`, independently of execution. `notRun` means there is no current check evidence,
+either because no check ran or because later tool activity invalidated it. Only the
+profile's configured verification command supplies this evidence; assistant
+claims and ordinary shell calls do not. Passing a check proves only what that
+command checks. Any subsequent tool result invalidates
+previous verification evidence, including a failed call that could have had side effects.
+
+An explicit model output-limit stop is incomplete. Outrein retains partial text
+and token usage but does not execute tool calls from that response. Step limits,
+empty replies and cancellation also cannot qualify as finished execution.
+
+Use `run --profile NAME --require-verified ...` for automation that must gate on
+finished execution **and** a passed configured check. It returns exit code 3 when
+that gate fails (including when no check ran); ordinary invocation errors still
+return exit code 1. Without this flag, existing invocation exit behavior remains
+compatible. The JSON additions retain schema 1. JSONL includes a verification
+event when a configured check runs and completion metadata on `finished`.
+
+Chat notices show both facts. The run trace also saves the outcome as a
+`completion` note, so it remains inspectable after restart.
+
+## Per-run acceptance checks
+
+Use `--check COMMAND` to supply a task-specific acceptance command. Unlike a
+profile's post-edit check, it runs even when the model makes no edits, so it can
+catch a missing artifact or validate a read-only answer. It replaces the profile
+check for this run only and automatically enables the verified exit gate.
+
+```sh
+outrein run -m omlx::Qwen3-8B-4bit -w ./project --ask allow \
+  --check 'npm test' --check-retries 2 \
+  'Fix the failing tests without changing them.'
+
+outrein run -m omlx::Qwen3-8B-4bit -w ./project --ask allow --no-tools \
+  --check 'python3 /path/to/check_answer.py "$OUTREIN_ANSWER_FILE"' \
+  'Answer the supplied question.'
+```
+
+`OUTREIN_ANSWER_FILE` contains the final answer as UTF-8 text. The path is passed
+as an environment value; model text is never interpolated into shell code. The
+private temporary file is deleted after the command or cancellation. Checks run
+in the workspace under the existing shell permissions and command rules.
+`--no-tools` disables model tool calls, not a check explicitly supplied by the caller.
+The model cannot select or replace the acceptance command. Model-originated
+calls to the internal `verify` tool are rejected; only Outrein invokes it.
+
+`--check-retries` allows 0–10 repair attempts after the first failure (default 2).
+Failure output is bounded and fed back so the model can correct its files or
+answer. Repairs share the original model-step and repetition limits. Blocked
+checks, failed checks, incomplete execution and cancellation fail the gate with
+exit 3; invocation/setup errors still use exit 1. Saved profile settings do not
+change. Keep important checker code outside the model's writable workspace;
+a passing command is scoped evidence, not a tamper-proof correctness guarantee.

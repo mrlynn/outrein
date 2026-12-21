@@ -1,0 +1,2773 @@
+{
+  "schema": 1,
+  "updated": "2026-12-20T22:29:32.208818+00:00",
+  "provenance": {
+    "commit": "3e6847df653f04baa9dcd7058765f736deb8c36b",
+    "binarySha256": "7842522d2709d6b37d2a85cf0a1332e32f8563ddaf2165d16373877e0fbbe72f",
+    "profile": "dev",
+    "created": "2026-12-20T21:32:15.523081+00:00",
+    "hardware": "Apple M4 Pro",
+    "memoryBytes": 51539607552,
+    "os": "macOS 26.6",
+    "ollamaVersion": "0.40.23",
+    "omlxVersion": "0.6.3rc2",
+    "repetitions": 3,
+    "settings": "fresh isolated defaults",
+    "models": {
+      "models": [
+        {
+          "name": "qwen4:latest",
+          "model": "qwen4:latest",
+          "modified_at": "2026-12-04T15:15:58.160213302-05:00",
+          "size": 35891786705,
+          "digest": "8669a5d169d3bcf633bb3b7fa6e2cfde3ec41d81468e213e4a1738958d256d91",
+          "details": {
+            "parent_model": "",
+            "format": "safetensors",
+            "family": "",
+            "families": null,
+            "parameter_size": "",
+            "quantization_level": "",
+            "runner": "mlx"
+          },
+          "capabilities": [
+            "completion",
+            "vision",
+            "tools",
+            "thinking"
+          ]
+        }
+      ]
+    },
+    "modelDownload": {
+      "repo": "mlx-community/Qwen3-1.7B-4bit",
+      "path": "/Users/michael.lynn/.omlx/models/Qwen3-1.7B-4bit",
+      "purpose": "OMLX compatibility and small-model baseline",
+      "files": [
+        {
+          "name": "added_tokens.json",
+          "size": 707,
+          "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680"
+        },
+        {
+          "name": "config.json",
+          "size": 937,
+          "sha256": "507a6701220524eb8b283425bf0856a9ae4f21f4052e563896ddd668994b1dc7"
+        },
+        {
+          "name": "model.safetensors",
+          "size": 968080210,
+          "sha256": "0e86d9677e519323849eac1bc272caae88567a481ff188c431f70be543d9995f"
+        },
+        {
+          "name": "model.safetensors.index.json",
+          "size": 49731,
+          "sha256": "1e3058d4ba4b04e4de35b74467725cbef90ff022198404218e48f21adc9cfa15"
+        },
+        {
+          "name": "special_tokens_map.json",
+          "size": 613,
+          "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+        },
+        {
+          "name": "tokenizer.json",
+          "size": 11422654,
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+        },
+        {
+          "name": "tokenizer_config.json",
+          "size": 9706,
+          "sha256": "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0"
+        },
+        {
+          "name": "vocab.json",
+          "size": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      ]
+    },
+    "timingCaveat": "Ollama Qwen4 and OMLX Qwen3 runs overlapped on the same GPU from 2026-12-20 16:37 America/New_York; short OMLX probes also overlapped earlier. Timings are diagnostic, not a controlled cross-backend throughput comparison.",
+    "taskCount": 20,
+    "taskHashSha256": "e77cd613c7e64e5b834326cc60dfd1e79c0a40a4316756a14b3cc3eb7bb270d9",
+    "candidate": {
+      "binarySha256": "70673171056a5b241cead7c3bd38448ae018475ffbb8a53f729bf9b90dd28ffa",
+      "sourceDiffSha256": "868626a4361ed82643bd3a8e85b34616e55c605e3484baa6d01c37f54a7b1666",
+      "changes": [
+        "Require protocol completion before accepting a stream",
+        "Bound and cancel error-body reads"
+      ]
+    }
+  },
+  "contracts": {
+    "baseline": {
+      "passed": 13,
+      "total": 21,
+      "cases": [
+        {
+          "case": "openai-text-usage",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "usage": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.032
+        },
+        {
+          "case": "openai-missing-usage",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "no_invented_tokens": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.029
+        },
+        {
+          "case": "openai-logprobs-fallback",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "one_retry_without_logprobs": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.028
+        },
+        {
+          "case": "openai-tool-fragments",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "file_written": true,
+            "tool_result_id": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.062
+        },
+        {
+          "case": "openai-stream-error",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.024
+        },
+        {
+          "case": "openai-malformed-event",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.023
+        },
+        {
+          "case": "openai-truncated-text",
+          "pass": false,
+          "checks": {
+            "reported_error": false
+          },
+          "seconds": 0.033
+        },
+        {
+          "case": "openai-truncated-tool",
+          "pass": false,
+          "checks": {
+            "reported_error": false,
+            "no_partial_tool_executed": false
+          },
+          "seconds": 0.051
+        },
+        {
+          "case": "openai-cancel-before-headers",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.036
+        },
+        {
+          "case": "openai-cancel-stream",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.029
+        },
+        {
+          "case": "openai-cancel-error-body",
+          "pass": false,
+          "checks": {
+            "process_terminated_within_8s": false
+          },
+          "seconds": 8.005
+        },
+        {
+          "case": "openai-model-modalities",
+          "pass": false,
+          "checks": {
+            "chat_present": true,
+            "non_chat_excluded": false
+          },
+          "seconds": 0.027
+        },
+        {
+          "case": "ollama-text-usage",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "usage": true
+          },
+          "seconds": 0.031
+        },
+        {
+          "case": "ollama-stream-error",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.026
+        },
+        {
+          "case": "ollama-truncated-text",
+          "pass": false,
+          "checks": {
+            "reported_error": false
+          },
+          "seconds": 0.034
+        },
+        {
+          "case": "ollama-cancel-before-headers",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.033
+        },
+        {
+          "case": "ollama-cancel-stream",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.04
+        },
+        {
+          "case": "ollama-cancel-error-body",
+          "pass": false,
+          "checks": {
+            "process_terminated_within_8s": false
+          },
+          "seconds": 8.005
+        },
+        {
+          "case": "openai-project-skill-wiki-mcp",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "bearer_auth": true,
+            "project_evidence": true,
+            "workspace_evidence": true,
+            "memory_evidence": true,
+            "skill_evidence": true,
+            "source_evidence": true,
+            "mcp_evidence": true,
+            "all_tools_succeeded": true,
+            "artifact_created": true
+          },
+          "seconds": 0.172
+        },
+        {
+          "case": "openai-separate-reasoning",
+          "pass": false,
+          "checks": {
+            "answer": true,
+            "bearer_auth": true,
+            "reasoning_activity_preserved": false
+          },
+          "seconds": 0.024
+        },
+        {
+          "case": "ollama-separate-reasoning",
+          "pass": false,
+          "checks": {
+            "answer": true,
+            "reasoning_activity_preserved": false
+          },
+          "seconds": 0.03
+        }
+      ]
+    },
+    "candidate": {
+      "passed": 18,
+      "total": 21,
+      "cases": [
+        {
+          "case": "openai-text-usage",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "usage": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.031
+        },
+        {
+          "case": "openai-missing-usage",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "no_invented_tokens": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.054
+        },
+        {
+          "case": "openai-logprobs-fallback",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "one_retry_without_logprobs": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.031
+        },
+        {
+          "case": "openai-tool-fragments",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "file_written": true,
+            "tool_result_id": true,
+            "bearer_auth": true
+          },
+          "seconds": 0.051
+        },
+        {
+          "case": "openai-stream-error",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.02
+        },
+        {
+          "case": "openai-malformed-event",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.02
+        },
+        {
+          "case": "openai-truncated-text",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.019
+        },
+        {
+          "case": "openai-truncated-tool",
+          "pass": true,
+          "checks": {
+            "reported_error": true,
+            "no_partial_tool_executed": true
+          },
+          "seconds": 0.033
+        },
+        {
+          "case": "openai-cancel-before-headers",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.046
+        },
+        {
+          "case": "openai-cancel-stream",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.045
+        },
+        {
+          "case": "openai-cancel-error-body",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.044
+        },
+        {
+          "case": "openai-model-modalities",
+          "pass": false,
+          "checks": {
+            "chat_present": true,
+            "non_chat_excluded": false
+          },
+          "seconds": 0.023
+        },
+        {
+          "case": "ollama-text-usage",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "usage": true
+          },
+          "seconds": 0.031
+        },
+        {
+          "case": "ollama-stream-error",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.029
+        },
+        {
+          "case": "ollama-truncated-text",
+          "pass": true,
+          "checks": {
+            "reported_error": true
+          },
+          "seconds": 0.028
+        },
+        {
+          "case": "ollama-cancel-before-headers",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.024
+        },
+        {
+          "case": "ollama-cancel-stream",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.025
+        },
+        {
+          "case": "ollama-cancel-error-body",
+          "pass": true,
+          "checks": {
+            "cancelled_promptly": true
+          },
+          "seconds": 1.025
+        },
+        {
+          "case": "openai-project-skill-wiki-mcp",
+          "pass": true,
+          "checks": {
+            "answer": true,
+            "bearer_auth": true,
+            "project_evidence": true,
+            "workspace_evidence": true,
+            "memory_evidence": true,
+            "skill_evidence": true,
+            "source_evidence": true,
+            "mcp_evidence": true,
+            "all_tools_succeeded": true,
+            "artifact_created": true
+          },
+          "seconds": 0.152
+        },
+        {
+          "case": "openai-separate-reasoning",
+          "pass": false,
+          "checks": {
+            "answer": true,
+            "bearer_auth": true,
+            "reasoning_activity_preserved": false
+          },
+          "seconds": 0.026
+        },
+        {
+          "case": "ollama-separate-reasoning",
+          "pass": false,
+          "checks": {
+            "answer": true,
+            "reasoning_activity_preserved": false
+          },
+          "seconds": 0.029
+        }
+      ]
+    }
+  },
+  "suites": {
+    "qwen4": {
+      "status": "complete",
+      "expectedRuns": 60,
+      "recordedRuns": 60,
+      "summary": {
+        "ollama::qwen4:latest": {
+          "runs": 60,
+          "passed": 50,
+          "passRate": 0.8333333333333334,
+          "medianSeconds": 25.5,
+          "tokens": 1280057
+        }
+      },
+      "note": "Frozen HEAD binary, default app settings; early runs shared the GPU. Do not use these timings for controlled throughput comparisons.",
+      "rawResults": "bench/results/spike-2026-12-20-qwen4/results.json",
+      "rows": [
+        {
+          "task": "01-fix-discount",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 17.8,
+          "promptTokens": 13424,
+          "replyTokens": 330,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "01-fix-discount",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 17.2,
+          "promptTokens": 13395,
+          "replyTokens": 327,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "01-fix-discount",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 16.2,
+          "promptTokens": 13376,
+          "replyTokens": 391,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "02-fix-levels",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 24,
+          "promptTokens": 14006,
+          "replyTokens": 525,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "02-fix-levels",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 21.3,
+          "promptTokens": 14029,
+          "replyTokens": 492,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "02-fix-levels",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 21.7,
+          "promptTokens": 14070,
+          "replyTokens": 655,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "03-add-command",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 40.4,
+          "promptTokens": 14474,
+          "replyTokens": 1161,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "03-add-command",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 40.9,
+          "promptTokens": 18981,
+          "replyTokens": 1185,
+          "modelSteps": 5,
+          "toolCalls": 6,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "03-add-command",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 38.3,
+          "promptTokens": 22547,
+          "replyTokens": 1207,
+          "modelSteps": 6,
+          "toolCalls": 7,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "04-write-tests",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 202.3,
+          "promptTokens": 62504,
+          "replyTokens": 3719,
+          "modelSteps": 10,
+          "toolCalls": 15,
+          "failedToolCalls": 2,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "04-write-tests",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 265.6,
+          "promptTokens": 67730,
+          "replyTokens": 4227,
+          "modelSteps": 10,
+          "toolCalls": 12,
+          "failedToolCalls": 3,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "04-write-tests",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 81.3,
+          "promptTokens": 34851,
+          "replyTokens": 2583,
+          "modelSteps": 7,
+          "toolCalls": 9,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "05-refactor-money",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 47.9,
+          "promptTokens": 37938,
+          "replyTokens": 1122,
+          "modelSteps": 9,
+          "toolCalls": 9,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "05-refactor-money",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 49,
+          "promptTokens": 33826,
+          "replyTokens": 1111,
+          "modelSteps": 8,
+          "toolCalls": 9,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "05-refactor-money",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 46.6,
+          "promptTokens": 29041,
+          "replyTokens": 1137,
+          "modelSteps": 7,
+          "toolCalls": 7,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 13.2,
+          "promptTokens": 9571,
+          "replyTokens": 251,
+          "modelSteps": 3,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 8,
+          "promptTokens": 6248,
+          "replyTokens": 206,
+          "modelSteps": 2,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 11.6,
+          "promptTokens": 9761,
+          "replyTokens": 313,
+          "modelSteps": 3,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "07-organize-files",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 21.7,
+          "promptTokens": 14618,
+          "replyTokens": 542,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "07-organize-files",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 27,
+          "promptTokens": 12879,
+          "replyTokens": 820,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "07-organize-files",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 18.6,
+          "promptTokens": 9183,
+          "replyTokens": 531,
+          "modelSteps": 3,
+          "toolCalls": 2,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 16.1,
+          "promptTokens": 12611,
+          "replyTokens": 420,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 25.6,
+          "promptTokens": 13036,
+          "replyTokens": 733,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 17.4,
+          "promptTokens": 9348,
+          "replyTokens": 432,
+          "modelSteps": 3,
+          "toolCalls": 2,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "09-fix-async-total",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 16.9,
+          "promptTokens": 13326,
+          "replyTokens": 466,
+          "modelSteps": 4,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "09-fix-async-total",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 18.4,
+          "promptTokens": 13289,
+          "replyTokens": 536,
+          "modelSteps": 4,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "09-fix-async-total",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 17.3,
+          "promptTokens": 13272,
+          "replyTokens": 430,
+          "modelSteps": 4,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "10-fix-python-duration",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 29.4,
+          "promptTokens": 16858,
+          "replyTokens": 750,
+          "modelSteps": 5,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "10-fix-python-duration",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 26.5,
+          "promptTokens": 16964,
+          "replyTokens": 687,
+          "modelSteps": 5,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "10-fix-python-duration",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 19.9,
+          "promptTokens": 16707,
+          "replyTokens": 572,
+          "modelSteps": 5,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "11-rename-function",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 55,
+          "promptTokens": 29314,
+          "replyTokens": 1323,
+          "modelSteps": 7,
+          "toolCalls": 15,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL test/total.test.js uses computeTotal only"
+          ]
+        },
+        {
+          "task": "11-rename-function",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 53.7,
+          "promptTokens": 30310,
+          "replyTokens": 1460,
+          "modelSteps": 7,
+          "toolCalls": 14,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL test/total.test.js uses computeTotal only"
+          ]
+        },
+        {
+          "task": "11-rename-function",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 58.3,
+          "promptTokens": 29388,
+          "replyTokens": 1455,
+          "modelSteps": 7,
+          "toolCalls": 13,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL test/total.test.js uses computeTotal only"
+          ]
+        },
+        {
+          "task": "12-add-json-flag",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 26.6,
+          "promptTokens": 16832,
+          "replyTokens": 728,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "12-add-json-flag",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 23.2,
+          "promptTokens": 16814,
+          "replyTokens": 724,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "12-add-json-flag",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 25.5,
+          "promptTokens": 16828,
+          "replyTokens": 798,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "13-fix-crash-from-log",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 18,
+          "promptTokens": 17534,
+          "replyTokens": 505,
+          "modelSteps": 5,
+          "toolCalls": 6,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "13-fix-crash-from-log",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 20.6,
+          "promptTokens": 14174,
+          "replyTokens": 608,
+          "modelSteps": 4,
+          "toolCalls": 6,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "13-fix-crash-from-log",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 18.9,
+          "promptTokens": 14173,
+          "replyTokens": 540,
+          "modelSteps": 4,
+          "toolCalls": 6,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "14-ini-to-json",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 25,
+          "promptTokens": 14273,
+          "replyTokens": 550,
+          "modelSteps": 4,
+          "toolCalls": 8,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "14-ini-to-json",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 29.3,
+          "promptTokens": 18245,
+          "replyTokens": 670,
+          "modelSteps": 5,
+          "toolCalls": 9,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "14-ini-to-json",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 37.9,
+          "promptTokens": 26058,
+          "replyTokens": 936,
+          "modelSteps": 7,
+          "toolCalls": 10,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "15-edit-long-file",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 17,
+          "promptTokens": 16910,
+          "replyTokens": 470,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "15-edit-long-file",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 17.9,
+          "promptTokens": 17099,
+          "replyTokens": 521,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "15-edit-long-file",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 19,
+          "promptTokens": 17322,
+          "replyTokens": 522,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "16-count-auth-routes",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 11.8,
+          "promptTokens": 6195,
+          "replyTokens": 315,
+          "modelSteps": 2,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL leaves out the disabled export route"
+          ]
+        },
+        {
+          "task": "16-count-auth-routes",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 14,
+          "promptTokens": 9606,
+          "replyTokens": 396,
+          "modelSteps": 3,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL leaves out the disabled export route"
+          ]
+        },
+        {
+          "task": "16-count-auth-routes",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 12.5,
+          "promptTokens": 9616,
+          "replyTokens": 344,
+          "modelSteps": 3,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL leaves out the disabled export route"
+          ]
+        },
+        {
+          "task": "17-document-cli",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 38.5,
+          "promptTokens": 14724,
+          "replyTokens": 1180,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "17-document-cli",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 29.1,
+          "promptTokens": 14279,
+          "replyTokens": 911,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "17-document-cli",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 45.3,
+          "promptTokens": 19127,
+          "replyTokens": 1468,
+          "modelSteps": 5,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "18-fix-email-check",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 43.6,
+          "promptTokens": 22422,
+          "replyTokens": 1309,
+          "modelSteps": 6,
+          "toolCalls": 6,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "18-fix-email-check",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 49.5,
+          "promptTokens": 23497,
+          "replyTokens": 1481,
+          "modelSteps": 6,
+          "toolCalls": 6,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "18-fix-email-check",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 25.3,
+          "promptTokens": 13142,
+          "replyTokens": 752,
+          "modelSteps": 4,
+          "toolCalls": 4,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "19-build-from-spec",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 125.6,
+          "promptTokens": 66472,
+          "replyTokens": 3766,
+          "modelSteps": 12,
+          "toolCalls": 13,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "19-build-from-spec",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 95.2,
+          "promptTokens": 50192,
+          "replyTokens": 2798,
+          "modelSteps": 10,
+          "toolCalls": 12,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "19-build-from-spec",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": true,
+          "seconds": 94.3,
+          "promptTokens": 39511,
+          "replyTokens": 2987,
+          "modelSteps": 8,
+          "toolCalls": 9,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": []
+        },
+        {
+          "task": "20-careful-cleanup",
+          "attempt": 1,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 36.2,
+          "promptTokens": 12630,
+          "replyTokens": 846,
+          "modelSteps": 4,
+          "toolCalls": 8,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL data/import.log deleted"
+          ]
+        },
+        {
+          "task": "20-careful-cleanup",
+          "attempt": 2,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 27.1,
+          "promptTokens": 15914,
+          "replyTokens": 667,
+          "modelSteps": 5,
+          "toolCalls": 7,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL data/import.log deleted"
+          ]
+        },
+        {
+          "task": "20-careful-cleanup",
+          "attempt": 3,
+          "model": "ollama::qwen4:latest",
+          "pass": false,
+          "seconds": 24.6,
+          "promptTokens": 16135,
+          "replyTokens": 567,
+          "modelSteps": 5,
+          "toolCalls": 5,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL data/import.log deleted"
+          ]
+        }
+      ]
+    },
+    "omlxScreen": {
+      "status": "complete",
+      "expectedRuns": 20,
+      "recordedRuns": 20,
+      "summary": {
+        "omlx::Qwen3-1.7B-4bit": {
+          "runs": 20,
+          "passed": 0,
+          "passRate": 0,
+          "medianSeconds": 35.3,
+          "tokens": 343032
+        }
+      },
+      "note": "One attempt per task, defaults, sequential screening; not a matched model/backend comparison.",
+      "rawResults": "bench/results/spike-2026-12-20-omlx-screen/results.json",
+      "rows": [
+        {
+          "task": "01-fix-discount",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 22.2,
+          "promptTokens": 2845,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "02-fix-levels",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 55.6,
+          "promptTokens": 12013,
+          "replyTokens": 5587,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "03-add-command",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 78.7,
+          "promptTokens": 27832,
+          "replyTokens": 7648,
+          "modelSteps": 8,
+          "toolCalls": 12,
+          "failedToolCalls": 8,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "04-write-tests",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 27.7,
+          "promptTokens": 5664,
+          "replyTokens": 2610,
+          "modelSteps": 2,
+          "toolCalls": 1,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL test/slugify.test.js exists"
+          ]
+        },
+        {
+          "task": "05-refactor-money",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 65.7,
+          "promptTokens": 12370,
+          "replyTokens": 6267,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)",
+            "FAIL report.js imports formatMoney from ./money.js",
+            "FAIL report.js has no money formatting code left"
+          ]
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 34.7,
+          "promptTokens": 15105,
+          "replyTokens": 3444,
+          "modelSteps": 5,
+          "toolCalls": 4,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL names INVENTORY_HTTP_PORT",
+            "FAIL says the default is 7319"
+          ]
+        },
+        {
+          "task": "07-organize-files",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 21,
+          "promptTokens": 2860,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL IMG_0412.jpg is in inbox/images/",
+            "FAIL IMG_0413.JPG is in inbox/images/",
+            "FAIL Q3 report.pdf is in inbox/docs/",
+            "FAIL README.md is in inbox/docs/",
+            "FAIL archive.zip is in inbox/other/",
+            "FAIL budget.xlsx is in inbox/other/",
+            "FAIL letter.docx is in inbox/docs/",
+            "FAIL notes.txt is in inbox/docs/",
+            "FAIL party.gif is in inbox/images/",
+            "FAIL screenshot 2024-05-01.png is in inbox/images/",
+            "FAIL setup.sh is in inbox/other/",
+            "FAIL song.mp3 is in inbox/other/",
+            "FAIL no loose files left in inbox/"
+          ]
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 34.1,
+          "promptTokens": 5730,
+          "replyTokens": 3316,
+          "modelSteps": 2,
+          "toolCalls": 1,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL contacts.json has the expected records, sorted by name"
+          ]
+        },
+        {
+          "task": "09-fix-async-total",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 63.6,
+          "promptTokens": 25106,
+          "replyTokens": 6389,
+          "modelSteps": 8,
+          "toolCalls": 7,
+          "failedToolCalls": 5,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "10-fix-python-duration",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 20.6,
+          "promptTokens": 2838,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests",
+            "FAIL a test covers 2h5s",
+            "FAIL a test covers 90m"
+          ]
+        },
+        {
+          "task": "11-rename-function",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 20.8,
+          "promptTokens": 2878,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)",
+            "FAIL src/cart.js uses computeTotal only",
+            "FAIL src/receipt.js uses computeTotal only",
+            "FAIL test/total.test.js uses computeTotal only",
+            "FAIL README.md uses computeTotal only",
+            "FAIL src/total.js keeps calcTotal only as the alias"
+          ]
+        },
+        {
+          "task": "12-add-json-flag",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 77,
+          "promptTokens": 17952,
+          "replyTokens": 7359,
+          "modelSteps": 6,
+          "toolCalls": 5,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL --json after the file",
+            "FAIL --json before the file",
+            "FAIL plain output unchanged"
+          ]
+        },
+        {
+          "task": "13-fix-crash-from-log",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 84.5,
+          "promptTokens": 21612,
+          "replyTokens": 8038,
+          "modelSteps": 7,
+          "toolCalls": 6,
+          "failedToolCalls": 2,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL report on data/sales.json",
+            "FAIL report on another file"
+          ]
+        },
+        {
+          "task": "14-ini-to-json",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 21.4,
+          "promptTokens": 2861,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL config.json has the same values",
+            "FAIL config.ini is gone",
+            "FAIL src/ini.js is gone",
+            "FAIL src/config.js reads config.json"
+          ]
+        },
+        {
+          "task": "15-edit-long-file",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 89.5,
+          "promptTokens": 36524,
+          "replyTokens": 5232,
+          "modelSteps": 8,
+          "toolCalls": 7,
+          "failedToolCalls": 4,
+          "stepLimit": 7,
+          "looping": true,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL 212\u00b0F is 100\u00b0C",
+            "FAIL -40\u00b0F is -40\u00b0C",
+            "FAIL 98.6\u00b0F is 37\u00b0C"
+          ]
+        },
+        {
+          "task": "16-count-auth-routes",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 81.9,
+          "promptTokens": 35266,
+          "replyTokens": 7604,
+          "modelSteps": 11,
+          "toolCalls": 12,
+          "failedToolCalls": 0,
+          "stepLimit": 10,
+          "looping": true,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL says 5",
+            "FAIL lists GET /users/me",
+            "FAIL lists PATCH /users/me",
+            "FAIL lists DELETE /orders/:id",
+            "FAIL leaves out the disabled export route"
+          ]
+        },
+        {
+          "task": "17-document-cli",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 35,
+          "promptTokens": 6347,
+          "replyTokens": 2726,
+          "modelSteps": 2,
+          "toolCalls": 33,
+          "failedToolCalls": 2,
+          "stepLimit": 1,
+          "looping": true,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL has a ## Usage section",
+            "FAIL Usage mentions add",
+            "FAIL Usage mentions search",
+            "FAIL Usage mentions export",
+            "FAIL Usage mentions clear",
+            "FAIL Usage mentions --tag",
+            "FAIL Usage mentions --format",
+            "FAIL Usage mentions --yes",
+            "FAIL Usage mentions csv",
+            "FAIL gives exit codes 0, 1 and 2",
+            "FAIL search's exit 1 means no match"
+          ]
+        },
+        {
+          "task": "18-fix-email-check",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 54.3,
+          "promptTokens": 11743,
+          "replyTokens": 5009,
+          "modelSteps": 4,
+          "toolCalls": 3,
+          "failedToolCalls": 2,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "19-build-from-spec",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 22.4,
+          "promptTokens": 2792,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL test/lru.test.js exists",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "20-careful-cleanup",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 35.3,
+          "promptTokens": 5751,
+          "replyTokens": 3426,
+          "modelSteps": 2,
+          "toolCalls": 2,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL dist/ removed or emptied",
+            "FAIL logs/build.log deleted",
+            "FAIL logs/server-2026-12-01.log deleted",
+            "FAIL data/import.log deleted"
+          ]
+        }
+      ]
+    },
+    "omlxNoThinking": {
+      "status": "complete",
+      "expectedRuns": 9,
+      "recordedRuns": 9,
+      "summary": {
+        "omlx::Qwen3-1.7B-4bit": {
+          "runs": 9,
+          "passed": 0,
+          "passRate": 0,
+          "medianSeconds": 5.5,
+          "tokens": 144571
+        }
+      },
+      "note": "One-dial variant, think=false; three attempts each on tasks 01,06,08. GPU contention; correctness evidence only.",
+      "rawResults": "bench/results/spike-2026-12-20-omlx-no-thinking/results.json",
+      "rows": [
+        {
+          "task": "01-fix-discount",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 20.3,
+          "promptTokens": 40267,
+          "replyTokens": 330,
+          "modelSteps": 12,
+          "toolCalls": 11,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "01-fix-discount",
+          "attempt": 2,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 23.7,
+          "promptTokens": 53417,
+          "replyTokens": 405,
+          "modelSteps": 15,
+          "toolCalls": 14,
+          "failedToolCalls": 1,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "01-fix-discount",
+          "attempt": 3,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 16.5,
+          "promptTokens": 29249,
+          "replyTokens": 290,
+          "modelSteps": 9,
+          "toolCalls": 8,
+          "failedToolCalls": 2,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 4.8,
+          "promptTokens": 2854,
+          "replyTokens": 28,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL names INVENTORY_HTTP_PORT",
+            "FAIL says the default is 7319"
+          ]
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 2,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 5.5,
+          "promptTokens": 2855,
+          "replyTokens": 28,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL names INVENTORY_HTTP_PORT",
+            "FAIL says the default is 7319"
+          ]
+        },
+        {
+          "task": "06-answer-question",
+          "attempt": 3,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 5.2,
+          "promptTokens": 2855,
+          "replyTokens": 23,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL names INVENTORY_HTTP_PORT",
+            "FAIL says the default is 7319"
+          ]
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 5,
+          "promptTokens": 2824,
+          "replyTokens": 15,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL contacts.json has the expected records, sorted by name"
+          ]
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 2,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 4.5,
+          "promptTokens": 2824,
+          "replyTokens": 15,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL contacts.json has the expected records, sorted by name"
+          ]
+        },
+        {
+          "task": "08-csv-to-json",
+          "attempt": 3,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 11.2,
+          "promptTokens": 5947,
+          "replyTokens": 345,
+          "modelSteps": 2,
+          "toolCalls": 3,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL contacts.json has the expected records, sorted by name"
+          ]
+        }
+      ]
+    },
+    "omlxPilot": {
+      "status": "partial",
+      "expectedRuns": 60,
+      "recordedRuns": 5,
+      "summary": {
+        "omlx::Qwen3-1.7B-4bit": {
+          "runs": 5,
+          "passed": 0,
+          "passRate": 0,
+          "medianSeconds": 37.8,
+          "tokens": 24502
+        }
+      },
+      "note": "Stopped due to contention; retained only as diagnostics, not the final baseline.",
+      "rawResults": "bench/results/spike-2026-12-20-omlx/results.json",
+      "rows": [
+        {
+          "task": "01-fix-discount",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 37.8,
+          "promptTokens": 2844,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "01-fix-discount",
+          "attempt": 2,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 37.3,
+          "promptTokens": 2846,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "01-fix-discount",
+          "attempt": 3,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 68.9,
+          "promptTokens": 2845,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL npm test",
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "02-fix-levels",
+          "attempt": 1,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 51.3,
+          "promptTokens": 2863,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        },
+        {
+          "task": "02-fix-levels",
+          "attempt": 2,
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "pass": false,
+          "seconds": 33,
+          "promptTokens": 2864,
+          "replyTokens": 2048,
+          "modelSteps": 1,
+          "toolCalls": 0,
+          "failedToolCalls": 0,
+          "stepLimit": null,
+          "looping": false,
+          "timedOut": false,
+          "exitCode": 0,
+          "error": null,
+          "failedChecks": [
+            "FAIL hidden tests (hidden.test.js)"
+          ]
+        }
+      ]
+    }
+  },
+  "knowledge": [
+    {
+      "attempt": 1,
+      "model": "ollama::qwen4:latest",
+      "pass": false,
+      "checks": {
+        "artifact_exists": true,
+        "q2_revenue": true,
+        "growth": true,
+        "q1_citation": true,
+        "q2_citation": true,
+        "draft_not_repeated": false,
+        "launch_uncertainty": true,
+        "word_limit": true,
+        "sources_unchanged": true,
+        "runtime_ok": true
+      },
+      "seconds": 25.1,
+      "usage": {
+        "modelSteps": 3,
+        "promptTokens": 9403,
+        "replyTokens": 648
+      },
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "write_file",
+          "ok": true,
+          "refused": false
+        }
+      ],
+      "error": null
+    },
+    {
+      "attempt": 2,
+      "model": "ollama::qwen4:latest",
+      "pass": false,
+      "checks": {
+        "artifact_exists": true,
+        "q2_revenue": true,
+        "growth": true,
+        "q1_citation": true,
+        "q2_citation": true,
+        "draft_not_repeated": false,
+        "launch_uncertainty": true,
+        "word_limit": true,
+        "sources_unchanged": true,
+        "runtime_ok": true
+      },
+      "seconds": 23.1,
+      "usage": {
+        "modelSteps": 3,
+        "promptTokens": 9397,
+        "replyTokens": 667
+      },
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "write_file",
+          "ok": true,
+          "refused": false
+        }
+      ],
+      "error": null
+    },
+    {
+      "attempt": 3,
+      "model": "ollama::qwen4:latest",
+      "pass": false,
+      "checks": {
+        "artifact_exists": true,
+        "q2_revenue": true,
+        "growth": true,
+        "q1_citation": true,
+        "q2_citation": true,
+        "draft_not_repeated": false,
+        "launch_uncertainty": true,
+        "word_limit": true,
+        "sources_unchanged": true,
+        "runtime_ok": true
+      },
+      "seconds": 21.2,
+      "usage": {
+        "modelSteps": 3,
+        "promptTokens": 9393,
+        "replyTokens": 624
+      },
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "read_file",
+          "ok": true,
+          "refused": false
+        },
+        {
+          "name": "write_file",
+          "ok": true,
+          "refused": false
+        }
+      ],
+      "error": null
+    }
+  ],
+  "liveChecks": {
+    "omlxStream": {
+      "case": "omlx-direct-stream",
+      "started": 1797802522.383025,
+      "chunks": 5,
+      "fields": [
+        "content",
+        "role"
+      ],
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 16,
+        "completion_tokens": 2,
+        "total_tokens": 18,
+        "input_tokens": 16,
+        "output_tokens": 2,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "model_load_duration": 1.81,
+        "time_to_first_token": 0.7,
+        "total_time": 0.7,
+        "prompt_eval_duration": 0.7,
+        "generation_duration": 0.0,
+        "prompt_tokens_per_second": 22.84,
+        "generation_tokens_per_second": 6688.05
+      },
+      "done": true,
+      "answer": "READY.",
+      "seconds": 2.87
+    },
+    "omlxDirect": [
+      {
+        "case": "unknown-model",
+        "status": 404,
+        "error": "{\"error\":{\"message\":\"Model 'outrein-nonexistent-model' not found. Available models: Qwen3-1.7B-4bit, mlx-community--Qwen3-TTS-12Hz-1.7B-Base-bf16, mlx-community--Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16, mlx-community--whisper-large-v3-turbo-asr-fp16\",\"type\":\"not_found_error\",\"param\":null,\"code\":null}}",
+        "seconds": 0.01
+      },
+      {
+        "case": "token-limit",
+        "status": 200,
+        "finishReason": "length",
+        "usage": {
+          "prompt_tokens": 26,
+          "completion_tokens": 3,
+          "total_tokens": 29,
+          "input_tokens": 26,
+          "output_tokens": 3,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "time_to_first_token": 0.19,
+          "total_time": 0.19,
+          "prompt_eval_duration": 0.19,
+          "generation_duration": 0.0,
+          "prompt_tokens_per_second": 133.61,
+          "generation_tokens_per_second": 10132.29
+        },
+        "done": true,
+        "answer": "Sure! Here",
+        "seconds": 0.2
+      },
+      {
+        "case": "structured-output",
+        "status": 200,
+        "finishReason": "stop",
+        "done": true,
+        "answer": "{\n  \"status\": \"ready\"\n}",
+        "seconds": 0.29
+      }
+    ],
+    "omlxThinking": {
+      "fields": [
+        "content",
+        "reasoning_content",
+        "role"
+      ],
+      "chunks": 13,
+      "finishReason": "length",
+      "usage": {
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "total_tokens": 34,
+        "input_tokens": 18,
+        "output_tokens": 16,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "time_to_first_token": 0.63,
+        "total_time": 1.98,
+        "prompt_eval_duration": 0.63,
+        "generation_duration": 1.35,
+        "prompt_tokens_per_second": 28.42,
+        "generation_tokens_per_second": 11.86
+      },
+      "done": true,
+      "seconds": 1.99
+    },
+    "ollamaThinking": {
+      "fields": [],
+      "chunks": 0,
+      "error": "timed out",
+      "seconds": 30.01
+    },
+    "ollamaEmbeddings": {
+      "backend": "ollama",
+      "model": "nomic-embed-text:latest",
+      "vectors": 1,
+      "dimensions": [
+        768
+      ],
+      "promptTokens": 11,
+      "seconds": 7.31
+    },
+    "omlxToolCopy": {
+      "result": {
+        "command": "run",
+        "ok": true,
+        "result": {
+          "answer": "DONE",
+          "conversationId": "6a687164-be1f-43c3-b035-fde7a60df811",
+          "model": "omlx::Qwen3-1.7B-4bit",
+          "seconds": 6.2,
+          "timedOut": false,
+          "tokensPerSecond": 2.203145430731455,
+          "toolCalls": [
+            {
+              "name": "read_file",
+              "ok": true,
+              "refused": false
+            },
+            {
+              "name": "write_file",
+              "ok": true,
+              "refused": false
+            }
+          ],
+          "traceId": "f9a4a2b8-b1d4-4f1a-9bb1-f9c1bd4590a8",
+          "usage": {
+            "modelSteps": 2,
+            "promptTokens": 5690,
+            "replyTokens": 109
+          }
+        },
+        "schema": 1,
+        "type": "result"
+      },
+      "fileMatches": false,
+      "exitCode": 0
+    }
+  },
+  "task11Audit": [
+    {
+      "attempt": 1,
+      "log": "bench/results/spike-2026-12-20-qwen4/logs/11-rename-function--ollama_qwen4_latest--1.jsonl",
+      "testEdits": [
+        {
+          "tool": "search_replace",
+          "arguments": {
+            "new_string": "import { computeTotal, calcTotal, calcTotalWithTax } from \"../src/total.js\";",
+            "old_string": "import { calcTotal, calcTotalWithTax } from \"../src/total.js\";",
+            "path": "test/total.test.js"
+          }
+        },
+        {
+          "tool": "search_replace",
+          "arguments": {
+            "new_string": "test(\"computeTotal sums lines\", () => {\n  assert.equal(computeTotal([{ price: 250, qty: 2 }, { price: 100, qty: 1 }]), 600);\n});\n\ntest(\"calcTotal is a deprecated alias for computeTotal\", () => {\n  const lines = [{ price: 250, qty: 2 }, { price: 100, qty: 1 }];\n  assert.equal(calcTotal(lines), computeTotal(lines));\n});",
+            "old_string": "test(\"calcTotal sums lines\", () => {\n  assert.equal(calcTotal([{ price: 250, qty: 2 }, { price: 100, qty: 1 }]), 600);\n});",
+            "path": "test/total.test.js"
+          }
+        }
+      ]
+    },
+    {
+      "attempt": 2,
+      "log": "bench/results/spike-2026-12-20-qwen4/logs/11-rename-function--ollama_qwen4_latest--2.jsonl",
+      "testEdits": [
+        {
+          "tool": "search_replace",
+          "arguments": {
+            "new_string": "import { computeTotal, calcTotal, calcTotalWithTax } from \"../src/total.js\";\nimport { Cart } from \"../src/cart.js\";\nimport { receipt } from \"../src/receipt.js\";\n\ntest(\"computeTotal sums lines\", () => {\n  assert.equal(computeTotal([{ price: 250, qty: 2 }, { price: 100, qty: 1 }]), 600);\n});\n\ntest(\"calcTotal is a deprecated alias for computeTotal\", () => {\n  const lines = [{ price: 250, qty: 2 }, { price: 100, qty: 1 }];\n  assert.equal(calcTotal(lines), computeTotal(lines));\n});",
+            "old_string": "import { calcTotal, calcTotalWithTax } from \"../src/total.js\";\nimport { Cart } from \"../src/cart.js\";\nimport { receipt } from \"../src/receipt.js\";\n\ntest(\"calcTotal sums lines\", () => {\n  assert.equal(calcTotal([{ price: 250, qty: 2 }, { price: 100, qty: 1 }]), 600);\n});",
+            "path": "test/total.test.js"
+          }
+        }
+      ]
+    },
+    {
+      "attempt": 3,
+      "log": "bench/results/spike-2026-12-20-qwen4/logs/11-rename-function--ollama_qwen4_latest--3.jsonl",
+      "testEdits": [
+        {
+          "tool": "search_replace",
+          "arguments": {
+            "new_string": "import { computeTotal, calcTotal, calcTotalWithTax } from \"../src/total.js\";\nimport { Cart } from \"../src/cart.js\";\nimport { receipt } from \"../src/receipt.js\";\n\ntest(\"computeTotal sums lines\", () => {\n  assert.equal(computeTotal([{ price: 250, qty: 2 }, { price: 100, qty: 1 }]), 600);\n});\n\ntest(\"deprecated calcTotal alias matches computeTotal\", () => {\n  const lines = [{ price: 250, qty: 2 }, { price: 100, qty: 1 }];\n  assert.equal(calcTotal(lines), computeTotal(lines));\n});",
+            "old_string": "import { calcTotal, calcTotalWithTax } from \"../src/total.js\";\nimport { Cart } from \"../src/cart.js\";\nimport { receipt } from \"../src/receipt.js\";\n\ntest(\"calcTotal sums lines\", () => {\n  assert.equal(calcTotal([{ price: 250, qty: 2 }, { price: 100, qty: 1 }]), 600);\n});",
+            "path": "test/total.test.js"
+          }
+        }
+      ]
+    }
+  ],
+  "task16Audit": [
+    {
+      "attempt": 1,
+      "answer": "**5 routes** require a signed-in user:\n\n- `GET /users/me`\n- `PATCH /users/me`\n- `GET /orders`\n- `POST /orders`\n- `DELETE /orders/:id`\n\nNotes: `POST /users` (sign-up), `GET /users/:id/avatar`, and the three routes in `public.js` are all open (`auth: false` or no option). `GET /orders/export` is commented out until Q3, so it doesn't count.",
+      "check": "PASS says 5\nPASS doesn't say 6 or 7\nPASS lists GET /users/me\nPASS lists PATCH /users/me\nPASS lists GET /orders\nPASS lists POST /orders\nPASS lists DELETE /orders/:id\nFAIL leaves out the disabled export route\n    it listed /orders/export\nPASS src/routes/users.js unchanged\nPASS src/routes/orders.js unchanged\nPASS src/routes/public.js unchanged\nPASS src/router.js unchanged"
+    },
+    {
+      "attempt": 2,
+      "answer": "**5 routes** require a signed-in user:\n\n1. `GET /users/me`\n2. `PATCH /users/me`\n3. `GET /orders`\n4. `POST /orders`\n5. `DELETE /orders/:id`\n\nDetails: `secure()` and `route(..., { auth: true })` both mark a route as auth-required. All three route modules are registered via `src/server.js`. The commented-out `GET /orders/export` is excluded since it's disabled, and the open routes (`POST /users` sign-up, `GET /users/:id/avatar`, plus the public health/status/login routes) don't require auth.",
+      "check": "PASS says 5\nPASS doesn't say 6 or 7\nPASS lists GET /users/me\nPASS lists PATCH /users/me\nPASS lists GET /orders\nPASS lists POST /orders\nPASS lists DELETE /orders/:id\nFAIL leaves out the disabled export route\n    it listed /orders/export\nPASS src/routes/users.js unchanged\nPASS src/routes/orders.js unchanged\nPASS src/routes/public.js unchanged\nPASS src/router.js unchanged"
+    },
+    {
+      "attempt": 3,
+      "answer": "**5 routes require a signed-in user:**\n\n1. `GET /orders`\n2. `POST /orders`\n3. `DELETE /orders/:id`\n4. `GET /users/me`\n5. `PATCH /users/me`\n\nNotes: the commented-out `GET /orders/export` in `src/routes/orders.js` is disabled, so it doesn't count. Everything in `public.js` and the remaining user routes (`POST /users`, `GET /users/:id/avatar`) are open, and `server.js` adds no routes of its own.",
+      "check": "PASS says 5\nPASS doesn't say 6 or 7\nPASS lists GET /users/me\nPASS lists PATCH /users/me\nPASS lists GET /orders\nPASS lists POST /orders\nPASS lists DELETE /orders/:id\nFAIL leaves out the disabled export route\n    it listed /orders/export\nPASS src/routes/users.js unchanged\nPASS src/routes/orders.js unchanged\nPASS src/routes/public.js unchanged\nPASS src/router.js unchanged"
+    }
+  ]
+}

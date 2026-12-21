@@ -90,15 +90,18 @@ impl Default for GenParams {
 
 impl GenParams {
     pub fn from_prefs(prefs: Prefs, input_tokens: u32) -> Self {
-        let budget = completion_budget(prefs.num_ctx, input_tokens);
+        let budget = prefs
+            .num_predict
+            .unwrap_or_else(|| completion_budget(prefs.num_ctx, input_tokens))
+            .min(available_output(prefs.num_ctx, input_tokens));
         Self {
             num_ctx: prefs.num_ctx,
-            max_tokens: prefs.num_predict.unwrap_or(budget),
+            max_tokens: budget,
             temperature: prefs.temperature,
             top_p: prefs.top_p,
             top_k: prefs.top_k,
             seed: prefs.seed,
-            num_predict: prefs.num_predict,
+            num_predict: prefs.num_predict.map(|_| budget),
             think: prefs.think,
             keep_alive: None,
             logprobs: true,
@@ -285,7 +288,27 @@ pub fn step_num_predict(set: Option<u32>) -> Option<u32> {
 
 /// Completion cap sent as OpenAI `max_tokens`. Shrinks when the prompt is large.
 pub fn completion_budget(window: u32, input_tokens: u32) -> u32 {
-    window.saturating_sub(input_tokens).clamp(64, 2048)
+    available_output(window, input_tokens).min(2048)
+}
+
+/// Leave a small margin for estimation error; even a requested override must fit.
+pub fn available_output(window: u32, input_tokens: u32) -> u32 {
+    window
+        .saturating_sub(input_tokens)
+        .saturating_sub(128)
+        .max(1)
+}
+
+/// Reserve room for a chosen output budget before compacting history.
+pub fn input_budget_for(prefs: Prefs) -> u32 {
+    match prefs.num_predict {
+        Some(output) => prefs
+            .num_ctx
+            .saturating_sub(output.min(prefs.num_ctx / 2))
+            .saturating_sub(128)
+            .max(256),
+        None => input_budget(prefs.num_ctx),
+    }
 }
 
 fn is_tool_output(m: &ChatMessage) -> bool {
@@ -606,7 +629,7 @@ mod tests {
     #[test]
     fn completion_budget_shrinks_with_the_prompt() {
         assert_eq!(completion_budget(8192, 1000), 2048);
-        assert_eq!(completion_budget(8192, 8000), 192);
+        assert_eq!(completion_budget(8192, 8000), 64);
         assert!(input_budget(8192) < 8192);
     }
 
@@ -629,5 +652,19 @@ mod tests {
             images: None,
         };
         assert!(message_tokens(&m) > estimate_tokens("read_file"));
+    }
+    #[test]
+    fn requested_output_reserves_prompt_space_and_never_exceeds_remaining_context() {
+        let prefs = Prefs {
+            num_ctx: 40960,
+            num_predict: Some(8192),
+            ..Default::default()
+        };
+        assert_eq!(GenParams::from_prefs(prefs, 3000).max_tokens, 8192);
+        assert!(input_budget_for(prefs) <= 40960 - 8192);
+        let clamped = GenParams::from_prefs(prefs, 40000);
+        assert_eq!(clamped.max_tokens, 832);
+        assert_eq!(clamped.num_predict, Some(832));
+        assert_eq!(completion_budget(8192, 8192), 1);
     }
 }

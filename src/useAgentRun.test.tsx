@@ -176,3 +176,19 @@ describe("mergeMessages", () => {
     expect(mergeMessages("c1", stored, shown).map((m) => m.id)).toEqual(["a", "b"]);
   });
 });
+
+it("preserves the outcome notice and flags incomplete output without treating it as verified", async () => {
+  const hook = mount();
+  const pending = startNewChat(hook, "outcome");
+  save(msg("u", "outcome", "user", "Make a change"), "started");
+  const ended = vi.fn();
+  const unsubscribe = runState.onFinish(ended);
+  emit("outcome", { event: "verification", data: { verification: { status: "notRun", command: null } } });
+  emit("outcome", { event: "notice", data: { text: "Run incomplete · no verification check ran." } });
+  emit("outcome", { event: "finished", data: { tokensPerSecond: null, cancelled: false, completion: { execution: "incomplete", verification: { status: "notRun", command: null }, reason: "Output limit" } } });
+  await act(async () => runs.get("outcome")!.done());
+  await act(() => pending);
+  expect(hook.result.current.notices).toContain("Run incomplete · no verification check ran.");
+  expect(ended).toHaveBeenCalledWith(expect.objectContaining({ failed: true, cancelled: false }));
+  unsubscribe();
+});

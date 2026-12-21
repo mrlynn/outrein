@@ -7,6 +7,16 @@ import type { TokenLens } from "./tokens/lens";
 /** How an Ollama model's size compares with the configured VRAM budget. */
 export type VramFit = "fits" | "tight" | "spill";
 
+export interface ModelCapabilities {
+  /** null means unreported, not unsupported. */
+  chat: boolean | null;
+  vision: boolean | null;
+  tools: boolean | null;
+  embeddings: boolean | null;
+  modelType: string | null;
+  contextLength: number | null;
+}
+
 export interface ModelEntry {
   /** `backend::model`: what conversations store and the backend resolves. */
   key: string;
@@ -16,7 +26,7 @@ export interface ModelEntry {
   size: number;
   parameterSize: string | null;
   quantization: string | null;
-  /** True when Ollama reports this model loaded in memory. */
+  /** True when the server reports this model loaded in memory. */
   loaded: boolean;
   sizeVram: number | null;
   expiresAt: string | null;
@@ -24,6 +34,7 @@ export interface ModelEntry {
   fit: VramFit | null;
   /** Family from the model server, when it sent one. */
   family: string | null;
+  capabilities?: ModelCapabilities;
 }
 
 export interface RuntimeSettings {
@@ -160,12 +171,13 @@ export function modelOptionLabel(model: ModelEntry): string {
 export interface ModelList {
   models: ModelEntry[];
   unreachable: { backendName: string; error: string }[];
+  warnings?: string[];
 }
 
 export interface BackendConfig {
   id: string;
   name: string;
-  kind: "ollama" | "openai";
+  kind: "ollama" | "openai" | "omlx";
   baseUrl: string;
   apiKey: string | null;
   enabled: boolean;
@@ -179,7 +191,7 @@ export interface ModelPrefs {
   numCtx: number;
   /** No window chosen: Outrein sizes it from the model's limit and the Mac's memory. */
   numCtxAuto?: boolean;
-  /** The model's trained context length, when its server says. */
+  /** Effective server context limit, when advertised. */
   maxCtx?: number | null;
   temperature: number | null;
   /** null leaves thinking up to the model. */
@@ -1201,6 +1213,12 @@ export interface Vision {
   mode: VisionMode;
 }
 
+export interface RunCompletion {
+  execution: "finished" | "incomplete" | "cancelled" | "failed";
+  verification: { status: "notRun" | "passed" | "failed" | "blocked"; command: string | null };
+  reason: string | null;
+}
+
 export type ChatEvent =
   | { event: "started"; data: { userMessage: Message } }
   | { event: "delta"; data: { text: string } }
@@ -1211,6 +1229,7 @@ export type ChatEvent =
   | { event: "approvalNeeded"; data: { callId: string } & ApprovalHint }
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }
+  | { event: "verification"; data: { verification: RunCompletion["verification"] } }
   /** The turn used its tool-step limit without a final answer. */
   | { event: "stepLimit"; data: { steps: number } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
@@ -1219,7 +1238,7 @@ export type ChatEvent =
   | { event: "planResolved"; data: { plan: PlanView } }
   | { event: "suggesting"; data?: undefined }
   | { event: "suggestion"; data: { suggestion: NextStepSuggestion } }
-  | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean } };
+  | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean; completion?: RunCompletion } };
 
 /** A next message offered in the composer when a turn ends. Never sent on its own. */
 export interface NextStepSuggestion {
@@ -2842,6 +2861,7 @@ export const api = {
     invoke<void>("set_active_workspace", { workspace }),
   listBackends: () => invoke<BackendConfig[]>("list_backends"),
   saveBackends: (backends: BackendConfig[]) => invoke<void>("save_backends", { backends }),
+  testBackend: (backend: BackendConfig) => invoke<ModelList>("test_backend", { backend }),
   listProfiles: () => invoke<Profile[]>("list_profiles"),
   saveProfile: (profile: Profile) => invoke<Profile>("save_profile", { profile }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),

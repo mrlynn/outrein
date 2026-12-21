@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -11,7 +12,7 @@ import {
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
-import type { BackendConfig } from "../api";
+import { api, type BackendConfig, type ModelList } from "../api";
 
 interface Props {
   backends: BackendConfig[];
@@ -29,8 +30,32 @@ function slug(name: string, taken: string[]): string {
 
 /** Edits the list of model servers. Saved with the dialog's Save button. */
 export function BackendsSection({ backends, onChange }: Props) {
-  const update = (i: number, patch: Partial<BackendConfig>) =>
+  const [checks, setChecks] = useState<Record<string, { busy?: boolean; result?: ModelList; error?: string }>>({});
+  const revisions = useRef<Record<string, number>>({});
+  useEffect(() => () => { Object.keys(revisions.current).forEach((id) => revisions.current[id]++); }, []);
+  const invalidate = (id: string) => {
+    revisions.current[id] = (revisions.current[id] ?? 0) + 1;
+    setChecks((current) => ({ ...current, [id]: {} }));
+  };
+  const update = (i: number, patch: Partial<BackendConfig>) => {
+    invalidate(backends[i].id);
     onChange(backends.map((b, j) => (j === i ? { ...b, ...patch } : b)));
+  };
+  const test = async (backend: BackendConfig) => {
+    const revision = (revisions.current[backend.id] ?? 0) + 1;
+    revisions.current[backend.id] = revision;
+    setChecks((current) => ({ ...current, [backend.id]: { busy: true } }));
+    try {
+      const result = await api.testBackend(backend);
+      if (revisions.current[backend.id] === revision) {
+        setChecks((current) => ({ ...current, [backend.id]: { result } }));
+      }
+    } catch (error) {
+      if (revisions.current[backend.id] === revision) {
+        setChecks((current) => ({ ...current, [backend.id]: { error: String(error) } }));
+      }
+    }
+  };
 
   const addCustom = () =>
     onChange([
@@ -49,12 +74,13 @@ export function BackendsSection({ backends, onChange }: Props) {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Models from every enabled server appear in the picker. LM Studio and MLX (<code>mlx_lm.server</code>) use the
+        Chat models from every enabled server appear in the picker. OMLX, LM Studio and MLX (<code>mlx_lm.server</code>) use the
         OpenAI-compatible API; so does anything you add here, such as llama.cpp or vLLM.
       </Typography>
       <Stack spacing={1.5}>
         {backends.map((b, i) => (
-          <Stack key={b.id} direction="row" spacing={1} sx={{ alignItems: "flex-end" }}>
+          <Box key={b.id} component="section" aria-label={`${b.name} server`}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: "flex-end", flexWrap: "wrap" }}>
             <Switch
               size="small"
               checked={b.enabled}
@@ -75,15 +101,16 @@ export function BackendsSection({ backends, onChange }: Props) {
               label="URL"
               value={b.baseUrl}
               onChange={(e) => update(i, { baseUrl: e.target.value })}
-              sx={{ flex: 1 }}
+              sx={{ flex: 1, minWidth: 180 }}
               slotProps={{ input: { sx: mono } }}
             />
-            {b.kind === "openai" && (
+            {b.kind !== "ollama" && (
               <TextField
                 size="small"
                 label="API key"
                 type="password"
-                placeholder="optional"
+                placeholder={b.kind === "omlx" ? "OMLX API key" : "optional"}
+                autoComplete="off"
                 value={b.apiKey ?? ""}
                 onChange={(e) => update(i, { apiKey: e.target.value || null })}
                 sx={{ width: 150 }}
@@ -94,7 +121,7 @@ export function BackendsSection({ backends, onChange }: Props) {
                 <IconButton
                   size="small"
                   disabled={b.builtin}
-                  onClick={() => onChange(backends.filter((_, j) => j !== i))}
+                  onClick={() => { invalidate(b.id); onChange(backends.filter((_, j) => j !== i)); }}
                   aria-label={`Remove ${b.name}`}
                 >
                   <DeleteOutlinedIcon fontSize="small" />
@@ -102,6 +129,19 @@ export function BackendsSection({ backends, onChange }: Props) {
               </span>
             </Tooltip>
           </Stack>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 0.5, ml: 5 }}>
+            <Button size="small" disabled={checks[b.id]?.busy} onClick={() => void test(b)} aria-label={`Test ${b.name} connection`}>
+              {checks[b.id]?.busy ? "Checking…" : "Test connection"}
+            </Button>
+            {b.kind === "omlx" && (
+              <Typography variant="caption" color="text.secondary">
+                Paste the API key from OMLX’s security settings. Leave blank only if your server allows keyless access.
+              </Typography>
+            )}
+          </Stack>
+          {checks[b.id]?.error && <Typography role="alert" variant="caption" color="error" sx={{ display: "block", ml: 5 }}>{checks[b.id].error}</Typography>}
+          {checks[b.id]?.result && <ConnectionResult result={checks[b.id].result!} />}
+          </Box>
         ))}
       </Stack>
       <Button size="small" startIcon={<AddIcon />} onClick={addCustom} sx={{ mt: 1 }}>
@@ -109,4 +149,24 @@ export function BackendsSection({ backends, onChange }: Props) {
       </Button>
     </Box>
   );
+}
+
+function ConnectionResult({ result }: { result: ModelList }) {
+  if (result.unreachable.length) {
+    return <Typography role="alert" variant="caption" color="error" sx={{ display: "block", ml: 5 }}>
+      {result.unreachable.map((u) => u.error).join(" ")}
+    </Typography>;
+  }
+  return <Box role="status" sx={{ ml: 5, mt: 0.5 }}>
+    <Typography variant="caption" sx={{ display: "block" }}>
+      {result.models.length ? `Connected · ${result.models.length} available model${result.models.length === 1 ? "" : "s"}` : "Connected · No chat models available. Add a text or vision model on the server."}
+    </Typography>
+    {result.models.slice(0, 3).map((model) => <Typography key={model.key} variant="caption" color="text.secondary" sx={{ display: "block", overflowWrap: "anywhere" }}>
+      {model.name}{model.capabilities?.contextLength ? ` · ${model.capabilities.contextLength.toLocaleString()} token context` : " · context not reported"}
+      {model.capabilities?.vision === true ? " · vision" : ""}
+      {model.capabilities?.chat == null ? " · capabilities unknown" : ""}
+    </Typography>)}
+    {(result.warnings ?? []).map((warning) => <Typography key={warning} variant="caption" color="text.secondary" sx={{ display: "block" }}>{warning}</Typography>)}
+    <Typography variant="caption" color="text.secondary">Save settings to apply changes.</Typography>
+  </Box>;
 }

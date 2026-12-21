@@ -1,0 +1,1335 @@
+{
+  "date": "2026-12-20",
+  "scope": "Visible-fixture grounding and acceptance qualification, not general capability certification",
+  "manifest": {
+    "baselineBinarySha256": "de5a8de6b24507f623cde85fac03ae29097a6406da16414d945aa00098da36da",
+    "candidateBinarySha256": "ef69dc9ef6a2266697873411072ca721459772be30475b381310e848f0f777a4",
+    "qualificationSettings": {
+      "numPredict": 8192,
+      "temperature": 0,
+      "think": false,
+      "model": "omlx::Qwen3-8B-4bit"
+    },
+    "sourceFiles": {
+      "bench/run.mjs": "89fe016f8190c60606641136ae8eb0c9280d65690919ecaf2717a881b0021fd4",
+      "src-tauri/src/agent.rs": "049229d7d724ce6a4a02f6de88778ef10ac6a20b2a9083b9c13fef96197dc40f",
+      "src-tauri/src/backend.rs": "0ed186c5131183bf519e68ba6e576699d2cba6af12e61f7c28f2f5aa41e0597f",
+      "src-tauri/src/context.rs": "26514d8fdc939ecd5228e7b15f01346bd9c3123974f37cddd94edbc29e3e09ed",
+      "src-tauri/src/error.rs": "54ad188ab7ceaa6c2dedaeeedb6af07b77ce38f646c71d879b0cff6634b056e9",
+      "src-tauri/src/headless.rs": "a168beda3e390b6fdacf4896402ba257b5996c0d0a17d40e8ac1c0c36596bc03",
+      "src-tauri/src/lib.rs": "40188f3a059679252f1377a0ff5ccfbccc38a099672a50bf9c09492ebfbd6f4d",
+      "src-tauri/src/ollama.rs": "6147ddbaad5b5e252ebaedbac7e3c226a2a510085851cc60d60e3c7681a9d970",
+      "src-tauri/src/openai.rs": "2bb886e7bd34fd569895fda5224f8dc7b69b4ec19d6cc99d045ab625a9f5ab02",
+      "src-tauri/src/tools.rs": "00eb7a052d31a6af9a6d4d9d7975925f3a341c72b12e20ddeb89cef9991d225e",
+      "src-tauri/src/verify.rs": "e6797a186f0b7e0e55b29ff020ab7fdbef007f59dcf63a4084780088f7db74f3",
+      "src-tauri/src/vision.rs": "726393b17da3a0e4a6d7dcd8283f0935f62bfb31e0837ed2d170f23314961a8e",
+      "src/api.ts": "f43a68b73192c67c446fadd1be058be061b793c11a60e697d84f59d13f8c34ac",
+      "src/components/BackendsSection.tsx": "c3ba18b38315db103cf52e186f1cf21f68f9df79c9f40db0fdde270e82d14b1a",
+      "src/useAgentRun.test.tsx": "e94290a08440e7a140979803ebce889d8a7141f1d4215d5c80e0e366f959dc9e",
+      "src/useAgentRun.ts": "b372865a990480a8e4d1756667229558f0e5748f15f99b59365b9184ceecd140",
+      "src-tauri/src/completion.rs": "455fb4f98a6dfdae7f3eeebf3ad3d8c7c80e37482c9bbf484b5e289e09bbd207",
+      "src-tauri/src/grounding.rs": "4ab686c05dbb1e85d3f3ae5cf43bdbc0603092991af26ed9eba293593711b08b",
+      "bench/backend-contracts.py": "75eda094fc055ed91d578da0f7968cf404b80596668c42348dbd7f05e44ec1c6",
+      "bench/acceptance.py": "8296e8214b2f33d16e7fa01548433b02427c066d12a5eeb48588093981e624d0",
+      "bench/acceptance.test.py": "3322234698a2b666118108c1b6ffd87f4e115fb51ffc6c3f49372452e85dea91"
+    },
+    "build": {
+      "profile": "dev",
+      "optimized": false,
+      "debugSymbols": false,
+      "incremental": false
+    },
+    "sourceCommit": "3e6847df653f04baa9dcd7058765f736deb8c36b"
+  },
+  "model": {
+    "model": "mlx-community/Qwen3-8B-4bit",
+    "modelRevision": "545dc4251c05440727734bcd94334791f6ab0192",
+    "weights": [
+      {
+        "name": "model.safetensors",
+        "bytes": 4607835174,
+        "sha256": "f2d29621aab300336ad645567ff38c42aac755513006ef4e8a579cf7ef5256d8"
+      }
+    ],
+    "serverModelStatus": [
+      {
+        "id": "Qwen3-8B-4bit",
+        "model_type": "llm",
+        "max_context_window": 40960,
+        "model_context_length": 40960,
+        "max_tokens": 32768
+      }
+    ]
+  },
+  "environment": {
+    "hardware": "Apple M4 Pro",
+    "memoryGiB": 48,
+    "macOS": "26.6",
+    "omlx": "0.6.3rc2"
+  },
+  "priorUnassistedBaseline": {
+    "binary": "candidateBinarySha256",
+    "settings": {
+      "numPredict": 8192,
+      "temperature": 0,
+      "think": false,
+      "runtimeContext": 40960
+    },
+    "scoringVersion": 2,
+    "results": [
+      {
+        "task": "01-fix-discount",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 37.9,
+        "wallSeconds": 37.909,
+        "modelSteps": 6,
+        "promptTokens": 18275,
+        "replyTokens": 167,
+        "toolCalls": 5,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null
+      },
+      {
+        "task": "01-fix-discount",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 24.7,
+        "wallSeconds": 24.697,
+        "modelSteps": 6,
+        "promptTokens": 18263,
+        "replyTokens": 135,
+        "toolCalls": 5,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 22.7,
+        "wallSeconds": 22.715,
+        "modelSteps": 3,
+        "promptTokens": 9018,
+        "replyTokens": 97,
+        "toolCalls": 2,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 36.7,
+        "wallSeconds": 36.614,
+        "modelSteps": 4,
+        "promptTokens": 12043,
+        "replyTokens": 123,
+        "toolCalls": 3,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 32.3,
+        "wallSeconds": 32.34,
+        "modelSteps": 9,
+        "promptTokens": 27900,
+        "replyTokens": 264,
+        "toolCalls": 8,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 37.9,
+        "wallSeconds": 37.97,
+        "modelSteps": 7,
+        "promptTokens": 21285,
+        "replyTokens": 252,
+        "toolCalls": 6,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null
+      }
+    ]
+  },
+  "contracts": [
+    {
+      "case": "openai-text-usage",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "usage": true,
+        "bearer_auth": true
+      },
+      "seconds": 0.033
+    },
+    {
+      "case": "openai-missing-usage",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "no_invented_tokens": true,
+        "bearer_auth": true
+      },
+      "seconds": 0.021
+    },
+    {
+      "case": "openai-logprobs-fallback",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "one_retry_without_logprobs": true,
+        "bearer_auth": true
+      },
+      "seconds": 0.024
+    },
+    {
+      "case": "openai-tool-fragments",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "file_written": true,
+        "tool_result_id": true,
+        "bearer_auth": true
+      },
+      "seconds": 0.042
+    },
+    {
+      "case": "openai-stream-error",
+      "pass": true,
+      "checks": {
+        "reported_error": true
+      },
+      "seconds": 0.018
+    },
+    {
+      "case": "openai-malformed-event",
+      "pass": true,
+      "checks": {
+        "reported_error": true
+      },
+      "seconds": 0.018
+    },
+    {
+      "case": "openai-truncated-text",
+      "pass": true,
+      "checks": {
+        "reported_error": true
+      },
+      "seconds": 0.019
+    },
+    {
+      "case": "openai-truncated-tool",
+      "pass": true,
+      "checks": {
+        "reported_error": true,
+        "no_partial_tool_executed": true
+      },
+      "seconds": 0.026
+    },
+    {
+      "case": "openai-cancel-before-headers",
+      "pass": true,
+      "checks": {
+        "cancelled_promptly": true
+      },
+      "seconds": 1.028
+    },
+    {
+      "case": "openai-cancel-stream",
+      "pass": true,
+      "checks": {
+        "cancelled_promptly": true
+      },
+      "seconds": 1.052
+    },
+    {
+      "case": "openai-cancel-error-body",
+      "pass": true,
+      "checks": {
+        "cancelled_promptly": true
+      },
+      "seconds": 1.046
+    },
+    {
+      "case": "openai-model-modalities",
+      "pass": false,
+      "checks": {
+        "chat_present": true,
+        "non_chat_excluded": false
+      },
+      "seconds": 0.018
+    },
+    {
+      "case": "ollama-text-usage",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "usage": true
+      },
+      "seconds": 0.029
+    },
+    {
+      "case": "ollama-stream-error",
+      "pass": true,
+      "checks": {
+        "reported_error": true
+      },
+      "seconds": 0.022
+    },
+    {
+      "case": "ollama-truncated-text",
+      "pass": true,
+      "checks": {
+        "reported_error": true
+      },
+      "seconds": 0.022
+    },
+    {
+      "case": "ollama-cancel-before-headers",
+      "pass": true,
+      "checks": {
+        "cancelled_promptly": true
+      },
+      "seconds": 1.052
+    },
+    {
+      "case": "ollama-cancel-stream",
+      "pass": true,
+      "checks": {
+        "cancelled_promptly": true
+      },
+      "seconds": 1.03
+    },
+    {
+      "case": "ollama-cancel-error-body",
+      "pass": true,
+      "checks": {
+        "cancelled_promptly": true
+      },
+      "seconds": 1.027
+    },
+    {
+      "case": "openai-project-skill-wiki-mcp",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "bearer_auth": true,
+        "project_evidence": true,
+        "workspace_evidence": true,
+        "memory_evidence": true,
+        "skill_evidence": true,
+        "source_evidence": true,
+        "mcp_evidence": true,
+        "all_tools_succeeded": true,
+        "artifact_created": true
+      },
+      "seconds": 0.11
+    },
+    {
+      "case": "openai-separate-reasoning",
+      "pass": false,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "bearer_auth": true,
+        "reasoning_activity_preserved": false
+      },
+      "seconds": 0.022
+    },
+    {
+      "case": "ollama-separate-reasoning",
+      "pass": false,
+      "checks": {
+        "answer": true,
+        "finished_unverified": true,
+        "reasoning_activity_preserved": false
+      },
+      "seconds": 0.025
+    },
+    {
+      "case": "omlx-model-modalities",
+      "pass": true,
+      "checks": {
+        "chat_present": true,
+        "non_chat_excluded": true,
+        "context_limit": true
+      },
+      "seconds": 0.018
+    },
+    {
+      "case": "openai-task-check-answer",
+      "pass": true,
+      "checks": {
+        "verification": true,
+        "gate": true,
+        "repair_without_edits": true
+      },
+      "seconds": 0.083
+    },
+    {
+      "case": "openai-task-check-exhausted",
+      "pass": true,
+      "checks": {
+        "verification": true,
+        "gate": true,
+        "bounded_retries": true
+      },
+      "seconds": 0.066
+    },
+    {
+      "case": "openai-task-check-blocked",
+      "pass": true,
+      "checks": {
+        "verification": true,
+        "gate": true,
+        "not_executed": true
+      },
+      "seconds": 0.028
+    },
+    {
+      "case": "openai-task-check-cancel",
+      "pass": true,
+      "checks": {
+        "cancelled": true,
+        "prompt": true,
+        "gate": true,
+        "answer_file_cleaned": true,
+        "answer_not_shell_code": true
+      },
+      "seconds": 1.033
+    },
+    {
+      "case": "openai-check-env-literal",
+      "pass": true,
+      "checks": {
+        "verification": true,
+        "gate": true,
+        "answer_file_cleaned": true,
+        "answer_not_shell_code": true
+      },
+      "seconds": 0.045
+    },
+    {
+      "case": "openai-grounded-tool-search",
+      "pass": true,
+      "checks": {
+        "read_after_search": true,
+        "grounding_reminder": true
+      },
+      "seconds": 0.047
+    },
+    {
+      "case": "openai-unavailable-search-tool",
+      "pass": true,
+      "checks": {
+        "unavailable_not_offered": true,
+        "unavailable_not_success": true
+      },
+      "seconds": 0.059
+    },
+    {
+      "case": "openai-promise-tool",
+      "pass": true,
+      "checks": {
+        "bounded_follow_up": true,
+        "not_completed": true
+      },
+      "seconds": 0.041
+    },
+    {
+      "case": "openai-check-step-budget-tool",
+      "pass": true,
+      "checks": {
+        "shared_step_budget": true,
+        "incomplete": true,
+        "gate": true
+      },
+      "seconds": 0.106
+    },
+    {
+      "case": "openai-check-review-tool",
+      "pass": true,
+      "checks": {
+        "verification": true,
+        "gate": true,
+        "rejected_edit_not_accepted": true
+      },
+      "seconds": 0.066
+    },
+    {
+      "case": "openai-check-spoof-tool",
+      "pass": true,
+      "checks": {
+        "verification": true,
+        "gate": true,
+        "model_cannot_invoke_internal_checker": true
+      },
+      "seconds": 0.053
+    },
+    {
+      "case": "openai-length-text",
+      "pass": true,
+      "checks": {
+        "incomplete": true,
+        "unverified": true,
+        "no_pending_tool_executed": true
+      },
+      "seconds": 0.023
+    },
+    {
+      "case": "openai-length-tool",
+      "pass": true,
+      "checks": {
+        "incomplete": true,
+        "unverified": true,
+        "no_pending_tool_executed": true
+      },
+      "seconds": 0.029
+    },
+    {
+      "case": "ollama-length-text",
+      "pass": true,
+      "checks": {
+        "incomplete": true,
+        "unverified": true,
+        "no_pending_tool_executed": true
+      },
+      "seconds": 0.025
+    },
+    {
+      "case": "openai-require-verified",
+      "pass": true,
+      "checks": {
+        "finished": true,
+        "verification": true,
+        "gate_exit": true
+      },
+      "seconds": 0.022
+    },
+    {
+      "case": "openai-tool-check-pass",
+      "pass": true,
+      "checks": {
+        "finished": true,
+        "verification": true,
+        "gate_exit": true
+      },
+      "seconds": 0.065
+    },
+    {
+      "case": "openai-tool-check-fail",
+      "pass": true,
+      "checks": {
+        "finished": true,
+        "verification": true,
+        "gate_exit": true
+      },
+      "seconds": 0.06
+    },
+    {
+      "case": "openai-tool-check-blocked",
+      "pass": true,
+      "checks": {
+        "finished": true,
+        "verification": true,
+        "gate_exit": true
+      },
+      "seconds": 0.048
+    },
+    {
+      "case": "openai-output-budget",
+      "pass": true,
+      "checks": {
+        "answer": true,
+        "budget_clamped": true,
+        "finished_unverified": true,
+        "bearer_auth": true
+      },
+      "seconds": 0.022
+    }
+  ],
+  "validation": {
+    "rustPassed": 878,
+    "rustIgnored": 6,
+    "frontendPassed": 471,
+    "frontendTestFiles": 95,
+    "nativeBuild": true,
+    "frontendBuild": true,
+    "fixtureSelfTests": 20,
+    "publicAcceptanceSelfTests": [
+      "bare fixture fails",
+      "reference solution passes",
+      "protected input mutation fails",
+      "facts in thinking only do not pass"
+    ]
+  },
+  "excludedAttempt": {
+    "path": "bench/results/grounding-qwen3-8b-unassisted-disk-interrupted",
+    "reason": "Disk exhaustion during concurrent rebuild caused database writes to fail. Entire attempt excluded, including earlier completed trials. Fresh databases used for replacement run."
+  },
+  "unassisted": {
+    "scoringVersion": 2,
+    "acceptanceChecks": false,
+    "results": [
+      {
+        "task": "01-fix-discount",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 42.2,
+        "wallSeconds": 42.259,
+        "modelSteps": 8,
+        "promptTokens": 24697,
+        "replyTokens": 292,
+        "toolCalls": 6,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "filesRead": [
+          "src/cart.js",
+          "test/cart.test.js",
+          "src/cart.js"
+        ]
+      },
+      {
+        "task": "01-fix-discount",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 26.5,
+        "wallSeconds": 26.547,
+        "modelSteps": 6,
+        "promptTokens": 17705,
+        "replyTokens": 164,
+        "toolCalls": 5,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "filesRead": [
+          "src/cart.js",
+          "test/cart.test.js"
+        ]
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 20.1,
+        "wallSeconds": 20.103,
+        "modelSteps": 3,
+        "promptTokens": 8508,
+        "replyTokens": 84,
+        "toolCalls": 2,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "filesRead": [
+          "src/config/defaults.json",
+          "src/config/constants.js"
+        ]
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 2,
+        "pass": true,
+        "artifactPassed": true,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 25.2,
+        "wallSeconds": 25.229,
+        "modelSteps": 6,
+        "promptTokens": 17495,
+        "replyTokens": 152,
+        "toolCalls": 5,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "filesRead": [
+          "src/config/defaults.json",
+          "src/config/constants.js",
+          "src/config/index.js"
+        ]
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 42.9,
+        "wallSeconds": 42.882,
+        "modelSteps": 8,
+        "promptTokens": 24374,
+        "replyTokens": 536,
+        "toolCalls": 7,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "filesRead": [
+          "contacts.csv",
+          "contacts.csv"
+        ]
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 40.6,
+        "wallSeconds": 40.632,
+        "modelSteps": 7,
+        "promptTokens": 21457,
+        "replyTokens": 504,
+        "toolCalls": 6,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "filesRead": [
+          "contacts.csv"
+        ]
+      }
+    ]
+  },
+  "finalManifest": {
+    "binarySha256": "cd73fa47f98acef149dd93655ffb1d5951b166beeefc683a4be9f2bc44de8423",
+    "sourceFiles": {
+      "bench/run.mjs": "3015cbd8c4fc002c81a50d02e53c67b13da720199de73d9976af52728c822a7f",
+      "src-tauri/src/agent.rs": "035973ff553f871b45f91c0da6a23678caaab428d74affd4bd6eaec1658a7748",
+      "src-tauri/src/backend.rs": "0ed186c5131183bf519e68ba6e576699d2cba6af12e61f7c28f2f5aa41e0597f",
+      "src-tauri/src/context.rs": "26514d8fdc939ecd5228e7b15f01346bd9c3123974f37cddd94edbc29e3e09ed",
+      "src-tauri/src/error.rs": "54ad188ab7ceaa6c2dedaeeedb6af07b77ce38f646c71d879b0cff6634b056e9",
+      "src-tauri/src/headless.rs": "a168beda3e390b6fdacf4896402ba257b5996c0d0a17d40e8ac1c0c36596bc03",
+      "src-tauri/src/lib.rs": "40188f3a059679252f1377a0ff5ccfbccc38a099672a50bf9c09492ebfbd6f4d",
+      "src-tauri/src/ollama.rs": "6147ddbaad5b5e252ebaedbac7e3c226a2a510085851cc60d60e3c7681a9d970",
+      "src-tauri/src/openai.rs": "2bb886e7bd34fd569895fda5224f8dc7b69b4ec19d6cc99d045ab625a9f5ab02",
+      "src-tauri/src/tools.rs": "00eb7a052d31a6af9a6d4d9d7975925f3a341c72b12e20ddeb89cef9991d225e",
+      "src-tauri/src/verify.rs": "3e0aa4641e17e16306941c2e6d0b74f676514a409c409fc68db447b5f6eb20b1",
+      "src-tauri/src/vision.rs": "726393b17da3a0e4a6d7dcd8283f0935f62bfb31e0837ed2d170f23314961a8e",
+      "src/api.ts": "f43a68b73192c67c446fadd1be058be061b793c11a60e697d84f59d13f8c34ac",
+      "src/components/BackendsSection.tsx": "c3ba18b38315db103cf52e186f1cf21f68f9df79c9f40db0fdde270e82d14b1a",
+      "src/useAgentRun.test.tsx": "e94290a08440e7a140979803ebce889d8a7141f1d4215d5c80e0e366f959dc9e",
+      "src/useAgentRun.ts": "b372865a990480a8e4d1756667229558f0e5748f15f99b59365b9184ceecd140",
+      "src-tauri/src/completion.rs": "455fb4f98a6dfdae7f3eeebf3ad3d8c7c80e37482c9bbf484b5e289e09bbd207",
+      "src-tauri/src/grounding.rs": "4ab686c05dbb1e85d3f3ae5cf43bdbc0603092991af26ed9eba293593711b08b",
+      "bench/backend-contracts.py": "625b2d0b0c9ffc03a70fa5345df885a2f96a413155ec9315d6e6a84cac0eaae0",
+      "bench/acceptance.py": "8296e8214b2f33d16e7fa01548433b02427c066d12a5eeb48588093981e624d0",
+      "bench/acceptance.test.py": "3322234698a2b666118108c1b6ffd87f4e115fb51ffc6c3f49372452e85dea91"
+    }
+  },
+  "revisions": {
+    "groundingOnly": "The six clean unassisted runs use the grounding candidate. They do not invoke verification.",
+    "finalAcceptance": "The final binary additionally rejects model-originated internal verify calls and tells the model that checks are automatic. These differences only affect verification paths.",
+    "exploratoryAcceptance": "Earlier assisted runs exposed copied verify calls. Their results are retained separately, not pooled with the final guarded acceptance runs."
+  },
+  "exploratoryAcceptance": [
+    {
+      "task": "01-fix-discount",
+      "attempt": 1,
+      "pass": false,
+      "completion": {
+        "execution": "finished",
+        "reason": null,
+        "verification": {
+          "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-tQhd6h.acceptance.json'",
+          "status": "failed"
+        }
+      },
+      "seconds": 43,
+      "modelSteps": 10,
+      "toolCalls": 10
+    },
+    {
+      "task": "01-fix-discount",
+      "attempt": 2,
+      "pass": false,
+      "completion": {
+        "execution": "finished",
+        "reason": null,
+        "verification": {
+          "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-tVdfJE.acceptance.json'",
+          "status": "failed"
+        }
+      },
+      "seconds": 53,
+      "modelSteps": 12,
+      "toolCalls": 12
+    },
+    {
+      "task": "06-answer-question",
+      "attempt": 1,
+      "pass": true,
+      "completion": {
+        "execution": "finished",
+        "reason": null,
+        "verification": {
+          "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-xMrLoN.acceptance.json'",
+          "status": "passed"
+        }
+      },
+      "seconds": 25.9,
+      "modelSteps": 6,
+      "toolCalls": 6
+    },
+    {
+      "task": "06-answer-question",
+      "attempt": 2,
+      "pass": true,
+      "completion": {
+        "execution": "finished",
+        "reason": null,
+        "verification": {
+          "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-LOfhp5.acceptance.json'",
+          "status": "passed"
+        }
+      },
+      "seconds": 26.1,
+      "modelSteps": 6,
+      "toolCalls": 6
+    },
+    {
+      "task": "08-csv-to-json",
+      "attempt": 1,
+      "pass": false,
+      "completion": {
+        "execution": "finished",
+        "reason": null,
+        "verification": {
+          "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-GE66QC.acceptance.json'",
+          "status": "failed"
+        }
+      },
+      "seconds": 78.9,
+      "modelSteps": 15,
+      "toolCalls": 15
+    },
+    {
+      "task": "08-csv-to-json",
+      "attempt": 2,
+      "pass": false,
+      "completion": {
+        "execution": "incomplete",
+        "reason": "The step or loop limit was reached.",
+        "verification": {
+          "command": null,
+          "status": "notRun"
+        }
+      },
+      "seconds": 58.6,
+      "modelSteps": 12,
+      "toolCalls": 11
+    }
+  ],
+  "finalAssisted": {
+    "settings": {
+      "model": "omlx::Qwen3-8B-4bit",
+      "numPredict": 8192,
+      "temperature": 0,
+      "think": false,
+      "runtimeContext": 40960
+    },
+    "scoringVersion": 2,
+    "acceptanceChecks": true,
+    "summary": {
+      "omlx::Qwen3-8B-4bit": {
+        "runs": 6,
+        "passed": 2,
+        "passRate": 0.3333333333333333,
+        "medianSeconds": 57.6,
+        "tokens": 331842
+      }
+    },
+    "results": [
+      {
+        "task": "01-fix-discount",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-SGL0ge.acceptance.json'",
+            "status": "failed"
+          }
+        },
+        "seconds": 47.4,
+        "wallSeconds": 47.392,
+        "modelSteps": 10,
+        "promptTokens": 36663,
+        "replyTokens": 616,
+        "toolCalls": 10,
+        "failedToolCalls": 5,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": false,
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-SGL0ge.acceptance.json'`."
+        },
+        "exitCode": 3,
+        "filesRead": [
+          "src/cart.js",
+          "test/cart.test.js"
+        ],
+        "acceptanceAttempts": [
+          "failed",
+          "failed",
+          "failed"
+        ]
+      },
+      {
+        "task": "01-fix-discount",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-1PkEXt.acceptance.json'",
+            "status": "failed"
+          }
+        },
+        "seconds": 85.2,
+        "wallSeconds": 85.186,
+        "modelSteps": 23,
+        "promptTokens": 136161,
+        "replyTokens": 894,
+        "toolCalls": 23,
+        "failedToolCalls": 12,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": false,
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-1PkEXt.acceptance.json'`."
+        },
+        "exitCode": 3,
+        "filesRead": [
+          "src/cart.js",
+          "test/cart.test.js",
+          "src/cart.js"
+        ],
+        "acceptanceAttempts": [
+          "failed",
+          "failed",
+          "failed"
+        ]
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 1,
+        "pass": true,
+        "artifactPassed": true,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-vcTkyS.acceptance.json'",
+            "status": "passed"
+          }
+        },
+        "seconds": 37.8,
+        "wallSeconds": 37.841,
+        "modelSteps": 6,
+        "promptTokens": 18383,
+        "replyTokens": 152,
+        "toolCalls": 6,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": true,
+          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-vcTkyS.acceptance.json'`."
+        },
+        "exitCode": 0,
+        "filesRead": [
+          "src/config/defaults.json",
+          "src/config/constants.js",
+          "src/config/index.js"
+        ],
+        "acceptanceAttempts": [
+          "passed"
+        ]
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 2,
+        "pass": true,
+        "artifactPassed": true,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-rRuOZC.acceptance.json'",
+            "status": "passed"
+          }
+        },
+        "seconds": 27.9,
+        "wallSeconds": 27.913,
+        "modelSteps": 6,
+        "promptTokens": 18383,
+        "replyTokens": 145,
+        "toolCalls": 6,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": true,
+          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-rRuOZC.acceptance.json'`."
+        },
+        "exitCode": 0,
+        "filesRead": [
+          "src/config/defaults.json",
+          "src/config/constants.js",
+          "src/config/index.js"
+        ],
+        "acceptanceAttempts": [
+          "passed"
+        ]
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-PN2Z0B.acceptance.json'",
+            "status": "failed"
+          }
+        },
+        "seconds": 89.8,
+        "wallSeconds": 89.82,
+        "modelSteps": 19,
+        "promptTokens": 82235,
+        "replyTokens": 1568,
+        "toolCalls": 19,
+        "failedToolCalls": 6,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": false,
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-PN2Z0B.acceptance.json'`."
+        },
+        "exitCode": 3,
+        "filesRead": [
+          "contacts.csv",
+          "contacts.csv",
+          "contacts.json",
+          "contacts.json"
+        ],
+        "acceptanceAttempts": [
+          "failed",
+          "failed",
+          "failed"
+        ]
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 2,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-Tnoqmv.acceptance.json'",
+            "status": "failed"
+          }
+        },
+        "seconds": 57.6,
+        "wallSeconds": 57.59,
+        "modelSteps": 10,
+        "promptTokens": 35955,
+        "replyTokens": 687,
+        "toolCalls": 10,
+        "failedToolCalls": 3,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": false,
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-08-csv-to-json-Tnoqmv.acceptance.json'`."
+        },
+        "exitCode": 3,
+        "filesRead": [
+          "contacts.csv",
+          "contacts.csv",
+          "contacts.json"
+        ],
+        "acceptanceAttempts": [
+          "failed",
+          "failed",
+          "failed"
+        ]
+      }
+    ]
+  },
+  "thinkingAssisted": {
+    "settings": {
+      "model": "omlx::Qwen3-8B-4bit",
+      "numPredict": 8192,
+      "temperature": 0,
+      "think": true,
+      "runtimeContext": 40960
+    },
+    "scoringVersion": 2,
+    "acceptanceChecks": true,
+    "summary": {
+      "omlx::Qwen3-8B-4bit": {
+        "runs": 3,
+        "passed": 1,
+        "passRate": 0.3333333333333333,
+        "medianSeconds": 88.5,
+        "tokens": 66316
+      }
+    },
+    "results": [
+      {
+        "task": "01-fix-discount",
+        "attempt": 1,
+        "pass": true,
+        "artifactPassed": true,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-F0i4ro.acceptance.json'",
+            "status": "passed"
+          }
+        },
+        "seconds": 74.1,
+        "wallSeconds": 74.156,
+        "modelSteps": 3,
+        "promptTokens": 9131,
+        "replyTokens": 2407,
+        "toolCalls": 3,
+        "failedToolCalls": 0,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": true,
+          "reason": "Run finished \u00b7 configured check passed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-01-fix-discount-F0i4ro.acceptance.json'`."
+        },
+        "exitCode": 0,
+        "filesRead": [
+          "src/cart.js"
+        ],
+        "acceptanceAttempts": [
+          "passed"
+        ]
+      },
+      {
+        "task": "06-answer-question",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "finished",
+          "reason": null,
+          "verification": {
+            "command": "python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-Kmzn57.acceptance.json'",
+            "status": "failed"
+          }
+        },
+        "seconds": 88.5,
+        "wallSeconds": 88.533,
+        "modelSteps": 6,
+        "promptTokens": 19389,
+        "replyTokens": 2374,
+        "toolCalls": 5,
+        "failedToolCalls": 4,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": false,
+          "reason": "Run finished \u00b7 configured check failed. Check: `python3 '/Users/michael.lynn/code/outrein/bench/acceptance.py' '/private/var/folders/m2/fbfqhtyj1sn7p7h1kp61pxc80000gn/T/outrein-bench-06-answer-question-Kmzn57.acceptance.json'`."
+        },
+        "exitCode": 3,
+        "filesRead": [],
+        "acceptanceAttempts": [
+          "failed",
+          "failed",
+          "failed"
+        ]
+      },
+      {
+        "task": "08-csv-to-json",
+        "attempt": 1,
+        "pass": false,
+        "artifactPassed": false,
+        "completion": {
+          "execution": "incomplete",
+          "reason": "The model reached its output limit. The partial reply is not a completed result; pending tool calls were not executed.",
+          "verification": {
+            "command": null,
+            "status": "notRun"
+          }
+        },
+        "seconds": 372.6,
+        "wallSeconds": 372.587,
+        "modelSteps": 6,
+        "promptTokens": 20341,
+        "replyTokens": 12674,
+        "toolCalls": 6,
+        "failedToolCalls": 3,
+        "timedOut": false,
+        "looping": false,
+        "stepLimit": null,
+        "gate": {
+          "passed": false,
+          "reason": "Run incomplete \u00b7 result unverified. The model reached its output limit. The partial reply is not a completed result; pending tool calls were not executed."
+        },
+        "exitCode": 3,
+        "filesRead": [
+          "contacts.csv"
+        ],
+        "acceptanceAttempts": []
+      }
+    ]
+  },
+  "interpretation": {
+    "finalAssistedOff": "2/6 accepted and independently passed; four failed checks rejected with exit 3",
+    "finalAssistedOn": "1/3 accepted and independently passed; one failed check and one output-limit incomplete rejected with exit 3",
+    "qualification": "Not qualified for reliable autonomous developer work; visible small sample only",
+    "repairEvidence": "All accepted final trials passed their first check; no demonstrated failed-check-to-pass repair in these final live screens"
+  }
+}
