@@ -4,6 +4,18 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+### OMLX
+
+- Add OMLX as a first-class server in Settings → Models (off by default, `http://localhost:8000/v1`, API key supported). Outrein reads each model's type, image support and context limit from OMLX, and Test connection explains missing metadata or bad credentials without echoing keys.
+- Validate native tool calls strictly: tool-call markup left in plain text and calls with empty or malformed arguments are rejected before anything runs, and the model gets one bounded chance to repair them.
+- Recover from cut-off generations and shell syntax errors inside the run's original step and time budget, with specific feedback, and never re-run an identical failed command.
+- Track completion and verification more carefully: a run only counts as verified when the configured check actually passes; a failed check reopens work within the same limits.
+- Known limit: qualification against fresh coding tasks shows Qwen3-Coder-30B on OMLX is not yet reliable for unattended work (see docs/omlx-tool-protocol.md and docs/verification-planning.md).
+
+### Also in this release
+
 - Add `outrein tui` with a shared agent runtime, terminal-safe capabilities, streamed activity, a multiline composer, model/session pickers, tool details, and interactive approvals.
 - Bring Pip into the terminal with sprite/text animations, gestures, an offline comparison preview, tunable global/workspace timings, automatic reload, and an in-session settings panel.
 - Prevent concurrent runs in the same conversation across desktop, headless, and terminal clients using an OS-backed session lock.
