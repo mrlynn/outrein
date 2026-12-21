@@ -1,0 +1,66 @@
+# Built-in engine
+
+Outrein ships llama.cpp's `llama-server` inside the app, so it can run GGUF
+models with nothing else installed. Ollama, OMLX, LM Studio, MLX and other
+OpenAI-compatible servers still work alongside it.
+
+## How it runs
+
+- The binary sits at `Outrein.app/Contents/MacOS/llama-server` (a Tauri
+  sidecar, signed and notarized with the app). It is universal: Metal on Apple
+  silicon, CPU with Accelerate on Intel.
+- It runs in llama.cpp's **router mode** over one folder,
+  `~/Library/Application Support/com.outrein.app/llm/models/`. The router holds
+  no model itself; the first request for a model loads it, and with
+  `--models-max 1` switching models unloads the last one. A loaded model
+  sleeps after ten idle minutes.
+- It listens on `127.0.0.1` on a free port, with a random API key kept in
+  `llm/api-key`. Outrein talks to it with the same OpenAI client it uses for
+  LM Studio or OMLX, so tools, streaming and the token lens behave the same.
+- The context window follows this Mac's memory: 8K up to 16 GB, 16K up to
+  32 GB, 32K above.
+- It starts when something first asks for its models, and stops when the app
+  (or a headless `outrein` command) quits. A router that a crash left behind
+  is stopped on the next start. Two crashes in ten minutes stop automatic
+  restarts; Settings › Models has Restart and Show log.
+
+## Models
+
+The router names a model after its file: `Qwen3-8B-Q4_K_M.gguf` becomes
+`engine::Qwen3-8B-Q4_K_M`. Split and vision models live in a folder of their
+own (`<name>/…-00001-of-0000N.gguf`, `<name>/mmproj-*.gguf`). Settings ›
+Models › Built-in engine › Add GGUF file… links a file you already have into
+the folder; Delete removes it.
+
+## Building it
+
+`npm run engine:build` (that is, `scripts/build-llama-server.sh`) fetches the
+llama.cpp release pinned in `src-tauri/llama/VERSION`, checks its commit, and
+builds a static `llama-server` (no OpenSSL or Homebrew libraries) into
+`src-tauri/binaries/`. It needs git, CMake and Xcode's command line tools.
+
+- `native`: this Mac only, for `npm run tauri dev`.
+- `universal`: arm64 and x86_64 joined with `lipo`; the release workflow runs this.
+- `host`: any OS, for tests (CI runs it on Linux).
+
+Without a build, `build.rs` puts a small stand-in script there so the crate
+compiles and tests everywhere; the app then says the engine isn't included.
+The release workflow refuses to ship the stand-in.
+
+To bump llama.cpp, change both lines of `src-tauri/llama/VERSION`.
+
+## Tests
+
+`cargo test` runs the engine against a real model when it has one:
+
+```sh
+scripts/build-llama-server.sh host
+python3 scripts/tiny-gguf.py src-tauri/target/llama/src-<tag> /tmp/tiny.gguf
+OUTREIN_LLAMA_SERVER=$PWD/src-tauri/binaries/llama-server-<triple> \
+OUTREIN_TEST_GGUF=/tmp/tiny.gguf cargo test --manifest-path src-tauri/Cargo.toml llamaengine
+```
+
+`tiny-gguf.py` writes a half-megabyte random-weight model: it answers with
+noise, which is enough to prove the engine starts, lists, serves, refuses a
+request without its key, and stops every process it started. Linux CI and the
+macOS checks do this on each run.

@@ -19,6 +19,9 @@ pub struct OpenAiCompat {
     api_key: Option<String>,
     http: reqwest::Client,
     omlx: bool,
+    /// The built-in engine: the address and key come from `llamaengine`,
+    /// which starts the router on first use.
+    engine: bool,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +38,9 @@ struct ModelEntry {
     model_type: Option<String>,
     #[serde(default)]
     max_model_len: Option<u64>,
+    /// llama.cpp's router: the per-request window of the instance.
+    #[serde(default)]
+    context_length: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -272,7 +278,27 @@ impl OpenAiCompat {
                 .filter(|k| !k.is_empty()),
             http: reqwest::Client::new(),
             omlx: false,
+            engine: false,
         }
+    }
+
+    /// The built-in llama.cpp engine (see llamaengine.rs).
+    pub fn engine() -> Self {
+        let key = crate::llamaengine::get().map(|e| e.api_key());
+        Self {
+            engine: true,
+            ..Self::new("", key)
+        }
+    }
+
+    /// Where requests go. For the built-in engine that starts it if needed.
+    async fn base(&self) -> AppResult<String> {
+        if !self.engine {
+            return Ok(self.base_url.clone());
+        }
+        let engine = crate::llamaengine::get()
+            .ok_or_else(|| AppError::Other("The built-in engine isn't set up.".into()))?;
+        engine.ensure_running().await.map_err(AppError::Other)
     }
 
     fn req(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -290,8 +316,9 @@ impl OpenAiCompat {
     }
 
     async fn discovery_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> AppResult<T> {
+        let base = self.base().await?;
         let res = self
-            .req(self.http.get(format!("{}/{path}", self.base_url)))
+            .req(self.http.get(format!("{base}/{path}")))
             .timeout(std::time::Duration::from_secs(5))
             .send()
             .await?;
@@ -304,6 +331,18 @@ impl OpenAiCompat {
     /// Ordinary OpenAI servers need only /models. OMLX metadata is optional:
     /// /models (identity) -> /models/status (type + effective limits) -> chat catalog.
     pub async fn list_models(&self) -> AppResult<(Vec<ModelInfo>, Vec<String>)> {
+        // The engine with nothing downloaded has nothing to list: don't start it.
+        let local = if self.engine {
+            let engine = crate::llamaengine::get()
+                .ok_or_else(|| AppError::Other("The built-in engine isn't set up.".into()))?;
+            let local = engine.models();
+            if local.is_empty() {
+                return Ok((Vec::new(), Vec::new()));
+            }
+            local
+        } else {
+            Vec::new()
+        };
         let res: ModelsResponse = self.discovery_json("models").await?;
         let is_omlx = self.omlx
             || res
@@ -335,6 +374,7 @@ impl OpenAiCompat {
                     model_type,
                     advertised_context(&[
                         m.max_model_len,
+                        m.context_length,
                         status.and_then(|s| s.max_context_window),
                         status.and_then(|s| s.model_context_length),
                     ]),
@@ -346,9 +386,10 @@ impl OpenAiCompat {
                 {
                     return None;
                 }
+                let on_disk = local.iter().find(|l| l.name == m.id).map(|l| l.size);
                 Some(ModelInfo {
                     name: m.id,
-                    size: status.map_or(0, |s| s.estimated_size),
+                    size: on_disk.unwrap_or_else(|| status.map_or(0, |s| s.estimated_size)),
                     parameter_size: None,
                     family: status.and_then(|s| s.config_model_type.clone()),
                     quantization: None,
@@ -463,7 +504,7 @@ impl OpenAiCompat {
             let request = self
                 .req(
                     self.http
-                        .post(format!("{}/chat/completions", self.base_url)),
+                        .post(format!("{}/chat/completions", self.base().await?)),
                 )
                 .json(&body)
                 .send();

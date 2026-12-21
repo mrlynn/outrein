@@ -51,6 +51,7 @@ mod lessons;
 mod library;
 mod lineage;
 mod links;
+pub mod llamaengine;
 mod llmjson;
 mod marketplace;
 mod mcp;
@@ -162,6 +163,7 @@ impl AppState {
     pub(crate) fn open(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&dir)?;
         folders::set_app_data_dir(&dir);
+        llamaengine::init(&dir);
         rename::rename_db(&dir)?;
         let conn = db::open(&dir.join(rename::DB_FILE))?;
         let _ = std::fs::create_dir_all(dir.join("probes"));
@@ -3840,6 +3842,39 @@ fn clear_memories(state: State<'_, AppState>) -> AppResult<()> {
     memory::clear(&state.db.lock().unwrap())
 }
 
+fn llama() -> AppResult<&'static llamaengine::LlamaEngine> {
+    llamaengine::get().ok_or_else(|| AppError::Other("The built-in engine isn't set up.".into()))
+}
+
+#[tauri::command]
+fn engine_status() -> AppResult<llamaengine::EngineStatus> {
+    Ok(llama()?.status())
+}
+
+/// Adds a GGUF file the person picked, then restarts the router so it sees it.
+#[tauri::command]
+async fn engine_add_model(path: String) -> AppResult<String> {
+    let engine = llama()?;
+    let name = engine
+        .add_file(std::path::Path::new(&path))
+        .map_err(AppError::Other)?;
+    engine.restart().await.map_err(AppError::Other)?;
+    Ok(name)
+}
+
+#[tauri::command]
+async fn engine_remove_model(name: String) -> AppResult<()> {
+    let engine = llama()?;
+    engine.stop().await;
+    engine.remove_model(&name).map_err(AppError::Other)?;
+    engine.restart().await.map_err(AppError::Other)
+}
+
+#[tauri::command]
+async fn engine_restart() -> AppResult<()> {
+    llama()?.restart().await.map_err(AppError::Other)
+}
+
 #[tauri::command]
 fn system_ram() -> Option<u64> {
     imageengine::ram_bytes()
@@ -5694,6 +5729,10 @@ pub fn run() {
             search_chats,
             read_attachment,
             system_ram,
+            engine_status,
+            engine_add_model,
+            engine_remove_model,
+            engine_restart,
             get_memory_settings,
             save_memory_settings,
             list_memories,
@@ -5989,6 +6028,9 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.image_engine.kill_now();
+                }
+                if let Some(engine) = llamaengine::get() {
+                    engine.stop_now();
                 }
             }
             // Closing the main window keeps the app in the menu bar, so Quick Ask

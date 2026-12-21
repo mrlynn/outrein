@@ -24,6 +24,8 @@ pub enum Kind {
     OpenAi,
     /// OMLX uses the OpenAI transport with capability-aware discovery.
     Omlx,
+    /// The built-in llama.cpp engine (llamaengine.rs). Its address is its own.
+    Engine,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -53,8 +55,21 @@ fn omlx_preset() -> BackendConfig {
     }
 }
 
+fn engine_preset() -> BackendConfig {
+    BackendConfig {
+        id: crate::llamaengine::BACKEND_ID.into(),
+        name: "Built-in".into(),
+        kind: Kind::Engine,
+        base_url: String::new(),
+        api_key: None,
+        enabled: true,
+        builtin: true,
+    }
+}
+
 fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
     vec![
+        engine_preset(),
         BackendConfig {
             id: "ollama".into(),
             name: "Ollama".into(),
@@ -95,6 +110,10 @@ pub fn load(conn: &Connection) -> AppResult<Vec<BackendConfig>> {
         if !list.iter().any(|c| c.id == "omlx") {
             list.push(omlx_preset());
         }
+        // The built-in engine goes first, on, for lists saved before it existed.
+        if !list.iter().any(|c| c.kind == Kind::Engine) {
+            list.insert(0, engine_preset());
+        }
         return Ok(list);
     }
     Ok(defaults(db::get_setting(conn, LEGACY_OLLAMA_URL)?))
@@ -121,6 +140,7 @@ impl Client {
             Kind::Ollama => Client::Ollama(Ollama::new(&c.base_url)),
             Kind::OpenAi => Client::OpenAi(OpenAiCompat::new(&c.base_url, c.api_key.clone())),
             Kind::Omlx => Client::OpenAi(OpenAiCompat::omlx(&c.base_url, c.api_key.clone())),
+            Kind::Engine => Client::OpenAi(OpenAiCompat::engine()),
         }
     }
 
@@ -321,8 +341,9 @@ mod tests {
         let conn = db::open_in_memory().unwrap();
         db::set_setting(&conn, LEGACY_OLLAMA_URL, "http://box:11434").unwrap();
         let list = load(&conn).unwrap();
-        assert_eq!(list[0].base_url, "http://box:11434");
-        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].id, "engine");
+        assert_eq!(list[1].base_url, "http://box:11434");
+        assert_eq!(list.len(), 5);
         let mut edited = list.clone();
         edited[1].enabled = false;
         save(&conn, &edited).unwrap();
@@ -422,13 +443,15 @@ mod tests {
     fn omlx_preset_migration_preserves_saved_servers_and_credentials() {
         let conn = db::open_in_memory().unwrap();
         let mut old = defaults(None);
-        old.retain(|b| b.id != "omlx");
+        old.retain(|b| b.id != "omlx" && b.kind != Kind::Engine);
         old[2].base_url = "http://my-mlx:8080/v1".into();
         old[2].api_key = Some("saved-key".into());
         old[2].enabled = false;
         save(&conn, &old).unwrap();
         let migrated = load(&conn).unwrap();
-        assert_eq!(&migrated[..old.len()], old.as_slice());
+        // The built-in engine is added first, the OMLX preset last; the rest is untouched.
+        assert_eq!(migrated[0], engine_preset());
+        assert_eq!(&migrated[1..=old.len()], old.as_slice());
         let preset = migrated.last().unwrap();
         assert_eq!(preset.kind, Kind::Omlx);
         assert!(!preset.enabled);
@@ -440,7 +463,16 @@ mod tests {
         existing.base_url = "http://existing:9000/v1".into();
         existing.api_key = Some("existing-key".into());
         save(&conn, &[existing.clone()]).unwrap();
-        assert_eq!(load(&conn).unwrap(), vec![existing]);
+        assert_eq!(load(&conn).unwrap(), vec![engine_preset(), existing]);
+    }
+
+    #[test]
+    fn a_turned_off_engine_stays_off() {
+        let conn = db::open_in_memory().unwrap();
+        let mut list = load(&conn).unwrap();
+        list[0].enabled = false;
+        save(&conn, &list).unwrap();
+        assert!(!load(&conn).unwrap()[0].enabled);
     }
     #[tokio::test]
     async fn discovery_has_a_deadline_even_when_a_server_never_sends_headers() {

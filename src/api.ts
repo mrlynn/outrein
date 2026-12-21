@@ -177,11 +177,32 @@ export interface ModelList {
 export interface BackendConfig {
   id: string;
   name: string;
-  kind: "ollama" | "openai" | "omlx";
+  kind: "ollama" | "openai" | "omlx" | "engine";
   baseUrl: string;
   apiKey: string | null;
   enabled: boolean;
   builtin: boolean;
+}
+
+/** A GGUF model in the built-in engine's folder. */
+export interface LlamaModel {
+  name: string;
+  size: number;
+  path: string;
+}
+
+/** The built-in llama.cpp engine. */
+export interface LlamaStatus {
+  available: boolean;
+  problem: string | null;
+  running: boolean;
+  port: number | null;
+  version: string | null;
+  modelsDir: string;
+  models: LlamaModel[];
+  context: number;
+  lastError: string | null;
+  logPath: string;
 }
 
 export type ToolMode = "auto" | "native" | "prompt";
@@ -3208,6 +3229,10 @@ export const api = {
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
+  engineStatus: () => invoke<LlamaStatus>("engine_status"),
+  engineAddModel: (path: string) => invoke<string>("engine_add_model", { path }),
+  engineRemoveModel: (name: string) => invoke<void>("engine_remove_model", { name }),
+  engineRestart: () => invoke<void>("engine_restart"),
   getMemorySettings: () => invoke<MemorySettings>("get_memory_settings"),
   saveMemorySettings: (settings: MemorySettings) => invoke<MemorySettings>("save_memory_settings", { settings }),
   listMemories: () => invoke<Memory[]>("list_memories"),

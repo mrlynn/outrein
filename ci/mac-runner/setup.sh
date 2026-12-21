@@ -203,6 +203,14 @@ as_runner ".cargo/bin/rustup component add clippy rustfmt >/dev/null 2>&1"
 as_runner ".cargo/bin/rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null"
 note "$(as_runner '.cargo/bin/rustc --version') with Apple Silicon and Intel targets"
 
+# CMake, which builds the built-in engine (llama.cpp) in CI and releases.
+say "Checking for CMake"
+if as_runner "PATH=\"\$HOME/bin:/usr/local/bin:/opt/homebrew/bin:\$PATH\" command -v cmake >/dev/null"; then
+  note "Already available."
+else
+  note "Not found. Install it before the next job (for example: brew install cmake); engine builds fail without it."
+fi
+
 # GitHub CLI, which the release workflow uses to upload the build.
 say "Installing the GitHub CLI for ${RUNNER_USER}"
 if as_runner "PATH=\"\$HOME/bin:/usr/local/bin:/opt/homebrew/bin:\$PATH\" command -v gh >/dev/null"; then

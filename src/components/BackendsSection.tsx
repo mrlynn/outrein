@@ -78,7 +78,20 @@ export function BackendsSection({ backends, onChange }: Props) {
         OpenAI-compatible API; so does anything you add here, such as llama.cpp or vLLM.
       </Typography>
       <Stack spacing={1.5}>
-        {backends.map((b, i) => (
+        {backends.map((b, i) => b.kind === "engine" ? (
+          <Box key={b.id} component="section" aria-label={`${b.name} server`}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+              <Switch
+                size="small"
+                checked={b.enabled}
+                onChange={(e) => update(i, { enabled: e.target.checked })}
+                slotProps={{ input: { "aria-label": `Enable ${b.name}` } }}
+              />
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>{b.name}</Typography>
+              <Chip size="small" variant="outlined" label="llama.cpp, inside Outrein" />
+            </Stack>
+          </Box>
+        ) : (
           <Box key={b.id} component="section" aria-label={`${b.name} server`}>
           <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: "flex-end", flexWrap: "wrap" }}>
             <Switch

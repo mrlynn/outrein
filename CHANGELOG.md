@@ -4,6 +4,12 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+### Built-in engine
+
+- Outrein now carries its own model engine: llama.cpp's `llama-server`, built for Apple silicon (Metal) and Intel, inside the app. It runs GGUF models with no Ollama, LM Studio or oMLX installed, and shows up in the model picker as **Built-in**. It starts the first time you use one of its models, keeps one model in memory, unloads it after ten idle minutes, and stops when Outrein quits. It listens only on this Mac, with its own key.
+- Settings › Models › Built-in engine lists its models, adds a GGUF file from disk (a hard link when it can, so no second copy), deletes one, restarts the engine and shows its log. Ollama, OMLX, LM Studio and MLX work as before.
+- Building from source: `npm run engine:build` builds the engine for this Mac (needs CMake). Without it the app still builds, and Settings says the engine isn't included.
+
 ### Ratchet on your own project
 
 - In a project that isn't an Outrein checkout, the charter is measured by the project's own commands. Outrein finds them in the folder (tests, type check, lint, build for npm, pnpm, yarn, bun, Python, Rust, Go and Make), suggests them while you hone the goal, and drafts the charter from them, with fix and tidy lanes and draft pull requests. Edit them as rows, with a pattern that reads a number such as the test count.

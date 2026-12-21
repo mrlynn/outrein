@@ -1,0 +1,713 @@
+//! The built-in model engine: llama.cpp's `llama-server`, shipped inside the
+//! app as a sidecar (`Contents/MacOS/llama-server`), so Outrein runs GGUF
+//! models with no Ollama or oMLX installed.
+//!
+//! It runs in router mode over one folder of GGUF files: the router itself
+//! holds no model, loads the one a request names, and keeps at most one in
+//! memory. It speaks the OpenAI API, so chats go through `openai.rs` like any
+//! other server; only the address and key come from here.
+//!
+//! Layout under `<app data>/llm/`:
+//! - `models/`: `<name>.gguf`, or `<name>/` for split and vision models
+//! - `api-key`: a random key, so other local programs can't use the engine
+//! - `engine.pid`: the router's pid, to stop one a crash left behind
+//! - `logs/engine.log`
+//!
+//! The router starts the first time something asks for its models, and stops
+//! when the app quits.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tokio::sync::Mutex;
+
+/// The backend id. Model keys look like `engine::Qwen3-8B-Q4_K_M`.
+pub const BACKEND_ID: &str = "engine";
+pub const BINARY: &str = "llama-server";
+/// First line of the stand-in build.rs writes when the engine wasn't built.
+const STUB_MARK: &str = "outrein-engine-stub";
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+const LOG_LIMIT: u64 = 5 * 1024 * 1024;
+/// A model instance unloads after this long with no request.
+const IDLE_SECONDS: u32 = 600;
+
+static ENGINE: OnceLock<LlamaEngine> = OnceLock::new();
+const VERSION_FILE: &str = include_str!("../llama/VERSION");
+
+/// The llama.cpp tag in src-tauri/llama/VERSION.
+pub fn llama_tag() -> Option<String> {
+    VERSION_FILE
+        .lines()
+        .find_map(|l| l.strip_prefix("tag="))
+        .map(|t| t.trim().to_string())
+}
+
+/// Sets the engine up under the app data folder. The first call wins.
+pub fn init(data_dir: &Path) {
+    let _ = ENGINE.set(LlamaEngine::new(data_dir.join("llm"), locate_binary()));
+}
+
+/// The engine, once `init` ran.
+pub fn get() -> Option<&'static LlamaEngine> {
+    ENGINE.get()
+}
+
+/// Where the sidecar sits: beside our own executable, as Tauri bundles it
+/// (and copies it in dev builds). `OUTREIN_LLAMA_SERVER` overrides it.
+fn locate_binary() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("OUTREIN_LLAMA_SERVER") {
+        return Some(PathBuf::from(p));
+    }
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.join(BINARY))
+}
+
+/// Why this binary can't serve, or None when it looks like the real thing.
+fn binary_problem(path: Option<&Path>) -> Option<String> {
+    let Some(path) = path else {
+        return Some("Could not find the app's own folder.".into());
+    };
+    let Ok(head) = std::fs::read(path).map(|b| b.into_iter().take(64).collect::<Vec<u8>>()) else {
+        return Some(format!(
+            "This build of Outrein doesn't include the engine ({} is missing).",
+            path.display()
+        ));
+    };
+    if String::from_utf8_lossy(&head).contains(STUB_MARK) {
+        return Some(
+            "This build of Outrein was made without the engine. Run npm run engine:build, then build again."
+                .into(),
+        );
+    }
+    None
+}
+
+/// A context window that leaves room for the model on this much memory.
+pub fn context_for_ram(ram: Option<u64>) -> u32 {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    match ram {
+        Some(r) if r <= 16 * GIB => 8192,
+        Some(r) if r <= 32 * GIB => 16384,
+        Some(_) => 32768,
+        None => 8192,
+    }
+}
+
+/// The router's command line.
+pub fn server_args(port: u16, models: &Path, key: &str, ctx: u32) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.to_string(),
+        "--models-dir".into(),
+        models.to_string_lossy().into_owned(),
+        // One model in memory at a time: switching unloads the last one.
+        "--models-max".into(),
+        "1".into(),
+        "--api-key".into(),
+        key.into(),
+        "--ctx-size".into(),
+        ctx.to_string(),
+        "--parallel".into(),
+        "1".into(),
+        "--sleep-idle-seconds".into(),
+        IDLE_SECONDS.to_string(),
+    ];
+    for flag in ["--jinja", "--no-webui", "--offline"] {
+        args.push(flag.into());
+    }
+    args
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModel {
+    /// What the router calls it: the file name without `.gguf`, or the folder name.
+    pub name: String,
+    pub size: u64,
+    pub path: String,
+}
+
+/// GGUF models in the folder, the way the router names them. Half-downloaded
+/// files (`.part`) and vision projectors are left out.
+pub fn scan_models(dir: &Path) -> Vec<LocalModel> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    let companion = |n: &str| n.starts_with("mmproj") || n.contains("-draft");
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if file_name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            let mut size = 0;
+            let mut has_model = false;
+            if let Ok(inner) = std::fs::read_dir(&path) {
+                for f in inner.flatten() {
+                    let n = f.file_name().to_string_lossy().into_owned();
+                    if n.ends_with(".gguf") {
+                        size += f.metadata().map(|m| m.len()).unwrap_or(0);
+                        has_model |= !companion(&n);
+                    }
+                }
+            }
+            if has_model {
+                out.push(LocalModel {
+                    name: file_name,
+                    size,
+                    path: path.to_string_lossy().into_owned(),
+                });
+            }
+        } else if let Some(stem) = file_name.strip_suffix(".gguf")
+            && !companion(&file_name)
+        {
+            out.push(LocalModel {
+                name: stem.to_string(),
+                size: entry.metadata().map(|m| m.len()).unwrap_or(0),
+                path: path.to_string_lossy().into_owned(),
+            });
+        }
+    }
+    out.sort_by_key(|m| m.name.to_lowercase());
+    out
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatus {
+    /// False when this build has no engine; `problem` says why.
+    pub available: bool,
+    pub problem: Option<String>,
+    pub running: bool,
+    pub port: Option<u16>,
+    /// The llama.cpp release it was built from, e.g. "b13581".
+    pub version: Option<String>,
+    pub models_dir: String,
+    pub models: Vec<LocalModel>,
+    pub context: u32,
+    pub last_error: Option<String>,
+    pub log_path: String,
+}
+
+struct Running {
+    child: tokio::process::Child,
+    port: u16,
+}
+
+pub struct LlamaEngine {
+    root: PathBuf,
+    binary: Option<PathBuf>,
+    running: Mutex<Option<Running>>,
+    /// The live address, readable without waiting on the lock.
+    port: std::sync::Mutex<Option<u16>>,
+    pid: std::sync::Mutex<Option<u32>>,
+    last_error: std::sync::Mutex<Option<String>>,
+    crashes: std::sync::Mutex<Vec<Instant>>,
+}
+
+impl LlamaEngine {
+    pub fn new(root: PathBuf, binary: Option<PathBuf>) -> Self {
+        Self {
+            root,
+            binary,
+            running: Mutex::new(None),
+            port: std::sync::Mutex::new(None),
+            pid: std::sync::Mutex::new(None),
+            last_error: std::sync::Mutex::new(None),
+            crashes: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn models_dir(&self) -> PathBuf {
+        self.root.join("models")
+    }
+
+    pub fn log_path(&self) -> PathBuf {
+        self.root.join("logs").join("engine.log")
+    }
+
+    fn pid_path(&self) -> PathBuf {
+        self.root.join("engine.pid")
+    }
+
+    pub fn problem(&self) -> Option<String> {
+        binary_problem(self.binary.as_deref())
+    }
+
+    pub fn models(&self) -> Vec<LocalModel> {
+        scan_models(&self.models_dir())
+    }
+
+    /// The key the router wants, made once and kept.
+    pub fn api_key(&self) -> String {
+        let path = self.root.join("api-key");
+        if let Ok(k) = std::fs::read_to_string(&path) {
+            let k = k.trim();
+            if k.len() >= 16 {
+                return k.to_string();
+            }
+        }
+        let key = uuid::Uuid::new_v4().simple().to_string();
+        let _ = std::fs::create_dir_all(&self.root);
+        let _ = std::fs::write(&path, &key);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+        key
+    }
+
+    /// The OpenAI base URL while the router runs.
+    pub fn base_url(&self) -> Option<String> {
+        self.port
+            .lock()
+            .unwrap()
+            .map(|p| format!("http://127.0.0.1:{p}/v1"))
+    }
+
+    pub fn status(&self) -> EngineStatus {
+        let _ = std::fs::create_dir_all(self.models_dir());
+        let problem = self.problem();
+        EngineStatus {
+            available: problem.is_none(),
+            running: self.pid.lock().unwrap().is_some(),
+            port: *self.port.lock().unwrap(),
+            version: llama_tag(),
+            models_dir: self.models_dir().to_string_lossy().into_owned(),
+            models: self.models(),
+            context: context_for_ram(crate::imageengine::ram_bytes()),
+            last_error: self.last_error.lock().unwrap().clone(),
+            log_path: self.log_path().to_string_lossy().into_owned(),
+            problem,
+        }
+    }
+
+    /// The router's base URL, starting it if needed. A router that died is
+    /// started again, unless it died twice in ten minutes.
+    pub async fn ensure_running(&self) -> Result<String, String> {
+        let mut slot = self.running.lock().await;
+        if let Some(r) = slot.as_mut() {
+            match r.child.try_wait() {
+                Ok(None) => return Ok(format!("http://127.0.0.1:{}/v1", r.port)),
+                Ok(Some(status)) => {
+                    *slot = None;
+                    self.clear();
+                    self.note_crash(format!("it stopped ({status})"))?;
+                }
+                Err(e) => {
+                    *slot = None;
+                    self.clear();
+                    self.note_crash(e.to_string())?;
+                }
+            }
+        }
+        let r = self.spawn().await.inspect_err(|e| {
+            *self.last_error.lock().unwrap() = Some(e.clone());
+        })?;
+        let url = format!("http://127.0.0.1:{}/v1", r.port);
+        *slot = Some(r);
+        *self.last_error.lock().unwrap() = None;
+        Ok(url)
+    }
+
+    fn note_crash(&self, why: String) -> Result<(), String> {
+        let mut crashes = self.crashes.lock().unwrap();
+        crashes.retain(|t| t.elapsed() < Duration::from_secs(600));
+        crashes.push(Instant::now());
+        let msg = format!(
+            "The built-in engine stopped: {why}. Its log is at {}",
+            self.log_path().display()
+        );
+        *self.last_error.lock().unwrap() = Some(msg.clone());
+        if crashes.len() >= 2 {
+            return Err(format!(
+                "{msg}. It stopped twice in ten minutes, so it won't restart on its own; restart it in Settings › Models."
+            ));
+        }
+        Ok(())
+    }
+
+    fn clear(&self) {
+        *self.port.lock().unwrap() = None;
+        *self.pid.lock().unwrap() = None;
+        let _ = std::fs::remove_file(self.pid_path());
+    }
+
+    fn open_log(&self) -> Result<std::fs::File, String> {
+        let path = self.log_path();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > LOG_LIMIT {
+            let _ = std::fs::rename(&path, path.with_extension("log.1"));
+        }
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| e.to_string())
+    }
+
+    async fn spawn(&self) -> Result<Running, String> {
+        if let Some(p) = self.problem() {
+            return Err(p);
+        }
+        let bin = self.binary.clone().ok_or("no engine binary")?;
+        let models = self.models_dir();
+        std::fs::create_dir_all(&models).map_err(|e| e.to_string())?;
+        self.stop_leftover();
+        let port = free_port().ok_or("could not find a free port for the engine")?;
+        let key = self.api_key();
+        let ctx = context_for_ram(crate::imageengine::ram_bytes());
+        let log = self.open_log()?;
+        let log2 = log.try_clone().map_err(|e| e.to_string())?;
+        let mut cmd = tokio::process::Command::new(&bin);
+        cmd.args(server_args(port, &models, &key, ctx))
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(log2))
+            .kill_on_drop(true);
+        // Its own process group, so stopping it also stops the model
+        // instances the router starts.
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Could not start the built-in engine: {e}"))?;
+        let pid = child.id();
+        if let Some(pid) = pid {
+            let _ = std::fs::write(self.pid_path(), pid.to_string());
+        }
+        *self.pid.lock().unwrap() = pid;
+
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let health = format!("http://127.0.0.1:{port}/health");
+        let started = Instant::now();
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                self.clear();
+                return Err(format!(
+                    "The built-in engine stopped as it started ({status}). Its log is at {}",
+                    self.log_path().display()
+                ));
+            }
+            if let Ok(res) = http.get(&health).bearer_auth(&key).send().await
+                && res.status().is_success()
+            {
+                break;
+            }
+            if started.elapsed() > START_TIMEOUT {
+                kill_group(pid);
+                let _ = child.kill().await;
+                self.clear();
+                return Err(format!(
+                    "The built-in engine didn't answer within {} seconds. Its log is at {}",
+                    START_TIMEOUT.as_secs(),
+                    self.log_path().display()
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        *self.port.lock().unwrap() = Some(port);
+        Ok(Running { child, port })
+    }
+
+    /// Stops a router a crash or a killed app left behind.
+    fn stop_leftover(&self) {
+        let Ok(text) = std::fs::read_to_string(self.pid_path()) else {
+            return;
+        };
+        let _ = std::fs::remove_file(self.pid_path());
+        let Ok(pid) = text.trim().parse::<u32>() else {
+            return;
+        };
+        let comm = std::process::Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "comm="])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if comm.contains(BINARY) {
+            kill_group(Some(pid));
+        }
+    }
+
+    /// Stops the router and any model it loaded.
+    pub async fn stop(&self) {
+        let mut slot = self.running.lock().await;
+        if let Some(mut r) = slot.take() {
+            kill_group(r.child.id());
+            let waited = tokio::time::timeout(Duration::from_secs(5), r.child.wait()).await;
+            if waited.is_err() {
+                let _ = r.child.kill().await;
+            }
+        }
+        self.clear();
+    }
+
+    /// Stops and starts again, so the router sees models added or removed.
+    pub async fn restart(&self) -> Result<(), String> {
+        self.stop().await;
+        self.crashes.lock().unwrap().clear();
+        if self.models().is_empty() {
+            return Ok(());
+        }
+        self.ensure_running().await.map(|_| ())
+    }
+
+    /// For the app quitting: no waiting.
+    pub fn stop_now(&self) {
+        let pid = *self.pid.lock().unwrap();
+        kill_group(pid);
+        self.clear();
+    }
+
+    /// Adds a GGUF file from disk: a hard link when it's on the same disk,
+    /// otherwise a copy. Returns the model's name.
+    pub fn add_file(&self, src: &Path) -> Result<String, String> {
+        let name = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or("that isn't a file")?;
+        if !name.ends_with(".gguf") {
+            return Err("The built-in engine runs GGUF files (.gguf).".into());
+        }
+        if name.contains("-00001-of-") || name.starts_with("mmproj") {
+            return Err(
+                "Split and vision models need all their files; download them from Explore instead."
+                    .into(),
+            );
+        }
+        let dir = self.models_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dest = dir.join(&name);
+        if dest.exists() {
+            return Err(format!("{name} is already in the engine's models."));
+        }
+        if std::fs::hard_link(src, &dest).is_err() {
+            let part = dir.join(format!(".{name}.part"));
+            std::fs::copy(src, &part).map_err(|e| format!("Could not copy {name}: {e}"))?;
+            std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+        }
+        Ok(name.trim_end_matches(".gguf").to_string())
+    }
+
+    /// Deletes a model by the name the router uses.
+    pub fn remove_model(&self, name: &str) -> Result<(), String> {
+        let model = self
+            .models()
+            .into_iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("No model named {name} in the engine."))?;
+        let path = PathBuf::from(&model.path);
+        // Only ever inside the models folder.
+        if path.parent() != Some(self.models_dir().as_path()) {
+            return Err("refusing to delete outside the models folder".into());
+        }
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).map_err(|e| e.to_string())
+        } else {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())
+        }
+    }
+}
+
+fn free_port() -> Option<u16> {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .ok()?
+        .local_addr()
+        .ok()
+        .map(|a| a.port())
+}
+
+/// SIGTERM to the router's process group (it leads one; see `spawn`).
+fn kill_group(pid: Option<u32>) {
+    #[cfg(unix)]
+    if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
+        // SAFETY: plain signal sends; a gone group returns an error we ignore.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+            libc::kill(pid, libc::SIGTERM);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("oh-llm-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn scans_models_like_the_router() {
+        let t = TempDir::new();
+        let d = &t.0;
+        std::fs::write(d.join("Qwen3-8B-Q4_K_M.gguf"), b"12345").unwrap();
+        std::fs::write(d.join("half.gguf.part"), b"1").unwrap();
+        std::fs::write(d.join("mmproj-F16.gguf"), b"1").unwrap();
+        std::fs::write(d.join("notes.txt"), b"1").unwrap();
+        std::fs::create_dir(d.join("gemma-3-4b")).unwrap();
+        std::fs::write(d.join("gemma-3-4b/gemma-3-4b-Q4.gguf"), b"123").unwrap();
+        std::fs::write(d.join("gemma-3-4b/mmproj-F16.gguf"), b"12").unwrap();
+        std::fs::create_dir(d.join("empty")).unwrap();
+        let names: Vec<_> = scan_models(d)
+            .into_iter()
+            .map(|m| (m.name, m.size))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("gemma-3-4b".to_string(), 5),
+                ("Qwen3-8B-Q4_K_M".to_string(), 5)
+            ]
+        );
+    }
+
+    #[test]
+    fn knows_a_stub_from_the_engine() {
+        let t = TempDir::new();
+        let stub = t.0.join("llama-server");
+        std::fs::write(&stub, "#!/bin/sh\n# outrein-engine-stub\nexit 127\n").unwrap();
+        assert!(
+            binary_problem(Some(&stub))
+                .unwrap()
+                .contains("without the engine")
+        );
+        assert!(
+            binary_problem(Some(&t.0.join("missing")))
+                .unwrap()
+                .contains("missing")
+        );
+        std::fs::write(&stub, b"\xcf\xfa\xed\xfe real mach-o").unwrap();
+        assert_eq!(binary_problem(Some(&stub)), None);
+    }
+
+    #[test]
+    fn knows_its_llama_cpp_release() {
+        assert!(llama_tag().unwrap().starts_with('b'));
+    }
+
+    #[test]
+    fn context_follows_memory() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(context_for_ram(Some(8 * GIB)), 8192);
+        assert_eq!(context_for_ram(Some(32 * GIB)), 16384);
+        assert_eq!(context_for_ram(Some(64 * GIB)), 32768);
+        assert_eq!(context_for_ram(None), 8192);
+    }
+
+    #[test]
+    fn router_args_keep_it_local_and_offline() {
+        let args = server_args(4321, Path::new("/m"), "k", 8192).join(" ");
+        assert!(args.contains("--host 127.0.0.1 --port 4321"));
+        assert!(args.contains("--models-dir /m --models-max 1"));
+        assert!(args.contains("--api-key k"));
+        assert!(args.contains("--offline"));
+        assert!(args.contains("--no-webui"));
+    }
+
+    #[test]
+    fn adds_and_removes_files_only_in_its_folder() {
+        let t = TempDir::new();
+        let e = LlamaEngine::new(t.0.join("llm"), None);
+        let src = t.0.join("tiny-Q4_K_M.gguf");
+        std::fs::write(&src, b"gguf").unwrap();
+        assert_eq!(e.add_file(&src).unwrap(), "tiny-Q4_K_M");
+        assert!(e.add_file(&src).unwrap_err().contains("already"));
+        assert!(e.add_file(&t.0.join("x.bin")).is_err());
+        assert_eq!(e.models().len(), 1);
+        assert!(e.remove_model("../tiny-Q4_K_M").is_err());
+        e.remove_model("tiny-Q4_K_M").unwrap();
+        assert!(e.models().is_empty());
+        assert!(src.exists(), "the person's own file stays");
+    }
+
+    #[test]
+    fn key_is_stable() {
+        let t = TempDir::new();
+        let e = LlamaEngine::new(t.0.clone(), None);
+        let k = e.api_key();
+        assert_eq!(k.len(), 32);
+        assert_eq!(e.api_key(), k);
+    }
+
+    /// Runs the real router with a real GGUF. Skipped unless both are given:
+    /// OUTREIN_LLAMA_SERVER=path/to/llama-server OUTREIN_TEST_GGUF=model.gguf
+    #[tokio::test]
+    async fn serves_a_real_model_when_given_one() {
+        let (Some(_), Some(gguf)) = (
+            std::env::var_os("OUTREIN_LLAMA_SERVER"),
+            std::env::var_os("OUTREIN_TEST_GGUF"),
+        ) else {
+            return;
+        };
+        let t = TempDir::new();
+        init(&t.0);
+        let engine = get().unwrap();
+        assert!(engine.problem().is_none());
+        let name = engine.add_file(Path::new(&gguf)).unwrap();
+        let client = crate::openai::OpenAiCompat::engine();
+        let (models, _) = client.list_models().await.unwrap();
+        assert!(models.iter().any(|m| m.name == name && m.size > 0));
+        let status = engine.status();
+        assert!(status.running && status.port.is_some());
+
+        let url = engine.base_url().unwrap();
+        let res: serde_json::Value = reqwest::Client::new()
+            .post(format!("{url}/chat/completions"))
+            .bearer_auth(engine.api_key())
+            .json(&serde_json::json!({"model": name, "max_tokens": 4,
+                "messages": [{"role": "user", "content": "hi"}]}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(res["choices"][0]["message"].is_object(), "{res}");
+        let unauthorised = reqwest::Client::new()
+            .get(format!("{url}/models"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauthorised.status().as_u16(), 401);
+
+        let pid = *engine.pid.lock().unwrap();
+        engine.stop().await;
+        assert!(!engine.status().running);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let alive = std::process::Command::new("pgrep")
+            .args(["-g", &pid.unwrap().to_string()])
+            .output()
+            .unwrap();
+        assert!(
+            alive.stdout.is_empty(),
+            "router or a model instance outlived stop"
+        );
+    }
+}

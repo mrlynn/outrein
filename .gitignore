@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Built by scripts/build-llama-server.sh (or stubbed by build.rs)
+src-tauri/binaries/

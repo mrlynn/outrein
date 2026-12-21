@@ -18,7 +18,7 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 **[Download Outrein for Mac](https://github.com/mrlynn/outrein/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), or browse every version on the [Releases](https://github.com/mrlynn/outrein/releases) page.
 
-Open the `.dmg` and drag Outrein to Applications. You also need a local model server running, such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
+Open the `.dmg` and drag Outrein to Applications. Outrein carries its own engine (llama.cpp) for GGUF models; see [docs/built-in-engine.md](docs/built-in-engine.md). It also works with a local model server such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
 
 Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway** next to Outrein. (Or run `xattr -dr com.apple.quarantine /Applications/Outrein.app` once.)
 
