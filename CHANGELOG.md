@@ -7,6 +7,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 ### Ratchet on your own project
 
 - In a project that isn't an Outrein checkout, the charter is measured by the project's own commands. Outrein finds them in the folder (tests, type check, lint, build for npm, pnpm, yarn, bun, Python, Rust, Go and Make), suggests them while you hone the goal, and drafts the charter from them, with fix and tidy lanes and draft pull requests. Edit them as rows, with a pattern that reads a number such as the test count.
+- **Runs on your project's code.** Failing commands become fix and tidy items. Each cycle fixes one on its own branch, guarded from your existing tests, CI, lockfiles and tool config, rejected if it silences a check, then runs your commands on the change and on `main`. Kept only when no gate broke, no number got worse (fewer tests counts) and something got better; kept changes open as draft pull requests.
 - **Where It Stands**: Measure Now runs the commands on `main` in a separate worktree (never your folder), with setup cached by lockfile, and shows what passes, the numbers, and why something failed. Headless `ratchet detect` and `ratchet measure`.
 
 ### Self-improvement

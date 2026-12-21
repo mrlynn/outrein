@@ -58,7 +58,7 @@ pub struct Item {
     pub files: Vec<String>,
     /// S, M or L. Anything bigger than one Goal run should be split.
     pub size: String,
-    /// `repairs`, `bench`, `goals` or `person`.
+    /// `repairs`, `bench`, `goals`, `commands` (Measure Now) or `person`.
     pub source: String,
     pub model: Option<String>,
     /// How much evidence: repairs counted, failed runs, and so on.
@@ -269,6 +269,7 @@ fn primary(charter: Option<&Charter>) -> Option<(String, Option<String>)> {
 pub fn score(item: &Item, charter: Option<&Charter>) -> f64 {
     let base = match item.source.as_str() {
         "bench" => 40.0,
+        "commands" => 35.0,
         "repairs" => 30.0,
         "goals" => 20.0,
         _ => 10.0,

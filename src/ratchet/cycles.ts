@@ -46,6 +46,11 @@ interface ModelLine {
 
 /** "qwen4 5/8 → 7/8" per model, from the cycle's last fitness tier. Mirrors `ratchet::score_lines`. */
 export function scoreLines(c: RatchetCycle): { text: string; better: boolean | null; heldOut: boolean | null }[] {
+  // Your own project: one line per command, before and after.
+  const f = c.fitness as { kind?: string; deltas?: { text: string; verdict: string }[] } | null;
+  if (f && !Array.isArray(f) && f.kind === "commands") {
+    return (f.deltas ?? []).map((d) => ({ text: d.text, better: d.verdict === "same" ? null : d.verdict === "better", heldOut: null }));
+  }
   if (!Array.isArray(c.fitness) || c.fitness.length === 0) return [];
   const last = c.fitness[c.fitness.length - 1] as { tier?: { level?: number }; comparison?: { models?: ModelLine[] } };
   return (last.comparison?.models ?? []).map((m) => {

@@ -43,8 +43,21 @@ outrein ratchet detect "My Site"    # the commands found in the project's folder
 outrein ratchet measure "My Site"   # Measure Now
 ```
 
+## Runs on your code
+
+Failing commands at Measure Now go straight into the backlog (source "Measure Now"): a failing lint or type check in the **tidy** lane, anything else in **fix**, each with the command itself as its check. Approve the ones it may try, then **Run Now** (or let it run on its nights).
+
+One cycle:
+
+1. **Goal.** A [Goal](goal.md) works on the item on its own branch `outrein/ratchet-…` cut from `main`, in its own worktree, with the charter's setup run first and your gitignored `.env*` files copied in. Its finish line is the item's check. It gets 12 turns and 60 minutes and never asks you anything.
+2. **Guard.** While it works, it can't write to: your existing test files (it may add new ones), CI config (`.github/**`, `.gitlab-ci.yml`, `.circleci/**`), lockfiles, `package.json`, `pyproject.toml`, `tsconfig.json` and common test and lint configs, plus the charter's own off-limits paths.
+3. **Diff check.** Rejected before measuring if it changed nothing, touched a protected path anyway, or added a line that silences a check instead of fixing it (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `# type: ignore`, `#[allow(`, `nolint`).
+4. **Measure.** The charter's commands run on the change and on its base (the base measurement is reused when it's of the same commit with the same commands).
+5. **Decide.** Not kept if a gate that passed now fails, or any number moved the wrong way (fewer tests is worse even when they all pass). Kept if nothing got worse and something got better: a failing command now passes, a number moved the right way, or the item's own check passes.
+6. **Review.** A kept change waits on the Runs card with each command before and after. When the charter's review is draft pull requests, the branch is pushed to `origin` and a draft pull request is opened with the GitHub CLI (`gh`); without a remote or `gh`, the branch stays local and the card says why. **Merge Branch** merges it into your checkout; **Discard** removes the branch.
+
+The tune lane still works in a project charter if you turn it on: it tunes Outrein's settings for your models, measured on the bundled bench.
+
 ## What comes next
 
-1. **Runs on your code.** Each cycle takes one backlog item, works on it on its own branch in its own worktree, runs setup and the same commands, and keeps the change only if every gate still passes and the primary command (or the item's check) got better. Kept changes become draft pull requests. Commands that fail at Measure Now become backlog items.
-2. **Honesty rules, enforced in code.** Your existing tests are never edited or deleted (new tests are fine). CI config and the config the commands read are protected. A test count can't drop, and lint can't pass by adding disable comments.
-3. **More lanes.** `tests` (add tests for untested code) and `perf` (make a measured number better, compared with the same sign test as the bench).
+More lanes: `tests` (add tests for untested code) and `perf` (make a measured number better, compared with the same sign test as the bench), and the worker model proposing items from the mission.

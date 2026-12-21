@@ -18,6 +18,8 @@ interface Props {
   /** Fixed nights and digest for the preview and tests. */
   nightFixture?: RatchetNightPlan | null;
   digestFixture?: RatchetDigest | null;
+  /** Your own project: changes are measured by its commands, not the bench. */
+  ownProject?: boolean;
 }
 
 const clean = (e: unknown) => String(e).replace(/^Error: /, "");
@@ -30,7 +32,7 @@ export const IDLE: RatchetStatus = { active: false, running: null, stopRequested
  * trying, stop it, and decide on the changes it kept. Nothing is applied
  * until you press Apply (a setting) or Merge (a branch).
  */
-export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightFixture = null, digestFixture = null }: Props) {
+export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightFixture = null, digestFixture = null, ownProject = false }: Props) {
   const local = fixture !== undefined;
   const [s, setS] = useState<RatchetStatus | null>(fixture ?? null);
   const [plan, setPlan] = useState<RatchetNightPlan | null>(local ? nightFixture : null);
@@ -176,8 +178,9 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
       ) : (
         <>
           <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
-            A run takes the top approved items in the backlog, tries one small change for each, and measures it with the bench against what you
-            have now. Changes that measure better wait here for you. It never applies anything on its own.
+            {ownProject
+              ? "A run takes the top approved items in the backlog, fixes each on its own branch, and runs your commands on the change and on main. Changes that pass every gate and measure better wait here for you, as draft pull requests. It never merges anything on its own."
+              : "A run takes the top approved items in the backlog, tries one small change for each, and measures it with the bench against what you have now. Changes that measure better wait here for you. It never applies anything on its own."}
           </Typography>
           {s.paused && (
             <Typography role="status" sx={{ fontSize: 13, mt: 1, px: 1, py: 0.75, borderRadius: "8px", bgcolor: "color-mix(in srgb, var(--oh-orange, #d68910) 12%, transparent)" }}>
