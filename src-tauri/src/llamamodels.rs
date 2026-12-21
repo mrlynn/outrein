@@ -470,6 +470,83 @@ mod tests {
         (addr, seen)
     }
 
+    /// Downloads a real model from Hugging Face into the folder given, stopping
+    /// part way and resuming. Skipped unless OUTREIN_REAL_HUB=<folder> is set;
+    /// the folder is kept, so OUTREIN_TEST_GGUF can point at the result.
+    /// OUTREIN_REAL_HUB_REPO and OUTREIN_REAL_HUB_FILE pick another model.
+    #[tokio::test]
+    async fn downloads_a_real_model_from_the_hub() {
+        let Some(dir) = std::env::var_os("OUTREIN_REAL_HUB") else {
+            return;
+        };
+        let models = PathBuf::from(dir);
+        std::fs::create_dir_all(&models).unwrap();
+        let repo = std::env::var("OUTREIN_REAL_HUB_REPO")
+            .unwrap_or_else(|_| "ggml-org/gemma-3-1b-it-GGUF".into());
+        let file = std::env::var("OUTREIN_REAL_HUB_FILE")
+            .unwrap_or_else(|_| "gemma-3-1b-it-Q4_K_M.gguf".into());
+        let name = file.trim_end_matches(".gguf").to_string();
+        let r = GgufRequest {
+            name: name.clone(),
+            repo,
+            files: vec![file],
+        };
+        let _ = std::fs::remove_file(final_path(&models, &r));
+        discard_partial(&models, &name);
+
+        let http = reqwest::Client::builder()
+            .user_agent("outrein-test")
+            .build()
+            .unwrap();
+        let cancel = AtomicBool::new(false);
+        let dl = Download {
+            http: &http,
+            hub: HUB,
+            models: &models,
+            cancel: &cancel,
+            free: None,
+        };
+        // Stop once 32 MB are down, as if the person pressed Stop.
+        let err = dl
+            .run(&r, |p| {
+                if p.done >= 32 << 20 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err, CANCELLED);
+        let partial = partial_bytes(&models, &r);
+        assert!(partial >= 32 << 20, "kept {partial} bytes");
+
+        cancel.store(false, Ordering::Relaxed);
+        let started = Instant::now();
+        let mut first = None;
+        let got = dl
+            .run(&r, |p| {
+                first.get_or_insert(p.done);
+            })
+            .await
+            .unwrap();
+        assert_eq!(got, name);
+        assert!(
+            first.unwrap() >= partial,
+            "resumed from {partial}, not from the start"
+        );
+        let placed = final_path(&models, &r);
+        let size = std::fs::metadata(&placed).unwrap().len();
+        eprintln!(
+            "downloaded {placed:?}: {:.2} GB, finished in {:.0} s after resuming",
+            size as f64 / GB as f64,
+            started.elapsed().as_secs_f64()
+        );
+        assert!(
+            crate::llamaengine::scan_models(&models)
+                .iter()
+                .any(|m| m.name == name)
+        );
+    }
+
     #[tokio::test]
     async fn downloads_resumes_verifies_and_places() {
         let tmp = TempDir::new();
