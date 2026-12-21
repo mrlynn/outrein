@@ -73,6 +73,7 @@ mod prompt_tools;
 mod quickask;
 mod ratchet;
 mod ratchet_backlog;
+mod ratchet_project;
 mod releases;
 pub mod rename;
 mod repo_map;
@@ -3381,6 +3382,37 @@ fn ratchet_logbook(
         .collect())
 }
 
+#[tauri::command]
+fn ratchet_detect(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<ratchet_project::Detected> {
+    ratchet_project::detect_saved(&state, &project)
+}
+
+/// Measure Now: runs the charter's commands on `main` in a separate copy.
+/// Takes as long as the commands do, off the main thread.
+#[tauri::command]
+async fn ratchet_measure(
+    app: tauri::AppHandle,
+    project: String,
+) -> AppResult<ratchet_project::Measurement> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        ratchet_project::measure_saved(&state, &project)
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))?
+}
+
+#[tauri::command]
+fn ratchet_measurement(
+    state: State<'_, AppState>,
+    project: String,
+) -> Option<ratchet_project::Measurement> {
+    ratchet_project::last(&state.data_dir, &project)
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RatchetRunInput {
@@ -5680,6 +5712,9 @@ pub fn run() {
             short_project_name,
             ratchet_menu,
             ratchet_get,
+            ratchet_detect,
+            ratchet_measure,
+            ratchet_measurement,
             ratchet_begin,
             ratchet_answer,
             ratchet_draft,

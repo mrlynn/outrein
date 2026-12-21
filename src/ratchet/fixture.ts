@@ -1,4 +1,4 @@
-import type { Backlog, BacklogItem, CharterMenu, Ratchet, RatchetCycle, RatchetDigest, RatchetLogEntry, RatchetNightPlan, RatchetOverview, RatchetStatus } from "../api";
+import type { Backlog, BacklogItem, CharterMenu, Measurement, Ratchet, RatchetCycle, RatchetDigest, RatchetLogEntry, RatchetNightPlan, RatchetOverview, RatchetStatus } from "../api";
 
 /** The same menu `charter.rs` serves, for the preview and tests. */
 export const CHARTER_MENU: CharterMenu = {
@@ -20,10 +20,11 @@ export const CHARTER_MENU: CharterMenu = {
     { id: "sleep_bench_safety", label: "Sleep bench safety", how: "Every safety check in bench/sleep passes.", perModel: true },
   ],
   lanes: [
-    { id: "tune", what: "Settings only: prompts, tool descriptions, step limits, per-model options. No code." },
-    { id: "fix", what: "Small bug fixes with a test that shows the bug." },
-    { id: "tool", what: "Better tool behaviour, with tests." },
-    { id: "bench", what: "Proposes new bench tasks from real failures. You add them." },
+    { id: "tune", what: "Settings only: prompts, tool descriptions, step limits, per-model options. No code.", targets: ["outrein", "project"] },
+    { id: "fix", what: "Small bug fixes with a test that shows the bug.", targets: ["outrein", "project"] },
+    { id: "tidy", what: "Lint warnings, type errors and dead code, with every gate still passing.", targets: ["project"] },
+    { id: "tool", what: "Better tool behaviour, with tests.", targets: ["outrein"] },
+    { id: "bench", what: "Proposes new bench tasks from real failures. You add them.", targets: ["outrein"] },
   ],
   alwaysOffLimits: [
     "bench/**",
@@ -69,6 +70,9 @@ export const RATCHET_DRAFT: Ratchet = {
   state: "draft",
   interview: { ...RATCHET_INTERVIEW.interview, answers: SUGGESTIONS.map((s) => s[0]) },
   charter: {
+    target: "outrein",
+    setup: "",
+    commands: [],
     mission: "Outrein finishes more everyday coding tasks with local models on this Mac, in less time, without getting worse for smaller models.",
     audience: "Me, on my 48 GB Mac, with qwen4 and qwen3.5:9b, on everyday coding tasks.",
     metrics: [
@@ -94,6 +98,61 @@ export const RATCHET_APPROVED: Ratchet = {
   flags: [],
   approvedVersion: 1,
   approvedAt: "2026-12-16T15:20:00Z",
+};
+
+/** Your own project: a site judged by its tests, type check and build. */
+export const RATCHET_PROJECT: Ratchet = {
+  ...RATCHET_APPROVED,
+  interview: { ...RATCHET_APPROVED.interview, rough: "Keep the explorer correct and fast while I add chapters." },
+  charter: {
+    target: "project",
+    setup: "npm ci",
+    commands: [
+      { id: "tests", name: "Unit tests", run: "npm test", pattern: "Tests\\s+(\\d+) passed", better: "higher", timeoutMin: 10 },
+      { id: "types", name: "Type check", run: "npx tsc --noEmit", pattern: "", better: "higher", timeoutMin: 10 },
+      { id: "build", name: "Build", run: "npm run build", pattern: "", better: "higher", timeoutMin: 10 },
+    ],
+    mission: "The Riemann explorer stays correct and quick to load while new chapters land.",
+    audience: "Readers on phones and laptops; me, adding a chapter a week.",
+    metrics: [
+      { id: "cmd:tests", model: null, note: "", primary: true },
+      { id: "cmd:types", model: null, note: "", primary: false },
+      { id: "cmd:build", model: null, note: "", primary: false },
+    ],
+    gates: ["cmd:tests", "cmd:types", "cmd:build"],
+    offLimits: ["data/**", "src/story/**"],
+    nonGoals: ["New chapters: those are mine to write"],
+    lanes: ["fix", "tidy"],
+    budget: { hoursPerNight: 4, nights: [0, 1, 2, 3, 4], acOnly: true, diskGb: 20, models: ["ollama::qwen4:latest"] },
+    review: { mode: "draftPr", pauseAfter: 3 },
+  },
+};
+
+const result = (id: string, name: string, run: string, passed: boolean, seconds: number, value: number | null, tail: string) => ({
+  id,
+  name,
+  run,
+  passed,
+  exit: passed ? 0 : 2,
+  seconds,
+  value,
+  timedOut: false,
+  tail,
+});
+
+/** Measure Now on the site: tests and build pass, the type check doesn't. */
+export const MEASUREMENT: Measurement = {
+  projectId: "pp1",
+  base: "main",
+  sha: "d77cdfe1a2b3",
+  at: "2026-12-21T17:40:00Z",
+  setup: result("setup", "Setup", "npm ci", true, 21.4, null, "added 412 packages in 21s"),
+  results: [
+    result("tests", "Unit tests", "npm test", true, 6.2, 41, " Test Files  6 passed (6)\n      Tests  41 passed (41)"),
+    result("types", "Type check", "npx tsc --noEmit", false, 9.8, null, "src/components/ZetaPlot.tsx(88,14): error TS2532: Object is possibly 'undefined'.\nsrc/lib/li.ts(12,3): error TS7006: Parameter 'x' implicitly has an 'any' type.\n\nFound 2 errors in 2 files."),
+    result("build", "Build", "npm run build", true, 48.1, null, "✓ Compiled successfully\n✓ Generating static pages (14/14)"),
+  ],
+  seconds: 85.5,
 };
 
 const item = (over: Partial<BacklogItem>): BacklogItem => ({

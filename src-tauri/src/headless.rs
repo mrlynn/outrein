@@ -128,6 +128,12 @@ enum RatchetCmd {
     },
     /// Print the charter (Markdown) and its state.
     Show { project: String },
+    /// List the commands found in the project's folder (tests, type check,
+    /// lint, build) that could measure it.
+    Detect { project: String },
+    /// Measure Now: run the charter's commands on main in a separate copy
+    /// and keep the result as the baseline.
+    Measure { project: String },
     /// Approve the current draft.
     Approve { project: String },
     /// Forget the charter and its interview.
@@ -2086,6 +2092,14 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
         RatchetCmd::Apply { cycle } => Outcome::plain(crate::ratchet::apply_saved(state, &cycle)?),
         RatchetCmd::Discard { cycle } => {
             Outcome::plain(crate::ratchet::discard_saved(state, &cycle)?)
+        }
+        RatchetCmd::Detect { project } => {
+            let id = project_id(&project)?;
+            Outcome::plain(crate::ratchet_project::detect_saved(state, &id)?)
+        }
+        RatchetCmd::Measure { project } => {
+            let id = project_id(&project)?;
+            Outcome::plain(crate::ratchet_project::measure_saved(state, &id)?)
         }
         RatchetCmd::Reset { project } => {
             let id = project_id(&project)?;
