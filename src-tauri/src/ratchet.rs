@@ -857,20 +857,14 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
     let charter = r.charter.clone().unwrap_or_default();
     let p = crate::projects::get(&state.db.lock().unwrap(), project)?
         .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
-    let bench_root = match opts
+    // The project's own bench if it has one (an Outrein checkout), else
+    // the one bundled with the app: the tune lane works in any project.
+    let bench_root = opts
         .bench
         .clone()
-        .or(p.workspace.clone().map(PathBuf::from))
-    {
-        Some(dir) => dir,
-        None => {
-            return Err(AppError::Other(
-                "The project has no folder, so there is no bench to measure with. Set the project's folder to your Outrein checkout.".into(),
-            ));
-        }
-    };
+        .or(p.workspace.clone().map(PathBuf::from));
     let held_out = held_out_dir(&state.data_dir);
-    let bench = fitness::Bench::find(&bench_root, held_out)?;
+    let bench = fitness::Bench::find(bench_root.as_deref(), held_out)?;
     let bin = match opts.bin.clone() {
         Some(b) => b,
         None => std::env::current_exe()?,
@@ -902,8 +896,9 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
         .and_then(|f| crate::git::info(Path::new(f)).root)
         .is_some_and(|r| Path::new(&r).join("src-tauri").join("Cargo.toml").is_file());
     let mut lanes: Vec<&str> = vec!["tune"];
-    if worker.is_some() {
+    if repo && worker.is_some() {
         // Bench drafts need only a model: nothing is built or measured.
+        // They land in a checkout's bench/tasks, so only there.
         lanes.push("bench");
     }
     if repo && worker.is_some() {
