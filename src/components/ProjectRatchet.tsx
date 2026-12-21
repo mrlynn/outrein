@@ -340,8 +340,8 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
     {r?.charter && r.state !== "interview" && !interviewing && isProject(r.charter) && (
       <ProjectBaseline projectId={projectId} charter={r.charter} fixture={measurementFixture ?? (local ? null : undefined)} />
     )}
-    {r?.charter && r.state !== "interview" && !interviewing && (!isProject(r.charter) || r.charter.lanes.includes("tune")) && (
-      <RatchetRun projectId={projectId} approved={approved} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} />
+    {r?.charter && r.state !== "interview" && !interviewing && (
+      <RatchetRun projectId={projectId} approved={approved} ownProject={isProject(r.charter)} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
       <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />

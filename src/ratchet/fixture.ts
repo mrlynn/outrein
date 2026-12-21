@@ -361,3 +361,28 @@ export const RUN_NIGHTS: RatchetStatus = {
   ...RUN_IDLE,
   review: [CYCLE_BENCH_KEPT, ...RUN_IDLE.review],
 };
+
+const delta = (name: string, verdict: "better" | "worse" | "same", text: string) => ({ id: name, name, gate: true, before: null, after: null, verdict, text });
+
+/** Your own project: a tidy change kept as a draft pull request. */
+export const CYCLE_PROJECT_KEPT = cycle({
+  id: "c7",
+  projectId: "pp1",
+  itemTitle: "Make `npx tsc --noEmit` pass",
+  lane: "tidy",
+  status: "kept",
+  proposedBy: "goal",
+  models: ["ollama::qwen4:latest"],
+  hypothesis: "`npx tsc --noEmit` fails on main: src/components/ZetaPlot.tsx(88,14): error TS2532: Object is possibly 'undefined'. Found 2 errors in 2 files.",
+  goalId: "g7",
+  branch: "outrein/ratchet-make-type-check-pass",
+  files: ["src/components/ZetaPlot.tsx", "src/lib/li.ts"],
+  result: "Type check now passing, and nothing got worse.",
+  fitness: { kind: "commands", deltas: [delta("Unit tests", "same", "Unit tests still passing"), delta("Type check", "better", "Type check now passing"), delta("Build", "same", "Build still passing")] },
+  prUrl: "https://github.com/me/riemann-explorer/pull/5",
+  startedAt: "2026-12-22T03:10:00Z",
+  finishedAt: "2026-12-22T03:24:00Z",
+  seconds: 840,
+});
+
+export const RUN_PROJECT: RatchetStatus = { active: false, running: null, stopRequested: false, review: [CYCLE_PROJECT_KEPT], counts: { kept: 1 }, recent: [CYCLE_PROJECT_KEPT], paused: null };

@@ -1825,7 +1825,7 @@ export interface BacklogItem {
   target: string | null;
   files: string[];
   size: "S" | "M" | "L";
-  source: "repairs" | "bench" | "goals" | "person";
+  source: "repairs" | "bench" | "goals" | "commands" | "person";
   model: string | null;
   evidence: number;
   state: BacklogState;
@@ -1887,6 +1887,8 @@ export interface RatchetCycle {
   baseSha: string | null;
   files: string[];
   pruned: boolean;
+  /** Your own project: the draft pull request a kept change opened. */
+  prUrl?: string | null;
 }
 
 export interface RatchetLogEntry extends RatchetCycle {

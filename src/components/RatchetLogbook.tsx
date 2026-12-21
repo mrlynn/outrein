@@ -65,6 +65,14 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
               {c.pruned && " (removed)"}
             </>
           )}
+          {c.prUrl && (
+            <>
+              {" · "}
+              <a href={c.prUrl} target="_blank" rel="noreferrer" style={{ color: "var(--oh-accent)" }}>
+                Draft pull request
+              </a>
+            </>
+          )}
         </Typography>
       )}
       {c.result.trim() && <Typography sx={{ fontSize: 13.5, mt: 0.5, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{c.result}</Typography>}

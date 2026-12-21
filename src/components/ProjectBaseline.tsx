@@ -99,7 +99,7 @@ export function ProjectBaseline({ projectId, charter, fixture }: Props) {
 
       {m && !busy && passed < rows.length && !setupFailed && (
         <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)", mt: 1 }}>
-          What fails here is the first thing worth fixing. Runs that fix it on their own branch, one change at a time, come in the next update.
+          Each failing command is now in the backlog. Approve it there, and a run fixes it on its own branch, one change at a time.
         </Typography>
       )}
       {error && (

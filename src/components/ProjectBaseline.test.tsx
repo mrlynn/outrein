@@ -19,7 +19,7 @@ describe("ProjectBaseline", () => {
     expect(within(rows[1]).getByLabelText("failed")).toBeTruthy();
     await userEvent.click(within(rows[1]).getByRole("button", { name: "Why" }));
     expect(within(rows[1]).getByText(/Found 2 errors in 2 files/)).toBeTruthy();
-    expect(within(card).getByText(/What fails here is the first thing worth fixing/)).toBeTruthy();
+    expect(within(card).getByText(/Each failing command is now in the backlog/)).toBeTruthy();
   });
 
   it("invites a first measurement", () => {
@@ -30,12 +30,12 @@ describe("ProjectBaseline", () => {
 });
 
 describe("ProjectRatchet for your own project", () => {
-  it("shows the commands and Where It Stands instead of bench runs", () => {
+  it("shows the commands, Where It Stands, and runs judged by the commands", () => {
     render(<ProjectRatchet projectId="pp1" model={null} models={[]} fixture={RATCHET_PROJECT} measurementFixture={MEASUREMENT} />);
     expect(screen.getByText("Measured by")).toBeTruthy();
     expect(screen.getAllByText("npx tsc --noEmit")).toHaveLength(2);
     expect(screen.getByRole("region", { name: "Where it stands" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Ratchet runs" })).toBeNull();
+    expect(screen.getByText(/runs your commands on the change and on main/)).toBeTruthy();
   });
 
   it("keeps bench runs for an Outrein checkout", () => {

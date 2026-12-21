@@ -52,7 +52,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
-import { BACKLOG, DIGEST, LOGBOOK, MEASUREMENT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
+import { BACKLOG, DIGEST, LOGBOOK, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, NIGHT, NIGHT_MAP, NIGHTS, SLEEP_SETTINGS } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
@@ -2829,7 +2829,7 @@ function PreviewScreens() {
             usageFixture={USAGE}
             ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : screen === "project-measure" ? RATCHET_PROJECT : screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? RATCHET_APPROVED : null}
             backlogFixture={screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? BACKLOG : undefined}
-            runFixture={screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : screen === "project-nights" ? RUN_NIGHTS : undefined}
+            runFixture={screen === "project-measure" ? RUN_PROJECT : screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : screen === "project-nights" ? RUN_NIGHTS : undefined}
             nightFixture={screen === "project-nights" ? NIGHT_PLAN : null}
             digestFixture={screen === "project-nights" ? DIGEST : null}
             measurementFixture={screen === "project-measure" ? (new URLSearchParams(window.location.search).get("fresh") ? null : MEASUREMENT) : undefined}

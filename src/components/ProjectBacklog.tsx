@@ -40,13 +40,14 @@ const SOURCE: Record<BacklogItem["source"], string> = {
   repairs: "Repairs",
   bench: "Bench",
   goals: "Goal",
+  commands: "Measure Now",
 };
 const ORDER = ["approved", "proposed", "blocked", "parked", "dropped", "done"];
 
 /** One sentence on what a collection found. */
 export function reportText(r: BacklogReport): string {
   const found = Object.entries(r.found)
-    .map(([source, n]) => `${n} from ${source === "bench" ? "bench misses" : source === "goals" ? "stuck goals" : "tool-call repairs"}`)
+    .map(([source, n]) => `${n} from ${source === "bench" ? "bench misses" : source === "goals" ? "stuck goals" : source === "commands" ? "failing commands" : "tool-call repairs"}`)
     .join(", ");
   if (!found) return "Nothing new: no repeated repairs, bench misses or stuck goals in the last 14 days.";
   const parts = [`${r.added} new`, r.updated ? `${r.updated} updated` : "", r.reopened ? `${r.reopened} back` : "", r.blocked ? `${r.blocked} blocked by the charter` : ""].filter(Boolean);

@@ -566,6 +566,8 @@ pub struct Cycle {
     pub files: Vec<String>,
     /// A rejected branch removed after [`KEEP_BRANCH_DAYS`].
     pub pruned: bool,
+    /// Your own project: the draft pull request a kept change opened.
+    pub pr_url: Option<String>,
 }
 
 fn now() -> String {
@@ -855,23 +857,22 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
         ));
     }
     let charter = r.charter.clone().unwrap_or_default();
-    if charter.target == crate::ratchet_project::TARGET_PROJECT
-        && !charter.lanes.iter().any(|l| l == "tune")
-    {
-        return Err(AppError::Other(
-            "Runs that change your project's own code come in the next update. For now, Measure Now shows where it stands.".into(),
-        ));
-    }
+    let own_project = charter.target == crate::ratchet_project::TARGET_PROJECT;
     let p = crate::projects::get(&state.db.lock().unwrap(), project)?
         .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
     // The project's own bench if it has one (an Outrein checkout), else
     // the one bundled with the app: the tune lane works in any project.
+    // Your own project's code is judged by its commands, not the bench.
     let bench_root = opts
         .bench
         .clone()
         .or(p.workspace.clone().map(PathBuf::from));
     let held_out = held_out_dir(&state.data_dir);
-    let bench = fitness::Bench::find(bench_root.as_deref(), held_out)?;
+    let bench = if own_project && !charter.lanes.iter().any(|l| l == "tune") {
+        None
+    } else {
+        Some(fitness::Bench::find(bench_root.as_deref(), held_out)?)
+    };
     let bin = match opts.bin.clone() {
         Some(b) => b,
         None => std::env::current_exe()?,
@@ -897,12 +898,31 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
         .filter(|m| state.client_for(m).is_ok());
     // Code lanes need the app's own repository as the project folder (to
     // branch from and build) and a model to do the work.
-    let repo = p
+    let git_root = p
         .workspace
         .as_deref()
-        .and_then(|f| crate::git::info(Path::new(f)).root)
-        .is_some_and(|r| Path::new(&r).join("src-tauri").join("Cargo.toml").is_file());
-    let mut lanes: Vec<&str> = vec!["tune"];
+        .and_then(|f| crate::git::info(Path::new(f)).root);
+    let repo = !own_project
+        && git_root
+            .as_deref()
+            .is_some_and(|r| Path::new(r).join("src-tauri").join("Cargo.toml").is_file());
+    let mut lanes: Vec<&str> = Vec::new();
+    if bench.is_some() {
+        lanes.push("tune");
+    }
+    if own_project {
+        if git_root.is_none() {
+            return Err(AppError::Other(
+                "The project's folder isn't a git repository, so there's nowhere to branch from. Run `git init` and commit first.".into(),
+            ));
+        }
+        if worker.is_none() {
+            return Err(AppError::Other(
+                "Runs on your project need a model to do the work: add one to the charter's budget.".into(),
+            ));
+        }
+        lanes.extend(["fix", "tidy"]);
+    }
     if repo && worker.is_some() {
         // Bench drafts need only a model: nothing is built or measured.
         // They land in a checkout's bench/tasks, so only there.
@@ -911,7 +931,7 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
     if repo && worker.is_some() {
         lanes.extend(["fix", "tool"]);
     }
-    if repo {
+    if repo || own_project {
         let n = prune(state, project)?;
         if n > 0 {
             eprintln!("ratchet: removed {n} rejected branches older than {KEEP_BRANCH_DAYS} days");
@@ -965,14 +985,21 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
             );
             break;
         };
-        let c = if item.lane == "bench" {
+        let c = if own_project && item.lane != "tune" {
+            let w = worker.as_deref().unwrap_or_default();
+            project_cycle(state, &charter, &p, w, &item).await?
+        } else if item.lane == "bench" {
             let w = worker.as_deref().unwrap_or_default();
             bench_cycle(state, w, &item).await?
         } else if item.lane == "tune" {
+            let Some(bench) = bench.as_ref() else {
+                report.ended = "The tune lane needs the bench.".into();
+                break;
+            };
             cycle(
                 state,
                 &charter,
-                &bench,
+                bench,
                 &bin,
                 worker.as_deref(),
                 &item,
@@ -986,7 +1013,11 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
                     "Code lanes need a worker model: add one to the charter's budget.".into();
                 break;
             };
-            code_cycle(state, &charter, &bench, &p, w, &item, &opts).await?
+            let Some(bench) = bench.as_ref() else {
+                report.ended = "Code lanes need the bench.".into();
+                break;
+            };
+            code_cycle(state, &charter, bench, &p, w, &item, &opts).await?
         };
         let stopped = c.status == STOPPED;
         if let Err(e) = write_log(state, project) {
@@ -1526,6 +1557,297 @@ async fn code_cycle(
     // The candidate binary is only for measuring; the branch is what's kept.
     let _ = std::fs::remove_dir_all(&out);
     settle(&mut c, outcome, top, &finish)?;
+    Ok(c)
+}
+
+/// What the Goal is asked to do for an item in your own project.
+pub fn project_objective(item: &Item, charter: &Charter) -> String {
+    let lane = match item.lane.as_str() {
+        "tidy" => {
+            "Fix what this check reports, in the code itself. Don't silence it: no disable comments, no ignores, no changes to its config."
+        }
+        _ => {
+            "Fix this. If a test can show the problem, add a new test file for it first, then make the smallest change that fixes it."
+        }
+    };
+    let mut out = format!("{lane}\n\n{}", item.title);
+    if !item.why.trim().is_empty() {
+        out.push_str(&format!("\n\nEvidence: {}", item.why.trim()));
+    }
+    if !charter.mission.trim().is_empty() {
+        out.push_str(&format!("\n\nThe wider aim: {}", charter.mission.trim()));
+    }
+    out.push_str(
+        "\n\nKeep it to one small change. Never edit or delete existing tests (you may add new ones), and leave CI, lockfiles, package.json and tool config alone. Don't refactor or restyle anything else.",
+    );
+    out
+}
+
+/// One cycle in your own project: a Goal makes the change on its own
+/// branch, then the charter's commands run on the change and on its base,
+/// and [`crate::ratchet_project::judge`] decides. A kept change waits for
+/// review, as a draft pull request when the charter says so.
+async fn project_cycle(
+    state: &crate::AppState,
+    charter: &Charter,
+    project: &crate::projects::Project,
+    worker: &str,
+    item: &Item,
+) -> AppResult<Cycle> {
+    use crate::ratchet_project as rp;
+    let started = std::time::Instant::now();
+    let mut c = Cycle {
+        id: uuid::Uuid::new_v4().to_string(),
+        project_id: item.project_id.clone(),
+        item_id: Some(item.id.clone()),
+        item_title: item.title.clone(),
+        lane: item.lane.clone(),
+        status: RUNNING.into(),
+        models: vec![worker.to_string()],
+        proposed_by: "goal".into(),
+        hypothesis: item.why.clone(),
+        started_at: now(),
+        ..Cycle::default()
+    };
+    let finish = |c: &mut Cycle, status: &str, result: String| -> AppResult<()> {
+        c.status = status.into();
+        c.result = result;
+        c.finished_at = Some(now());
+        c.seconds = started.elapsed().as_secs();
+        save_cycle(&state.db.lock().unwrap(), c)
+    };
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+    let Some(folder) = project.workspace.clone() else {
+        finish(&mut c, FAILED, "The project has no folder.".into())?;
+        return Ok(c);
+    };
+    let repo = crate::git::info(Path::new(&folder))
+        .root
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&folder));
+    let base = base_ref(&repo);
+    let base_name = if base == "HEAD" {
+        crate::git::info(&repo)
+            .branch
+            .unwrap_or_else(|| "main".into())
+    } else {
+        base.to_string()
+    };
+    let base_sha_now = crate::git::rev_parse(&repo, base).unwrap_or_default();
+    let protected = rp::protected_paths(&repo, charter, &base_sha_now);
+
+    // 1. The Goal: a branch off main, the item's check as its finish line.
+    let goal = {
+        let conn = state.db.lock().unwrap();
+        let conv =
+            crate::db::create_conversation(&conn, Some(worker.to_string()), Some(folder.clone()))?;
+        crate::projects::set_chat_project(&conn, &conv.id, Some(&project.id))?;
+        crate::db::rename_conversation(
+            &conn,
+            &conv.id,
+            &crate::title_from(&format!("Ratchet: {}", item.title)),
+        )?;
+        conv
+    };
+    let spec = crate::goal::GoalSpec {
+        objective: project_objective(item, charter),
+        check_command: item.check.clone(),
+        setup_command: Some(charter.setup.clone()).filter(|s| !s.trim().is_empty()),
+        max_turns: GOAL_TURNS,
+        max_minutes: GOAL_MINUTES,
+        max_tokens: None,
+        stuck_turns: 3,
+        check_timeout_secs: 30 * 60,
+        plan_first: true,
+        allow_ask: false,
+        worktree: true,
+        folder: None,
+        protected: protected.clone(),
+    };
+    let name = format!("ratchet {}", crate::goal::short_title(&item.title));
+    let g = match crate::goal::create_named(state, &goal.id, spec, &name, Some(base)) {
+        Ok(g) => g,
+        Err(e) => {
+            finish(&mut c, FAILED, format!("Could not start the Goal: {e}"))?;
+            return Ok(c);
+        }
+    };
+    rp::copy_env(&repo, Path::new(&g.workspace));
+    c.goal_id = Some(g.id.clone());
+    c.branch = g.branch.clone();
+    c.base_sha = g.base_sha.clone();
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+
+    let watch = {
+        let data_dir = state.data_dir.clone();
+        let conv = goal.id.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                if stop_requested(&data_dir) {
+                    crate::goal::request_stop(&conv);
+                    break;
+                }
+            }
+        })
+    };
+    let emit: crate::goal::Emit = std::sync::Arc::new(|v: Value| {
+        if v["event"] == "notice"
+            && let Some(t) = v["data"]["text"].as_str()
+        {
+            eprintln!("ratchet: {t}");
+        }
+    });
+    let ran = Box::pin(crate::goal::run(
+        state,
+        &g.id,
+        crate::goal::RunOptions {
+            model: worker.to_string(),
+            plan_by_person: false,
+            more_turns: None,
+        },
+        emit,
+    ))
+    .await;
+    watch.abort();
+    let g = match ran {
+        Ok(g) => g,
+        Err(e) => {
+            finish(&mut c, FAILED, format!("The Goal failed: {e}"))?;
+            return Ok(c);
+        }
+    };
+    if stop_requested(&state.data_dir) {
+        finish(&mut c, STOPPED, "Stopped during the Goal.".into())?;
+        return Ok(c);
+    }
+    if g.status != crate::goal::GoalStatus::Passed {
+        let why = g.reason.clone().unwrap_or_default();
+        finish(
+            &mut c,
+            REJECTED,
+            format!("The Goal ended {}: {why}", g.status.label()),
+        )?;
+        return Ok(c);
+    }
+
+    // 2. The diff: something changed, nothing protected, nothing silenced.
+    let (Some(branch), Some(base_sha)) = (g.branch.clone(), g.base_sha.clone()) else {
+        finish(&mut c, FAILED, "The Goal has no branch to measure.".into())?;
+        return Ok(c);
+    };
+    let _ = crate::git::commit_all(Path::new(&g.workspace), "Ratchet: last changes");
+    c.files = crate::git::changed_between(&repo, &base_sha, &branch).unwrap_or_default();
+    if c.files.is_empty() {
+        finish(
+            &mut c,
+            REJECTED,
+            "The Goal passed without changing anything.".into(),
+        )?;
+        return Ok(c);
+    }
+    if let Some((file, pattern)) = c.files.iter().find_map(|f| {
+        protected
+            .iter()
+            .find(|p| backlog::path_matches(p, f))
+            .map(|p| (f.clone(), p.clone()))
+    }) {
+        let why = if file == pattern && rp::is_test_path(&file) {
+            format!("It changed {file}, an existing test. Not measured.")
+        } else {
+            format!("It changed {file}, which is off limits ({pattern}). Not measured.")
+        };
+        finish(&mut c, REJECTED, why)?;
+        return Ok(c);
+    }
+    let silenced = rp::suppressions(&repo, &base_sha, &branch);
+    if !silenced.is_empty() {
+        finish(
+            &mut c,
+            REJECTED,
+            format!(
+                "It silenced a check instead of fixing it ({}). Not measured.",
+                silenced.into_iter().take(2).collect::<Vec<_>>().join("; ")
+            ),
+        )?;
+        return Ok(c);
+    }
+    save_cycle(&state.db.lock().unwrap(), &c)?;
+
+    // 3. Measure both sides with the charter's commands.
+    let data_dir = state.data_dir.clone();
+    let stop = move || stop_requested(&data_dir);
+    let project_id = project.id.clone();
+    let measured = tokio::task::block_in_place(|| {
+        let before = rp::baseline_for(
+            &state.data_dir,
+            &project_id,
+            &repo,
+            charter,
+            &base_sha,
+            &stop,
+        )?;
+        let after = rp::measure_tree(
+            &project_id,
+            Path::new(&g.workspace),
+            &branch,
+            charter,
+            &stop,
+        )?;
+        Ok::<_, AppError>((before, after))
+    });
+    let (before, after) = match measured {
+        Ok(m) => m,
+        Err(e) if e.to_string() == rp::STOPPED => {
+            finish(&mut c, STOPPED, "Stopped while measuring.".into())?;
+            return Ok(c);
+        }
+        Err(e) => {
+            finish(&mut c, FAILED, e.to_string())?;
+            return Ok(c);
+        }
+    };
+    if before.setup.as_ref().is_some_and(|s| !s.passed) {
+        finish(
+            &mut c,
+            FAILED,
+            "Setup failed on main, so nothing could be compared.".into(),
+        )?;
+        return Ok(c);
+    }
+    let j = rp::judge(charter, &before, &after, !item.check.trim().is_empty());
+    c.fitness = serde_json::json!({ "kind": "commands", "deltas": j.deltas });
+    if !j.keep {
+        finish(&mut c, REJECTED, j.text)?;
+        return Ok(c);
+    }
+
+    // 4. A draft pull request, when the charter asks for one.
+    let mut text = j.text.clone();
+    if charter.review.mode == "draftPr" {
+        let lines: Vec<String> = j.deltas.iter().map(|d| format!("- {}", d.text)).collect();
+        let body = format!(
+            "{}\n\n{}\n\n**Measured:**\n{}\n\n_Made by Outrein's Ratchet on its own branch, measured against `{}` with the project's commands. Review it like any other change._",
+            item.title,
+            if item.why.trim().is_empty() {
+                String::new()
+            } else {
+                format!("Why: {}", item.why.trim())
+            },
+            lines.join("\n"),
+            base_name
+        );
+        let title = format!("Ratchet: {}", item.title);
+        let pushed =
+            tokio::task::block_in_place(|| rp::draft_pr(&repo, &branch, &base_name, &title, &body));
+        match pushed {
+            Ok(url) => c.pr_url = Some(url),
+            Err(e) => text.push_str(&format!(
+                " The draft pull request wasn't opened ({e}); the branch is local."
+            )),
+        }
+    }
+    finish(&mut c, KEPT, text)?;
     Ok(c)
 }
 
@@ -2342,6 +2664,14 @@ pub const LOG_PAGE: &str = "pages/ratchet/log.md";
 
 /// "5/8 → 7/8" per model, from a cycle's last fitness tier.
 pub fn score_lines(c: &Cycle) -> Vec<String> {
+    if c.fitness["kind"] == "commands" {
+        return c.fitness["deltas"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d["text"].as_str().map(str::to_string))
+            .collect();
+    }
     let Some(last) = c.fitness.as_array().and_then(|t| t.last()) else {
         return Vec::new();
     };

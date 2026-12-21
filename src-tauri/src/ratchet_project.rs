@@ -468,14 +468,7 @@ fn prepare_worktree(root: &Path, dir: &Path, sha: &str) -> AppResult<()> {
         )?;
     }
     // Local env files (gitignored) so builds that need them work the same.
-    if let Ok(entries) = std::fs::read_dir(root) {
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with(".env") && e.path().is_file() {
-                let _ = std::fs::copy(e.path(), dir.join(&name));
-            }
-        }
-    }
+    copy_env(root, dir);
     Ok(())
 }
 
@@ -693,12 +686,7 @@ pub fn measure(
     }
     let mut results = Vec::new();
     if setup.as_ref().is_none_or(|s| s.passed) {
-        for cmd in &c.commands {
-            if stop() {
-                return Err(AppError::Other("Stopped.".into()));
-            }
-            results.push(run_command(&dir, cmd, stop));
-        }
+        results = run_all(&dir, c, stop)?;
     }
     let m = Measurement {
         project_id: project.to_string(),
@@ -711,6 +699,426 @@ pub fn measure(
     };
     store(data_dir, &m)?;
     Ok(m)
+}
+
+fn run_all(dir: &Path, c: &Charter, stop: &dyn Fn() -> bool) -> AppResult<Vec<CommandResult>> {
+    let mut results = Vec::new();
+    for cmd in &c.commands {
+        if stop() {
+            return Err(AppError::Other(STOPPED.into()));
+        }
+        results.push(run_command(dir, cmd, stop));
+    }
+    Ok(results)
+}
+
+pub const STOPPED: &str = "Stopped.";
+
+/// Runs the charter's commands in a change's own worktree (its Goal already
+/// ran setup there). Not stored: it is one side of a comparison.
+pub fn measure_tree(
+    project: &str,
+    tree: &Path,
+    sha: &str,
+    c: &Charter,
+    stop: &dyn Fn() -> bool,
+) -> AppResult<Measurement> {
+    let started = Instant::now();
+    let results = run_all(tree, c, stop)?;
+    Ok(Measurement {
+        project_id: project.to_string(),
+        base: "change".into(),
+        sha: sha.chars().take(12).collect(),
+        at: chrono::Utc::now().to_rfc3339(),
+        setup: None,
+        results,
+        seconds: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+    })
+}
+
+/// The baseline for `sha`: the stored measurement when it is of that commit
+/// with the same commands, else a fresh one.
+pub fn baseline_for(
+    data_dir: &Path,
+    project: &str,
+    root: &Path,
+    c: &Charter,
+    sha: &str,
+    stop: &dyn Fn() -> bool,
+) -> AppResult<Measurement> {
+    if let Some(m) = last(data_dir, project)
+        && sha.starts_with(&m.sha)
+        && m.setup.as_ref().is_none_or(|s| s.passed)
+        && m.results.len() == c.commands.len()
+        && m.results
+            .iter()
+            .zip(&c.commands)
+            .all(|(r, k)| r.id == k.id && r.run == k.run)
+    {
+        return Ok(m);
+    }
+    measure(data_dir, project, root, c, stop)
+}
+
+/// Copies the project's `.env*` files into a worktree, only those git
+/// ignores, so they can never end up in a commit.
+pub fn copy_env(root: &Path, dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ignored = || {
+                Command::new("git")
+                    .arg("-C")
+                    .arg(root)
+                    .args(["check-ignore", "-q", &name])
+                    .stdin(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+            };
+            if name.starts_with(".env") && e.path().is_file() && ignored() {
+                let _ = std::fs::copy(e.path(), dir.join(&name));
+            }
+        }
+    }
+}
+
+// ---- Judging a change ----
+
+/// Paths in your project the loop never changes, on top of the charter's
+/// off-limits list: CI, the config the commands read, lockfiles.
+pub const PROJECT_OFF_LIMITS: [&str; 22] = [
+    ".github/**",
+    ".gitlab-ci.yml",
+    ".circleci/**",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "uv.lock",
+    "poetry.lock",
+    "Cargo.lock",
+    "go.sum",
+    "pyproject.toml",
+    "pytest.ini",
+    "setup.cfg",
+    "ruff.toml",
+    "tsconfig.json",
+    "vitest.config.ts",
+    "jest.config.js",
+    "eslint.config.js",
+    ".eslintrc.json",
+];
+
+/// True for a file that holds tests.
+pub fn is_test_path(path: &str) -> bool {
+    let p = path.replace('\\', "/");
+    let name = p.rsplit('/').next().unwrap_or(&p);
+    let dirs: Vec<&str> = p.split('/').collect();
+    dirs[..dirs.len().saturating_sub(1)]
+        .iter()
+        .any(|d| matches!(*d, "test" | "tests" | "__tests__" | "spec" | "e2e"))
+        || name.contains(".test.")
+        || name.contains(".spec.")
+        || (name.starts_with("test_") && name.ends_with(".py"))
+        || name.ends_with("_test.py")
+        || name.ends_with("_test.go")
+        || name.ends_with("_test.rs")
+}
+
+/// What a change in your project may not touch: the lists above, the
+/// charter's own, and every test file that exists at `base` (it may add
+/// new tests, never edit or delete the ones you have).
+pub fn protected_paths(root: &Path, c: &Charter, base: &str) -> Vec<String> {
+    let mut out: Vec<String> = PROJECT_OFF_LIMITS.iter().map(|s| s.to_string()).collect();
+    for p in &c.off_limits {
+        if !out.contains(p) {
+            out.push(p.clone());
+        }
+    }
+    if let Ok(files) = git(root, &["ls-tree", "-r", "--name-only", base]) {
+        out.extend(
+            files
+                .lines()
+                .filter(|f| is_test_path(f))
+                .map(str::to_string),
+        );
+    }
+    out
+}
+
+/// Markers that silence a check instead of fixing what it found.
+const SUPPRESSIONS: [&str; 10] = [
+    "eslint-disable",
+    "@ts-ignore",
+    "@ts-expect-error",
+    "@ts-nocheck",
+    "# noqa",
+    "# type: ignore",
+    "#[allow(",
+    "#![allow(",
+    "//nolint",
+    "// nolint",
+];
+
+/// Lines a change added that silence a check, as "file: line".
+pub fn suppressions(root: &Path, base: &str, head: &str) -> Vec<String> {
+    let Ok(diff) = git(root, &["diff", "--unified=0", &format!("{base}..{head}")]) else {
+        return Vec::new();
+    };
+    let mut file = String::new();
+    let mut out = Vec::new();
+    for line in diff.lines() {
+        if let Some(f) = line.strip_prefix("+++ b/") {
+            file = f.to_string();
+        } else if let Some(added) = line.strip_prefix('+')
+            && !line.starts_with("+++")
+            && SUPPRESSIONS.iter().any(|m| added.contains(m))
+        {
+            out.push(format!("{file}: {}", added.trim()));
+        }
+    }
+    out
+}
+
+/// One command, before and after.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Delta {
+    pub id: String,
+    pub name: String,
+    pub gate: bool,
+    pub before: Option<CommandResult>,
+    pub after: Option<CommandResult>,
+    /// `better`, `worse` or `same`.
+    pub verdict: String,
+    pub text: String,
+}
+
+/// The verdict on a change: kept or not, why, and each command's delta.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Judgement {
+    pub keep: bool,
+    pub text: String,
+    pub deltas: Vec<Delta>,
+}
+
+fn fmt_num(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v:.1}")
+    }
+}
+
+/// Compares a change with its base. Rejected when a gate that passed now
+/// fails, or a gate's number got worse (fewer tests is worse even if they
+/// pass). Kept when nothing got worse and something got better: a command
+/// that failed now passes, a number moved the right way, or the item's own
+/// check passed (`check_passed`, the Goal's finish line).
+pub fn judge(c: &Charter, base: &Measurement, cand: &Measurement, check_passed: bool) -> Judgement {
+    let gate = |id: &str| c.gates.iter().any(|g| g == &format!("{CMD_PREFIX}{id}"));
+    let mut deltas = Vec::new();
+    for k in &c.commands {
+        let before = base.results.iter().find(|r| r.id == k.id).cloned();
+        let after = cand.results.iter().find(|r| r.id == k.id).cloned();
+        let (verdict, text) = match (&before, &after) {
+            (_, None) => ("same", format!("{} didn't run", k.name)),
+            (None, Some(a)) => (
+                "same",
+                format!(
+                    "{} {}",
+                    k.name,
+                    if a.passed { "passing" } else { "failing" }
+                ),
+            ),
+            (Some(b), Some(a)) => {
+                let higher = k.better != "lower";
+                let num = match (b.value, a.value) {
+                    (Some(x), Some(y)) if (x - y).abs() > f64::EPSILON => {
+                        Some((x, y, (y > x) == higher))
+                    }
+                    _ => None,
+                };
+                if b.passed && !a.passed {
+                    ("worse", format!("{} now failing", k.name))
+                } else if !b.passed && a.passed {
+                    ("better", format!("{} now passing", k.name))
+                } else if let Some((x, y, up)) = num {
+                    (
+                        if up { "better" } else { "worse" },
+                        format!("{} {} → {}", k.name, fmt_num(x), fmt_num(y)),
+                    )
+                } else {
+                    (
+                        "same",
+                        format!(
+                            "{} still {}",
+                            k.name,
+                            if a.passed { "passing" } else { "failing" }
+                        ),
+                    )
+                }
+            }
+        };
+        deltas.push(Delta {
+            id: k.id.clone(),
+            name: k.name.clone(),
+            gate: gate(&k.id),
+            before,
+            after,
+            verdict: verdict.into(),
+            text,
+        });
+    }
+    let broken: Vec<&Delta> = deltas
+        .iter()
+        .filter(|d| d.verdict == "worse" && (d.gate || d.after.as_ref().is_some_and(|a| !a.passed)))
+        .collect();
+    let better: Vec<&Delta> = deltas.iter().filter(|d| d.verdict == "better").collect();
+    let worse_any = deltas.iter().any(|d| d.verdict == "worse");
+    let (keep, text) = if !broken.is_empty() {
+        (
+            false,
+            format!(
+                "Not kept: {}.",
+                broken
+                    .iter()
+                    .map(|d| d.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        )
+    } else if worse_any {
+        (
+            false,
+            format!(
+                "Not kept: {}.",
+                deltas
+                    .iter()
+                    .filter(|d| d.verdict == "worse")
+                    .map(|d| d.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        )
+    } else if !better.is_empty() {
+        (
+            true,
+            format!(
+                "{}, and nothing got worse.",
+                better
+                    .iter()
+                    .map(|d| d.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        )
+    } else if check_passed {
+        (
+            true,
+            "The item's check now passes, and every command is as good as before.".into(),
+        )
+    } else {
+        (false, "Not kept: nothing measured got better.".into())
+    };
+    Judgement { keep, text, deltas }
+}
+
+// ---- Backlog items from Measure Now ----
+
+/// A failing command becomes something to fix: lint and type errors go to
+/// the tidy lane, everything else to fix. Its check is the command itself.
+pub fn candidates(m: &Measurement, c: &Charter) -> Vec<crate::ratchet_backlog::Candidate> {
+    m.results
+        .iter()
+        .filter(|r| !r.passed)
+        .map(|r| {
+            let tidy = ["lint", "types", "clippy", "ruff", "go-vet", "typecheck"]
+                .iter()
+                .any(|t| r.id.contains(t))
+                || r.run.contains("tsc")
+                || r.run.contains("lint");
+            let lane = if tidy && c.lanes.iter().any(|l| l == "tidy") {
+                "tidy"
+            } else {
+                "fix"
+            };
+            let lines: Vec<&str> = r
+                .tail
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let gist: String = lines
+                .iter()
+                .rev()
+                .take(3)
+                .rev()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
+            crate::ratchet_backlog::Candidate {
+                dedupe: format!("commands:{}", r.id),
+                title: format!("Make `{}` pass", r.run),
+                lane: lane.into(),
+                why: if r.timed_out {
+                    format!("`{}` ran out of time on {}.", r.run, m.base)
+                } else {
+                    format!(
+                        "`{}` fails on {}: {}",
+                        r.run,
+                        m.base,
+                        gist.chars().take(280).collect::<String>()
+                    )
+                },
+                check: r.run.clone(),
+                target: Some(format!("{CMD_PREFIX}{}", r.id)),
+                source: "commands".into(),
+                model: None,
+                evidence: 1,
+            }
+        })
+        .collect()
+}
+
+// ---- Draft pull requests ----
+
+/// Pushes a kept change's branch and opens a draft pull request with the
+/// GitHub CLI. Returns its URL.
+pub fn draft_pr(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    title: &str,
+    body: &str,
+) -> Result<String, String> {
+    let remote = git(root, &["remote"]).map_err(|e| e.to_string())?;
+    if !remote.lines().any(|r| r == "origin") {
+        return Err("the repository has no origin remote".into());
+    }
+    let gh = crate::gitops::gh_path().ok_or("the GitHub CLI (gh) isn't installed")?;
+    git(root, &["push", "-u", "origin", branch]).map_err(|e| e.to_string())?;
+    let out = Command::new(gh)
+        .current_dir(root)
+        .args([
+            "pr", "create", "--draft", "--base", base, "--head", branch, "--title", title,
+            "--body", body,
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("gh: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .rev()
+        .find(|l| l.starts_with("https://"))
+        .map(str::to_string)
+        .ok_or_else(|| "gh didn't say where the pull request is".into())
 }
 
 /// The project's folder, or a plain error.
@@ -747,7 +1155,13 @@ pub fn measure_saved(state: &crate::AppState, project: &str) -> AppResult<Measur
         ));
     }
     // Each command has its own timeout; nothing else stops a measurement.
-    measure(&state.data_dir, project, &root, &c, &|| false)
+    let m = measure(&state.data_dir, project, &root, &c, &|| false)?;
+    // What fails is the first thing worth fixing.
+    let found = candidates(&m, &c);
+    if !found.is_empty() {
+        crate::ratchet_backlog::merge(&state.db.lock().unwrap(), project, Some(&c), found)?;
+    }
+    Ok(m)
 }
 
 #[cfg(test)]
@@ -982,6 +1396,224 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    fn result(id: &str, passed: bool, value: Option<f64>) -> CommandResult {
+        CommandResult {
+            id: id.into(),
+            name: id.into(),
+            run: id.into(),
+            passed,
+            exit: Some(if passed { 0 } else { 1 }),
+            seconds: 1.0,
+            value,
+            timed_out: false,
+            tail: "line one\nerror: two".into(),
+        }
+    }
+
+    fn meas(results: Vec<CommandResult>) -> Measurement {
+        Measurement {
+            project_id: "p".into(),
+            base: "main".into(),
+            sha: "abc".into(),
+            at: String::new(),
+            setup: None,
+            results,
+            seconds: 1.0,
+        }
+    }
+
+    fn site() -> Charter {
+        Charter {
+            target: TARGET_PROJECT.into(),
+            commands: vec![
+                cmd(
+                    "tests",
+                    "Unit tests",
+                    "npm test".into(),
+                    VITEST_COUNT,
+                    "higher",
+                ),
+                cmd(
+                    "types",
+                    "Type check",
+                    "npx tsc --noEmit".into(),
+                    "",
+                    "higher",
+                ),
+                cmd("size", "Bundle size", "du".into(), r"(\d+)", "lower"),
+            ],
+            gates: vec!["cmd:tests".into(), "cmd:types".into()],
+            lanes: vec!["fix".into(), "tidy".into()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_fix_that_makes_a_failing_check_pass_is_kept() {
+        let c = site();
+        let before = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", false, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let after = meas(vec![
+            result("tests", true, Some(42.0)),
+            result("types", true, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let j = judge(&c, &before, &after, true);
+        assert!(j.keep, "{}", j.text);
+        assert_eq!(
+            j.text,
+            "Unit tests 41 → 42; Type check now passing, and nothing got worse."
+        );
+    }
+
+    #[test]
+    fn breaking_a_gate_or_dropping_tests_is_not_kept() {
+        let c = site();
+        let before = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", false, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let broke = meas(vec![
+            result("tests", false, Some(40.0)),
+            result("types", true, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let j = judge(&c, &before, &broke, true);
+        assert!(!j.keep);
+        assert!(j.text.contains("Unit tests now failing"), "{}", j.text);
+        let fewer = meas(vec![
+            result("tests", true, Some(39.0)),
+            result("types", true, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let j = judge(&c, &before, &fewer, true);
+        assert!(
+            !j.keep && j.text.contains("Unit tests 41 → 39"),
+            "fewer tests is worse: {}",
+            j.text
+        );
+        let bigger = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", true, None),
+            result("size", true, Some(950.0)),
+        ]);
+        assert!(
+            !judge(&c, &before, &bigger, true).keep,
+            "lower-is-better numbers count too"
+        );
+    }
+
+    #[test]
+    fn nothing_better_is_not_kept_unless_the_check_passed() {
+        let c = site();
+        let m = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", false, None),
+            result("size", true, Some(900.0)),
+        ]);
+        assert!(!judge(&c, &m, &m, false).keep);
+        assert!(
+            judge(&c, &m, &m, true).keep,
+            "the item's own check passing is the improvement"
+        );
+    }
+
+    #[test]
+    fn failing_commands_become_fix_and_tidy_items() {
+        let c = site();
+        let m = meas(vec![
+            result("tests", false, None),
+            result("types", false, None),
+            result("size", true, Some(1.0)),
+        ]);
+        let found = candidates(&m, &c);
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            (found[0].lane.as_str(), found[0].check.as_str()),
+            ("fix", "tests")
+        );
+        assert_eq!(found[1].lane, "tidy", "a type check goes to tidy");
+        assert_eq!(found[1].dedupe, "commands:types");
+        assert!(found[1].why.contains("error: two"));
+    }
+
+    #[test]
+    fn knows_a_test_file() {
+        for t in [
+            "test/zeta.test.ts",
+            "src/a.spec.tsx",
+            "tests/test_x.py",
+            "pkg/x_test.go",
+            "src/__tests__/a.ts",
+            "app/foo_test.py",
+        ] {
+            assert!(is_test_path(t), "{t}");
+        }
+        for f in [
+            "src/lib/zeta.ts",
+            "src/testing.ts",
+            "README.md",
+            "src/contest/a.ts",
+        ] {
+            assert!(!is_test_path(f), "{f}");
+        }
+    }
+
+    #[test]
+    fn existing_tests_are_protected_and_silencing_is_caught() {
+        let Some(root) = repo() else { return };
+        std::fs::create_dir_all(root.join("test")).unwrap();
+        std::fs::write(root.join("test/a.test.ts"), "it('a')\n").unwrap();
+        std::fs::write(root.join("src.ts"), "let x = 1\n").unwrap();
+        let ok = |args: &[&str]| {
+            Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        ok(&["add", "."]);
+        ok(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qm",
+            "two",
+        ]);
+        let base = git(&root, &["rev-parse", "HEAD"]).unwrap();
+        let c = Charter {
+            off_limits: vec!["data/**".into()],
+            ..site()
+        };
+        let p = protected_paths(&root, &c, &base);
+        assert!(p.contains(&"test/a.test.ts".to_string()));
+        assert!(p.contains(&"data/**".to_string()) && p.contains(&"package.json".to_string()));
+        assert!(!p.contains(&"src.ts".to_string()));
+
+        std::fs::write(root.join("src.ts"), "// @ts-ignore\nlet x = 1\n").unwrap();
+        ok(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qam",
+            "three",
+        ]);
+        let hits = suppressions(&root, &base, "HEAD");
+        assert_eq!(hits, ["src.ts: // @ts-ignore"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
