@@ -1,4 +1,4 @@
-# Self-improvement (Ratchet): cycles
+# Ratchet: cycles
 
 A **cycle** takes one approved item from the [backlog](backlog.md), tries one small change for it, and measures the change with [fitness](fitness.md). The loop never applies anything. A change that measures better waits for you to apply it.
 
@@ -69,9 +69,9 @@ The step limit isn't on the list, because the bench sets its own for each task, 
 ## In the app
 
 - **Project page.** Under the charter, the **Runs** card starts a run (1, 3, 5 or 10 cycles), shows what it is trying now with a **Stop** button, says why a run paused, and lists kept changes under **Waiting for you** with their bench numbers, what changed and the verdict. The backlog stays below it.
-- **Logbook.** The Dream Journal gets a **Self-improvement** tab once any cycle has run: every cycle, kept or not, grouped by day, with the numbers first. ⌘K "Self-improvement Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
+- **Logbook.** The Dream Journal gets a **Ratchet** tab once any cycle has run: every cycle, kept or not, grouped by day, with the numbers first. ⌘K "Ratchet Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
 - **Home.** A line under the Dream Journal teaser: what is running, or how many cycles ran in the last day and how many changes wait for review. It opens the project with changes waiting.
-- **Menu bar.** A Self-improvement section while a run goes or changes wait: "Trying: …" with **Stop Self-improvement**, and one row per project with changes to review. ⌘K "Stop Self-improvement" does the same while a run goes.
+- **Menu bar.** A Ratchet section while a run goes or changes wait: "Trying: …" with **Stop Ratchet**, and one row per project with changes to review. ⌘K "Stop Ratchet" does the same while a run goes.
 
 A run started in the app runs in the app's process and ends if you quit it. A run from a terminal shows in the app too, since both use the same lock and database.
 

@@ -123,7 +123,7 @@ export const GLOSSARY: Term[] = [
     term: "Dream Journal",
     kind: "outrein",
     definition:
-      "Where each [night](#night) is recorded: what Outrein read, what it learned, what it filed into wikis, and the memory changes waiting for [Morning review](#morning-review). It also holds the Self-improvement logbook. Models in any chat can read it with the `dream_journal` tool. See [Sleep](/docs/sleep#the-dream-journal).",
+      "Where each [night](#night) is recorded: what Outrein read, what it learned, what it filed into wikis, and the memory changes waiting for [Morning review](#morning-review). It also holds the Ratchet logbook. Models in any chat can read it with the `dream_journal` tool. See [Sleep](/docs/sleep#the-dream-journal).",
   },
   {
     id: "family",
@@ -318,7 +318,7 @@ export const GLOSSARY: Term[] = [
     id: "ratchet",
     term: "Ratchet",
     kind: "outrein",
-    aka: ["Self-improvement"],
+    aka: ["Ratchet"],
     definition:
       "Outrein's self-improvement loop for a project: under an approved [charter](#charter) it tries one small change at a time, measures it, and keeps only what beats the current build. It never applies a change by itself. See [Ratchet](/docs/ratchet).",
   },

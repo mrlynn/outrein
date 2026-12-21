@@ -173,7 +173,7 @@ export function HomeView({
         )}
         {news}
         {dream && <Teaser eyebrow="Dream Journal" icon={<MoonIcon />} t={dream} />}
-        {ratchet && <Teaser eyebrow="Self-improvement" icon={<RatchetIcon />} t={ratchet} tight={!!dream} />}
+        {ratchet && <Teaser eyebrow="Ratchet" icon={<RatchetIcon />} t={ratchet} tight={!!dream} />}
       </Box>
     </Box>
   );

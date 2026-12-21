@@ -125,7 +125,7 @@ export function nightLine(p: RatchetNightPlan): string {
 export function nightNotice(e: RatchetEvent): { title: string; body: string } | null {
   if (!e.night || !e.cycles) return null;
   return {
-    title: `Self-improvement ran ${e.cycles} cycle${e.cycles === 1 ? "" : "s"}`,
+    title: `Ratchet ran ${e.cycles} cycle${e.cycles === 1 ? "" : "s"}`,
     body: e.kept ? `${e.kept} ready for your review.` : "Nothing kept this time. The logbook says why.",
   };
 }

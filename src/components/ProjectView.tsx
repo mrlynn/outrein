@@ -123,7 +123,7 @@ const TABS: { id: ProjectTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "wiki", label: "Wiki" },
   { id: "library", label: "Library" },
-  { id: "improve", label: "Self-improvement" },
+  { id: "improve", label: "Ratchet" },
   { id: "settings", label: "Settings" },
 ];
 
@@ -182,7 +182,7 @@ function ProjectGlance({ instructions, model, folder, files, onOpen }: { instruc
     { label: "Model", value: model ?? "The model you last used", tab: "settings" },
     { label: "Folder", value: folder ? <bdi>{folder.replace(/^\/Users\/[^/]+/, "~")}</bdi> : "None", tab: "settings" },
     { label: "Library", value: files ? `${files} ${files === 1 ? "file" : "files"}` : "No files yet", tab: "library" },
-    { label: "Self-improvement", value: "Charter, backlog and runs", tab: "improve" },
+    { label: "Ratchet", value: "Charter, backlog and runs", tab: "improve" },
   ];
   return (
     <Box component="section" aria-label="Project at a glance" sx={{ ...CARD_SX, py: 1 }}>

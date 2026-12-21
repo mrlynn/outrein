@@ -1,10 +1,10 @@
-# Self-improvement (Ratchet): the charter
+# Ratchet: the charter
 
 Ratchet lets Outrein keep improving a project at night, one small change at a time, with every change waiting for your review. The plan is in `docs/plan-self-improvement.md`. This page covers the first piece: the **charter**, which says what it works toward and the rules it works under. Nothing runs until you approve one. The loop that runs on it comes in a later update.
 
 ## Honing the goal
 
-Open a project and find the **Self-improvement** card.
+Open a project and find the **Ratchet** card.
 
 1. **Say it roughly.** For example: *"Outrein keeps getting better at finishing coding tasks with the local models I run."* Press **Hone the Goal**.
 2. **Five questions, one at a time.** Who it's for, how you'd know it got better, what must never get worse, what's off limits, and how much it can spend. Each question has suggested answers. The project's model writes them from your goal and the project folder; without a model, you get plain defaults. Click a suggestion or write your own. **Back** and **Next** move between questions, and every answer is saved as you go.

@@ -3225,7 +3225,7 @@ async fn kickoff_project(
     })
 }
 
-// ---- Self-improvement charter (charter.rs) ----
+// ---- Ratchet charter (charter.rs) ----
 
 #[tauri::command]
 fn ratchet_menu() -> charter::Menu {
@@ -3397,9 +3397,7 @@ fn ratchet_run(
     options: RatchetRunInput,
 ) -> AppResult<()> {
     if ratchet::run_active(&state.data_dir) {
-        return Err(AppError::Other(
-            "A self-improvement run is already going.".into(),
-        ));
+        return Err(AppError::Other("A Ratchet run is already going.".into()));
     }
     let opts = ratchet::RunOptions {
         max_cycles: options.cycles.unwrap_or(3).clamp(1, 50),
@@ -5514,7 +5512,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            // Self-improvement measures with the bench bundled here when the
+            // Ratchet measures with the bench bundled here when the
             // project has none of its own.
             if let Ok(res) = app.path().resource_dir() {
                 fitness::set_resource_dir(res);

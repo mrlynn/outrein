@@ -690,7 +690,7 @@ impl Bench {
             .spawn()
             .map_err(|e| {
                 AppError::Other(if e.kind() == std::io::ErrorKind::NotFound {
-                    "Self-improvement measures with a bench that runs on Node.js, and Node isn't installed. Install it from nodejs.org or with `brew install node`, then run again.".into()
+                    "Ratchet measures with a bench that runs on Node.js, and Node isn't installed. Install it from nodejs.org or with `brew install node`, then run again.".into()
                 } else {
                     format!("could not start {}: {e}", self.node)
                 })

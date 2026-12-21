@@ -1,4 +1,4 @@
-# Self-improvement (Ratchet): the backlog
+# Ratchet: the backlog
 
 The backlog is the list of things the loop could work on next. It sits under the charter on the project page. [Cycles](ratchet-cycle.md) work through approved items: tune items as settings changes, fix and tool items as code changes on a branch, bench items as draft bench tasks for you to finish.
 

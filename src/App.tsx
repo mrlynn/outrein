@@ -477,7 +477,7 @@ export default function App() {
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
-  // Self-improvement across projects, for Home and ⌘K.
+  // Ratchet across projects, for Home and ⌘K.
   const [ratchetOv, setRatchetOv] = useState<RatchetOverview | null>(null);
   const loadRatchet = useCallback(() => {
     if (!isTauri()) return;
@@ -1604,7 +1604,7 @@ export default function App() {
       {
         id: "go-logbook",
         section: "Go",
-        title: "Self-improvement Logbook",
+        title: "Ratchet Logbook",
         icon: <BookIcon />,
         keywords: "ratchet self improvement cycles kept rejected review",
         run: () => openJournal("latest", "logbook"),
@@ -1614,7 +1614,7 @@ export default function App() {
             {
               id: "a-ratchet-stop",
               section: "Actions",
-              title: "Stop Self-improvement",
+              title: "Stop Ratchet",
               icon: <StopIcon />,
               keywords: "ratchet stop cancel run",
               run: () => void api.ratchetStop().then(loadRatchet).catch(() => {}),

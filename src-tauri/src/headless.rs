@@ -474,7 +474,7 @@ enum Command {
     /// Sleep mode: run a night over recent chats, filing project facts and
     /// holding memory changes for Morning review. --dry-run writes nothing.
     Sleep(SleepCmd),
-    /// Self-improvement: hone and approve the charter, then keep its backlog.
+    /// Ratchet: hone and approve the charter, then keep its backlog.
     #[command(subcommand)]
     Ratchet(RatchetCmd),
     /// Compare a candidate build with a baseline on the bench, tier by

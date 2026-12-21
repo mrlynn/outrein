@@ -232,7 +232,7 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProj
             <ToggleButton value="nights">Nights</ToggleButton>
             <ToggleButton value="knowledge">Knowledge</ToggleButton>
             <ToggleButton value="ideas">Ideas</ToggleButton>
-            <ToggleButton value="logbook">Self-improvement</ToggleButton>
+            <ToggleButton value="logbook">Ratchet</ToggleButton>
           </ToggleButtonGroup>
         </Box>
       )}

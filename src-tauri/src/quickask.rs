@@ -379,14 +379,14 @@ fn tray_menu<R: Runtime>(
         }
         menu.append(&sep()?)?;
     }
-    // Self-improvement: what it's trying now, and changes waiting.
+    // Ratchet: what it's trying now, and changes waiting.
     let ratchet = app
         .try_state::<crate::AppState>()
         .and_then(|st| crate::ratchet::overview(&st.db.lock().unwrap(), &st.data_dir).ok())
         .map(|o| crate::ratchet::menu_lines(&o))
         .unwrap_or_default();
     if !ratchet.is_empty() {
-        menu.append(&label("tray:ratchet", "Self-improvement")?)?;
+        menu.append(&label("tray:ratchet", "Ratchet")?)?;
         for (i, (text, id)) in ratchet.iter().enumerate() {
             if id.is_empty() {
                 menu.append(&label(&format!("tray:ratchet-note:{i}"), text)?)?;
