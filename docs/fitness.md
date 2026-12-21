@@ -1,4 +1,4 @@
-# Self-improvement (Ratchet): fitness
+# Ratchet: fitness
 
 Fitness answers one question: is a new build of Outrein better than the one it would replace? It runs the [bench](bench.md) with both builds on the same models and compares them task by task. The loop (a later PR) uses it to decide whether a change goes to your review queue. You can use it today to check any change by hand.
 

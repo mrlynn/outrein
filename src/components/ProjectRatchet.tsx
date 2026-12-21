@@ -60,7 +60,7 @@ function firstOpen(r: Ratchet): number {
 }
 
 /**
- * Self-improvement (Ratchet): hone the goal into a charter before anything
+ * Ratchet: hone the goal into a charter before anything
  * runs. Five questions with suggested answers, a draft the app checks, and
  * an Approve button that only works when nothing blocks it. Any later change
  * needs approving again. See docs/plan-self-improvement.md §5.
@@ -199,10 +199,10 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
 
   return (
     <>
-    <Box component="section" aria-label="Self-improvement" sx={CARD_SX}>
+    <Box component="section" aria-label="Ratchet" sx={CARD_SX}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.25 }}>
         <Typography component="h2" sx={{ ...CARD_TITLE_SX, flex: 1 }}>
-          Self-improvement
+          Ratchet
         </Typography>
         {r?.charter && r.state !== "interview" && (
           <Chip
@@ -222,7 +222,7 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
       {!r && (
         <>
           <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
-            Let Outrein keep improving this project at night, a small change at a time, with every change waiting for your review. First, hone the goal into a charter. Nothing runs until you approve it.
+            A ratchet only turns one way. Let Outrein keep improving this project at night, a small change at a time, keeping only what measures better, with every change waiting for your review. First, hone the goal into a charter. Nothing runs until you approve it.
           </Typography>
           <InputBase
             multiline

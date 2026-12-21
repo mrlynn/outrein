@@ -760,7 +760,7 @@ pub fn write_wiki_copy(data_dir: &Path, conn: &Connection, r: &Ratchet) -> AppRe
         &dir,
         WIKI_PAGE,
         &text,
-        "Self-improvement charter (read-only copy)",
+        "Ratchet charter (read-only copy)",
         "",
         "replace",
     )

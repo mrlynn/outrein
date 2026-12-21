@@ -108,7 +108,7 @@ export function RatchetLogbook({ fixture, onOpenProject }: { fixture?: RatchetLo
         <Box sx={{ maxWidth: 440, textAlign: "center" }}>
           <Typography sx={{ fontSize: 24, fontWeight: 600 }}>No cycles yet</Typography>
           <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", mt: 1 }}>
-            When self-improvement runs on a project, each thing it tries is written here: what it changed, how the bench did, and whether it
+            When Ratchet runs on a project, each thing it tries is written here: what it changed, how the bench did, and whether it
             was kept for your review.
           </Typography>
         </Box>
@@ -119,7 +119,7 @@ export function RatchetLogbook({ fixture, onOpenProject }: { fixture?: RatchetLo
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 3, pb: 5 }}>
-        <Typography sx={EYEBROW_SX}>Self-improvement</Typography>
+        <Typography sx={EYEBROW_SX}>Ratchet</Typography>
         <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>
           Logbook
         </Typography>

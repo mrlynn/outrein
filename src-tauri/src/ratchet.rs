@@ -751,7 +751,7 @@ fn run_lock(data_dir: &Path) -> AppResult<std::fs::File> {
     match f.try_lock() {
         Ok(()) => Ok(f),
         Err(std::fs::TryLockError::WouldBlock) => Err(AppError::Other(
-            "A self-improvement run is already going. `outrein ratchet stop` ends it.".into(),
+            "A Ratchet run is already going. `outrein ratchet stop` ends it.".into(),
         )),
         Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
     }
@@ -2051,7 +2051,7 @@ pub fn digest(conn: &Connection, project: &str, days: u32) -> AppResult<Digest> 
 
 pub fn digest_markdown(d: &Digest, project: &str) -> String {
     let mut out = format!(
-        "# Self-improvement: the week to {}\n\n_{}_\n\n{}\n",
+        "# Ratchet: the week to {}\n\n_{}_\n\n{}\n",
         chrono::Local::now().format("%B %-d, %Y"),
         project,
         d.line
@@ -2112,7 +2112,7 @@ pub fn weekly_digest(state: &crate::AppState, project: &str) -> AppResult<Option
         &dir,
         &page,
         &digest_markdown(&d, &name),
-        "Self-improvement weekly digest",
+        "Ratchet weekly digest",
         "",
         "replace",
     )
@@ -2446,21 +2446,14 @@ pub fn write_log(state: &crate::AppState, project: &str) -> AppResult<()> {
     let all = cycles(&conn, project)?;
     let dir = crate::wiki::dir(&state.data_dir, project)?;
     let mut text = String::from(
-        "# Self-improvement logbook\n\n_Written by the app after every cycle. Editing it here changes nothing._\n",
+        "# Ratchet logbook\n\n_Written by the app after every cycle. Editing it here changes nothing._\n",
     );
     for c in all.iter().take(50) {
         text.push('\n');
         text.push_str(&log_entry(c));
     }
-    crate::wiki::write_page(
-        &dir,
-        LOG_PAGE,
-        &text,
-        "Self-improvement logbook",
-        "",
-        "replace",
-    )
-    .map_err(AppError::Other)?;
+    crate::wiki::write_page(&dir, LOG_PAGE, &text, "Ratchet logbook", "", "replace")
+        .map_err(AppError::Other)?;
     Ok(())
 }
 
@@ -2554,7 +2547,7 @@ pub fn menu_lines(o: &Overview) -> Vec<(String, String)> {
         };
         out.push((what, String::new()));
         if !o.stop_requested {
-            out.push(("Stop Self-improvement".into(), "tray:ratchet:stop".into()));
+            out.push(("Stop Ratchet".into(), "tray:ratchet:stop".into()));
         }
     }
     for r in o.review.iter().take(3) {
@@ -2800,10 +2793,7 @@ mod tests {
         let lines = menu_lines(&o);
         assert_eq!(
             lines[1],
-            (
-                "Stop Self-improvement".to_string(),
-                "tray:ratchet:stop".to_string()
-            )
+            ("Stop Ratchet".to_string(), "tray:ratchet:stop".to_string())
         );
         drop(_lock);
         assert!(!run_active(&dir));

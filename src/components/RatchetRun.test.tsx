@@ -71,7 +71,7 @@ describe("cycle text", () => {
 
   it("shows on Home under the Dream Journal", () => {
     render(<HomeView composer={null} dream={{ line: "A dream.", onOpen: () => {} }} ratchet={{ line: "2 ready for review.", onOpen: () => {} }} />);
-    expect(screen.getByRole("button", { name: "Self-improvement: 2 ready for review." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ratchet: 2 ready for review." })).toBeTruthy();
   });
 });
 
@@ -100,7 +100,7 @@ describe("nights and digests", () => {
     expect(dayRange([5, 6])).toBe("Fri, Sat");
     expect(dayRange([0, 2])).toBe("Sun, Tue");
     expect(dayRange([0, 1, 2, 3, 4, 5, 6])).toBe("every night");
-    expect(nightNotice({ project: "p1", night: true, cycles: 4, kept: 1 })).toEqual({ title: "Self-improvement ran 4 cycles", body: "1 ready for your review." });
+    expect(nightNotice({ project: "p1", night: true, cycles: 4, kept: 1 })).toEqual({ title: "Ratchet ran 4 cycles", body: "1 ready for your review." });
     expect(nightNotice({ project: "p1", night: false, cycles: 4 })).toBeNull();
   });
 });

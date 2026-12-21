@@ -26,7 +26,7 @@ const CYCLES = [1, 3, 5, 10];
 export const IDLE: RatchetStatus = { active: false, running: null, stopRequested: false, review: [], counts: {}, recent: [], paused: null };
 
 /**
- * Self-improvement runs on the project page: start one, see what it is
+ * Ratchet runs on the project page: start one, see what it is
  * trying, stop it, and decide on the changes it kept. Nothing is applied
  * until you press Apply (a setting) or Merge (a branch).
  */
@@ -139,7 +139,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
   const chip = s.active ? (s.stopRequested ? "Stopping" : "Running") : s.paused ? "Paused" : null;
 
   return (
-    <Box component="section" aria-label="Self-improvement runs" sx={CARD_SX}>
+    <Box component="section" aria-label="Ratchet runs" sx={CARD_SX}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
         <Typography component="h2" sx={{ ...CARD_TITLE_SX, flex: 1 }}>
           Runs
