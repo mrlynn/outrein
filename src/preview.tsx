@@ -592,7 +592,71 @@ const FORK: TraceView = {
 const MODEL_AT = TRACE.steps.findIndex((step) => step.kind === "model");
 const REPAIR_AT = TRACE.steps.findIndex((step) => step.failure);
 const FORK_AT = FORK.steps.findIndex((step) => step.title === "Model turn 3");
-const TRACES: Record<string, TraceView> = { [TRACE.id]: TRACE, [FORK.id]: FORK };
+const TURN_ONE: TraceView = {
+  ...TRACE,
+  id: "turn-1",
+  title: "What is 17 × 23?",
+  createdAt: "2026-12-11T08:00:00Z",
+};
+const TURN_TWO: TraceView = {
+  ...TRACE,
+  id: "turn-2",
+  title: "And plus 1?",
+  createdAt: "2026-12-11T08:04:00Z",
+  steps: TRACE.steps.map((step) =>
+    step.kind === "model" && step.title === "Model turn 3"
+      ? { ...step, body: "392.", response: step.response ? { ...step.response, content: "392." } : step.response }
+      : step,
+  ),
+};
+const APPROVAL_TRACE: TraceView = {
+  ...TRACE,
+  id: "turn-3",
+  title: "Write the answer to a file",
+  createdAt: "2026-12-11T08:12:00Z",
+  steps: [
+    { kind: "system", title: "System prompt", body: SYSTEM, atMs: 4, durationMs: null },
+    { kind: "tools", title: "Tool schemas", body: JSON.stringify(ADD_SCHEMA, null, 2), atMs: 8, durationMs: null },
+    { kind: "template", title: "Messages sent · turn 1", body: `${SENT}\n\n<|user|>\nWrite 391 to answer.txt\n`, atMs: 12, durationMs: null },
+    {
+      kind: "model",
+      title: "Model turn 1",
+      body: "(no text — the model asked for tools)",
+      atMs: 540,
+      durationMs: 520,
+      request: REQUEST,
+      response: { content: "", doneReason: "stop", promptEvalCount: 92, evalCount: 16 },
+      context: { system: 22, tools: 48, history: 18, reply: 16, numCtx: 4096, promptEvalCount: 92, truncated: false, compacted: false },
+    },
+    { kind: "tool_call", title: "Tool call · write_file", body: '{\n  "path": "answer.txt",\n  "content": "391"\n}', atMs: 548, durationMs: null },
+    { kind: "permission", title: "Denied", body: "write_file", atMs: 2948, durationMs: 2400 },
+    { kind: "tool_result", title: "Tool result · write_file · failed", body: "The user denied this tool call.", atMs: 2952, durationMs: 4 },
+    { kind: "template", title: "Messages sent · turn 2", body: `${SENT}\n\n<|tool|>\nThe user denied this tool call.\n`, atMs: 2960, durationMs: null },
+    {
+      kind: "model",
+      title: "Model turn 2",
+      body: "I won't write the file.",
+      atMs: 3480,
+      durationMs: 510,
+      request: REQUEST,
+      response: { content: "I won't write the file.", doneReason: "stop", promptEvalCount: 120, evalCount: 8 },
+      context: { system: 22, tools: 48, history: 70, reply: 8, numCtx: 4096, promptEvalCount: 120, truncated: false, compacted: false },
+    },
+  ],
+};
+const APPROVAL_AT = APPROVAL_TRACE.steps.findIndex((step) => step.kind === "permission");
+const CHAT_TURNS = [
+  { id: TURN_ONE.id, title: TURN_ONE.title, model: TURN_ONE.model, createdAt: TURN_ONE.createdAt },
+  { id: TURN_TWO.id, title: TURN_TWO.title, model: TURN_TWO.model, createdAt: TURN_TWO.createdAt },
+  { id: APPROVAL_TRACE.id, title: APPROVAL_TRACE.title, model: APPROVAL_TRACE.model, createdAt: APPROVAL_TRACE.createdAt },
+];
+const TRACES: Record<string, TraceView> = {
+  [TRACE.id]: TRACE,
+  [FORK.id]: FORK,
+  [TURN_ONE.id]: TURN_ONE,
+  [TURN_TWO.id]: TURN_TWO,
+  [APPROVAL_TRACE.id]: APPROVAL_TRACE,
+};
 const FAILURES = [
   { traceId: TRACE.id, title: TRACE.title, model: TRACE.model, stepIndex: REPAIR_AT, kind: "invalid_json", label: "Invalid JSON", excerpt: "{nope", createdAt: TRACE.createdAt },
 ];
@@ -1372,6 +1436,8 @@ type Screen =
   | "runs-failure"
   | "runs-cost"
   | "runs-assumptions"
+  | "runs-turns"
+  | "runs-approval"
   | "lessons"
   | "lesson"
   | "chat"
@@ -1555,6 +1621,8 @@ function screenFromHash(): Screen {
     case "runs-failure":
     case "runs-cost":
     case "runs-assumptions":
+    case "runs-turns":
+    case "runs-approval":
     case "lessons":
     case "lesson":
     case "chat":
@@ -1703,6 +1771,8 @@ function sectionFor(screen: Screen): Section {
     case "runs-cost":
     case "runs-assumptions":
     case "runs-subagent":
+    case "runs-turns":
+    case "runs-approval":
       return "runs";
     case "lessons":
     case "lesson":
@@ -2544,15 +2614,17 @@ function PreviewScreens() {
             onChooseWorkspace={() => {}}
           />
         )}
-        {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure" || screen === "runs-cost" || screen === "runs-assumptions") && (
+        {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure" || screen === "runs-cost" || screen === "runs-assumptions" || screen === "runs-turns" || screen === "runs-approval") && (
           <InspectorView
             active
             onOpenChat={() => setScreen("chat")}
             fixtureRuns={RUNS}
             fixtureTraces={TRACES}
+            fixtureTurns={screen === "runs-turns" || screen === "runs-approval" ? CHAT_TURNS : undefined}
             fixtureFailures={FAILURES}
             fixtureSelected={screen === "runs-fork" ? FORK.id : TRACE.id}
-            fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : MODEL_AT}
+            fixtureTurn={screen === "runs-approval" ? APPROVAL_TRACE.id : screen === "runs-turns" ? TURN_TWO.id : undefined}
+            fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : screen === "runs-approval" ? APPROVAL_AT : MODEL_AT}
             costOpen={screen === "runs-assumptions"}
           />
         )}

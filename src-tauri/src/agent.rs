@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use crate::runtime::EventSink;
 use serde::{Deserialize, Serialize};
@@ -186,6 +188,97 @@ pub enum AskKind {
     Folder,
     Branch,
     App,
+}
+
+/// Times a tool call without counting how long an approval card waited.
+struct ToolClock {
+    inner: Mutex<ToolClockInner>,
+}
+
+struct ToolClockInner {
+    exec_started: Option<Instant>,
+    wait_during_exec_ms: u64,
+}
+
+impl ToolClock {
+    fn new() -> Self {
+        Self {
+            inner: Mutex::new(ToolClockInner {
+                exec_started: None,
+                wait_during_exec_ms: 0,
+            }),
+        }
+    }
+
+    fn add_wait(&self, started: Instant) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.exec_started.is_some() {
+            inner.wait_during_exec_ms += started.elapsed().as_millis() as u64;
+        }
+    }
+
+    fn begin_exec(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.exec_started.is_none() {
+            inner.exec_started = Some(Instant::now());
+        }
+    }
+
+    fn exec_ms(&self) -> u64 {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .exec_started
+            .map(|started| {
+                (started.elapsed().as_millis() as u64).saturating_sub(inner.wait_during_exec_ms)
+            })
+            .unwrap_or(0)
+    }
+}
+
+fn approval_title(decision: Decision, stopped: bool) -> &'static str {
+    match decision {
+        Decision::Approve
+        | Decision::AllowFolder
+        | Decision::AlwaysFolder
+        | Decision::Branch
+        | Decision::Stay
+        | Decision::AllowApp
+        | Decision::AlwaysApp => "Allowed once",
+        Decision::AlwaysAllow => "Always allowed",
+        Decision::Deny if stopped => "Stopped while waiting",
+        Decision::Deny => "Denied",
+    }
+}
+
+/// Tool name, and a short shell command when there is one. File contents stay
+/// on the tool-call step, which the trace already holds.
+fn approval_body(tool: &str, shell_command: Option<&str>) -> String {
+    match shell_command {
+        Some(cmd) => {
+            let short: String = cmd.chars().take(48).collect();
+            let more = if cmd.chars().count() > 48 { "…" } else { "" };
+            format!("{tool} · {short}{more}")
+        }
+        None => tool.to_string(),
+    }
+}
+
+fn record_approval(
+    state: &AppState,
+    trace_key: &str,
+    decision: Decision,
+    stopped: bool,
+    body: &str,
+    waited_ms: u64,
+) {
+    crate::trace::record_step(
+        state,
+        trace_key,
+        "permission",
+        approval_title(decision, stopped),
+        body,
+        Some(waited_ms),
+    );
 }
 
 /// The menu bar's line for a tool ask: the shell command when there is one.
@@ -1355,6 +1448,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         None
                     } else { previous };
                     let suppressed = previous.is_some();
+                    let clock = ToolClock::new();
                     let (ok, output) = if let Some(output) = previous {
                         (false, output)
                     } else { run_one(
@@ -1365,8 +1459,10 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         review_on,
                         on_event,
                         &cancel,
+                        &clock,
                     )
                     .await? };
+                    let duration_ms = if suppressed { None } else { Some(clock.exec_ms()) };
                     shell_recovery.observe(&call.name, &call.arguments, ok, &output);
                     if !ok && output.contains(tools::SHELL_SYNTAX_NOTE) {
                         empty_nudge = Some(format!("\n\nThe last shell attempt failed on syntax. Do not retry it unchanged. Inspect source with read_file or use a corrected command with a quoted heredoc.\n{}", tools::SHELL_SYNTAX_NOTE));
@@ -1401,7 +1497,14 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         )?
                     };
                     send(on_event, ChatEvent::ToolResult { message })?;
-                    crate::trace::record_tool_result(state, &conv, &call.name, ok, &output);
+                    crate::trace::record_tool_result(
+                        state,
+                        &conv,
+                        &call.name,
+                        ok,
+                        &output,
+                        duration_ms,
+                    );
                     if let Some(images) = &images {
                         crate::trace::attach_images(state, &conv, images);
                     }
@@ -2284,9 +2387,10 @@ async fn run_verify(
         )?
     };
     send(on_event, ChatEvent::Assistant { message })?;
+    let clock = ToolClock::new();
     let check = verify::with_answer(
         answer,
-        run_one(state, ctx, &call, overlay, review, on_event, cancel),
+        run_one(state, ctx, &call, overlay, review, on_event, cancel, &clock),
     );
     let stopped = async {
         while !cancel.load(Ordering::SeqCst) {
@@ -2314,7 +2418,14 @@ async fn run_verify(
         )?
     };
     send(on_event, ChatEvent::ToolResult { message })?;
-    crate::trace::record_tool_result(state, ctx.conv, "verify", ok, &output);
+    crate::trace::record_tool_result(
+        state,
+        ctx.conv,
+        "verify",
+        ok,
+        &output,
+        Some(clock.exec_ms()),
+    );
     use crate::completion::{Verification, VerificationStatus};
     let blocked = !ok
         && (output == HEADLESS_REFUSAL
@@ -2715,8 +2826,12 @@ async fn plan_phase(
                 break;
             }
             for call in stored {
+                let clock = ToolClock::new();
                 let (ok, output) = if plan::allowed_while_planning(&call.name) {
-                    run_one(p.state, &ctx, &call, overlay, false, p.on_event, p.cancel).await?
+                    run_one(
+                        p.state, &ctx, &call, overlay, false, p.on_event, p.cancel, &clock,
+                    )
+                    .await?
                 } else {
                     (false, plan::locked_message(&call.name))
                 };
@@ -2739,7 +2854,14 @@ async fn plan_phase(
                     )?
                 };
                 send(p.on_event, ChatEvent::ToolResult { message })?;
-                crate::trace::record_tool_result(p.state, p.conv, &call.name, ok, &output);
+                crate::trace::record_tool_result(
+                    p.state,
+                    p.conv,
+                    &call.name,
+                    ok,
+                    &output,
+                    Some(clock.exec_ms()),
+                );
                 if let Some(images) = &images {
                     crate::trace::attach_images(p.state, p.conv, images);
                 }
@@ -2949,6 +3071,7 @@ fn invoke_skill(
 }
 
 /// Checks permission, waits for approval if needed, and runs one tool call.
+#[allow(clippy::too_many_arguments)]
 async fn run_one(
     state: &AppState,
     ctx: &ToolCtx<'_>,
@@ -2957,6 +3080,7 @@ async fn run_one(
     review: bool,
     on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
+    clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
     if !crate::runtime::tool_allowed(&call.name) {
         return Ok((
@@ -3228,7 +3352,7 @@ async fn run_one(
         let granted =
             crate::computer::granted(&state.db.lock().unwrap(), ctx.conv, &app.bundle_id)?;
         if !granted {
-            if !ask_app(state, ctx, call, &app, on_event, cancel).await? {
+            if !ask_app(state, ctx, call, &app, on_event, cancel, clock).await? {
                 let msg = if cancel.load(Ordering::SeqCst) {
                     "The user stopped the run before this was approved.".to_string()
                 } else {
@@ -3342,10 +3466,22 @@ async fn run_one(
                     folder: None,
                 },
             )?;
+            let wait_started = Instant::now();
             let decision = rx.await.unwrap_or(Decision::Deny);
+            let waited_ms = wait_started.elapsed().as_millis() as u64;
+            clock.add_wait(wait_started);
+            let stopped = cancel.load(Ordering::SeqCst);
+            record_approval(
+                state,
+                ctx.trace_key,
+                decision,
+                stopped,
+                &approval_body(&call.name, shell_command),
+                waited_ms,
+            );
             match decision {
                 Decision::Deny => {
-                    let msg = if cancel.load(Ordering::SeqCst) {
+                    let msg = if stopped {
                         "The user stopped the run before this tool call was approved."
                     } else {
                         "The user denied this tool call."
@@ -3372,12 +3508,15 @@ async fn run_one(
         match crate::folders::tool_path_ask(raw, ws, &extra, &places) {
             None => {}
             Some(Err(why)) => return Ok((false, format!("Error: {why} Do not retry it."))),
-            Some(Ok(ask)) => match ask_folder(state, ctx, call, &ask, on_event, cancel).await? {
-                Some(granted) => once.extend(granted),
-                None => return Ok((false, folder_refusal(&ask))),
-            },
+            Some(Ok(ask)) => {
+                match ask_folder(state, ctx, call, &ask, on_event, cancel, clock).await? {
+                    Some(granted) => once.extend(granted),
+                    None => return Ok((false, folder_refusal(&ask))),
+                }
+            }
         }
     }
+    clock.begin_exec();
     let (ok, output) = if let Some(app) = computer_app {
         run_computer(state, ctx, call, app, on_event).await?
     } else if delegate {
@@ -3477,8 +3616,10 @@ async fn run_one(
     } else {
         let first =
             execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once).await?;
-        let (ok, output) =
-            retry_blocked_shell(state, ctx, call, first, overlay, review, on_event, cancel).await?;
+        let (ok, output) = retry_blocked_shell(
+            state, ctx, call, first, overlay, review, on_event, cancel, clock,
+        )
+        .await?;
         match (!ok && call.name == "read_file")
             .then(|| skill_file_fallback(state, ctx, call))
             .flatten()
@@ -3785,8 +3926,10 @@ fn run_subagent<'a>(
                 });
                 for c in &stored {
                     tool_calls += 1;
+                    let clock = ToolClock::new();
                     let (ok, output) = if subagent::allows(agent, &c.name) {
-                        run_one(state, &sub_ctx, c, overlay, review, on_event, cancel).await?
+                        run_one(state, &sub_ctx, c, overlay, review, on_event, cancel, &clock)
+                            .await?
                     } else {
                         (
                             false,
@@ -3796,7 +3939,14 @@ fn run_subagent<'a>(
                             ),
                         )
                     };
-                    crate::trace::record_tool_result(state, &key, &c.name, ok, &output);
+                    crate::trace::record_tool_result(
+                        state,
+                        &key,
+                        &c.name,
+                        ok,
+                        &output,
+                        Some(clock.exec_ms()),
+                    );
                     if let Some(images) = take_tool_images(state, &c.id) {
                         crate::trace::attach_images(state, &key, &images);
                     }
@@ -4133,6 +4283,7 @@ async fn ask_folder(
     ask: &crate::folders::FolderAsk,
     on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
+    clock: &ToolClock,
 ) -> AppResult<Option<Vec<std::path::PathBuf>>> {
     if !folder_asks_possible() {
         crate::trace::record_note(
@@ -4174,9 +4325,14 @@ async fn ask_folder(
             app: None,
         },
     )?;
+    let wait_started = Instant::now();
     let decision = rx.await.unwrap_or(Decision::Deny);
+    let waited_ms = wait_started.elapsed().as_millis() as u64;
+    clock.add_wait(wait_started);
+    let stopped = cancel.load(Ordering::SeqCst);
     let paths: Vec<std::path::PathBuf> = ask.paths.iter().map(std::path::PathBuf::from).collect();
     let (title, granted) = match decision {
+        Decision::Deny if stopped => ("Stopped while waiting", None),
         Decision::Deny => ("Folder denied", None),
         Decision::Approve
         | Decision::AlwaysAllow
@@ -4199,7 +4355,14 @@ async fn ask_folder(
             ("Folder always allowed", Some(paths))
         }
     };
-    crate::trace::record_note(state, ctx.trace_key, "permission", title, &ask.display);
+    crate::trace::record_step(
+        state,
+        ctx.trace_key,
+        "permission",
+        title,
+        &ask.display,
+        Some(waited_ms),
+    );
     Ok(granted)
 }
 
@@ -4212,6 +4375,7 @@ async fn ask_app(
     app: &crate::computer::AppInfo,
     on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
+    clock: &ToolClock,
 ) -> AppResult<bool> {
     if cancel.load(Ordering::SeqCst) {
         return Ok(false);
@@ -4243,8 +4407,13 @@ async fn ask_app(
             }),
         },
     )?;
+    let wait_started = Instant::now();
     let decision = rx.await.unwrap_or(Decision::Deny);
+    let waited_ms = wait_started.elapsed().as_millis() as u64;
+    clock.add_wait(wait_started);
+    let stopped = cancel.load(Ordering::SeqCst);
     let (title, ok) = match decision {
+        Decision::Deny if stopped => ("Stopped while waiting", false),
         Decision::Deny => ("App denied", false),
         Decision::AllowApp => {
             crate::computer::grant_chat(&state.db.lock().unwrap(), ctx.conv, &app.bundle_id)?;
@@ -4254,9 +4423,21 @@ async fn ask_app(
             crate::computer::grant_always(&state.db.lock().unwrap(), app)?;
             ("App always allowed", true)
         }
-        _ => ("App allowed once", true),
+        Decision::Approve
+        | Decision::AlwaysAllow
+        | Decision::AllowFolder
+        | Decision::AlwaysFolder
+        | Decision::Branch
+        | Decision::Stay => ("App allowed once", true),
     };
-    crate::trace::record_note(state, ctx.trace_key, "permission", title, &app.name);
+    crate::trace::record_step(
+        state,
+        ctx.trace_key,
+        "permission",
+        title,
+        &app.name,
+        Some(waited_ms),
+    );
     Ok(ok)
 }
 
@@ -4458,6 +4639,7 @@ async fn retry_blocked_shell(
     review: bool,
     on_event: &dyn EventSink,
     cancel: &std::sync::atomic::AtomicBool,
+    clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
     let (ok, output) = &first;
     let command = (call.name == "run_shell")
@@ -4495,7 +4677,7 @@ async fn retry_blocked_shell(
             };
             return Ok((false, format!("{output}\n\n{why}")));
         };
-        let Some(more) = ask_folder(state, ctx, call, &ask, on_event, cancel).await? else {
+        let Some(more) = ask_folder(state, ctx, call, &ask, on_event, cancel, clock).await? else {
             return Ok((false, format!("{output}\n\n{}", folder_refusal(&ask))));
         };
         granted.extend(more);
@@ -6355,6 +6537,194 @@ mod tests {
         assert_eq!(msgs[2].tool_ok, Some(false));
         assert!(msgs[2].content.contains("denied"));
         assert_eq!(msgs[3].content, "OK, I won't.");
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let approval = view
+            .steps
+            .iter()
+            .find(|step| step.kind == "permission" && step.title == "Denied")
+            .expect("denial is a permission step");
+        assert!(approval.duration_ms.is_some());
+        assert_eq!(approval.body, "write_file");
+        assert!(!approval.body.contains("content"));
+        let result = view
+            .steps
+            .iter()
+            .find(|step| step.kind == "tool_result")
+            .unwrap();
+        assert!(result.duration_ms.is_some());
+    }
+
+    #[tokio::test]
+    async fn always_allow_and_stop_are_permission_steps() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"c.txt\",\"content\":\"x\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Wrote it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let id = events.lock().unwrap().iter().find_map(|e| {
+                    (e["event"] == "approvalNeeded")
+                        .then(|| e["data"]["callId"].as_str().unwrap().to_string())
+                });
+                if let Some(id) = id {
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(Decision::AlwaysAllow).unwrap();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "write c".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let approval = view
+            .steps
+            .iter()
+            .find(|step| step.kind == "permission" && step.title == "Always allowed")
+            .expect("always-allow is a permission step");
+        assert!(approval.duration_ms.is_some());
+        let result = view
+            .steps
+            .iter()
+            .find(|step| step.kind == "tool_result" && step.title.contains("write_file"))
+            .unwrap();
+        assert!(result.duration_ms.is_some());
+
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"d.txt\",\"content\":\"x\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Stopped.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let stopper = async {
+            loop {
+                let waiting = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| e["event"] == "approvalNeeded");
+                if waiting {
+                    crate::runtime::stop_chat(&state, &conv.id);
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let _ = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "write d".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            stopper
+        );
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            view.steps
+                .iter()
+                .any(|step| step.kind == "permission" && step.title == "Stopped while waiting"),
+            "{:?}",
+            view.steps
+                .iter()
+                .map(|s| (&s.kind, &s.title))
+                .collect::<Vec<_>>()
+        );
+        let _ = std::fs::remove_dir_all(ws);
+    }
+
+    #[tokio::test]
+    async fn allowed_once_is_a_permission_step_and_read_keeps_duration() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"e.txt\",\"content\":\"ok\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"e.txt\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Read it.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        let responder = async {
+            loop {
+                let id = events.lock().unwrap().iter().find_map(|e| {
+                    (e["event"] == "approvalNeeded")
+                        .then(|| e["data"]["callId"].as_str().unwrap().to_string())
+                });
+                if let Some(id) = id {
+                    let p = state.pending.lock().unwrap().remove(&id).unwrap();
+                    p.tx.send(Decision::Approve).unwrap();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: "write then read".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch
+            ),
+            responder
+        );
+        res.unwrap();
+        let view = crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            view.steps
+                .iter()
+                .any(|step| step.kind == "permission" && step.title == "Allowed once")
+        );
+        let read = view
+            .steps
+            .iter()
+            .find(|step| step.kind == "tool_result" && step.title.contains("read_file"))
+            .unwrap();
+        assert!(read.duration_ms.is_some());
+        let _ = std::fs::remove_dir_all(ws);
     }
 
     #[tokio::test]

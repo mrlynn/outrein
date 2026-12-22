@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- Runs lists every saved turn of a chat, and opens one turn at a time. Allow, Always allow, Deny, and Stop on an approval card are permission steps with how long the card waited. Tool results keep how long the tool ran, so the waterfall widths match. Export JSON saves the open trace.
 - The macOS app icon is rebuilt from a 1024 px master with Lanczos downscales, so Pip stays sharp in Cmd+Tab, the Dock, Finder and Spotlight. `npm run icons` regenerates every size.
 
 ### A guided first run
