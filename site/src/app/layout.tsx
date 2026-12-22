@@ -13,7 +13,15 @@ export const metadata: Metadata = {
   title: "Outrein: an agent harness for the models on your Mac",
   description:
     "Outrein is a native Mac app that runs open-weight models with its built-in engine, or from Ollama, LM Studio and MLX, inside a real agent harness: tools with approvals, projects, computer use, side-by-side compare and a lab to see how a model really behaves. Nothing leaves your Mac.",
-  icons: { icon: "/brand/favicon.ico", apple: "/brand/tile-180.png" },
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon.ico" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
   alternates: { canonical: "/" },
   openGraph: { title: "Outrein", description: "An agent harness for the models on your Mac.", images: ["/og.png"], url: SITE, siteName: "Outrein" },
   twitter: { card: "summary_large_image", images: ["/og.png"] },
