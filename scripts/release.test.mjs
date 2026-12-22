@@ -1,0 +1,229 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyChangelogRelease,
+  bumpVersion,
+  changelogHasSection,
+  draftChangelogNotes,
+  evaluatePreflight,
+  findFailedStep,
+  isPlaceholderPubkey,
+  missingReleaseAssets,
+  parseArgs,
+  resolveVersionArg,
+  unreleasedBody,
+  unreleasedHasNotes,
+} from "./release-lib.mjs";
+
+const CHANGELOG = `# Changelog
+
+All notable changes to Outrein are written down here.
+
+## [Unreleased]
+
+- Outrein can update itself.
+- The Update ready sheet shows release notes as formatted text.
+
+## [0.3.0] - 2026-12-21
+
+- First engine release.
+
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
+`;
+
+const ready = {
+  branch: "main",
+  detached: false,
+  dirty: false,
+  fetchFailed: false,
+  ahead: 0,
+  behind: 0,
+  tag: "v0.3.1",
+  localTagExists: false,
+  remoteTagExists: false,
+  ghInstalled: true,
+  ghAuthenticated: true,
+  pubkey: "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IHRlc3QK",
+  gitIdentityMissing: false,
+};
+
+describe("bumpVersion", () => {
+  it("bumps patch, minor, and major", () => {
+    expect(bumpVersion("0.3.0", "patch")).toBe("0.3.1");
+    expect(bumpVersion("0.3.9", "minor")).toBe("0.4.0");
+    expect(bumpVersion("0.3.9", "major")).toBe("1.0.0");
+  });
+
+  it("rejects unknown bump names and bad versions", () => {
+    expect(() => bumpVersion("0.3.0", "build")).toThrow(/patch, minor, or major/);
+    expect(() => bumpVersion("0.3", "patch")).toThrow(/not a version/);
+  });
+});
+
+describe("parseArgs and resolveVersionArg", () => {
+  it("reads a version, bump, and flags", () => {
+    expect(parseArgs(["0.4.0", "--publish", "--dry-run"])).toEqual({
+      dryRun: true,
+      publish: true,
+      help: false,
+      version: "0.4.0",
+    });
+    expect(parseArgs(["minor"]).version).toBe("minor");
+    expect(parseArgs([]).version).toBeNull();
+  });
+
+  it("rejects unknown options and two versions", () => {
+    expect(() => parseArgs(["--fast"])).toThrow(/Unknown option/);
+    expect(() => parseArgs(["0.4.0", "patch"])).toThrow(/one version/);
+  });
+
+  it("resolves bumps against the current version", () => {
+    expect(resolveVersionArg("0.3.0", null)).toBeNull();
+    expect(resolveVersionArg("0.3.0", "patch")).toBe("0.3.1");
+    expect(resolveVersionArg("0.3.0", "0.4.0")).toBe("0.4.0");
+    expect(() => resolveVersionArg("0.3.0", "next")).toThrow(/not a version/);
+  });
+});
+
+describe("changelog drafting", () => {
+  it("finds a version section and the Unreleased notes", () => {
+    expect(changelogHasSection(CHANGELOG, "0.3.0")).toBe(true);
+    expect(changelogHasSection(CHANGELOG, "0.3.1")).toBe(false);
+    expect(unreleasedHasNotes(CHANGELOG)).toBe(true);
+    expect(unreleasedBody(CHANGELOG)).toContain("Outrein can update itself.");
+  });
+
+  it("prefers Unreleased notes when they already exist", () => {
+    const notes = draftChangelogNotes({
+      unreleased: unreleasedBody(CHANGELOG),
+      pullRequests: [{ number: 23, title: "Render update notes as markdown" }],
+      commits: [{ subject: "Add Tauri updater checks" }],
+    });
+    expect(notes).toContain("Outrein can update itself.");
+    expect(notes).not.toContain("(#23)");
+  });
+
+  it("drafts from merged pull requests and leftover commits", () => {
+    const notes = draftChangelogNotes({
+      unreleased: "",
+      pullRequests: [
+        { number: 23, title: "Render update notes as markdown" },
+        { number: 22, title: "Add Tauri updater checks" },
+      ],
+      commits: [
+        { subject: "Merge pull request #23 from mrlynn/cursor/update-notes" },
+        { subject: "Add Tauri updater checks" },
+        { subject: "Order the changelog's unreleased notes" },
+      ],
+    });
+    expect(notes).toBe(
+      [
+        "- Render update notes as markdown (#23)",
+        "- Add Tauri updater checks (#22)",
+        "- Order the changelog's unreleased notes",
+      ].join("\n"),
+    );
+  });
+
+  it("writes a new section, clears Unreleased, and updates compare links", () => {
+    const next = applyChangelogRelease(CHANGELOG, {
+      version: "0.4.0",
+      date: "2026-12-22",
+      notes: "- Outrein can update itself.",
+      previousVersion: "0.3.0",
+      repo: "mrlynn/outrein",
+    });
+    expect(changelogHasSection(next, "0.4.0")).toBe(true);
+    expect(next).toContain("## [0.4.0] - 2026-12-22");
+    expect(next).toContain("## [Unreleased]\n\n## [0.4.0]");
+    expect(next).not.toMatch(/## \[Unreleased\]\n\n- Outrein can update itself/);
+    expect(next).toContain("[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.4.0...HEAD");
+    expect(next).toContain("[0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0");
+    expect(applyChangelogRelease(next, { version: "0.4.0", date: "2026-12-22", notes: "- again" })).toBe(
+      next,
+    );
+  });
+});
+
+describe("preflight", () => {
+  it("accepts a clean, up-to-date main with gh and a real pubkey", () => {
+    expect(evaluatePreflight(ready)).toEqual({ ok: true, problems: [] });
+  });
+
+  it("explains each failed check and the fix", () => {
+    const result = evaluatePreflight({
+      ...ready,
+      branch: "cursor/wip",
+      dirty: true,
+      dirtySummary: "CHANGELOG.md",
+      behind: 2,
+      remoteTagExists: true,
+      ghInstalled: true,
+      ghAuthenticated: false,
+      pubkey: "REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY",
+    });
+    expect(result.ok).toBe(false);
+    expect(result.problems.map((problem) => problem.id)).toEqual([
+      "branch",
+      "dirty",
+      "behind",
+      "tag",
+      "gh-auth",
+      "pubkey",
+    ]);
+    expect(result.problems.find((problem) => problem.id === "gh-auth").fix).toBe("gh auth login");
+    expect(result.problems.find((problem) => problem.id === "pubkey").fix).toContain(
+      "tauri signer generate",
+    );
+  });
+
+  it("asks to install gh when it is missing", () => {
+    const result = evaluatePreflight({ ...ready, ghInstalled: false, ghAuthenticated: false });
+    expect(result.problems).toEqual([
+      {
+        id: "gh-missing",
+        message: "GitHub CLI (gh) is not installed.",
+        fix: "brew install gh",
+      },
+    ]);
+  });
+
+  it("treats placeholder and empty updater keys as unset", () => {
+    expect(isPlaceholderPubkey("")).toBe(true);
+    expect(isPlaceholderPubkey("REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY")).toBe(true);
+    expect(isPlaceholderPubkey("REPLACE_ME")).toBe(true);
+    expect(isPlaceholderPubkey(ready.pubkey)).toBe(false);
+  });
+});
+
+describe("release assets and workflow failures", () => {
+  it("lists missing draft assets", () => {
+    expect(
+      missingReleaseAssets([
+        "Outrein.dmg",
+        "outrein-cli-macos-universal.tar.gz",
+        "SHA256SUMS.txt",
+      ]),
+    ).toEqual(["Outrein.app.tar.gz", "Outrein.app.tar.gz.sig", "latest.json"]);
+  });
+
+  it("names the failing workflow step", () => {
+    expect(
+      findFailedStep([
+        {
+          name: "Build universal app",
+          conclusion: "failure",
+          url: "https://example.test/job",
+          steps: [
+            { name: "Collect assets", conclusion: "success" },
+            { name: "Build (signed and notarized)", conclusion: "failure" },
+          ],
+        },
+      ]),
+    ).toEqual({
+      job: "Build universal app",
+      step: "Build (signed and notarized)",
+      url: "https://example.test/job",
+    });
+  });
+});
