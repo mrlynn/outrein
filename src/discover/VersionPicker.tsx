@@ -5,7 +5,7 @@ import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import { api, type ModelProfile } from "../api";
 import { FitPill, formatBytes } from "../components/learn";
-import { startEngineDownload, stopEngineDownload, useEngineDownload } from "../ui/engineDownload";
+import { startEngineDownload, stopEngineDownload, timeLeft, useEngineDownload } from "../ui/engineDownload";
 import { CARD_SX } from "../ui/surfaces";
 import { pickVersion, quantNote, versionsOf } from "./versions";
 
@@ -56,7 +56,7 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
   const repos = new Set(versions.map((v) => v.repo)).size;
   const get = () => {
     setError(null);
-    startEngineDownload(version.request, `${profile.name.split("/").pop()} ${version.quant}`).catch((e: unknown) => setError(String(e)));
+    startEngineDownload({ ...version.request, sizeBytes: version.bytes ?? 0 }, `${profile.name.split("/").pop()} ${version.quant}`).catch((e: unknown) => setError(String(e)));
   };
 
   return (
@@ -110,7 +110,7 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
             </Button>
           )
         ) : mine ? (
-          <Button variant="outlined" onClick={() => void stopEngineDownload()}>
+          <Button variant="outlined" disabled={mine.phase === "starting"} onClick={() => void stopEngineDownload()}>
             Stop
           </Button>
         ) : (
@@ -174,14 +174,21 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
         {mine ? (
           <>
             <LinearProgress
-              variant={mine.total > 0 ? "determinate" : "indeterminate"}
-              value={mine.total > 0 ? Math.min(100, (mine.done / mine.total) * 100) : undefined}
+              variant={mine.phase === "downloading" && mine.total > 0 ? "determinate" : "indeterminate"}
+              value={mine.phase === "downloading" && mine.total > 0 ? Math.min(100, (mine.done / mine.total) * 100) : undefined}
               aria-label={`Downloading ${version.request.name}`}
               sx={{ borderRadius: 99, my: 0.75 }}
             />
             <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
-              {mine.total > 0 ? `${formatBytes(mine.done)} of ${formatBytes(mine.total)}` : "Starting…"}
-              {mine.bytesPerSec > 0 ? ` · ${formatBytes(mine.bytesPerSec)}/s` : ""}
+              {mine.phase === "starting"
+                ? "Downloaded and checked. Starting the engine…"
+                : [
+                    mine.total > 0 ? `${formatBytes(mine.done)} of ${formatBytes(mine.total)}` : "Starting…",
+                    mine.bytesPerSec > 0 ? `${formatBytes(mine.bytesPerSec)}/s` : null,
+                    timeLeft(mine),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
             </Typography>
           </>
         ) : (

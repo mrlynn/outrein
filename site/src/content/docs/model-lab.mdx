@@ -2,20 +2,26 @@ Outrein started as a way to learn how an agent harness and a local model behave 
 
 ## Show the Lab
 
-The Lab is tucked away until you want it. Turn on **Settings › General › Show Lab and learning** and the sidebar gets a **Model Lab** fold with Models, Compare, Test, Runs and Lessons. Replies also get a token view and a link to their run. Turning it off hides them and keeps everything they saved.
+The Lab is tucked away until you want it. Turn on **Settings › General › Show Lab and learning** and the sidebar gets a **Model Lab** fold with Compare, Test, Runs and Lessons. Replies also get a token view and a link to their run. Turning it off hides them and keeps everything they saved.
 
 | Shortcut | Screen |
 | --- | --- |
-| <Kbd>⌘1</Kbd> | Models |
+| <Kbd>⌘1</Kbd> | Model hub (always in the sidebar) |
 | <Kbd>⌘2</Kbd> | Compare |
 | <Kbd>⌘3</Kbd> | Test |
 | <Kbd>⌘4</Kbd> | Runs |
 
-## Models
+## Model hub
 
-**Models** is a library of what's installed and what's on Hugging Face, in plain language. Tabs across the top switch between **On this Mac**, **Hugging Face**, **New releases** ([discovery](/docs/discovery)) and **Family**. Filters narrow to models that fit your memory, support tools or read images.
+The **Model hub** is where you find a model, see whether it fits this Mac and get it running. It is in the sidebar with or without the Lab.
 
-<Figure name="explore" alt="Models › On this Mac: cards for gemma3:4b, llama3.1:8b and qwen2.5:7b with their context, tool support and quantization, and filters for Fits my memory, Supports tools and Reads images." />
+- **Discover** searches [GGUF](/docs/glossary#gguf) models on Hugging Face and draws each one against the memory your Mac has for models. Models that don't fit stay hidden until you ask. Filter by tools, images, reasoning and coding.
+- **On this Mac** lists what your model servers offer, plus models already on disk from Ollama, LM Studio, oMLX, the Hugging Face cache and folders you add. **Use in Outrein** runs a GGUF it found without copying it.
+- **New releases** is the [release feed](/docs/discovery), and **Family** is the graph below.
+
+<Figure name="explore" alt="Model hub › Discover: a list of models with their size against this Mac's memory, beside the page for a Qwen4 Coder model with its version picker and Download button." />
+
+Pick a version by size on a model's page. Each one says whether it fits and what its quantization costs. **Download** puts it in the built-in engine and keeps going while you look around.
 
 A model's page shows:
 
@@ -25,7 +31,7 @@ A model's page shows:
 - benchmarks copied from the model card, with the source named,
 - its fingerprint and its branch of the family.
 
-A Hugging Face repo with only the original weights doesn't offer Install. The page says Ollama needs a [GGUF](/docs/glossary#gguf), estimates memory from the parameter count or the safetensors size, and lists a few GGUF versions with their fit. Hub pages are cached, so the library works offline once you've looked.
+When a repo has only the original weights, the versions come from the repos that package it as GGUF. If nobody has, the page says so and estimates memory from the parameter count or the safetensors size. Hub pages are cached, so the library works offline once you've looked.
 
 ## Fingerprint
 

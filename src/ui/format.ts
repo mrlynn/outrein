@@ -1,4 +1,4 @@
-import type { ModelCard, ProbeSession } from "../api";
+import type { ProbeSession } from "../api";
 import { modelName } from "../api";
 
 /** A duration a person can read. Sub-second times stay in tenths of a second. */
@@ -85,21 +85,6 @@ export function toolLabel(tool: string | null | undefined): string | null {
     default:
       return "Tools not declared";
   }
-}
-
-/** Facts that tell two models apart. Size is shown separately, as a number. */
-export function tileFacts(
-  card: Pick<ModelCard, "contextLength" | "toolCalling" | "purpose" | "pipeline" | "blurb"> & Partial<Pick<ModelCard, "vision">>,
-): string {
-  const parts: string[] = [];
-  if (card.contextLength) parts.push(`${card.contextLength.toLocaleString()} context`);
-  const tools = toolLabel(card.toolCalling);
-  if (tools) parts.push(tools);
-  if (card.vision) parts.push("Reads images");
-  const purpose = card.purpose?.trim() || (card.pipeline ? card.pipeline.replace(/-/g, " ") : "");
-  if (purpose) parts.push(purpose);
-  if (parts.length) return parts.join(" · ");
-  return card.blurb;
 }
 
 export function sessionMeans(session: Pick<ProbeSession, "models" | "results">): { model: string; score: number; rate: number }[] {

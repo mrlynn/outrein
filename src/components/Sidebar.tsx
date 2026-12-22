@@ -59,7 +59,6 @@ export type Section = "explore" | "compare" | "test" | "runs" | "chat";
 
 /** Lab and learning sections, shown when Settings › General › Show Lab and learning is on. */
 const LAB_NAV: { id: Section; label: string; hint: string; Icon: typeof ChatIcon }[] = [
-  { id: "explore", label: "Models", hint: "⌘1", Icon: ExploreIcon },
   { id: "compare", label: "Compare", hint: "⌘2", Icon: CompareArrowsIcon },
   { id: "test", label: "Test", hint: "⌘3", Icon: ScienceIcon },
   { id: "runs", label: "Runs", hint: "⌘4", Icon: TimelineIcon },
@@ -555,6 +554,7 @@ export function Sidebar({
 
       <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flexShrink: 0 }}>
         {onNewChat && <NavRow label="New chat" hint="⌘N" Icon={ChatIcon} active={false} onClick={onNewChat} />}
+        <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
         <Box
           sx={{
             display: "flex",

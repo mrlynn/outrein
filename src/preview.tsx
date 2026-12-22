@@ -15,7 +15,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, LibraryItem, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { Onboarding } from "./components/Onboarding";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -177,30 +177,6 @@ const PAGE: ExplorePage = {
       updatedAt: "2026-12-12T08:00:00Z",
     },
   ],
-  hub: [
-    {
-      id: "hf:Qwen/Qwen2.5-7B-Instruct",
-      source: "Hugging Face",
-      name: "Qwen2.5-7B-Instruct",
-      publisher: "Qwen",
-      family: "qwen2",
-      parameterLabel: "7.6B",
-      quantization: "Q4_K_M",
-      downloads: 2400000,
-      likes: 1800,
-      fit: "fits",
-      installed: false,
-      pipeline: "text-generation",
-      blurb: "32,768 context · Native tools · text generation",
-      sizeBytes: 4_700_000_000,
-      contextLength: 32768,
-      toolCalling: "native",
-      purpose: "text generation",
-      updatedAt: null,
-    },
-  ],
-  hubError: null,
-  hubFromCache: false,
   explainers: EXPLAINERS,
   detectedVramGb: 8,
 };
@@ -268,6 +244,135 @@ const INSTALLED_DETAIL: ModelProfile = {
   gguf: [],
   summary:
     "qwen2.5:7b is installed on this machine. The fingerprint below is drawn from probes and a recall map run here, not from the model card.",
+};
+
+function hubRow(repo: string, days: number, over: Partial<HubRow>): HubRow {
+  return {
+    id: `hf:${repo}`,
+    repo,
+    name: repo.split("/")[1].replace(/-GGUF$/, ""),
+    publisher: repo.split("/")[0],
+    baseModel: null,
+    downloads: null,
+    likes: null,
+    createdAt: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString(),
+    license: "apache-2.0",
+    parameterLabel: null,
+    contextLength: 262144,
+    estimateBytes: null,
+    fit: "fits",
+    tooBig: false,
+    capabilities: [],
+    flags: [],
+    installed: false,
+    featured: true,
+    vetting: null,
+    ...over,
+  };
+}
+
+const HUB_PAGE: HubPage = {
+  fromCache: false,
+  budgetGb: 32,
+  budgetTypical: false,
+  rows: [
+    hubRow("unsloth/Qwen4-Coder-30B-A3B-Instruct-GGUF", 3, { downloads: 1_500_000, estimateBytes: 18.0e9, capabilities: ["tools", "coding"] }),
+    hubRow("google/gemma-4-12b-it-GGUF", 21, { downloads: 900_000, estimateBytes: 7.1e9, capabilities: ["tools", "vision"] }),
+    hubRow("unsloth/Devstral-Small-2-24B-GGUF", 12, { downloads: 640_000, estimateBytes: 14.2e9, capabilities: ["tools", "coding"] }),
+    hubRow("Qwen/Qwen3-8B-GGUF", 230, { downloads: 2_100_000, estimateBytes: 4.8e9, capabilities: ["tools", "reasoning"], installed: true }),
+    hubRow("ibm-granite/granite-5.0-8b-instruct-GGUF", 5, { downloads: 210_000, estimateBytes: 4.7e9, capabilities: ["tools"] }),
+    hubRow("unsloth/Qwen4-VL-35B-A3B-GGUF", 12, { downloads: 4_000_000, estimateBytes: 27.5e9, fit: "tight", capabilities: ["tools", "vision", "reasoning"] }),
+    hubRow("ggml-org/gpt-oss-20b-GGUF", 140, { downloads: 3_200_000, estimateBytes: 12.1e9, capabilities: ["tools", "reasoning"] }),
+    hubRow("bartowski/Tiny-Reasoner-3B-GGUF", 4, { downloads: 18_000, estimateBytes: 1.8e9, capabilities: ["reasoning"], featured: false }),
+    hubRow("unsloth/DeepSeek-V4.1-Flash-GGUF", 7, { downloads: 1_700_000, estimateBytes: 420e9, fit: "spill", tooBig: true, featured: false, capabilities: ["tools", "reasoning"] }),
+    hubRow("unsloth/Qwen4-235B-A22B-GGUF", 16, { downloads: 420_000, estimateBytes: 138e9, fit: "spill", tooBig: true, featured: false, capabilities: ["tools", "reasoning"] }),
+  ],
+};
+
+const HUB_DETAIL: ModelProfile = {
+  ...DETAIL,
+  id: "hf:unsloth/Qwen4-Coder-30B-A3B-Instruct-GGUF",
+  name: "unsloth/Qwen4-Coder-30B-A3B-Instruct-GGUF",
+  publisher: "unsloth",
+  architecture: "qwen3moe",
+  parameterCount: 30_532_122_624,
+  parameterLabel: "30.5B",
+  contextLength: 262144,
+  vramBytes: 18_600_000_000,
+  benchmarks: [],
+  baseModel: "Qwen/Qwen4-Coder-30B-A3B-Instruct",
+  downloads: 1_500_000,
+  summary: "Qwen4-Coder-30B-A3B-Instruct is a 30.5B Qwen3 MoE model with a 262,144 token window, released under Apache 2.0. The Q4_K_M weights look like they fit this machine.",
+  gguf: (
+    [
+      ["UD-Q2_K_XL", 11.8e9],
+      ["Q3_K_M", 14.7e9],
+      ["Q4_K_M", 18.6e9],
+      ["UD-Q4_K_XL", 17.7e9],
+      ["Q5_K_M", 21.7e9],
+      ["Q6_K", 25.1e9],
+      ["Q8_0", 32.5e9],
+      ["BF16", 61.1e9],
+    ] as const
+  ).map(([quant, size]) => ({ quant, size, filename: `Qwen4-Coder-30B-A3B-Instruct-${quant}.gguf` })),
+};
+
+const readyModel = (backendId: string, backendName: string, name: string, size: number, parameterSize: string, quantization: string): ModelEntry => ({
+  key: `${backendId}::${name}`,
+  name,
+  backendId,
+  backendName,
+  size,
+  parameterSize,
+  quantization,
+  loaded: false,
+  sizeVram: null,
+  expiresAt: null,
+  fit: "fits",
+  family: null,
+});
+
+const onDisk = (source: LocalModel["source"], name: string, sizeBytes: number, over: Partial<LocalModel> = {}): LocalModel => ({
+  id: `${source}:${name}`,
+  name,
+  source,
+  format: "gguf",
+  kind: "chat",
+  path: `/Users/sam/.lmstudio/models/lmstudio-community/${name}.gguf`,
+  files: [`${name}.gguf`],
+  sizeBytes,
+  quant: "Q4_K_M",
+  arch: "llama",
+  repo: null,
+  inEngine: false,
+  engineName: null,
+  problem: null,
+  ...over,
+});
+
+const HUB_DEVICE: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts } = {
+  models: [
+    readyModel("engine", "Built-in", "Qwen3-8B-Q4_K_M", 5.03e9, "8B", "Q4_K_M"),
+    readyModel("ollama", "Ollama", "qwen4-coder:30b", 18.6e9, "30.5B", "Q4_K_M"),
+    readyModel("ollama", "Ollama", "gemma3:4b", 3.3e9, "4.3B", "Q4_K_M"),
+  ],
+  scan: {
+    models: [
+      onDisk("engine", "Qwen3-8B-Q4_K_M", 5.03e9, { inEngine: true, engineName: "Qwen3-8B-Q4_K_M" }),
+      onDisk("ollama", "qwen4-coder:30b", 18.6e9),
+      onDisk("ollama", "gemma3:4b", 3.3e9),
+      onDisk("lmstudio", "Mistral-Small-3.2-24B-Instruct-Q4_K_M", 14.3e9),
+      onDisk("huggingface", "granite-4.0-tiny-Q8_0", 7.4e9, { quant: "Q8_0" }),
+      onDisk("omlx", "Qwen4-35B-A3B-MLX-4bit", 19.8e9, { format: "mlx", quant: null, problem: "This is an MLX model. The built-in engine runs GGUF files; oMLX or LM Studio can run this one." }),
+    ],
+    folders: [
+      { path: "~/.ollama/models", source: "ollama", found: true, count: 2 },
+      { path: "~/.lmstudio/models", source: "lmstudio", found: true, count: 1 },
+      { path: "~/.cache/huggingface/hub", source: "huggingface", found: true, count: 1 },
+      { path: "~/.omlx/models", source: "omlx", found: true, count: 1 },
+    ],
+  },
+  facts: { chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, osVersion: "26.6", freeBytes: 312e9 },
 };
 
 const PULL_ERROR =
@@ -1360,6 +1465,7 @@ type Screen =
   | "project-empty"
   | "home"
   | "explore"
+  | "hub-device"
   | "detail"
   | "compare"
   | "test"
@@ -1668,6 +1774,7 @@ function screenFromHash(): Screen {
     case "go-to-sleep":
     case "sleep-settings":
     case "explore":
+    case "hub-device":
     case "releases":
     case "release-sources":
     case "quick-check":
@@ -1683,6 +1790,7 @@ function sectionFor(screen: Screen): Section {
     case "release-sources":
     case "quick-check":
     case "explore":
+    case "hub-device":
     case "detail":
     case "fingerprint":
     case "lineage":
@@ -2377,7 +2485,20 @@ function PreviewScreens() {
             </>
           )}
         </Box>
-        {screen === "explore" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} />}
+        {(screen === "explore" || screen === "hub-device") && (
+          <ExploreView
+            active
+            startOn={screen === "hub-device" ? "device" : "discover"}
+            onCompare={() => setScreen("compare")}
+            onChat={() => setScreen("chat")}
+            currentModel="engine::Qwen3-8B-Q4_K_M"
+            fixturePage={PAGE}
+            fixtureHub={HUB_PAGE}
+            fixtureDevice={HUB_DEVICE}
+            fixtureEngine={["Qwen3-8B-Q4_K_M"]}
+            fixtureDetail={HUB_DETAIL}
+          />
+        )}
         {screen === "quick-check" && (
           <ScreenFrame title="qwen4-coder" active>
             <QuickCheck pullName="qwen4-coder:30b" yours="ollama::qwen3:8b" fixture={{ kind: "running", done: 5, total: 16 }} />
@@ -2412,7 +2533,7 @@ function PreviewScreens() {
             <ReleaseSourcesSection fixtureDefault={["Qwen", "deepseek-ai", "mistralai", "meta-llama", "google", "microsoft", "ibm-granite", "nvidia", "allenai", "openai", "zai-org", "moonshotai"]} />
           </ScreenFrame>
         )}
-        {screen === "releases" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} startOnReleases currentModel="ollama::qwen4-coder:30b" />}
+        {screen === "releases" && <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} startOn="new" currentModel="ollama::qwen4-coder:30b" />}
         {screen === "detail" && (
           <ExploreView
             active
@@ -2436,7 +2557,7 @@ function PreviewScreens() {
           />
         )}
         {screen === "lineage" && (
-          <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOnFamily />
+          <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOn="family" />
         )}
         {screen === "weights" && (
           <ExploreView

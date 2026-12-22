@@ -81,13 +81,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
             &item("palette", "Command Palette…", Some("CmdOrCtrl+K"))?,
             &sep()?,
             &item("go-chat", "Chat", Some("CmdOrCtrl+5"))?,
+            &item("go-explore", "Model Hub", Some("CmdOrCtrl+1"))?,
         ],
     )?;
     if lab {
         // The Lab and learning sections only appear when Settings › General
         // › Show Lab and learning is on.
         view.append_items(&[
-            &item("go-explore", "Models", Some("CmdOrCtrl+1"))?,
             &item("go-compare", "Compare", Some("CmdOrCtrl+2"))?,
             &item("go-test", "Test", Some("CmdOrCtrl+3"))?,
             &item("go-lab", "Harness Lab", None)?,
