@@ -122,6 +122,18 @@ export function describeCall(call: ToolCall): string {
       return "Handing a task to a helper";
     case "load_skill":
       return "Loading a skill";
+    case "analyze_meter":
+      return "Scanning the meter";
+    case "set_poem_intent":
+      return "Saving the poem's intent";
+    case "build_stanza_map":
+      return "Saving the stanza map";
+    case "propose_arc_edits":
+      return "Proposing arc edits";
+    case "apply_edit":
+      return "Applying an edit";
+    case "export_poem":
+      return "Exporting the poem";
     default:
       return `Using ${call.name}`;
   }

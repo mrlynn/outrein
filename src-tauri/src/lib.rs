@@ -70,15 +70,18 @@ mod openai;
 mod packs;
 mod plan;
 mod plugins;
+mod poetry;
 mod predict;
 mod probes;
 mod profiles;
 mod projects;
 mod prompt_tools;
+mod prosody;
 mod quickask;
 mod ratchet;
 mod ratchet_backlog;
 mod ratchet_project;
+pub mod recipes;
 mod releases;
 pub mod rename;
 mod repo_map;
@@ -171,7 +174,9 @@ impl AppState {
         llamaengine::init(&dir);
         rename::rename_db(&dir)?;
         let conn = db::open(&dir.join(rename::DB_FILE))?;
+        let _ = recipes::install_builtins(&conn);
         let _ = std::fs::create_dir_all(dir.join("probes"));
+        let _ = std::fs::create_dir_all(dir.join("recipes"));
         Ok(AppState {
             db: Mutex::new(conn),
             http: reqwest::Client::builder()
@@ -4042,6 +4047,151 @@ async fn read_attachment(name: String, data: String) -> AppResult<attach::Attach
         .map_err(|e| error::AppError::Other(e.to_string()))?
 }
 
+#[tauri::command]
+fn list_recipes(state: State<'_, AppState>) -> AppResult<Vec<recipes::RecipeInfo>> {
+    recipes::install_builtins(&state.db.lock().unwrap())?;
+    Ok(recipes::list_info(&state.data_dir, None))
+}
+
+#[tauri::command]
+fn validate_recipe(state: State<'_, AppState>, id: String) -> AppResult<recipes::ValidationReport> {
+    recipes::validate_id(&state.data_dir, None, &id)
+}
+
+#[tauri::command]
+fn start_recipe_run(
+    state: State<'_, AppState>,
+    recipe_id: String,
+    mode: String,
+    params: Option<serde_json::Value>,
+    model: Option<String>,
+) -> AppResult<recipes::RecipeRunView> {
+    recipes::start_run(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &recipe_id,
+        &mode,
+        params.unwrap_or(serde_json::json!({})),
+        model,
+        None,
+    )
+}
+
+#[tauri::command]
+fn list_recipe_runs(
+    state: State<'_, AppState>,
+    recipe_id: Option<String>,
+) -> AppResult<Vec<recipes::RecipeRun>> {
+    recipes::list_runs(&state.db.lock().unwrap(), recipe_id.as_deref())
+}
+
+#[tauri::command]
+fn get_recipe_run(state: State<'_, AppState>, id: String) -> AppResult<recipes::RecipeRunView> {
+    recipes::run_view(&state.db.lock().unwrap(), &state.data_dir, &id)
+}
+
+#[tauri::command]
+fn recipe_run_for_chat(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Option<recipes::RecipeRunView>> {
+    let conn = state.db.lock().unwrap();
+    match recipes::run_for_conversation(&conn, &conversation_id)? {
+        Some(run) => Ok(Some(recipes::run_view(&conn, &state.data_dir, &run.id)?)),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn pause_recipe_run(state: State<'_, AppState>, id: String) -> AppResult<recipes::RecipeRun> {
+    recipes::pause_run(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn resume_recipe_run(state: State<'_, AppState>, id: String) -> AppResult<recipes::RecipeRun> {
+    recipes::resume_run(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn delete_recipe_run(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    recipes::delete_run(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn approve_recipe_stage(state: State<'_, AppState>, id: String) -> AppResult<recipes::RecipeRun> {
+    recipes::approve_stage(&state.db.lock().unwrap(), &state.data_dir, &id)
+}
+
+#[tauri::command]
+fn approve_recipe_edit(
+    state: State<'_, AppState>,
+    run_id: String,
+    index: usize,
+    text: Option<String>,
+) -> AppResult<recipes::RecipeRunView> {
+    let conn = state.db.lock().unwrap();
+    poetry::apply_pending(&conn, &state.data_dir, &run_id, index, text.as_deref())?;
+    recipes::run_view(&conn, &state.data_dir, &run_id)
+}
+
+#[tauri::command]
+fn reject_recipe_edit(
+    state: State<'_, AppState>,
+    run_id: String,
+    index: usize,
+) -> AppResult<recipes::RecipeRunView> {
+    let conn = state.db.lock().unwrap();
+    poetry::reject_pending(&conn, &run_id, index)?;
+    recipes::run_view(&conn, &state.data_dir, &run_id)
+}
+
+#[tauri::command]
+fn restore_recipe_revision(
+    state: State<'_, AppState>,
+    run_id: String,
+    revision_id: String,
+) -> AppResult<recipes::RecipeRunView> {
+    let conn = state.db.lock().unwrap();
+    poetry::restore_revision(&conn, &run_id, &revision_id)?;
+    recipes::run_view(&conn, &state.data_dir, &run_id)
+}
+
+#[tauri::command]
+fn export_recipe_poem(
+    state: State<'_, AppState>,
+    run_id: String,
+    format: String,
+    title: Option<String>,
+) -> AppResult<String> {
+    let conn = state.db.lock().unwrap();
+    let run = recipes::get_run(&conn, &run_id)?;
+    let (ok, text) = poetry::run(
+        &conn,
+        &state.data_dir,
+        &run.conversation_id,
+        "export_poem",
+        &serde_json::json!({ "format": format, "title": title.unwrap_or_else(|| "Poem".into()) }),
+    );
+    if ok {
+        Ok(text)
+    } else {
+        Err(error::AppError::Other(text))
+    }
+}
+
+#[tauri::command]
+fn analyze_meter_lines(
+    lines: Vec<String>,
+    form: Option<String>,
+) -> AppResult<prosody::MeterReport> {
+    Ok(prosody::analyze_meter(&prosody::AnalyzeInput {
+        lines,
+        target_pattern: None,
+        target_rhyme: None,
+        form,
+    }))
+}
+
 /// Saves the user's message and runs the agent loop, streaming progress over `on_event`.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -5859,6 +6009,21 @@ pub fn run() {
             refresh_power_reading,
             list_lessons,
             save_lesson_progress,
+            list_recipes,
+            validate_recipe,
+            start_recipe_run,
+            list_recipe_runs,
+            get_recipe_run,
+            recipe_run_for_chat,
+            pause_recipe_run,
+            resume_recipe_run,
+            delete_recipe_run,
+            approve_recipe_stage,
+            approve_recipe_edit,
+            reject_recipe_edit,
+            restore_recipe_revision,
+            export_recipe_poem,
+            analyze_meter_lines,
             set_shell_sandbox,
             get_ui_lab,
             set_ui_lab,

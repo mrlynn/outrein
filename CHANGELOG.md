@@ -5,6 +5,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 ## [Unreleased]
 
 - The Dream Journal's Nights column lists one row per day, with a short summary and a single review badge. Empty runs stay folded into the day unless you choose Show empty runs.
+- **Recipes.** A recipe is a local folder of JSON and Markdown that walks a chat through stages, with its own tools and privacy. Recipes is in the sidebar and in ⌘K. Preview seeds a short sample; a full run can pause and resume. **Poetry Assistant** is the first starter: five stages, a visual meter strip, a Story Map, approval cards, and export. Meter, stress, and rhyme are checked in Rust from the CMU Pronouncing Dictionary. See [docs/recipes.md](docs/recipes.md).
 
 ## [0.4.0] - 2026-12-22
 

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.poetry-assistant",
+  "name": "Poetry Assistant",
+  "version": "1.0.0",
+  "author": "Outrein",
+  "category": "creative-writing",
+  "starter": true,
+  "description": "Write or shape a personal poem through five guided stages, with a visual meter strip and a Story Map.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.65,
+    "recommendedMinCtx": 8192,
+    "skills": ["./skills/poetry/SKILL.md"]
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": ["new_idea", "existing_draft"],
+      "default": "new_idea"
+    },
+    {
+      "key": "form_preset",
+      "label": "Default form",
+      "type": "select",
+      "options": ["common_meter", "ballad", "quatrain", "free_verse"],
+      "default": "common_meter"
+    }
+  ],
+  "tools": {
+    "allow": [
+      "set_poem_intent",
+      "analyze_meter",
+      "build_stanza_map",
+      "propose_arc_edits",
+      "apply_edit",
+      "export_poem"
+    ],
+    "ask": ["apply_edit"],
+    "deterministic": ["analyze_meter", "export_poem"]
+  },
+  "stages": [
+    {
+      "id": "intent",
+      "label": "1 · Intent",
+      "skill": "intent",
+      "outputArtifact": "PoemIntent",
+      "approvalGate": false,
+      "previewSupported": true
+    },
+    {
+      "id": "form",
+      "label": "2 · Form",
+      "skill": "form",
+      "inputArtifacts": ["PoemIntent"],
+      "outputArtifact": "PoemForm",
+      "approvalGate": false,
+      "previewSupported": true
+    },
+    {
+      "id": "stanza_map",
+      "label": "3 · Stanza Map",
+      "skill": "stanza-map",
+      "inputArtifacts": ["PoemIntent", "PoemForm"],
+      "outputArtifact": "StanzaMap",
+      "approvalGate": false,
+      "previewSupported": true
+    },
+    {
+      "id": "arc_shaping",
+      "label": "4 · Arc Shaping",
+      "skill": "arc-shaping",
+      "inputArtifacts": ["PoemIntent", "StanzaMap"],
+      "outputArtifact": "ShapedMap",
+      "approvalGate": true
+    },
+    {
+      "id": "polish",
+      "label": "5 · Polish",
+      "skill": "polish",
+      "inputArtifacts": ["ShapedMap"],
+      "outputArtifact": "FinalPoem",
+      "approvalGate": true
+    }
+  ],
+  "panel": {
+    "type": "builtin",
+    "component": "PoetryStudio",
+    "title": "Poetry Studio"
+  }
+}

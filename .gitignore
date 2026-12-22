@@ -23,6 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 
+# Python bytecode from bench and other scripts
+__pycache__/
+*.pyc
+
 # Built by scripts/build-llama-server.sh (or stubbed by build.rs)
 src-tauri/binaries/
 

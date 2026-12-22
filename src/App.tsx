@@ -105,6 +105,10 @@ import {
   weeklyNotice,
 } from "./discover/releases";
 import { LessonsView } from "./components/LessonsView";
+import { RecipesGallery } from "./components/RecipesGallery";
+import { RecipeRunsView } from "./components/RecipeRunsView";
+import { RecipeSidePane } from "./components/RecipeSidePane";
+import type { RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
@@ -240,6 +244,8 @@ export default function App() {
   const { lab, setLab } = useFeatures();
   // The app opens on a new chat. Lab sections open when asked for.
   const [section, setSection] = useState<Section>("chat");
+  const [recipeRunsFor, setRecipeRunsFor] = useState<RecipeInfo | null>(null);
+  const [recipeView, setRecipeView] = useState<RecipeRunView | null>(null);
   const [seen, setSeen] = useState<Section[]>(["chat"]);
   const [runFocus, setRunFocus] = useState<string | null>(null);
   const [runPair, setRunPair] = useState<string | null>(null);
@@ -813,6 +819,8 @@ export default function App() {
           ? "Test"
           : section === "runs"
             ? "Runs"
+            : section === "recipes"
+              ? "Recipes"
             : view === "compare"
               ? (current?.title ?? "New Comparison")
               : view === "bakeoff"
@@ -1212,6 +1220,37 @@ export default function App() {
     setCompareKey((k) => k + 1);
     setError(null);
   };
+  const startRecipe = async (recipe: RecipeInfo, mode: "preview" | "full") => {
+    try {
+      const view = await api.startRecipeRun(recipe.id, mode, {}, model || null);
+      setConversations((cs) => [
+        {
+          id: view.run.conversationId,
+          title: view.run.title,
+          model: view.run.model ?? model ?? null,
+          workspace: null,
+          profileId: null,
+          compareGroup: null,
+          reviewEdits: null,
+          planFirst: null,
+          createdAt: view.run.createdAt,
+          updatedAt: view.run.updatedAt,
+        },
+        ...cs,
+      ]);
+      setRecipeView(view);
+      selectChat(view.run.conversationId);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  useEffect(() => {
+    if (!selectedId) {
+      setRecipeView(null);
+      return;
+    }
+    api.recipeRunForChat(selectedId).then(setRecipeView).catch(() => setRecipeView(null));
+  }, [selectedId, run.messages.length, busy]);
   useEffect(() => {
     if (!openRequest || !conversations.some((c) => c.id === openRequest)) return;
     setOpenRequest(null);
@@ -1660,6 +1699,17 @@ export default function App() {
         icon: <FolderIcon />,
         run: () => openProject(p.id),
       })),
+      {
+        id: "go-recipes",
+        section: "Go",
+        title: "Recipes",
+        icon: <BookIcon />,
+        keywords: "poetry assistant workflow gallery",
+        run: () => {
+          setRecipeRunsFor(null);
+          go("recipes");
+        },
+      },
       {
         id: "a-welcome",
         section: "Actions",
@@ -2451,6 +2501,34 @@ export default function App() {
             <InspectorView active={!learning && section === "runs"} focusId={runFocus} focusPair={runPair} onOpenChat={selectChat} />
           </SectionHost>
         )}
+        {seen.includes("recipes") && (
+          <SectionHost active={!learning && section === "recipes"}>
+            {recipeRunsFor ? (
+              <RecipeRunsView
+                recipeId={recipeRunsFor.id}
+                recipeName={recipeRunsFor.name}
+                onBack={() => setRecipeRunsFor(null)}
+                onResume={(run: RecipeRun) => {
+                  selectChat(run.conversationId);
+                  go("chat");
+                }}
+                onInspect={(run: RecipeRun) => {
+                  setRunFocus(run.conversationId);
+                  go("runs");
+                }}
+                onDelete={(run: RecipeRun) => {
+                  void api.deleteRecipeRun(run.id);
+                }}
+              />
+            ) : (
+              <RecipesGallery
+                onRun={(recipe) => void startRecipe(recipe, "full")}
+                onPreview={(recipe) => void startRecipe(recipe, "preview")}
+                onOpenRuns={(recipe) => setRecipeRunsFor(recipe)}
+              />
+            )}
+          </SectionHost>
+        )}
         {learning && (
           <SectionHost active>
             <LessonsView modelCount={models.length} onTry={openLessonTry} onProgressLabel={setLearnProgress} />
@@ -2645,6 +2723,28 @@ export default function App() {
                 </ArtifactContext.Provider>
               )}
             </ScreenFrame>
+            )}
+            {recipeView && !openPanel && (
+              <RecipeSidePane
+                view={recipeView}
+                onApprove={(index, text) => {
+                  void api.approveRecipeEdit(recipeView.run.id, index, text).then(setRecipeView);
+                }}
+                onReject={(index) => {
+                  void api.rejectRecipeEdit(recipeView.run.id, index).then(setRecipeView);
+                }}
+                onRestore={(revisionId) => {
+                  void api.restoreRecipeRevision(recipeView.run.id, revisionId).then(setRecipeView);
+                }}
+                onExport={(format) => {
+                  void api.exportRecipePoem(recipeView.run.id, format).then((text) => {
+                    void navigator.clipboard.writeText(text);
+                  });
+                }}
+                onApproveStage={() => {
+                  void api.approveRecipeStage(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
+                }}
+              />
             )}
             {openPanel && (
               <PluginPanelPane

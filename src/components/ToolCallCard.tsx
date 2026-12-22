@@ -190,6 +190,18 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Push", object: "this branch", Icon: GitIcon };
     case "open_pull_request":
       return { verb: "Open pull request", object: a.title ?? "", Icon: GitIcon };
+    case "analyze_meter":
+      return { verb: "Scan meter", object: "the lines", Icon: DescriptionIcon };
+    case "set_poem_intent":
+      return { verb: "Save intent", object: a.takeaway ?? "", Icon: EditNoteIcon };
+    case "build_stanza_map":
+      return { verb: "Save stanzas", object: "the map", Icon: EditNoteIcon };
+    case "propose_arc_edits":
+      return { verb: "Propose edits", object: "the arc", Icon: EditNoteIcon };
+    case "apply_edit":
+      return { verb: "Apply edit", object: "the poem", Icon: EditNoteIcon };
+    case "export_poem":
+      return { verb: "Export", object: a.format ?? "the poem", Icon: DescriptionIcon };
     case "transform_image": {
       const steps = Array.isArray(call.arguments.steps) ? (call.arguments.steps as { op?: string }[]) : [];
       const ops = steps.map((s) => s.op).filter(Boolean);
