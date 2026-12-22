@@ -3573,10 +3573,12 @@ export const api = {
   recipeRunForChat: (conversationId: string) => invoke<RecipeRunView | null>("recipe_run_for_chat", { conversationId }),
   pauseRecipeRun: (id: string) => invoke<RecipeRun>("pause_recipe_run", { id }),
   resumeRecipeRun: (id: string) => invoke<RecipeRun>("resume_recipe_run", { id }),
+  renameRecipeRun: (id: string, title: string) => invoke<RecipeRun>("rename_recipe_run", { id, title }),
   deleteRecipeRun: (id: string) => invoke<void>("delete_recipe_run", { id }),
   approveRecipeStage: (id: string) => invoke<RecipeRun>("approve_recipe_stage", { id }),
   approveRecipeEdit: (runId: string, index: number, text?: string) =>
     invoke<RecipeRunView>("approve_recipe_edit", { runId, index, text: text ?? null }),
+  approveAllRecipeEdits: (runId: string) => invoke<RecipeRunView>("approve_all_recipe_edits", { runId }),
   rejectRecipeEdit: (runId: string, index: number) => invoke<RecipeRunView>("reject_recipe_edit", { runId, index }),
   restoreRecipeRevision: (runId: string, revisionId: string) =>
     invoke<RecipeRunView>("restore_recipe_revision", { runId, revisionId }),

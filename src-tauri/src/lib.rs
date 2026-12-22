@@ -4169,6 +4169,18 @@ async fn resume_recipe_run(app: tauri::AppHandle, id: String) -> AppResult<recip
 }
 
 #[tauri::command]
+async fn rename_recipe_run(
+    app: tauri::AppHandle,
+    id: String,
+    title: String,
+) -> AppResult<recipes::RecipeRun> {
+    on_worker(app, move |state| {
+        recipes::rename_run(&state.db.lock().unwrap(), &id, &title)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn delete_recipe_run(app: tauri::AppHandle, id: String) -> AppResult<()> {
     on_worker(app, move |state| {
         recipes::delete_run(&state.db.lock().unwrap(), &id)
@@ -4195,6 +4207,20 @@ async fn approve_recipe_edit(
         prosody::warm();
         let conn = state.db.lock().unwrap();
         poetry::apply_pending(&conn, &state.data_dir, &run_id, index, text.as_deref())?;
+        recipes::run_view(&conn, &state.data_dir, &run_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn approve_all_recipe_edits(
+    app: tauri::AppHandle,
+    run_id: String,
+) -> AppResult<recipes::RecipeRunView> {
+    on_worker_timeout(app, move |state| {
+        prosody::warm();
+        let conn = state.db.lock().unwrap();
+        poetry::apply_all_pending(&conn, &state.data_dir, &run_id)?;
         recipes::run_view(&conn, &state.data_dir, &run_id)
     })
     .await
@@ -6104,9 +6130,11 @@ pub fn run() {
             recipe_run_for_chat,
             pause_recipe_run,
             resume_recipe_run,
+            rename_recipe_run,
             delete_recipe_run,
             approve_recipe_stage,
             approve_recipe_edit,
+            approve_all_recipe_edits,
             reject_recipe_edit,
             restore_recipe_revision,
             export_recipe_poem,

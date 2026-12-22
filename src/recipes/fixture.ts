@@ -74,17 +74,61 @@ export const SAMPLE_MAP: StanzaMap = {
   ],
 };
 
+export const SAMPLE_STAGES: RecipeRunView["stages"] = [
+  { id: "intent", label: "Intent", summary: "Name who the poem is for and what it should leave them with.", needs: "Tell me who this poem is for, and the one thing you want them to keep.", action: { label: "Share the idea", kind: "focus" }, chips: ["It is for a friend", "It is for a birthday", "I already know the feeling"], skill: "intent", inputArtifacts: [], outputArtifact: "PoemIntent", approvalGate: false, previewSupported: true },
+  { id: "form", label: "Form", summary: "Choose the shape of the poem, or let a suggestion land.", needs: "Choose the shape of the poem, or ask for a suggestion.", action: { label: "Talk about the form", kind: "focus" }, chips: ["Common meter", "Ballad", "Free verse"], skill: "form", inputArtifacts: ["PoemIntent"], outputArtifact: "PoemForm", approvalGate: false, previewSupported: true },
+  { id: "stanza_map", label: "Stanza Map", summary: "Lay out each stanza and what it says.", needs: "Read the draft on the work surface. Say what to keep, and what still feels unfinished.", action: { label: "Look at the draft", kind: "focus" }, chips: [], skill: "stanza-map", inputArtifacts: ["PoemIntent", "PoemForm"], outputArtifact: "StanzaMap", approvalGate: false, previewSupported: true },
+  { id: "arc_shaping", label: "Arc Shaping", summary: "Review proposed cuts and moves. Nothing changes until you approve.", needs: "Review the edits on the cards. Nothing is applied until you approve.", action: { label: "Review the edits", kind: "review" }, chips: [], skill: "arc-shaping", inputArtifacts: ["PoemIntent", "StanzaMap"], outputArtifact: "ShapedMap", approvalGate: true, previewSupported: false },
+  { id: "polish", label: "Polish", summary: "Read the poem once more, then keep it when it feels finished.", needs: "Read the poem once more. Approve this stage when it feels finished.", action: { label: "Read the poem", kind: "focus" }, chips: [], skill: "polish", inputArtifacts: ["ShapedMap"], outputArtifact: "FinalPoem", approvalGate: true, previewSupported: false },
+];
+
 export const SAMPLE_RECIPES: RecipeInfo[] = [
   {
     id: "builtin.poetry-assistant",
     name: "Poetry Assistant",
-    version: "1.0.0",
+    version: "1.1.0",
     author: "Outrein",
     category: "creative-writing",
     starter: true,
-    description: "Write or shape a personal poem through five guided stages, with a visual meter strip and a Story Map.",
+    description: "Write or shape a personal poem through guided stages, with a visual meter strip and a Story Map.",
+    summary: "A personal poem, shaped with you.",
+    duration: "About an hour",
+    icon: "poetry",
+    outcome: "A finished poem you can send in Messages or print as a small card.",
     source: "builtin",
     stageCount: 5,
+    stages: SAMPLE_STAGES,
+    starters: [
+      {
+        id: "idea",
+        label: "Start from an idea",
+        promise: "Tell us who it is for and what you want it to leave them with.",
+        params: { entry_mode: "new_idea" },
+        fields: [
+          { key: "recipient", label: "Who is it for?", type: "text", options: [], placeholder: "A friend, a parent, yourself" },
+          { key: "occasion", label: "What is the occasion?", type: "text", options: [], placeholder: "A birthday, a quiet evening, no occasion" },
+          { key: "tone", label: "Tone", type: "chips", options: ["Warm", "Quiet", "Playful", "Formal"] },
+          { key: "takeaway", label: "What should it leave them with?", type: "textarea", options: [], placeholder: "One sentence is enough" },
+        ],
+        message: "I would like to write a poem from an idea.",
+      },
+      {
+        id: "draft",
+        label: "Bring a poem I wrote",
+        promise: "Paste what you have. We will see how it sits, then shape it.",
+        params: { entry_mode: "existing_draft" },
+        fields: [{ key: "draft", label: "Your poem", type: "textarea", options: [], placeholder: "Paste the lines here" }],
+        message: "I wrote a poem and would like help shaping it.",
+      },
+      {
+        id: "form",
+        label: "Pick a form first",
+        promise: "Choose a shape, then we will write toward it.",
+        params: { entry_mode: "new_idea" },
+        fields: [{ key: "form_preset", label: "Form", type: "chips", options: ["Common meter", "Ballad", "Quatrain", "Free verse"] }],
+        message: "I would like to pick a form first, then write the poem.",
+      },
+    ],
     deterministicTools: ["analyze_meter", "export_poem"],
     aiTools: ["set_poem_intent", "build_stanza_map", "propose_arc_edits", "apply_edit"],
     privacy: { localOnly: true, allowWeb: false, allowShell: false, excludeSleep: true, excludeGlobalMemory: true },
@@ -117,13 +161,7 @@ export const SAMPLE_RUN: RecipeRun = {
 export const SAMPLE_RUN_VIEW: RecipeRunView = {
   run: SAMPLE_RUN,
   recipe: SAMPLE_RECIPES[0],
-  stages: [
-    { id: "intent", label: "1 · Intent", skill: "intent", inputArtifacts: [], outputArtifact: "PoemIntent", approvalGate: false, previewSupported: true },
-    { id: "form", label: "2 · Form", skill: "form", inputArtifacts: ["PoemIntent"], outputArtifact: "PoemForm", approvalGate: false, previewSupported: true },
-    { id: "stanza_map", label: "3 · Stanza Map", skill: "stanza-map", inputArtifacts: ["PoemIntent", "PoemForm"], outputArtifact: "StanzaMap", approvalGate: false, previewSupported: true },
-    { id: "arc_shaping", label: "4 · Arc Shaping", skill: "arc-shaping", inputArtifacts: ["PoemIntent", "StanzaMap"], outputArtifact: "ShapedMap", approvalGate: true, previewSupported: false },
-    { id: "polish", label: "5 · Polish", skill: "polish", inputArtifacts: ["ShapedMap"], outputArtifact: "FinalPoem", approvalGate: true, previewSupported: false },
-  ],
+  stages: SAMPLE_STAGES,
   artifacts: [
     { id: "a1", runId: SAMPLE_RUN.id, stageId: "intent", artifactKey: "PoemIntent", payload: { recipient: "a friend", takeaway: "I kept the words I could not say" }, version: 1, updatedAt: SAMPLE_RUN.updatedAt },
     { id: "a2", runId: SAMPLE_RUN.id, stageId: "form", artifactKey: "PoemForm", payload: { preset: "common_meter", rhyme_scheme: "ABCB" }, version: 1, updatedAt: SAMPLE_RUN.updatedAt },
@@ -141,15 +179,83 @@ export const SAMPLE_RUN_VIEW: RecipeRunView = {
       createdAt: SAMPLE_RUN.updatedAt,
     },
   ],
-  pendingEdit: {
-    edits: [
-      {
-        action: "reword_opening",
-        target_stanza_index: 1,
-        proposed_text: "A cup still waits beside the stair\nThe tea gone cold and still\nI learned the shape of missing there\nAnd named it as I will",
-        rationale: "Open on the object, so the feeling arrives later.",
-        meter_report: SAMPLE_METER_STAIR,
-      },
-    ],
+  pendingEdit: { edits: [] },
+};
+
+export const SAMPLE_INTENT_RUN: RecipeRun = {
+  ...SAMPLE_RUN,
+  id: "run-intent",
+  title: "Poem for a friend",
+  mode: "full",
+  currentStage: "intent",
+  status: "in_progress",
+  artifactCount: 0,
+};
+
+export const SAMPLE_INTENT_VIEW: RecipeRunView = {
+  run: SAMPLE_INTENT_RUN,
+  recipe: SAMPLE_RECIPES[0],
+  stages: SAMPLE_STAGES,
+  artifacts: [],
+  revisions: [],
+  pendingEdit: null,
+};
+
+export const SAMPLE_APPROVAL_EDITS = [
+  {
+    action: "reword_opening",
+    target_stanza_index: 1,
+    proposed_text: "A cup still waits beside the stair\nThe tea gone cold and still\nI learned the shape of missing there\nAnd named it as I will",
+    rationale: "Open on the object, so the feeling arrives later.",
+    meter_report: SAMPLE_METER_STAIR,
   },
+  {
+    action: "rewrite",
+    target_stanza_index: 0,
+    proposed_text: "The morning light across the bay\nStill holds the turning tide\nI kept the words I could not say\nAnd walked the quiet road beside",
+    rationale: "Let the last line rest.",
+    meter_report: SAMPLE_METER,
+  },
+  {
+    action: "move",
+    target_stanza_index: 1,
+    move_to_index: 0,
+    rationale: "Open on the stair, then the morning.",
+  },
+  {
+    action: "cut",
+    target_stanza_index: 1,
+    rationale: "The second stanza repeats the first feeling.",
+  },
+];
+
+export const SAMPLE_APPROVAL_RUN: RecipeRun = {
+  ...SAMPLE_RUN,
+  id: "run-approval",
+  title: "Poem for a friend",
+  mode: "full",
+  currentStage: "arc_shaping",
+  status: "waiting_approval",
+  artifactCount: 4,
+};
+
+export const SAMPLE_APPROVAL_VIEW: RecipeRunView = {
+  ...SAMPLE_RUN_VIEW,
+  run: SAMPLE_APPROVAL_RUN,
+  pendingEdit: { edits: SAMPLE_APPROVAL_EDITS },
+};
+
+export const SAMPLE_RESUME_RUN: RecipeRun = {
+  ...SAMPLE_RUN,
+  id: "run-resume",
+  title: "Poem for a friend",
+  mode: "full",
+  currentStage: "stanza_map",
+  status: "in_progress",
+};
+
+export const SAMPLE_RESUME_VIEW: RecipeRunView = {
+  ...SAMPLE_RUN_VIEW,
+  run: SAMPLE_RESUME_RUN,
+  pendingEdit: { edits: [] },
 };

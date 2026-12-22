@@ -58,10 +58,11 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
-**Recipes.** Guided local workflows. A recipe is JSON and Markdown: stages, skills, a tool allow-list, and privacy defaults. It never carries code. **Poetry Assistant** is the first starter: five stages from a feeling or a pasted draft to a finished poem, with a visual meter strip and a Story Map. Syllable counts, stress, meter, and rhyme are checked in Rust from the CMU Pronouncing Dictionary. The side pane shows beats per line and a plain hint; it does not ask you to count. Arc edits are approved on the cards. If a tool step never finished, opening the chat marks it `This step didn't finish. Retry?` instead of leaving the window blank. See [docs/recipes.md](docs/recipes.md).
+**Recipes.** Guided local projects. A recipe is JSON and Markdown: stages, skills, a tool allow-list, privacy defaults, and optional guide fields (summary, duration, starters, what each stage needs). It never carries code. **Poetry Assistant** is the first starter: Intent through Polish, from an idea or a pasted draft to a finished poem, with a visual meter strip and a Story Map. Recipes opens a gallery; a card opens an overview, not a chat. A run keeps a stage stepper and a Now card that says what this stage needs. Syllable counts, stress, meter, and rhyme are checked in Rust from the CMU Pronouncing Dictionary. The work surface shows beats per line and a plain hint; it does not ask you to count. Arc edits are approved on the cards. If a tool step never finished, opening the chat marks it `This step didn't finish. Retry?` instead of leaving the window blank. See [docs/recipes.md](docs/recipes.md).
 
 ![Recipes gallery](docs/screenshots/recipes/gallery-light.png)
-![Poetry Assistant with the meter strip](docs/screenshots/recipes/poetry-run-light.png)
+![Poetry Assistant overview](docs/screenshots/recipes/overview-light.png)
+![Poetry Assistant at the Intent stage](docs/screenshots/recipes/intent-light.png)
 
 ## Status
 

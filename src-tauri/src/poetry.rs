@@ -573,6 +573,27 @@ pub fn apply_pending(
     Ok("Applied the edit and kept a revision.".into())
 }
 
+/// Applies every waiting edit, last first, so earlier indexes stay valid.
+pub fn apply_all_pending(
+    conn: &Connection,
+    data_dir: &std::path::Path,
+    run_id: &str,
+) -> AppResult<String> {
+    loop {
+        let pending = recipes::artifact(conn, run_id, "PendingEdit")?
+            .ok_or_else(|| AppError::Other("no edit is waiting".into()))?;
+        let n = pending
+            .get("edits")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        if n == 0 {
+            return Ok("Applied every waiting edit.".into());
+        }
+        apply_pending(conn, data_dir, run_id, n - 1, None)?;
+    }
+}
+
 pub fn reject_pending(conn: &Connection, run_id: &str, index: usize) -> AppResult<()> {
     let pending = recipes::artifact(conn, run_id, "PendingEdit")?.unwrap_or(json!({ "edits": [] }));
     let mut rest = pending
@@ -969,6 +990,18 @@ mod tests {
         assert!(out.contains("approval cards"), "{out}");
         let run = recipes::get_run(&conn, &run_id).unwrap();
         assert_eq!(run.status, "waiting_approval");
+        assert_eq!(run.current_stage, "arc_shaping");
+    }
+
+    #[test]
+    fn apply_all_pending_clears_waiting_edits() {
+        let (conn, dir, _conv, run_id) = waiting_run();
+        apply_all_pending(&conn, &dir, &run_id).unwrap();
+        let pending = recipes::artifact(&conn, &run_id, "PendingEdit")
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending["edits"].as_array().unwrap().len(), 0);
+        let run = recipes::get_run(&conn, &run_id).unwrap();
         assert_eq!(run.current_stage, "arc_shaping");
     }
 }

@@ -2,11 +2,15 @@
   "schemaVersion": 1,
   "id": "builtin.poetry-assistant",
   "name": "Poetry Assistant",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Outrein",
   "category": "creative-writing",
   "starter": true,
-  "description": "Write or shape a personal poem through five guided stages, with a visual meter strip and a Story Map.",
+  "icon": "poetry",
+  "summary": "A personal poem, shaped with you.",
+  "duration": "About an hour",
+  "outcome": "A finished poem you can send in Messages or print as a small card.",
+  "description": "Write or shape a personal poem through guided stages, with a visual meter strip and a Story Map.",
   "privacy": {
     "localOnly": true,
     "allowWeb": false,
@@ -36,6 +40,41 @@
       "default": "common_meter"
     }
   ],
+  "starters": [
+    {
+      "id": "idea",
+      "label": "Start from an idea",
+      "promise": "Tell us who it is for and what you want it to leave them with.",
+      "params": { "entry_mode": "new_idea" },
+      "fields": [
+        { "key": "recipient", "label": "Who is it for?", "type": "text", "placeholder": "A friend, a parent, yourself" },
+        { "key": "occasion", "label": "What is the occasion?", "type": "text", "placeholder": "A birthday, a quiet evening, no occasion" },
+        { "key": "tone", "label": "Tone", "type": "chips", "options": ["Warm", "Quiet", "Playful", "Formal"] },
+        { "key": "takeaway", "label": "What should it leave them with?", "type": "textarea", "placeholder": "One sentence is enough" }
+      ],
+      "message": "I would like to write a poem from an idea."
+    },
+    {
+      "id": "draft",
+      "label": "Bring a poem I wrote",
+      "promise": "Paste what you have. We will see how it sits, then shape it.",
+      "params": { "entry_mode": "existing_draft" },
+      "fields": [
+        { "key": "draft", "label": "Your poem", "type": "textarea", "placeholder": "Paste the lines here" }
+      ],
+      "message": "I wrote a poem and would like help shaping it."
+    },
+    {
+      "id": "form",
+      "label": "Pick a form first",
+      "promise": "Choose a shape, then we will write toward it.",
+      "params": { "entry_mode": "new_idea" },
+      "fields": [
+        { "key": "form_preset", "label": "Form", "type": "chips", "options": ["Common meter", "Ballad", "Quatrain", "Free verse"] }
+      ],
+      "message": "I would like to pick a form first, then write the poem."
+    }
+  ],
   "tools": {
     "allow": [
       "set_poem_intent",
@@ -51,7 +90,11 @@
   "stages": [
     {
       "id": "intent",
-      "label": "1 · Intent",
+      "label": "Intent",
+      "summary": "Name who the poem is for and what it should leave them with.",
+      "needs": "Tell me who this poem is for, and the one thing you want them to keep.",
+      "action": { "label": "Share the idea", "kind": "focus" },
+      "chips": ["It is for a friend", "It is for a birthday", "I already know the feeling"],
       "skill": "intent",
       "outputArtifact": "PoemIntent",
       "approvalGate": false,
@@ -59,7 +102,11 @@
     },
     {
       "id": "form",
-      "label": "2 · Form",
+      "label": "Form",
+      "summary": "Choose the shape of the poem, or let a suggestion land.",
+      "needs": "Choose the shape of the poem, or ask for a suggestion.",
+      "action": { "label": "Talk about the form", "kind": "focus" },
+      "chips": ["Common meter", "Ballad", "Free verse"],
       "skill": "form",
       "inputArtifacts": ["PoemIntent"],
       "outputArtifact": "PoemForm",
@@ -68,7 +115,10 @@
     },
     {
       "id": "stanza_map",
-      "label": "3 · Stanza Map",
+      "label": "Stanza Map",
+      "summary": "Lay out each stanza and what it says.",
+      "needs": "Read the draft on the work surface. Say what to keep, and what still feels unfinished.",
+      "action": { "label": "Look at the draft", "kind": "focus" },
       "skill": "stanza-map",
       "inputArtifacts": ["PoemIntent", "PoemForm"],
       "outputArtifact": "StanzaMap",
@@ -77,7 +127,10 @@
     },
     {
       "id": "arc_shaping",
-      "label": "4 · Arc Shaping",
+      "label": "Arc Shaping",
+      "summary": "Review proposed cuts and moves. Nothing changes until you approve.",
+      "needs": "Review the edits on the cards. Nothing is applied until you approve.",
+      "action": { "label": "Review the edits", "kind": "review" },
       "skill": "arc-shaping",
       "inputArtifacts": ["PoemIntent", "StanzaMap"],
       "outputArtifact": "ShapedMap",
@@ -85,7 +138,10 @@
     },
     {
       "id": "polish",
-      "label": "5 · Polish",
+      "label": "Polish",
+      "summary": "Read the poem once more, then keep it when it feels finished.",
+      "needs": "Read the poem once more. Approve this stage when it feels finished.",
+      "action": { "label": "Read the poem", "kind": "focus" },
       "skill": "polish",
       "inputArtifacts": ["ShapedMap"],
       "outputArtifact": "FinalPoem",

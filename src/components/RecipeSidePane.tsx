@@ -11,6 +11,8 @@ export function RecipeSidePane({
   onExport,
   onApproveStage,
   initialTab,
+  tabNonce,
+  workSurface = false,
 }: {
   view: RecipeRunView;
   onClose?: () => void;
@@ -20,15 +22,18 @@ export function RecipeSidePane({
   onExport?: (format: "sms" | "card") => void;
   onApproveStage?: () => void;
   initialTab?: "draft" | "map" | "arc";
+  tabNonce?: number;
+  workSurface?: boolean;
 }) {
   const poetry = view.recipe.panel?.component === "PoetryStudio" || view.recipe.id === "builtin.poetry-assistant";
   return (
     <Box
       sx={{
-        width: { xs: "100%", sm: 380, md: 420 },
+        width: workSurface ? "100%" : { xs: "100%", sm: 380, md: 420 },
         maxWidth: "100%",
+        flex: workSurface ? 1 : undefined,
         flexShrink: 0,
-        borderLeft: "1px solid var(--oh-separator)",
+        borderLeft: workSurface ? "none" : "1px solid var(--oh-separator)",
         minHeight: 0,
         display: "flex",
         flexDirection: "column",
@@ -44,6 +49,7 @@ export function RecipeSidePane({
           onExport={onExport}
           onApproveStage={onApproveStage}
           initialTab={initialTab}
+          tabNonce={tabNonce}
         />
       ) : (
         <Box sx={{ p: 2 }}>This recipe has no side pane yet.</Box>

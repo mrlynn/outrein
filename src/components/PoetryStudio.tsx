@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { MeterStrip } from "./MeterStrip";
 import { StoryMap } from "./StoryMap";
@@ -23,6 +23,7 @@ export function PoetryStudio({
   onExport,
   onApproveStage,
   initialTab,
+  tabNonce,
 }: {
   view: RecipeRunView;
   onApprove?: (index: number, text?: string) => void;
@@ -31,9 +32,13 @@ export function PoetryStudio({
   onExport?: (format: "sms" | "card") => void;
   onApproveStage?: () => void;
   initialTab?: Tab;
+  tabNonce?: number;
 }) {
   const pendingEdits = Array.isArray(view.pendingEdit?.edits) ? view.pendingEdit.edits : [];
   const [tab, setTab] = useState<Tab>(initialTab ?? (pendingEdits.length ? "arc" : "draft"));
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab, tabNonce]);
   const map = artifactPayload<StanzaMap>(view, "ShapedMap") ?? artifactPayload<StanzaMap>(view, "StanzaMap");
   const form = artifactPayload<{ initial_meter_report?: unknown; initialMeterReport?: unknown }>(view, "PoemForm");
   const report = useMemo(() => {
@@ -62,27 +67,6 @@ export function PoetryStudio({
         <Typography sx={{ fontSize: 13, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
           Poetry Studio
         </Typography>
-        <Box sx={{ display: "flex", gap: 0.5, mt: 1.1, flexWrap: "wrap" }}>
-          {view.stages.map((s) => {
-            const active = s.id === view.run.currentStage;
-            return (
-              <Box
-                key={s.id}
-                sx={{
-                  px: 1,
-                  py: 0.35,
-                  borderRadius: "999px",
-                  fontSize: 12,
-                  fontWeight: active ? 650 : 500,
-                  bgcolor: active ? "var(--oh-accent-soft)" : "var(--oh-fill)",
-                  color: active ? "var(--oh-accent)" : "var(--oh-label-2)",
-                }}
-              >
-                {s.label.replace(/^\d · /, "")}
-              </Box>
-            );
-          })}
-        </Box>
         <Box sx={{ display: "flex", gap: 0.5, mt: 1.25 }}>
           {(["draft", "map", "arc"] as Tab[]).map((id) => (
             <Button

@@ -223,24 +223,32 @@ interface Props {
   /** Quiet footer label when an update is waiting, such as Update ready. */
   updateLabel?: string | null;
   onOpenUpdate?: () => void;
+  /** Recipe badge and stage for chats that belong to a run. */
+  recipeMarks?: Record<string, string>;
 }
 
 interface Row {
   conv: Conversation;
   secondary: string | undefined;
   compare: boolean;
+  recipe?: boolean;
   /** A search snippet, for a match inside the chat. */
   snippet?: string;
   messageId?: string;
 }
 
 /** Shows each comparison once, labelled with the models it compares. */
-function collapseGroups(conversations: Conversation[]): Row[] {
+function collapseGroups(conversations: Conversation[], recipeMarks: Record<string, string> = {}): Row[] {
   const seen = new Set<string>();
   const out: Row[] = [];
   for (const c of conversations) {
     if (!c.compareGroup) {
-      out.push({ conv: c, secondary: c.model ? modelName(c.model) : undefined, compare: false });
+      out.push({
+        conv: c,
+        secondary: recipeMarks[c.id] ?? (c.model ? modelName(c.model) : undefined),
+        compare: false,
+        recipe: !!recipeMarks[c.id],
+      });
       continue;
     }
     if (seen.has(c.compareGroup)) continue;
@@ -351,7 +359,7 @@ function SidebarRow({
             <Snippet snippet={row.snippet} />
           </Typography>
         ) : (
-          row.compare &&
+          (row.compare || row.recipe) &&
           row.secondary && (
             <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
               {row.secondary}
@@ -416,6 +424,7 @@ export function Sidebar({
   onChatDreams,
   updateLabel = null,
   onOpenUpdate,
+  recipeMarks = {},
 }: Props) {
   const { lab } = useFeatures();
   const marks = useRunMarks();
@@ -455,7 +464,7 @@ export function Sidebar({
     };
   }, [search, searchMessages]);
 
-  const all = collapseGroups(conversations);
+  const all = collapseGroups(conversations, recipeMarks);
   const archivedCount = all.filter((r) => r.conv.archivedAt).length;
   const archivedView = showArchived && !q;
   const groups: { label: string; rows: Row[] }[] = [];

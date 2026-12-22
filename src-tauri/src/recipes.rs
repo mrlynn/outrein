@@ -62,10 +62,25 @@ pub struct RecipeManifest {
     #[serde(default)]
     pub starter: bool,
     pub description: String,
+    /// One-line promise for the gallery. Empty falls back to `description`.
+    #[serde(default)]
+    pub summary: String,
+    /// How long a run tends to take, in words. Empty falls back to a quiet default.
+    #[serde(default)]
+    pub duration: String,
+    /// Gallery icon key, such as `poetry`. Empty uses a generic mark.
+    #[serde(default)]
+    pub icon: String,
+    /// What the person will have at the end. Empty falls back to the summary.
+    #[serde(default)]
+    pub outcome: String,
     pub privacy: Privacy,
     pub profile: ProfileSpec,
     #[serde(default)]
     pub parameters: Vec<Parameter>,
+    /// Ways to begin. Empty yields a single Begin starter.
+    #[serde(default)]
+    pub starters: Vec<Starter>,
     pub tools: ToolsSpec,
     pub stages: Vec<Stage>,
     #[serde(default)]
@@ -132,6 +147,16 @@ pub struct ToolsSpec {
 pub struct Stage {
     pub id: String,
     pub label: String,
+    /// One plain sentence for the overview stepper.
+    #[serde(default)]
+    pub summary: String,
+    /// What this stage needs from the person, shown on the Now card.
+    #[serde(default)]
+    pub needs: String,
+    #[serde(default)]
+    pub action: Option<StageAction>,
+    #[serde(default)]
+    pub chips: Vec<String>,
     #[serde(default)]
     pub skill: Option<String>,
     #[serde(default)]
@@ -141,6 +166,43 @@ pub struct Stage {
     pub approval_gate: bool,
     #[serde(default)]
     pub preview_supported: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StageAction {
+    pub label: String,
+    #[serde(default)]
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Starter {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub promise: String,
+    #[serde(default)]
+    pub params: Value,
+    #[serde(default)]
+    pub fields: Vec<StarterField>,
+    /// Opening line of the first chat message. Field answers are added after it.
+    #[serde(default)]
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StarterField {
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub placeholder: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -164,8 +226,14 @@ pub struct RecipeInfo {
     pub category: String,
     pub starter: bool,
     pub description: String,
+    pub summary: String,
+    pub duration: String,
+    pub icon: String,
+    pub outcome: String,
     pub source: String,
     pub stage_count: usize,
+    pub stages: Vec<Stage>,
+    pub starters: Vec<Starter>,
     pub deterministic_tools: Vec<String>,
     pub ai_tools: Vec<String>,
     pub privacy: Privacy,
@@ -377,6 +445,28 @@ pub fn validate_manifest(
             );
         }
     }
+    let mut starter_ids = HashSet::new();
+    for starter in &manifest.starters {
+        if starter.id.trim().is_empty() {
+            push("error", "a starter is missing an id".into());
+        } else if !starter_ids.insert(starter.id.clone()) {
+            push("error", format!("duplicate starter id `{}`", starter.id));
+        }
+        if starter.label.trim().is_empty() {
+            push("error", format!("starter `{}` needs a label", starter.id));
+        }
+        for field in &starter.fields {
+            if field.key.trim().is_empty() || field.label.trim().is_empty() {
+                push(
+                    "error",
+                    format!(
+                        "starter `{}` has a field without a key or label",
+                        starter.id
+                    ),
+                );
+            }
+        }
+    }
     if manifest.privacy.local_only && (manifest.privacy.allow_web || manifest.privacy.allow_shell) {
         push(
             "error",
@@ -501,6 +591,55 @@ pub fn load(data_dir: &Path, workspace: Option<&Path>, id: &str) -> AppResult<Lo
         .ok_or_else(|| AppError::Other(format!("no recipe named `{id}`")))
 }
 
+fn plain_stage_label(label: &str) -> String {
+    let trimmed = label.trim();
+    if let Some((_, rest)) = trimmed.split_once('·') {
+        let rest = rest.trim();
+        if !rest.is_empty() {
+            return rest.to_string();
+        }
+    }
+    trimmed
+        .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ')
+        .trim()
+        .to_string()
+}
+
+fn default_stage_summary(stage: &Stage) -> String {
+    format!("Work through {}.", plain_stage_label(&stage.label))
+}
+
+fn default_stage_needs(stage: &Stage) -> String {
+    if stage.approval_gate {
+        "Review what this stage proposes, then approve it when it feels right.".into()
+    } else {
+        "Say what you have in mind. One short reply is enough.".into()
+    }
+}
+
+fn with_stage_defaults(stage: &Stage) -> Stage {
+    let mut next = stage.clone();
+    if next.summary.trim().is_empty() {
+        next.summary = default_stage_summary(stage);
+    }
+    if next.needs.trim().is_empty() {
+        next.needs = default_stage_needs(stage);
+    }
+    next.label = plain_stage_label(&stage.label);
+    next
+}
+
+fn default_starters() -> Vec<Starter> {
+    vec![Starter {
+        id: "begin".into(),
+        label: "Begin".into(),
+        promise: "Start this recipe.".into(),
+        params: json!({}),
+        fields: vec![],
+        message: "Let's begin.".into(),
+    }]
+}
+
 fn info_of(loaded: &LoadedRecipe) -> RecipeInfo {
     let m = &loaded.manifest;
     let deterministic = m.tools.deterministic.clone();
@@ -511,6 +650,32 @@ fn info_of(loaded: &LoadedRecipe) -> RecipeInfo {
         .filter(|t| !deterministic.iter().any(|d| d == *t))
         .cloned()
         .collect();
+    let summary = if m.summary.trim().is_empty() {
+        m.description.clone()
+    } else {
+        m.summary.clone()
+    };
+    let duration = if m.duration.trim().is_empty() {
+        "A sitting or two".into()
+    } else {
+        m.duration.clone()
+    };
+    let outcome = if m.outcome.trim().is_empty() {
+        summary.clone()
+    } else {
+        m.outcome.clone()
+    };
+    let icon = if m.icon.trim().is_empty() {
+        "recipe".into()
+    } else {
+        m.icon.clone()
+    };
+    let starters = if m.starters.is_empty() {
+        default_starters()
+    } else {
+        m.starters.clone()
+    };
+    let stages: Vec<Stage> = m.stages.iter().map(with_stage_defaults).collect();
     RecipeInfo {
         id: m.id.clone(),
         name: m.name.clone(),
@@ -519,8 +684,14 @@ fn info_of(loaded: &LoadedRecipe) -> RecipeInfo {
         category: m.category.clone(),
         starter: m.starter,
         description: m.description.clone(),
+        summary,
+        duration,
+        icon,
+        outcome,
         source: loaded.source.clone(),
-        stage_count: m.stages.len(),
+        stage_count: stages.len(),
+        stages,
+        starters,
         deterministic_tools: deterministic,
         ai_tools,
         privacy: m.privacy.clone(),
@@ -983,14 +1154,31 @@ pub fn run_view(conn: &Connection, data_dir: &Path, run_id: &str) -> AppResult<R
     let run = get_run(conn, run_id)?;
     let loaded = load(data_dir, None, &run.recipe_id)?;
     let pending = artifact(conn, run_id, "PendingEdit")?;
+    let recipe = info_of(&loaded);
     Ok(RecipeRunView {
-        recipe: info_of(&loaded),
-        stages: loaded.manifest.stages,
+        stages: recipe.stages.clone(),
+        recipe,
         artifacts: artifacts(conn, run_id)?,
         revisions: revisions(conn, run_id)?,
         pending_edit: pending,
         run,
     })
+}
+
+/// Renames a run and the chat that holds it. Existing runs keep their ids.
+pub fn rename_run(conn: &Connection, run_id: &str, title: &str) -> AppResult<RecipeRun> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(AppError::Other("a run needs a title".into()));
+    }
+    let run = get_run(conn, run_id)?;
+    let now = db::now();
+    conn.execute(
+        "UPDATE recipe_runs SET title = ?2, updated_at = ?3 WHERE id = ?1",
+        params![run_id, title, now],
+    )?;
+    db::rename_conversation(conn, &run.conversation_id, title)?;
+    get_run(conn, run_id)
 }
 
 pub fn excludes_sleep(conn: &Connection, conversation_id: &str) -> bool {
@@ -1029,6 +1217,12 @@ pub fn bind_prompt(
         loaded.manifest.name, run.current_stage, run.mode
     ));
     note.push_str("Never count syllables yourself. Call analyze_meter for every meter, stress or rhyme question.\n");
+    note.push_str("If the person types approve while edits are waiting, tell them to use the cards. Do not apply edits from chat.\n");
+    if let Some(stage) = stage
+        && !stage.needs.trim().is_empty()
+    {
+        note.push_str(&format!("This stage needs: {}\n", stage.needs));
+    }
     if let Some(stage) = stage {
         if let Some(skill) = &stage.skill
             && let Some((_, body)) = loaded.skills.iter().find(|(n, _)| n == skill)
@@ -1221,5 +1415,65 @@ mod tests {
         assert_eq!(waiting.status, "waiting_approval");
         let next = approve_stage(&conn, &dir, &view.run.id).unwrap();
         assert_eq!(next.current_stage, "polish");
+    }
+
+    #[test]
+    fn optional_guide_fields_default_when_absent() {
+        let loaded = builtin_poetry();
+        let info = info_of(&loaded);
+        assert_eq!(info.summary, "A personal poem, shaped with you.");
+        assert_eq!(info.duration, "About an hour");
+        assert_eq!(info.starters.len(), 3);
+        assert_eq!(info.stages[0].label, "Intent");
+        assert!(!info.stages[0].needs.is_empty());
+
+        let bare = parse_manifest(
+            r#"{
+              "schemaVersion":1,"id":"user.bare","name":"Bare","version":"1","author":"a",
+              "description":"A quiet workflow.","privacy":{},"profile":{},
+              "tools":{"allow":[]},
+              "stages":[{"id":"one","label":"1 · One","outputArtifact":"Out"}]
+            }"#,
+        )
+        .unwrap();
+        let loaded = LoadedRecipe {
+            manifest: bare,
+            source: "user".into(),
+            folder: None,
+            system_prompt: String::new(),
+            skills: vec![],
+        };
+        let info = info_of(&loaded);
+        assert_eq!(info.summary, "A quiet workflow.");
+        assert_eq!(info.duration, "A sitting or two");
+        assert_eq!(info.starters.len(), 1);
+        assert_eq!(info.starters[0].id, "begin");
+        assert_eq!(info.stages[0].label, "One");
+        assert!(!info.stages[0].needs.is_empty());
+        assert!(!info.stages[0].summary.is_empty());
+    }
+
+    #[test]
+    fn rename_run_updates_title_on_an_existing_run() {
+        let conn = conn();
+        let dir = std::env::temp_dir();
+        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None).unwrap();
+        let renamed = rename_run(&conn, &view.run.id, "Poem for a friend").unwrap();
+        assert_eq!(renamed.title, "Poem for a friend");
+        let again = get_run(&conn, &view.run.id).unwrap();
+        assert_eq!(again.current_stage, "intent");
+        assert_eq!(again.title, "Poem for a friend");
+    }
+
+    #[test]
+    fn existing_run_row_still_loads_without_new_columns() {
+        let conn = conn();
+        let dir = std::env::temp_dir();
+        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None).unwrap();
+        let loaded = get_run(&conn, &view.run.id).unwrap();
+        assert_eq!(loaded.id, view.run.id);
+        assert_eq!(loaded.status, "in_progress");
+        let listed = list_runs(&conn, None).unwrap();
+        assert!(listed.iter().any(|r| r.id == view.run.id));
     }
 }
