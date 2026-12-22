@@ -8,6 +8,7 @@ import {
   type Explainer,
   type ExplorePage,
   type FingerprintPlan,
+  type ModelTuning,
   type HubPage,
   type HubSort,
   type LineageGraph as LineageGraphData,
@@ -57,6 +58,7 @@ interface Props {
   fixtureEngine?: string[] | null;
   fixtureDetail?: ModelProfile;
   fixtureFingerprint?: FingerprintPlan | null;
+  fixtureTuning?: ModelTuning;
   fixtureLineage?: LineageGraphData | null;
   fixtureLibrary?: LineageGraphData | null;
   /** Opens the fixture model on a page of its own. */
@@ -86,6 +88,7 @@ export function ExploreView({
   fixtureEngine,
   fixtureDetail,
   fixtureFingerprint,
+  fixtureTuning,
   fixtureLineage,
   fixtureLibrary,
   startOnDetail,
@@ -236,6 +239,7 @@ export function ExploreView({
       onOpen={setDetailId}
       fixtureEngine={fixtureEngine}
       fixtureFingerprint={fixtureFingerprint}
+      fixtureTuning={fixtureTuning}
       fixtureLineage={fixtureLineage}
       fixturePullError={fixturePullError}
       fixtureErrorOpen={fixtureErrorOpen}

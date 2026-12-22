@@ -63,6 +63,8 @@ import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWar
 import { NIGHT_FRESH_MS, greetingPip, lastSeen, pickGreeting } from "./ui/greeting";
 import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
+import { modelSettingsChanged, useModelSettingsChanged } from "./ui/modelSettings";
+import { TuningChip } from "./components/TuningPanel";
 import { ModelMenu, ModelPill, SamplingChip } from "./components/ModelPill";
 import BalanceIcon from "@mui/icons-material/BalanceRounded";
 import ForkIcon from "@mui/icons-material/ForkRightRounded";
@@ -570,6 +572,11 @@ export default function App() {
       .catch(() => {});
   }, [model]);
 
+  useModelSettingsChanged(
+    useCallback(() => {
+      if (model) void api.getToolMode(model).then(setToolMode);
+    }, [model]),
+  );
   useEffect(() => {
     if (model) localStorage.setItem(LAST_MODEL_KEY, model);
     if (model) api.getToolMode(model).then(setToolMode);
@@ -905,7 +912,7 @@ export default function App() {
 
   const changeToolMode = (mode: ToolMode) => {
     setToolMode(mode);
-    api.setToolMode(model, mode);
+    void api.setToolMode(model, mode).then(modelSettingsChanged);
   };
 
   const focusComposer = () => setTimeout(() => composerRef.current?.focus(), 0);
@@ -2064,11 +2071,15 @@ export default function App() {
         }
         variant={empty ? "home" : "chat"}
         modelControl={
-          <ComposerModelButton
-            name={model ? modelName(model) : "Choose a model"}
-            disabled={busy}
-            onClick={(el) => setModelAnchor(el)}
-          />
+          <>
+            <ComposerModelButton
+              name={model ? modelName(model) : "Choose a model"}
+              disabled={busy}
+              onClick={(el) => setModelAnchor(el)}
+            />
+            {/* Reloaded after a turn and after settings change elsewhere. */}
+            <TuningChip model={model} disabled={busy} refresh={`${busy}-${section}`} />
+          </>
         }
         images={draftImages}
         onImagesChange={setDraftImages}

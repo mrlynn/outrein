@@ -10,6 +10,7 @@ import {
   type Explainer,
   type FingerprintPlan,
   type LineageGraph as LineageGraphData,
+  type ModelTuning,
   type ModelProfile,
   type PullEvent,
 } from "../api";
@@ -20,6 +21,7 @@ import { RadarChart } from "../components/RadarChart";
 import { ScreenFrame, Term, findExplainer } from "../components/frame";
 import { estimateKvBytes, toolLabel } from "../ui/format";
 import { CapabilityTags, Monogram } from "./marks";
+import { TuningPanel } from "../components/TuningPanel";
 import { QuickCheck } from "./QuickCheck";
 import { VersionPicker } from "./VersionPicker";
 import { versionsOf } from "./versions";
@@ -102,6 +104,7 @@ export function ModelDetail({
   onOpen,
   fixtureFingerprint,
   fixtureLineage,
+  fixtureTuning,
   fixturePullError,
   fixtureErrorOpen = false,
 }: {
@@ -122,6 +125,7 @@ export function ModelDetail({
   onOpen: (id: string) => void;
   fixtureFingerprint?: FingerprintPlan | null;
   fixtureLineage?: LineageGraphData | null;
+  fixtureTuning?: ModelTuning;
   fixturePullError?: string;
   fixtureErrorOpen?: boolean;
 }) {
@@ -135,6 +139,7 @@ export function ModelDetail({
   const [familyGraph, setFamilyGraph] = useState<LineageGraphData | null>(fixtureLineage ?? null);
   const [measuring, setMeasuring] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState(0);
 
   useEffect(() => {
     if (fixture) return;
@@ -235,6 +240,8 @@ export function ModelDetail({
 
   const versions = profile ? versionsOf(profile, detectedGb) : [];
   const localKey = profile?.id.startsWith("ollama::") ? profile.id : null;
+  // Tuning is for a copy on this Mac: only that can be measured and run.
+  const tuningKey = localKey ?? (installed && profile?.pullName ? normalizeModelKey(profile.pullName) : null);
 
   return (
     <Frame pane={pane} title={profile?.name.split("/").pop() ?? "Model"} active={active} onBack={onBack}>
@@ -397,9 +404,14 @@ export function ModelDetail({
               pullName={profile.pullName}
               installed={installed}
               yours={currentModel}
+              onChecked={() => setChecked((n) => n + 1)}
               onOpenBoard={onOpenBoard}
               onCompareInChat={onCompareWith ? (keys) => onCompareWith(keys, keys) : undefined}
             />
+          )}
+
+          {tuningKey && (!fixture || fixtureTuning) && (
+            <TuningPanel model={tuningKey} refresh={`${measuring}-${checked}`} fixture={fixtureTuning} />
           )}
 
           <FingerprintBlock

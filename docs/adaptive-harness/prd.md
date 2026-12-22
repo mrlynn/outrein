@@ -123,6 +123,7 @@ flowchart TD
 ### Part 1. Auto-tuned model profile
 
 - A pure function in Rust turns a fingerprint, recall map and server abilities into a tuned profile. Same inputs, same result, so it's easy to test.
+- Measure native and prompt-based tool calls separately first. The fingerprint used to be the only tools score, and it only ever tried native calls.
 - Tool-call format: native when the tools axis is solid; prompt-based when native calls fail; a schema-constrained reply only when the server supports it. Today no server path does grammar-constrained tool calls, so this is a later option, checked per server.
 - Prompt style: weaker instruction following gets a shorter prompt with fewer, more direct rules, sent through the existing model note.
 - Context budget: keep the working context under the length where the recall map shows the model starts losing facts, and compact earlier.
@@ -164,6 +165,7 @@ flowchart TD
 - Looks at repairs in Runs per model: which failures repeat, and whether retries recovered.
 - Looks at Lab results that compared dials.
 - Turns repeated patterns into suggestions, such as "Prompt-based tools failed less for this model."
+- Builds on Ratchet, which already collects repairs and tunes these settings. Suggestions go in one list shared with it.
 - Suggestions wait for Accept. Nothing changes on its own.
 - Works alongside Ratchet's model note tuning rather than duplicating it.
 
@@ -176,7 +178,7 @@ Proposed. Each phase adds only what it needs, in a new SQLite migration.
 | New table `model_tuning` | One row per model: the tuned dials, the reason for each, the evidence, when it was computed, and which fingerprint it came from. |
 | New settings per model | Overrides the person sets, and an on or off switch for tuning, self-check and handoff suggestions. |
 | Trace steps | A new note kind for guard stops, self-checks and handoffs, saved in the existing `harness_traces` steps. |
-| New table `tuning_suggestions` | Suggestions from failures and Lab results, with evidence and Accept or Dismiss state. |
+| Ratchet's existing `ratchet_items` | Suggestions from failures and Lab results, with evidence. No second suggestions table. |
 
 Existing per-model settings keys stay as they are. A tuned value is used only when no saved value exists, so upgrades never change what a person already chose.
 
@@ -212,10 +214,12 @@ Each phase is measured on this Mac with the same models, before and after, using
 - More notices could clutter the chat. Mitigation: quiet notes, one per event, using the shared design system.
 - Overlap with Ratchet's tuning could confuse. Mitigation: one place to see suggestions, and clear wording.
 
-## Open questions
+## Decisions
 
-1. Should tuning be on by default for every model, or offered the first time a model is measured?
-2. Should the guard's recovery buttons include Use a stronger model before Phase 4 exists, or only after?
-3. Which servers can constrain a reply to a schema well enough for tool calls? This needs a check per server.
-4. Should recipes use the tuned profile too, or keep their own settings?
-5. Should suggestions from the learning loop also appear in Ratchet's backlog?
+Agreed on 2026-12-22, answering the questions this document first left open.
+
+1. Tuning is on by default once a model has been measured, with a switch for each model.
+2. Use a stronger model ships in Phase 1. It judges size by the model's file until Phase 4.
+3. Schema-constrained tool calls wait for a check of each server.
+4. Recipes use the tuned settings and keep their own limits.
+5. Suggestions go in one list shared with Ratchet.

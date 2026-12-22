@@ -727,6 +727,31 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         created_at    TEXT NOT NULL
     );
     "#,
+    // v41: settings tuned to each model (tuning.rs), and tool probes run with
+    // the tools described in the prompt. Those stay out of probe_results,
+    // which holds built-in tool calls only.
+    r#"
+    CREATE TABLE model_tuning (
+        model       TEXT PRIMARY KEY,
+        enabled     INTEGER NOT NULL DEFAULT 1,
+        overrides   TEXT NOT NULL DEFAULT '{}',
+        dials       TEXT NOT NULL,
+        measured    INTEGER NOT NULL DEFAULT 0,
+        source      TEXT NOT NULL,
+        computed_at TEXT NOT NULL
+    );
+    CREATE TABLE prompt_tool_results (
+        id         TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        model      TEXT NOT NULL,
+        probe_id   TEXT NOT NULL,
+        passed     INTEGER NOT NULL,
+        detail     TEXT NOT NULL,
+        error      TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_prompt_tool_results_model ON prompt_tool_results(model);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

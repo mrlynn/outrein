@@ -85,6 +85,9 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
   - A turn that gets stuck (repeats itself, goes in circles, or keeps failing the same way) is warned, then stopped with a summary and clear next steps: a hint, a stronger model, smaller steps, or keep the answer. See [docs/adaptive-harness/guard.md](docs/adaptive-harness/guard.md)
 
     ![A stuck turn, stopped with ways to go on](docs/screenshots/adaptive-harness/stuck-light.png)
+  - Settings tuned to each model from how it did on your Mac: how it calls tools, how long its instructions are, when long chats are summarized, which tools it sees, and its temperature. Each has a plain reason, and anything you set yourself stays yours. See [docs/adaptive-harness/tuning.md](docs/adaptive-harness/tuning.md)
+
+    ![The settings tuned for a model, with why](docs/screenshots/adaptive-harness/tuned-light.png)
   - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`

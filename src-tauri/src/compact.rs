@@ -63,6 +63,12 @@ pub fn resume_at(history: &[Message], summary: Option<&Summary>) -> Option<usize
     history.iter().position(|m| m.id == s.upto).map(|i| i + 1)
 }
 
+/// The budget to compact against when a model should have older messages
+/// summarized once they pass `after` tokens, rather than near the window.
+pub fn budget_for(budget: u32, after: Option<u32>) -> u32 {
+    after.map_or(budget, |n| budget.min((n as f32 / START_AT) as u32))
+}
+
 /// Whether the transcript is big enough to summarize now.
 pub fn due(used: u32, budget: u32) -> bool {
     used as f32 > budget as f32 * START_AT
