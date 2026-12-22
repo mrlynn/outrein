@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
 - The release workflow turns on updater artifacts with `tauri build --config`, so a tagged build produces `Outrein.app.tar.gz` and its signature. After a failed release whose tag already exists, cut the next patch, for example `npm run release -- 0.5.1 --publish`.
 
 ## [0.5.0] - 2026-12-22
@@ -99,9 +101,10 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
+[0.5.1]: https://github.com/mrlynn/outrein/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/mrlynn/outrein/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.5.1...HEAD
 [0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0

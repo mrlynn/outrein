@@ -1,6 +1,6 @@
 [package]
 name = "outrein"
-version = "0.5.0"
+version = "0.5.1"
 description = "Native agent harness for open-weight models"
 authors = ["Michael Lynn"]
 license = "MIT"
