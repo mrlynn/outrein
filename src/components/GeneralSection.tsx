@@ -194,10 +194,19 @@ export function GeneralSection() {
   const [tickerOn, setTickerOn] = useState(tickerEnabled);
   const [platesOn, setPlatesOn] = useState(platesLiving);
   const [releaseNoticeOn, setReleaseNoticeOn] = useState(noticeEnabled);
+  const [checkUpdates, setCheckUpdates] = useState(true);
+  const [downloadUpdates, setDownloadUpdates] = useState(true);
   useEffect(() => {
     api
       .getAutoTitles()
       .then(setAutoTitles)
+      .catch(() => {});
+    api
+      .getUpdateSettings()
+      .then((s) => {
+        setCheckUpdates(s.checkAutomatically);
+        setDownloadUpdates(s.downloadAutomatically);
+      })
       .catch(() => {});
   }, []);
   return (
@@ -277,6 +286,30 @@ export function GeneralSection() {
         title="Use the macOS accent color"
       >
         Buttons, links and highlights follow System Settings › Appearance instead of Outrein green.
+      </Setting>
+      <Setting
+        id="update-check-help"
+        checked={checkUpdates}
+        onChange={(on) => {
+          setCheckUpdates(on);
+          api.setUpdateSettings(on, downloadUpdates).catch(() => setCheckUpdates(!on));
+        }}
+        title="Check for updates automatically"
+      >
+        Shortly after Outrein opens, and every few hours, it looks for a new version on GitHub. Check for Updates… in the
+        Outrein menu still works when this is off.
+      </Setting>
+      <Setting
+        id="update-download-help"
+        checked={downloadUpdates}
+        onChange={(on) => {
+          setDownloadUpdates(on);
+          api.setUpdateSettings(checkUpdates, on).catch(() => setDownloadUpdates(!on));
+        }}
+        title="Download updates automatically"
+      >
+        When a new version is found, Outrein downloads it in the background. It never restarts until you choose Restart to
+        Update.
       </Setting>
       <QuickAskSettingsBlock />
     </Box>

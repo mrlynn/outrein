@@ -114,6 +114,7 @@ import { ArtifactContext } from "./render/CodeBlock";
 import { baseName, chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
 import type { LibraryItem, PanelEntry } from "./api";
 import { useAgentRun } from "./useAgentRun";
+import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
 
@@ -147,9 +148,12 @@ function chatOrder(conversations: Conversation[]): Conversation[] {
 }
 
 const AboutOutrein = lazy(() => import("./components/AboutOutrein"));
+const UpdateSheet = lazy(() => import("./components/UpdateSheet").then((m) => ({ default: m.UpdateSheet })));
+const UpdateNotice = lazy(() => import("./components/UpdateSheet").then((m) => ({ default: m.UpdateNotice })));
 
 type CommandId =
   | "about"
+  | "check-updates"
   | "new-chat"
   | "new-comparison"
   | "export-chat"
@@ -355,6 +359,7 @@ export default function App() {
 
   const run = useAgentRun(view === "chat" ? selectedId : null);
   const busy = run.busy;
+  const updater = useUpdater(busy);
 
   // After a reply, the model may name the chat. The core decides whether it
   // still needs a title, so this costs nothing once the chat has one.
@@ -1482,6 +1487,9 @@ export default function App() {
       if (selectedId) exportChat(selectedId);
     },
     about: () => setAboutOpen(true),
+    "check-updates": () => {
+      void updater.check(true);
+    },
     settings: () => setSettingsOpen(true),
     palette: () => setPaletteOpen((o) => !o),
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
@@ -1683,6 +1691,7 @@ export default function App() {
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
       { id: "a-about", section: "Actions", title: "About Outrein", icon: <PersonIcon />, run: () => setAboutOpen(true) },
+      { id: "a-updates", section: "Actions", title: "Check for Updates…", icon: <RefreshIcon />, run: () => void updater.check(true) },
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
       ...(
         [
@@ -2152,6 +2161,8 @@ export default function App() {
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
             onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
+            updateLabel={updater.indicator}
+            onOpenUpdate={() => updater.setSheetOpen(true)}
             status={status}
             section={section}
             onLearn={() => setLearning(true)}
@@ -2963,6 +2974,33 @@ export default function App() {
         onSleep={goToSleep}
       />
       {aboutOpen && <Suspense fallback={null}><AboutOutrein close={() => setAboutOpen(false)} /></Suspense>}
+      {updater.sheetOpen && (
+        <Suspense fallback={null}>
+          <UpdateSheet
+            open
+            version={updater.result.version}
+            currentVersion={updater.result.currentVersion}
+            notes={updater.result.notes}
+            downloaded={updater.result.downloaded || updater.result.status === "ready"}
+            busyMessage={updater.busyMessage}
+            error={updater.error}
+            working={updater.working}
+            onClose={() => updater.setSheetOpen(false)}
+            onDownload={() => void updater.download()}
+            onRestart={() => void updater.restart()}
+          />
+        </Suspense>
+      )}
+      {updater.notice && (
+        <Suspense fallback={null}>
+          <UpdateNotice
+            open
+            title={updater.notice.title}
+            message={updater.notice.message}
+            onClose={() => updater.setNotice(null)}
+          />
+        </Suspense>
+      )}
       {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
       <ProfilesDialog

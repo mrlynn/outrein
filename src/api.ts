@@ -3385,6 +3385,32 @@ export const api = {
   writeChatTitle: (id: string) => invoke<string | null>("write_chat_title", { id }),
   getAutoTitles: () => invoke<boolean>("get_auto_titles"),
   setAutoTitles: (on: boolean) => invoke<void>("set_auto_titles", { on }),
+  getUpdateSettings: () => invoke<{ checkAutomatically: boolean; downloadAutomatically: boolean }>("get_update_settings"),
+  setUpdateSettings: (checkAutomatically: boolean, downloadAutomatically: boolean) =>
+    invoke<{ checkAutomatically: boolean; downloadAutomatically: boolean }>("set_update_settings", {
+      checkAutomatically,
+      downloadAutomatically,
+    }),
+  checkForUpdate: (manual: boolean) =>
+    invoke<{
+      status: string;
+      currentVersion: string;
+      version: string | null;
+      notes: string | null;
+      downloaded: boolean;
+      message: string | null;
+    }>("check_for_update", { manual }),
+  downloadUpdate: () =>
+    invoke<{
+      status: string;
+      currentVersion: string;
+      version: string | null;
+      notes: string | null;
+      downloaded: boolean;
+      message: string | null;
+    }>("download_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  updaterBusy: () => invoke<{ busy: boolean; message: string | null }>("updater_busy"),
   listMessages: (conversationId: string) =>
     invoke<Message[]>("list_messages", { conversationId }),
   /** Stores the turn that starts at this user message so it can be sent again. */

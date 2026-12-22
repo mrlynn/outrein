@@ -13,6 +13,7 @@ Outrein is local first. Your chats, memories, wikis and runs live in one folder 
 - **Name chats after the first reply**: the chat's model writes a short title. Chats you rename keep yours.
 - **Notify me when a reply finishes in the background**: a macOS notification and a dot in the sidebar.
 - **Use the macOS accent color** instead of Outrein green.
+- **Check for updates automatically** and **Download updates automatically**: both on. Outrein looks at the published GitHub release, downloads in the background, and never restarts until you choose **Restart to Update**. **Check for Updates…** is in the Outrein menu.
 - **Quick Ask** and **Show in the menu bar**: see [The menu bar and Pip](/docs/menu-bar).
 
 ### Memory
@@ -68,6 +69,7 @@ Model calls go only to the servers you set up. With the built-in servers, that's
 | The new release feed | Hugging Face and ollama.com | In the background every 6 hours, and when you look. |
 | Model downloads | Your model server (Ollama pulls from its library) | When you press Download or Pull. |
 | Skill packs, plugins and marketplaces | GitHub | When you add one, and once a day to look for updates. |
+| App updates | GitHub Releases | Shortly after launch and every few hours, when automatic checks are on, and when you choose Check for Updates…. |
 | `fetch_url` and `web_search` | The page, or SearXNG or Brave | Only when the agent uses them. Both ask first by default. |
 | Remote MCP servers | The server's URL | When a tool on it is called. |
 | The built-in image engine | PyPI and Hugging Face | When you press Set up, to install it and download a model. |

@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- Outrein can update itself with Tauri's updater. It checks quietly after launch and every few hours, **Check for Updates…** is in the Outrein menu, and a downloaded update waits in the sidebar until you choose **Restart to Update**. Settings › General can turn automatic checks and downloads off. The command line never updates. Users on 0.3.0 install the first updater-enabled release by hand once; later versions can update in the app. See [docs/updater.md](docs/updater.md).
 - Runs lists every saved turn of a chat, and opens one turn at a time. Allow, Always allow, Deny, and Stop on an approval card are permission steps with how long the card waited. Tool results keep how long the tool ran, so the waterfall widths match. Export JSON saves the open trace.
 - The macOS app icon is rebuilt from a 1024 px master with Lanczos downscales, so Pip stays sharp in Cmd+Tab, the Dock, Finder and Spotlight. `npm run icons` regenerates every size.
 

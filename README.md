@@ -20,6 +20,8 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 Open the `.dmg` and drag Outrein to Applications. Outrein carries its own engine (llama.cpp) for GGUF models; see [docs/built-in-engine.md](docs/built-in-engine.md). It also works with a local model server such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
 
+After the first updater-enabled release, Outrein can check for later versions and offer **Restart to Update**. Copies of 0.3.0 do not have the updater, so install that first updater-enabled release by hand once. See [docs/updater.md](docs/updater.md).
+
 Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway** next to Outrein. (Or run `xattr -dr com.apple.quarantine /Applications/Outrein.app` once.)
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
@@ -200,9 +202,11 @@ npm run version:set 0.2.0     # package.json, tauri.conf.json, Cargo.toml and th
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The workflow checks that the tag, the three versions and the changelog agree, builds one universal (Apple Silicon + Intel) app, and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz` and `SHA256SUMS.txt` to a **draft** release whose notes come from the changelog. Review it and press Publish. Running it by hand with "release" unticked is a build-only dry run that keeps the files as a workflow artifact.
+The workflow checks that the tag, the three versions and the changelog agree, builds one universal (Apple Silicon + Intel) app, and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz` and `SHA256SUMS.txt` to a **draft** release whose notes come from the changelog. When the updater signing secrets are present it also attaches `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig` and `latest.json`. Review it and press Publish. `/releases/latest/download/latest.json` starts working only after you publish, which is what installed copies read. Running it by hand with "release" unticked is a build-only dry run that keeps the files as a workflow artifact.
 
 Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of the workflow). With them, the same workflow signs and notarizes, and the release notes drop the Gatekeeper steps.
+
+Updater signing is separate from Apple signing. Generate the key once, put the public key in `tauri.conf.json`, and add `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The exact commands are in [docs/updater.md](docs/updater.md). A tagged release fails if those are missing, rather than shipping an app that cannot update.
 
 ## Layout
 

@@ -19,6 +19,9 @@ name: Release
 #   Outrein.dmg                         the app (stable name, so
 #                                       /releases/latest/download/Outrein.dmg always works)
 #   outrein-cli-macos-universal.tar.gz  the same binary for the terminal (see docs/headless.md)
+#   Outrein.app.tar.gz                  the signed updater bundle (universal)
+#   Outrein.app.tar.gz.sig              its Tauri updater signature
+#   latest.json                         updater manifest for darwin-aarch64 and darwin-x86_64
 #   SHA256SUMS.txt
 #
 # Signing: without Apple secrets the app is ad-hoc signed (bundle.macOS.signingIdentity "-")
@@ -30,6 +33,12 @@ name: Release
 #   APPLE_ID                    the Apple ID email used for notarization
 #   APPLE_PASSWORD              an app-specific password for that Apple ID
 #   APPLE_TEAM_ID               the 10-character team ID
+#
+# Updates: a tagged release (or a hand run with "release" ticked) also needs
+#   TAURI_SIGNING_PRIVATE_KEY            the private key from `tauri signer generate`
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its password, if you set one
+# and the matching public key in src-tauri/tauri.conf.json (plugins.updater.pubkey).
+# Dry runs still build without those secrets. See docs/updater.md.
 
 on:
   push:
@@ -85,6 +94,21 @@ jobs:
           if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no \"## [$VERSION]\" section"; exit 1
           fi
+      - name: Updater public key is real when publishing
+        env:
+          MAKE_RELEASE: ${{ github.event_name == 'push' || inputs.release }}
+        run: |
+          if [ "$MAKE_RELEASE" != "true" ]; then
+            echo "Dry run: the updater public key is not required."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, sys
+          key = json.load(open("src-tauri/tauri.conf.json")).get("plugins", {}).get("updater", {}).get("pubkey", "").strip()
+          if not key or key.startswith("REPLACE_"):
+              print("::error::Replace plugins.updater.pubkey in src-tauri/tauri.conf.json with the public key from `npm run tauri signer generate -- -w ~/.tauri/outrein.key`. A release must not ship an app that cannot update.")
+              sys.exit(1)
+          PY
 
   build:
     name: Build universal app
@@ -95,6 +119,7 @@ jobs:
       contents: write
     env:
       HAS_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
       MAKE_RELEASE: ${{ github.event_name == 'push' || inputs.release }}
@@ -128,8 +153,24 @@ jobs:
           lipo -info "$bin" | grep -q "x86_64 arm64\|arm64 x86_64" || { echo "::error::llama-server is not universal"; exit 1; }
           "$bin" --version
 
+      - name: Updater signing key is present when publishing
+        if: env.MAKE_RELEASE == 'true'
+        run: |
+          if [ "$HAS_UPDATER_KEY" != "true" ]; then
+            echo "::error::Add the repository secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (see docs/updater.md). A release must not ship an app that cannot update."
+            exit 1
+          fi
+          if ! node scripts/updater-pubkey.mjs >/dev/null; then
+            echo "::error::Replace plugins.updater.pubkey in src-tauri/tauri.conf.json with the real updater public key."
+            exit 1
+          fi
+
       - name: Build (ad-hoc signed)
         if: env.HAS_SIGNING != 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_CONFIG: ${{ env.HAS_UPDATER_KEY == 'true' && '{"bundle":{"createUpdaterArtifacts":true}}' || '{"bundle":{"createUpdaterArtifacts":false}}' }}
         run: npm run tauri build -- --target universal-apple-darwin
 
       - name: Build (signed and notarized)
@@ -141,6 +182,9 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_CONFIG: ${{ env.HAS_UPDATER_KEY == 'true' && '{"bundle":{"createUpdaterArtifacts":true}}' || '{"bundle":{"createUpdaterArtifacts":false}}' }}
         run: npm run tauri build -- --target universal-apple-darwin
 
       - name: Collect assets
@@ -152,6 +196,24 @@ jobs:
           bin="$out/bundle/macos/Outrein.app/Contents/MacOS"
           lipo -info "$bin/outrein"
           tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein llama-server
+          if [ "$HAS_UPDATER_KEY" = "true" ]; then
+            tar_gz="$out/bundle/macos/Outrein.app.tar.gz"
+            sig="$tar_gz.sig"
+            if [ ! -f "$tar_gz" ] || [ ! -f "$sig" ]; then
+              echo "::error::Updater artifacts are missing. The release build needs TAURI_SIGNING_PRIVATE_KEY and bundle.createUpdaterArtifacts."
+              exit 1
+            fi
+            cp "$tar_gz" assets/Outrein.app.tar.gz
+            cp "$sig" assets/Outrein.app.tar.gz.sig
+            awk -v v="$VERSION" '
+              $0 ~ "^## \\[" v "\\]" { on = 1; next }
+              on && /^## \[/ { exit }
+              on && /^\[[^]]+\]: / { next }
+              on { print }
+            ' CHANGELOG.md > changelog-notes.md
+            node scripts/write-latest-json.mjs "$VERSION" changelog-notes.md assets/Outrein.app.tar.gz.sig "$GITHUB_REPOSITORY" "$TAG" assets/latest.json
+            cat assets/latest.json
+          fi
           (cd assets && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           codesign -dv --verbose=2 "$out/bundle/macos/Outrein.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
           # The engine ships inside the app, signed like it; never the build.rs stub.

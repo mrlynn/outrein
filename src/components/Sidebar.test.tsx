@@ -108,6 +108,36 @@ describe("Sidebar", () => {
     expect(onNewChat).toHaveBeenCalled();
   });
 
+  it("shows Update ready in the footer without hiding the server status", async () => {
+    const user = userEvent.setup();
+    const onOpenUpdate = vi.fn();
+    render(
+      <StaticFeatures lab>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          searchRef={{ current: null }}
+          onSelect={() => {}}
+          onNewChat={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          onLearn={() => {}}
+          status={status}
+          section="chat"
+          onSection={() => {}}
+          updateLabel="Update ready"
+          onOpenUpdate={onOpenUpdate}
+        />
+      </StaticFeatures>,
+    );
+    expect(screen.getByText(/Ollama/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Update ready" }));
+    expect(onOpenUpdate).toHaveBeenCalledOnce();
+  });
+
   it("exports a chat as Markdown from its context menu", async () => {
     const user = userEvent.setup();
     const onExport = vi.fn();
