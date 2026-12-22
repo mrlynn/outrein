@@ -124,22 +124,22 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
           gap: 1.25,
           px: 1.25,
           py: 0.75,
-          borderRadius: "7px",
+          borderRadius: "10px",
           cursor: "default",
-          color: on ? "var(--oh-on-accent)" : "var(--oh-label)",
-          bgcolor: on ? "var(--oh-accent)" : "transparent",
+          color: "var(--oh-label)",
+          bgcolor: on ? "var(--oh-accent-soft)" : "transparent",
         }}
       >
-        <Icon sx={{ fontSize: 18, mt: "2px", opacity: on ? 1 : 0.55 }} />
+        <Icon sx={{ fontSize: 18, mt: "2px", color: on ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
             <Typography noWrap sx={{ fontSize: 15, fontWeight: r.snippet ? 500 : 400, flex: 1, color: "inherit" }}>
               {r.conv.title}
             </Typography>
             {r.conv.archivedAt && (
-              <Typography sx={{ fontSize: 12, color: on ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)" }}>Archived</Typography>
+              <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>Archived</Typography>
             )}
-            <Typography sx={{ fontSize: 12, color: on ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)", flexShrink: 0 }}>
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", flexShrink: 0 }}>
               {when(r.conv.updatedAt)}
             </Typography>
           </Box>
@@ -148,7 +148,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
               sx={{
                 fontSize: 13,
                 lineHeight: 1.45,
-                color: on ? "rgba(255,255,255,0.92)" : "var(--oh-label-2)",
+                color: "var(--oh-label-2)",
                 display: "-webkit-box",
                 WebkitLineClamp: 2,
                 WebkitBoxOrient: "vertical",
@@ -158,7 +158,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
               <Box component="span" sx={{ fontWeight: 600 }}>
                 {r.role === "user" ? "You: " : ""}
               </Box>
-              <Snippet snippet={r.snippet} onAccent={on} />
+              <Snippet snippet={r.snippet} />
             </Typography>
           )}
         </Box>

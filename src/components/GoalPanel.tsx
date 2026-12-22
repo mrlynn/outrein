@@ -128,8 +128,10 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
             flex: 1,
             minWidth: 0,
             overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+            whiteSpace: "normal",
           }}
         >
           {entry.error ? `Error: ${entry.error}` : entry.note || "(no note)"}

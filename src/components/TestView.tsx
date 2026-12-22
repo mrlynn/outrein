@@ -34,6 +34,7 @@ import {
   type TraceStep,
 } from "../api";
 import { ErrorNote } from "./learn";
+import { EmptyState } from "./design";
 import { ChoiceRow, MarkGlyph, ScreenFrame, TabBar } from "./frame";
 import { GuessBoard, GuessReport } from "./PredictionFlow";
 import { RecallMap } from "./RecallMap";
@@ -285,9 +286,7 @@ export function TestView({
                 Models
               </Typography>
               {models.length === 0 && (
-                <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1 }}>
-                  No installed models yet. Pull one from Explore, then run the probes.
-                </Typography>
+                <EmptyState title="No installed models yet" body="Pull one from the Model hub, then run the probes." />
               )}
               <Box sx={{ display: "flex", flexDirection: "column", mb: 2.5 }}>
                 {models.map((model, index) => {

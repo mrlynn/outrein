@@ -86,7 +86,18 @@ function Row({ row, budgetGb, selected, onSelect }: { row: HubRow; budgetGb: num
       <Monogram name={row.publisher} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <Typography noWrap title={row.repo} sx={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.005em" }}>
+          <Typography
+            title={row.repo}
+            sx={{
+              fontSize: 15,
+              fontWeight: 600,
+              letterSpacing: "-0.005em",
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
             {row.name}
           </Typography>
           {row.featured && <StarIcon titleAccess={row.vetting ?? undefined} sx={{ fontSize: 16, color: "var(--oh-accent)", flexShrink: 0 }} />}

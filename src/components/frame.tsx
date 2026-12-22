@@ -15,6 +15,7 @@ import CheckIcon from "@mui/icons-material/CheckRounded";
 import type { Explainer } from "../api";
 import { rovingIndex } from "../ui/keys";
 import type { ModelMark } from "../ui/marks";
+import { layout, typeScale } from "../design/tokens";
 
 interface ChromeApi {
   setCompactTitle: (title: string | null) => void;
@@ -169,7 +170,7 @@ export function ScreenFrame({
         ref={headRef}
         sx={{
           fontFamily: "var(--oh-font-display)",
-          fontSize: fill ? 22 : 34,
+          fontSize: fill ? typeScale.title2 : typeScale.large,
           fontWeight: 600,
           letterSpacing: "-0.022em",
           lineHeight: 1.1,
@@ -226,7 +227,7 @@ export function ScreenFrame({
  * The chat's footer column: cards above the composer (goal, plan, changes)
  * line up with the composer instead of spanning the window.
  */
-export const CHAT_COLUMN = 800;
+export const CHAT_COLUMN = layout.chat;
 
 export function FooterColumn({ children }: { children: ReactNode }) {
   return (

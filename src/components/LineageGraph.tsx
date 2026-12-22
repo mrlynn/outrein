@@ -4,8 +4,8 @@ import type { LineageGraph as LineageGraphData, LineageLink, LineageNode, Lineag
 
 const COL_W = 312;
 const ROW_H = 96;
-const NODE_W = 176;
-const NODE_H = 56;
+const NODE_W = 208;
+const NODE_H = 64;
 const PAD = 16;
 
 interface PlacedNode {
@@ -254,10 +254,10 @@ export function LineageGraph({
                     py: 0.75,
                   }}
                 >
-                  <Typography sx={{ fontSize: 15, fontWeight: 650, lineHeight: 1.25 }} noWrap>
+                  <Typography sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.25, whiteSpace: "normal" }}>
                     {item.node.label.split("/").pop()}
                   </Typography>
-                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25 }} noWrap>
+                  <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.25, whiteSpace: "normal" }}>
                     {[item.node.installed ? "Installed" : null, count ? `${count} downloads` : null, item.node.family]
                       .filter(Boolean)
                       .join(" · ") || "No extra facts"}

@@ -68,6 +68,13 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 ![Poetry Assistant at the Intent stage](docs/screenshots/recipes/intent-light.png)
 ![Poetry Assistant after a stopped meter loop](docs/screenshots/recipes/poetry-loop-light.png)
 
+## Design
+
+The app uses one shared visual system: spacing, type, radii, color, and motion tokens, plus page, split, card, and empty-state pieces. See [docs/design/system.md](docs/design/system.md) and the screen audit in [docs/design/audit.md](docs/design/audit.md).
+
+![Home, light](docs/screenshots/design/home-light.png)
+![Runs, dark](docs/screenshots/design/runs-read-dark.png)
+
 ## Status
 
 **The original four product steps and local-model phases 1–5 are built** (signing is ready but off until there's a Developer ID).

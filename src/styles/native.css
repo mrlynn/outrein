@@ -15,7 +15,7 @@
   --oh-radius-xs: 6px;
   --oh-radius-sm: 10px;
   --oh-radius-md: 14px;
-  --oh-radius-lg: 18px;
+  --oh-radius-lg: 16px;
   --oh-radius-xl: 22px;
   --oh-font: var(--oh-font-ui);
   --oh-font-display: var(--oh-font-ui);
@@ -59,6 +59,17 @@
 
   --oh-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   --oh-toolbar-h: 56px;
+  --oh-sidebar-w: 272px;
+  --oh-page-w: 1040px;
+  --oh-chat-w: 800px;
+  --oh-reading-w: 680px;
+  --oh-icon-sm: 16px;
+  --oh-icon-md: 18px;
+  --oh-icon-lg: 20px;
+  --oh-danger: var(--oh-red);
+  --oh-motion-short: 200ms;
+  --oh-motion-standard: 240ms;
+  --oh-ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
   --oh-lane-setup: #8a9a9e;
   --oh-lane-model: var(--oh-accent);
   --oh-lane-tool: #5b6bb8;

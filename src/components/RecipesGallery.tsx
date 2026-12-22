@@ -8,8 +8,10 @@ import SchoolIcon from "@mui/icons-material/SchoolOutlined";
 import RateReviewIcon from "@mui/icons-material/RateReviewOutlined";
 import MailIcon from "@mui/icons-material/MailOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import { Page } from "./learn";
+import { ErrorNote, Page } from "./learn";
 import { CARD_SX } from "../ui/surfaces";
+import { SectionHeader } from "./design";
+import { TabBar } from "./frame";
 import { RecipeStageProgress } from "./RecipeStageProgress";
 import { api } from "../api";
 import { inProgressRuns, plainStageLabel, recipeDuration, recipeOrigin, recipeStages, recipeSummary } from "../recipes/guide";
@@ -90,14 +92,10 @@ export function RecipesGallery({
 
   return (
     <Page title="Recipes" subtitle="Guided projects that stay on this Mac. Open one to see the path, then begin.">
-      {error && (
-        <Typography sx={{ color: "var(--oh-danger, #d15b4a)", mb: 2 }}>{error}</Typography>
-      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {active.length > 0 && (
         <Box sx={{ mb: 4 }}>
-          <Typography sx={{ fontSize: 12.5, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 1.25 }}>
-            In progress
-          </Typography>
+          <SectionHeader>In progress</SectionHeader>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
             {active.map((run) => {
               const recipe = recipes.find((r) => r.id === run.recipeId);
@@ -128,27 +126,13 @@ export function RecipesGallery({
         </Box>
       )}
       {recipes.length > 4 && (
-        <Box sx={{ display: "flex", gap: 0.75, mb: 2.5 }} role="tablist" aria-label="Recipe shelves">
-          {filters.map((item) => {
-            const on = filter === item.id;
-            return (
-              <Button
-                key={item.id}
-                role="tab"
-                aria-selected={on}
-                onClick={() => setFilter(item.id)}
-                sx={{
-                  textTransform: "none",
-                  borderRadius: "999px",
-                  bgcolor: on ? "var(--oh-accent)" : "var(--oh-fill-2)",
-                  color: on ? "var(--oh-on-accent)" : "var(--oh-label)",
-                  "&:hover": { bgcolor: on ? "var(--oh-accent)" : "var(--oh-fill-2)" },
-                }}
-              >
-                {item.label}
-              </Button>
-            );
-          })}
+        <Box sx={{ mb: 2.5 }}>
+          <TabBar
+            label="Recipe shelves"
+            value={filter}
+            options={[...filters]}
+            onChange={setFilter}
+          />
         </Box>
       )}
       {showBuiltins && (
@@ -195,9 +179,7 @@ function Shelf({
 }) {
   return (
     <Box sx={{ mb: 4 }}>
-      <Typography sx={{ fontSize: 12.5, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 1.25 }}>
-        {title}
-      </Typography>
+      <SectionHeader>{title}</SectionHeader>
       {recipes.length === 0 && empty && (
         <Typography sx={{ color: "var(--oh-label-2)", fontSize: 14 }}>{empty}</Typography>
       )}
@@ -360,7 +342,7 @@ function RecipeCard({
       >
         <Typography sx={{ fontSize: 14.5, color: "var(--oh-label-2)", lineHeight: 1.45, flex: 1 }}>{recipeSummary(recipe)}</Typography>
         {problem ? (
-          <Typography sx={{ fontSize: 13.5, color: "var(--oh-danger, #d15b4a)", lineHeight: 1.4 }}>{problem}</Typography>
+          <Typography sx={{ fontSize: 13.5, color: "var(--oh-red)", lineHeight: 1.4 }}>{problem}</Typography>
         ) : (
           <>
             <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)" }}>{recipeDuration(recipe)}</Typography>

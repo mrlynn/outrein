@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createTheme } from "@mui/material/styles";
+import { motion, radius, typeScale } from "./design/tokens";
 
 const font = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif";
 export const FALLBACK_ACCENT = "#007aff";
@@ -135,27 +136,27 @@ export function makeTheme(accent?: string | null) {
         },
       },
     },
-    shape: { borderRadius: 10 },
+    shape: { borderRadius: radius.sm },
     typography: {
       fontFamily: font,
-      fontSize: 15,
+      fontSize: typeScale.body,
       htmlFontSize: 16,
       // The engraved scale (docs/plan-engraved-look.md §2); optical sizing does the rest.
-      h1: { fontSize: 44, fontWeight: 500, lineHeight: 1.1, letterSpacing: -0.4 },
-      h4: { fontSize: 28, fontWeight: 600, letterSpacing: -0.2 },
-      h5: { fontSize: 22, fontWeight: 600, lineHeight: 1.25 },
-      h6: { fontSize: 17, fontWeight: 600, lineHeight: 1.3 },
-      subtitle1: { fontSize: 15, fontWeight: 600 },
+      h1: { fontSize: typeScale.display, fontWeight: 500, lineHeight: 1.1, letterSpacing: -0.4 },
+      h4: { fontSize: typeScale.title1, fontWeight: 600, letterSpacing: -0.2 },
+      h5: { fontSize: typeScale.title2, fontWeight: 600, lineHeight: 1.25 },
+      h6: { fontSize: typeScale.title3, fontWeight: 600, lineHeight: 1.3 },
+      subtitle1: { fontSize: typeScale.body, fontWeight: 600 },
       subtitle2: { fontSize: 12.5, fontWeight: 600 },
-      body1: { fontSize: 15, lineHeight: 1.5 },
-      body2: { fontSize: 13, lineHeight: 1.45 },
-      caption: { fontSize: 12 },
+      body1: { fontSize: typeScale.body, lineHeight: 1.5 },
+      body2: { fontSize: typeScale.small, lineHeight: 1.45 },
+      caption: { fontSize: typeScale.caption },
       overline: { fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", lineHeight: 1.2, fontVariantCaps: "all-small-caps" },
       button: { fontSize: 14, fontWeight: 500, textTransform: "none" },
     },
     transitions: {
-      easing: { easeOut: "cubic-bezier(0.2, 0.9, 0.3, 1)" },
-      duration: { shortest: 120, shorter: 160, short: 200, standard: 240 },
+      easing: { easeOut: motion.easeOut },
+      duration: { shortest: motion.shortest, shorter: motion.shorter, short: motion.short, standard: motion.standard },
     },
     components: {
       MuiButtonBase: { defaultProps: { disableRipple: true } },
@@ -163,7 +164,7 @@ export function makeTheme(accent?: string | null) {
         defaultProps: { disableElevation: true, size: "small" },
         styleOverrides: {
           root: {
-            borderRadius: 10,
+            borderRadius: radius.sm,
             padding: "4px 14px",
             minHeight: 30,
             minWidth: 0,
@@ -321,7 +322,7 @@ export function makeTheme(accent?: string | null) {
           track: { borderRadius: 11, backgroundColor: "var(--oh-fill-2)", opacity: 1 },
         },
       },
-      MuiChip: { styleOverrides: { root: { borderRadius: 8, fontSize: 13 } } },
+      MuiChip: { styleOverrides: { root: { borderRadius: radius.sm, fontSize: typeScale.small, height: 30 } } },
       MuiAlert: {
         styleOverrides: {
           root: { borderRadius: 10, fontSize: 13, alignItems: "center" },

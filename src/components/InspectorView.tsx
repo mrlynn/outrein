@@ -16,6 +16,7 @@ import {
 import { EmptyNote, ErrorNote } from "./learn";
 import { CostChip } from "./CostChip";
 import { ScreenFrame } from "./frame";
+import { SplitPane } from "./design";
 import { RunDebugger } from "./RunDebugger";
 import { dayGroup, formatWhen } from "../ui/format";
 import { formatMsPlain } from "../runLanes";
@@ -395,32 +396,13 @@ export function InspectorView({
         />
       )}
       {(runs.length > 0 || gallery) && !loading && (
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: "1fr",
-            gap: 2,
-            alignItems: "stretch",
-            flex: 1,
-            minHeight: 0,
-            overflow: "auto",
-            "@media (min-width: 1180px)": {
-              gridTemplateColumns: "minmax(240px, 300px) minmax(0, 1fr)",
-              gap: 2.5,
-              overflow: "hidden",
-            },
-          }}
-        >
-          <Box
-            sx={{
-              minWidth: 0,
-              minHeight: 0,
-              overflow: "auto",
-              pr: 0.5,
-              maxHeight: 280,
-              "@media (min-width: 1180px)": { maxHeight: "none" },
-            }}
-          >
+        <SplitPane
+          listLabel="Runs"
+          defaultListWidth={300}
+          storageKey="outrein.runsSplit"
+          stackBelow={900}
+          list={
+          <>
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mb: 1 }} role="toolbar" aria-label="Filter runs">
               {FILTERS.map((item) => {
                 const on = !gallery && filter === item.id;
@@ -521,8 +503,9 @@ export function InspectorView({
                 ))}
               </Box>
             )}
-          </Box>
-
+          </>
+          }
+          detail={
           <Box
             sx={{
               minWidth: 0,
@@ -530,6 +513,7 @@ export function InspectorView({
               display: "flex",
               flexDirection: "column",
               overflow: "visible",
+              flex: 1,
               "@media (min-width: 1180px)": { overflow: "hidden" },
             }}
           >
@@ -596,7 +580,8 @@ export function InspectorView({
               <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>This run has no recorded steps yet.</Typography>
             )}
           </Box>
-        </Box>
+          }
+        />
       )}
       </Box>
     </ScreenFrame>
@@ -836,7 +821,7 @@ function chip(on: boolean) {
     fontWeight: 600,
     px: 0.9,
     py: 0.35,
-    borderRadius: "999px",
+    borderRadius: "10px",
     color: "var(--oh-label)",
     bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)",
   };

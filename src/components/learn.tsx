@@ -1,8 +1,9 @@
-import { PipScene } from "../art/PipScene";
 import { useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Explainer, VramFit } from "../api";
+import { layout, typeScale } from "../design/tokens";
+import { EmptyState, ErrorState } from "./design";
 
 export function Page({
   title,
@@ -17,13 +18,13 @@ export function Page({
 }) {
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-      <Box sx={{ maxWidth: 1040, mx: "auto", px: { xs: 3, sm: 5 }, pt: 4.5, pb: 8 }}>
+      <Box sx={{ maxWidth: layout.page, mx: "auto", px: { xs: 3, sm: 5 }, pt: 4.5, pb: 8 }}>
         <Box sx={{ display: "flex", alignItems: "flex-end", gap: 2, mb: subtitle ? 0.75 : 3 }}>
           <Typography
             component="h1"
             sx={{
               fontFamily: "var(--oh-font-display)",
-              fontSize: 34,
+              fontSize: typeScale.large,
               fontWeight: 600,
               letterSpacing: "-0.022em",
               lineHeight: 1.1,
@@ -35,7 +36,7 @@ export function Page({
           {actions}
         </Box>
         {subtitle && (
-          <Typography sx={{ fontSize: 17, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: 640, mb: 3.5 }}>
+          <Typography sx={{ fontSize: typeScale.callout, lineHeight: 1.45, color: "var(--oh-label-2)", maxWidth: layout.reading, mb: 3.5 }}>
             {subtitle}
           </Typography>
         )}
@@ -170,31 +171,9 @@ export function Explainers({ items }: { items: Explainer[] }) {
 }
 
 export function EmptyNote({ title, body }: { title: string; body: string }) {
-  return (
-    <Box sx={{ py: 8, textAlign: "center" }}>
-      <PipScene scene="empty" size={88} />
-      <Typography sx={{ fontSize: 19, fontWeight: 600, mb: 0.75 }}>{title}</Typography>
-      <Typography sx={{ fontSize: 16, color: "var(--oh-label-2)", maxWidth: 420, mx: "auto", lineHeight: 1.5 }}>{body}</Typography>
-    </Box>
-  );
+  return <EmptyState title={title} body={body} />;
 }
 
 export function ErrorNote({ children }: { children: string }) {
-  return (
-    <Box
-      role="alert"
-      sx={{
-        mb: 2,
-        px: 1.5,
-        py: 1.25,
-        borderRadius: "var(--oh-radius-sm)",
-        bgcolor: "color-mix(in srgb, var(--oh-red) 12%, transparent)",
-        color: "var(--oh-label)",
-        fontSize: 15,
-        lineHeight: 1.45,
-      }}
-    >
-      {children}
-    </Box>
-  );
+  return <ErrorState>{children}</ErrorState>;
 }
