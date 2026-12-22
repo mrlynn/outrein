@@ -6,16 +6,19 @@
  *   npm run release -- --dry-run
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   applyChangelogRelease,
   bumpVersion,
   changelogHasSection,
+  configuredEditor,
+  decideNotesEditor,
   draftChangelogNotes,
+  editorCommandAvailable,
   evaluatePreflight,
   findFailedStep,
   helpText,
@@ -229,42 +232,81 @@ function formatPreview(version, notes) {
   return `## [${version}] - ${today()}\n\n${notes.trim()}`;
 }
 
-async function editNotes(version, draft) {
-  const editor = process.env.EDITOR || process.env.VISUAL;
-  const header = `## [${version}] - ${today()}\n\n`;
-  if (editor) {
-    const dir = mkdtempSync(join(tmpdir(), "outrein-release-"));
-    const file = join(dir, "NOTES.md");
-    writeFileSync(
-      file,
-      `${header}${draft.trim()}\n\n# Lines starting with # are ignored.\n# Save and close to keep these notes.\n`,
-    );
-    say(`  Opening notes in ${editor}`);
-    const edited = spawnSync(`${editor} ${JSON.stringify(file)}`, {
-      cwd: root,
-      stdio: "inherit",
-      shell: true,
-    });
-    if (edited.status !== 0) {
-      throw new Error("The editor exited without saving the notes.");
-    }
-    const text = readFileSync(file, "utf8")
-      .split("\n")
-      .filter((line) => !line.startsWith("#"))
-      .join("\n")
-      .replace(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\][^\\n]*\\n+`), "")
-      .trim();
-    if (!text) throw new Error("The changelog notes are empty.");
-    return text;
+function editorExists(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return existsSync(file);
   }
+}
 
+async function promptForNotes(version, draft, message) {
+  const header = `## [${version}] - ${today()}\n\n`;
   say("");
+  if (message) say(`  ${message}`);
   say(header + draft.trim());
   say("");
-  if (!(await confirm("Use these changelog notes?"))) {
+  if (!(await confirmNotes())) {
     throw new Error("Stopped so you can edit CHANGELOG.md, then run npm run release again.");
   }
   return draft.trim();
+}
+
+async function confirmNotes() {
+  const answer = (await ask("Use these notes? (Y/n) ")).toLowerCase();
+  if (!answer) return true;
+  return answer === "y" || answer === "yes";
+}
+
+function readEditedNotes(file, version) {
+  const text = readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n")
+    .replace(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\][^\\n]*\\n+`), "")
+    .trim();
+  if (!text) throw new Error("The changelog notes are empty.");
+  return text;
+}
+
+async function editNotes(version, draft) {
+  const editor = configuredEditor(process.env);
+  const beforeLaunch = decideNotesEditor({
+    editor,
+    available: editor
+      ? editorCommandAvailable(editor, {
+          pathEnv: process.env.PATH ?? "",
+          exists: editorExists,
+          delimiter,
+        })
+      : false,
+  });
+  if (beforeLaunch.mode === "prompt") {
+    return promptForNotes(version, draft, beforeLaunch.message);
+  }
+
+  const header = `## [${version}] - ${today()}\n\n`;
+  const dir = mkdtempSync(join(tmpdir(), "outrein-release-"));
+  const file = join(dir, "NOTES.md");
+  writeFileSync(
+    file,
+    `${header}${draft.trim()}\n\n# Lines starting with # are ignored.\n# Save and close to keep these notes.\n`,
+  );
+  say(`  Opening notes in ${editor}`);
+  const edited = spawnSync(`${editor} ${JSON.stringify(file)}`, {
+    cwd: root,
+    stdio: "inherit",
+    shell: true,
+  });
+  const afterLaunch = decideNotesEditor({ editor, available: true, launch: edited });
+  if (afterLaunch.mode === "prompt") {
+    return promptForNotes(version, draft, afterLaunch.message);
+  }
+  if (afterLaunch.mode === "editor-failed") {
+    throw new Error(afterLaunch.message);
+  }
+  return readEditedNotes(file, version);
 }
 
 function readChangelog() {

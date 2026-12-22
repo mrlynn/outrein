@@ -3,7 +3,12 @@ import {
   applyChangelogRelease,
   bumpVersion,
   changelogHasSection,
+  configuredEditor,
+  decideNotesEditor,
   draftChangelogNotes,
+  editorBinaryName,
+  editorCommandAvailable,
+  editorLaunchFailed,
   evaluatePreflight,
   findFailedStep,
   isPlaceholderPubkey,
@@ -193,6 +198,78 @@ describe("preflight", () => {
     expect(isPlaceholderPubkey("REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY")).toBe(true);
     expect(isPlaceholderPubkey("REPLACE_ME")).toBe(true);
     expect(isPlaceholderPubkey(ready.pubkey)).toBe(false);
+  });
+});
+
+describe("changelog editor fallback", () => {
+  it("reads EDITOR before VISUAL, and treats both unset as empty", () => {
+    expect(configuredEditor({ EDITOR: "vim", VISUAL: "code --wait" })).toBe("vim");
+    expect(configuredEditor({ VISUAL: "nano" })).toBe("nano");
+    expect(configuredEditor({})).toBeNull();
+    expect(configuredEditor({ EDITOR: "  " })).toBeNull();
+  });
+
+  it("takes the executable name from a command with arguments", () => {
+    expect(editorBinaryName("code --wait")).toBe("code");
+    expect(editorBinaryName('"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --wait')).toBe(
+      "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+    );
+  });
+
+  it("falls back when EDITOR is unset or the command is missing", () => {
+    expect(decideNotesEditor({ editor: null })).toEqual({
+      mode: "prompt",
+      reason: "unset",
+      message: null,
+    });
+    expect(decideNotesEditor({ editor: "code --wait", available: false })).toEqual({
+      mode: "prompt",
+      reason: "missing",
+      message: "Couldn't open code --wait, so here are the notes instead",
+    });
+  });
+
+  it("falls back when the editor fails to launch", () => {
+    expect(editorLaunchFailed({ status: 127 })).toBe(true);
+    expect(editorLaunchFailed({ status: 126 })).toBe(true);
+    expect(editorLaunchFailed({ error: { code: "ENOENT" } })).toBe(true);
+    expect(editorLaunchFailed({ status: 1 })).toBe(false);
+    expect(decideNotesEditor({ editor: "code --wait", available: true, launch: { status: 127 } })).toEqual({
+      mode: "prompt",
+      reason: "launch-failed",
+      message: "Couldn't open code --wait, so here are the notes instead",
+    });
+  });
+
+  it("keeps the real editor when it opens, and fails only if that editor exits dirty", () => {
+    expect(decideNotesEditor({ editor: "vim", available: true })).toEqual({
+      mode: "editor",
+      reason: "ok",
+      message: null,
+    });
+    expect(decideNotesEditor({ editor: "vim", available: true, launch: { status: 0 } })).toEqual({
+      mode: "editor",
+      reason: "ok",
+      message: null,
+    });
+    expect(decideNotesEditor({ editor: "vim", available: true, launch: { status: 1 } })).toEqual({
+      mode: "editor-failed",
+      reason: "editor-exit",
+      message: "The editor exited without saving the notes.",
+    });
+  });
+
+  it("looks up the editor binary on PATH", () => {
+    const exists = (file) => file === "/usr/bin/vim" || file === "/opt/homebrew/bin/nano";
+    expect(
+      editorCommandAvailable("vim", { pathEnv: "/usr/bin:/bin", exists, delimiter: ":" }),
+    ).toBe(true);
+    expect(
+      editorCommandAvailable("code --wait", { pathEnv: "/usr/bin:/bin", exists, delimiter: ":" }),
+    ).toBe(false);
+    expect(
+      editorCommandAvailable("/usr/bin/vim", { pathEnv: "", exists, delimiter: ":" }),
+    ).toBe(true);
   });
 });
 
