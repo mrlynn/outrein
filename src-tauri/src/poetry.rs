@@ -110,6 +110,32 @@ pub fn default_permission(name: &str) -> crate::tools::Permission {
     }
 }
 
+/// Chat text is not an approval. Cards are the only way to apply a queued edit.
+pub const EDITS_AWAIT_CARDS: &str = "These edits are waiting on the approval cards. Ask the person to Approve or Reject each card. Do not call apply_edit until every card is resolved.";
+
+/// True when arc edits are queued and the run is waiting on the cards.
+pub fn edits_await_cards(conn: &Connection, conv: &str) -> bool {
+    let Ok(run_id) = run_id_for(conn, conv) else {
+        return false;
+    };
+    let Ok(run) = recipes::get_run(conn, &run_id) else {
+        return false;
+    };
+    if run.status != "waiting_approval" {
+        return false;
+    }
+    recipes::artifact(conn, &run_id, "PendingEdit")
+        .ok()
+        .flatten()
+        .and_then(|pending| {
+            pending
+                .get("edits")
+                .and_then(|edits| edits.as_array())
+                .map(|edits| !edits.is_empty())
+        })
+        .unwrap_or(false)
+}
+
 fn run_id_for(conn: &Connection, conv: &str) -> AppResult<String> {
     recipes::run_for_conversation(conn, conv)?
         .filter(|r| r.recipe_id == POETRY_ID)
@@ -431,6 +457,12 @@ fn run_inner(
             if let Some(list) = edits.as_array() {
                 for e in list {
                     let mut item = e.clone();
+                    // analyze_meter returns prose, and a partial object crashes the strip.
+                    // Keep a report only when we scanned the proposed lines ourselves.
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.remove("meter_report");
+                        obj.remove("meterReport");
+                    }
                     if let Some(text) = e
                         .get("proposed_text")
                         .or_else(|| e.get("proposedText"))
@@ -446,13 +478,18 @@ fn run_inner(
             recipes::set_status(conn, &run_id, "waiting_approval")?;
             Ok("Queued the proposed edits for approval.".into())
         }
-        "apply_edit" => apply_pending(
-            conn,
-            data_dir,
-            &run_id,
-            args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-            args.get("text").and_then(|v| v.as_str()),
-        ),
+        "apply_edit" => {
+            if edits_await_cards(conn, conv) {
+                return Err(AppError::Other(EDITS_AWAIT_CARDS.into()));
+            }
+            apply_pending(
+                conn,
+                data_dir,
+                &run_id,
+                args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+                args.get("text").and_then(|v| v.as_str()),
+            )
+        }
         "export_poem" => {
             let map = recipes::artifact(conn, &run_id, "ShapedMap")?
                 .or(recipes::artifact(conn, &run_id, "StanzaMap")?)
@@ -715,5 +752,223 @@ mod tests {
         assert!(ok, "{out}");
         assert!(out.contains("sits on the beat"));
         assert!(!out.chars().any(|c| c.is_ascii_digit()));
+    }
+
+    fn waiting_run() -> (rusqlite::Connection, std::path::PathBuf, String, String) {
+        let conn = db::open_in_memory().unwrap();
+        let dir = std::env::temp_dir();
+        let view = recipes::start_run(
+            &conn,
+            &dir,
+            recipes::POETRY_ID,
+            "full",
+            json!({ "entry_mode": "new_idea", "form_preset": "common_meter" }),
+            Some("ollama::qwen4:latest".into()),
+            None,
+        )
+        .unwrap();
+        let conv = view.run.conversation_id.clone();
+        let run_id = view.run.id.clone();
+        let (ok, out) = run(
+            &conn,
+            &dir,
+            &conv,
+            "build_stanza_map",
+            &json!({
+                "stanzas": [{
+                    "index": 0,
+                    "full_text": "The morning light across the bay\nStill holds the turning tide\nI kept the words I could not say\nAnd walked the road beside"
+                }]
+            }),
+        );
+        assert!(ok, "{out}");
+        let (ok, out) = run(
+            &conn,
+            &dir,
+            &conv,
+            "propose_arc_edits",
+            &json!({
+                "edits": [
+                    {
+                        "action": "rewrite",
+                        "target_stanza_index": 0,
+                        "proposed_text": "A quieter opening line\nStill holds the turning tide\nI kept the words I could not say\nAnd walked the road beside",
+                        "rationale": "Open more quietly.",
+                        "meter_report": "The strip shows how the line sits."
+                    },
+                    {
+                        "action": "cut",
+                        "target_stanza_index": 0,
+                        "rationale": "Drop the stanza.",
+                        "meter_report": { "detectedForm": "common_meter" }
+                    }
+                ]
+            }),
+        );
+        assert!(ok, "{out}");
+        recipes::set_stage(&conn, &run_id, "arc_shaping").unwrap();
+        (conn, dir, conv, run_id)
+    }
+
+    #[test]
+    fn propose_drops_a_meter_report_the_strip_cannot_draw() {
+        let (conn, _dir, _conv, run_id) = waiting_run();
+        let pending = recipes::artifact(&conn, &run_id, "PendingEdit")
+            .unwrap()
+            .unwrap();
+        let edits = pending["edits"].as_array().unwrap();
+        assert!(edits[0]["meter_report"]["lines"].is_array());
+        assert!(edits[1].get("meter_report").is_none());
+        let run = recipes::get_run(&conn, &run_id).unwrap();
+        assert_eq!(run.status, "waiting_approval");
+        assert_eq!(run.current_stage, "arc_shaping");
+    }
+
+    #[test]
+    fn apply_edit_while_cards_wait_returns_an_error_and_leaves_the_map() {
+        let (conn, dir, conv, run_id) = waiting_run();
+        let before = recipes::artifact(&conn, &run_id, "StanzaMap").unwrap();
+        let (ok, out) = run(
+            &conn,
+            &dir,
+            &conv,
+            "apply_edit",
+            &json!({ "index": 0, "text": "Line one of the revision\nLine two of the revision\nLine three of the revision\nLine four of the revision" }),
+        );
+        assert!(!ok, "{out}");
+        assert!(out.contains("approval cards"), "{out}");
+        let after = recipes::artifact(&conn, &run_id, "StanzaMap").unwrap();
+        assert_eq!(before, after);
+        let run = recipes::get_run(&conn, &run_id).unwrap();
+        assert_eq!(run.status, "waiting_approval");
+    }
+
+    #[test]
+    fn approval_card_still_applies_while_the_run_waits() {
+        let (conn, dir, _conv, run_id) = waiting_run();
+        let applied = apply_pending(&conn, &dir, &run_id, 0, None).unwrap();
+        assert!(applied.contains("Applied"));
+        let map = recipes::artifact(&conn, &run_id, "StanzaMap")
+            .unwrap()
+            .unwrap();
+        let text = map["stanzas"][0]["full_text"].as_str().unwrap();
+        assert!(text.contains("A quieter opening line"));
+    }
+
+    #[test]
+    fn hung_poetry_thread_recovers_the_dangling_apply_edit() {
+        let (conn, dir, conv, run_id) = waiting_run();
+        db::insert_message(
+            &conn,
+            &conv,
+            "user",
+            "Please help me shape a short poem.",
+            None,
+        )
+        .unwrap();
+        for i in 0..8 {
+            let id = format!("scan{i}");
+            db::insert_message_with(
+                &conn,
+                &conv,
+                "assistant",
+                "",
+                Some("ollama::qwen4:latest"),
+                db::MessageExtras {
+                    tool_calls: Some(vec![db::StoredToolCall {
+                        id: id.clone(),
+                        name: "analyze_meter".into(),
+                        arguments: json!({ "lines": ["A short synthetic line"] }),
+                        parse_error: None,
+                        diff: None,
+                        note: None,
+                    }]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            db::insert_message_with(
+                &conn,
+                &conv,
+                "tool",
+                "The strip shows how the line sits.",
+                None,
+                db::MessageExtras {
+                    tool_call_id: Some(id),
+                    tool_name: Some("analyze_meter".into()),
+                    tool_ok: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        db::insert_message(
+            &conn,
+            &conv,
+            "assistant",
+            "[Output-limit response discarded. No pending tool calls were executed.]",
+            Some("ollama::qwen4:latest"),
+        )
+        .unwrap();
+        db::insert_message(&conn, &conv, "assistant", "", Some("ollama::qwen4:latest")).unwrap();
+        db::insert_message(
+            &conn,
+            &conv,
+            "user",
+            "All four look good — go ahead and apply them, then show me the full revised poem",
+            None,
+        )
+        .unwrap();
+        db::insert_message_with(
+            &conn,
+            &conv,
+            "assistant",
+            "Applying all four approved edits to the stanza map now.",
+            Some("ollama::qwen4:latest"),
+            db::MessageExtras {
+                tool_calls: Some(vec![db::StoredToolCall {
+                    id: "apply0".into(),
+                    name: "apply_edit".into(),
+                    arguments: json!({
+                        "index": 0,
+                        "text": "Line one of the revision\nLine two of the revision\nLine three of the revision\nLine four of the revision"
+                    }),
+                    parse_error: None,
+                    diff: None,
+                    note: None,
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let recovered = db::recover_interrupted_tools(&conn, &conv).unwrap();
+        assert_eq!(recovered, 1);
+        assert_eq!(db::recover_interrupted_tools(&conn, &conv).unwrap(), 0);
+        let messages = db::list_messages(&conn, &conv).unwrap();
+        let result = messages
+            .iter()
+            .find(|m| m.tool_call_id.as_deref() == Some("apply0"))
+            .expect("interrupted result");
+        assert_eq!(result.content, db::INTERRUPTED_TOOL);
+        assert_eq!(result.tool_ok, Some(false));
+
+        let ordered = db::messages_with_tool_results_in_order(&messages);
+        let call_at = ordered
+            .iter()
+            .position(|m| {
+                m.tool_calls
+                    .as_ref()
+                    .is_some_and(|calls| calls.iter().any(|c| c.id == "apply0"))
+            })
+            .unwrap();
+        assert_eq!(ordered[call_at + 1].tool_call_id.as_deref(), Some("apply0"));
+
+        let (ok, out) = run(&conn, &dir, &conv, "apply_edit", &json!({ "index": 0 }));
+        assert!(!ok, "{out}");
+        assert!(out.contains("approval cards"), "{out}");
+        let run = recipes::get_run(&conn, &run_id).unwrap();
+        assert_eq!(run.status, "waiting_approval");
+        assert_eq!(run.current_stage, "arc_shaping");
     }
 }

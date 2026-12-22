@@ -1,5 +1,5 @@
 import { Box, Tooltip, Typography } from "@mui/material";
-import type { LineScan, MeterReport, MeterStatus } from "../recipes/types";
+import { asMeterReport, type LineScan, type MeterReport, type MeterStatus } from "../recipes/types";
 
 const DOT: Record<MeterStatus, string> = {
   ok: "var(--oh-ok, #2f9e6b)",
@@ -104,16 +104,18 @@ export function StatusMark({ status, compact = false }: { status: string; compac
 }
 
 /** Visual beats for one line. Numbers stay off the page. */
-export function MeterStrip({ report, compact = false }: { report: MeterReport; compact?: boolean }) {
+export function MeterStrip({ report, compact = false }: { report: MeterReport | unknown; compact?: boolean }) {
+  const safe = asMeterReport(report);
+  if (!safe) return null;
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: compact ? 0.5 : 0.85 }}>
-      {report.lines.map((line, i) => (
+      {safe.lines.map((line, i) => (
         <MeterLine key={`${i}-${line.text}`} line={line} compact={compact} />
       ))}
       {!compact && (
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75, mt: 0.25 }}>
-          <StatusMark status={report.rhyme.status} />
-          <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)" }}>{report.rhyme.hint}</Typography>
+          <StatusMark status={safe.rhyme.status} />
+          <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)" }}>{safe.rhyme.hint}</Typography>
         </Box>
       )}
     </Box>
@@ -162,7 +164,7 @@ export function MeterLine({ line, compact = false }: { line: LineScan; compact?:
               justifyContent: compact ? "flex-start" : "flex-end",
             }}
           >
-            {line.beats.map((stressed, i) => (
+            {(Array.isArray(line.beats) ? line.beats : []).slice(0, 48).map((stressed, i) => (
               <Box
                 key={i}
                 sx={{

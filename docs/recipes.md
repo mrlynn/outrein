@@ -41,12 +41,18 @@ The Poetry Studio side pane shows:
 
 Counts stay off the page. The strip is the check.
 
+Arc edits wait on the approval cards. Typing approval in the chat does not apply them. If the model calls `apply_edit` while cards are still waiting, the tool returns an error that tells it to use the cards, and the stanza map stays as it was. Approve or Reject on the card still applies the edit.
+
+If a chat is opened after a tool step stopped before its result was saved, Outrein marks that step `This step didn't finish. Retry?` and shows the thread. A meter report the strip cannot draw is left off the card, so the window stays up. Preview of that recovered state: `?preview=1#poetry-recovered`.
+
 ![Recipes gallery, light](screenshots/recipes/gallery-light.png)
 ![Recipes gallery, dark](screenshots/recipes/gallery-dark.png)
 ![Poetry run with the meter strip, light](screenshots/recipes/poetry-run-light.png)
 ![Poetry run with the meter strip, dark](screenshots/recipes/poetry-run-dark.png)
 ![Story Map, light](screenshots/recipes/story-map-light.png)
 ![Story Map, dark](screenshots/recipes/story-map-dark.png)
+![Recovered poetry thread, light](screenshots/recipes/poetry-recovered-light.png)
+![Recovered poetry thread, dark](screenshots/recipes/poetry-recovered-dark.png)
 
 ## Where to open it
 

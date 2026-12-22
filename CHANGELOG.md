@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- Opening a Poetry Assistant chat whose last tool step never finished no longer blanks the window. The unfinished step is marked `This step didn't finish. Retry?`. Arc edits stay on the approval cards: a typed approval does not apply them, and `apply_edit` says so while cards are waiting. Meter scans and recipe reads run off the window thread.
+
 ## [0.5.1] - 2026-12-22
 
 - The release workflow turns on updater artifacts with `tauri build --config`, so a tagged build produces `Outrein.app.tar.gz` and its signature. After a failed release whose tag already exists, cut the next patch, for example `npm run release -- 0.5.1 --publish`.

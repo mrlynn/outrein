@@ -3,7 +3,7 @@ import { PipInk } from "./art/pip/PipInk";
 import { PipProvider } from "./art/PipPreferences";
 import { usePlatesLiving, useLowPower } from "./art/plates";
 import "./art/pipMotion.css";
-import React, { useEffect, useMemo, useState, type ReactNode } from "react";
+import React, { Component, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import { CssBaseline, ThemeProvider, useColorScheme } from "@mui/material";
 import { isTauri } from "@tauri-apps/api/core";
@@ -96,9 +96,35 @@ function Themed({ children }: { children: ReactNode }) {
   );
 }
 
+/** Keeps a render crash from blanking the translucent window. */
+class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div style={{ padding: 28, fontFamily: "ui-sans-serif, system-ui, sans-serif", color: "#1d1d1f" }}>
+          <p style={{ fontSize: 16, margin: 0 }}>This view could not be shown.</p>
+          <p style={{ fontSize: 14, margin: "8px 0 0" }}>Close the window and open the chat again.</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <Themed>
+      <AppErrorBoundary>
       <CssBaseline enableColorScheme />
       <PipInk />
       {!quickPanel && !drivingOverlay && <SecretFlight />}
@@ -117,6 +143,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
           <NotInTauri />
         )}
       </ChromeProvider>
+      </AppErrorBoundary>
     </Themed>
   </React.StrictMode>,
 );
