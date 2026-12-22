@@ -25,6 +25,12 @@ pub const MAX: u32 = 500;
 pub const REPEAT_WARN: u32 = 2;
 /// ...and this many times ends the turn with a summary.
 pub const REPEAT_STOP: u32 = 4;
+/// Recipe runs keep a per-turn tool budget so a stage cannot scan forever.
+pub const RECIPE_TOOL_BUDGET: u32 = 12;
+/// The same recipe tool this many times in one turn ends the turn.
+pub const RECIPE_SAME_TOOL: u32 = 3;
+/// Meter scans in one recipe turn. After this the person sees the draft.
+pub const RECIPE_METER_SCANS: u32 = 2;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +117,90 @@ impl Repeats {
     pub fn stuck(&self) -> bool {
         self.worst >= REPEAT_STOP
     }
+}
+
+/// Caps a recipe turn: total tools, repeats of one tool, and near-identical scans.
+#[derive(Default)]
+pub struct RecipeTurn {
+    pub calls: u32,
+    by_tool: std::collections::HashMap<String, u32>,
+    fingerprints: std::collections::HashMap<String, u32>,
+    pub stopped: bool,
+}
+
+impl RecipeTurn {
+    /// Records one call. Returns a stop reason when the turn should end.
+    pub fn record(&mut self, name: &str, arguments: &serde_json::Value) -> Option<&'static str> {
+        self.calls += 1;
+        let n = self.by_tool.entry(name.to_string()).or_default();
+        *n += 1;
+        let print = fingerprint(name, arguments);
+        let same = self.fingerprints.entry(print).or_default();
+        *same += 1;
+        if name == "analyze_meter" && (*n > RECIPE_METER_SCANS || *same >= 2) {
+            self.stopped = true;
+            return Some("meter");
+        }
+        if *n > RECIPE_SAME_TOOL || *same >= 2 {
+            self.stopped = true;
+            return Some("repeat");
+        }
+        if self.calls > RECIPE_TOOL_BUDGET {
+            self.stopped = true;
+            return Some("budget");
+        }
+        None
+    }
+}
+
+fn fingerprint(name: &str, arguments: &serde_json::Value) -> String {
+    if name == "analyze_meter" {
+        let mut lines: Vec<String> = arguments
+            .get("lines")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str())
+                    .flat_map(|s| s.lines())
+                    .map(|l| {
+                        l.chars()
+                            .filter(|c| c.is_ascii_alphanumeric() || c.is_whitespace())
+                            .collect::<String>()
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .to_ascii_lowercase()
+                    })
+                    .filter(|l| !l.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if lines.is_empty()
+            && let Some(s) = arguments.get("lines").and_then(|v| v.as_str())
+        {
+            lines = s
+                .lines()
+                .map(|l| l.trim().to_ascii_lowercase())
+                .filter(|l| !l.is_empty())
+                .collect();
+        }
+        return format!("analyze_meter:{}", lines.join("|"));
+    }
+    format!("{name}:{}", arguments)
+}
+
+/// User-facing note when a recipe turn stops itself.
+pub fn recipe_stop_notice(reason: &str) -> String {
+    match reason {
+        "meter" => "I stopped checking the rhythm so this would not keep going. The best draft is on the work surface. You can keep this version, ask for a rewrite, or change the form.".into(),
+        "repeat" => "I stopped because the same step kept repeating. The work so far is still here. You can keep it, ask for a change, or try a different next step.".into(),
+        _ => "I stopped this turn so the recipe would not run on. The work so far is still here. You can keep it or say what to try next.".into(),
+    }
+}
+
+/// Prompt order after a recipe turn hits its cap.
+pub fn recipe_loop_nudge() -> String {
+    "\n\nThis recipe turn has done enough tool work. Tools are off. Tell the person plainly that you stopped, that the draft is on the work surface, and that they can keep it, ask for a rewrite, or change the form. Do not call another tool.".into()
 }
 
 /// Added to a tool result the model has already seen in this turn.
@@ -243,6 +333,43 @@ mod tests {
         save(&c, StepLimitSettings { max_steps: 30 }).unwrap();
         assert_eq!(current(&c, false).unwrap(), Some(30));
         assert_eq!(current(&c, true).unwrap(), Some(30));
+    }
+
+    #[test]
+    fn recipe_turn_stops_repeated_meter_scans() {
+        let mut turn = RecipeTurn::default();
+        let args = serde_json::json!({"lines": ["A short synthetic line"]});
+        assert!(turn.record("analyze_meter", &args).is_none());
+        assert!(
+            turn.record(
+                "analyze_meter",
+                &serde_json::json!({"lines": ["A second synthetic line"]})
+            )
+            .is_none()
+        );
+        assert_eq!(
+            turn.record(
+                "analyze_meter",
+                &serde_json::json!({"lines": ["A third synthetic line"]})
+            ),
+            Some("meter")
+        );
+        assert!(turn.stopped);
+        assert!(recipe_stop_notice("meter").contains("work surface"));
+        assert!(
+            !recipe_stop_notice("meter")
+                .chars()
+                .any(|c| c.is_ascii_digit())
+        );
+    }
+
+    #[test]
+    fn recipe_turn_treats_near_identical_scans_as_repeats() {
+        let mut turn = RecipeTurn::default();
+        let a = serde_json::json!({"lines": ["Still holds the turning tide"]});
+        let b = serde_json::json!({"lines": ["Still holds the turning tide."]});
+        assert!(turn.record("analyze_meter", &a).is_none());
+        assert_eq!(turn.record("analyze_meter", &b), Some("meter"));
     }
 
     #[test]

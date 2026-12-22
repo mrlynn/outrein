@@ -8,6 +8,7 @@ import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdi
 import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel, splitThink } from "./MessageBubble";
 import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
+import { ToolCallGroup, type GroupedCall } from "./ToolCallGroup";
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
@@ -59,8 +60,34 @@ interface Props {
   lastRunStats?: string | null;
   /** Starts finished turns' tool work folded into one line. Default true. */
   foldWork?: boolean;
+  /** Recipe chats keep the work line quiet: no duration, tool counts, or token strip. */
+  quiet?: boolean;
   /** The turn's tool-step limit, for "step 12 of 50" while it runs. */
   maxSteps?: number | null;
+}
+
+function toolOnlyName(m: Message, awaiting: Set<string>): string | null {
+  if (m.role !== "assistant" || hasWords(m) || !m.toolCalls?.length) return null;
+  if (m.toolCalls.some((c) => awaiting.has(c.id))) return null;
+  const name = m.toolCalls[0]?.name;
+  if (!name || m.toolCalls.some((c) => c.name !== name)) return null;
+  return name;
+}
+
+function groupedCalls(messages: Message[], start: number, end: number): GroupedCall[] {
+  const items: GroupedCall[] = [];
+  for (let i = start; i <= end; i++) {
+    const m = messages[i];
+    if (m.role !== "assistant" || !m.toolCalls?.length) continue;
+    for (const call of m.toolCalls) {
+      items.push({
+        call,
+        result: messages.find((r) => r.role === "tool" && r.toolCallId === call.id),
+        model: m.model ? modelName(m.model) : null,
+      });
+    }
+  }
+  return items;
 }
 
 /** True when an assistant message has words to show: reply text or reasoning. */
@@ -190,17 +217,29 @@ function WorkLine({
   open,
   onToggle,
   live,
+  quiet = false,
 }: {
   messages: Message[];
   open: boolean;
   onToggle: () => void;
   live: boolean;
+  quiet?: boolean;
 }) {
   const work = summarizeWork(messages);
   const first = messages[0];
   const last = messages[messages.length - 1];
   const seconds = (Date.parse(last.createdAt) - Date.parse(first.createdAt)) / 1000;
-  const time = Number.isFinite(seconds) && seconds >= 1 ? `${live ? "Working" : "Worked"} for ${formatDuration(seconds)}` : live ? "Working" : "Worked";
+  const time = quiet
+    ? live
+      ? "Working"
+      : open
+        ? "Hide the steps"
+        : "Show the steps"
+    : Number.isFinite(seconds) && seconds >= 1
+      ? `${live ? "Working" : "Worked"} for ${formatDuration(seconds)}`
+      : live
+        ? "Working"
+        : "Worked";
   return (
     <Box
       component="button"
@@ -229,8 +268,8 @@ function WorkLine({
     >
       <WorkIcon sx={{ fontSize: 17, opacity: 0.8 }} />
       <span>
-        {`${time} · ${work.text}${work.failed > 0 ? " · " : ""}`}
-        {work.failed > 0 && (
+        {quiet ? time : `${time} · ${work.text}${work.failed > 0 ? " · " : ""}`}
+        {!quiet && work.failed > 0 && (
           <Box component="span" sx={{ color: "var(--oh-orange)" }}>
             {work.failed} failed
           </Box>
@@ -316,6 +355,7 @@ export function MessageList({
   currentModel,
   lastRunStats,
   foldWork = true,
+  quiet = false,
   maxSteps,
 }: Props) {
   const busy = streamingText !== null;
@@ -327,11 +367,37 @@ export function MessageList({
   const ends = turnEnds(messages);
   const versionOf = new Map(versions.map((v) => [v.turnId, v]));
   const lastEnd = Math.max(-1, ...ends.keys());
+  const groupAt = new Map<number, { name: string; end: number }>();
+  const groupedSkip = new Set<number>();
+  for (let i = 0; i < messages.length; i++) {
+    const name = toolOnlyName(messages[i], awaiting);
+    if (!name) continue;
+    let end = i;
+    let calls = messages[i].toolCalls?.length ?? 0;
+    for (let j = i + 1; j < messages.length; j++) {
+      if (messages[j].role === "tool") {
+        end = j;
+        continue;
+      }
+      if (toolOnlyName(messages[j], awaiting) === name) {
+        end = j;
+        calls += messages[j].toolCalls?.length ?? 0;
+        continue;
+      }
+      break;
+    }
+    if (calls >= 2) {
+      groupAt.set(i, { name, end });
+      for (let j = i + 1; j <= end; j++) groupedSkip.add(j);
+    }
+    i = end;
+  }
 
   return (
     <>
       {messages.map((m, i) => {
         if (m.role === "tool") return null;
+        if (groupedSkip.has(i)) return null;
         const work = works.get(i);
         // A running turn, or one waiting on an approval, shows every step.
         const live = !!work && busy && work.start === lastUser;
@@ -357,6 +423,7 @@ export function MessageList({
               open={!folded}
               onToggle={toggle!}
               live={live}
+              quiet={quiet}
             />
           ) : null;
         // Folded: the steps between the question and the answer are hidden.
@@ -400,7 +467,8 @@ export function MessageList({
                 onRevert={edit && onRevert ? () => onRevert(m.id) : undefined}
                 reverted={edit?.reverted}
                 revertFiles={edit?.files}
-                tokens={m.role === "assistant" ? m.tokens : undefined}
+                tokens={m.role === "assistant" && !quiet ? m.tokens : undefined}
+                hideTokens={quiet}
                 images={m.role === "user" ? m.images : undefined}
                 attachments={m.role === "user" ? m.attachments : undefined}
                 divergeAt={divergence?.messageId === m.id ? divergence.index : undefined}
@@ -409,7 +477,16 @@ export function MessageList({
                 editDisabled={busy}
               />
             )}
-            {!!m.toolCalls?.length && !hideCalls && (
+            {groupAt.has(i) && !hideCalls && (
+              <ToolCallGroup
+                name={groupAt.get(i)!.name}
+                items={groupedCalls(messages, i, groupAt.get(i)!.end)}
+                running={busy}
+                onDecide={onDecide}
+                fileActions={fileActions}
+              />
+            )}
+            {!!m.toolCalls?.length && !hideCalls && !groupAt.has(i) && (
               <Box
                 sx={{
                   position: "relative",

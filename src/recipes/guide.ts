@@ -141,7 +141,7 @@ export function nowState(
     return {
       kind: "review",
       eyebrow: "Looking back",
-      sentence: reviewing.summary,
+      sentence: stageWasSkipped(view, reviewing.id) ? "This stage was skipped." : reviewing.summary,
       actionLabel: "Return to now",
       chips: [],
       approveAll: false,
@@ -225,4 +225,11 @@ export function stageStatus(
   if (index < current) return "done";
   if (index === current) return "current";
   return "upcoming";
+}
+
+/** True when the stage artifact was saved as skipped rather than completed. */
+export function stageWasSkipped(view: RecipeRunView, stageId: string): boolean {
+  const hit = view.artifacts.find((artifact) => artifact.stageId === stageId);
+  if (!hit || !hit.payload || typeof hit.payload !== "object") return false;
+  return (hit.payload as { skipped?: unknown }).skipped === true;
 }

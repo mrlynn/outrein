@@ -32,7 +32,7 @@ const FORBIDDEN_KEYS: &[&str] = &[
 ];
 
 /// Built-in tools a recipe may name, besides its own declared tools.
-const HARNESS_TOOLS: &[&str] = &["load_skill", "save_stage_result"];
+const HARNESS_TOOLS: &[&str] = &["load_skill", "save_stage_result", "skip_stage"];
 
 const FILE_TOOLS: &[&str] = &[
     "list_dir",
@@ -46,6 +46,7 @@ const FILE_TOOLS: &[&str] = &[
 ];
 
 pub const SAVE_STAGE_RESULT: &str = "save_stage_result";
+pub const SKIP_STAGE: &str = "skip_stage";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1365,6 +1366,8 @@ pub fn bind_prompt(
     ));
     if loaded.manifest.id == POETRY_ID {
         note.push_str("Never count syllables yourself. Call analyze_meter for every meter, stress or rhyme question.\n");
+        note.push_str("Scan the whole draft at most twice in a turn, then stop and let the person decide. Do not draft the poem before the Stanza Map stage.\n");
+        note.push_str("Lock the form with set_poem_form. Save the draft with build_stanza_map so the work surface can show it.\n");
         note.push_str("If the person types approve while edits are waiting, tell them to use the cards. Do not apply edits from chat.\n");
     } else {
         note.push_str(
@@ -1372,6 +1375,7 @@ pub fn bind_prompt(
         );
         note.push_str("If this stage waits for approval, stop after saving and ask the person to Approve this stage.\n");
     }
+    note.push_str("If the person asks to skip ahead or go straight to a later part, call skip_stage with `to` set to the stage you will teach. The stepper and Now card must match the stage you are actually on. Do not stay on an earlier stage while doing later work.\n");
     if let Some(stage) = stage
         && !stage.needs.trim().is_empty()
     {
@@ -1424,6 +1428,9 @@ pub fn allowed_tools(
     if loaded.manifest.id != POETRY_ID && !allow.iter().any(|t| t == SAVE_STAGE_RESULT) {
         allow.push(SAVE_STAGE_RESULT.into());
     }
+    if !allow.iter().any(|t| t == SKIP_STAGE) {
+        allow.push(SKIP_STAGE.into());
+    }
     Ok(Some(allow))
 }
 
@@ -1449,6 +1456,20 @@ pub fn recipe_tool_defs() -> Vec<Value> {
                 "properties": {
                     "summary": { "type": "string", "description": "What this stage produced, in plain language" },
                     "details": { "type": "string", "description": "Optional longer text, such as a recap, draft, or report" }
+                }
+            }
+        }
+    }));
+    defs.push(json!({
+        "type": "function",
+        "function": {
+            "name": SKIP_STAGE,
+            "description": "Leave the current stage because the person asked to skip ahead. Saves a short skipped note, then moves the stepper and Now card to the stage you will actually teach. Pass `to` when they named a later stage.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "reason": { "type": "string", "description": "Why this stage is being left, in the person's words" },
+                    "to": { "type": "string", "description": "Optional later stage id, such as map or practice" }
                 }
             }
         }
@@ -1517,6 +1538,93 @@ fn save_stage_result_for_run(
         &json!({ "summary": summary, "details": details }),
     )?;
     try_advance(conn, data_dir, &run.id)
+}
+
+/// Leave the current stage when the person asked to skip ahead.
+pub fn skip_stage(
+    conn: &Connection,
+    data_dir: &Path,
+    conversation_id: &str,
+    args: &Value,
+) -> (bool, String) {
+    let Ok(Some(run)) = run_for_conversation(conn, conversation_id) else {
+        return (false, "Error: this chat is not a recipe run.".into());
+    };
+    match skip_stage_for_run(conn, data_dir, &run, args) {
+        Ok(next) => (
+            true,
+            format!(
+                "Skipped ahead. Stage is now {}. Status: {}.",
+                next.current_stage, next.status
+            ),
+        ),
+        Err(e) => (false, format!("Error: {e}")),
+    }
+}
+
+fn skip_stage_for_run(
+    conn: &Connection,
+    data_dir: &Path,
+    run: &RecipeRun,
+    args: &Value,
+) -> AppResult<RecipeRun> {
+    if run.status == "completed" || run.status == "paused" || run.status == "waiting_approval" {
+        return Err(AppError::Other(
+            "this stage cannot be skipped right now".into(),
+        ));
+    }
+    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let target = args
+        .get("to")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(to) = target
+        && !loaded.manifest.stages.iter().any(|s| s.id == to)
+    {
+        return Err(AppError::Other(format!("unknown stage {to}")));
+    }
+    let reason = args
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("The person asked to skip ahead.")
+        .trim();
+    let mut current = run.clone();
+    loop {
+        if target.is_some_and(|to| to == current.current_stage) {
+            return Ok(current);
+        }
+        let Some(idx) = loaded
+            .manifest
+            .stages
+            .iter()
+            .position(|s| s.id == current.current_stage)
+        else {
+            return Ok(current);
+        };
+        let stage = &loaded.manifest.stages[idx];
+        if stage.approval_gate {
+            return Err(AppError::Other(
+                "this stage waits for approval and cannot be skipped".into(),
+            ));
+        }
+        if artifact(conn, &current.id, &stage.output_artifact)?.is_none() {
+            save_artifact(
+                conn,
+                &current.id,
+                &stage.id,
+                &stage.output_artifact,
+                &json!({ "skipped": true, "summary": reason }),
+            )?;
+        }
+        current = try_advance(conn, data_dir, &current.id)?;
+        if target.is_none() {
+            return Ok(current);
+        }
+        if current.current_stage == run.current_stage {
+            return Ok(current);
+        }
+    }
 }
 
 /// The person marks the current stage ready. Saves a short note if needed, then advances or waits.
@@ -1843,6 +1951,39 @@ mod tests {
         .unwrap();
         let next = try_advance(&conn, &dir, &view.run.id).unwrap();
         assert_eq!(next.current_stage, "form");
+    }
+
+    #[test]
+    fn skip_stage_moves_the_run_to_the_named_later_stage() {
+        let conn = conn();
+        let dir = std::env::temp_dir();
+        let view = start_run(
+            &conn,
+            &dir,
+            "builtin.learn-topic",
+            "full",
+            json!({}),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(view.run.current_stage, "aim");
+        let (ok, out) = skip_stage(
+            &conn,
+            &dir,
+            &view.run.conversation_id,
+            &json!({ "reason": "Go straight to the explanation.", "to": "practice" }),
+        );
+        assert!(ok, "{out}");
+        let next = get_run(&conn, &view.run.id).unwrap();
+        assert_eq!(next.current_stage, "practice");
+        let aim = artifact(&conn, &view.run.id, "LearningAim")
+            .unwrap()
+            .unwrap();
+        let map = artifact(&conn, &view.run.id, "TopicMap").unwrap().unwrap();
+        assert_eq!(aim["skipped"], true);
+        assert_eq!(map["skipped"], true);
     }
 
     #[test]

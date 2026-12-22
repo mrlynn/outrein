@@ -195,6 +195,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Scan meter", object: "the lines", Icon: DescriptionIcon };
     case "set_poem_intent":
       return { verb: "Save intent", object: a.takeaway ?? "", Icon: EditNoteIcon };
+    case "set_poem_form":
+      return { verb: "Save form", object: a.form ?? a.form_preset ?? "", Icon: EditNoteIcon };
     case "build_stanza_map":
       return { verb: "Save stanzas", object: "the map", Icon: EditNoteIcon };
     case "propose_arc_edits":

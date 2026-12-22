@@ -1287,6 +1287,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         let mut recovery_ceiling = None;
         let mut handoff = verify::Handoff::default();
         let mut looping = false;
+        let recipe_run = crate::recipes::run_for_conversation(&state.db.lock().unwrap(), &conv)
+            .ok()
+            .flatten()
+            .is_some();
+        let mut recipe_turn = crate::steplimit::RecipeTurn::default();
+        let mut recipe_stop: Option<&'static str> = None;
         let mut step_no = 0usize;
         loop {
             let mut answered = false;
@@ -1311,7 +1317,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     send(on_event, ChatEvent::Notice { text: "Preparing a final answer for the configured acceptance check. Selected test results do not count as verification.".into() })?;
                     Some(note)
                 } else if looping {
-                    Some(crate::steplimit::loop_nudge())
+                    Some(if recipe_stop.is_some() {
+                        crate::steplimit::recipe_loop_nudge()
+                    } else {
+                        crate::steplimit::loop_nudge()
+                    })
                 } else if let Some(n) = empty_nudge.take() {
                     Some(n)
                 } else if !use_tools {
@@ -1474,8 +1484,18 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         None
                     } else { previous };
                     let suppressed = previous.is_some();
+                    let recipe_cap = if recipe_run {
+                        recipe_turn.record(&call.name, &call.arguments)
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = recipe_cap {
+                        recipe_stop = Some(reason);
+                    }
                     let clock = ToolClock::new();
-                    let (ok, output) = if let Some(output) = previous {
+                    let (ok, output) = if let Some(reason) = recipe_cap {
+                        (false, crate::steplimit::recipe_stop_notice(reason))
+                    } else if let Some(output) = previous {
                         (false, output)
                     } else { run_one(
                         state,
@@ -1545,11 +1565,15 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         return Err(AppError::Other("cancelled".into()));
                     }
                 }
-                looping = looping || repeats.stuck();
+                looping = looping || repeats.stuck() || recipe_turn.stopped;
             }
             if !answered {
                 let text = if looping {
-                    crate::steplimit::loop_notice()
+                    if let Some(reason) = recipe_stop {
+                        crate::steplimit::recipe_stop_notice(reason)
+                    } else {
+                        crate::steplimit::loop_notice()
+                    }
                 } else {
                     crate::steplimit::stop_notice(step_no - 1, summary.is_some())
                 };
@@ -3165,7 +3189,8 @@ async fn run_one(
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let poetry_call = crate::poetry::TOOLS.contains(&call.name.as_str());
-    let recipe_stage_call = call.name == crate::recipes::SAVE_STAGE_RESULT;
+    let recipe_stage_call =
+        call.name == crate::recipes::SAVE_STAGE_RESULT || call.name == crate::recipes::SKIP_STAGE;
     let library_call = crate::library::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
@@ -3614,7 +3639,11 @@ async fn run_one(
         }
     } else if recipe_stage_call {
         let conn = state.db.lock().unwrap();
-        crate::recipes::save_stage_result(&conn, &state.data_dir, ctx.conv, &call.arguments)
+        if call.name == crate::recipes::SKIP_STAGE {
+            crate::recipes::skip_stage(&conn, &state.data_dir, ctx.conv, &call.arguments)
+        } else {
+            crate::recipes::save_stage_result(&conn, &state.data_dir, ctx.conv, &call.arguments)
+        }
     } else if poetry_call {
         // Dictionary load and the scan stay off the database lock's first touch,
         // and a scan that overruns returns instead of holding the chat open.

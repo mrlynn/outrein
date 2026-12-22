@@ -91,6 +91,71 @@ export function hungPoetryMessages(recovered = true): Message[] {
   return out;
 }
 
+const LOOP_LINES = SAMPLE_METER.lines.map((line) => line.text);
+
+/** Synthetic stand-in for a meter scan that would not stop. No real poem. */
+export function loopPoetryMessages(): Message[] {
+  const out: Message[] = [
+    msg("u0", "user", { content: "Just write me a rhymed poem, you pick the style" }),
+  ];
+  for (let i = 0; i < 12; i++) {
+    const id = `scan${i}`;
+    out.push(
+      msg(`a-scan-${i}`, "assistant", {
+        toolCalls: [{ id, name: "analyze_meter", arguments: { lines: LOOP_LINES } }],
+      }),
+      msg(`t-scan-${i}`, "tool", {
+        toolCallId: id,
+        toolName: "analyze_meter",
+        toolOk: true,
+        content: "Some lines sit off the pattern. The strip marks them.",
+      }),
+    );
+  }
+  return out;
+}
+
+export const LOOP_STOP_NOTICE =
+  "I stopped checking the rhythm so this would not keep going. The best draft is on the work surface. You can keep this version, ask for a rewrite, or change the form.";
+
+export function loopView(): RecipeRunView {
+  return {
+    ...SAMPLE_RUN_VIEW,
+    run: {
+      ...SAMPLE_RUN_VIEW.run,
+      conversationId: "poetry-loop",
+      title: "Poem for a quiet harbor",
+      mode: "full",
+      currentStage: "form",
+      status: "in_progress",
+      params: { entry_mode: "new_idea", form_preset: "common_meter" },
+      model: "ollama::qwen4:latest",
+      updatedAt: at,
+    },
+    pendingEdit: { edits: [] },
+    artifacts: [
+      {
+        id: "loop-intent",
+        runId: SAMPLE_RUN_VIEW.run.id,
+        stageId: "intent",
+        artifactKey: "PoemIntent",
+        payload: { recipient: "a friend", takeaway: "keep the quiet" },
+        version: 1,
+        updatedAt: at,
+      },
+      {
+        id: "loop-draft",
+        runId: SAMPLE_RUN_VIEW.run.id,
+        stageId: "form",
+        artifactKey: "DraftScan",
+        payload: { form: "common_meter", lines: LOOP_LINES, meter_report: SAMPLE_METER },
+        version: 1,
+        updatedAt: at,
+      },
+    ],
+  };
+}
+
 export function hungView(): RecipeRunView {
   return {
     ...SAMPLE_RUN_VIEW,

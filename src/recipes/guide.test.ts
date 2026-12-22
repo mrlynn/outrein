@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { composeStarterMessage, isApprovePhrase, nowState, recipeStarters, stageLabelFromId } from "./guide";
-import { SAMPLE_APPROVAL_VIEW, SAMPLE_INTENT_VIEW, SAMPLE_RECIPES } from "./fixture";
+import { composeStarterMessage, isApprovePhrase, nowState, recipeStarters, stageLabelFromId, stageWasSkipped } from "./guide";
+import { SAMPLE_APPROVAL_VIEW, SAMPLE_INTENT_VIEW, SAMPLE_LEARN_VIEW, SAMPLE_RECIPES } from "./fixture";
 
 describe("recipe guide", () => {
   it("fills default starters when a recipe has none", () => {
@@ -23,6 +23,14 @@ describe("recipe guide", () => {
   it("turns a stage id into a plain label", () => {
     expect(stageLabelFromId("stanza_map")).toBe("Stanza Map");
     expect(stageLabelFromId("arc_shaping")).toBe("Arc Shaping");
+  });
+
+  it("treats a skipped stage as skipped, not done", () => {
+    expect(stageWasSkipped(SAMPLE_LEARN_VIEW, "aim")).toBe(true);
+    expect(stageWasSkipped(SAMPLE_LEARN_VIEW, "map")).toBe(true);
+    expect(stageWasSkipped(SAMPLE_LEARN_VIEW, "practice")).toBe(false);
+    expect(nowState(SAMPLE_LEARN_VIEW, "aim").sentence).toBe("This stage was skipped.");
+    expect(nowState(SAMPLE_LEARN_VIEW).sentence).toBe("Answer in your own words. A rough try is more useful than a perfect one.");
   });
 
   it("composes a starter message from filled fields", () => {

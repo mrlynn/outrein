@@ -123,9 +123,11 @@ export function describeCall(call: ToolCall): string {
     case "load_skill":
       return "Loading a skill";
     case "analyze_meter":
-      return "Scanning the meter";
+      return "Checking the rhythm";
     case "set_poem_intent":
       return "Saving the poem's intent";
+    case "set_poem_form":
+      return "Saving the poem's form";
     case "build_stanza_map":
       return "Saving the stanza map";
     case "propose_arc_edits":
@@ -134,6 +136,10 @@ export function describeCall(call: ToolCall): string {
       return "Applying an edit";
     case "export_poem":
       return "Exporting the poem";
+    case "save_stage_result":
+      return "Saving this stage";
+    case "skip_stage":
+      return "Moving to the next stage";
     default:
       return `Using ${call.name}`;
   }

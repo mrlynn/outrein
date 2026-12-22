@@ -42,6 +42,8 @@ interface Props {
   divergeLabel?: string | null;
   /** Opens the token strip immediately. Used by the screenshot fixture. */
   tokensOpen?: boolean;
+  /** Recipe chats leave the token strip off. */
+  hideTokens?: boolean;
   pinnedPopover?: number | null;
   /** Images on a user message, as bare base64 or data URLs. */
   images?: string[] | null;
@@ -296,6 +298,7 @@ export function MessageBubble({
   divergeAt,
   divergeLabel,
   tokensOpen = false,
+  hideTokens = false,
   pinnedPopover = null,
   images,
   attachments,
@@ -305,7 +308,8 @@ export function MessageBubble({
 }: Props) {
   const [tokensOn, setTokensOn] = useState(tokensOpen);
   const [editing, setEditing] = useState<string | null>(null);
-  const { lab } = useFeatures();
+  const { lab: labOn } = useFeatures();
+  const lab = labOn && !hideTokens;
   if (role === "user" && editing !== null && onEdit) {
     const done = () => {
       const text = editing.trim();

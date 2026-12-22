@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { PoetryStudio } from "./PoetryStudio";
-import { SAMPLE_APPROVAL_VIEW, SAMPLE_RUN_VIEW } from "../recipes/fixture";
+import { SAMPLE_APPROVAL_VIEW, SAMPLE_METER, SAMPLE_RUN_VIEW } from "../recipes/fixture";
 
 describe("PoetryStudio", () => {
   it("shows the meter strip and can open the story map", async () => {
@@ -17,6 +17,28 @@ describe("PoetryStudio", () => {
     await user.click(screen.getByRole("button", { name: "Story Map" }));
     expect(screen.getByText("Movements")).toBeTruthy();
     expect(screen.getByText("Threads")).toBeTruthy();
+  });
+
+  it("shows a scanned draft before the stanza map exists", () => {
+    const view = {
+      ...SAMPLE_RUN_VIEW,
+      artifacts: [
+        SAMPLE_RUN_VIEW.artifacts[0],
+        {
+          id: "draft-scan",
+          runId: SAMPLE_RUN_VIEW.run.id,
+          stageId: "form",
+          artifactKey: "DraftScan",
+          payload: { form: "common_meter", meter_report: SAMPLE_METER },
+          version: 1,
+          updatedAt: SAMPLE_RUN_VIEW.run.updatedAt,
+        },
+      ],
+    };
+    render(<PoetryStudio view={view} initialTab="draft" />);
+    expect(screen.getAllByText(/The morning light across the bay/).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("On. This line sits on the beat.").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/The draft will appear here/)).toBeNull();
   });
 
   it("approves a waiting arc edit", async () => {

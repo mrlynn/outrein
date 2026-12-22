@@ -109,8 +109,7 @@ import { LessonsView } from "./components/LessonsView";
 import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeRunsView } from "./components/RecipeRunsView";
-import { RecipeRunChrome } from "./components/RecipeRunWorkspace";
-import { RecipeSidePane } from "./components/RecipeSidePane";
+import { RecipeChatShell } from "./components/RecipeRunWorkspace";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
 import { isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
 import { useFeatures } from "./features";
@@ -2728,69 +2727,82 @@ export default function App() {
               />
             ) : (
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: recipeView && !openPanel ? "column" : "row" }}>
-            {recipeView && !openPanel && (
-              <RecipeRunChrome
-                view={recipeView}
-                reviewingStageId={reviewingStageId}
-                approveHint={recipeApproveHint}
-                onRename={(title) => {
-                  void api.renameRecipeRun(recipeView.run.id, title).then((run) => {
-                    setRecipeView((v) => (v ? { ...v, run } : v));
-                    loadConversations();
-                  });
-                }}
-                onReviewStage={(stageId) => setReviewingStageId(stageId)}
-                onReturn={() => setReviewingStageId(null)}
-                onFocusComposer={focusComposer}
-                onChip={(chip) => {
-                  setDraft(chip);
-                  focusComposer();
-                }}
-                onApproveAll={() => {
-                  void api.approveAllRecipeEdits(recipeView.run.id).then(setRecipeView);
-                  setRecipeApproveHint(false);
-                }}
-                onReviewEach={() => {
-                  setStudioTab("arc");
-                  setStudioTabNonce((n) => n + 1);
-                }}
-                onApproveStage={() => {
-                  void api.approveRecipeStage(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
-                }}
-                onReadyStage={() => {
-                  void api.completeRecipeStage(recipeView.run.id).then(setRecipeView);
-                }}
-                onResume={() => {
-                  void api.resumeRecipeRun(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
-                }}
-              />
-            )}
-            <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
-            {recipeView && !openPanel && (recipeView.recipe.panel?.component === "PoetryStudio" || recipeView.recipe.id === "builtin.poetry-assistant") && (
-              <RecipeSidePane
-                view={recipeView}
-                workSurface
-                initialTab={studioTab ?? ((pendingEdits(recipeView)?.length ?? 0) > 0 ? "arc" : "draft")}
-                tabNonce={studioTabNonce}
-                onApprove={(index, text) => {
-                  void api.approveRecipeEdit(recipeView.run.id, index, text).then(setRecipeView);
-                }}
-                onReject={(index) => {
-                  void api.rejectRecipeEdit(recipeView.run.id, index).then(setRecipeView);
-                }}
-                onRestore={(revisionId) => {
-                  void api.restoreRecipeRevision(recipeView.run.id, revisionId).then(setRecipeView);
-                }}
-                onExport={(format) => {
-                  void api.exportRecipePoem(recipeView.run.id, format).then((text) => {
-                    void navigator.clipboard.writeText(text);
-                  });
-                }}
-                onApproveStage={() => {
-                  void api.approveRecipeStage(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
-                }}
-              />
-            )}
+            <RecipeChatShell
+              recipeView={recipeView && !openPanel ? recipeView : null}
+              reviewingStageId={reviewingStageId}
+              approveHint={recipeApproveHint}
+              onRename={(title) => {
+                if (!recipeView) return;
+                void api.renameRecipeRun(recipeView.run.id, title).then((run) => {
+                  setRecipeView((v) => (v ? { ...v, run } : v));
+                  loadConversations();
+                });
+              }}
+              onReviewStage={(stageId) => setReviewingStageId(stageId)}
+              onReturn={() => setReviewingStageId(null)}
+              onFocusComposer={focusComposer}
+              onChip={(chip) => {
+                setDraft(chip);
+                focusComposer();
+              }}
+              onApproveAll={() => {
+                if (!recipeView) return;
+                void api.approveAllRecipeEdits(recipeView.run.id).then(setRecipeView);
+                setRecipeApproveHint(false);
+              }}
+              onReviewEach={() => {
+                setStudioTab("arc");
+                setStudioTabNonce((n) => n + 1);
+              }}
+              onApproveStage={() => {
+                if (!recipeView) return;
+                void api.approveRecipeStage(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
+              }}
+              onReadyStage={() => {
+                if (!recipeView) return;
+                void api.completeRecipeStage(recipeView.run.id).then(setRecipeView);
+              }}
+              onResume={() => {
+                if (!recipeView) return;
+                void api.resumeRecipeRun(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
+              }}
+              studioTab={studioTab ?? ((pendingEdits(recipeView)?.length ?? 0) > 0 ? "arc" : "draft")}
+              tabNonce={studioTabNonce}
+              onApprove={(index, text) => {
+                if (!recipeView) return;
+                void api.approveRecipeEdit(recipeView.run.id, index, text).then(setRecipeView);
+              }}
+              onReject={(index) => {
+                if (!recipeView) return;
+                void api.rejectRecipeEdit(recipeView.run.id, index).then(setRecipeView);
+              }}
+              onRestore={(revisionId) => {
+                if (!recipeView) return;
+                void api.restoreRecipeRevision(recipeView.run.id, revisionId).then(setRecipeView);
+              }}
+              onExport={(format) => {
+                if (!recipeView) return;
+                void api.exportRecipePoem(recipeView.run.id, format).then((text) => {
+                  void navigator.clipboard.writeText(text);
+                });
+              }}
+              files={
+                recipeView && !openPanel && filesOpen && !empty && paneFiles.length > 0 ? (
+                  <FilesPane
+                    artifact={artifact}
+                    messages={run.messages}
+                    files={paneFiles}
+                    onOpen={setArtifact}
+                    onBack={() => setArtifact(null)}
+                    readFile={readChatFile}
+                    readImage={readChatImage}
+                    fileActions={fileActions}
+                    scratch={fileActions?.scratch}
+                    onClose={() => setFilesOpen(false)}
+                  />
+                ) : null
+              }
+            >
             {empty ? (
               <HomeView desk={{
                 projects, chats: conversations, threads: homeFacts.threads, night: homeFacts.night,
@@ -2815,7 +2827,9 @@ export default function App() {
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
-              column
+              column={!recipeView}
+              fill={!!recipeView}
+              hideTitle={!!recipeView}
               scrollRef={scroll.ref}
               footer={
                 <>
@@ -2872,6 +2886,7 @@ export default function App() {
                     notices={run.notices}
                     stepLimit={run.stepLimit}
                     maxSteps={run.maxSteps}
+                    quiet={!!recipeView}
                     onContinue={continueRun}
                     error={run.error}
                     turnEdits={run.turnEdits}
@@ -2920,7 +2935,7 @@ export default function App() {
               )}
             </ScreenFrame>
             )}
-            </Box>
+            </RecipeChatShell>
             {openPanel && (
               <PluginPanelPane
                 entry={openPanel}
@@ -2933,7 +2948,7 @@ export default function App() {
                 onClose={() => setOpenPanel(null)}
               />
             )}
-            {!openPanel && filesOpen && !empty && (
+            {!openPanel && filesOpen && !empty && !recipeView && (
               <FilesPane
                 artifact={artifact}
                 messages={run.messages}
