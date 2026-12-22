@@ -678,6 +678,55 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         thread_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
         PRIMARY KEY (idea_id, project_id)
     );"#,
+    // v40: recipe framework — manifests, resumable runs, typed artifacts, revisions.
+    r#"
+    CREATE TABLE recipes (
+        id            TEXT PRIMARY KEY,
+        version       TEXT NOT NULL,
+        source        TEXT NOT NULL,
+        folder_path   TEXT NOT NULL,
+        manifest_json TEXT NOT NULL,
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        installed_at  TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+    );
+    CREATE TABLE recipe_runs (
+        id              TEXT PRIMARY KEY,
+        recipe_id       TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        title           TEXT NOT NULL,
+        mode            TEXT NOT NULL DEFAULT 'full',
+        current_stage   TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'in_progress',
+        params_json     TEXT NOT NULL DEFAULT '{}',
+        exclude_sleep   INTEGER NOT NULL DEFAULT 1,
+        exclude_global_memory INTEGER NOT NULL DEFAULT 1,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+    );
+    CREATE INDEX idx_recipe_runs_recipe ON recipe_runs(recipe_id, updated_at);
+    CREATE INDEX idx_recipe_runs_conv ON recipe_runs(conversation_id);
+    CREATE TABLE recipe_stage_artifacts (
+        id           TEXT PRIMARY KEY,
+        run_id       TEXT NOT NULL REFERENCES recipe_runs(id) ON DELETE CASCADE,
+        stage_id     TEXT NOT NULL,
+        artifact_key TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        version      INTEGER NOT NULL DEFAULT 1,
+        updated_at   TEXT NOT NULL,
+        UNIQUE(run_id, stage_id, artifact_key)
+    );
+    CREATE TABLE recipe_revisions (
+        id            TEXT PRIMARY KEY,
+        run_id        TEXT NOT NULL REFERENCES recipe_runs(id) ON DELETE CASCADE,
+        stage_id      TEXT NOT NULL,
+        action_type   TEXT NOT NULL,
+        rationale     TEXT NOT NULL,
+        diff_json     TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        created_at    TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

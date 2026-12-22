@@ -1,0 +1,22 @@
+Outrein
+Copyright (c) Michael Lynn
+
+This product includes the Carnegie Mellon Pronouncing Dictionary (CMUdict),
+gzipped at src-tauri/prosody/cmudict.dict.gz.
+
+Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+   The contents of this file are deemed to be source code.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in
+   the documentation and/or other materials provided with the
+   distribution.
+
+The full CMUdict notice is in src-tauri/prosody/CMUDICT-LICENSE.txt.

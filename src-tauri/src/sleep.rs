@@ -244,6 +244,7 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
             continue;
         }
         if opts.excluded_chats.contains(&c.id)
+            || crate::recipes::excludes_sleep(conn, &c.id)
             || project_id
                 .as_ref()
                 .is_some_and(|p| opts.excluded_projects.contains(p))

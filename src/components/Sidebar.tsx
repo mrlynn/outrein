@@ -19,6 +19,7 @@ import AddIcon from "@mui/icons-material/AddRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
+import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
@@ -55,7 +56,7 @@ function Eyebrow({ children, action }: { children: React.ReactNode; action?: Rea
 }
 
 
-export type Section = "explore" | "compare" | "test" | "runs" | "chat";
+export type Section = "explore" | "compare" | "test" | "runs" | "chat" | "recipes";
 
 /** Lab and learning sections, shown when Settings › General › Show Lab and learning is on. */
 const LAB_NAV: { id: Section; label: string; hint: string; Icon: typeof ChatIcon }[] = [
@@ -560,6 +561,7 @@ export function Sidebar({
       <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flexShrink: 0 }}>
         {onNewChat && <NavRow label="New chat" hint="⌘N" Icon={ChatIcon} active={false} onClick={onNewChat} />}
         <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
+        <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
         <Box
           sx={{
             display: "flex",

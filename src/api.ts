@@ -3,6 +3,7 @@ import type { NewsSettings, NewsFeed } from "./morning/news";
 import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { TokenLens } from "./tokens/lens";
+import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
 export type VramFit = "fits" | "tight" | "spill";
@@ -3559,6 +3560,25 @@ export const api = {
       onEvent: channel,
     });
   },
+  listRecipes: () => invoke<RecipeInfo[]>("list_recipes"),
+  validateRecipe: (id: string) => invoke<{ ok: boolean; issues: { level: string; message: string }[] }>("validate_recipe", { id }),
+  startRecipeRun: (recipeId: string, mode: "preview" | "full", params?: Record<string, unknown>, model?: string | null) =>
+    invoke<RecipeRunView>("start_recipe_run", { recipeId, mode, params: params ?? {}, model: model ?? null }),
+  listRecipeRuns: (recipeId?: string) => invoke<RecipeRun[]>("list_recipe_runs", { recipeId: recipeId ?? null }),
+  getRecipeRun: (id: string) => invoke<RecipeRunView>("get_recipe_run", { id }),
+  recipeRunForChat: (conversationId: string) => invoke<RecipeRunView | null>("recipe_run_for_chat", { conversationId }),
+  pauseRecipeRun: (id: string) => invoke<RecipeRun>("pause_recipe_run", { id }),
+  resumeRecipeRun: (id: string) => invoke<RecipeRun>("resume_recipe_run", { id }),
+  deleteRecipeRun: (id: string) => invoke<void>("delete_recipe_run", { id }),
+  approveRecipeStage: (id: string) => invoke<RecipeRun>("approve_recipe_stage", { id }),
+  approveRecipeEdit: (runId: string, index: number, text?: string) =>
+    invoke<RecipeRunView>("approve_recipe_edit", { runId, index, text: text ?? null }),
+  rejectRecipeEdit: (runId: string, index: number) => invoke<RecipeRunView>("reject_recipe_edit", { runId, index }),
+  restoreRecipeRevision: (runId: string, revisionId: string) =>
+    invoke<RecipeRunView>("restore_recipe_revision", { runId, revisionId }),
+  exportRecipePoem: (runId: string, format: "sms" | "card", title?: string) =>
+    invoke<string>("export_recipe_poem", { runId, format, title: title ?? null }),
+  analyzeMeterLines: (lines: string[], form?: string) => invoke<MeterReport>("analyze_meter_lines", { lines, form: form ?? null }),
 };
 
 export function formatBytes(n: number): string {
