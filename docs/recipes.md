@@ -34,7 +34,7 @@ The Poetry Studio side pane shows:
 
 - a stage stepper
 - the draft with a meter strip of beats per line (a filled pip is a stressed beat)
-- a green, amber, or red dot and a plain hint such as "One extra beat near the end"
+- a status mark for each line: a circle labeled On, a diamond labeled Close, or a triangle labeled Off, plus a plain hint such as "This line runs short for the form"
 - a Story Map: movements, a thread grid, and a stanza list
 - approval cards for arc edits, with restore from a revision
 - export as Messages text or a 5×7 printable card

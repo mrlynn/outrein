@@ -10,7 +10,10 @@ describe("PoetryStudio", () => {
     render(<PoetryStudio view={SAMPLE_RUN_VIEW} initialTab="draft" />);
     expect(screen.getByText("Poetry Studio")).toBeTruthy();
     expect(screen.getAllByText(/The morning light across the bay/).length).toBeGreaterThan(0);
-    expect(screen.getAllByLabelText("This line sits on the beat.").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("On. This line sits on the beat.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Off").length).toBeGreaterThan(0);
+    expect(screen.getByText("This line runs short for the form.")).toBeTruthy();
+    expect(screen.getByText("The line endings do not follow the rhyme scheme.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Story Map" }));
     expect(screen.getByText("Movements")).toBeTruthy();
     expect(screen.getByText("Threads")).toBeTruthy();

@@ -151,7 +151,8 @@ fn scan_text(text: &str, form: &str) -> Value {
     serde_json::to_value(report).unwrap_or(Value::Null)
 }
 
-/// Sample used by Preview: two original common-meter stanzas.
+/// Sample used by Preview: one stanza on the beat, then a draft with two
+/// lines off the form and a rhyme miss, so the strip can show those states.
 pub fn preview_sample() -> &'static str {
     "The morning light across the bay\n\
      Still holds the turning tide\n\
@@ -159,9 +160,9 @@ pub fn preview_sample() -> &'static str {
      And walked the road beside\n\
      \n\
      You left a cup beside the stair\n\
-     The tea gone cold and still\n\
-     I learned the shape of missing there\n\
-     And named it as I will"
+     The tea gone cold\n\
+     I learned the shape of missing there beside the glass\n\
+     And named the empty chair"
 }
 
 pub fn seed_preview(conn: &Connection, run_id: &str) -> AppResult<()> {
@@ -633,17 +634,53 @@ mod tests {
     use crate::recipes;
 
     #[test]
-    fn preview_sample_scans_as_common_meter() {
-        let report = prosody::analyze_text(preview_sample(), "common_meter");
-        assert_eq!(report.lines.len(), 8);
+    fn preview_sample_scans_with_off_beat_lines_and_a_rhyme_miss() {
+        let sample = preview_sample();
+        let blocks: Vec<&str> = sample.split("\n\n").map(str::trim).collect();
+        assert_eq!(blocks.len(), 2);
+        let first = prosody::analyze_text(blocks[0], "common_meter");
+        assert_eq!(first.lines.len(), 4);
         assert!(
-            report.lines.iter().all(|l| l.status == "ok"),
+            first.lines.iter().all(|l| l.status == "ok"),
             "{:?}",
-            report
+            first
                 .lines
                 .iter()
                 .map(|l| (&l.text, &l.status, l.syllables))
                 .collect::<Vec<_>>()
+        );
+        assert_eq!(first.rhyme.status, "ok");
+
+        let second = prosody::analyze_text(blocks[1], "common_meter");
+        assert_eq!(second.lines.len(), 4);
+        let off: Vec<_> = second
+            .lines
+            .iter()
+            .filter(|l| l.status == "off")
+            .map(|l| l.text.as_str())
+            .collect();
+        assert_eq!(
+            off,
+            vec![
+                "The tea gone cold",
+                "I learned the shape of missing there beside the glass"
+            ]
+        );
+        assert_eq!(second.lines[1].hint, "This line runs short for the form.");
+        assert_eq!(
+            second.lines[2].hint,
+            "This line is off the pattern for the form."
+        );
+        assert_eq!(second.rhyme.status, "off");
+        assert_eq!(
+            second.rhyme.hint,
+            "The line endings do not follow the rhyme scheme."
+        );
+        assert!(
+            second
+                .lines
+                .iter()
+                .all(|l| !l.hint.chars().any(|c| c.is_ascii_digit()))
         );
     }
 
