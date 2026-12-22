@@ -577,7 +577,10 @@ impl App {
                 review.verify_output.unwrap_or_default()
             )),
             ChatEvent::Notice { text } => self.write(&format!("\n{text}\n")),
-            ChatEvent::StepLimit { steps } => self.write(&format!(
+            ChatEvent::StepLimit { stuck: Some(_), .. } => {
+                self.write("\nSend a hint, or switch models, to try another way.\n")
+            }
+            ChatEvent::StepLimit { steps, .. } => self.write(&format!(
                 "\nStep limit ({steps}). Send a follow-up to continue.\n"
             )),
             ChatEvent::Finished { cancelled, .. } => {

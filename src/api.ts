@@ -1307,8 +1307,8 @@ export type ChatEvent =
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }
   | { event: "verification"; data: { verification: RunCompletion["verification"] } }
-  /** The turn used its tool-step limit without a final answer. */
-  | { event: "stepLimit"; data: { steps: number } }
+  /** The turn used its tool-step limit without a final answer, or `stuck` says why the guard stopped it. */
+  | { event: "stepLimit"; data: { steps: number; stuck?: Stuck } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
   | { event: "changesetResolved"; data: { review: ChangesetView } }
   | { event: "planReady"; data: { plan: PlanView } }
@@ -1316,6 +1316,15 @@ export type ChatEvent =
   | { event: "suggesting"; data?: undefined }
   | { event: "suggestion"; data: { suggestion: NextStepSuggestion } }
   | { event: "finished"; data: { tokensPerSecond: number | null; cancelled: boolean; completion?: RunCompletion } };
+
+/** What the loop and stall guard saw (guard.rs). */
+export type StuckKind = "repeat" | "similar" | "circle" | "failing" | "malformed" | "runaway";
+
+/** Why the guard stopped a turn, in a plain sentence. */
+export interface Stuck {
+  kind: StuckKind;
+  text: string;
+}
 
 /** A next message offered in the composer when a turn ends. Never sent on its own. */
 export interface NextStepSuggestion {

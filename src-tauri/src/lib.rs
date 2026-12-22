@@ -36,6 +36,7 @@ mod gitops;
 mod goal;
 mod goalfolder;
 mod grounding;
+mod guard;
 pub mod headless;
 mod hooks;
 mod huggingface;

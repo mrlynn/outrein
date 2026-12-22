@@ -4,7 +4,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import WorkIcon from "@mui/icons-material/HandymanOutlined";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type ApprovalHint, type Decision, type Message, type TurnEdit, type TurnVersions } from "../api";
+import { modelName, type ApprovalHint, type Decision, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
 import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel, splitThink } from "./MessageBubble";
 import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
@@ -14,6 +14,7 @@ import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { INTERRUPTED_STEP } from "../recipes/types";
+import { StuckNote, type StuckActions } from "./StuckNote";
 import { ChatPip, type ChatPose } from "../art/PipScene";
 
 interface Props {
@@ -30,6 +31,9 @@ interface Props {
   notices: string[];
   /** Set when the last turn stopped at its tool-step limit. Shows Continue. */
   stepLimit?: number | null;
+  /** Set when the last turn got stuck and was stopped. Shows ways to go on. */
+  stuck?: Stuck | null;
+  stuckActions?: StuckActions;
   /** Sends a short message so the agent picks up where it stopped. */
   onContinue?: () => void;
   error?: string | null;
@@ -336,6 +340,8 @@ export function MessageList({
   approvalHints,
   notices,
   stepLimit,
+  stuck,
+  stuckActions,
   onContinue,
   error,
   turnEdits = [],
@@ -566,6 +572,7 @@ export function MessageList({
           {n}
         </InlineNote>
       ))}
+      {!busy && stuck && stuckActions && <StuckNote stuck={stuck} actions={stuckActions} />}
       {!busy && stepLimit != null && onContinue && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: -1, mb: 2 }}>
           <Button size="small" variant="contained" disableElevation onClick={onContinue}>

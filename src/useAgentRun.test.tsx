@@ -192,3 +192,28 @@ it("preserves the outcome notice and flags incomplete output without treating it
   expect(ended).toHaveBeenCalledWith(expect.objectContaining({ failed: true, cancelled: false }));
   unsubscribe();
 });
+
+it("keeps a stuck turn's note through a visit to another chat, until it is put away", async () => {
+  const hook = mount();
+  const pending = startNewChat(hook, "stuck");
+  save(msg("u", "stuck", "user", "Fix the build"), "started");
+  const text = "I stopped because the same step kept repeating.";
+  emit("stuck", { event: "notice", data: { text } });
+  emit("stuck", { event: "stepLimit", data: { steps: 4, stuck: { kind: "repeat", text } } });
+  await act(async () => runs.get("stuck")!.done());
+  await act(() => pending);
+  expect(hook.result.current.stuck?.kind).toBe("repeat");
+  expect(hook.result.current.stepLimit).toBeNull();
+  // Said once, in the note.
+  expect(hook.result.current.notices).toEqual([]);
+
+  await act(async () => hook.rerender({ id: "other" }));
+  expect(hook.result.current.stuck).toBeNull();
+  await act(async () => hook.rerender({ id: "stuck" }));
+  expect(hook.result.current.stuck?.kind).toBe("repeat");
+
+  act(() => hook.result.current.dismissStuck());
+  await act(async () => hook.rerender({ id: "other" }));
+  await act(async () => hook.rerender({ id: "stuck" }));
+  expect(hook.result.current.stuck).toBeNull();
+});

@@ -60,7 +60,7 @@ A failed run is labelled with why it ended:
 | --- | --- |
 | `fail` | The agent finished, but the check failed. |
 | `step limit` | The turn used its tool steps (the task's `maxSteps`) without finishing. |
-| `loop stop` | The loop guard stopped the turn: the same call with the same result four times. |
+| `loop stop` | The [loop guard](adaptive-harness/guard.md) stopped the turn, such as for the same call with the same result four times. |
 | `timeout` | The turn ran past the task's `timeoutSecs`. |
 | `error` | The run itself failed, for example the model isn't installed. |
 

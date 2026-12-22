@@ -3,8 +3,8 @@
 //!
 //! In the app there is no step limit by default: a turn runs until the model
 //! answers, like Claude Code and Codex, and the person has Stop and approval
-//! cards. What ends a stuck turn instead is [`Repeats`]: the same call giving
-//! the same result again and again. Unattended runs (Goal mode, headless)
+//! cards. What ends a stuck turn instead is [`Guard`](crate::guard::Guard),
+//! which counts repeats with [`Repeats`] here and other loops of its own. Unattended runs (Goal mode, headless)
 //! have nobody to press Stop, so they keep a budget.
 
 use rusqlite::Connection;
@@ -248,15 +248,6 @@ pub fn generation_recovery_nudge() -> String {
     "\n\nYour previous response exhausted its output budget. Its text and all proposed tool calls were discarded; none of those calls executed. Resume from the last confirmed tool results. This recovery response has at most 2,048 output tokens (or your lower configured limit). Take one small step: emit exactly one tool call, then wait for its result. Do not generate a batch or repeat calls within the response. If the task is already complete, give a concise final answer. Completion still requires the configured acceptance check.".into()
 }
 
-/// The system prompt's order for the last step of a turn stopped for looping.
-pub fn loop_nudge() -> String {
-    "\n\nYou have been repeating the same tool calls and getting the same results, so tools are off for this step. \
-     Reply to the user with a short summary under these headings: **Done** (what you did and found), \
-     **Left to do** (what still isn't finished), and **Next** (the step you'd take first, different from what you were repeating). \
-     The user can press Continue to let you carry on."
-        .into()
-}
-
 /// The system prompt's order after a step that came back with no text and
 /// no tool call. A small model sometimes ends a turn that way, which would
 /// leave the person (or a headless run) with an empty answer.
@@ -270,11 +261,6 @@ pub fn empty_nudge() -> String {
 /// True when a step's reply, with any thinking removed, says nothing.
 pub fn is_empty_reply(answer: &str) -> bool {
     crate::think::strip(answer).trim().is_empty()
-}
-
-/// The note under a turn stopped for looping.
-pub fn loop_notice() -> String {
-    "Stopped because the agent kept making the same calls and getting the same results. It summarized where it got to.".into()
 }
 
 /// A reminder for the system prompt as the limit nears. With no steps left
