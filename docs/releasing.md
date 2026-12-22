@@ -23,6 +23,16 @@ The workflow builds one universal macOS app and attaches `Outrein.dmg`, `outrein
 
 `--dry-run` prints every step and changes nothing.
 
+## After a failed release
+
+If the Release workflow fails after the tag is already on origin, leave that tag in place and cut the next patch. `v0.5.0` is such a tag: it exists, and it has no GitHub release. After the updater-artifact fix is on `main`:
+
+```sh
+npm run release -- 0.5.1 --publish
+```
+
+Do not reuse `0.5.0` or move the `v0.5.0` tag. The script refuses a version whose tag already exists.
+
 ## Dry run
 
 ```
