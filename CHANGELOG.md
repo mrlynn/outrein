@@ -4,20 +4,20 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 - `npm run release` cuts a version from the repo root: it checks `main`, drafts changelog notes if needed, sets the version, tags, and can watch the Release workflow and publish the draft.
 - The Update ready sheet shows release notes as formatted text: headings, bullets, bold, italic, inline code, and links that open in the default browser.
 - Outrein can update itself with Tauri's updater. It checks quietly after launch and every few hours, **Check for Updates…** is in the Outrein menu, and a downloaded update waits in the sidebar until you choose **Restart to Update**. Settings › General can turn automatic checks and downloads off. The command line never updates. Users on 0.3.0 install the first updater-enabled release by hand once; later versions can update in the app. See [docs/updater.md](docs/updater.md).
 - Runs lists every saved turn of a chat, and opens one turn at a time. Allow, Always allow, Deny, and Stop on an approval card are permission steps with how long the card waited. Tool results keep how long the tool ran, so the waterfall widths match. Export JSON saves the open trace.
 - The macOS app icon is rebuilt from a 1024 px master with Lanczos downscales, so Pip stays sharp in Cmd+Tab, the Dock, Finder and Spotlight. `npm run icons` regenerates every size.
 
-### A guided first run
 
 - **Pip shows you in.** The first time Outrein opens, Pip asks what to call you, what you came to do and how you like your answers, while the app checks the engine, this Mac and the models you already have, and shows each result as it lands. Your answers go into Settings › Memory, on this Mac, so models know them from the first chat. Skip it at any point; Show Welcome… in ⌘K brings it back.
 - **Models you already have.** Outrein looks where Ollama, LM Studio, oMLX, Hugging Face tools, llama.cpp, Jan and GPT4All keep models, and in folders you add. The built-in engine links a GGUF it can run instead of copying it, so it takes no extra space. For the rest it says why: MLX weights, a missing file, or a model only Ollama can read.
 - **Or a first download**, picked for this Mac's memory, free disk and what you came to do. The questions go on while it downloads, and you can go in early: it keeps downloading, and Home shows how far it is.
 - **The model says hello.** The last screen is the model's own first words on your Mac, with how fast it ran, and prompts that fit what you came for.
 
-### Model hub
 
 - Explore is now the **Model hub**, in the sidebar for everyone (⌘1), not only with Lab and learning on. A list sits beside the model's page, so you can look through models without losing your place.
 - **Discover** searches GGUF models on Hugging Face and sizes each one against the memory this Mac has for models. What doesn't fit is held back until you ask for it. Filter by tools, images, reasoning and coding; sort by recommended, trending, downloads, likes or newest. Browsing leaves out uncensored re-uploads and merges and shows each model once; a search shows them, marked.
@@ -91,7 +91,8 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.4.0...HEAD
 [0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0
