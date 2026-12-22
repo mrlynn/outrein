@@ -12,6 +12,7 @@ import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
+import { INTERRUPTED_STEP } from "../recipes/types";
 import { ChatPip, type ChatPose } from "../art/PipScene";
 
 interface Props {
@@ -335,7 +336,11 @@ export function MessageList({
         // A running turn, or one waiting on an approval, shows every step.
         const live = !!work && busy && work.start === lastUser;
         const asking = !!work && messages.slice(work.start, work.end + 1).some((x) => x.toolCalls?.some((c) => awaiting.has(c.id)));
-        const folded = !!work && !live && !asking && foldWork !== flipped.has(work.userId);
+        const interrupted = !!work && messages.slice(work.start, work.end + 1).some((x) => {
+          if (x.role === "tool" && x.content === INTERRUPTED_STEP) return true;
+          return !!x.toolCalls?.some((c) => !messages.some((r) => r.role === "tool" && r.toolCallId === c.id));
+        });
+        const folded = !!work && !live && !asking && !interrupted && foldWork !== flipped.has(work.userId);
         const toggle = work
           ? () =>
               setFlipped((f) => {

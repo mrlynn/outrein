@@ -1027,6 +1027,93 @@ pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Saved on a tool call whose result never arrived, so the chat can open again.
+pub const INTERRUPTED_TOOL: &str = "This step didn't finish. Retry?";
+
+/// Writes a failed tool result for every assistant tool call that has none.
+/// Safe to call twice: a call that already has a result is left alone.
+pub fn recover_interrupted_tools(conn: &Connection, conversation_id: &str) -> AppResult<usize> {
+    let messages = list_messages(conn, conversation_id)?;
+    let mut answered = std::collections::HashSet::new();
+    for message in &messages {
+        if let Some(id) = &message.tool_call_id {
+            answered.insert(id.clone());
+        }
+    }
+    let mut recovered = 0;
+    for message in &messages {
+        if message.role != "assistant" {
+            continue;
+        }
+        let Some(calls) = &message.tool_calls else {
+            continue;
+        };
+        for call in calls {
+            if !answered.insert(call.id.clone()) {
+                continue;
+            }
+            insert_message_with(
+                conn,
+                conversation_id,
+                "tool",
+                INTERRUPTED_TOOL,
+                None,
+                MessageExtras {
+                    tool_call_id: Some(call.id.clone()),
+                    tool_name: Some(call.name.clone()),
+                    tool_ok: Some(false),
+                    ..Default::default()
+                },
+            )?;
+            recovered += 1;
+        }
+    }
+    Ok(recovered)
+}
+
+/// Tool results sit immediately after the assistant call they answer.
+/// A recovered result is appended later in the table; the model still needs
+/// it next to the call.
+pub fn messages_with_tool_results_in_order(messages: &[Message]) -> Vec<Message> {
+    let mut by_id = std::collections::HashMap::new();
+    let mut call_ids = std::collections::HashSet::new();
+    for message in messages {
+        if let Some(calls) = &message.tool_calls {
+            for call in calls {
+                call_ids.insert(call.id.clone());
+            }
+        }
+        if message.role == "tool"
+            && let Some(id) = &message.tool_call_id
+        {
+            by_id.entry(id.clone()).or_insert(message);
+        }
+    }
+    let mut ordered = Vec::with_capacity(messages.len());
+    let mut placed = std::collections::HashSet::new();
+    for message in messages {
+        if message.role == "tool"
+            && message
+                .tool_call_id
+                .as_ref()
+                .is_some_and(|id| call_ids.contains(id))
+        {
+            continue;
+        }
+        ordered.push(message.clone());
+        if let Some(calls) = &message.tool_calls {
+            for call in calls {
+                if placed.insert(call.id.clone())
+                    && let Some(result) = by_id.get(&call.id)
+                {
+                    ordered.push((*result).clone());
+                }
+            }
+        }
+    }
+    ordered
+}
+
 pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at,
@@ -1533,5 +1620,39 @@ mod tests {
         assert!(!token_lens_enabled("off"));
         assert!(token_lens_enabled(""));
         assert!(token_lens_enabled("on"));
+    }
+
+    #[test]
+    fn dangling_tool_call_is_marked_interrupted_once() {
+        let conn = mem();
+        let chat = create_conversation(&conn, Some("ollama::qwen4:latest".into()), None).unwrap();
+        insert_message_with(
+            &conn,
+            &chat.id,
+            "assistant",
+            "Applying the edit.",
+            Some("ollama::qwen4:latest"),
+            MessageExtras {
+                tool_calls: Some(vec![StoredToolCall {
+                    id: "apply0".into(),
+                    name: "apply_edit".into(),
+                    arguments: serde_json::json!({"index": 0}),
+                    parse_error: None,
+                    diff: None,
+                    note: None,
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(recover_interrupted_tools(&conn, &chat.id).unwrap(), 1);
+        assert_eq!(recover_interrupted_tools(&conn, &chat.id).unwrap(), 0);
+        let messages = list_messages(&conn, &chat.id).unwrap();
+        let result = messages
+            .iter()
+            .find(|m| m.tool_call_id.as_deref() == Some("apply0"))
+            .unwrap();
+        assert_eq!(result.content, INTERRUPTED_TOOL);
+        assert_eq!(result.tool_ok, Some(false));
     }
 }

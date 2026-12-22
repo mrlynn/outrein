@@ -17,6 +17,7 @@ import ImageIcon from "@mui/icons-material/ImageOutlined";
 import MemoryIcon from "@mui/icons-material/BookmarkAddedOutlined";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { toDataUrl } from "../ui/images";
+import { INTERRUPTED_STEP } from "../recipes/types";
 import GitIcon from "@mui/icons-material/CallSplitOutlined";
 import AppsIcon from "@mui/icons-material/AppsOutlined";
 import TouchAppIcon from "@mui/icons-material/TouchAppOutlined";
@@ -391,7 +392,8 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
   const [open, setOpen] = useState(false);
   const allowRef = useRef<HTMLButtonElement>(null);
   const { verb, object, Icon } = describeCall(call);
-  const state = awaitingApproval ? "ask" : result ? (result.toolOk ? "ok" : "fail") : running ? "running" : "idle";
+  const interrupted = !awaitingApproval && !running && (!result || result.content === INTERRUPTED_STEP);
+  const state = awaitingApproval ? "ask" : interrupted ? "fail" : result ? (result.toolOk ? "ok" : "fail") : running ? "running" : "idle";
 
   // A call can be asked about twice (branch, then the edit), so refocus on each ask.
   useEffect(() => {
@@ -445,6 +447,11 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                   : askLine(call, model)}
             </Typography>
           </Box>
+        )}
+        {interrupted && (
+          <Typography sx={{ px: 1.25, pt: 0.75, pb: 0.25, fontSize: 14, color: "var(--oh-label)" }}>
+            {INTERRUPTED_STEP}
+          </Typography>
         )}
         {!awaitingApproval && (
           <Box

@@ -167,6 +167,49 @@ export function stanzaOpening(s: StanzaRecord): string {
   return s.opening_line ?? s.openingLine ?? stanzaText(s).split("\n")[0] ?? "";
 }
 
-export function stanzaMeter(s: StanzaRecord): MeterReport | null {
-  return s.meter_report ?? s.meterReport ?? null;
+const BEAT_CAP = 48;
+
+function asStatus(value: unknown): MeterStatus {
+  return value === "close" || value === "off" ? value : "ok";
 }
+
+/** A meter report the strip can draw. Strings and partial objects return null. */
+export function asMeterReport(value: unknown): MeterReport | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<MeterReport> & { lines?: unknown };
+  if (!Array.isArray(raw.lines)) return null;
+  const lines: LineScan[] = [];
+  for (const item of raw.lines) {
+    if (!item || typeof item !== "object") continue;
+    const line = item as Partial<LineScan>;
+    const beats = Array.isArray(line.beats) ? line.beats.slice(0, BEAT_CAP).map((b) => !!b) : [];
+    lines.push({
+      text: typeof line.text === "string" ? line.text : "",
+      syllables: typeof line.syllables === "number" ? line.syllables : beats.length,
+      beats,
+      status: asStatus(line.status),
+      hint: typeof line.hint === "string" ? line.hint : "",
+      oovWords: Array.isArray(line.oovWords) ? line.oovWords.filter((w) => typeof w === "string") : [],
+      words: Array.isArray(line.words) ? line.words : [],
+    });
+  }
+  const rhymeRaw = raw.rhyme && typeof raw.rhyme === "object" ? raw.rhyme : null;
+  return {
+    detectedForm: typeof raw.detectedForm === "string" ? raw.detectedForm : "",
+    lines,
+    rhyme: {
+      scheme: typeof rhymeRaw?.scheme === "string" ? rhymeRaw.scheme : "",
+      status: asStatus(rhymeRaw?.status),
+      hint: typeof rhymeRaw?.hint === "string" ? rhymeRaw.hint : "",
+    },
+    overall: asStatus(raw.overall),
+    hint: typeof raw.hint === "string" ? raw.hint : "",
+  };
+}
+
+export function stanzaMeter(s: StanzaRecord): MeterReport | null {
+  return asMeterReport(s.meter_report ?? s.meterReport);
+}
+
+/** Shown when a tool call was saved and the app stopped before its result. */
+export const INTERRUPTED_STEP = "This step didn't finish. Retry?";

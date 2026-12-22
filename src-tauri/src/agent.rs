@@ -745,7 +745,8 @@ fn saved_reply(raw: &str, prompt_mode: bool) -> (String, Vec<ToolCall>) {
 
 /// Converts saved messages into what Ollama expects.
 fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
-    messages
+    let ordered = db::messages_with_tool_results_in_order(messages);
+    ordered
         .iter()
         .map(|m| ChatMessage {
             role: m.role.clone(),
@@ -847,7 +848,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     }
 
     let (user_message, (workspace, scratch), profile, is_first) = {
+        // A previous run can die after the tool call is saved and before its
+        // result. Close that gap before this turn's user message is stored.
+        let live = state.running.lock().unwrap().contains_key(&conv);
         let conn = state.db.lock().unwrap();
+        if !live {
+            db::recover_interrupted_tools(&conn, &conv)?;
+        }
         let is_first = db::list_messages(&conn, &conv)?.is_empty();
         let m = db::insert_message_with(
             &conn,
@@ -3375,6 +3382,20 @@ async fn run_one(
     {
         permission = Permission::Ask;
     }
+    // Approval cards own queued arc edits. Chat text is not a card press, and
+    // waiting on the tool Ask here would hang if the window never answers.
+    if call.name == "apply_edit" {
+        let waiting = {
+            let conn = state.db.lock().unwrap();
+            crate::poetry::edits_await_cards(&conn, ctx.conv)
+        };
+        if waiting {
+            return Ok((
+                false,
+                format!("Error: {}", crate::poetry::EDITS_AWAIT_CARDS),
+            ));
+        }
+    }
     // Computer use: find the app, refuse the ones that can never be used,
     // and ask before the first use of an app in this chat. That card is
     // this call's approval too.
@@ -3590,14 +3611,25 @@ async fn run_one(
             ),
         }
     } else if poetry_call {
-        let conn = state.db.lock().unwrap();
-        crate::poetry::run(
-            &conn,
-            &state.data_dir,
-            ctx.conv,
-            &call.name,
-            &call.arguments,
-        )
+        // Dictionary load and the scan stay off the database lock's first touch,
+        // and a scan that overruns returns instead of holding the chat open.
+        crate::prosody::warm();
+        let started = Instant::now();
+        let outcome = {
+            let conn = state.db.lock().unwrap();
+            crate::poetry::run(
+                &conn,
+                &state.data_dir,
+                ctx.conv,
+                &call.name,
+                &call.arguments,
+            )
+        };
+        if started.elapsed() > std::time::Duration::from_secs(15) {
+            (false, "This step didn't finish. Retry?".into())
+        } else {
+            outcome
+        }
     } else if wiki_call {
         let dir = {
             let conn = state.db.lock().unwrap();

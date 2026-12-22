@@ -5,10 +5,10 @@ import { StoryMap } from "./StoryMap";
 import { CARD_SX } from "../ui/surfaces";
 import {
   artifactPayload,
+  asMeterReport,
   stanzaMeter,
   stanzaText,
   type ArcEdit,
-  type MeterReport,
   type RecipeRunView,
   type StanzaMap,
 } from "../recipes/types";
@@ -32,11 +32,12 @@ export function PoetryStudio({
   onApproveStage?: () => void;
   initialTab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab ?? (view.pendingEdit?.edits?.length ? "arc" : "draft"));
+  const pendingEdits = Array.isArray(view.pendingEdit?.edits) ? view.pendingEdit.edits : [];
+  const [tab, setTab] = useState<Tab>(initialTab ?? (pendingEdits.length ? "arc" : "draft"));
   const map = artifactPayload<StanzaMap>(view, "ShapedMap") ?? artifactPayload<StanzaMap>(view, "StanzaMap");
-  const form = artifactPayload<{ initial_meter_report?: MeterReport; initialMeterReport?: MeterReport }>(view, "PoemForm");
+  const form = artifactPayload<{ initial_meter_report?: unknown; initialMeterReport?: unknown }>(view, "PoemForm");
   const report = useMemo(() => {
-    const fromForm = form?.initial_meter_report ?? form?.initialMeterReport;
+    const fromForm = asMeterReport(form?.initial_meter_report ?? form?.initialMeterReport);
     if (map?.stanzas?.length) {
       const lines = map.stanzas.flatMap((s) => stanzaMeter(s)?.lines ?? []);
       if (lines.length) {
@@ -47,13 +48,13 @@ export function PoetryStudio({
           rhyme: first?.rhyme ?? { scheme: "", status: "ok" as const, hint: "" },
           overall: first?.overall ?? "ok",
           hint: first?.hint ?? "",
-        } satisfies MeterReport;
+        };
       }
     }
-    return fromForm ?? null;
+    return fromForm;
   }, [form, map]);
 
-  const edits = view.pendingEdit?.edits ?? [];
+  const edits = pendingEdits.filter((edit) => edit && typeof edit === "object");
 
   return (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", minWidth: 0, bgcolor: "var(--oh-content)" }}>
@@ -177,18 +178,20 @@ function EditCard({
   onReject?: (index: number) => void;
 }) {
   const text = edit.proposed_text ?? edit.proposedText;
+  const action = typeof edit.action === "string" && edit.action.trim() ? edit.action : "edit";
+  const meter = asMeterReport(edit.meter_report);
   return (
     <Box sx={{ ...CARD_SX, p: 1.5 }}>
       <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
-        {edit.action.replace("_", " ")}
+        {action.replace("_", " ")}
       </Typography>
       <Typography sx={{ fontSize: 14, mt: 0.5 }}>{edit.rationale}</Typography>
       {text && (
         <Typography sx={{ whiteSpace: "pre-wrap", mt: 1, fontFamily: "ui-serif, Palatino, serif", fontSize: 15 }}>{text}</Typography>
       )}
-      {edit.meter_report && (
+      {meter && (
         <Box sx={{ mt: 1 }}>
-          <MeterStrip report={edit.meter_report} compact />
+          <MeterStrip report={meter} compact />
         </Box>
       )}
       <Box sx={{ display: "flex", gap: 1, mt: 1.25 }}>

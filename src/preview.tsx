@@ -84,6 +84,7 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeSidePane } from "./components/RecipeSidePane";
 import { SAMPLE_RECIPES, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
+import { hungPoetryMessages, hungView } from "./recipes/hang-fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
@@ -1624,6 +1625,7 @@ type Screen =
   | "recipe-runs"
   | "poetry-run"
   | "poetry-map"
+  | "poetry-recovered"
   | "welcome"
   | "welcome-empty"
   | "quick-ask"
@@ -1745,6 +1747,7 @@ function screenFromHash(): Screen {
     case "recipe-runs":
     case "poetry-run":
     case "poetry-map":
+    case "poetry-recovered":
     case "lessons":
     case "lesson":
     case "chat":
@@ -1909,6 +1912,7 @@ function sectionFor(screen: Screen): Section {
       return "recipes";
     case "poetry-run":
     case "poetry-map":
+    case "poetry-recovered":
       return "chat";
     case "lessons":
     case "lesson":
@@ -2469,6 +2473,10 @@ function PreviewScreens() {
   const projectsScreen = longName || screen === "new-project-long" || screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-measure" || screen === "project-review" || screen === "project-nights";
   const searchRef = useRef<HTMLInputElement>(null);
   const chrome = useChromeState();
+  useEffect(() => {
+    if (screen !== "poetry-recovered") return;
+    document.querySelector("[data-message-id='a-apply']")?.scrollIntoView({ block: "center" });
+  }, [screen]);
   return (
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: 272, flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
@@ -2790,6 +2798,22 @@ function PreviewScreens() {
               />
             </ScreenFrame>
             <RecipeSidePane view={screen === "poetry-map" ? { ...SAMPLE_RUN_VIEW, pendingEdit: { edits: [] } } : SAMPLE_RUN_VIEW} initialTab={screen === "poetry-map" ? "map" : screen === "poetry-run" ? "draft" : undefined} />
+          </Box>
+        )}
+        {screen === "poetry-recovered" && (
+          <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+            <ScreenFrame title="Poetry recipe explanation" active column footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message" />}>
+              <MessageList
+                messages={hungPoetryMessages()}
+                streamingText={null}
+                streamingModel="ollama::qwen4:latest"
+                awaiting={new Set()}
+                notices={[]}
+                onDecide={() => {}}
+                foldWork={false}
+              />
+            </ScreenFrame>
+            <RecipeSidePane view={hungView()} initialTab="arc" />
           </Box>
         )}
         {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure" || screen === "runs-cost" || screen === "runs-assumptions" || screen === "runs-turns" || screen === "runs-approval") && (

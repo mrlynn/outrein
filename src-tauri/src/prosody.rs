@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,23 @@ pub struct AnalyzeInput {
 
 struct Dict {
     words: HashMap<String, Vec<String>>,
+}
+
+/// Decompress the dictionary before a scan takes the database lock.
+pub fn warm() {
+    let _ = dict();
+}
+
+const MAX_SCAN_LINES: usize = 80;
+const MAX_SCAN_CHARS: usize = 500;
+const SCAN_BUDGET: Duration = Duration::from_secs(8);
+
+fn capped_line(line: &str) -> String {
+    let trimmed = line.trim();
+    if trimmed.chars().count() <= MAX_SCAN_CHARS {
+        return trimmed.to_string();
+    }
+    trimmed.chars().take(MAX_SCAN_CHARS).collect()
 }
 
 fn dict() -> &'static Dict {
@@ -444,8 +462,18 @@ pub fn analyze_meter(input: &AnalyzeInput) -> MeterReport {
         .clone()
         .unwrap_or_else(|| default_rhyme(&form).to_string());
 
+    let lines: Vec<String> = input
+        .lines
+        .iter()
+        .take(MAX_SCAN_LINES)
+        .map(|line| capped_line(line))
+        .collect();
+    let deadline = Instant::now() + SCAN_BUDGET;
     let mut scans = Vec::new();
-    for (i, line) in input.lines.iter().enumerate() {
+    for (i, line) in lines.iter().enumerate() {
+        if Instant::now() > deadline {
+            break;
+        }
         let (words, beats, oov) = scan_line(line);
         let target = target_for_line(&pattern, i);
         let (status, hint) = line_status(&beats, target);
@@ -460,7 +488,7 @@ pub fn analyze_meter(input: &AnalyzeInput) -> MeterReport {
         });
     }
     let detected = detect_form(&scans);
-    let rhyme = rhyme_report(&input.lines, &rhyme_scheme);
+    let rhyme = rhyme_report(&lines, &rhyme_scheme);
     let off = scans.iter().filter(|l| l.status == "off").count();
     let close = scans.iter().filter(|l| l.status == "close").count();
     let (overall, hint) = if scans.is_empty() {
