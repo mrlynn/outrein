@@ -356,9 +356,24 @@ pub struct NightSummary {
     pub error: Option<String>,
     pub pending: usize,
     pub seen: bool,
+    /// Chats, messages and items from the saved report, when the night wrote one.
+    pub chats: Option<usize>,
+    pub messages: Option<usize>,
+    pub items: Option<usize>,
+}
+
+fn report_stat(report: &Option<String>, key: &str) -> Option<usize> {
+    let raw = report.as_ref()?;
+    let value: Value = serde_json::from_str(raw).ok()?;
+    value
+        .get("stats")
+        .and_then(|stats| stats.get(key))
+        .and_then(Value::as_u64)
+        .map(|n| n as usize)
 }
 
 fn summary_row(r: &rusqlite::Row) -> rusqlite::Result<NightSummary> {
+    let report: Option<String> = r.get(10)?;
     Ok(NightSummary {
         id: r.get(0)?,
         started_at: r.get(1)?,
@@ -370,12 +385,15 @@ fn summary_row(r: &rusqlite::Row) -> rusqlite::Result<NightSummary> {
         error: r.get(7)?,
         pending: r.get::<_, i64>(8)? as usize,
         seen: r.get::<_, Option<String>>(9)?.is_some(),
+        chats: report_stat(&report, "chats"),
+        messages: report_stat(&report, "messages"),
+        items: report_stat(&report, "items"),
     })
 }
 
 const SUMMARY_SQL: &str = "SELECT n.id, n.started_at, n.ended_at, n.trigger, n.status, n.model, n.summary, n.error,
         (SELECT COUNT(*) FROM sleep_proposals p WHERE p.night_id = n.id AND p.status IN ('pending', 'held')),
-        n.seen_at
+        n.seen_at, n.report
      FROM sleep_nights n";
 
 pub fn list_nights(conn: &Connection) -> AppResult<Vec<NightSummary>> {
@@ -1724,6 +1742,33 @@ mod tests {
         }
         assert_eq!(list_nights(&conn).unwrap().len(), 60);
         assert_eq!(archive_nights(&conn).unwrap().len(), 75);
+    }
+
+    #[test]
+    fn archive_includes_read_counts_from_the_saved_report() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO sleep_nights (id,started_at,trigger,status,model,summary,report) VALUES ('quiet','2026-12-22T03:13:00Z','idle','done','model','Nothing new to read.','{\"stats\":{\"chats\":0,\"messages\":0,\"items\":0}}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO sleep_nights (id,started_at,trigger,status,model,summary,report) VALUES ('busy','2026-12-22T04:21:00Z','manual','done','model','Read 12 chats.','{\"stats\":{\"chats\":12,\"messages\":640,\"items\":41}}')",
+            [],
+        )
+        .unwrap();
+        let nights = archive_nights(&conn).unwrap();
+        let busy = nights.iter().find(|n| n.id == "busy").unwrap();
+        let quiet = nights.iter().find(|n| n.id == "quiet").unwrap();
+        assert_eq!(
+            (busy.chats, busy.messages, busy.items),
+            (Some(12), Some(640), Some(41))
+        );
+        assert_eq!(
+            (quiet.chats, quiet.messages, quiet.items),
+            (Some(0), Some(0), Some(0))
+        );
     }
 
     fn temp_dir() -> PathBuf {

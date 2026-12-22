@@ -23,7 +23,7 @@ export function bucketNights(nights: NightSummary[], now = new Date()): NightBuc
     const d = new Date(night.startedAt);
     if (Number.isNaN(+d)) { get('undated', 'Undated').nights.push(night); continue; }
     if (d >= week) { get('this-week', 'This week', true).nights.push(night); continue; }
-    if (d >= lastWeek) { get('last-week', 'Last week', true).nights.push(night); continue; }
+    if (d >= lastWeek) { get('last-week', 'Last week').nights.push(night); continue; }
     const monthId = `${d.getFullYear()}-${d.getMonth()}`;
     const monthLabel = d.toLocaleDateString(undefined, { month: 'long' });
     if (d.getFullYear() === now.getFullYear()) {

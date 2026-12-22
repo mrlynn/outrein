@@ -1,4 +1,5 @@
 import { NightArchive } from "./NightArchive";
+import { dayOpenId } from "../sleep/nightDays";
 import { SynthesisIdeas } from "./SynthesisIdeas";
 import { KnowledgeBrowser } from "./KnowledgeBrowser";
 import { PipScene } from "../art/PipScene";
@@ -264,7 +265,7 @@ function showProposal(id: string) {
 
 function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMap }: Omit<Props, "initialTab" | "logbookFixture" | "onOpenProject">) {
   const [nights, setNights] = useState<NightSummary[] | null>(fixture?.nights ?? null);
-  const [selected, setSelected] = useState<string | null>(initialNight ?? fixture?.nights[0]?.id ?? null);
+  const [selected, setSelected] = useState<string | null>(initialNight ?? (fixture?.nights.length ? dayOpenId(fixture.nights) : null));
   const [detail, setDetail] = useState<NightDetail | null>(null);
   const [map, setMap] = useState<DreamMap | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -274,7 +275,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMa
     if (fixture) return;
     const list = await api.sleepNights(true).catch(() => []);
     setNights(list);
-    setSelected((cur) => (cur && list.some((n) => n.id === cur) ? cur : list[0]?.id ?? null));
+    setSelected((cur) => (cur && list.some((n) => n.id === cur) ? cur : dayOpenId(list)));
   }, [fixture]);
 
   const loadDetail = useCallback(
@@ -393,7 +394,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMa
       <Box
         component="nav"
         aria-label="Nights"
-        sx={{ width: 220, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)", overflowY: "auto", py: 2 }}
+        sx={{ width: 268, flexShrink: 0, borderRight: "0.5px solid var(--oh-separator)", display: "flex", flexDirection: "column", minHeight: 0, py: 2 }}
       >
         <Typography component="h2" sx={{ ...EYEBROW_SX, fontSize: 12, px: 2.25, pb: 1 }}>Nights</Typography>
         <NightArchive nights={nights ?? []} selected={selected} onSelect={setSelected} />
