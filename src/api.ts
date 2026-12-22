@@ -205,6 +205,46 @@ export interface LlamaStatus {
   logPath: string;
 }
 
+/** Where a model on this Mac was found. New places can be added, so treat unknown ones as "folder". */
+export type LocalSource = "engine" | "ollama" | "lmstudio" | "omlx" | "huggingface" | "llamacpp" | "jan" | "gpt4all" | "folder";
+
+/** A model already on this Mac (see src-tauri/src/localmodels.rs). */
+export interface LocalModel {
+  /** Stable between scans, and unique within one. */
+  id: string;
+  name: string;
+  source: LocalSource;
+  format: "gguf" | "mlx" | "safetensors";
+  kind: "chat" | "embedding" | "other";
+  /** The main file, or the folder of a model stored as safetensors. */
+  path: string;
+  files: string[];
+  sizeBytes: number;
+  quant: string | null;
+  arch: string | null;
+  /** owner/name on Hugging Face, when the folder says so. */
+  repo: string | null;
+  inEngine: boolean;
+  /** What the built-in engine calls it, when it has it. */
+  engineName: string | null;
+  /** Why the built-in engine can't run it; null means adoptLocalModel will work. */
+  problem: string | null;
+}
+
+export interface LocalScan {
+  models: LocalModel[];
+  /** Everywhere the scan looked, whether or not the folder exists. */
+  folders: { path: string; source: LocalSource; found: boolean; count: number }[];
+}
+
+export interface MachineFacts {
+  chip: string;
+  memoryBytes: number | null;
+  osVersion: string;
+  /** Free space where models are kept. */
+  freeBytes: number | null;
+}
+
 /** A Hugging Face download for the built-in engine (see ui/recommend.ts). */
 export interface GgufRequest {
   name: string;
@@ -3280,6 +3320,12 @@ export const api = {
     invoke<void>("rename_conversation", { id, title }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
+  machineFacts: () => invoke<MachineFacts>("machine_facts"),
+  scanLocalModels: () => invoke<LocalScan>("scan_local_models"),
+  /** Links a scanned GGUF into the built-in engine; returns the engine's name for it. */
+  adoptLocalModel: (id: string) => invoke<string>("adopt_local_model", { id }),
+  /** Adds or removes a folder the scan looks in; returns a fresh scan. */
+  setModelFolder: (path: string, included: boolean) => invoke<LocalScan>("set_model_folder", { path, included }),
   engineStatus: () => invoke<LlamaStatus>("engine_status"),
   engineAddModel: (path: string) => invoke<string>("engine_add_model", { path }),
   engineRemoveModel: (name: string) => invoke<void>("engine_remove_model", { name }),
