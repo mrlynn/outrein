@@ -18,6 +18,16 @@ export function recipeSummary(recipe: RecipeInfo): string {
   return recipe.summary?.trim() || recipe.description;
 }
 
+export function recipeOrigin(recipe: RecipeInfo): "Built in" | "Yours" | "Project" {
+  if (recipe.source === "user") return "Yours";
+  if (recipe.source === "project") return "Project";
+  return "Built in";
+}
+
+export function recipeCanRun(recipe: RecipeInfo): boolean {
+  return !recipe.problem?.trim();
+}
+
 export function recipeDuration(recipe: RecipeInfo): string {
   return recipe.duration?.trim() || DEFAULT_DURATION;
 }
@@ -100,7 +110,8 @@ export function formPresetKey(label: string): string {
 
 export function runTitleFromStarter(recipe: RecipeInfo, starter: RecipeStarter, values: Record<string, string>): string {
   const who = values.recipient?.trim();
-  if (who) return `Poem for ${who}`;
+  if (who && recipe.icon === "poetry") return `Poem for ${who}`;
+  if (who) return `${recipe.name}: ${who}`;
   if (starter.id === "draft") return `${recipe.name}: a draft`;
   return recipe.name;
 }

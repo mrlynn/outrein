@@ -16,6 +16,25 @@ describe("RecipeOverview", () => {
     expect(screen.getByRole("button", { name: /Bring a poem I wrote/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Pick a form first/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Begin" })).toBeTruthy();
+    expect(screen.getByText("Built in")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("offers Duplicate, and Delete only for a user copy", () => {
+    const onDuplicate = vi.fn();
+    const onDelete = vi.fn();
+    render(
+      <RecipeOverview
+        recipe={{ ...SAMPLE_RECIPES[0], id: "user.poetry-copy", name: "Poetry Assistant copy", source: "user", starter: false }}
+        onBack={() => {}}
+        onBegin={() => {}}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />,
+    );
+    expect(screen.getByText("Yours")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Duplicate" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
   it("composes the first message from the starter form", async () => {

@@ -85,7 +85,7 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeRunWorkspace } from "./components/RecipeRunWorkspace";
-import { SAMPLE_APPROVAL_VIEW, SAMPLE_INTENT_VIEW, SAMPLE_RECIPES, SAMPLE_RESUME_RUN, SAMPLE_RESUME_VIEW, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
+import { SAMPLE_APPROVAL_VIEW, SAMPLE_COPY, SAMPLE_GALLERY_RECIPES, SAMPLE_INTENT_VIEW, SAMPLE_MEETING, SAMPLE_RECIPES, SAMPLE_RESUME_RUN, SAMPLE_RESUME_VIEW, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
 import { isApprovePhrase } from "./recipes/guide";
 import { hungPoetryMessages, hungView } from "./recipes/hang-fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
@@ -1628,6 +1628,8 @@ type Screen =
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
+  | "recipe-overview-notes"
+  | "recipe-duplicate"
   | "recipe-starter"
   | "poetry-run"
   | "poetry-map"
@@ -1756,6 +1758,8 @@ function screenFromHash(): Screen {
     case "recipes":
     case "recipe-runs":
     case "recipe-overview":
+    case "recipe-overview-notes":
+    case "recipe-duplicate":
     case "recipe-starter":
     case "poetry-run":
     case "poetry-map":
@@ -1926,6 +1930,8 @@ function sectionFor(screen: Screen): Section {
     case "recipes":
     case "recipe-runs":
     case "recipe-overview":
+    case "recipe-overview-notes":
+    case "recipe-duplicate":
     case "recipe-starter":
       return "recipes";
     case "poetry-run":
@@ -2803,7 +2809,26 @@ function PreviewScreens() {
           />
         )}
         {screen === "recipes" && (
-          <RecipesGallery recipes={SAMPLE_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} />
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} />
+        )}
+        {screen === "recipe-overview-notes" && (
+          <RecipeOverview
+            recipe={SAMPLE_MEETING}
+            onBack={() => setScreen("recipes")}
+            onBegin={() => setScreen("recipes")}
+            onDuplicate={() => setScreen("recipe-duplicate")}
+          />
+        )}
+        {screen === "recipe-duplicate" && (
+          <RecipeOverview
+            recipe={SAMPLE_COPY}
+            onBack={() => setScreen("recipes")}
+            onBegin={() => setScreen("recipes")}
+            onDuplicate={() => {}}
+            onRename={() => {}}
+            onOpenFolder={() => {}}
+            onDelete={() => {}}
+          />
         )}
         {screen === "recipe-overview" && (
           <RecipeOverview

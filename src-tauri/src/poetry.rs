@@ -761,6 +761,7 @@ mod tests {
             json!({}),
             None,
             None,
+            None,
         )
         .unwrap();
         let (ok, out) = run(
@@ -785,6 +786,7 @@ mod tests {
             "full",
             json!({ "entry_mode": "new_idea", "form_preset": "common_meter" }),
             Some("ollama::qwen4:latest".into()),
+            None,
             None,
         )
         .unwrap();

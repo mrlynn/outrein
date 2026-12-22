@@ -3566,8 +3566,13 @@ export const api = {
   },
   listRecipes: () => invoke<RecipeInfo[]>("list_recipes"),
   validateRecipe: (id: string) => invoke<{ ok: boolean; issues: { level: string; message: string }[] }>("validate_recipe", { id }),
-  startRecipeRun: (recipeId: string, mode: "preview" | "full", params?: Record<string, unknown>, model?: string | null) =>
-    invoke<RecipeRunView>("start_recipe_run", { recipeId, mode, params: params ?? {}, model: model ?? null }),
+  duplicateRecipe: (id: string) => invoke<RecipeInfo>("duplicate_recipe", { id }),
+  deleteUserRecipe: (id: string) => invoke<void>("delete_user_recipe", { id }),
+  renameUserRecipe: (id: string, name: string) => invoke<RecipeInfo>("rename_user_recipe", { id, name }),
+  userRecipeFolder: (id: string) => invoke<string>("user_recipe_folder", { id }),
+  completeRecipeStage: (id: string) => invoke<RecipeRunView>("complete_recipe_stage", { id }),
+  startRecipeRun: (recipeId: string, mode: "preview" | "full", params?: Record<string, unknown>, model?: string | null, workspace?: string | null) =>
+    invoke<RecipeRunView>("start_recipe_run", { recipeId, mode, params: params ?? {}, model: model ?? null, workspace: workspace ?? null }),
   listRecipeRuns: (recipeId?: string) => invoke<RecipeRun[]>("list_recipe_runs", { recipeId: recipeId ?? null }),
   getRecipeRun: (id: string) => invoke<RecipeRunView>("get_recipe_run", { id }),
   recipeRunForChat: (conversationId: string) => invoke<RecipeRunView | null>("recipe_run_for_chat", { conversationId }),

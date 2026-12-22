@@ -18,6 +18,7 @@ export function RecipeRunChrome({
   onApproveAll,
   onReviewEach,
   onApproveStage,
+  onReadyStage,
   onResume,
 }: {
   view: RecipeRunView;
@@ -31,6 +32,7 @@ export function RecipeRunChrome({
   onApproveAll?: () => void;
   onReviewEach?: () => void;
   onApproveStage?: () => void;
+  onReadyStage?: () => void;
   onResume?: () => void;
 }) {
   const stages = recipeStages(view.recipe, view.stages);
@@ -103,6 +105,7 @@ export function RecipeRunChrome({
         onApproveAll={onApproveAll}
         onReviewEach={onReviewEach}
         onApproveStage={onApproveStage}
+        onReadyStage={onReadyStage}
         onReturn={onReturn}
       />
     </Box>
@@ -122,6 +125,7 @@ export function RecipeRunWorkspace({
   onApproveAll,
   onReviewEach,
   onApproveStage,
+  onReadyStage,
   onResume,
   onApprove,
   onReject,
@@ -142,6 +146,7 @@ export function RecipeRunWorkspace({
   onApproveAll?: () => void;
   onReviewEach?: () => void;
   onApproveStage?: () => void;
+  onReadyStage?: () => void;
   onResume?: () => void;
   onApprove?: (index: number, text?: string) => void;
   onReject?: (index: number) => void;
@@ -166,6 +171,7 @@ export function RecipeRunWorkspace({
         onApproveAll={onApproveAll}
         onReviewEach={onReviewEach}
         onApproveStage={onApproveStage}
+        onReadyStage={onReadyStage}
         onResume={onResume}
       />
       <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: { xs: "column", md: "row" } }}>

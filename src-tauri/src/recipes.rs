@@ -31,23 +31,21 @@ const FORBIDDEN_KEYS: &[&str] = &[
     "eval",
 ];
 
-const BUILTIN_POETRY_JSON: &str = include_str!("../recipes/builtin.poetry-assistant/recipe.json");
-const BUILTIN_POETRY_SYSTEM: &str =
-    include_str!("../recipes/builtin.poetry-assistant/prompts/system.md");
-const BUILTIN_POETRY_SKILL: &str =
-    include_str!("../recipes/builtin.poetry-assistant/skills/poetry/SKILL.md");
-const BUILTIN_INTENT: &str =
-    include_str!("../recipes/builtin.poetry-assistant/skills/intent/SKILL.md");
-const BUILTIN_FORM: &str = include_str!("../recipes/builtin.poetry-assistant/skills/form/SKILL.md");
-const BUILTIN_MAP: &str =
-    include_str!("../recipes/builtin.poetry-assistant/skills/stanza-map/SKILL.md");
-const BUILTIN_ARC: &str =
-    include_str!("../recipes/builtin.poetry-assistant/skills/arc-shaping/SKILL.md");
-const BUILTIN_POLISH: &str =
-    include_str!("../recipes/builtin.poetry-assistant/skills/polish/SKILL.md");
-
 /// Built-in tools a recipe may name, besides its own declared tools.
-const HARNESS_TOOLS: &[&str] = &["load_skill"];
+const HARNESS_TOOLS: &[&str] = &["load_skill", "save_stage_result"];
+
+const FILE_TOOLS: &[&str] = &[
+    "list_dir",
+    "glob",
+    "grep",
+    "search_code",
+    "read_file",
+    "search_replace",
+    "write_file",
+    "run_shell",
+];
+
+pub const SAVE_STAGE_RESULT: &str = "save_stage_result";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +238,15 @@ pub struct RecipeInfo {
     pub estimated_context: u32,
     pub panel: Option<Panel>,
     pub parameters: Vec<Parameter>,
+    /// Plain-language problem when this recipe cannot run. Empty when it can.
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// Folder on disk for a user or project recipe. Built-ins have none.
+    #[serde(default)]
+    pub folder_path: Option<String>,
+    /// True when a run needs a workspace folder for file tools.
+    #[serde(default)]
+    pub needs_folder: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -318,6 +325,8 @@ pub struct LoadedRecipe {
     pub folder: Option<PathBuf>,
     pub system_prompt: String,
     pub skills: Vec<(String, String)>,
+    /// Set when the folder loaded far enough to list, but Validate failed.
+    pub problem: Option<String>,
 }
 
 pub fn parse_manifest(text: &str) -> Result<RecipeManifest, String> {
@@ -492,22 +501,8 @@ pub fn validate_manifest(
     ValidationReport { ok, issues }
 }
 
-fn builtin_poetry() -> LoadedRecipe {
-    let manifest = parse_manifest(BUILTIN_POETRY_JSON).expect("built-in poetry recipe parses");
-    LoadedRecipe {
-        manifest,
-        source: "builtin".into(),
-        folder: None,
-        system_prompt: BUILTIN_POETRY_SYSTEM.to_string(),
-        skills: vec![
-            ("poetry".into(), BUILTIN_POETRY_SKILL.into()),
-            ("intent".into(), BUILTIN_INTENT.into()),
-            ("form".into(), BUILTIN_FORM.into()),
-            ("stanza-map".into(), BUILTIN_MAP.into()),
-            ("arc-shaping".into(), BUILTIN_ARC.into()),
-            ("polish".into(), BUILTIN_POLISH.into()),
-        ],
-    }
+fn builtins() -> Vec<LoadedRecipe> {
+    crate::recipe_builtins::all()
 }
 
 fn load_folder(dir: &Path, source: &str) -> Result<LoadedRecipe, String> {
@@ -533,13 +528,19 @@ fn load_folder(dir: &Path, source: &str) -> Result<LoadedRecipe, String> {
             }
         }
     }
-    Ok(LoadedRecipe {
+    let mut loaded = LoadedRecipe {
         manifest,
         source: source.into(),
         folder: Some(dir.to_path_buf()),
         system_prompt,
         skills,
-    })
+        problem: None,
+    };
+    let report = validate_manifest(&loaded.manifest, &loaded.skills);
+    if !report.ok {
+        loaded.problem = Some(plain_problem(&report));
+    }
+    Ok(loaded)
 }
 
 fn scan_dir(root: &Path, source: &str) -> Vec<LoadedRecipe> {
@@ -549,30 +550,138 @@ fn scan_dir(root: &Path, source: &str) -> Vec<LoadedRecipe> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir()
-            && path.join("recipe.json").is_file()
-            && let Ok(loaded) = load_folder(&path, source)
-        {
-            out.push(loaded);
+        if !(path.is_dir() && path.join("recipe.json").is_file()) {
+            continue;
+        }
+        match load_folder(&path, source) {
+            Ok(loaded) => out.push(loaded),
+            Err(err) => out.push(broken_folder(&path, source, &err)),
         }
     }
     out
 }
 
-/// Built-in, then user library, then project. Later sources replace the same id.
+fn broken_folder(dir: &Path, source: &str, err: &str) -> LoadedRecipe {
+    let folder_name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "recipe".into());
+    let problem = if err.contains("executable") {
+        "This recipe folder includes a field that looks like code. Recipes may only hold JSON and Markdown.".into()
+    } else if err.contains("recipe.json") {
+        "This recipe's recipe.json could not be read. Open the folder and check the file.".into()
+    } else {
+        format!("This recipe could not be loaded. {err}")
+    };
+    LoadedRecipe {
+        manifest: RecipeManifest {
+            schema_version: SCHEMA_VERSION,
+            id: format!("{source}.{folder_name}"),
+            name: folder_name,
+            version: String::new(),
+            author: String::new(),
+            category: String::new(),
+            starter: false,
+            description: problem.clone(),
+            summary: problem.clone(),
+            duration: String::new(),
+            icon: String::new(),
+            outcome: String::new(),
+            privacy: Privacy {
+                local_only: true,
+                allow_web: false,
+                allow_shell: false,
+                exclude_sleep: true,
+                exclude_global_memory: true,
+            },
+            profile: ProfileSpec {
+                system_prompt_file: String::new(),
+                default_temperature: None,
+                recommended_min_ctx: None,
+                skills: vec![],
+            },
+            parameters: vec![],
+            starters: vec![],
+            tools: ToolsSpec {
+                allow: vec![],
+                ask: vec![],
+                deterministic: vec![],
+            },
+            stages: vec![Stage {
+                id: "unavailable".into(),
+                label: "Unavailable".into(),
+                summary: problem.clone(),
+                needs: problem.clone(),
+                action: None,
+                chips: vec![],
+                skill: None,
+                input_artifacts: vec![],
+                output_artifact: "None".into(),
+                approval_gate: false,
+                preview_supported: false,
+            }],
+            panel: None,
+        },
+        source: source.into(),
+        folder: Some(dir.to_path_buf()),
+        system_prompt: String::new(),
+        skills: vec![],
+        problem: Some(problem),
+    }
+}
+
+fn plain_problem(report: &ValidationReport) -> String {
+    let errors: Vec<&str> = report
+        .issues
+        .iter()
+        .filter(|i| i.level == "error")
+        .map(|i| i.message.as_str())
+        .collect();
+    if errors.is_empty() {
+        return "This recipe did not pass Validate.".into();
+    }
+    format!("This recipe cannot run yet. {}", errors.join(" "))
+}
+
+fn reserved_builtin_problem() -> String {
+    "This folder uses an id that belongs to a built-in recipe. Duplicate it to get a fresh id. Built-ins are never replaced.".into()
+}
+
+/// Built-in, then user library, then project.
+/// Later sources replace the same id, except a built-in id is never replaced.
+/// User copies always receive a fresh id, so they cannot shadow a built-in.
 pub fn discover(data_dir: &Path, workspace: Option<&Path>) -> Vec<LoadedRecipe> {
     let mut by_id = Vec::new();
-    let mut push = |loaded: LoadedRecipe| {
+    let builtin_ids: HashSet<String> = crate::recipe_builtins::ids().into_iter().collect();
+    let mut push = |mut loaded: LoadedRecipe| {
+        if loaded.source != "builtin" && builtin_ids.contains(&loaded.manifest.id) {
+            loaded.problem = Some(reserved_builtin_problem());
+            loaded.manifest.id = format!(
+                "{}.{}",
+                loaded.source,
+                loaded
+                    .folder
+                    .as_ref()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| loaded.manifest.id.clone())
+            );
+        }
         if let Some(i) = by_id
             .iter()
             .position(|r: &LoadedRecipe| r.manifest.id == loaded.manifest.id)
         {
+            if by_id[i].source == "builtin" {
+                return;
+            }
             by_id[i] = loaded;
         } else {
             by_id.push(loaded);
         }
     };
-    push(builtin_poetry());
+    for r in builtins() {
+        push(r);
+    }
     for r in scan_dir(&data_dir.join("recipes"), "user") {
         push(r);
     }
@@ -698,6 +807,16 @@ fn info_of(loaded: &LoadedRecipe) -> RecipeInfo {
         estimated_context: m.profile.recommended_min_ctx.unwrap_or(8192),
         panel: m.panel.clone(),
         parameters: m.parameters.clone(),
+        problem: loaded.problem.clone(),
+        folder_path: loaded
+            .folder
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string()),
+        needs_folder: m
+            .tools
+            .allow
+            .iter()
+            .any(|t| FILE_TOOLS.contains(&t.as_str())),
     }
 }
 
@@ -711,24 +830,36 @@ pub fn validate_id(
     id: &str,
 ) -> AppResult<ValidationReport> {
     let loaded = load(data_dir, workspace, id)?;
+    if let Some(problem) = loaded.problem.clone() {
+        return Ok(ValidationReport {
+            ok: false,
+            issues: vec![ValidationIssue {
+                level: "error".into(),
+                message: problem,
+            }],
+        });
+    }
     Ok(validate_manifest(&loaded.manifest, &loaded.skills))
 }
 
 pub fn install_builtins(conn: &Connection) -> AppResult<()> {
-    let loaded = builtin_poetry();
-    let report = validate_manifest(&loaded.manifest, &loaded.skills);
-    if !report.ok {
-        return Err(AppError::Other(format!(
-            "built-in recipe failed validation: {}",
-            report
-                .issues
-                .iter()
-                .map(|i| i.message.as_str())
-                .collect::<Vec<_>>()
-                .join("; ")
-        )));
+    for loaded in builtins() {
+        let report = validate_manifest(&loaded.manifest, &loaded.skills);
+        if !report.ok {
+            return Err(AppError::Other(format!(
+                "built-in recipe {} failed validation: {}",
+                loaded.manifest.id,
+                report
+                    .issues
+                    .iter()
+                    .map(|i| i.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )));
+        }
+        upsert_recipe(conn, &loaded)?;
     }
-    upsert_recipe(conn, &loaded)
+    Ok(())
 }
 
 fn upsert_recipe(conn: &Connection, loaded: &LoadedRecipe) -> AppResult<()> {
@@ -789,6 +920,7 @@ fn tighten_privacy(base: &Privacy, asked: Option<&Privacy>) -> Privacy {
 }
 
 /// Starts a preview or full run and opens a chat for it.
+#[allow(clippy::too_many_arguments)]
 pub fn start_run(
     conn: &Connection,
     data_dir: &Path,
@@ -797,9 +929,13 @@ pub fn start_run(
     params: Value,
     model: Option<String>,
     privacy: Option<Privacy>,
+    workspace: Option<String>,
 ) -> AppResult<RecipeRunView> {
     install_builtins(conn)?;
     let loaded = load(data_dir, None, recipe_id)?;
+    if let Some(problem) = &loaded.problem {
+        return Err(AppError::Other(problem.clone()));
+    }
     let report = validate_manifest(&loaded.manifest, &loaded.skills);
     if !report.ok {
         return Err(AppError::Other(
@@ -812,10 +948,21 @@ pub fn start_run(
                 .join(" "),
         ));
     }
+    let needs_folder = loaded
+        .manifest
+        .tools
+        .allow
+        .iter()
+        .any(|t| FILE_TOOLS.contains(&t.as_str()));
+    let mode = if mode == "preview" { "preview" } else { "full" };
+    if needs_folder && mode == "full" && workspace.as_deref().unwrap_or("").trim().is_empty() {
+        return Err(AppError::Other(
+            "Choose a folder before this recipe can begin.".into(),
+        ));
+    }
     upsert_recipe(conn, &loaded)?;
     let privacy = tighten_privacy(&loaded.manifest.privacy, privacy.as_ref());
-    let mode = if mode == "preview" { "preview" } else { "full" };
-    let conv = db::create_conversation(conn, model.clone(), None)?;
+    let conv = db::create_conversation(conn, model.clone(), workspace)?;
     let title = if mode == "preview" {
         format!("{} preview", loaded.manifest.name)
     } else {
@@ -1216,8 +1363,15 @@ pub fn bind_prompt(
         "Recipe: {}. Stage: {}. Mode: {}.\n",
         loaded.manifest.name, run.current_stage, run.mode
     ));
-    note.push_str("Never count syllables yourself. Call analyze_meter for every meter, stress or rhyme question.\n");
-    note.push_str("If the person types approve while edits are waiting, tell them to use the cards. Do not apply edits from chat.\n");
+    if loaded.manifest.id == POETRY_ID {
+        note.push_str("Never count syllables yourself. Call analyze_meter for every meter, stress or rhyme question.\n");
+        note.push_str("If the person types approve while edits are waiting, tell them to use the cards. Do not apply edits from chat.\n");
+    } else {
+        note.push_str(
+            "When this stage's work is done, call save_stage_result with a clear summary.\n",
+        );
+        note.push_str("If this stage waits for approval, stop after saving and ask the person to Approve this stage.\n");
+    }
     if let Some(stage) = stage
         && !stage.needs.trim().is_empty()
     {
@@ -1230,10 +1384,17 @@ pub fn bind_prompt(
             note.push_str("\n# Stage skill\n\n");
             note.push_str(body);
         }
-        note.push_str(&format!(
-            "\n\nSave this stage's result as `{}` with the recipe tools.\n",
-            stage.output_artifact
-        ));
+        if loaded.manifest.id == POETRY_ID {
+            note.push_str(&format!(
+                "\n\nSave this stage's result as `{}` with the recipe tools.\n",
+                stage.output_artifact
+            ));
+        } else {
+            note.push_str(&format!(
+                "\n\nSave this stage's result as `{}` with save_stage_result.\n",
+                stage.output_artifact
+            ));
+        }
     }
     let arts = artifacts(conn, &run.id)?;
     if !arts.is_empty() {
@@ -1260,6 +1421,9 @@ pub fn allowed_tools(
     if !allow.iter().any(|t| t == "load_skill") {
         allow.push("load_skill".into());
     }
+    if loaded.manifest.id != POETRY_ID && !allow.iter().any(|t| t == SAVE_STAGE_RESULT) {
+        allow.push(SAVE_STAGE_RESULT.into());
+    }
     Ok(Some(allow))
 }
 
@@ -1273,7 +1437,283 @@ pub fn tool_asks(conn: &Connection, data_dir: &Path, conversation_id: &str, tool
 }
 
 pub fn recipe_tool_defs() -> Vec<Value> {
-    crate::poetry::tool_defs()
+    let mut defs = crate::poetry::tool_defs();
+    defs.push(json!({
+        "type": "function",
+        "function": {
+            "name": SAVE_STAGE_RESULT,
+            "description": "Save this stage's result and move the run forward. Call this when the current stage's work is done. Pass a clear summary of what was agreed or written.",
+            "parameters": {
+                "type": "object",
+                "required": ["summary"],
+                "properties": {
+                    "summary": { "type": "string", "description": "What this stage produced, in plain language" },
+                    "details": { "type": "string", "description": "Optional longer text, such as a recap, draft, or report" }
+                }
+            }
+        }
+    }));
+    defs
+}
+
+/// Saves the current stage artifact from the model, then advances or waits.
+pub fn save_stage_result(
+    conn: &Connection,
+    data_dir: &Path,
+    conversation_id: &str,
+    args: &Value,
+) -> (bool, String) {
+    let Ok(Some(run)) = run_for_conversation(conn, conversation_id) else {
+        return (false, "Error: this chat is not a recipe run.".into());
+    };
+    match save_stage_result_for_run(conn, data_dir, &run, args) {
+        Ok(next) => (
+            true,
+            format!(
+                "Saved. Stage is now {}. Status: {}.",
+                next.current_stage, next.status
+            ),
+        ),
+        Err(e) => (false, format!("Error: {e}")),
+    }
+}
+
+fn save_stage_result_for_run(
+    conn: &Connection,
+    data_dir: &Path,
+    run: &RecipeRun,
+    args: &Value,
+) -> AppResult<RecipeRun> {
+    if run.status == "completed" || run.status == "paused" {
+        return Err(AppError::Other(
+            "this run is not waiting on a stage result".into(),
+        ));
+    }
+    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let stage = loaded
+        .manifest
+        .stages
+        .iter()
+        .find(|s| s.id == run.current_stage)
+        .ok_or_else(|| AppError::Other("current stage is missing".into()))?;
+    let summary = args
+        .get("summary")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if summary.is_empty() {
+        return Err(AppError::Other("save_stage_result needs a summary".into()));
+    }
+    let details = args
+        .get("details")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    save_artifact(
+        conn,
+        &run.id,
+        &stage.id,
+        &stage.output_artifact,
+        &json!({ "summary": summary, "details": details }),
+    )?;
+    try_advance(conn, data_dir, &run.id)
+}
+
+/// The person marks the current stage ready. Saves a short note if needed, then advances or waits.
+pub fn complete_stage(
+    conn: &Connection,
+    data_dir: &Path,
+    run_id: &str,
+) -> AppResult<RecipeRunView> {
+    let run = get_run(conn, run_id)?;
+    if run.status == "waiting_approval" {
+        approve_stage(conn, data_dir, run_id)?;
+        return run_view(conn, data_dir, run_id);
+    }
+    if artifact(conn, run_id, &{
+        let loaded = load(data_dir, None, &run.recipe_id)?;
+        loaded
+            .manifest
+            .stages
+            .iter()
+            .find(|s| s.id == run.current_stage)
+            .map(|s| s.output_artifact.clone())
+            .unwrap_or_default()
+    })?
+    .is_none()
+    {
+        save_stage_result_for_run(conn, data_dir, &run, &json!({ "summary": "Marked ready." }))?;
+    } else {
+        try_advance(conn, data_dir, run_id)?;
+    }
+    run_view(conn, data_dir, run_id)
+}
+
+fn slug_of(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "recipe".into()
+    } else {
+        trimmed
+    }
+}
+
+fn fresh_user_id(data_dir: &Path, name: &str) -> String {
+    let slug = slug_of(name);
+    for _ in 0..32 {
+        let id = format!("user.{}-{}", slug, &uuid::Uuid::new_v4().to_string()[..8]);
+        let folder = data_dir.join("recipes").join(&id);
+        if !folder.exists() && !crate::recipe_builtins::is_builtin_id(&id) {
+            return id;
+        }
+    }
+    format!("user.{}-{}", slug, uuid::Uuid::new_v4())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> AppResult<()> {
+    fs::create_dir_all(to).map_err(|e| AppError::Other(e.to_string()))?;
+    for entry in fs::read_dir(from).map_err(|e| AppError::Other(e.to_string()))? {
+        let entry = entry.map_err(|e| AppError::Other(e.to_string()))?;
+        let dest = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &dest)?;
+        } else {
+            fs::copy(entry.path(), dest).map_err(|e| AppError::Other(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_builtin_copy(id: &str, dest: &Path) -> AppResult<()> {
+    let files = crate::recipe_builtins::files(id)
+        .ok_or_else(|| AppError::Other(format!("no built-in recipe named `{id}`")))?;
+    for (rel, body) in files {
+        let path = dest.join(rel);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| AppError::Other(e.to_string()))?;
+        }
+        fs::write(path, body).map_err(|e| AppError::Other(e.to_string()))?;
+    }
+    Ok(())
+}
+
+fn rewrite_copy_manifest(dest: &Path, new_id: &str, new_name: &str) -> AppResult<()> {
+    let path = dest.join("recipe.json");
+    let text = fs::read_to_string(&path).map_err(|e| AppError::Other(e.to_string()))?;
+    let mut value: Value =
+        serde_json::from_str(&text).map_err(|e| AppError::Other(e.to_string()))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("id".into(), json!(new_id));
+        obj.insert("name".into(), json!(new_name));
+        obj.insert("starter".into(), json!(false));
+    }
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&value).map_err(|e| AppError::Other(e.to_string()))?,
+    )
+    .map_err(|e| AppError::Other(e.to_string()))?;
+    Ok(())
+}
+
+/// Copies any recipe into the user library with a fresh id. Never reuses a built-in id.
+pub fn duplicate_recipe(
+    data_dir: &Path,
+    workspace: Option<&Path>,
+    id: &str,
+) -> AppResult<RecipeInfo> {
+    let loaded = load(data_dir, workspace, id)?;
+    let new_id = fresh_user_id(data_dir, &loaded.manifest.name);
+    let new_name = format!("{} copy", loaded.manifest.name.trim());
+    let dest = data_dir.join("recipes").join(&new_id);
+    fs::create_dir_all(data_dir.join("recipes")).map_err(|e| AppError::Other(e.to_string()))?;
+    if loaded.source == "builtin" {
+        write_builtin_copy(&loaded.manifest.id, &dest)?;
+    } else if let Some(folder) = &loaded.folder {
+        copy_dir(folder, &dest)?;
+    } else {
+        return Err(AppError::Other("this recipe has no files to copy".into()));
+    }
+    rewrite_copy_manifest(&dest, &new_id, &new_name)?;
+    let copy = load_folder(&dest, "user").map_err(AppError::Other)?;
+    Ok(info_of(&copy))
+}
+
+pub fn delete_user_recipe(conn: &Connection, data_dir: &Path, id: &str) -> AppResult<()> {
+    let loaded = load(data_dir, None, id)?;
+    match loaded.source.as_str() {
+        "builtin" => {
+            return Err(AppError::Other(
+                "Built-in recipes cannot be deleted.".into(),
+            ));
+        }
+        "project" => {
+            return Err(AppError::Other(
+                "Project recipes cannot be deleted from here.".into(),
+            ));
+        }
+        "user" => {}
+        other => {
+            return Err(AppError::Other(format!(
+                "Recipes from `{other}` cannot be deleted."
+            )));
+        }
+    }
+    let folder = loaded
+        .folder
+        .ok_or_else(|| AppError::Other("this recipe has no folder to delete".into()))?;
+    fs::remove_dir_all(&folder).map_err(|e| AppError::Other(e.to_string()))?;
+    let _ = conn.execute("DELETE FROM recipes WHERE id = ?1", params![id]);
+    Ok(())
+}
+
+pub fn rename_user_recipe(data_dir: &Path, id: &str, name: &str) -> AppResult<RecipeInfo> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::Other("a recipe needs a name".into()));
+    }
+    let loaded = load(data_dir, None, id)?;
+    if loaded.source != "user" {
+        return Err(AppError::Other(
+            "Only recipes you own can be renamed.".into(),
+        ));
+    }
+    let folder = loaded
+        .folder
+        .ok_or_else(|| AppError::Other("this recipe has no folder".into()))?;
+    let path = folder.join("recipe.json");
+    let text = fs::read_to_string(&path).map_err(|e| AppError::Other(e.to_string()))?;
+    let mut value: Value =
+        serde_json::from_str(&text).map_err(|e| AppError::Other(e.to_string()))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("name".into(), json!(name));
+    }
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&value).map_err(|e| AppError::Other(e.to_string()))?,
+    )
+    .map_err(|e| AppError::Other(e.to_string()))?;
+    let renamed = load_folder(&folder, "user").map_err(AppError::Other)?;
+    Ok(info_of(&renamed))
+}
+
+pub fn user_recipe_folder(data_dir: &Path, id: &str) -> AppResult<PathBuf> {
+    let loaded = load(data_dir, None, id)?;
+    if loaded.source != "user" {
+        return Err(AppError::Other(
+            "Only recipes you own have a folder to open.".into(),
+        ));
+    }
+    loaded
+        .folder
+        .ok_or_else(|| AppError::Other("this recipe has no folder".into()))
 }
 
 #[cfg(test)]
@@ -1283,6 +1723,13 @@ mod tests {
 
     fn conn() -> Connection {
         db::open_in_memory().unwrap()
+    }
+
+    fn builtin_poetry() -> LoadedRecipe {
+        builtins()
+            .into_iter()
+            .find(|r| r.manifest.id == POETRY_ID)
+            .expect("built-in poetry recipe")
     }
 
     #[test]
@@ -1366,6 +1813,7 @@ mod tests {
             json!({ "entry_mode": "existing_draft", "form_preset": "common_meter" }),
             Some("ollama::test".into()),
             None,
+            None,
         )
         .unwrap();
         assert_eq!(view.run.mode, "preview");
@@ -1383,7 +1831,7 @@ mod tests {
     fn full_run_starts_at_intent_and_advances_when_artifact_lands() {
         let conn = conn();
         let dir = std::env::temp_dir();
-        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None).unwrap();
+        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None, None).unwrap();
         assert_eq!(view.run.current_stage, "intent");
         save_artifact(
             &conn,
@@ -1401,7 +1849,7 @@ mod tests {
     fn approval_gate_waits_instead_of_advancing() {
         let conn = conn();
         let dir = std::env::temp_dir();
-        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None).unwrap();
+        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None, None).unwrap();
         set_stage(&conn, &view.run.id, "arc_shaping").unwrap();
         save_artifact(
             &conn,
@@ -1442,6 +1890,7 @@ mod tests {
             folder: None,
             system_prompt: String::new(),
             skills: vec![],
+            problem: None,
         };
         let info = info_of(&loaded);
         assert_eq!(info.summary, "A quiet workflow.");
@@ -1457,7 +1906,7 @@ mod tests {
     fn rename_run_updates_title_on_an_existing_run() {
         let conn = conn();
         let dir = std::env::temp_dir();
-        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None).unwrap();
+        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None, None).unwrap();
         let renamed = rename_run(&conn, &view.run.id, "Poem for a friend").unwrap();
         assert_eq!(renamed.title, "Poem for a friend");
         let again = get_run(&conn, &view.run.id).unwrap();
@@ -1469,11 +1918,125 @@ mod tests {
     fn existing_run_row_still_loads_without_new_columns() {
         let conn = conn();
         let dir = std::env::temp_dir();
-        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None).unwrap();
+        let view = start_run(&conn, &dir, POETRY_ID, "full", json!({}), None, None, None).unwrap();
         let loaded = get_run(&conn, &view.run.id).unwrap();
         assert_eq!(loaded.id, view.run.id);
         assert_eq!(loaded.status, "in_progress");
         let listed = list_runs(&conn, None).unwrap();
         assert!(listed.iter().any(|r| r.id == view.run.id));
+    }
+
+    fn temp_data() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("outrein-recipes-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn each_builtin_passes_validate() {
+        let all = builtins();
+        assert!(all.len() >= 5, "expected the starter set");
+        for loaded in all {
+            let report = validate_manifest(&loaded.manifest, &loaded.skills);
+            assert!(report.ok, "{}: {:?}", loaded.manifest.id, report.issues);
+            assert!(
+                loaded
+                    .manifest
+                    .duration
+                    .chars()
+                    .all(|c| !c.is_ascii_digit())
+            );
+            for stage in &loaded.manifest.stages {
+                assert!(
+                    !stage
+                        .label
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_digit()),
+                    "{} stage label starts with a number",
+                    stage.label
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_creates_fresh_id_and_valid_copy() {
+        let dir = temp_data();
+        let copy = duplicate_recipe(&dir, None, POETRY_ID).unwrap();
+        assert_ne!(copy.id, POETRY_ID);
+        assert!(copy.id.starts_with("user."));
+        assert_eq!(copy.name, "Poetry Assistant copy");
+        assert_eq!(copy.source, "user");
+        assert!(copy.problem.is_none());
+        let report = validate_id(&dir, None, &copy.id).unwrap();
+        assert!(report.ok, "{:?}", report.issues);
+        let listed = list_info(&dir, None);
+        assert!(
+            listed
+                .iter()
+                .any(|r| r.id == POETRY_ID && r.source == "builtin")
+        );
+        assert!(listed.iter().any(|r| r.id == copy.id && r.source == "user"));
+        let again = duplicate_recipe(&dir, None, POETRY_ID).unwrap();
+        assert_ne!(again.id, copy.id);
+    }
+
+    #[test]
+    fn delete_refuses_builtins() {
+        let conn = conn();
+        let dir = temp_data();
+        let err = delete_user_recipe(&conn, &dir, POETRY_ID).unwrap_err();
+        assert!(err.to_string().contains("Built-in"));
+        let copy = duplicate_recipe(&dir, None, POETRY_ID).unwrap();
+        delete_user_recipe(&conn, &dir, &copy.id).unwrap();
+        assert!(load(&dir, None, &copy.id).is_err());
+        assert!(load(&dir, None, POETRY_ID).is_ok());
+    }
+
+    #[test]
+    fn invalid_user_recipe_stays_visible() {
+        let dir = temp_data();
+        let folder = dir.join("recipes").join("broken-notes");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("recipe.json"), "{ not json").unwrap();
+        let listed = list_info(&dir, None);
+        let broken = listed
+            .iter()
+            .find(|r| r.source == "user" && r.problem.is_some())
+            .expect("broken recipe listed");
+        assert!(
+            broken
+                .problem
+                .as_deref()
+                .unwrap()
+                .contains("could not be read")
+        );
+    }
+
+    #[test]
+    fn user_folder_cannot_shadow_a_builtin_id() {
+        let dir = temp_data();
+        let folder = dir.join("recipes").join("shadow");
+        fs::create_dir_all(folder.join("prompts")).unwrap();
+        fs::create_dir_all(folder.join("skills").join("intent")).unwrap();
+        let mut poetry = builtin_poetry().manifest;
+        poetry.name = "Shadow poetry".into();
+        fs::write(
+            folder.join("recipe.json"),
+            serde_json::to_string_pretty(&poetry).unwrap(),
+        )
+        .unwrap();
+        fs::write(folder.join("prompts/system.md"), "shadow").unwrap();
+        fs::write(folder.join("skills/intent/SKILL.md"), "shadow").unwrap();
+        let listed = list_info(&dir, None);
+        let builtin = listed.iter().find(|r| r.id == POETRY_ID).unwrap();
+        assert_eq!(builtin.source, "builtin");
+        assert_eq!(builtin.name, "Poetry Assistant");
+        assert!(
+            listed
+                .iter()
+                .any(|r| r.problem.as_deref().is_some_and(|p| p.contains("built-in")))
+        );
     }
 }

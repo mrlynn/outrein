@@ -12,6 +12,7 @@ export function RecipeNowCard({
   onApproveAll,
   onReviewEach,
   onApproveStage,
+  onReadyStage,
   onReturn,
 }: {
   view: RecipeRunView;
@@ -22,6 +23,7 @@ export function RecipeNowCard({
   onApproveAll?: () => void;
   onReviewEach?: () => void;
   onApproveStage?: () => void;
+  onReadyStage?: () => void;
   onReturn?: () => void;
 }) {
   const state = nowState(view, reviewingStageId);
@@ -54,6 +56,7 @@ export function RecipeNowCard({
         onApproveAll={onApproveAll}
         onReviewEach={onReviewEach}
         onApproveStage={onApproveStage}
+        onReadyStage={onReadyStage}
         onReturn={onReturn}
       />
       {state.chips.length > 0 && (
@@ -85,6 +88,7 @@ function NowActions({
   onApproveAll,
   onReviewEach,
   onApproveStage,
+  onReadyStage,
   onReturn,
 }: {
   state: NowState;
@@ -92,6 +96,7 @@ function NowActions({
   onApproveAll?: () => void;
   onReviewEach?: () => void;
   onApproveStage?: () => void;
+  onReadyStage?: () => void;
   onReturn?: () => void;
 }) {
   switch (state.kind) {
@@ -127,11 +132,20 @@ function NowActions({
     case "done":
       return null;
     case "now":
-      return state.actionLabel ? (
-        <Button variant="contained" onClick={onAction} sx={{ textTransform: "none", borderRadius: "10px", alignSelf: "flex-start" }}>
-          {state.actionLabel}
-        </Button>
-      ) : null;
+      return (
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+          {state.actionLabel ? (
+            <Button variant="contained" onClick={onAction} sx={{ textTransform: "none", borderRadius: "10px" }}>
+              {state.actionLabel}
+            </Button>
+          ) : null}
+          {onReadyStage ? (
+            <Button onClick={onReadyStage} sx={{ textTransform: "none" }}>
+              This stage is ready
+            </Button>
+          ) : null}
+        </Box>
+      );
     default: {
       const exhaustive: never = state.kind;
       return exhaustive;

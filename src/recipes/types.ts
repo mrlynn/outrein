@@ -91,6 +91,9 @@ export interface RecipeInfo {
   estimatedContext: number;
   panel?: { type: string; component?: string | null; title?: string | null } | null;
   parameters: RecipeParameter[];
+  problem?: string | null;
+  folderPath?: string | null;
+  needsFolder?: boolean;
 }
 
 export interface RecipeStage {

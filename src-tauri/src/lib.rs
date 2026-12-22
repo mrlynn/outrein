@@ -81,6 +81,7 @@ mod quickask;
 mod ratchet;
 mod ratchet_backlog;
 mod ratchet_project;
+mod recipe_builtins;
 pub mod recipes;
 mod releases;
 pub mod rename;
@@ -4096,12 +4097,48 @@ fn validate_recipe(state: State<'_, AppState>, id: String) -> AppResult<recipes:
 }
 
 #[tauri::command]
+fn duplicate_recipe(state: State<'_, AppState>, id: String) -> AppResult<recipes::RecipeInfo> {
+    recipes::duplicate_recipe(&state.data_dir, None, &id)
+}
+
+#[tauri::command]
+fn delete_user_recipe(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    recipes::delete_user_recipe(&state.db.lock().unwrap(), &state.data_dir, &id)
+}
+
+#[tauri::command]
+fn rename_user_recipe(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> AppResult<recipes::RecipeInfo> {
+    recipes::rename_user_recipe(&state.data_dir, &id, &name)
+}
+
+#[tauri::command]
+fn user_recipe_folder(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    recipes::user_recipe_folder(&state.data_dir, &id).map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn complete_recipe_stage(
+    app: tauri::AppHandle,
+    id: String,
+) -> AppResult<recipes::RecipeRunView> {
+    on_worker(app, move |state| {
+        recipes::complete_stage(&state.db.lock().unwrap(), &state.data_dir, &id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn start_recipe_run(
     app: tauri::AppHandle,
     recipe_id: String,
     mode: String,
     params: Option<serde_json::Value>,
     model: Option<String>,
+    workspace: Option<String>,
 ) -> AppResult<recipes::RecipeRunView> {
     on_worker_timeout(app, move |state| {
         prosody::warm();
@@ -4113,6 +4150,7 @@ async fn start_recipe_run(
             params.unwrap_or(serde_json::json!({})),
             model,
             None,
+            workspace,
         )
     })
     .await
@@ -6124,6 +6162,11 @@ pub fn run() {
             save_lesson_progress,
             list_recipes,
             validate_recipe,
+            duplicate_recipe,
+            delete_user_recipe,
+            rename_user_recipe,
+            user_recipe_folder,
+            complete_recipe_stage,
             start_recipe_run,
             list_recipe_runs,
             get_recipe_run,

@@ -1,7 +1,8 @@
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { Box, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
@@ -254,6 +255,8 @@ export default function App() {
   const [recipeRuns, setRecipeRuns] = useState<RecipeRun[]>([]);
   const [reviewingStageId, setReviewingStageId] = useState<string | null>(null);
   const [recipeApproveHint, setRecipeApproveHint] = useState(false);
+  const [recipeEpoch, setRecipeEpoch] = useState(0);
+  const [recipeDelete, setRecipeDelete] = useState<RecipeInfo | null>(null);
   const [studioTab, setStudioTab] = useState<"draft" | "map" | "arc" | undefined>(undefined);
   const [studioTabNonce, setStudioTabNonce] = useState(0);
   const [seen, setSeen] = useState<Section[]>(["chat"]);
@@ -1239,7 +1242,13 @@ export default function App() {
     title?: string,
   ) => {
     try {
-      let view = await api.startRecipeRun(recipe.id, mode, params, model || null);
+      let workspace: string | null = null;
+      if (recipe.needsFolder && mode === "full") {
+        const picked = await openDialog({ directory: true, multiple: false, title: "Choose a folder to review" });
+        if (typeof picked !== "string") return;
+        workspace = picked;
+      }
+      let view = await api.startRecipeRun(recipe.id, mode, params, model || null, workspace);
       if (title?.trim()) {
         const renamed = await api.renameRecipeRun(view.run.id, title.trim());
         view = { ...view, run: renamed };
@@ -1249,7 +1258,7 @@ export default function App() {
           id: view.run.conversationId,
           title: view.run.title,
           model: view.run.model ?? model ?? null,
-          workspace: null,
+          workspace,
           profileId: null,
           compareGroup: null,
           reviewEdits: null,
@@ -2562,10 +2571,27 @@ export default function App() {
                   setRecipeOverview(null);
                   setRecipeStarterId(null);
                 }}
-                onPreview={() => void startRecipe(recipeOverview, "preview")}
+                onPreview={recipeOverview.id === "builtin.poetry-assistant" || recipeOverview.panel?.component === "PoetryStudio" ? () => void startRecipe(recipeOverview, "preview") : undefined}
                 onBegin={({ params, message, title }: { starter: RecipeStarter; params: Record<string, unknown>; message: string; title: string }) => {
                   void startRecipe(recipeOverview, "full", params, message, title);
                 }}
+                onDuplicate={() => {
+                  void api.duplicateRecipe(recipeOverview.id).then((copy) => {
+                    setRecipeEpoch((n) => n + 1);
+                    setRecipeOverview(copy);
+                    setRecipeStarterId(null);
+                  }).catch((e: unknown) => setError(String(e)));
+                }}
+                onRename={recipeOverview.source === "user" ? (name) => {
+                  void api.renameUserRecipe(recipeOverview.id, name).then((next) => {
+                    setRecipeOverview(next);
+                    setRecipeEpoch((n) => n + 1);
+                  }).catch((e: unknown) => setError(String(e)));
+                } : undefined}
+                onOpenFolder={recipeOverview.source === "user" ? () => {
+                  void api.userRecipeFolder(recipeOverview.id).then((path) => revealItemInDir(path)).catch((e: unknown) => setError(String(e)));
+                } : undefined}
+                onDelete={recipeOverview.source === "user" ? () => setRecipeDelete(recipeOverview) : undefined}
               />
             ) : recipeRunsFor ? (
               <RecipeRunsView
@@ -2586,6 +2612,7 @@ export default function App() {
               />
             ) : (
               <RecipesGallery
+                key={recipeEpoch}
                 onOpen={(recipe) => {
                   setRecipeStarterId(null);
                   setRecipeOverview(recipe);
@@ -2595,8 +2622,44 @@ export default function App() {
                   selectChat(run.conversationId);
                   go("chat");
                 }}
+                onDuplicate={(recipe) => {
+                  void api.duplicateRecipe(recipe.id).then((copy) => {
+                    setRecipeEpoch((n) => n + 1);
+                    setRecipeOverview(copy);
+                    setRecipeStarterId(null);
+                  }).catch((e: unknown) => setError(String(e)));
+                }}
+                onOpenFolder={(recipe) => {
+                  void api.userRecipeFolder(recipe.id).then((path) => revealItemInDir(path)).catch((e: unknown) => setError(String(e)));
+                }}
+                onDelete={(recipe) => setRecipeDelete(recipe)}
               />
             )}
+            <Dialog open={!!recipeDelete} onClose={() => setRecipeDelete(null)}>
+              <DialogTitle>Delete this recipe?</DialogTitle>
+              <DialogContent>
+                <Typography sx={{ color: "var(--oh-label-2)" }}>
+                  {recipeDelete ? `${recipeDelete.name} will be removed from this Mac. Built-in recipes stay.` : ""}
+                </Typography>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setRecipeDelete(null)} sx={{ textTransform: "none" }}>Cancel</Button>
+                <Button
+                  color="error"
+                  onClick={() => {
+                    if (!recipeDelete) return;
+                    void api.deleteUserRecipe(recipeDelete.id).then(() => {
+                      setRecipeDelete(null);
+                      setRecipeOverview(null);
+                      setRecipeEpoch((n) => n + 1);
+                    }).catch((e: unknown) => setError(String(e)));
+                  }}
+                  sx={{ textTransform: "none" }}
+                >
+                  Delete
+                </Button>
+              </DialogActions>
+            </Dialog>
           </SectionHost>
         )}
         {learning && (
@@ -2694,13 +2757,16 @@ export default function App() {
                 onApproveStage={() => {
                   void api.approveRecipeStage(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
                 }}
+                onReadyStage={() => {
+                  void api.completeRecipeStage(recipeView.run.id).then(setRecipeView);
+                }}
                 onResume={() => {
                   void api.resumeRecipeRun(recipeView.run.id).then(() => api.getRecipeRun(recipeView.run.id).then(setRecipeView));
                 }}
               />
             )}
             <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
-            {recipeView && !openPanel && (
+            {recipeView && !openPanel && (recipeView.recipe.panel?.component === "PoetryStudio" || recipeView.recipe.id === "builtin.poetry-assistant") && (
               <RecipeSidePane
                 view={recipeView}
                 workSurface

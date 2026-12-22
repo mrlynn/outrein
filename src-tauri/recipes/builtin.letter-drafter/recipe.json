@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.letter-drafter",
+  "name": "Letter or email drafter",
+  "version": "1.0.0",
+  "author": "Outrein",
+  "category": "writing",
+  "starter": true,
+  "icon": "letter",
+  "summary": "Draft a letter or email in your own voice.",
+  "duration": "A short sitting",
+  "outcome": "A letter or email you can send, after you have read it once more.",
+  "description": "Name who it is for and what it must say. Shape the tone, draft, then read it through before you keep it.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.55,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": ["new_letter", "reply", "revise"],
+      "default": "new_letter"
+    }
+  ],
+  "starters": [
+    {
+      "id": "write",
+      "label": "Write a letter",
+      "promise": "Say who it is for and what it must accomplish.",
+      "params": { "entry_mode": "new_letter" },
+      "fields": [
+        { "key": "recipient", "label": "Who is it for?", "type": "text", "placeholder": "A colleague, a landlord, a friend" },
+        { "key": "purpose", "label": "What must it do?", "type": "textarea", "placeholder": "Ask, thank, decline, explain" },
+        { "key": "tone", "label": "Tone", "type": "chips", "options": ["Warm", "Plain", "Formal", "Firm"] }
+      ],
+      "message": "I would like to write a letter or email."
+    },
+    {
+      "id": "reply",
+      "label": "Reply to a message",
+      "promise": "Paste what you received. We will answer it without inventing facts.",
+      "params": { "entry_mode": "reply" },
+      "fields": [
+        { "key": "incoming", "label": "The message you received", "type": "textarea", "placeholder": "Paste the email or letter" },
+        { "key": "intent", "label": "What should the reply do?", "type": "textarea", "placeholder": "Accept, decline, ask for time, clarify" }
+      ],
+      "message": "I need to reply to a message."
+    },
+    {
+      "id": "revise",
+      "label": "Revise a draft I have",
+      "promise": "Paste the draft. We will keep your voice and tighten the rest.",
+      "params": { "entry_mode": "revise" },
+      "fields": [
+        { "key": "draft", "label": "Your draft", "type": "textarea", "placeholder": "Paste the letter or email" },
+        { "key": "wish", "label": "What should change?", "type": "chips", "options": ["Softer", "Firmer", "Shorter", "Clearer"] }
+      ],
+      "message": "I have a draft I would like to revise."
+    }
+  ],
+  "tools": {
+    "allow": [],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "purpose",
+      "label": "Purpose",
+      "summary": "Name who it is for, what it must say, and what it must not say.",
+      "needs": "Tell me who this is for, and the one thing it must accomplish.",
+      "action": { "label": "Share the purpose", "kind": "focus" },
+      "chips": ["It is a reply", "I need to decline", "I need to ask for something"],
+      "skill": "purpose",
+      "outputArtifact": "LetterPurpose",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "shape",
+      "label": "Shape",
+      "summary": "Agree the tone and the order of the points before any full draft.",
+      "needs": "Check the outline. Move a point, or change the tone, before we draft.",
+      "action": { "label": "Adjust the outline", "kind": "focus" },
+      "chips": ["Make it shorter", "Make it warmer", "Lead with the ask"],
+      "skill": "shape",
+      "inputArtifacts": ["LetterPurpose"],
+      "outputArtifact": "LetterShape",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "draft",
+      "label": "Draft",
+      "summary": "Write the letter in the person's voice, then take their edits.",
+      "needs": "Read the draft. Mark any line that does not sound like you.",
+      "action": { "label": "React to the draft", "kind": "focus" },
+      "chips": ["This sounds like me", "This line is too stiff", "Cut the opening"],
+      "skill": "draft",
+      "inputArtifacts": ["LetterShape"],
+      "outputArtifact": "LetterDraft",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "readthrough",
+      "label": "Read-through",
+      "summary": "Read it once more, then keep it when you could send it.",
+      "needs": "Read the letter once more. Approve this stage when you could send it.",
+      "action": { "label": "Read the letter", "kind": "focus" },
+      "skill": "read-through",
+      "inputArtifacts": ["LetterDraft"],
+      "outputArtifact": "FinalLetter",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

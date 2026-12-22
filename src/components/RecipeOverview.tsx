@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, InputBase, Typography } from "@mui/material";
 import LockIcon from "@mui/icons-material/LockOutlined";
-import AutoStoriesIcon from "@mui/icons-material/AutoStoriesOutlined";
-import MenuBookIcon from "@mui/icons-material/MenuBookOutlined";
 import { Page } from "./learn";
 import { CARD_SX } from "../ui/surfaces";
+import { recipeIcon } from "./RecipesGallery";
 import {
   composeStarterMessage,
+  recipeCanRun,
   recipeDuration,
+  recipeOrigin,
   recipeOutcome,
   recipeStages,
   recipeStarters,
@@ -24,6 +25,10 @@ export function RecipeOverview({
   onBack,
   onBegin,
   onPreview,
+  onDuplicate,
+  onDelete,
+  onOpenFolder,
+  onRename,
 }: {
   recipe: RecipeInfo;
   initialStarterId?: string | null;
@@ -31,14 +36,21 @@ export function RecipeOverview({
   onBack: () => void;
   onBegin: (payload: { starter: RecipeStarter; params: Record<string, unknown>; message: string; title: string }) => void;
   onPreview?: () => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  onOpenFolder?: () => void;
+  onRename?: (name: string) => void;
 }) {
   const starters = recipeStarters(recipe);
   const stages = recipeStages(recipe);
   const [starterId, setStarterId] = useState<string>(initialStarterId ?? starters[0]?.id ?? "begin");
   const starter = starters.find((s) => s.id === starterId) ?? starters[0];
   const [values, setValues] = useState<Record<string, string>>(initialValues ?? {});
+  const [editingName, setEditingName] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
-  const Icon = recipe.icon === "poetry" ? AutoStoriesIcon : MenuBookIcon;
+  const Icon = recipeIcon(recipe.icon);
+  const yours = recipe.source === "user";
+  const runnable = recipeCanRun(recipe);
 
   useEffect(() => {
     if (!initialStarterId) return;
@@ -68,11 +80,56 @@ export function RecipeOverview({
       title={recipe.name}
       subtitle={recipeSummary(recipe)}
       actions={
-        <Button onClick={onBack} sx={{ textTransform: "none" }}>
-          Recipes
-        </Button>
+        <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {onDuplicate && (
+            <Button onClick={onDuplicate} sx={{ textTransform: "none" }}>
+              Duplicate
+            </Button>
+          )}
+          {yours && onOpenFolder && (
+            <Button onClick={onOpenFolder} sx={{ textTransform: "none" }}>
+              Open folder
+            </Button>
+          )}
+          {yours && onDelete && (
+            <Button onClick={onDelete} sx={{ textTransform: "none", color: "var(--oh-danger, #d15b4a)" }}>
+              Delete
+            </Button>
+          )}
+          <Button onClick={onBack} sx={{ textTransform: "none" }}>
+            Recipes
+          </Button>
+        </Box>
       }
     >
+      {yours && onRename && (
+        <Box sx={{ mb: 1.5 }}>
+          {editingName ? (
+            <InputBase
+              autoFocus
+              defaultValue={recipe.name}
+              aria-label="Recipe name"
+              onBlur={(e) => {
+                setEditingName(false);
+                const next = e.target.value.trim();
+                if (next && next !== recipe.name) onRename(next);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                if (e.key === "Escape") setEditingName(false);
+              }}
+              sx={{ fontSize: 15, width: "100%", maxWidth: 360 }}
+            />
+          ) : (
+            <Button onClick={() => setEditingName(true)} sx={{ textTransform: "none", px: 0, color: "var(--oh-label-2)" }}>
+              Rename
+            </Button>
+          )}
+        </Box>
+      )}
+      {recipe.problem && (
+        <Typography sx={{ color: "var(--oh-danger, #d15b4a)", mb: 2, lineHeight: 1.45 }}>{recipe.problem}</Typography>
+      )}
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, mb: 2 }}>
         <Box
           aria-hidden
@@ -89,6 +146,7 @@ export function RecipeOverview({
           <Icon />
         </Box>
         <Box>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>{recipeOrigin(recipe)}</Typography>
           <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>{recipeDuration(recipe)}</Typography>
           <Typography sx={{ fontSize: 16, mt: 0.25 }}>{recipeOutcome(recipe)}</Typography>
         </Box>
@@ -123,7 +181,9 @@ export function RecipeOverview({
 
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, mb: 2.5, color: "var(--oh-label-2)" }}>
         <LockIcon sx={{ fontSize: 18, mt: 0.2 }} aria-hidden />
-        <Typography sx={{ fontSize: 14.5, lineHeight: 1.45 }}>{privacy} The poem stays on this Mac.</Typography>
+        <Typography sx={{ fontSize: 14.5, lineHeight: 1.45 }}>
+          {privacy} {recipe.privacy.localOnly ? "This run stays on this Mac." : "This run keeps the recipe's privacy settings."}
+        </Typography>
       </Box>
 
       <Typography sx={{ fontSize: 12.5, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 1.25 }}>
@@ -223,10 +283,10 @@ export function RecipeOverview({
           bgcolor: "var(--oh-content)",
         }}
       >
-        <Button variant="contained" onClick={begin} sx={{ textTransform: "none", borderRadius: "10px", px: 2.5 }}>
+        <Button variant="contained" onClick={begin} disabled={!runnable} sx={{ textTransform: "none", borderRadius: "10px", px: 2.5 }}>
           Begin
         </Button>
-        {onPreview && (
+        {onPreview && runnable && (
           <Button onClick={onPreview} sx={{ textTransform: "none" }}>
             See a sample
           </Button>
