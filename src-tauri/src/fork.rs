@@ -280,6 +280,7 @@ pub async fn run(
         assistant.tool_calls = Some(calls.clone());
         messages.push(assistant);
         for call in &calls {
+            let started_tool = std::time::Instant::now();
             let (ok, output) = run_hooked(
                 state,
                 &hook_list,
@@ -291,7 +292,12 @@ pub async fn run(
                 &mut overlay,
             )
             .await;
-            builder.tool_result(&call.function.name, ok, &output);
+            builder.tool_result(
+                &call.function.name,
+                ok,
+                &output,
+                Some(started_tool.elapsed().as_millis() as u64),
+            );
             let mut tool_message = ChatMessage::text("tool", output);
             tool_message.tool_name = Some(call.function.name.clone());
             messages.push(tool_message);

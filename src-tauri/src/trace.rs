@@ -554,16 +554,23 @@ pub fn record_abandoned(state: &crate::AppState, conv: &str, error: &str) {
     builder.abandon_turn(error);
 }
 
-pub fn record_tool_result(state: &crate::AppState, conv: &str, name: &str, ok: bool, output: &str) {
+pub fn record_tool_result(
+    state: &crate::AppState,
+    conv: &str,
+    name: &str,
+    ok: bool,
+    output: &str,
+    duration_ms: Option<u64>,
+) {
     let mut logs = state.trace_logs.lock().unwrap();
     let Some(builder) = logs.get_mut(conv) else {
         return;
     };
-    builder.tool_result(name, ok, output);
+    builder.tool_result(name, ok, output, duration_ms);
 }
 
 impl Builder {
-    pub fn tool_result(&mut self, name: &str, ok: bool, output: &str) {
+    pub fn tool_result(&mut self, name: &str, ok: bool, output: &str, duration_ms: Option<u64>) {
         let status = if ok { "ok" } else { "failed" };
         let kind = if name == "verify" {
             "verify"
@@ -575,7 +582,7 @@ impl Builder {
         } else {
             format!("Tool result · {name} · {status}")
         };
-        self.step(kind, title, clip(output, 8000), None);
+        self.step(kind, title, clip(output, 8000), duration_ms);
         if !ok {
             confirm_sent_back(&mut self.steps, name, output);
         }
@@ -854,6 +861,43 @@ pub fn list_branches(conn: &Connection, parent_id: &str) -> AppResult<Vec<Branch
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// A saved turn of one chat, without its steps, so Runs can list every turn
+/// and load only the one the person opens.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceHead {
+    pub id: String,
+    pub title: String,
+    pub model: Option<String>,
+    pub created_at: String,
+}
+
+/// Headlines for every saved turn of a chat, oldest first. Does not load steps.
+pub fn list_conversation_traces(
+    conn: &Connection,
+    conversation_id: &str,
+) -> AppResult<Vec<TraceHead>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, model, created_at FROM harness_traces
+         WHERE conversation_id = ?1 ORDER BY created_at ASC, id ASC",
+    )?;
+    let rows = stmt.query_map(params![conversation_id], |row| {
+        Ok(TraceHead {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            model: row.get(2)?,
+            created_at: row.get(3)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// Pretty JSON of the same view Runs loads for one trace.
+pub fn export_json(conn: &Connection, id: &str) -> AppResult<String> {
+    let view = get(conn, id)?;
+    serde_json::to_string_pretty(&view).map_err(|e| AppError::Other(e.to_string()))
 }
 
 /// A trace row without its steps, for lists that only need the headline.
@@ -1363,6 +1407,9 @@ mod tests {
         assert_eq!(loaded.steps[0].kind, "system");
         assert!(loaded.steps[2].body.contains("<|user|>"));
         assert!(inspect_conversation(&conn, "conv-1").unwrap().steps.len() >= 5);
+        let turns = list_conversation_traces(&conn, "conv-1").unwrap();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].id, id);
 
         let conv = db::create_conversation(&conn, Some("ollama::qwen".into()), None).unwrap();
         db::insert_message(&conn, &conv.id, "user", "read the file", None).unwrap();
@@ -1494,6 +1541,56 @@ mod tests {
                 .is_some()
         );
         assert!(replay_request(&loaded.steps, 0).is_err());
+    }
+
+    #[test]
+    fn lists_every_saved_turn_and_loads_one_at_a_time() {
+        let conn = db::open_in_memory().unwrap();
+        let first = persist(
+            &conn,
+            Some("conv-turns"),
+            "chat",
+            "First prompt",
+            Some("ollama::qwen"),
+            &[blank_step("model", "Model turn 1", "one", 10, Some(8))],
+        )
+        .unwrap();
+        let second = persist(
+            &conn,
+            Some("conv-turns"),
+            "chat",
+            "Follow-up",
+            Some("ollama::qwen"),
+            &[blank_step("model", "Model turn 1", "two", 12, Some(9))],
+        )
+        .unwrap();
+        let turns = list_conversation_traces(&conn, "conv-turns").unwrap();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].id, first);
+        assert_eq!(turns[0].title, "First prompt");
+        assert_eq!(turns[1].id, second);
+        assert_eq!(turns[1].title, "Follow-up");
+        let opened = get(&conn, &first).unwrap();
+        assert_eq!(opened.steps.len(), 1);
+        assert_eq!(opened.steps[0].body, "one");
+        let latest = inspect_conversation(&conn, "conv-turns").unwrap();
+        assert_eq!(latest.id, second);
+        assert_eq!(latest.steps[0].body, "two");
+        let exported = export_json(&conn, &first).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&exported).unwrap();
+        assert_eq!(parsed["id"], first);
+        assert_eq!(parsed["steps"][0]["body"], "one");
+        assert!(parsed.get("parentSteps").is_none());
+    }
+
+    #[test]
+    fn tool_result_keeps_the_execution_duration() {
+        let mut builder = Builder::new("m");
+        builder.tool_result("read_file", true, "hello", Some(42));
+        builder.tool_result("run_shell", false, "denied", Some(3));
+        assert_eq!(builder.steps()[0].kind, "tool_result");
+        assert_eq!(builder.steps()[0].duration_ms, Some(42));
+        assert_eq!(builder.steps()[1].duration_ms, Some(3));
     }
 
     #[test]

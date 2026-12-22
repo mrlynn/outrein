@@ -69,6 +69,19 @@ describe("run scrubber", () => {
     expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("shows an approval step and a timed tool result", () => {
+    const timed: TraceStep[] = [
+      { kind: "tool_call", title: "Tool call · write_file", body: '{"path":"b.txt"}', atMs: 40, durationMs: null },
+      { kind: "permission", title: "Denied", body: "write_file", atMs: 1840, durationMs: 1800 },
+      { kind: "tool_result", title: "Tool result · write_file · failed", body: "The user denied this tool call.", atMs: 1844, durationMs: 4 },
+    ];
+    render(<RunDebugger steps={timed} replayable={false} initialStep={1} />);
+    expect(screen.getByRole("button", { current: "step", name: "Denied" })).toBeTruthy();
+    expect(screen.getByText("1.80 s")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tool result · write_file · failed" }));
+    expect(screen.getByText("4 ms")).toBeTruthy();
+  });
+
   it("ignores arrows while a fork field is focused", () => {
     render(<RunDebugger steps={steps} replayable initialStep={1} onFork={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Fork from here" }));

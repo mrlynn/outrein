@@ -2352,6 +2352,14 @@ export interface FailureHit {
   createdAt: string;
 }
 
+/** One saved turn of a chat, without its steps. */
+export interface TraceHead {
+  id: string;
+  title: string;
+  model: string | null;
+  createdAt: string;
+}
+
 export interface ForkEdits {
   systemPrompt?: string | null;
   messageIndex?: number | null;
@@ -3433,8 +3441,11 @@ export const api = {
     invoke<LabExperiment>("clone_lab_experiment", { id, edits }),
   inspectConversation: (conversationId: string) =>
     invoke<TraceView>("inspect_conversation", { conversationId }),
+  listConversationTraces: (conversationId: string) =>
+    invoke<TraceHead[]>("list_conversation_traces", { conversationId }),
   listRuns: () => invoke<RunSummary[]>("list_runs"),
   getTrace: (id: string) => invoke<TraceView>("get_trace", { id }),
+  exportTrace: (id: string) => invoke<string>("export_trace", { id }),
   listFailures: () => invoke<FailureHit[]>("list_failures"),
   runRecallMap: (model: string, onEvent: (event: RecallEvent) => void) => {
     const channel = new Channel<RecallEvent>();
