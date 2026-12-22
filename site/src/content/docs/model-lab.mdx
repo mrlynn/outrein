@@ -91,15 +91,18 @@ The built-in suite ships as a pack. Add another from a folder or a Git URL: a ma
 
 ## Runs
 
-Runs is a debugger for every chat, comparison, probe, bake-off, fork and Lab trial.
+Runs is a debugger for every chat, comparison, probe, bake-off, fork and Lab trial. A chat lists every saved turn. Opening one loads that turn alone.
 
 <Figure name="runs-fork" alt="Runs: a fork beside the original run, both turns side by side, lanes for setup, model turns and tool calls on a timeline, and a model turn's messages and options." />
 
-- **Lanes** show setup, model turns, tool calls, results, repairs and verify, sized by duration. <Kbd>←</Kbd> <Kbd>→</Kbd> step and <Kbd>Space</Kbd> plays.
+- **Turns** sit above the timeline when a chat has more than one saved turn. Pick a number to open that turn.
+- **Lanes** show setup, model turns, tool calls, results, repairs and verify, sized by duration. Tool results keep how long the tool ran. <Kbd>←</Kbd> <Kbd>→</Kbd> step and <Kbd>Space</Kbd> plays.
+- **Approvals** are permission steps: allowed once, always allowed, denied, or stopped while waiting, with how long the card waited.
 - **Every model step keeps the exact request**: the messages, tool schemas and options sent, plus the server's prompt and reply counts.
 - **The context meter** shows system, tools, history and reply against the window, and flags a prompt the server truncated.
 - **Fork** from a model step: edit the system prompt, a message, a tool result or a sampling setting, and re-run from there on a temporary copy of the folder. Your folder changes only if you stage the result for review.
 - **Repairs** open the raw model text with the first bad character marked, what the schema expected, and what the harness sent back. **Failures** collects them across runs.
+- **Export JSON** saves the open trace, the same record the debugger loaded.
 
 ### Cost
 

@@ -4387,6 +4387,19 @@ fn inspect_conversation(
     trace::inspect_conversation(&state.db.lock().unwrap(), &conversation_id)
 }
 
+#[tauri::command]
+fn list_conversation_traces(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Vec<trace::TraceHead>> {
+    trace::list_conversation_traces(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[tauri::command]
+fn export_trace(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    trace::export_json(&state.db.lock().unwrap(), &id)
+}
+
 fn selected_probes(state: &AppState, probe_ids: &[String]) -> AppResult<Vec<probes::Probe>> {
     if probe_ids.is_empty() {
         return Err(AppError::Other("pick at least one probe".into()));
@@ -6056,8 +6069,10 @@ pub fn run() {
             list_probe_sessions,
             get_probe_session,
             inspect_conversation,
+            list_conversation_traces,
             list_runs,
             get_trace,
+            export_trace,
             list_failures,
             fork_trace,
             stage_fork,

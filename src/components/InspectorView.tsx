@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Box, Typography } from "@mui/material";
 import {
   api,
@@ -7,6 +9,7 @@ import {
   type ForkEdits,
   type ProbeSession,
   type RunSummary,
+  type TraceHead,
   type TraceView,
 } from "../api";
 import { EmptyNote, ErrorNote } from "./learn";
@@ -22,7 +25,9 @@ interface Props {
   fixtureRuns?: RunSummary[];
   fixtureTrace?: TraceView;
   fixtureTraces?: Record<string, TraceView>;
+  fixtureTurns?: TraceHead[];
   fixtureSelected?: string;
+  fixtureTurn?: string;
   fixtureIndex?: number;
   fixtureFailures?: FailureHit[];
   active?: boolean;
@@ -49,7 +54,9 @@ export function InspectorView({
   fixtureRuns,
   fixtureTrace,
   fixtureTraces,
+  fixtureTurns,
   fixtureSelected,
+  fixtureTurn,
   fixtureIndex,
   fixtureFailures,
   active = true,
@@ -64,7 +71,14 @@ export function InspectorView({
   const [gallery, setGallery] = useState(false);
   const [failures, setFailures] = useState<FailureHit[]>(fixtureFailures ?? []);
   const [trace, setTrace] = useState<TraceView | null>(
-    (fixtureSelected && fixtureTraces?.[fixtureSelected]) || fixtureTrace || null,
+    (fixtureTurn && fixtureTraces?.[fixtureTurn]) ||
+      (fixtureSelected && fixtureTraces?.[fixtureSelected]) ||
+      fixtureTrace ||
+      null,
+  );
+  const [turns, setTurns] = useState<TraceHead[]>(fixtureTurns ?? []);
+  const [turnId, setTurnId] = useState<string | null>(
+    fixtureTurn ?? fixtureTurns?.[fixtureTurns.length - 1]?.id ?? null,
   );
   const [focusStep, setFocusStep] = useState<number | null>(fixtureIndex ?? null);
   const [probe, setProbe] = useState<ProbeSession | null>(null);
@@ -74,6 +88,7 @@ export function InspectorView({
   const [forking, setForking] = useState(false);
   const [stageNote, setStageNote] = useState<string | null>(null);
   const [compared, setCompared] = useState<TraceView | null>(null);
+  const seenRun = useRef<string | null>(null);
 
   useEffect(() => {
     if (fixtureRuns) return;
@@ -130,41 +145,86 @@ export function InspectorView({
   const currentKind = current?.kind ?? null;
 
   useEffect(() => {
-    if (!currentId || !currentKind) return;
-    const canned = fixtureTraces?.[currentId];
-    if (canned) {
-      setTrace(canned);
-      setProbe(null);
-      setBakeoff(null);
+    if (seenRun.current === null) {
+      seenRun.current = currentId;
       return;
     }
-    if (fixtureTrace && currentId === pinnedFixtureId) return;
+    if (seenRun.current === currentId) return;
+    seenRun.current = currentId;
+    setTurnId(null);
+    setTurns(fixtureTurns ?? []);
+  }, [currentId, fixtureTurns]);
+
+  useEffect(() => {
+    if (!currentId || !currentKind) return;
+    if (fixtureTrace && currentId === pinnedFixtureId && !fixtureTurns) return;
     setTrace(null);
     setProbe(null);
     setBakeoff(null);
     setError(null);
     setStageNote(null);
-    const load = () => {
-      if (currentKind === "probe") return api.getProbeSession(currentId).then(setProbe);
-      if (currentKind === "bakeoff") return api.getBakeoff(currentId).then(setBakeoff);
-      if (currentKind === "fork" || currentKind === "lab") {
-        return api.getTrace(currentId).then((view) => {
-          setTrace(view);
-          if (currentKind === "lab") {
-            setRuns((list) => {
-              const run = list.find((item) => item.id === view.id);
-              if (!run || run.kind !== "lab" || run.title === view.title) return list;
-              return list.map((item) =>
-                item.id === view.id ? { ...item, title: view.title, subtitle: view.model ?? item.subtitle } : item,
-              );
-            });
-          }
-        });
+    let alive = true;
+    const load = async () => {
+      if (currentKind === "probe") {
+        if (fixtureRuns) return;
+        setProbe(await api.getProbeSession(currentId));
+        return;
       }
-      return api.inspectConversation(currentId).then(setTrace);
+      if (currentKind === "bakeoff") {
+        if (fixtureRuns) return;
+        setBakeoff(await api.getBakeoff(currentId));
+        return;
+      }
+      if (currentKind === "fork" || currentKind === "lab") {
+        const canned = fixtureTraces?.[currentId];
+        const view = canned ?? (fixtureRuns ? null : await api.getTrace(currentId));
+        if (!alive || !view) return;
+        setTrace(view);
+        if (currentKind === "lab") {
+          setRuns((list) => {
+            const run = list.find((item) => item.id === view.id);
+            if (!run || run.kind !== "lab" || run.title === view.title) return list;
+            return list.map((item) =>
+              item.id === view.id ? { ...item, title: view.title, subtitle: view.model ?? item.subtitle } : item,
+            );
+          });
+        }
+        return;
+      }
+      const heads = fixtureTurns ?? (fixtureRuns ? [] : await api.listConversationTraces(currentId));
+      if (!alive) return;
+      setTurns(heads);
+      if (heads.length > 0) {
+        const chosen =
+          (turnId && heads.some((head) => head.id === turnId) && turnId) ||
+          heads[heads.length - 1].id;
+        if (chosen !== turnId) setTurnId(chosen);
+        const canned = fixtureTraces?.[chosen];
+        if (canned) {
+          setTrace(canned);
+          return;
+        }
+        if (fixtureRuns) return;
+        const view = await api.getTrace(chosen);
+        if (alive) setTrace(view);
+        return;
+      }
+      const canned = fixtureTraces?.[currentId];
+      if (canned) {
+        setTrace(canned);
+        return;
+      }
+      if (fixtureRuns) return;
+      const view = await api.inspectConversation(currentId);
+      if (alive) setTrace(view);
     };
-    load().catch((e: unknown) => setError(String(e)));
-  }, [currentId, currentKind, fixtureTrace, fixtureTraces, pinnedFixtureId]);
+    load().catch((e: unknown) => {
+      if (alive) setError(String(e));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [currentId, currentKind, fixtureTrace, fixtureTraces, fixtureTurns, fixtureRuns, pinnedFixtureId, turnId]);
 
   useEffect(() => {
     if (!second) {
@@ -406,9 +466,16 @@ export function InspectorView({
             {trace && (
               <TracePane
                 trace={trace}
+                turns={turns}
+                turnId={turnId}
+                onPickTurn={(id) => {
+                  setFocusStep(null);
+                  setTurnId(id);
+                }}
                 focusStep={focusStep}
                 forking={forking}
                 stageNote={stageNote}
+                preview={Boolean(fixtureRuns)}
                 onOpenChat={onOpenChat}
                 onFork={(index, edits) => void forkFrom(trace.id, index, edits)}
                 onStage={trace.forkFiles && trace.forkFiles.length > 0 ? () => void stage(trace.id) : undefined}
@@ -458,27 +525,45 @@ export function InspectorView({
 
 function TracePane({
   trace,
+  turns,
+  turnId,
+  onPickTurn,
   focusStep,
   forking,
   stageNote,
+  preview,
   onOpenChat,
   onFork,
   onStage,
   costOpen,
 }: {
   trace: TraceView;
+  turns: TraceHead[];
+  turnId: string | null;
+  onPickTurn: (id: string) => void;
   focusStep: number | null;
   forking: boolean;
   stageNote: string | null;
+  preview: boolean;
   onOpenChat: (id: string) => void;
   onFork: (index: number, edits: ForkEdits) => void;
   onStage?: () => void;
   costOpen?: boolean;
 }) {
   const replayable = Boolean(trace.replayable);
+  const turnIndex = turns.findIndex((turn) => turn.id === (turnId ?? trace.id));
   return (
     <>
       <Origin note={trace.origin} model={trace.model} replayable={replayable} />
+      {turns.length > 1 && (
+        <TurnList turns={turns} selected={turnId ?? trace.id} onPick={onPickTurn} />
+      )}
+      {turns.length > 1 && turnIndex >= 0 && (
+        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25 }}>
+          Turn {turnIndex + 1} of {turns.length}
+          {turns[turnIndex]?.title ? ` · ${turns[turnIndex].title}` : ""}
+        </Typography>
+      )}
       <CostChip estimate={trace.estimate} open={costOpen ? true : undefined} />
       {trace.branches && trace.branches.length > 0 && (
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
@@ -498,18 +583,107 @@ function TracePane({
         onFork={onFork}
         onStage={onStage}
       />
-      {trace.conversationId && (
+      <Box sx={{ display: "flex", alignItems: "center", gap: 2, mt: 2 }}>
+        {trace.conversationId && (
+          <Box
+            component="button"
+            type="button"
+            onClick={() => onOpenChat(trace.conversationId!)}
+            sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0 }}
+          >
+            Open this chat
+          </Box>
+        )}
         <Box
           component="button"
           type="button"
-          onClick={() => onOpenChat(trace.conversationId!)}
-          sx={{ mt: 2, border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0 }}
+          onClick={() => void exportTraceJson(trace, preview)}
+          sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0 }}
         >
-          Open this chat
+          Export JSON
         </Box>
-      )}
+      </Box>
     </>
   );
+}
+
+function TurnList({
+  turns,
+  selected,
+  onPick,
+}: {
+  turns: TraceHead[];
+  selected: string;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <Box
+      role="listbox"
+      aria-label="Turns"
+      sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mb: 1 }}
+    >
+      {turns.map((turn, index) => {
+        const on = turn.id === selected;
+        return (
+          <Box
+            key={turn.id}
+            component="button"
+            type="button"
+            role="option"
+            aria-selected={on}
+            title={`${turn.title} · ${formatWhen(turn.createdAt)}`}
+            onClick={() => onPick(turn.id)}
+            sx={{
+              border: 0,
+              minWidth: 28,
+              height: 28,
+              px: 0.9,
+              borderRadius: 99,
+              font: "inherit",
+              fontSize: 13,
+              fontWeight: 600,
+              fontVariantNumeric: "tabular-nums",
+              bgcolor: on ? "var(--oh-accent)" : "var(--oh-fill)",
+              color: on ? "var(--oh-on-accent)" : "var(--oh-label)",
+            }}
+          >
+            {index + 1}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+async function exportTraceJson(trace: TraceView, preview: boolean) {
+  const text =
+    preview || trace.id === "rebuilt" || !isTauri()
+      ? JSON.stringify(trace, null, 2)
+      : await api.exportTrace(trace.id);
+  const filename = `${slugFile(trace.title)}.json`;
+  if (isTauri()) {
+    const path = await saveDialog({
+      defaultPath: filename,
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (typeof path !== "string" || !path) return;
+    await api.writeExport(path, Array.from(new TextEncoder().encode(text)));
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function slugFile(title: string): string {
+  const cleaned = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return cleaned || "run";
 }
 
 function chip(on: boolean) {
