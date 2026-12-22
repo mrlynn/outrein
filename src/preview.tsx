@@ -85,9 +85,9 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeRunWorkspace } from "./components/RecipeRunWorkspace";
-import { SAMPLE_APPROVAL_VIEW, SAMPLE_COPY, SAMPLE_GALLERY_RECIPES, SAMPLE_INTENT_VIEW, SAMPLE_MEETING, SAMPLE_RECIPES, SAMPLE_RESUME_RUN, SAMPLE_RESUME_VIEW, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
+import { SAMPLE_APPROVAL_VIEW, SAMPLE_COPY, SAMPLE_GALLERY_RECIPES, SAMPLE_INTENT_VIEW, SAMPLE_LEARN_VIEW, SAMPLE_LETTER_VIEW, SAMPLE_MEETING, SAMPLE_MEETING_VIEW, SAMPLE_RECIPES, SAMPLE_RESUME_RUN, SAMPLE_RESUME_VIEW, SAMPLE_REVIEW_VIEW, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
 import { isApprovePhrase } from "./recipes/guide";
-import { hungPoetryMessages, hungView } from "./recipes/hang-fixture";
+import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_NOTICE } from "./recipes/hang-fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
@@ -1637,6 +1637,11 @@ type Screen =
   | "poetry-approval"
   | "poetry-resume"
   | "poetry-recovered"
+  | "poetry-loop"
+  | "learn-run"
+  | "meeting-run"
+  | "review-run"
+  | "letter-run"
   | "welcome"
   | "welcome-empty"
   | "quick-ask"
@@ -1767,6 +1772,11 @@ function screenFromHash(): Screen {
     case "poetry-approval":
     case "poetry-resume":
     case "poetry-recovered":
+    case "poetry-loop":
+    case "learn-run":
+    case "meeting-run":
+    case "review-run":
+    case "letter-run":
     case "lessons":
     case "lesson":
     case "chat":
@@ -1940,6 +1950,11 @@ function sectionFor(screen: Screen): Section {
     case "poetry-approval":
     case "poetry-resume":
     case "poetry-recovered":
+    case "poetry-loop":
+    case "learn-run":
+    case "meeting-run":
+    case "review-run":
+    case "letter-run":
       return "chat";
     case "lessons":
     case "lesson":
@@ -2880,7 +2895,7 @@ function PreviewScreens() {
             }}
             onApproveAll={() => setPreviewApproveHint(false)}
             chat={
-              <ScreenFrame title={screen === "poetry-run" || screen === "poetry-map" ? "Poetry Assistant preview" : "Poem for a friend"} active column footer={<Composer value={previewDraft} onChange={setPreviewDraft} onSend={() => {
+              <ScreenFrame title={screen === "poetry-run" || screen === "poetry-map" ? "Poetry Assistant preview" : "Poem for a friend"} active fill hideTitle footer={<Composer value={previewDraft} onChange={setPreviewDraft} onSend={() => {
                 if (screen === "poetry-approval" && isApprovePhrase(previewDraft)) {
                   setPreviewApproveHint(true);
                   setPreviewStudioTab("arc");
@@ -2902,6 +2917,68 @@ function PreviewScreens() {
                   awaiting={new Set()}
                   notices={[]}
                   onDecide={() => {}}
+                  quiet
+                />
+              </ScreenFrame>
+            }
+          />
+        )}
+        {screen === "poetry-loop" && (
+          <RecipeRunWorkspace
+            view={loopView()}
+            studioTab="draft"
+            chat={
+              <ScreenFrame title="Poem for a quiet harbor" active fill hideTitle footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message" />}>
+                <MessageList
+                  messages={loopPoetryMessages()}
+                  streamingText={null}
+                  streamingModel="ollama::qwen4:latest"
+                  awaiting={new Set()}
+                  notices={[LOOP_STOP_NOTICE]}
+                  onDecide={() => {}}
+                  foldWork={false}
+                  quiet
+                />
+              </ScreenFrame>
+            }
+          />
+        )}
+        {(screen === "learn-run" || screen === "meeting-run" || screen === "review-run" || screen === "letter-run") && (
+          <RecipeRunWorkspace
+            view={screen === "learn-run" ? SAMPLE_LEARN_VIEW : screen === "meeting-run" ? SAMPLE_MEETING_VIEW : screen === "review-run" ? SAMPLE_REVIEW_VIEW : SAMPLE_LETTER_VIEW}
+            files={
+              new URLSearchParams(window.location.search).get("files") === "1" ? (
+                <FilesPane
+                  artifact={null}
+                  messages={[]}
+                  files={[{ ref: { path: "notes.md", title: "notes.md" }, group: "chat", detail: "Saved in this chat", icon: "doc" }]}
+                  onOpen={() => {}}
+                  onBack={() => {}}
+                  readFile={async () => "# Notes\n\nA short recap from this sitting.\n"}
+                  onClose={() => {}}
+                />
+              ) : undefined
+            }
+            chat={
+              <ScreenFrame title={screen === "learn-run" ? "Learning local LLM open-weight models" : "Recipe run"} active fill hideTitle footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message" />}>
+                <MessageList
+                  messages={
+                    screen === "learn-run"
+                      ? [
+                          { id: "lu1", conversationId: "learn-run", role: "user", content: "Just explain quantization. Skip the staged sitting.", model: null, createdAt: SAMPLE_RUN.createdAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                          { id: "la1", conversationId: "learn-run", role: "assistant", content: "Quantization stores a model with fewer bits per weight, so it takes less memory. A 4-bit copy of a 7-billion-parameter model is often small enough for a laptop, with a little loss in how sharply it answers.", model: "ollama::qwen4:latest", createdAt: SAMPLE_RUN.updatedAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                        ]
+                      : [
+                          { id: "ru1", conversationId: "recipe-run", role: "user", content: "Here is what I have so far.", model: null, createdAt: SAMPLE_RUN.createdAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                          { id: "ra1", conversationId: "recipe-run", role: "assistant", content: "I have what I need for this stage. Tell me what to keep, and what still feels unfinished.", model: "ollama::qwen4:latest", createdAt: SAMPLE_RUN.updatedAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                        ]
+                  }
+                  streamingText={null}
+                  streamingModel="ollama::qwen4:latest"
+                  awaiting={new Set()}
+                  notices={[]}
+                  onDecide={() => {}}
+                  quiet
                 />
               </ScreenFrame>
             }
@@ -2912,7 +2989,7 @@ function PreviewScreens() {
             view={hungView()}
             studioTab="arc"
             chat={
-              <ScreenFrame title="Poetry recipe explanation" active column footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message" />}>
+              <ScreenFrame title="Poetry recipe explanation" active fill hideTitle footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message" />}>
                 <MessageList
                   messages={hungPoetryMessages()}
                   streamingText={null}
@@ -2921,6 +2998,7 @@ function PreviewScreens() {
                   notices={[]}
                   onDecide={() => {}}
                   foldWork={false}
+                  quiet
                 />
               </ScreenFrame>
             }

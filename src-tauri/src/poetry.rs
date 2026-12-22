@@ -10,12 +10,17 @@ use crate::recipes::{self, POETRY_ID};
 
 pub const TOOLS: &[&str] = &[
     "set_poem_intent",
+    "set_poem_form",
     "analyze_meter",
     "build_stanza_map",
     "propose_arc_edits",
     "apply_edit",
     "export_poem",
 ];
+
+/// Working draft saved from the latest meter scan, so the studio can show it
+/// before the stanza map exists.
+pub const DRAFT_SCAN: &str = "DraftScan";
 
 pub fn tool_defs() -> Vec<Value> {
     vec![
@@ -36,8 +41,19 @@ pub fn tool_defs() -> Vec<Value> {
             }),
         ),
         def(
+            "set_poem_form",
+            "Lock the poem's form: common_meter, ballad, quatrain, or free_verse. Call this once the shape is chosen. Advances the Form stage.",
+            json!({
+                "type": "object",
+                "required": ["form"],
+                "properties": {
+                    "form": { "type": "string", "description": "common_meter, ballad, quatrain, or free_verse" }
+                }
+            }),
+        ),
+        def(
             "analyze_meter",
-            "Deterministic meter, stress and rhyme scan. Always call this instead of counting syllables. Returns beat strips and plain-English hints.",
+            "Deterministic meter, stress and rhyme scan. Always call this instead of counting syllables. Pass the whole draft, one line per item. Scan at most twice in a turn, then show the person the draft. Returns beat strips and plain-English hints. The studio keeps the latest scan.",
             json!({
                 "type": "object",
                 "required": ["lines"],
@@ -314,6 +330,70 @@ fn parse_args(args: &Value) -> Value {
     args.clone()
 }
 
+fn lines_from_args(args: &Value) -> Vec<String> {
+    if let Some(a) = args.get("lines").and_then(|v| v.as_array()) {
+        return a
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect();
+    }
+    if let Some(s) = args.get("lines").and_then(|v| v.as_str()) {
+        return vec![s.to_string()];
+    }
+    if let Some(s) = args.get("text").and_then(|v| v.as_str()) {
+        return vec![s.to_string()];
+    }
+    Vec::new()
+}
+
+fn draft_score(report: &prosody::MeterReport) -> (usize, usize) {
+    let off = report.lines.iter().filter(|l| l.status == "off").count();
+    let close = report.lines.iter().filter(|l| l.status == "close").count();
+    (off, close)
+}
+
+fn save_draft_scan(
+    conn: &Connection,
+    run_id: &str,
+    form: &str,
+    report: &prosody::MeterReport,
+) -> AppResult<()> {
+    let incoming = serde_json::to_value(report).unwrap_or(Value::Null);
+    if let Some(prev) = recipes::artifact(conn, run_id, DRAFT_SCAN)?
+        && let Some(old) = prev.get("meter_report").or_else(|| prev.get("meterReport"))
+        && let Ok(old_report) = serde_json::from_value::<prosody::MeterReport>(old.clone())
+        && draft_score(&old_report) < draft_score(report)
+    {
+        return Ok(());
+    }
+    let payload = json!({
+        "form": form,
+        "lines": report.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>(),
+        "meter_report": incoming
+    });
+    recipes::save_artifact(conn, run_id, "form", DRAFT_SCAN, &payload)?;
+    Ok(())
+}
+
+fn save_form(
+    conn: &Connection,
+    data_dir: &std::path::Path,
+    run_id: &str,
+    form: &str,
+) -> AppResult<()> {
+    let poem_form = json!({
+        "preset": form,
+        "meter_pattern": pattern_for(form),
+        "rhyme_scheme": rhyme_for(form),
+        "initial_meter_report": recipes::artifact(conn, run_id, DRAFT_SCAN)?
+            .and_then(|d| d.get("meter_report").cloned())
+            .unwrap_or(Value::Null)
+    });
+    recipes::save_artifact(conn, run_id, "form", "PoemForm", &poem_form)?;
+    recipes::try_advance(conn, data_dir, run_id)?;
+    Ok(())
+}
+
 pub fn run(
     conn: &Connection,
     data_dir: &std::path::Path,
@@ -339,15 +419,12 @@ fn run_inner(
     let form = form_of(conn, &run_id);
     match name {
         "analyze_meter" => {
-            let lines = args
-                .get("lines")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(str::to_string))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+            let lines = lines_from_args(&args);
+            let scan_form = args
+                .get("form")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .unwrap_or(form);
             let input = AnalyzeInput {
                 lines,
                 target_pattern: args.get("target_pattern").and_then(|v| {
@@ -361,14 +438,27 @@ fn run_inner(
                     .get("target_rhyme")
                     .and_then(|v| v.as_str())
                     .map(str::to_string),
-                form: args
-                    .get("form")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-                    .or(Some(form)),
+                form: Some(scan_form.clone()),
             };
             let report = prosody::analyze_meter(&input);
+            save_draft_scan(conn, &run_id, &scan_form, &report)?;
             Ok(prosody::format_report(&report))
+        }
+        "set_poem_form" => {
+            let chosen = args
+                .get("form")
+                .or_else(|| args.get("form_preset"))
+                .or_else(|| args.get("preset"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("common_meter");
+            let chosen = match chosen {
+                "ballad" | "Ballad" => "ballad",
+                "quatrain" | "Quatrain" => "quatrain",
+                "free_verse" | "free verse" | "Free verse" => "free_verse",
+                _ => "common_meter",
+            };
+            save_form(conn, data_dir, &run_id, chosen)?;
+            Ok("Saved the poem's form.".into())
         }
         "set_poem_intent" => {
             let intent = json!({
@@ -379,16 +469,10 @@ fn run_inner(
                 "private_details": args.get("private_details").cloned().unwrap_or(json!([]))
             });
             recipes::save_artifact(conn, &run_id, "intent", "PoemIntent", &intent)?;
-            if let Some(preset) = args.get("form_preset").and_then(|v| v.as_str()) {
-                let poem_form = json!({
-                    "preset": preset,
-                    "meter_pattern": pattern_for(preset),
-                    "rhyme_scheme": rhyme_for(preset),
-                    "initial_meter_report": Value::Null
-                });
-                recipes::save_artifact(conn, &run_id, "form", "PoemForm", &poem_form)?;
-            }
             recipes::try_advance(conn, data_dir, &run_id)?;
+            if let Some(preset) = args.get("form_preset").and_then(|v| v.as_str()) {
+                save_form(conn, data_dir, &run_id, preset)?;
+            }
             Ok("Saved the poem's intent.".into())
         }
         "build_stanza_map" => {
@@ -774,6 +858,73 @@ mod tests {
         assert!(ok, "{out}");
         assert!(out.contains("sits on the beat"));
         assert!(!out.chars().any(|c| c.is_ascii_digit()));
+        let run_id = recipes::run_for_conversation(&conn, &view.run.conversation_id)
+            .unwrap()
+            .unwrap()
+            .id;
+        let draft = recipes::artifact(&conn, &run_id, DRAFT_SCAN)
+            .unwrap()
+            .expect("scan lands in the studio draft");
+        assert!(draft["meter_report"]["lines"].is_array());
+    }
+
+    #[test]
+    fn analyze_meter_keeps_the_better_draft_and_set_form_advances() {
+        let conn = db::open_in_memory().unwrap();
+        let dir = std::env::temp_dir();
+        let view = recipes::start_run(
+            &conn,
+            &dir,
+            recipes::POETRY_ID,
+            "full",
+            json!({ "entry_mode": "new_idea", "form_preset": "common_meter" }),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let conv = view.run.conversation_id.clone();
+        let run_id = view.run.id.clone();
+        let (ok, out) = run(
+            &conn,
+            &dir,
+            &conv,
+            "set_poem_intent",
+            &json!({ "recipient": "a friend", "takeaway": "keep the quiet" }),
+        );
+        assert!(ok, "{out}");
+        let (ok, out) = run(
+            &conn,
+            &dir,
+            &conv,
+            "analyze_meter",
+            &json!({ "lines": ["Still holds the turning tide"] }),
+        );
+        assert!(ok, "{out}");
+        assert!(out.contains("sits on the beat"), "{out}");
+        let (ok, out) = run(
+            &conn,
+            &dir,
+            &conv,
+            "set_poem_form",
+            &json!({ "form": "common_meter" }),
+        );
+        assert!(ok, "{out}");
+        let after = recipes::get_run(&conn, &run_id).unwrap();
+        assert_eq!(after.current_stage, "stanza_map");
+        let (ok, _) = run(
+            &conn,
+            &dir,
+            &conv,
+            "analyze_meter",
+            &json!({ "lines": ["Too short"] }),
+        );
+        assert!(ok);
+        let draft = recipes::artifact(&conn, &run_id, DRAFT_SCAN)
+            .unwrap()
+            .unwrap();
+        let kept = draft["lines"][0].as_str().unwrap();
+        assert_eq!(kept, "Still holds the turning tide");
     }
 
     fn waiting_run() -> (rusqlite::Connection, std::path::PathBuf, String, String) {

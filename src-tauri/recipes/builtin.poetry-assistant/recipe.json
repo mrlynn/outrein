@@ -78,6 +78,7 @@
   "tools": {
     "allow": [
       "set_poem_intent",
+      "set_poem_form",
       "analyze_meter",
       "build_stanza_map",
       "propose_arc_edits",

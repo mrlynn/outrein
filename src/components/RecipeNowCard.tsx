@@ -33,9 +33,9 @@ export function RecipeNowCard({
       aria-label="Now"
       sx={{
         ...CARD_SX,
-        mx: { xs: 2, sm: 3 },
-        mt: 1.5,
-        mb: 1,
+        mx: 0,
+        mt: 0,
+        mb: 0.5,
         display: "flex",
         flexDirection: "column",
         gap: 1.1,

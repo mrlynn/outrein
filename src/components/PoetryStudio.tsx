@@ -41,8 +41,10 @@ export function PoetryStudio({
   }, [initialTab, tabNonce]);
   const map = artifactPayload<StanzaMap>(view, "ShapedMap") ?? artifactPayload<StanzaMap>(view, "StanzaMap");
   const form = artifactPayload<{ initial_meter_report?: unknown; initialMeterReport?: unknown }>(view, "PoemForm");
+  const draft = artifactPayload<{ meter_report?: unknown; meterReport?: unknown; lines?: string[] }>(view, "DraftScan");
   const report = useMemo(() => {
     const fromForm = asMeterReport(form?.initial_meter_report ?? form?.initialMeterReport);
+    const fromDraft = asMeterReport(draft?.meter_report ?? draft?.meterReport);
     if (map?.stanzas?.length) {
       const lines = map.stanzas.flatMap((s) => stanzaMeter(s)?.lines ?? []);
       if (lines.length) {
@@ -56,8 +58,8 @@ export function PoetryStudio({
         };
       }
     }
-    return fromForm;
-  }, [form, map]);
+    return fromDraft ?? fromForm;
+  }, [form, map, draft]);
 
   const edits = pendingEdits.filter((edit) => edit && typeof edit === "object");
 
@@ -86,9 +88,9 @@ export function PoetryStudio({
           ))}
         </Box>
       </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2, py: 1.5 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2.5, py: 2 }}>
         {tab === "draft" && (
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, width: "100%" }}>
             {(map?.stanzas ?? []).map((s) => (
               <Box key={s.index} sx={{ ...CARD_SX, p: 1.5 }}>
                 <Typography sx={{ whiteSpace: "pre-wrap", fontFamily: "var(--oh-font-display, ui-serif, Palatino, serif)", fontSize: 16, lineHeight: 1.5, mb: 1 }}>
@@ -97,9 +99,18 @@ export function PoetryStudio({
                 {stanzaMeter(s) && <MeterStrip report={stanzaMeter(s)!} />}
               </Box>
             ))}
-            {!map?.stanzas?.length && report && <MeterStrip report={report} />}
+            {!map?.stanzas?.length && report && (
+              <Box sx={{ ...CARD_SX, p: 1.75 }}>
+                <Typography sx={{ whiteSpace: "pre-wrap", fontFamily: "var(--oh-font-display, ui-serif, Palatino, serif)", fontSize: 16, lineHeight: 1.55, mb: 1.25 }}>
+                  {report.lines.map((line) => line.text).join("\n")}
+                </Typography>
+                <MeterStrip report={report} />
+              </Box>
+            )}
             {!map?.stanzas?.length && !report && (
-              <Typography sx={{ color: "var(--oh-label-2)", fontSize: 14 }}>The draft will appear here as the stages save it.</Typography>
+              <Typography sx={{ color: "var(--oh-label-2)", fontSize: 14, lineHeight: 1.5 }}>
+                The draft will appear here with its meter strip as soon as a scan or a saved stanza lands.
+              </Typography>
             )}
           </Box>
         )}

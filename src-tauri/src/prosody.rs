@@ -291,12 +291,76 @@ fn default_rhyme(form: &str) -> &'static str {
     }
 }
 
-fn target_for_line(pattern: &[u8], index: usize) -> u8 {
+fn target_for_line(pattern: &[u8], index: usize, offset: usize) -> u8 {
     if pattern.is_empty() {
         0
     } else {
-        pattern[index % pattern.len()]
+        pattern[(index + offset) % pattern.len()]
     }
+}
+
+/// Split a tool payload into verse lines. Models often send a stanza as one
+/// string, or leave blank lines between stanzas; either used to throw the
+/// 8/6 mapping off.
+pub fn normalize_lines(lines: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in lines {
+        for part in line.split('\n') {
+            let trimmed = capped_line(part);
+            if !trimmed.is_empty() {
+                out.push(trimmed);
+            }
+            if out.len() >= MAX_SCAN_LINES {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+fn pattern_offset(counts: &[u8], pattern: &[u8]) -> usize {
+    if pattern.len() < 2 || counts.is_empty() {
+        return 0;
+    }
+    let mut best = 0usize;
+    let mut best_score = i32::MAX;
+    for offset in 0..pattern.len() {
+        let mut score = 0i32;
+        for (i, &got) in counts.iter().enumerate() {
+            let want = target_for_line(pattern, i, offset) as i16;
+            score += (got as i16 - want).abs() as i32;
+        }
+        if score < best_score {
+            best_score = score;
+            best = offset;
+        }
+    }
+    best
+}
+
+fn is_iambic(beats: &[bool]) -> bool {
+    beats
+        .iter()
+        .enumerate()
+        .all(|(i, stressed)| *stressed == (i % 2 == 1))
+}
+
+fn initial_trochee(beats: &[bool]) -> bool {
+    beats.len() >= 2
+        && beats[0]
+        && !beats[1]
+        && beats
+            .iter()
+            .enumerate()
+            .skip(2)
+            .all(|(i, stressed)| *stressed == (i % 2 == 1))
+}
+
+fn feminine_ending(beats: &[bool], target: u8) -> bool {
+    target > 0
+        && beats.len() as u8 == target + 1
+        && beats.last() == Some(&false)
+        && (is_iambic(&beats[..beats.len() - 1]) || initial_trochee(&beats[..beats.len() - 1]))
 }
 
 fn line_status(beats: &[bool], target: u8) -> (String, String) {
@@ -306,13 +370,26 @@ fn line_status(beats: &[bool], target: u8) -> (String, String) {
             "Free verse: the strip shows the beats as they fall.".into(),
         );
     }
+    if feminine_ending(beats, target) {
+        return (
+            "close".into(),
+            "This line ends on an extra light beat, which the form allows.".into(),
+        );
+    }
     let got = beats.len() as i16;
     let want = target as i16;
     let delta = got - want;
     // Length against the form is the check the person sees. Stress is drawn
     // on the strip; English verse often turns a foot without leaving the form.
     if delta == 0 {
-        ("ok".into(), "This line sits on the beat.".into())
+        if initial_trochee(beats) {
+            (
+                "close".into(),
+                "This line opens on a turned foot, which the form allows.".into(),
+            )
+        } else {
+            ("ok".into(), "This line sits on the beat.".into())
+        }
     } else if delta == 1 {
         ("close".into(), "One extra beat near the end.".into())
     } else if delta == -1 {
@@ -462,23 +539,27 @@ pub fn analyze_meter(input: &AnalyzeInput) -> MeterReport {
         .clone()
         .unwrap_or_else(|| default_rhyme(&form).to_string());
 
-    let lines: Vec<String> = input
-        .lines
-        .iter()
-        .take(MAX_SCAN_LINES)
-        .map(|line| capped_line(line))
-        .collect();
+    let lines = normalize_lines(&input.lines);
     let deadline = Instant::now() + SCAN_BUDGET;
-    let mut scans = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
+    let mut raw = Vec::new();
+    for line in &lines {
         if Instant::now() > deadline {
             break;
         }
         let (words, beats, oov) = scan_line(line);
-        let target = target_for_line(&pattern, i);
+        raw.push((line.clone(), words, beats, oov));
+    }
+    let counts: Vec<u8> = raw
+        .iter()
+        .map(|(_, _, beats, _)| beats.len() as u8)
+        .collect();
+    let offset = pattern_offset(&counts, &pattern);
+    let mut scans = Vec::new();
+    for (i, (line, words, beats, oov)) in raw.into_iter().enumerate() {
+        let target = target_for_line(&pattern, i, offset);
         let (status, hint) = line_status(&beats, target);
         scans.push(LineScan {
-            text: line.clone(),
+            text: line,
             syllables: beats.len() as u8,
             beats,
             status,
@@ -493,10 +574,15 @@ pub fn analyze_meter(input: &AnalyzeInput) -> MeterReport {
     let close = scans.iter().filter(|l| l.status == "close").count();
     let (overall, hint) = if scans.is_empty() {
         ("ok".into(), "Nothing to scan yet.".into())
-    } else if off > 0 || rhyme.status == "off" {
+    } else if off > 0 {
         (
             "off".into(),
             "Some lines sit off the pattern. The strip marks them.".into(),
+        )
+    } else if rhyme.status == "off" {
+        (
+            "close".into(),
+            "The lines hold the beat. Some endings miss the rhyme.".into(),
         )
     } else if close > 0 || rhyme.status == "close" {
         (
@@ -541,14 +627,8 @@ pub fn format_report(report: &MeterReport) -> String {
 
 /// Convenience: scan a poem's text, one line per newline.
 pub fn analyze_text(text: &str, form: &str) -> MeterReport {
-    let lines: Vec<String> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect();
     analyze_meter(&AnalyzeInput {
-        lines,
+        lines: vec![text.to_string()],
         target_pattern: None,
         target_rhyme: None,
         form: Some(form.into()),
@@ -756,5 +836,127 @@ mod tests {
             rate * 100.0,
             misses.join("\n")
         );
+    }
+
+    #[test]
+    fn common_meter_accepts_a_clean_eight_six_pair() {
+        let report = analyze_text(
+            "The morning light across the bay\nStill holds the turning tide",
+            "common_meter",
+        );
+        assert_eq!(report.lines[0].syllables, 8);
+        assert_eq!(report.lines[1].syllables, 6);
+        assert_eq!(report.lines[0].status, "ok");
+        assert_eq!(report.lines[1].status, "ok");
+        assert_eq!(report.overall, "ok");
+    }
+
+    #[test]
+    fn common_meter_maps_a_short_line_scanned_on_its_own() {
+        let report = analyze_meter(&AnalyzeInput {
+            lines: vec!["Still holds the turning tide".into()],
+            target_pattern: None,
+            target_rhyme: None,
+            form: Some("common_meter".into()),
+        });
+        assert_eq!(report.lines[0].syllables, 6);
+        assert_eq!(report.lines[0].status, "ok");
+        assert_ne!(report.overall, "off");
+    }
+
+    #[test]
+    fn common_meter_realigns_a_pair_that_starts_on_the_short_line() {
+        let report = analyze_text(
+            "Still holds the turning tide\nThe morning light across the bay",
+            "common_meter",
+        );
+        assert_eq!(report.lines[0].status, "ok");
+        assert_eq!(report.lines[1].status, "ok");
+        assert_eq!(report.overall, "ok");
+    }
+
+    #[test]
+    fn stanza_sent_as_one_string_still_scans_each_line() {
+        let report = analyze_meter(&AnalyzeInput {
+            lines: vec![
+                "The morning light across the bay\nStill holds the turning tide\nI kept the words I could not say\nAnd walked the road beside"
+                    .into(),
+            ],
+            target_pattern: None,
+            target_rhyme: None,
+            form: Some("common_meter".into()),
+        });
+        assert_eq!(report.lines.len(), 4);
+        assert!(report.lines.iter().all(|l| l.status == "ok"), "{report:?}");
+    }
+
+    #[test]
+    fn feminine_ending_and_initial_trochee_are_close_not_off() {
+        let feminine = analyze_meter(&AnalyzeInput {
+            lines: vec!["The morning light across the bay now".into()],
+            target_pattern: Some(vec![8]),
+            target_rhyme: None,
+            form: Some("common_meter".into()),
+        });
+        assert_eq!(feminine.lines[0].status, "close");
+        assert_ne!(feminine.lines[0].status, "off");
+
+        // "Morning light across the bay still holds" — first foot turned, then iambic.
+        let trochee = analyze_text("Morning light across the bay", "quatrain");
+        assert_eq!(trochee.lines[0].syllables, 7);
+        let turned = analyze_meter(&AnalyzeInput {
+            lines: vec!["Garden light across the bay".into()],
+            target_pattern: Some(vec![7]),
+            target_rhyme: None,
+            form: Some("quatrain".into()),
+        });
+        assert_ne!(turned.lines[0].status, "off");
+        assert!(
+            turned.lines[0].status == "ok" || turned.lines[0].status == "close",
+            "{}",
+            turned.lines[0].status
+        );
+    }
+
+    #[test]
+    fn quatrain_and_ballad_and_free_verse_keep_their_own_checks() {
+        let quatrain = analyze_text(
+            "The morning light across the bay\nI kept the words I could not say\nThe quiet harbor holds the tide\nAnd evening walks the other side",
+            "quatrain",
+        );
+        assert!(
+            quatrain.lines.iter().all(|l| l.status != "off"),
+            "{:?}",
+            quatrain
+                .lines
+                .iter()
+                .map(|l| (&l.text, l.syllables, &l.status))
+                .collect::<Vec<_>>()
+        );
+
+        let ballad = analyze_text(
+            "The morning light across the bay\nStill holds the turning tide\nI kept the words I could not say\nAnd walked the road beside",
+            "ballad",
+        );
+        assert!(ballad.lines.iter().all(|l| l.status == "ok"));
+
+        let free = analyze_text(
+            "A short line\nAnd a longer wandering line of talk",
+            "free_verse",
+        );
+        assert!(free.lines.iter().all(|l| l.status == "ok"));
+        assert_eq!(free.overall, "ok");
+    }
+
+    #[test]
+    fn rhyme_miss_does_not_say_the_lines_left_the_pattern() {
+        let report = analyze_text(
+            "The morning light across the bay\nStill holds the turning tide\nI kept the words I could not say\nAnd named the empty chair",
+            "common_meter",
+        );
+        assert!(report.lines.iter().all(|l| l.status == "ok"));
+        assert_eq!(report.rhyme.status, "off");
+        assert_ne!(report.overall, "off");
+        assert!(!report.hint.contains("off the pattern"));
     }
 }

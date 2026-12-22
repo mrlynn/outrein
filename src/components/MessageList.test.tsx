@@ -59,6 +59,16 @@ describe("MessageList agent steps", () => {
     expect(screen.getByText("Listing the project first.")).toBeTruthy();
   });
 
+  it("groups a streak of the same tool into one quiet line", () => {
+    const scans = [0, 1, 2, 3].flatMap((i) => [
+      m(`a${i}`, "assistant", { toolCalls: [{ id: `s${i}`, name: "analyze_meter", arguments: { lines: ["A short synthetic line"] } }] }),
+      m(`t${i}`, "tool", { toolCallId: `s${i}`, toolOk: true, content: "The strip shows how the line sits." }),
+    ]);
+    render(<MessageList {...base} notices={[]} messages={[m("u", "user", { content: "Write a short poem." }), ...scans] as never} streamingText={null} foldWork={false} />);
+    expect(screen.getByRole("button", { name: "Checked the rhythm" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Checked the rhythm" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("shows what the agent is doing while it runs", () => {
     const running = [...turn, m("m8", "assistant", { content: "Running the build.", toolCalls: [{ id: "d", name: "run_shell", arguments: { command: "npm run build" } }] })];
     render(<MessageList {...base} notices={[]} messages={running as never} streamingText="" maxSteps={50} />);

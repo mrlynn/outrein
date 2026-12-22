@@ -2,9 +2,20 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { RecipeRunWorkspace } from "./RecipeRunWorkspace";
-import { SAMPLE_APPROVAL_VIEW, SAMPLE_INTENT_VIEW, SAMPLE_RESUME_VIEW } from "../recipes/fixture";
+import { SAMPLE_APPROVAL_VIEW, SAMPLE_INTENT_VIEW, SAMPLE_LEARN_VIEW, SAMPLE_RESUME_VIEW } from "../recipes/fixture";
 
 describe("RecipeRunWorkspace", () => {
+  it("centers a recipe with no work surface and keeps the Now card with the chat", () => {
+    render(<RecipeRunWorkspace view={SAMPLE_LEARN_VIEW} chat={<div>Chat column</div>} />);
+    expect(screen.queryByText("Poetry Studio")).toBeNull();
+    expect(screen.getByText("Chat column")).toBeTruthy();
+    expect(screen.getByText("Answer in your own words. A rough try is more useful than a perfect one.")).toBeTruthy();
+    expect(screen.getByLabelText("Now")).toBeTruthy();
+    expect(screen.getByLabelText("Aim, skipped. Review this stage")).toBeTruthy();
+    expect(screen.getByLabelText("Map, skipped. Review this stage")).toBeTruthy();
+    expect(screen.getByLabelText("Practice, current stage")).toBeTruthy();
+  });
+
   it("lands on the Now card for the current stage", () => {
     render(<RecipeRunWorkspace view={SAMPLE_INTENT_VIEW} chat={<div>Chat</div>} />);
     expect(screen.getByRole("button", { name: "Rename Poem for a friend" })).toBeTruthy();

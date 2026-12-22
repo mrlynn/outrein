@@ -7,11 +7,13 @@ export function RecipeStageStepper({
   stages,
   currentId,
   reviewingId,
+  skippedIds,
   onSelectDone,
 }: {
   stages: RecipeStage[];
   currentId: string;
   reviewingId?: string | null;
+  skippedIds?: ReadonlySet<string>;
   onSelectDone?: (stageId: string) => void;
 }) {
   return (
@@ -30,6 +32,7 @@ export function RecipeStageStepper({
     >
       {stages.map((stage) => {
         const status = stageStatus(stages, currentId, stage.id);
+        const skipped = status === "done" && !!skippedIds?.has(stage.id);
         const reviewing = reviewingId === stage.id;
         const label = plainStageLabel(stage.label);
         const clickable = status === "done" && !!onSelectDone;
@@ -40,11 +43,13 @@ export function RecipeStageStepper({
               type={clickable ? "button" : undefined}
               aria-current={status === "current" ? "step" : undefined}
               aria-label={
-                status === "done"
-                  ? `${label}, done. Review this stage`
-                  : status === "current"
-                    ? `${label}, current stage`
-                    : `${label}, upcoming`
+                skipped
+                  ? `${label}, skipped. Review this stage`
+                  : status === "done"
+                    ? `${label}, done. Review this stage`
+                    : status === "current"
+                      ? `${label}, current stage`
+                      : `${label}, upcoming`
               }
               onClick={clickable ? () => onSelectDone?.(stage.id) : undefined}
               sx={{
@@ -66,10 +71,15 @@ export function RecipeStageStepper({
                 "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
               }}
             >
-              {status === "done" && <CheckIcon sx={{ fontSize: 14 }} aria-hidden />}
+              {status === "done" && !skipped && <CheckIcon sx={{ fontSize: 14 }} aria-hidden />}
               <Typography component="span" sx={{ fontSize: 13, fontWeight: status === "current" ? 650 : 500 }}>
                 {label}
               </Typography>
+              {skipped && (
+                <Typography component="span" sx={{ fontSize: 12, color: "var(--oh-label-3, var(--oh-label-2))" }}>
+                  skipped
+                </Typography>
+              )}
             </Box>
           </Box>
         );

@@ -92,6 +92,8 @@ interface FrameProps {
   layout?: "document" | "workspace";
   /** Use the full window width. Runs and other inspectors need the extra room. */
   fill?: boolean;
+  /** Recipe chats already show the run title in the chrome. */
+  hideTitle?: boolean;
   /**
    * The chat column: messages, the cards above the composer and the composer
    * itself share one width and one side gutter, so their edges line up.
@@ -114,6 +116,7 @@ export function ScreenFrame({
   width = 1040,
   layout = "document",
   fill = false,
+  hideTitle = false,
   column = false,
   footer,
   scrollRef,
@@ -159,14 +162,14 @@ export function ScreenFrame({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, onBack]);
 
-  const header = (
+  const header = hideTitle ? null : (
     <Box sx={{ display: "flex", alignItems: "flex-end", gap: 1.5, mb: 2.5 }}>
       <Typography
         component="h1"
         ref={headRef}
         sx={{
           fontFamily: "var(--oh-font-display)",
-          fontSize: 34,
+          fontSize: fill ? 22 : 34,
           fontWeight: 600,
           letterSpacing: "-0.022em",
           lineHeight: 1.1,
@@ -203,9 +206,11 @@ export function ScreenFrame({
       <Box ref={scrollRef ?? scrollerRef} sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         <Box
           sx={
-            column
-              ? { maxWidth: CHAT_COLUMN + 2 * 24, mx: "auto", px: 3, pt: 4.5, pb: footer ? 3 : 8 }
-              : { maxWidth: width, mx: "auto", px: 5, pt: 4.5, pb: footer ? 3 : 8 }
+            fill
+              ? { width: "100%", px: 2.5, pt: 2.5, pb: footer ? 2 : 6 }
+              : column
+                ? { maxWidth: CHAT_COLUMN + 2 * 24, mx: "auto", px: 3, pt: 4.5, pb: footer ? 3 : 8 }
+                : { maxWidth: width, mx: "auto", px: 5, pt: 4.5, pb: footer ? 3 : 8 }
           }
         >
           {header}

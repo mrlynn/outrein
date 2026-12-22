@@ -38,7 +38,9 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 Clicking a recipe opens its overview, not a chat. The overview says what you will make, lists the stages as a vertical stepper with one sentence each, notes that Sleep and global memory stay out, and offers two or three ways to begin. **Duplicate** is on the card menu and the overview. A copy opens with a name like `Poetry Assistant copy`; **Rename** is on that overview. User recipes also offer **Open folder** and **Delete**, with a confirmation. Built-ins and project recipes cannot be deleted. If a user recipe fails Validate, it still appears in the gallery with a plain-language problem, and Begin stays off.
 
-A run is a project workspace. The header holds the title (click to rename) and a stage stepper. Done stages can be opened to look back. The **Now** card says what this stage needs, with a suggested action or chips. Poetry Studio is the work surface beside the chat. Re-opening a run lands on that Now card.
+A run is a project workspace. The header holds the title (click to rename) and a stage stepper. Done stages can be opened to look back. The **Now** card sits with the conversation, not as a banner over empty space. A recipe with no work surface keeps the chat at a comfortable reading width in the center. Poetry Studio is the work surface beside the chat, and the split can be dragged. The Files pane stays hidden until the chat has files, then docks on the right. Re-opening a run lands on that Now card.
+
+If the person asks to skip ahead, the assistant calls `skip_stage` with `to` set to the stage being taught. Each skipped stage is saved as skipped, the stepper marks those stages skipped rather than done, and the Now card moves to the stage being taught. Opening a skipped stage says that it was skipped.
 
 When edits are waiting, the Now card asks you to review them, with **Approve all** and **Review each**. Typing `approve` in the chat points to those cards. The cards still apply the edits.
 
@@ -76,9 +78,13 @@ Ways to begin: **Start from an idea**, **Bring a poem I wrote**, **Pick a form f
 
 Every syllable count, stress pattern, meter check, and rhyme check runs in `prosody.rs`. The dictionary is the CMU Pronouncing Dictionary, gzipped in the binary, with a vowel-cluster fallback for names. The model is told to call `analyze_meter` and never to count.
 
+Common meter is alternating longer and shorter lines. The checker lines the scan up with that pattern, so a short line scanned on its own, a pair that starts on the short line, or a stanza sent as one string still maps correctly. A line that matches the length stays On unless it opens on a turned foot, which is Close. An extra light beat at the end is Close. A rhyme miss is reported as rhyme, not as lines that left the pattern.
+
+The Form stage locks with `set_poem_form`. A scan saves the draft on the work surface even before the stanza map exists. A recipe turn may scan at most twice. If the same tool keeps repeating, the turn stops, the best draft stays on the work surface, and the chat says you can keep it, ask for a rewrite, or change the form. Consecutive calls of the same tool show as one quiet line, such as “Checking the rhythm…”, which you can open for the steps.
+
 The Poetry Studio work surface shows:
 
-- the draft with a meter strip of beats per line (a filled pip is a stressed beat)
+- the draft with a meter strip of beats per line (a filled pip is a stressed beat), including a scan saved before the stanza map exists
 - a status mark for each line: a circle labeled On, a diamond labeled Close, or a triangle labeled Off, plus a plain hint such as "This line runs short for the form"
 - a Story Map: movements, a thread grid, and a stanza list
 - approval cards for arc edits, with restore from a revision
@@ -88,7 +94,7 @@ Counts stay off the page. The strip is the check.
 
 Arc edits wait on the approval cards. Typing approval in the chat does not apply them. If the model calls `apply_edit` while cards are still waiting, the tool returns an error that tells it to use the cards, and the stanza map stays as it was. Approve or Reject on the card still applies the edit.
 
-If a chat is opened after a tool step stopped before its result was saved, Outrein marks that step `This step didn't finish. Retry?` and shows the thread. A meter report the strip cannot draw is left off the card, so the window stays up. Preview of that recovered state: `?preview=1#poetry-recovered`.
+If a chat is opened after a tool step stopped before its result was saved, Outrein marks that step `This step didn't finish. Retry?` and shows the thread. A meter report the strip cannot draw is left off the card, so the window stays up. Preview of that recovered state: `?preview=1#poetry-recovered`. Preview of a stopped meter loop, with the draft on the work surface: `?preview=1#poetry-loop`.
 
 Preview routes for the guided start:
 
@@ -100,6 +106,11 @@ Preview routes for the guided start:
 - Intent stage: `?preview=1#poetry-intent`
 - Waiting approval: `?preview=1#poetry-approval`
 - Resumed run: `?preview=1#poetry-resume`
+- Learn a topic run: `?preview=1#learn-run`
+- Learn a topic run with the Files pane: `?preview=1&files=1#learn-run`
+- Meeting notes run: `?preview=1#meeting-run`
+- Code review run: `?preview=1#review-run`
+- Letter drafter run: `?preview=1#letter-run`
 
 ![Recipes gallery, light](screenshots/recipes/gallery-light.png)
 ![Recipes gallery, dark](screenshots/recipes/gallery-dark.png)
@@ -123,6 +134,10 @@ Preview routes for the guided start:
 ![Story Map, dark](screenshots/recipes/story-map-dark.png)
 ![Recovered poetry thread, light](screenshots/recipes/poetry-recovered-light.png)
 ![Recovered poetry thread, dark](screenshots/recipes/poetry-recovered-dark.png)
+![Stopped meter loop, light](screenshots/recipes/poetry-loop-light.png)
+![Stopped meter loop, dark](screenshots/recipes/poetry-loop-dark.png)
+![Learn a topic run, light](screenshots/recipes/learn-run-light.png)
+![Learn a topic run, dark](screenshots/recipes/learn-run-dark.png)
 
 ## Where to open it
 

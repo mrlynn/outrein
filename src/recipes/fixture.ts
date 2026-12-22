@@ -130,7 +130,7 @@ export const SAMPLE_RECIPES: RecipeInfo[] = [
       },
     ],
     deterministicTools: ["analyze_meter", "export_poem"],
-    aiTools: ["set_poem_intent", "build_stanza_map", "propose_arc_edits", "apply_edit"],
+    aiTools: ["set_poem_intent", "set_poem_form", "build_stanza_map", "propose_arc_edits", "apply_edit"],
     privacy: { localOnly: true, allowWeb: false, allowShell: false, excludeSleep: true, excludeGlobalMemory: true },
     estimatedContext: 8192,
     panel: { type: "builtin", component: "PoetryStudio", title: "Poetry Studio" },
@@ -413,3 +413,50 @@ export const SAMPLE_RESUME_VIEW: RecipeRunView = {
   run: SAMPLE_RESUME_RUN,
   pendingEdit: { edits: [] },
 };
+
+function starterRunView(recipe: RecipeInfo, title: string, stage: string, conversationId: string): RecipeRunView {
+  return {
+    run: {
+      ...SAMPLE_RUN,
+      id: `run-${recipe.id}`,
+      recipeId: recipe.id,
+      conversationId,
+      title,
+      mode: "full",
+      currentStage: stage,
+      status: "in_progress",
+    },
+    recipe,
+    stages: recipe.stages ?? [],
+    artifacts: [],
+    revisions: [],
+    pendingEdit: { edits: [] },
+  };
+}
+
+export const SAMPLE_LEARN_VIEW: RecipeRunView = {
+  ...starterRunView(SAMPLE_RECIPES[2], "Learning local LLM open-weight models", "practice", "learn-run"),
+  artifacts: [
+    {
+      id: "learn-aim",
+      runId: "run-builtin.learn-topic",
+      stageId: "aim",
+      artifactKey: "LearningAim",
+      payload: { skipped: true, summary: "The person asked to go straight to the explanation." },
+      version: 1,
+      updatedAt: SAMPLE_RUN.updatedAt,
+    },
+    {
+      id: "learn-map",
+      runId: "run-builtin.learn-topic",
+      stageId: "map",
+      artifactKey: "TopicMap",
+      payload: { skipped: true, summary: "The person asked to go straight to the explanation." },
+      version: 1,
+      updatedAt: SAMPLE_RUN.updatedAt,
+    },
+  ],
+};
+export const SAMPLE_MEETING_VIEW = starterRunView(SAMPLE_RECIPES[1], "Tuesday planning notes", "sort", "meeting-run");
+export const SAMPLE_REVIEW_VIEW = starterRunView(SAMPLE_RECIPES[3], "Review of the notes folder", "findings", "review-run");
+export const SAMPLE_LETTER_VIEW = starterRunView(SAMPLE_RECIPES[4], "Note to a neighbor", "draft", "letter-run");
