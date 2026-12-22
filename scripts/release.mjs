@@ -1,0 +1,561 @@
+#!/usr/bin/env node
+/**
+ * Cut an Outrein release from the repo root:
+ *   npm run release
+ *   npm run release -- 0.4.0 --publish
+ *   npm run release -- --dry-run
+ */
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  applyChangelogRelease,
+  bumpVersion,
+  changelogHasSection,
+  draftChangelogNotes,
+  evaluatePreflight,
+  findFailedStep,
+  helpText,
+  missingReleaseAssets,
+  parseArgs,
+  readUpdaterPubkey,
+  resolveVersionArg,
+  tagName,
+  unreleasedBody,
+} from "./release-lib.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const CHECK = "✓";
+const CROSS = "✗";
+
+function say(line = "") {
+  console.log(line);
+}
+
+function ok(line) {
+  say(`${CHECK} ${line}`);
+}
+
+function fail(line) {
+  say(`${CROSS} ${line}`);
+}
+
+function run(command, args, options = {}) {
+  return spawnSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    ...options,
+  });
+}
+
+function runOut(command, args) {
+  const result = run(command, args);
+  if (result.error) throw result.error;
+  return {
+    status: result.status ?? 1,
+    stdout: (result.stdout ?? "").trim(),
+    stderr: (result.stderr ?? "").trim(),
+  };
+}
+
+function git(args) {
+  return runOut("git", args);
+}
+
+function gitOk(args) {
+  const result = git(args);
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || `git ${args.join(" ")} failed`);
+  }
+  return result.stdout;
+}
+
+function commandExists(command) {
+  const result = run(command, ["--version"]);
+  return !result.error && result.status === 0;
+}
+
+function today() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function currentVersion() {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  return pkg.version;
+}
+
+function originRepo() {
+  const url = git(["remote", "get-url", "origin"]).stdout;
+  const match = url.match(/github\.com[:/](.+?)(?:\.git)?$/);
+  return match ? match[1] : "mrlynn/outrein";
+}
+
+function dirtySummary(porcelain) {
+  const lines = porcelain.split("\n").filter(Boolean);
+  if (!lines.length) return "";
+  if (lines.length === 1) return lines[0].slice(3);
+  return `${lines.length} files`;
+}
+
+async function ask(question) {
+  if (!process.stdin.isTTY) {
+    throw new Error(`${question} (no terminal to ask; pass the version, and --publish if you want)`);
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+async function confirm(question, defaultYes = true) {
+  const hint = defaultYes ? "Y/n" : "y/N";
+  const answer = (await ask(`${question} [${hint}] `)).toLowerCase();
+  if (!answer) return defaultYes;
+  return answer === "y" || answer === "yes";
+}
+
+function collectPreflight(version) {
+  const tag = tagName(version);
+  const fetch = git(["fetch", "origin", "--tags"]);
+  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout;
+  const porcelain = git(["status", "--porcelain"]).stdout;
+  const originMain = git(["rev-parse", "origin/main"]);
+  let ahead = 0;
+  let behind = 0;
+  if (originMain.status === 0) {
+    const counts = git(["rev-list", "--left-right", "--count", "origin/main...HEAD"]).stdout;
+    const [behindText, aheadText] = counts.split(/\s+/);
+    behind = Number(behindText) || 0;
+    ahead = Number(aheadText) || 0;
+  }
+  const localTag = git(["rev-parse", "-q", "--verify", `refs/tags/${tag}`]);
+  const remoteTag = git(["ls-remote", "--tags", "origin", `refs/tags/${tag}`]);
+  const ghInstalled = commandExists("gh");
+  const ghAuthenticated = ghInstalled && runOut("gh", ["auth", "status"]).status === 0;
+  const pubkey = readUpdaterPubkey(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
+  const name = git(["config", "user.name"]).stdout;
+  const email = git(["config", "user.email"]).stdout;
+
+  return {
+    branch,
+    detached: branch === "HEAD",
+    dirty: porcelain.length > 0,
+    dirtySummary: dirtySummary(porcelain),
+    fetchFailed: fetch.status !== 0,
+    ahead,
+    behind,
+    tag,
+    localTagExists: localTag.status === 0,
+    remoteTagExists: remoteTag.status === 0 && remoteTag.stdout.length > 0,
+    ghInstalled,
+    ghAuthenticated,
+    pubkey,
+    gitIdentityMissing: !name || !email,
+  };
+}
+
+function printPreflight(result) {
+  if (result.ok) {
+    ok("On main");
+    ok("Working tree is clean");
+    ok("Up to date with origin/main");
+    ok("Release tag is free");
+    ok("GitHub CLI is signed in");
+    ok("Updater public key is set");
+    return;
+  }
+  for (const problem of result.problems) {
+    fail(problem.message);
+    if (problem.fix) say(`  ${problem.fix}`);
+  }
+}
+
+function lastTag() {
+  const described = git(["describe", "--tags", "--abbrev=0", "--match", "v*"]);
+  return described.status === 0 ? described.stdout : null;
+}
+
+function commitsSince(tag) {
+  const range = tag ? `${tag}..HEAD` : "HEAD";
+  const log = git(["log", range, "--pretty=format:%s"]);
+  if (log.status !== 0 || !log.stdout) return [];
+  return log.stdout.split("\n").map((subject) => ({ subject }));
+}
+
+function mergedPullRequests(sinceIso) {
+  const listed = runOut("gh", [
+    "pr",
+    "list",
+    "--state",
+    "merged",
+    "--base",
+    "main",
+    "--limit",
+    "100",
+    "--json",
+    "number,title,mergedAt",
+  ]);
+  if (listed.status !== 0 || !listed.stdout) return [];
+  let rows = [];
+  try {
+    rows = JSON.parse(listed.stdout);
+  } catch {
+    return [];
+  }
+  if (!sinceIso) return rows;
+  const since = Date.parse(sinceIso);
+  return rows.filter((pr) => Date.parse(pr.mergedAt) >= since);
+}
+
+function tagDate(tag) {
+  if (!tag) return null;
+  const dated = git(["log", "-1", "--format=%cI", tag]);
+  return dated.status === 0 ? dated.stdout : null;
+}
+
+function previousReleased(markdown, version) {
+  const versions = [...markdown.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((match) => match[1]);
+  return versions.find((item) => item !== version) ?? null;
+}
+
+function formatPreview(version, notes) {
+  return `## [${version}] - ${today()}\n\n${notes.trim()}`;
+}
+
+async function editNotes(version, draft) {
+  const editor = process.env.EDITOR || process.env.VISUAL;
+  const header = `## [${version}] - ${today()}\n\n`;
+  if (editor) {
+    const dir = mkdtempSync(join(tmpdir(), "outrein-release-"));
+    const file = join(dir, "NOTES.md");
+    writeFileSync(
+      file,
+      `${header}${draft.trim()}\n\n# Lines starting with # are ignored.\n# Save and close to keep these notes.\n`,
+    );
+    say(`  Opening notes in ${editor}`);
+    const edited = spawnSync(`${editor} ${JSON.stringify(file)}`, {
+      cwd: root,
+      stdio: "inherit",
+      shell: true,
+    });
+    if (edited.status !== 0) {
+      throw new Error("The editor exited without saving the notes.");
+    }
+    const text = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => !line.startsWith("#"))
+      .join("\n")
+      .replace(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\][^\\n]*\\n+`), "")
+      .trim();
+    if (!text) throw new Error("The changelog notes are empty.");
+    return text;
+  }
+
+  say("");
+  say(header + draft.trim());
+  say("");
+  if (!(await confirm("Use these changelog notes?"))) {
+    throw new Error("Stopped so you can edit CHANGELOG.md, then run npm run release again.");
+  }
+  return draft.trim();
+}
+
+function readChangelog() {
+  return readFileSync(join(root, "CHANGELOG.md"), "utf8");
+}
+
+async function ensureChangelog(version, dryRun) {
+  const markdown = readChangelog();
+  if (changelogHasSection(markdown, version)) {
+    ok(`CHANGELOG.md already has a ## [${version}] section`);
+    return;
+  }
+
+  const previousTag = lastTag();
+  const notes = draftChangelogNotes({
+    unreleased: unreleasedBody(markdown),
+    pullRequests: mergedPullRequests(tagDate(previousTag)),
+    commits: commitsSince(previousTag),
+  });
+  ok(`CHANGELOG.md has no ## [${version}] section yet`);
+  say("  Drafted notes from Unreleased, merged pull requests, and commits since the last tag.");
+
+  if (dryRun) {
+    say("");
+    say(formatPreview(version, notes));
+    say("");
+    ok("Would write those notes into CHANGELOG.md");
+    return;
+  }
+
+  const edited = await editNotes(version, notes);
+  const previousVersion =
+    currentVersion() === version ? previousReleased(markdown, version) : currentVersion();
+  const next = applyChangelogRelease(markdown, {
+    version,
+    date: today(),
+    notes: edited,
+    previousVersion,
+    repo: originRepo(),
+  });
+  writeFileSync(join(root, "CHANGELOG.md"), next);
+  ok(`Wrote ## [${version}] to CHANGELOG.md`);
+}
+
+function setVersion(version, dryRun) {
+  if (dryRun) {
+    ok(`Would run npm run version:set ${version}`);
+    return;
+  }
+  const result = run("npm", ["run", "version:set", version], { stdio: "inherit" });
+  if (result.status !== 0) throw new Error(`npm run version:set ${version} failed`);
+  ok(`Set the version to ${version}`);
+}
+
+function commitAndTag(version, dryRun) {
+  const tag = tagName(version);
+  const message = `Release ${version}`;
+  if (dryRun) {
+    ok(`Would commit "${message}"`);
+    ok(`Would tag ${tag}`);
+    ok(`Would push main and ${tag}`);
+    return;
+  }
+  gitOk([
+    "add",
+    "CHANGELOG.md",
+    "package.json",
+    "package-lock.json",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+  ]);
+  gitOk(["commit", "-m", message]);
+  ok(`Committed "${message}"`);
+  gitOk(["tag", "-a", tag, "-m", message]);
+  ok(`Tagged ${tag}`);
+  gitOk(["push", "origin", "HEAD:main"]);
+  gitOk(["push", "origin", tag]);
+  ok(`Pushed main and ${tag}`);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function findReleaseRun(tag, sha) {
+  for (let attempt = 0; attempt < 36; attempt++) {
+    const listed = runOut("gh", [
+      "run",
+      "list",
+      "--workflow",
+      "release.yml",
+      "--limit",
+      "20",
+      "--json",
+      "databaseId,headBranch,event,status,conclusion,url,displayTitle,headSha,createdAt",
+    ]);
+    if (listed.status === 0 && listed.stdout) {
+      const runs = JSON.parse(listed.stdout);
+      const match = runs.find(
+        (run) =>
+          run.headBranch === tag ||
+          run.headSha === sha ||
+          String(run.displayTitle ?? "").includes(tag),
+      );
+      if (match) return match;
+    }
+    await sleep(5000);
+  }
+  throw new Error(`The Release workflow for ${tag} did not start. Check the Actions tab.`);
+}
+
+async function watchWorkflow(tag, dryRun) {
+  if (dryRun) {
+    ok("Would watch the Release workflow");
+    return;
+  }
+  const sha = gitOk(["rev-parse", "HEAD"]);
+  say("  Waiting for the Release workflow to start…");
+  const runInfo = await findReleaseRun(tag, sha);
+  say(`  ${runInfo.url}`);
+  const watched = spawnSync("gh", ["run", "watch", String(runInfo.databaseId), "--exit-status"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  if (watched.status !== 0) {
+    const viewed = runOut("gh", ["run", "view", String(runInfo.databaseId), "--json", "jobs,url"]);
+    let failed = null;
+    let url = runInfo.url;
+    if (viewed.status === 0 && viewed.stdout) {
+      const data = JSON.parse(viewed.stdout);
+      url = data.url || url;
+      failed = findFailedStep(data.jobs);
+    }
+    if (failed) fail(`Release workflow failed at "${failed.step}"`);
+    else fail("Release workflow failed");
+    say(`  ${url}`);
+    throw new Error("The draft release was not published.");
+  }
+  ok("Release workflow finished");
+}
+
+function readRelease(tag) {
+  const viewed = runOut("gh", [
+    "release",
+    "view",
+    tag,
+    "--json",
+    "url,isDraft,isPrerelease,assets,tagName",
+  ]);
+  if (viewed.status !== 0) {
+    throw new Error(viewed.stderr || `Could not read the GitHub release for ${tag}`);
+  }
+  return JSON.parse(viewed.stdout);
+}
+
+function verifyDraft(tag, dryRun) {
+  if (dryRun) {
+    ok("Would check the draft for Outrein.dmg, the updater archive and signature, and latest.json");
+    return;
+  }
+  const release = readRelease(tag);
+  const names = (release.assets ?? []).map((asset) => asset.name);
+  const missing = missingReleaseAssets(names);
+  if (missing.length) {
+    fail(`The draft is missing ${missing.join(", ")}`);
+    say(`  ${release.url}`);
+    throw new Error("The draft release is incomplete.");
+  }
+  if (!release.isDraft) ok("Release is already published");
+  else ok("Draft has the disk image, updater archive, signature, and latest.json");
+}
+
+function publishRelease(tag, dryRun) {
+  if (dryRun) {
+    ok("Would publish the release, not as a prerelease");
+    return `https://github.com/${originRepo()}/releases/tag/${tag}`;
+  }
+  const edited = runOut("gh", ["release", "edit", tag, "--draft=false", "--prerelease=false"]);
+  if (edited.status !== 0) {
+    throw new Error(edited.stderr || `Could not publish ${tag}`);
+  }
+  const release = readRelease(tag);
+  if (release.isDraft || release.isPrerelease) {
+    throw new Error("The release is still a draft or marked prerelease, so latest.json will not resolve.");
+  }
+  ok("Published the release");
+  say(`  ${release.url}`);
+  return release.url;
+}
+
+async function chooseVersion(spec, dryRun) {
+  const current = currentVersion();
+  const resolved = resolveVersionArg(current, spec);
+  if (resolved) return { version: resolved, asked: false };
+
+  const suggested = bumpVersion(current, "patch");
+  if (dryRun || !process.stdin.isTTY) {
+    say(`  Current version is ${current}. Next patch is ${suggested}.`);
+    return { version: suggested, asked: false };
+  }
+
+  say(`  Current version is ${current}.`);
+  const answer = await ask(
+    `  Press Return for ${suggested}, or type a version or patch/minor/major: `,
+  );
+  if (!answer) return { version: suggested, asked: true };
+  return { version: resolveVersionArg(current, answer), asked: true };
+}
+
+async function main() {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    fail(error.message);
+    process.exit(1);
+  }
+
+  if (args.help) {
+    say(helpText());
+    return;
+  }
+
+  say("Releasing Outrein");
+  say("");
+
+  let version;
+  try {
+    ({ version } = await chooseVersion(args.version, args.dryRun));
+  } catch (error) {
+    fail(error.message);
+    process.exit(1);
+  }
+
+  ok(`Releasing ${version}`);
+
+  if (args.dryRun) {
+    say("  Dry run: nothing will be written, committed, tagged, pushed, or published.");
+    say("");
+  }
+
+  const preflight = evaluatePreflight(collectPreflight(version));
+  printPreflight(preflight);
+  if (!preflight.ok) {
+    say("");
+    fail("Fix the problems above, then run npm run release again.");
+    process.exit(1);
+  }
+
+  try {
+    await ensureChangelog(version, args.dryRun);
+    setVersion(version, args.dryRun);
+    commitAndTag(version, args.dryRun);
+
+    let publish = args.publish;
+    if (!publish && !args.dryRun) {
+      say("");
+      publish = await confirm(
+        "Watch the Release workflow and publish the draft when it is ready?",
+        false,
+      );
+    } else if (!publish && args.dryRun) {
+      say("");
+      say("  Publish was not requested. A real run would ask, or you can pass --publish.");
+    }
+
+    if (publish || (args.dryRun && args.publish)) {
+      await watchWorkflow(tagName(version), args.dryRun);
+      verifyDraft(tagName(version), args.dryRun);
+      const url = publishRelease(tagName(version), args.dryRun);
+      if (args.dryRun) say(`  ${url}`);
+    } else if (!args.dryRun) {
+      say("");
+      say("  The tag is pushed. When the draft is ready, review it and publish,");
+      say("  or run the same command with --publish after the workflow finishes.");
+      say("  Installed copies only see latest.json after the release is published.");
+    }
+
+    say("");
+    if (args.dryRun) ok("Dry run finished. Nothing changed.");
+    else ok(`Release ${version} is on its way.`);
+  } catch (error) {
+    say("");
+    fail(error.message);
+    process.exit(1);
+  }
+}
+
+const entry =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (entry) {
+  main();
+}

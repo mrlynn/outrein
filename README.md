@@ -192,27 +192,27 @@ Tool calls set to Ask are refused unless you pass `--ask allow`, and command rul
 
 `npm run bench -- -m qwen4:latest` runs eight everyday agent tasks (fix a bug, add a feature, write tests, refactor, answer a question about code, file and data chores) against your local models and reports which finish, with time, steps and tokens. Run it before and after a change to the agent loop. See [docs/bench.md](docs/bench.md).
 
-## Releases
+## Releasing
 
-Releases are built by `.github/workflows/release.yml`, only for a `v*` tag or when run by hand (macOS runners are costly, so it never runs on pushes or pull requests). To cut one:
+From the repo root on `main`:
 
 ```sh
-npm run version:set 0.2.0     # package.json, tauri.conf.json, Cargo.toml and the lockfiles
-# add a "## [0.2.0] - YYYY-MM-DD" section to CHANGELOG.md, commit and merge
-git tag v0.2.0 && git push origin v0.2.0
+npm run release                 # suggests the next patch and asks
+npm run release -- 0.4.0        # or patch, minor, or major
+npm run release -- --dry-run    # show every step, change nothing
+npm run release -- 0.4.0 --publish
 ```
 
-The workflow checks that the tag, the three versions and the changelog agree, builds one universal (Apple Silicon + Intel) app, and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz` and `SHA256SUMS.txt` to a **draft** release whose notes come from the changelog. When the updater signing secrets are present it also attaches `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig` and `latest.json`. Review it and press Publish. `/releases/latest/download/latest.json` starts working only after you publish, which is what installed copies read. Running it by hand with "release" unticked is a build-only dry run that keeps the files as a workflow artifact.
+The script checks that you are on a clean `main` that matches origin, that the tag is new, that `gh` is signed in, and that the updater public key is set. If `CHANGELOG.md` has no `## [X.Y.Z]` section, it drafts one from Unreleased notes, or from merged pull requests and commits since the last tag, and opens `$EDITOR` (or shows the draft and asks). Then it runs `version:set`, commits `Release X.Y.Z`, tags `vX.Y.Z`, and pushes. `.github/workflows/release.yml` builds one universal app and attaches `Outrein.dmg`, the CLI tarball, `SHA256SUMS.txt`, `Outrein.app.tar.gz`, its `.sig`, and `latest.json` to a **draft** release. `--publish` watches that workflow, checks those files, and publishes the draft. `/releases/latest/download/latest.json` starts working only after the release is published and not marked prerelease. See [docs/releasing.md](docs/releasing.md).
 
-Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of the workflow). With them, the same workflow signs and notarizes, and the release notes drop the Gatekeeper steps.
-
-Updater signing is separate from Apple signing. The public key is configured in `tauri.conf.json`. The private key stays in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. See [docs/updater.md](docs/updater.md). A tagged release fails if the private-key secret is missing.
+Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of the workflow). With them, the same workflow signs and notarizes. Updater signing is separate: the public key is in `tauri.conf.json`, and the private key stays in `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. See [docs/updater.md](docs/updater.md).
 
 ## Layout
 
 ```
 brand/outrein/       Pip master art, app-icon.svg, generated desktop icons
 scripts/generate-icons.py  Rebuilds every app icon from the 1024 px master
+scripts/release.mjs        Cuts a release: changelog, version, tag, and publish
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
   App.tsx            Main window: Model hub, Compare, Test, Runs, and Chat
@@ -289,7 +289,7 @@ The frontend never talks to Ollama or runs tools directly. Model calls, the agen
 
 ```sh
 npm run build                                       # type-check + bundle the UI
-npm test                                            # Vitest, including the cost chip, lessons, the fingerprint radar, the family graph, cards, the leaderboard, prediction, the token lens, and the lab scorecard
+npm test                                            # Vitest, including the cost chip, lessons, the fingerprint radar, the family graph, cards, the leaderboard, prediction, the token lens, the lab scorecard, and the release script
 cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent runs against a fake Ollama and a fake MCP server (needs python3)
                                                     # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```

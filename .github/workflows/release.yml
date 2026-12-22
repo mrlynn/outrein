@@ -1,7 +1,8 @@
 name: Release
 
 # Builds one universal macOS app (Apple Silicon and Intel) and attaches it to a
-# DRAFT GitHub release, which you review and publish by hand.
+# DRAFT GitHub release. From the repo root, `npm run release` does the local
+# steps (changelog, version, commit, tag, push) and can publish the draft.
 #
 #   1. npm run version:set 0.2.0     (updates package.json, tauri.conf.json, Cargo.toml and the lockfiles)
 #   2. Add a "## [0.2.0] - YYYY-MM-DD" section to CHANGELOG.md, commit, merge
