@@ -27,6 +27,7 @@ import { Composer, ComposerModelButton, ComposerSummary, VisionWarning } from ".
 import { ExploreView } from "./components/ExploreView";
 import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
+import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_TRACES } from "./runs/fixture";
 import { MessageList } from "./components/MessageList";
 import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
@@ -1550,6 +1551,7 @@ type Screen =
   | "runs-assumptions"
   | "runs-turns"
   | "runs-approval"
+  | "runs-read"
   | "lessons"
   | "lesson"
   | "chat"
@@ -1743,6 +1745,7 @@ function screenFromHash(): Screen {
     case "runs-assumptions":
     case "runs-turns":
     case "runs-approval":
+    case "runs-read":
     case "recipes":
     case "recipe-runs":
     case "poetry-run":
@@ -1906,6 +1909,7 @@ function sectionFor(screen: Screen): Section {
     case "runs-subagent":
     case "runs-turns":
     case "runs-approval":
+    case "runs-read":
       return "runs";
     case "recipes":
     case "recipe-runs":
@@ -2827,7 +2831,21 @@ function PreviewScreens() {
             fixtureSelected={screen === "runs-fork" ? FORK.id : TRACE.id}
             fixtureTurn={screen === "runs-approval" ? APPROVAL_TRACE.id : screen === "runs-turns" ? TURN_TWO.id : undefined}
             fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : screen === "runs-approval" ? APPROVAL_AT : MODEL_AT}
+            fixtureProbes={{ [SESSION.id]: SESSION }}
             costOpen={screen === "runs-assumptions"}
+          />
+        )}
+        {screen === "runs-read" && (
+          <InspectorView
+            active
+            onOpenChat={() => setScreen("chat")}
+            fixtureRuns={READ_RUNS}
+            fixtureTraces={READ_TRACES}
+            fixtureProbes={READ_PROBES}
+            fixtureBakeoffs={READ_BAKEOFFS}
+            fixtureFailures={[]}
+            fixtureSelected={READ_TRACE.id}
+            fixtureIndex={READ_MODEL_AT}
           />
         )}
         {screen === "lessons" && (

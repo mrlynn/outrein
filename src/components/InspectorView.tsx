@@ -4,6 +4,7 @@ import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Box, Typography } from "@mui/material";
 import {
   api,
+  modelName,
   type BakeoffDetail,
   type FailureHit,
   type ForkEdits,
@@ -16,7 +17,8 @@ import { EmptyNote, ErrorNote } from "./learn";
 import { CostChip } from "./CostChip";
 import { ScreenFrame } from "./frame";
 import { RunDebugger } from "./RunDebugger";
-import { dayGroup, formatDuration, formatWhen } from "../ui/format";
+import { dayGroup, formatWhen } from "../ui/format";
+import { formatMsPlain } from "../runLanes";
 import { isActivateKey, rovingIndex } from "../ui/keys";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 
@@ -30,6 +32,8 @@ interface Props {
   fixtureTurn?: string;
   fixtureIndex?: number;
   fixtureFailures?: FailureHit[];
+  fixtureProbes?: Record<string, ProbeSession>;
+  fixtureBakeoffs?: Record<string, BakeoffDetail>;
   active?: boolean;
   focusId?: string | null;
   /** A second lab trace opened beside `focusId`. */
@@ -59,6 +63,8 @@ export function InspectorView({
   fixtureTurn,
   fixtureIndex,
   fixtureFailures,
+  fixtureProbes,
+  fixtureBakeoffs,
   active = true,
   focusId,
   focusPair,
@@ -145,6 +151,14 @@ export function InspectorView({
   const currentKind = current?.kind ?? null;
 
   useEffect(() => {
+    if (gallery || visible.length === 0) return;
+    if (selected && visible.some((run) => run.id === selected)) return;
+    setFocusStep(null);
+    setSecond(null);
+    setSelected(visible[0].id);
+  }, [filter, gallery, selected, visible]);
+
+  useEffect(() => {
     if (seenRun.current === null) {
       seenRun.current = currentId;
       return;
@@ -166,11 +180,21 @@ export function InspectorView({
     let alive = true;
     const load = async () => {
       if (currentKind === "probe") {
+        const canned = fixtureProbes?.[currentId];
+        if (canned) {
+          setProbe(canned);
+          return;
+        }
         if (fixtureRuns) return;
         setProbe(await api.getProbeSession(currentId));
         return;
       }
       if (currentKind === "bakeoff") {
+        const canned = fixtureBakeoffs?.[currentId];
+        if (canned) {
+          setBakeoff(canned);
+          return;
+        }
         if (fixtureRuns) return;
         setBakeoff(await api.getBakeoff(currentId));
         return;
@@ -224,7 +248,7 @@ export function InspectorView({
     return () => {
       alive = false;
     };
-  }, [currentId, currentKind, fixtureTrace, fixtureTraces, fixtureTurns, fixtureRuns, pinnedFixtureId, turnId]);
+  }, [currentId, currentKind, fixtureTrace, fixtureTraces, fixtureTurns, fixtureRuns, fixtureProbes, fixtureBakeoffs, pinnedFixtureId, turnId]);
 
   useEffect(() => {
     if (!second) {
@@ -273,6 +297,10 @@ export function InspectorView({
   function showFailures() {
     setGallery(true);
     if (fixtureFailures || failures.length > 0) return;
+    if (fixtureRuns) {
+      setFailures([]);
+      return;
+    }
     api.listFailures().then(setFailures).catch((e: unknown) => setError(String(e)));
   }
 
@@ -333,6 +361,8 @@ export function InspectorView({
     <ScreenFrame
       title="Runs"
       active={active}
+      layout="workspace"
+      fill
       actions={
         <Box
           component="button"
@@ -355,6 +385,7 @@ export function InspectorView({
         </Box>
       }
     >
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", px: 3, pb: 2 }}>
       {error && <ErrorNote>{error}</ErrorNote>}
       {loading && <Box className="oh-skeleton" sx={{ height: 240 }} />}
       {!loading && runs.length === 0 && !gallery && (
@@ -364,8 +395,32 @@ export function InspectorView({
         />
       )}
       {(runs.length > 0 || gallery) && !loading && (
-        <Box sx={{ display: "grid", gridTemplateColumns: "220px minmax(0, 1fr)", gap: 3, alignItems: "start" }}>
-          <Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "1fr",
+            gap: 2,
+            alignItems: "stretch",
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            "@media (min-width: 1180px)": {
+              gridTemplateColumns: "minmax(240px, 300px) minmax(0, 1fr)",
+              gap: 2.5,
+              overflow: "hidden",
+            },
+          }}
+        >
+          <Box
+            sx={{
+              minWidth: 0,
+              minHeight: 0,
+              overflow: "auto",
+              pr: 0.5,
+              maxHeight: 280,
+              "@media (min-width: 1180px)": { maxHeight: "none" },
+            }}
+          >
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mb: 1 }} role="toolbar" aria-label="Filter runs">
               {FILTERS.map((item) => {
                 const on = !gallery && filter === item.id;
@@ -423,6 +478,9 @@ export function InspectorView({
                 onKeyDown={onListKey}
                 sx={{ display: "flex", flexDirection: "column", gap: 1.25, outline: "none" }}
               >
+                {visible.length === 0 && (
+                  <Typography sx={{ px: 1.25, fontSize: 15, color: "var(--oh-label-2)" }}>No runs of this kind yet.</Typography>
+                )}
                 {groups.map((group) => (
                   <Box key={group.label}>
                     <Typography sx={{ px: 1.25, pb: 0.4, fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
@@ -447,11 +505,14 @@ export function InspectorView({
                           }}
                           sx={rowButton(on)}
                         >
-                          <Typography sx={{ fontSize: 15, fontWeight: 600 }} noWrap>
+                          <Typography sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.35, whiteSpace: "normal" }}>
                             {run.title}
                           </Typography>
-                          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }} noWrap>
-                            {kindLabel(run.kind)} · {run.subtitle} · {formatWhen(run.createdAt)}
+                          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.35, whiteSpace: "normal" }}>
+                            {kindLabel(run.kind)} · {run.subtitle}
+                          </Typography>
+                          <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)", mt: 0.15 }}>
+                            {formatWhen(run.createdAt)}
                           </Typography>
                         </Box>
                       );
@@ -462,7 +523,16 @@ export function InspectorView({
             )}
           </Box>
 
-          <Box sx={{ minWidth: 0 }}>
+          <Box
+            sx={{
+              minWidth: 0,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "visible",
+              "@media (min-width: 1180px)": { overflow: "hidden" },
+            }}
+          >
             {trace && (
               <TracePane
                 trace={trace}
@@ -483,11 +553,16 @@ export function InspectorView({
               />
             )}
             {probe && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5, minHeight: 0, overflow: "auto" }}>
+                <RunHeader title={probe.title} model={probe.models.map(modelName).join(", ")} when={probe.createdAt} kind="Probe" estimate={probe.estimate} />
                 {probe.results.map((result) => (
-                  <Box key={result.id}>
+                  <Box key={result.id} sx={{ minHeight: 360, display: "flex", flexDirection: "column" }}>
                     <Typography sx={{ fontSize: 16, fontWeight: 600, mb: 0.75 }}>
-                      {result.title} · {result.model}
+                      {result.title} · {modelName(result.model)}
+                    </Typography>
+                    <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mb: 1 }}>
+                      {result.passed ? "Passed" : "Did not pass"}
+                      {result.error ? ` · ${result.error}` : ""}
                     </Typography>
                     <RunDebugger steps={result.steps} replayable={result.steps.some((step) => step.request)} />
                   </Box>
@@ -495,30 +570,35 @@ export function InspectorView({
               </Box>
             )}
             {bakeoff && (
-              <Box>
-                <Typography sx={{ fontSize: 17, fontWeight: 600, mb: 0.5 }}>Bake-off</Typography>
-                <Typography sx={{ fontSize: 16, lineHeight: 1.5, mb: 2 }}>{bakeoff.prompt}</Typography>
+              <Box sx={{ overflow: "auto" }}>
+                <RunHeader title="Bake-off" model={null} when={bakeoff.createdAt} kind="Bake-off" estimate={bakeoff.estimate} />
+                <Typography sx={{ fontSize: 16, lineHeight: 1.55, mb: 2 }}>{bakeoff.prompt}</Typography>
                 {bakeoff.runs.map((run) => (
-                  <Box key={run.id} sx={{ py: 1, borderTop: "0.5px solid var(--oh-separator)" }}>
-                    <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{run.model}</Typography>
-                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
-                      {run.steps} steps · {run.toolCalls} tool calls · {formatDuration(run.wallMs)}
-                      {run.tokensPerSecond != null ? ` · ${run.tokensPerSecond.toFixed(1)} tok/s` : ""}
-                      {run.verifyOk === true ? " · verify passed" : run.verifyOk === false ? " · verify failed" : ""}
+                  <Box key={run.id} sx={{ py: 1.25, borderTop: "0.5px solid var(--oh-separator)" }}>
+                    <Typography sx={{ fontSize: 16, fontWeight: 600 }}>{run.model}</Typography>
+                    <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+                      {run.verifyOk === true ? "Verify passed" : run.verifyOk === false ? "Verify failed" : "Verify not run"}
+                      {" · "}
+                      {formatMsPlain(run.wallMs)}
+                      {run.error ? ` · ${run.error}` : ""}
                     </Typography>
                   </Box>
                 ))}
               </Box>
             )}
             {compared && (
-              <Box sx={{ mt: 2 }}>
+              <Box sx={{ mt: 2, minHeight: 280, display: "flex", flexDirection: "column" }}>
                 <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>Compared run</Typography>
                 <RunDebugger steps={compared.steps} replayable={Boolean(compared.replayable)} />
               </Box>
             )}
+            {!trace && !probe && !bakeoff && current && (
+              <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>This run has no recorded steps yet.</Typography>
+            )}
           </Box>
         </Box>
       )}
+      </Box>
     </ScreenFrame>
   );
 }
@@ -552,44 +632,72 @@ function TracePane({
 }) {
   const replayable = Boolean(trace.replayable);
   const turnIndex = turns.findIndex((turn) => turn.id === (turnId ?? trace.id));
+  const last = trace.steps[trace.steps.length - 1];
+  const duration = last ? formatMsPlain(last.atMs) : "";
   return (
-    <>
-      <Origin note={trace.origin} model={trace.model} replayable={replayable} />
-      {turns.length > 1 && (
-        <TurnList turns={turns} selected={turnId ?? trace.id} onPick={onPickTurn} />
-      )}
-      {turns.length > 1 && turnIndex >= 0 && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1.25 }}>
-          Turn {turnIndex + 1} of {turns.length}
-          {turns[turnIndex]?.title ? ` · ${turns[turnIndex].title}` : ""}
-        </Typography>
-      )}
-      <CostChip estimate={trace.estimate} open={costOpen ? true : undefined} />
-      {trace.branches && trace.branches.length > 0 && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1 }}>
-          {trace.branches.length} fork{trace.branches.length === 1 ? "" : "s"} from this run
-        </Typography>
-      )}
-      <RunDebugger
-        key={`${trace.id}:${focusStep ?? "start"}`}
-        steps={trace.steps}
-        replayable={replayable}
-        parentSteps={trace.parentSteps}
-        parentTitle={trace.parentTitle}
-        forkFiles={trace.forkFiles}
-        initialStep={focusStep ?? undefined}
-        forking={forking}
-        stageNote={stageNote}
-        onFork={onFork}
-        onStage={onStage}
-      />
-      <Box sx={{ display: "flex", alignItems: "center", gap: 2, mt: 2 }}>
+    <Box
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        minHeight: 0,
+        flex: 1,
+        overflow: "visible",
+        "@media (min-width: 1180px)": { overflow: "hidden" },
+      }}
+    >
+      <Box sx={{ flexShrink: 0, pb: 1.25 }}>
+        <RunHeader
+          title={trace.title}
+          model={trace.model}
+          when={trace.createdAt}
+          kind={kindLabel(trace.source === "chat" ? "chat" : trace.source)}
+          duration={duration}
+          estimate={trace.estimate}
+          costOpen={costOpen}
+        />
+        <Origin note={trace.origin} replayable={replayable} />
+        {turns.length > 1 && (
+          <TurnList turns={turns} selected={turnId ?? trace.id} onPick={onPickTurn} />
+        )}
+        {turns.length > 1 && turnIndex >= 0 && (
+          <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mb: 0.75 }}>
+            {turns[turnIndex]?.title ? turns[turnIndex].title : `Turn ${turnIndex + 1}`}
+          </Typography>
+        )}
+        {trace.branches && trace.branches.length > 0 && (
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 0.5 }}>
+            {trace.branches.length === 1 ? "1 fork from this run" : `${trace.branches.length} forks from this run`}
+          </Typography>
+        )}
+      </Box>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          "@media (min-width: 1180px)": { flex: 1, minHeight: 0 },
+        }}
+      >
+        <RunDebugger
+          key={`${trace.id}:${focusStep ?? "start"}`}
+          steps={trace.steps}
+          replayable={replayable}
+          parentSteps={trace.parentSteps}
+          parentTitle={trace.parentTitle}
+          forkFiles={trace.forkFiles}
+          initialStep={focusStep ?? undefined}
+          forking={forking}
+          stageNote={stageNote}
+          onFork={onFork}
+          onStage={onStage}
+        />
+      </Box>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 2, pt: 1.25, flexShrink: 0 }}>
         {trace.conversationId && (
           <Box
             component="button"
             type="button"
             onClick={() => onOpenChat(trace.conversationId!)}
-            sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0 }}
+            sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0, cursor: "pointer" }}
           >
             Open this chat
           </Box>
@@ -598,12 +706,43 @@ function TracePane({
           component="button"
           type="button"
           onClick={() => void exportTraceJson(trace, preview)}
-          sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0 }}
+          sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", fontSize: 15, p: 0, cursor: "pointer" }}
         >
           Export JSON
         </Box>
       </Box>
-    </>
+    </Box>
+  );
+}
+
+function RunHeader({
+  title,
+  model,
+  when,
+  kind,
+  duration,
+  estimate,
+  costOpen,
+}: {
+  title: string;
+  model: string | null;
+  when: string;
+  kind: string;
+  duration?: string;
+  estimate?: TraceView["estimate"];
+  costOpen?: boolean;
+}) {
+  const bits = [kind, model, formatWhen(when), duration].filter((item): item is string => Boolean(item));
+  return (
+    <Box sx={{ mb: 0.75 }}>
+      <Typography component="h2" sx={{ fontSize: 22, fontWeight: 650, letterSpacing: "-0.02em", lineHeight: 1.25 }}>
+        {title}
+      </Typography>
+      <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mt: 0.35, lineHeight: 1.4 }}>
+        {bits.join(" · ")}
+      </Typography>
+      <CostChip estimate={estimate} open={costOpen ? true : undefined} />
+    </Box>
   );
 }
 
@@ -745,17 +884,16 @@ function kindLabel(kind: string): string {
   }
 }
 
-function Origin({ note, model, replayable }: { note: string; model: string | null; replayable: boolean }) {
+function Origin({ note, replayable }: { note: string; replayable: boolean }) {
   const text = replayable
-    ? "Recorded while this run happened. Every model step kept the messages, tools, and options that were sent."
+    ? "Each model step kept the messages, tools, and options that were sent."
     : note === "rebuilt"
       ? "This run cannot be replayed exactly. It was saved before each step kept its full request, or it was rebuilt from the transcript."
       : note === "recorded"
         ? "Recorded while this run happened."
         : note;
   return (
-    <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5, lineHeight: 1.45 }}>
-      {model ? `${model}. ` : ""}
+    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
       {text}
     </Typography>
   );

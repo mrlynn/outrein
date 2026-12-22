@@ -14,9 +14,10 @@ import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import PauseRoundedIcon from "@mui/icons-material/PauseRounded";
 import type { ContextFill, ForkEdits, ForkFile, StepRequest, TraceMessage, TraceStep } from "../api";
 import type { TokenLens } from "../tokens/lens";
-import { LANE_ORDER, formatMs, laneLabel, stepWindow, visibleSteps, type Lane } from "../runLanes";
+import { LANE_ORDER, formatMsPlain, laneLabel, stepWindow, visibleSteps, type Lane } from "../runLanes";
 import { FailureAtlas } from "./FailureAtlas";
 import { TokenToggle, TokenView } from "./TokenView";
+import { MarkdownText } from "./MessageBubble";
 import { fillPercent, promptWasTruncated } from "../ui/contextFill";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
@@ -78,11 +79,11 @@ export function RunDebugger({
     const target = event.target as HTMLElement;
     const tag = target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return;
-    if (event.key === "ArrowRight") {
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
       event.stopPropagation();
       stepBy(1);
-    } else if (event.key === "ArrowLeft") {
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
       event.preventDefault();
       event.stopPropagation();
       stepBy(-1);
@@ -101,27 +102,59 @@ export function RunDebugger({
     <Box
       role="region"
       aria-label={nested ? "Subagent run debugger" : "Run debugger"}
-      aria-keyshortcuts="ArrowLeft ArrowRight Space"
+      aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Space"
       tabIndex={0}
       onKeyDown={onKeyDown}
-      sx={{ display: "flex", flexDirection: "column", gap: 1.5, outline: "none" }}
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 1.5,
+        outline: "none",
+        ...(nested
+          ? {}
+          : {
+              "@media (min-width: 1180px)": { minHeight: 0, flex: 1 },
+            }),
+      }}
     >
       <Transport
         playing={playing}
         speed={speed}
-        title={current?.step.title ?? ""}
-        place={`${cursor + 1} of ${visible.length}`}
+        place={`Step ${cursor + 1} of ${visible.length}`}
         onPrev={() => stepBy(-1)}
         onNext={() => stepBy(1)}
         onPlay={() => setPlaying((value) => !value)}
         onSpeed={setSpeed}
       />
-      <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(260px, 320px)", gap: 2, alignItems: "start" }}>
-        <Box sx={{ minWidth: 0 }}>
-          {parentSteps && parentSteps.length > 0 && (
-            <Divergence parent={parentSteps} child={steps} parentTitle={parentTitle ?? "Original"} />
-          )}
-          <Waterfall
+      {parentSteps && parentSteps.length > 0 && (
+        <Divergence parent={parentSteps} child={steps} parentTitle={parentTitle ?? "Original"} />
+      )}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "1fr",
+          gap: 2,
+          alignItems: "stretch",
+          ...(!nested
+            ? {
+                "@media (min-width: 1180px)": {
+                  gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)",
+                  minHeight: 0,
+                  flex: 1,
+                },
+              }
+            : {}),
+        }}
+      >
+        <Box
+          sx={{
+            minWidth: 0,
+            minHeight: 0,
+            overflow: "visible",
+            "@media (min-width: 1180px)": nested ? {} : { overflow: "auto", pr: 0.5 },
+          }}
+        >
+          <Timeline
             steps={steps}
             cursor={cursor}
             onPick={(index) => {
@@ -130,7 +163,18 @@ export function RunDebugger({
             }}
           />
         </Box>
-        <Box sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            minWidth: 0,
+            minHeight: 0,
+            overflow: "visible",
+            "@media (min-width: 1180px)": nested ? {} : { overflow: "auto" },
+            bgcolor: "var(--oh-elevated)",
+            borderRadius: "var(--oh-radius-md)",
+            boxShadow: "var(--oh-shadow-card)",
+            p: 2.25,
+          }}
+        >
           {current && (
             <StepDetail
               step={current.step}
@@ -175,7 +219,7 @@ function SubagentRun({ step }: { step: TraceStep }) {
         gap: 1,
       }}
     >
-      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
+      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, flexWrap: "wrap" }}>
         <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-lane-subagent)" }}>Inside the subagent</Typography>
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
           {modelSteps === 1 ? "1 model step" : `${modelSteps} model steps`} · {toolSteps === 1 ? "1 tool result" : `${toolSteps} tool results`} · its own context, not the main agent’s
@@ -184,22 +228,6 @@ function SubagentRun({ step }: { step: TraceStep }) {
       <RunDebugger steps={children} replayable={false} nested />
     </Box>
   );
-}
-
-function waterfallTitle(title: string): string {
-  const sent = title.match(/^Messages sent · turn (\d+)$/);
-  if (sent?.[1]) return `Turn ${sent[1]}`;
-  const model = title.match(/^Model turn(?: (\d+))?$/);
-  if (model) return model[1] ? `Turn ${model[1]}` : "Reply";
-  const tool = title.match(/^Tool call · (.+)$/);
-  if (tool?.[1]) return tool[1];
-  const result = title.match(/^Tool result · (.+)$/);
-  if (result?.[1]) return result[1];
-  const sub = title.match(/^Subagent · ([^·]+)/);
-  if (sub?.[1]) return sub[1].trim();
-  const repair = title.match(/^Repair · (.+)$/);
-  if (repair?.[1]) return repair[1];
-  return title;
 }
 
 function cursorFor(steps: TraceStep[], initialStep?: number): number {
@@ -212,7 +240,6 @@ function cursorFor(steps: TraceStep[], initialStep?: number): number {
 function Transport({
   playing,
   speed,
-  title,
   place,
   onPrev,
   onNext,
@@ -221,7 +248,6 @@ function Transport({
 }: {
   playing: boolean;
   speed: number;
-  title: string;
   place: string;
   onPrev: () => void;
   onNext: () => void;
@@ -234,10 +260,12 @@ function Transport({
         display: "flex",
         alignItems: "center",
         gap: 0.75,
+        flexWrap: "wrap",
         px: 1,
         py: 0.6,
         borderRadius: "var(--oh-radius-md)",
         bgcolor: "var(--oh-fill)",
+        flexShrink: 0,
       }}
     >
       <IconButton label="Previous step" onClick={onPrev}>
@@ -263,18 +291,12 @@ function Transport({
           </Box>
         ))}
       </Box>
-      <Typography sx={{ ml: "auto", fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }} noWrap>
-        {place}
-        <Box component="span" sx={{ mx: 0.75, color: "var(--oh-label-3)" }}>
-          ·
-        </Box>
-        {title}
-      </Typography>
+      <Typography sx={{ ml: "auto", fontSize: 14, color: "var(--oh-label-2)" }}>{place}</Typography>
     </Box>
   );
 }
 
-function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: number; onPick: (cursor: number) => void }) {
+function Timeline({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: number; onPick: (cursor: number) => void }) {
   const visible = visibleSteps(steps);
   let min = Infinity;
   let max = 0;
@@ -285,27 +307,8 @@ function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numb
   }
   if (!Number.isFinite(min)) min = 0;
   const span = Math.max(max - min, 1);
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
   return (
-    <Box aria-label="Waterfall" sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
-      <Box sx={{ position: "relative", height: 16, ml: "108px" }}>
-        {ticks.map((t) => (
-          <Typography
-            key={t}
-            sx={{
-              position: "absolute",
-              left: `${t * 100}%`,
-              transform: t === 1 ? "translateX(-100%)" : t === 0 ? "none" : "translateX(-50%)",
-              fontSize: 11,
-              color: "var(--oh-label-2)",
-              fontVariantNumeric: "tabular-nums",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {formatMs(min + span * t)}
-          </Typography>
-        ))}
-      </Box>
+    <Box aria-label="Timeline" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
       {LANE_ORDER.map((lane) => {
         const rows = visible
           .map((item, cursorIndex) => ({ ...item, cursorIndex }))
@@ -313,14 +316,15 @@ function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numb
         if (rows.length === 0) return null;
         return (
           <Box key={lane}>
-            <Typography sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.06em", textTransform: "uppercase", color: laneVar(lane), mb: 0.35 }}>
+            <Typography sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.06em", textTransform: "uppercase", color: laneVar(lane), mb: 0.45, px: 0.75 }}>
               {laneLabel(lane)}
             </Typography>
             {rows.map((item) => {
               const window = stepWindow(item.step);
               const left = ((window.start - min) / span) * 100;
-              const width = item.step.durationMs != null ? Math.max(((window.end - window.start) / span) * 100, 1.4) : 1.2;
+              const width = item.step.durationMs != null ? Math.max(((window.end - window.start) / span) * 100, 2) : 2;
               const on = item.cursorIndex === cursor;
+              const duration = item.step.durationMs != null ? formatMsPlain(item.step.durationMs) : null;
               return (
                 <Box
                   key={item.index}
@@ -330,40 +334,41 @@ function Waterfall({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numb
                   aria-current={on ? "step" : undefined}
                   onClick={() => onPick(item.cursorIndex)}
                   sx={{
-                    display: "grid",
-                    gridTemplateColumns: "100px 1fr",
-                    gap: 1,
-                    alignItems: "center",
+                    display: "block",
                     width: "100%",
                     border: 0,
-                    p: 0,
-                    py: 0.35,
+                    px: 1,
+                    py: 0.7,
                     bgcolor: on ? "var(--oh-fill-2)" : "transparent",
                     boxShadow: on ? `inset 2px 0 0 ${laneVar(lane)}` : "none",
                     borderRadius: "var(--oh-radius-xs)",
                     color: "inherit",
                     font: "inherit",
                     textAlign: "left",
+                    cursor: "pointer",
                   }}
                 >
-                  <Typography sx={{ fontSize: 13, pl: 0.75 }} noWrap>
-                    {waterfallTitle(item.step.title)}
+                  <Typography sx={{ fontSize: 14, fontWeight: on ? 650 : 500, lineHeight: 1.35, whiteSpace: "normal" }}>
+                    {item.step.title}
                   </Typography>
-                  <Box sx={{ position: "relative", height: 14, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
-                    <Box
-                      className={`oh-lane oh-lane-${lane}`}
-                      title={item.step.durationMs != null ? formatMs(item.step.durationMs) : formatMs(item.step.atMs)}
-                      sx={{
-                        position: "absolute",
-                        left: `${left}%`,
-                        width: `${width}%`,
-                        top: 2,
-                        bottom: 2,
-                        borderRadius: 99,
-                        bgcolor: laneVar(lane),
-                        boxShadow: on ? `0 0 0 2px color-mix(in srgb, ${laneVar(lane)} 35%, transparent)` : "none",
-                      }}
-                    />
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.45 }}>
+                    <Box sx={{ position: "relative", flex: 1, height: 6, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
+                      <Box
+                        className={`oh-lane oh-lane-${lane}`}
+                        sx={{
+                          position: "absolute",
+                          left: `${left}%`,
+                          width: `${width}%`,
+                          top: 0,
+                          bottom: 0,
+                          borderRadius: 99,
+                          bgcolor: laneVar(lane),
+                        }}
+                      />
+                    </Box>
+                    {duration && (
+                      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>{duration}</Typography>
+                    )}
                   </Box>
                 </Box>
               );
@@ -400,45 +405,57 @@ function StepDetail({
 }) {
   const Icon = laneIcon(lane);
   const calls = callsAfter(steps, stepIndex);
+  const duration = step.durationMs != null ? formatMsPlain(step.durationMs) : null;
   return (
-    <Box className="oh-card" sx={{ p: 1.5, "&:hover": { transform: "none" } }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
-        <Icon sx={{ fontSize: 18, color: laneVar(lane) }} />
-        <Typography sx={{ fontSize: 15, fontWeight: 650 }}>{step.title}</Typography>
-        <Typography sx={{ ml: "auto", fontSize: 12, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
-          {step.durationMs != null ? formatMs(step.durationMs) : formatMs(step.atMs)}
-        </Typography>
+    <Box>
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, mb: 1.5 }}>
+        <Icon sx={{ fontSize: 20, color: laneVar(lane), mt: 0.25, flexShrink: 0 }} />
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Typography sx={{ fontSize: 18, fontWeight: 650, lineHeight: 1.3 }}>{step.title}</Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.25 }}>
+            {laneLabel(lane)}
+            {duration ? ` · ${duration}` : ""}
+          </Typography>
+        </Box>
       </Box>
-      {step.context && <ContextMeter fill={step.context} />}
-      {step.request && <RequestView request={step.request} />}
       {step.response && (
         <ReplyView content={step.response.content} reason={step.response.doneReason} stats={step.response} tokens={step.response.tokens} />
       )}
+      {!step.failure && step.body && (!step.request || !step.response) && (
+        <Box sx={{ mt: step.response ? 1.5 : 0 }}>
+          {step.kind === "model" && !step.response ? <QuietHeading>Reply</QuietHeading> : null}
+          <BodyView text={step.body} markdown={step.kind === "model"} />
+        </Box>
+      )}
       {calls.length > 0 && (
-        <Box sx={{ mt: 1.25 }}>
+        <Box sx={{ mt: 1.75 }}>
           <QuietHeading>Tool calls and results</QuietHeading>
           {calls.map((item) => (
-            <Typography key={item.index} sx={{ fontSize: 13, color: "var(--oh-label-2)", fontFamily: "var(--oh-mono)", whiteSpace: "pre-wrap" }}>
-              {item.step.title}
-              {item.step.body ? `\n${clipText(item.step.body, 240)}` : ""}
-            </Typography>
+            <Box key={item.index} sx={{ mb: 1.25 }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.4 }}>{item.step.title}</Typography>
+              {item.step.body ? <BodyView text={item.step.body} /> : null}
+            </Box>
           ))}
         </Box>
       )}
-      {!step.request && !step.failure && (
-        <Box component="pre" sx={preSx}>
-          {step.body || "—"}
+      {step.context && <ContextMeter fill={step.context} />}
+      {step.request && (
+        <Box sx={{ mt: 1.5 }}>
+          <RequestView request={step.request} />
         </Box>
       )}
+      {!step.failure && !step.body && !step.response && !step.request && (
+        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>This step has no recorded text.</Typography>
+      )}
       {!!step.images?.length && (
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mt: 1 }}>
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mt: 1.25 }}>
           {step.images.map((img, i) => (
             <Box
               key={i}
               component="img"
               src={toDataUrl(img)}
               alt={`Thumbnail ${i + 1} from this step`}
-              sx={{ maxWidth: 240, maxHeight: 240, borderRadius: "6px", boxShadow: "0 0 0 0.5px var(--oh-separator)" }}
+              sx={{ maxWidth: 320, maxHeight: 320, borderRadius: "6px", boxShadow: "0 0 0 0.5px var(--oh-separator)" }}
             />
           ))}
         </Box>
@@ -494,10 +511,10 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
   const windowPct = fillPercent(promptTokens, window);
   const truncated = fill.truncated || promptWasTruncated(fill.promptEvalCount, fill.numCtx);
   const counted = fill.promptEvalCount != null;
-  const magnify = windowPct < 18;
+  const [open, setOpen] = useState(false);
   return (
-    <Box sx={{ mb: 1.25 }}>
-      <Box sx={{ position: "relative", height: 8, borderRadius: 99, overflow: "hidden", bgcolor: "var(--oh-fill-2)" }} title={`${promptTokens} of ${fill.numCtx} context tokens`}>
+    <Box sx={{ mb: 1.5 }}>
+      <Box sx={{ position: "relative", height: 8, borderRadius: 99, overflow: "hidden", bgcolor: "var(--oh-fill-2)" }}>
         <Box
           sx={{
             position: "absolute",
@@ -507,35 +524,50 @@ function ContextMeter({ fill }: { fill: ContextFill }) {
           }}
         />
       </Box>
-      {magnify && (
-        <Box sx={{ display: "flex", height: 8, borderRadius: 99, overflow: "hidden", bgcolor: "var(--oh-fill-2)", mt: 0.6 }}>
-          {promptParts.map((part) => (
-            <Box key={part.key} title={`${part.label} ${part.tokens}`} sx={{ width: `${(part.tokens / mix) * 100}%`, bgcolor: part.color }} />
-          ))}
-        </Box>
-      )}
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.45, lineHeight: 1.4 }}>
-        {parts.map((part) => `${part.label} ${part.tokens}`).join(" · ")} of {fill.numCtx.toLocaleString()}
-        {counted ? `, scaled to ${fill.promptEvalCount} prompt tokens.` : ". Estimated — this step has no prompt_eval_count."}
-        {magnify ? " The thin bar is the prompt inside the window. The bar under it is the mix." : ""}
+      <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mt: 0.6, lineHeight: 1.45 }}>
+        {fillWords(windowPct, truncated)}
       </Typography>
       {truncated && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-orange)", mt: 0.35, lineHeight: 1.4 }}>
-          Ollama dropped part of the prompt. prompt_eval_count filled num_ctx.
+        <Typography sx={{ fontSize: 14, color: "var(--oh-orange)", mt: 0.35, lineHeight: 1.4 }}>
+          The model dropped the start of the prompt because the window was full.
         </Typography>
       )}
       {fill.compacted && (
-        <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.35 }}>
-          The harness shortened older tool output before sending this turn.
+        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mt: 0.35 }}>
+          Older tool output was shortened before this turn was sent.
         </Typography>
+      )}
+      <Box component="button" type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} sx={{ ...quietButton, mt: 0.6 }}>
+        {open ? "Hide window details" : "Window details"}
+      </Box>
+      {open && (
+        <Box sx={{ mt: 0.75 }}>
+          <Box sx={{ display: "flex", height: 8, borderRadius: 99, overflow: "hidden", bgcolor: "var(--oh-fill-2)", mb: 0.6 }}>
+            {promptParts.map((part) => (
+              <Box key={part.key} sx={{ width: `${(part.tokens / mix) * 100}%`, bgcolor: part.color }} />
+            ))}
+          </Box>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+            {parts.map((part) => `${part.label} ${part.tokens}`).join(" · ")} of {fill.numCtx.toLocaleString()}
+            {counted ? `, counted as ${fill.promptEvalCount} prompt tokens.` : ". Estimated, because this step has no prompt count."}
+          </Typography>
+        </Box>
       )}
     </Box>
   );
 }
 
+function fillWords(pct: number, truncated: boolean): string {
+  if (truncated) return "This prompt filled the model's window.";
+  if (pct < 15) return "This prompt used a small part of the model's window.";
+  if (pct < 50) return "This prompt used less than half of the model's window.";
+  if (pct < 85) return "This prompt used most of the model's window.";
+  return "This prompt nearly filled the model's window.";
+}
+
 export function RequestView({ request }: { request: StepRequest }) {
   const options = request.options;
-  const bits = [`num_ctx ${options.numCtx}`];
+  const bits = [`window ${options.numCtx}`];
   if (options.temperature != null) bits.push(`temperature ${options.temperature}`);
   if (options.topP != null) bits.push(`top_p ${options.topP}`);
   if (options.topK != null) bits.push(`top_k ${options.topK}`);
@@ -544,43 +576,78 @@ export function RequestView({ request }: { request: StepRequest }) {
   if (options.think != null) bits.push(options.think ? "think on" : "think off");
   if (options.keepAlive) bits.push(`keep_alive ${options.keepAlive}`);
   if (options.maxTokens != null) bits.push(`max_tokens ${options.maxTokens}`);
+  const system = request.messages.filter((message) => message.role === "system");
+  const rest = request.messages.filter((message) => message.role !== "system");
   return (
-    <Box>
-      <QuietHeading>Messages sent</QuietHeading>
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.6 }}>
-        {request.messages.map((message, index) => (
-          <MessageBlock key={`${message.role}-${index}`} message={message} />
-        ))}
-      </Box>
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.6 }}>{bits.join(" · ")}</Typography>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+      {system.map((message, index) => (
+        <Fold key={`system-${index}`} title="System prompt" defaultOpen={false}>
+          <BodyView text={message.content} />
+        </Fold>
+      ))}
       {request.tools && request.tools.length > 0 && (
-        <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>{request.tools.length} tool schemas sent with this turn</Typography>
+        <Fold title={request.tools.length === 1 ? "1 tool schema" : `${request.tools.length} tool schemas`} defaultOpen={false}>
+          <BodyView text={JSON.stringify(request.tools, null, 2)} />
+        </Fold>
       )}
+      <Fold title="Messages sent" defaultOpen={false}>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+          {rest.map((message, index) => (
+            <MessageBlock key={`${message.role}-${index}`} message={message} />
+          ))}
+        </Box>
+      </Fold>
+      <Fold title="Options" defaultOpen={false}>
+        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{bits.join(" · ")}</Typography>
+      </Fold>
+    </Box>
+  );
+}
+
+function Fold({ title, defaultOpen, children }: { title: string; defaultOpen: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <Box sx={{ borderRadius: "var(--oh-radius-sm)", bgcolor: "var(--oh-fill)", px: 1.25, py: 0.85 }}>
+      <Box
+        component="button"
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          width: "100%",
+          border: 0,
+          bgcolor: "transparent",
+          color: "inherit",
+          font: "inherit",
+          p: 0,
+          cursor: "pointer",
+          textAlign: "left",
+        }}
+      >
+        <Typography sx={{ fontSize: 13, fontWeight: 650, letterSpacing: "0.02em" }}>{title}</Typography>
+        <Typography sx={{ ml: "auto", fontSize: 13, color: "var(--oh-label-2)" }}>{open ? "Hide" : "Show"}</Typography>
+      </Box>
+      {open && <Box sx={{ mt: 0.85 }}>{children}</Box>}
     </Box>
   );
 }
 
 function MessageBlock({ message }: { message: TraceMessage }) {
-  const [open, setOpen] = useState(false);
-  const long = message.content.length > 320;
-  const text = long && !open ? `${message.content.slice(0, 320)}…` : message.content;
   return (
-    <Box sx={{ px: 0.9, py: 0.55, borderRadius: "var(--oh-radius-xs)", bgcolor: "var(--oh-code)" }}>
-      <Typography sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)" }}>
+    <Box sx={{ px: 1, py: 0.75, borderRadius: "var(--oh-radius-xs)", bgcolor: "var(--oh-code)" }}>
+      <Typography sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.35 }}>
         {message.role}
         {message.tool_name ? ` · ${message.tool_name}` : ""}
       </Typography>
-      <Typography sx={{ fontSize: 13, whiteSpace: "pre-wrap", fontFamily: "var(--oh-mono)", lineHeight: 1.4 }}>{text || "—"}</Typography>
+      <BodyView text={message.content || "—"} />
       {message.tool_calls?.map((call, index) => (
-        <Typography key={index} sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
-          tool call {call.function.name}
-        </Typography>
-      ))}
-      {long && (
-        <Box component="button" type="button" onClick={() => setOpen((value) => !value)} sx={{ ...quietButton, mt: 0.4 }}>
-          {open ? "Show less" : "Show the full message"}
+        <Box key={index} sx={{ mt: 0.75 }}>
+          <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 0.35 }}>Tool call · {call.function.name}</Typography>
+          <BodyView text={typeof call.function.arguments === "string" ? call.function.arguments : JSON.stringify(call.function.arguments, null, 2)} />
         </Box>
-      )}
+      ))}
     </Box>
   );
 }
@@ -597,30 +664,101 @@ function ReplyView({
   tokens?: TokenLens | null;
 }) {
   const [showTokens, setShowTokens] = useState(false);
+  const [showTimes, setShowTimes] = useState(false);
   const times = [
-    stats.promptEvalDuration != null ? `prompt eval ${ns(stats.promptEvalDuration)}` : null,
-    stats.evalDuration != null ? `eval ${ns(stats.evalDuration)}` : null,
-    stats.loadDuration != null ? `load ${ns(stats.loadDuration)}` : null,
-    stats.evalCount != null ? `${stats.evalCount} tokens` : null,
+    stats.promptEvalDuration != null ? `prompt ${nsPlain(stats.promptEvalDuration)}` : null,
+    stats.evalDuration != null ? `reply ${nsPlain(stats.evalDuration)}` : null,
+    stats.loadDuration != null ? `load ${nsPlain(stats.loadDuration)}` : null,
   ].filter((item): item is string => item != null);
   return (
-    <Box sx={{ mt: 1.1 }}>
+    <Box sx={{ mt: 0.25 }}>
       <QuietHeading>Reply</QuietHeading>
-      <Box component="pre" sx={preSx}>
-        {content.trim() ? content : "(no text)"}
+      {content.trim() ? <MarkdownText text={content} /> : <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>The model sent no text on this turn.</Typography>}
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+        <TokenToggle pressed={showTokens} onToggle={() => setShowTokens((value) => !value)} />
+        {times.length > 0 && (
+          <Box component="button" type="button" aria-pressed={showTimes} onClick={() => setShowTimes((value) => !value)} sx={quietButton}>
+            {showTimes ? "Hide timing" : "Timing"}
+          </Box>
+        )}
       </Box>
-      <TokenToggle pressed={showTokens} onToggle={() => setShowTokens((value) => !value)} />
       {showTokens && <TokenView lens={tokens ?? null} />}
-      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.4 }}>
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.6, lineHeight: 1.45 }}>
         {reason === "length"
-          ? "The server stopped because the reply hit the length limit (done_reason length)."
-          : reason
-            ? `The server finished with done_reason ${reason}.`
-            : "No done_reason was recorded."}
-        {times.length > 0 ? ` ${times.join(" · ")}` : ""}
+          ? "The server stopped because the reply hit the length limit."
+          : reason === "stop"
+            ? "The server finished the reply."
+            : reason
+              ? `The server finished with ${reason}.`
+              : "No finish reason was recorded."}
+        {showTimes && times.length > 0 ? ` ${times.join(" · ")}.` : ""}
       </Typography>
     </Box>
   );
+}
+
+function BodyView({ text, markdown = false }: { text: string; markdown?: boolean }) {
+  const pretty = prettyJson(text);
+  const shown = pretty ?? text;
+  if (markdown && !pretty) {
+    return (
+      <Box>
+        <MarkdownText text={text} />
+        <CopyButton text={text} />
+      </Box>
+    );
+  }
+  return (
+    <Box>
+      <Box
+        component="pre"
+        sx={{
+          m: 0,
+          p: 1.25,
+          borderRadius: "var(--oh-radius-xs)",
+          bgcolor: "var(--oh-code)",
+          boxShadow: "inset 0 0 0 0.5px var(--oh-separator)",
+          fontFamily: pretty ? "var(--oh-mono)" : "var(--oh-font)",
+          fontSize: pretty ? 13 : 15,
+          lineHeight: 1.5,
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-word",
+        }}
+      >
+        {shown}
+      </Box>
+      <CopyButton text={shown} />
+    </Box>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1200);
+        });
+      }}
+      sx={{ ...quietButton, mt: 0.6 }}
+    >
+      {copied ? "Copied" : "Copy"}
+    </Box>
+  );
+}
+
+function prettyJson(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return null;
+  }
 }
 
 function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: boolean; onFork: (edits: ForkEdits) => void }) {
@@ -684,7 +822,7 @@ function ForkForm({ request, busy, onFork }: { request: StepRequest; busy?: bool
   }
 
   return (
-    <Box sx={{ mt: 1.5 }}>
+    <Box sx={{ mt: 1.75 }}>
       <Box component="button" type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} sx={quietButton}>
         Fork from here
       </Box>
@@ -763,7 +901,7 @@ function Divergence({ parent, child, parentTitle }: { parent: TraceStep[]; child
     }
   }
   return (
-    <Box sx={{ mb: 1.5 }}>
+    <Box sx={{ mb: 0.5 }}>
       <Typography sx={{ fontSize: 15, fontWeight: 650, mb: 0.35 }}>
         {divergeAt < 0 ? "The model turns match." : `They diverge at model turn ${divergeAt}.`}
       </Typography>
@@ -792,7 +930,7 @@ function TurnColumn({ title, turns, other }: { title: string; turns: TraceStep[]
             }}
           >
             <Typography sx={{ fontSize: 12, fontWeight: 650 }}>{step.title}</Typography>
-            <Typography sx={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{clipText(step.body, 180)}</Typography>
+            <Typography sx={{ fontSize: 14, whiteSpace: "pre-wrap", lineHeight: 1.45 }}>{clipText(step.body, 280)}</Typography>
           </Box>
         );
       })}
@@ -826,7 +964,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function QuietHeading({ children }: { children: ReactNode }) {
   return (
-    <Typography component="h3" sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.4 }}>
+    <Typography component="h3" sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.6 }}>
       {children}
     </Typography>
   );
@@ -903,10 +1041,8 @@ function laneVar(lane: Lane): string {
   }
 }
 
-function ns(value: number): string {
-  const ms = value / 1e6;
-  if (ms < 10) return `${ms.toFixed(1)} ms`;
-  return `${Math.round(ms)} ms`;
+function nsPlain(value: number): string {
+  return formatMsPlain(value / 1e6);
 }
 
 function clipText(text: string, max: number): string {
@@ -922,24 +1058,10 @@ function speedChip(on: boolean) {
     py: 0.2,
     font: "inherit",
     fontSize: 12,
-    fontVariantNumeric: "tabular-nums",
     bgcolor: on ? "var(--oh-accent)" : "transparent",
     color: on ? "var(--oh-on-accent)" : "var(--oh-label-2)",
   };
 }
-
-const preSx = {
-  m: 0,
-  p: 1,
-  borderRadius: "var(--oh-radius-xs)",
-  bgcolor: "var(--oh-code)",
-  fontFamily: "var(--oh-mono)",
-  fontSize: 13,
-  lineHeight: 1.45,
-  whiteSpace: "pre-wrap",
-  maxHeight: 180,
-  overflow: "auto",
-};
 
 function optionText(value: number | null | undefined): string {
   return value == null ? "" : String(value);
@@ -986,4 +1108,5 @@ const quietButton = {
   px: 1,
   py: 0.45,
   borderRadius: 99,
+  cursor: "pointer",
 };
