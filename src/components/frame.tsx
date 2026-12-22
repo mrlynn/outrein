@@ -90,6 +90,8 @@ interface FrameProps {
   /** Reading column. Chat uses a narrower one; Compare pins the title and fills the rest. */
   width?: number;
   layout?: "document" | "workspace";
+  /** Use the full window width. Runs and other inspectors need the extra room. */
+  fill?: boolean;
   /**
    * The chat column: messages, the cards above the composer and the composer
    * itself share one width and one side gutter, so their edges line up.
@@ -111,6 +113,7 @@ export function ScreenFrame({
   actions,
   width = 1040,
   layout = "document",
+  fill = false,
   column = false,
   footer,
   scrollRef,
@@ -180,7 +183,15 @@ export function ScreenFrame({
   if (layout === "workspace") {
     return (
       <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <Box sx={{ maxWidth: width, width: "100%", mx: "auto", px: 5, pt: 4.5, flexShrink: 0 }}>{header}</Box>
+        <Box
+          sx={
+            fill
+              ? { width: "100%", px: 3, pt: 3, flexShrink: 0 }
+              : { maxWidth: width, width: "100%", mx: "auto", px: 5, pt: 4.5, flexShrink: 0 }
+          }
+        >
+          {header}
+        </Box>
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>{children}</Box>
         {footer}
       </Box>

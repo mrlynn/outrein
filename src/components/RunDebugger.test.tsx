@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => {
   cleanup();
@@ -60,6 +60,12 @@ describe("run scrubber", () => {
     fireEvent.keyDown(region, { key: "ArrowRight" });
     expect(screen.getByRole("button", { current: "step", name: "Model turn 1" })).toBeTruthy();
 
+    fireEvent.keyDown(region, { key: "ArrowDown" });
+    expect(screen.getByRole("button", { current: "step", name: "Repair · Invalid JSON" })).toBeTruthy();
+
+    fireEvent.keyDown(region, { key: "ArrowUp" });
+    expect(screen.getByRole("button", { current: "step", name: "Model turn 1" })).toBeTruthy();
+
     fireEvent.keyDown(region, { key: "ArrowLeft" });
     expect(screen.getByRole("button", { current: "step", name: "System prompt" })).toBeTruthy();
 
@@ -77,9 +83,9 @@ describe("run scrubber", () => {
     ];
     render(<RunDebugger steps={timed} replayable={false} initialStep={1} />);
     expect(screen.getByRole("button", { current: "step", name: "Denied" })).toBeTruthy();
-    expect(screen.getByText("1.80 s")).toBeTruthy();
+    expect(screen.getAllByText("about 2 seconds").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Tool result · write_file · failed" }));
-    expect(screen.getByText("4 ms")).toBeTruthy();
+    expect(screen.getAllByText("under a second").length).toBeGreaterThan(0);
   });
 
   it("ignores arrows while a fork field is focused", () => {
@@ -88,6 +94,18 @@ describe("run scrubber", () => {
     const field = screen.getByRole("textbox", { name: "System prompt" });
     fireEvent.keyDown(field, { key: "ArrowRight" });
     expect(screen.getByRole("button", { current: "step", name: "Model turn 1" })).toBeTruthy();
+  });
+
+  it("pretty-prints a tool call and copies it", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const timed: TraceStep[] = [
+      { kind: "tool_call", title: "Tool call · read_file", body: '{"path":"notes.md"}', atMs: 40, durationMs: null },
+    ];
+    render(<RunDebugger steps={timed} replayable={false} />);
+    expect(screen.getByText(/"path": "notes.md"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalled();
   });
 });
 
