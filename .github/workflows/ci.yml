@@ -71,7 +71,7 @@ jobs:
         run: |
           mkdir -p ~/.cache/outrein-llama
           LLAMA_BUILD_DIR=~/.cache/outrein-llama scripts/build-llama-server.sh host
-          python3 -m pip install --quiet numpy 2>/dev/null || python3 -m pip install --quiet --break-system-packages numpy
+          python3 -m pip install --quiet numpy pyyaml 2>/dev/null || python3 -m pip install --quiet --break-system-packages numpy pyyaml
           tag=$(sed -n 's/^tag=//p' src-tauri/llama/VERSION)
           python3 scripts/tiny-gguf.py ~/.cache/outrein-llama/src-$tag "$RUNNER_TEMP/tiny.gguf"
           triple=$(rustc -vV | sed -n 's/^host: //p')
