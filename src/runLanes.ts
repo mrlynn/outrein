@@ -84,6 +84,18 @@ export function formatMs(ms: number): string {
   return `${seconds < 10 ? seconds.toFixed(2) : seconds.toFixed(1)} s`;
 }
 
+/** A duration a person can read without counting digits. */
+export function formatMsPlain(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  if (ms < 1000) return "under a second";
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return seconds === 1 ? "about 1 second" : `about ${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? "about 1 hour" : `about ${hours} hours`;
+}
+
 /** Recovered failures over all named failures. No failures reads as "No repairs". */
 export function repairRateText(steps: TraceStep[]): string {
   const failures = steps.filter((step) => step.failure);

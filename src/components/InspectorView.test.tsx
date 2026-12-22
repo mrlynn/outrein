@@ -30,6 +30,7 @@ describe("Runs list", () => {
       </ChromeProvider>,
     );
     const list = screen.getByRole("listbox", { name: "Runs" });
+    expect(screen.getByRole("heading", { name: "What is 17 × 23?" })).toBeTruthy();
     expect(screen.getAllByText("Messages sent").length).toBeGreaterThan(0);
     list.focus();
     await user.keyboard("{ArrowDown}");
@@ -101,5 +102,43 @@ describe("Runs list", () => {
     expect(clicks[0]).toMatch(/\.json$/);
     create.mockRestore();
     revoke.mockRestore();
+  });
+
+  it("filters the list and keeps an empty run readable", async () => {
+    const user = userEvent.setup();
+    const runs: RunSummary[] = [
+      ...RUNS,
+      { id: "empty-1", kind: "chat", title: "A chat that recorded no steps", subtitle: "qwen2.5:7b", createdAt: "2026-12-11T08:10:00Z" },
+      { id: "lab-1", kind: "lab", title: "Lab trial", subtitle: "Harness lab", createdAt: "2026-12-11T08:12:00Z" },
+    ];
+    render(
+      <ChromeProvider>
+        <InspectorView
+          onOpenChat={vi.fn()}
+          fixtureRuns={runs}
+          fixtureTraces={{
+            trace: TRACE,
+            "empty-1": { ...TRACE, id: "empty-1", title: "A chat that recorded no steps", conversationId: "empty-1", steps: [] },
+            "lab-1": { ...TRACE, id: "lab-1", title: "Lab trial", source: "lab", conversationId: null },
+          }}
+        />
+      </ChromeProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Lab" }));
+    expect(screen.getByRole("option", { name: /Lab trial/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /What is 17/ })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Lab trial" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Chat" }));
+    await user.click(screen.getByRole("option", { name: /A chat that recorded no steps/ }));
+    expect(screen.getByText("No steps were recorded for this run.")).toBeTruthy();
+  });
+
+  it("shows an empty state when there are no runs", () => {
+    render(
+      <ChromeProvider>
+        <InspectorView onOpenChat={vi.fn()} fixtureRuns={[]} />
+      </ChromeProvider>,
+    );
+    expect(screen.getByText("No runs yet")).toBeTruthy();
   });
 });
