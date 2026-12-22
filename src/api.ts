@@ -1051,6 +1051,10 @@ export interface NightSummary {
   error: string | null;
   pending: number;
   seen: boolean;
+  /** Chats this run read, when the saved report has stats. */
+  chats?: number | null;
+  messages?: number | null;
+  items?: number | null;
 }
 
 export interface SourceChat {

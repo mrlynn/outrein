@@ -68,6 +68,9 @@ export const NIGHTS: NightSummary[] = [
     error: null,
     pending: 3,
     seen: false,
+    chats: 25,
+    messages: 1460,
+    items: 152,
   },
   {
     id: "n0",
@@ -80,8 +83,82 @@ export const NIGHTS: NightSummary[] = [
     error: null,
     pending: 0,
     seen: true,
+    chats: 11,
+    messages: 420,
+    items: 38,
   },
 ];
+
+const quiet = (id: string, startedAt: string): NightSummary => ({
+  id,
+  startedAt,
+  endedAt: startedAt,
+  trigger: "idle",
+  status: "done",
+  model: "ollama::qwen4:latest",
+  summary: "Nothing new to read.",
+  error: null,
+  pending: 0,
+  seen: true,
+  chats: 0,
+  messages: 0,
+  items: 0,
+});
+
+const run = (partial: Partial<NightSummary> & Pick<NightSummary, "id" | "startedAt">): NightSummary => ({
+  endedAt: partial.startedAt,
+  trigger: "idle",
+  status: "done",
+  model: "ollama::qwen4:latest",
+  summary: "",
+  error: null,
+  pending: 0,
+  seen: true,
+  chats: 0,
+  messages: 0,
+  items: 0,
+  ...partial,
+});
+
+/**
+ * A busy week of idle dreaming, for the journal preview and screenshots.
+ * Several days have many empty runs mixed with a few that actually read chats.
+ */
+export const JOURNAL_NIGHTS: NightSummary[] = [
+  run({ id: "n1", startedAt: "2026-12-22T04:21:00Z", endedAt: "2026-12-22T04:38:00Z", trigger: "manual", summary: "Read 12 chats, filed 6 facts, and has 4 memory changes for you.", pending: 4, seen: false, chats: 12, messages: 640, items: 41 }),
+  quiet("e-2213", "2026-12-22T03:13:00Z"),
+  quiet("e-2200", "2026-12-22T02:00:00Z"),
+  quiet("e-2147", "2026-12-22T00:47:00Z"),
+  run({ id: "d21a", startedAt: "2026-12-21T22:10:00Z", endedAt: "2026-12-21T22:24:00Z", summary: "Read 8 chats and filed 2 facts.", chats: 8, messages: 310, items: 19 }),
+  quiet("e-2118", "2026-12-21T18:02:00Z"),
+  quiet("e-2112", "2026-12-21T12:40:00Z"),
+  run({ id: "d20f", startedAt: "2026-12-20T16:05:00Z", endedAt: "2026-12-20T16:06:00Z", status: "failed", summary: "", error: "The model stopped answering.", chats: 3, messages: 40, items: 0 }),
+  quiet("e-2011", "2026-12-20T11:22:00Z"),
+  run({ id: "d20a", startedAt: "2026-12-20T02:04:00Z", endedAt: "2026-12-20T02:29:00Z", trigger: "schedule", summary: "Read 9 chats, and has 28 memory changes for you.", pending: 28, seen: false, chats: 9, messages: 510, items: 64 }),
+  quiet("e-1903", "2026-12-19T03:30:00Z"),
+  quiet("e-1901", "2026-12-19T01:10:00Z"),
+  run({ id: "n0", startedAt: "2026-12-13T01:30:00Z", endedAt: "2026-12-13T01:41:00Z", trigger: "manual", status: "woken", summary: "Woken during sort. Read 11 chats.", chats: 11, messages: 420, items: 38 }),
+  quiet("e-1300", "2026-12-13T00:12:00Z"),
+  run({ id: "nov", startedAt: "2026-11-08T02:00:00Z", endedAt: "2026-11-08T02:16:00Z", trigger: "schedule", summary: "Read 6 chats.", chats: 6, messages: 180, items: 12 }),
+];
+
+/** Details for every preview night, so opening a day still shows a page. */
+export function journalDetails(): Record<string, NightDetail> {
+  const details: Record<string, NightDetail> = {
+    n1: { ...NIGHT, night: JOURNAL_NIGHTS[0], stats: { chats: 12, messages: 640, chunks: 18, items: 41, redactions: 1 } },
+  };
+  for (const night of JOURNAL_NIGHTS) {
+    if (details[night.id]) continue;
+    details[night.id] = {
+      ...NIGHT,
+      night,
+      stats: { chats: night.chats ?? 0, messages: night.messages ?? 0, items: night.items ?? 0 },
+      proposals: night.id === "n1" ? NIGHT.proposals : [],
+      writes: night.id === "n1" ? NIGHT.writes : [],
+    };
+  }
+  return details;
+}
 
 const chat = (id: string, title: string, date = "2026-12-13") => ({ id, title, date });
 

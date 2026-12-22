@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- The Dream Journal's Nights column lists one row per day, with a short summary and a single review badge. Empty runs stay folded into the day unless you choose Show empty runs.
+
 ## [0.4.0] - 2026-12-22
 
 - `npm run release` cuts a version from the repo root: it checks `main`, drafts changelog notes if needed, sets the version, tags, and can watch the Release workflow and publish the draft.
