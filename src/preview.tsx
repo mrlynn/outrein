@@ -3796,7 +3796,7 @@ function PreviewScreens() {
             open
             version="0.4.0"
             currentVersion="0.3.0"
-            notes={"Outrein can now update itself.\n\n- Quiet checks after launch and every few hours.\n- Restart to Update when you are ready."}
+            notes={"## What's new\n\nOutrein can now **update itself**. See the [changelog](https://github.com/mrlynn/outrein/blob/main/CHANGELOG.md).\n\n- Quiet checks after launch and every few hours.\n- Restart to Update when *you* are ready.\n- The command line stays on `outrein`."}
             downloaded
             busyMessage={null}
             error={null}

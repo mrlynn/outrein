@@ -597,7 +597,7 @@ mod tests {
         assert!(friendly_error("404 Not Found").contains("published"));
         assert!(!pubkey_configured(PUBKEY_PLACEHOLDER));
         assert!(pubkey_configured(
-            "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK"
+            "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDRDg0MTQ5REVGRDVFQjcKUldTM1h2M2VTVUhZWE44WnRxSjNyTHdzMW1PeFhTMXFSL0V5SHdzNFR1RDdvQnErUC9kOG9yVlQK"
         ));
     }
 }
