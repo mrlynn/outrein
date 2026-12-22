@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 - The Dream Journal's Nights column lists one row per day, with a short summary and a single review badge. Empty runs stay folded into the day unless you choose Show empty runs.
 - **Recipes.** A recipe is a local folder of JSON and Markdown that walks a chat through stages, with its own tools and privacy. Recipes is in the sidebar and in ⌘K. Preview seeds a short sample; a full run can pause and resume. **Poetry Assistant** is the first starter: five stages, a visual meter strip, a Story Map, approval cards, and export. Meter, stress, and rhyme are checked in Rust from the CMU Pronouncing Dictionary. See [docs/recipes.md](docs/recipes.md).
 
@@ -95,8 +97,9 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
+[0.5.0]: https://github.com/mrlynn/outrein/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.5.0...HEAD
 [0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0
