@@ -13,7 +13,7 @@ npm run release -- 0.4.0 --publish
 
 1. Suggests the next patch when you omit a version, or accepts `X.Y.Z`, `patch`, `minor`, or `major`.
 2. Checks that you are on `main`, the working tree is clean, `main` matches origin, the `vX.Y.Z` tag is new, `gh` is installed and signed in, and `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` is not the placeholder.
-3. If `CHANGELOG.md` has no `## [X.Y.Z]` section, drafts one from the Unreleased notes, or from merged pull request titles and commits since the last tag. It opens `$EDITOR` when that is set; otherwise it shows the draft and asks.
+3. If `CHANGELOG.md` has no `## [X.Y.Z]` section, drafts one from the Unreleased notes, or from merged pull request titles and commits since the last tag. It opens `$EDITOR` (or `$VISUAL`) when that command is available. If neither is set, or the editor cannot be found or fails to launch, it prints one line such as `Couldn't open code --wait, so here are the notes instead`, shows the draft, and asks `Use these notes? (Y/n)`.
 4. Runs `npm run version:set X.Y.Z`, commits `Release X.Y.Z`, tags `vX.Y.Z`, and pushes `main` and the tag.
 5. If you pass `--publish`, or say yes when asked, watches `.github/workflows/release.yml`, checks that the draft has `Outrein.dmg`, `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig`, and `latest.json`, then publishes the release (not as a prerelease) and prints the URL.
 

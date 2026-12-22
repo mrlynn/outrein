@@ -7,6 +7,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 ## [0.4.0] - 2026-12-22
 
 - `npm run release` cuts a version from the repo root: it checks `main`, drafts changelog notes if needed, sets the version, tags, and can watch the Release workflow and publish the draft.
+- If `$EDITOR` is unset or cannot be opened, `npm run release` shows the drafted changelog notes and asks whether to use them.
 - The Update ready sheet shows release notes as formatted text: headings, bullets, bold, italic, inline code, and links that open in the default browser.
 - Outrein can update itself with Tauri's updater. It checks quietly after launch and every few hours, **Check for Updates…** is in the Outrein menu, and a downloaded update waits in the sidebar until you choose **Restart to Update**. Settings › General can turn automatic checks and downloads off. The command line never updates. Users on 0.3.0 install the first updater-enabled release by hand once; later versions can update in the app. See [docs/updater.md](docs/updater.md).
 - Runs lists every saved turn of a chat, and opens one turn at a time. Allow, Always allow, Deny, and Stop on an approval card are permission steps with how long the card waited. Tool results keep how long the tool ran, so the waterfall widths match. Export JSON saves the open trace.

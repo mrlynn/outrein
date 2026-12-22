@@ -377,6 +377,80 @@ export function findFailedStep(jobs) {
   return null;
 }
 
+/** EDITOR, then VISUAL, or null when neither is set. */
+export function configuredEditor(env = {}) {
+  const value = String(env.EDITOR || env.VISUAL || "").trim();
+  return value || null;
+}
+
+/** The executable token from an editor command such as `code --wait`. */
+export function editorBinaryName(command) {
+  const trimmed = String(command ?? "").trim();
+  if (!trimmed) return "";
+  const quote = trimmed[0];
+  if (quote === '"' || quote === "'") {
+    const end = trimmed.indexOf(quote, 1);
+    return end === -1 ? trimmed.slice(1) : trimmed.slice(1, end);
+  }
+  return trimmed.split(/\s+/)[0];
+}
+
+/**
+ * True when the editor binary is on PATH, or is an existing path.
+ * `exists` is injected so tests do not touch the real filesystem.
+ */
+export function editorCommandAvailable(
+  command,
+  { pathEnv = "", exists = () => false, delimiter = ":" } = {},
+) {
+  const binary = editorBinaryName(command);
+  if (!binary) return false;
+  if (binary.includes("/") || binary.includes("\\")) return Boolean(exists(binary));
+  return String(pathEnv)
+    .split(delimiter)
+    .filter(Boolean)
+    .some((dir) => exists(`${dir}/${binary}`));
+}
+
+/** True when the editor never started: missing command, not executable, and the like. */
+export function editorLaunchFailed(result) {
+  if (!result) return true;
+  const code = result.error?.code;
+  if (code === "ENOENT" || code === "EACCES" || code === "ENOTDIR" || code === "ENOEXEC" || code === "EPERM") {
+    return true;
+  }
+  return result.status === 127 || result.status === 126;
+}
+
+/**
+ * Decide whether changelog notes should open in the editor or fall back to a
+ * printed draft and a yes/no prompt.
+ *
+ * `available` is whether the binary was found. `launch` is the spawn result
+ * after an attempted open, or omitted before launch.
+ */
+export function decideNotesEditor({ editor, available, launch } = {}) {
+  const command = configuredEditor({ EDITOR: editor });
+  if (!command) {
+    return { mode: "prompt", reason: "unset", message: null };
+  }
+  if (available === false || (launch && editorLaunchFailed(launch))) {
+    return {
+      mode: "prompt",
+      reason: available === false ? "missing" : "launch-failed",
+      message: `Couldn't open ${command}, so here are the notes instead`,
+    };
+  }
+  if (launch && launch.status !== 0) {
+    return {
+      mode: "editor-failed",
+      reason: "editor-exit",
+      message: "The editor exited without saving the notes.",
+    };
+  }
+  return { mode: "editor", reason: "ok", message: null };
+}
+
 export function helpText() {
   return `Release Outrein from the repo root.
 
