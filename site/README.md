@@ -6,6 +6,7 @@ The marketing site for Outrein, for outrein.com and outrein.ai. Next.js (App Rou
 
 - **The hero is the app's living plate** (`src/art/land.ts`, `Panorama.tsx`), keeping **Philadelphia's** time of day, season and weather. Time and season come from the clock in `America/New_York`. Dawn, day, dusk and night follow sunrise and sunset. Weather is from [Open-Meteo](https://open-meteo.com) (no key, fetched from the browser and refreshed every 15 minutes). If that fails, the plate uses the app's seeded weather of the day. See `src/lib/philly.ts`. Visitors can try another time or weather under the plate.
 - **One copy of the art.** `scripts/sync-art.mjs` copies the plate, the logo, Pip and the brand files from the app (`../src/art`, `../brand/outrein`) before every `dev`, `build` and `typecheck`. The copies are git-ignored, so edit the app's files. `plates.ts` is swapped for `scripts/plates.web.ts`, which has no Tauri.
+- **The nav mark is the app icon.** The header and footer show the real app icon beside the Outrein wordmark, the way a product page shows an app icon beside an app name. `scripts/generate-site-icons.py` builds the rasters from `../src-tauri/icons/1024x1024.png`. The link is named `Outrein home`; the image `alt` is empty. The large hero Pip is unchanged.
 - **Screenshots** in `public/shots` are taken from the app's preview build, light and dark; the page shows the one that matches the visitor.
 - **The demo movie** (`public/demo/outrein-demo.mp4`) is recorded from the preview build too, frame by frame, so it's smooth on any machine:
 
@@ -38,6 +39,26 @@ Environment variables (all optional):
 | `NEXT_PUBLIC_SITE_URL` | `https://outrein.com` |
 | `NEXT_PUBLIC_DOWNLOAD_URL` | GitHub releases, latest |
 | `NEXT_PUBLIC_SOURCE_URL` | the GitHub repository |
+
+## Brand mark
+
+The header, footer, and browser tab use the app icon. Rebuild the rasters after the app icon changes:
+
+```sh
+python3 scripts/generate-site-icons.py
+```
+
+The script reads `../src-tauri/icons/1024x1024.png`, downscales with premultiplied Lanczos, and lightly sharpens the small sizes. Nav art is served at 32, 64, and 96 px as WebP, with PNG fallbacks. The icon keeps its own rounded tile and transparent corners.
+
+| File | What it is |
+|---|---|
+| `src/components/BrandIcon.tsx` | The nav and footer image, with 1x/2x/3x `srcset`. |
+| `public/brand-icon-32.webp`, `public/brand-icon-64.webp`, `public/brand-icon-96.webp` | Nav and footer icon at 1x, 2x, and 3x. |
+| `public/brand-icon-32.png`, `public/brand-icon-64.png`, `public/brand-icon-96.png` | PNG fallbacks of the same sizes. |
+| `public/favicon-16.png`, `public/favicon-32.png`, `public/favicon-48.png`, `public/favicon.ico` | Tab icons. |
+| `public/apple-touch-icon.png` | 180×180 app icon. |
+
+`public/brand/` is still copied from `../brand/outrein` for lockups and the older tile files. Tab icons come from the files in the table above.
 
 ## Docs
 

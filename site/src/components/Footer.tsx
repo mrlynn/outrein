@@ -1,7 +1,8 @@
 import { Box, Button, Link, Typography } from "@mui/material";
 import AppleIcon from "@mui/icons-material/Apple";
-import { Logo, wordmarkFont } from "@/art/Logo";
+import { wordmarkFont } from "@/art/Logo";
 import { Pip } from "@/art/pip/Pip";
+import { BrandIcon } from "@/components/BrandIcon";
 import { DOWNLOAD_URL, SOURCE_URL } from "@/lib/links";
 
 export function Closing() {
@@ -23,9 +24,9 @@ export function Footer({ weatherCredit = true }: { weatherCredit?: boolean } = {
   return (
     <Box component="footer" sx={{ borderTop: "1px solid var(--oh-separator)" }}>
       <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2.5, sm: 3 }, py: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, color: "var(--oh-label-2)", fontSize: 14 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Logo size={22} />
-          <Typography component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, color: "var(--oh-label)" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "7px", color: "var(--oh-mark)" }}>
+          <BrandIcon size={24} />
+          <Typography component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, fontSize: 16, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
             Outrein
           </Typography>
         </Box>
