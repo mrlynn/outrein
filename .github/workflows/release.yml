@@ -39,6 +39,9 @@ name: Release
 #   TAURI_SIGNING_PRIVATE_KEY            the private key from `tauri signer generate`
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its password, if you set one
 # and the matching public key in src-tauri/tauri.conf.json (plugins.updater.pubkey).
+# When the updater key is present, both build steps pass
+# `--config src-tauri/tauri.updater.conf.json` so createUpdaterArtifacts is true.
+# Tauri CLI 2 merges --config into the loaded tauri.conf.json.
 # Dry runs still build without those secrets. See docs/updater.md.
 
 on:
@@ -171,8 +174,13 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          TAURI_CONFIG: ${{ env.HAS_UPDATER_KEY == 'true' && '{"bundle":{"createUpdaterArtifacts":true}}' || '{"bundle":{"createUpdaterArtifacts":false}}' }}
-        run: npm run tauri build -- --target universal-apple-darwin
+        run: |
+          # Tauri CLI 2 merges --config into tauri.conf.json for this build.
+          if [ "$HAS_UPDATER_KEY" = "true" ]; then
+            npm run tauri build -- --target universal-apple-darwin --config src-tauri/tauri.updater.conf.json
+          else
+            npm run tauri build -- --target universal-apple-darwin
+          fi
 
       - name: Build (signed and notarized)
         if: env.HAS_SIGNING == 'true'
@@ -185,8 +193,13 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          TAURI_CONFIG: ${{ env.HAS_UPDATER_KEY == 'true' && '{"bundle":{"createUpdaterArtifacts":true}}' || '{"bundle":{"createUpdaterArtifacts":false}}' }}
-        run: npm run tauri build -- --target universal-apple-darwin
+        run: |
+          # Tauri CLI 2 merges --config into tauri.conf.json for this build.
+          if [ "$HAS_UPDATER_KEY" = "true" ]; then
+            npm run tauri build -- --target universal-apple-darwin --config src-tauri/tauri.updater.conf.json
+          else
+            npm run tauri build -- --target universal-apple-darwin
+          fi
 
       - name: Collect assets
         run: |
@@ -201,7 +214,7 @@ jobs:
             tar_gz="$out/bundle/macos/Outrein.app.tar.gz"
             sig="$tar_gz.sig"
             if [ ! -f "$tar_gz" ] || [ ! -f "$sig" ]; then
-              echo "::error::Updater artifacts are missing. The release build needs TAURI_SIGNING_PRIVATE_KEY and bundle.createUpdaterArtifacts."
+              echo "::error::Updater artifacts are missing. The release build needs TAURI_SIGNING_PRIVATE_KEY and --config src-tauri/tauri.updater.conf.json so bundle.createUpdaterArtifacts is true."
               exit 1
             fi
             cp "$tar_gz" assets/Outrein.app.tar.gz

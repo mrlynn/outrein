@@ -22,9 +22,9 @@ Users on 0.3.0 do not have the updater. They install the first updater-enabled r
 
 The updater public key is configured in `src-tauri/tauri.conf.json` as `plugins.updater.pubkey`. The matching private key lives only in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Do not commit the private key. If it is lost, copies already installed cannot verify later updates.
 
-A tagged release, or a hand run with **release** ticked, still fails if `TAURI_SIGNING_PRIVATE_KEY` is missing. The workflow turns on `bundle.createUpdaterArtifacts` only when that secret is present, signs `Outrein.app.tar.gz`, and uploads the tarball, its `.sig`, and `latest.json`. Cut the release with `npm run release` from the repo root; see [docs/releasing.md](releasing.md).
+A tagged release, or a hand run with **release** ticked, still fails if `TAURI_SIGNING_PRIVATE_KEY` is missing. When that secret is present, the workflow builds with `tauri build --config src-tauri/tauri.updater.conf.json`, which sets `bundle.createUpdaterArtifacts` to true, signs `Outrein.app.tar.gz`, and uploads the tarball, its `.sig`, and `latest.json`. Tauri's CLI merges `--config` into the loaded `tauri.conf.json` for that build. Cut the release with `npm run release` from the repo root; see [docs/releasing.md](releasing.md).
 
-Local `tauri dev`, Linux CI, the macOS check workflow, and a release dry run (workflow_dispatch with **release** unticked) still work without the secret: updater artifacts stay off.
+Local `tauri dev`, Linux CI, the macOS check workflow, and a release dry run (workflow_dispatch with **release** unticked) still work without the secret: `src-tauri/tauri.conf.json` keeps `createUpdaterArtifacts` false, and the workflow adds `--config` only when the secret is present.
 
 If the key ever has to be replaced, generate a new one with:
 

@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- The release workflow turns on updater artifacts with `tauri build --config`, so a tagged build produces `Outrein.app.tar.gz` and its signature. After a failed release whose tag already exists, cut the next patch, for example `npm run release -- 0.5.1 --publish`.
+
 ## [0.5.0] - 2026-12-22
 
 - The Dream Journal's Nights column lists one row per day, with a short summary and a single review badge. Empty runs stay folded into the day unless you choose Show empty runs.
