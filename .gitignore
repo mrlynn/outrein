@@ -25,3 +25,8 @@ dist-ssr
 
 # Built by scripts/build-llama-server.sh (or stubbed by build.rs)
 src-tauri/binaries/
+
+# Tauri updater private keys. Never commit these.
+*.key
+*.key.pub
+.tauri/

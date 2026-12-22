@@ -106,6 +106,7 @@ mod tools;
 mod trace;
 mod transcript;
 pub mod tui;
+mod updater;
 mod usage;
 mod verify;
 mod vetting;
@@ -5733,6 +5734,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             // Ratchet measures with the bench bundled here when the
@@ -5746,6 +5749,8 @@ pub fn run() {
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
+            app.manage(updater::PendingUpdate::default());
+            updater::start_background(app.handle().clone());
             computer::init(app.handle().clone());
             {
                 // A saved cycle refreshes the menu bar and any open page.
@@ -5972,6 +5977,12 @@ pub fn run() {
             get_auto_titles,
             low_power_mode,
             set_auto_titles,
+            updater::get_update_settings,
+            updater::set_update_settings,
+            updater::updater_busy,
+            updater::check_for_update,
+            updater::download_update,
+            updater::install_update,
             delete_conversation,
             scratch_info,
             promote_scratch,

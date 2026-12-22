@@ -219,6 +219,9 @@ interface Props {
   dreamExcluded?: string[];
   /** Lets sleep read a chat, or not. */
   onChatDreams?: (chatId: string, dream: boolean) => void;
+  /** Quiet footer label when an update is waiting, such as Update ready. */
+  updateLabel?: string | null;
+  onOpenUpdate?: () => void;
 }
 
 interface Row {
@@ -410,6 +413,8 @@ export function Sidebar({
   journalBadge = 0,
   dreamExcluded = [],
   onChatDreams,
+  updateLabel = null,
+  onOpenUpdate,
 }: Props) {
   const { lab } = useFeatures();
   const marks = useRunMarks();
@@ -868,61 +873,87 @@ export function Sidebar({
 
       <Box
         sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 1,
           mx: 1.5,
           pl: 0.75,
-          height: 48,
           flexShrink: 0,
           borderTop: "1px solid var(--oh-separator)",
         }}
       >
-        <Tooltip title={statusDetail}>
+        {updateLabel && onOpenUpdate && (
           <Box
             component="button"
             type="button"
-            onClick={onOpenModels ?? onOpenSettings}
-            aria-label={`${statusText}. Model settings`}
+            onClick={onOpenUpdate}
+            aria-label={updateLabel}
             sx={{
-              flex: 1,
-              minWidth: 0,
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              p: 0.5,
+              display: "block",
+              width: "100%",
+              mt: 0.75,
               border: 0,
               borderRadius: "8px",
+              px: 0.75,
+              py: 0.4,
               bgcolor: "transparent",
-              color: "var(--oh-label)",
+              color: "var(--oh-accent)",
               font: "inherit",
-              fontSize: 14,
+              fontSize: 12,
+              fontWeight: 600,
               textAlign: "left",
               cursor: "pointer",
               "&:hover": { bgcolor: "var(--oh-fill)" },
               "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <Box
-              component="span"
-              sx={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                flexShrink: 0,
-                bgcolor: status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
-              }}
-            />
-            <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {statusText}
-            </Box>
+            {updateLabel}
           </Box>
-        </Tooltip>
-        <Tooltip title="Settings (⌘,)">
-          <IconButton size="small" onClick={onOpenSettings} aria-label="Settings">
-            <SettingsIcon sx={{ fontSize: 20 }} />
-          </IconButton>
-        </Tooltip>
+        )}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, height: 48 }}>
+          <Tooltip title={statusDetail}>
+            <Box
+              component="button"
+              type="button"
+              onClick={onOpenModels ?? onOpenSettings}
+              aria-label={`${statusText}. Model settings`}
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                p: 0.5,
+                border: 0,
+                borderRadius: "8px",
+                bgcolor: "transparent",
+                color: "var(--oh-label)",
+                font: "inherit",
+                fontSize: 14,
+                textAlign: "left",
+                cursor: "pointer",
+                "&:hover": { bgcolor: "var(--oh-fill)" },
+                "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+              }}
+            >
+              <Box
+                component="span"
+                sx={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  flexShrink: 0,
+                  bgcolor: status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
+                }}
+              />
+              <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {statusText}
+              </Box>
+            </Box>
+          </Tooltip>
+          <Tooltip title="Settings (⌘,)">
+            <IconButton size="small" onClick={onOpenSettings} aria-label="Settings">
+              <SettingsIcon sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
 
       <Menu

@@ -68,6 +68,15 @@
       "../bench/acceptance.py": "bench/acceptance.py",
       "../bench/lib/": "bench/lib/",
       "../bench/tasks/": "bench/tasks/"
+    },
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY",
+      "endpoints": [
+        "https://github.com/mrlynn/outrein/releases/latest/download/latest.json"
+      ]
     }
   }
 }

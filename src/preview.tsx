@@ -73,6 +73,7 @@ import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
 import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { UpdateSheet } from "./components/UpdateSheet";
 import { TestView } from "./components/TestView";
 import { PredictionFlow } from "./components/PredictionFlow";
 import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/fixture";
@@ -1652,7 +1653,10 @@ type Screen =
   | "files"
   | "files-changes"
   | "files-image"
-  | "files-empty";
+  | "files-empty"
+  | "update-ready"
+  | "update-sheet"
+  | "update-settings";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1792,6 +1796,9 @@ function screenFromHash(): Screen {
     case "weights":
     case "pull-error":
     case "settings":
+    case "update-ready":
+    case "update-sheet":
+    case "update-settings":
     case "versions":
     case "rendering":
     case "find":
@@ -1841,6 +1848,9 @@ function screenFromHash(): Screen {
     case "journal-logbook":
     case "go-to-sleep":
     case "sleep-settings":
+    case "update-ready":
+    case "update-sheet":
+    case "update-settings":
     case "explore":
     case "hub-device":
     case "releases":
@@ -1933,6 +1943,9 @@ function sectionFor(screen: Screen): Section {
     case "tokens-popover":
     case "context":
     case "settings":
+    case "update-ready":
+    case "update-sheet":
+    case "update-settings":
     case "versions":
     case "rendering":
     case "find":
@@ -2466,6 +2479,8 @@ function PreviewScreens() {
           onDelete={() => {}}
           onRename={() => {}}
           onOpenSettings={() => {}}
+          updateLabel={screen === "update-ready" || screen === "update-sheet" ? "Update ready" : null}
+          onOpenUpdate={() => setScreen("update-sheet")}
           status={{ modelCount: 2, reachable: ["Ollama"], unreachable: [], loading: false }}
           onNewChat={() => setScreen("chat")}
           section={sectionFor(screen)}
@@ -3775,8 +3790,23 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
-        {screen === "settings" && <SettingsDialog open onClose={() => {}} workspace={null} />}
-        {(screen === "chat" || screen === "settings") && (
+        {(screen === "settings" || screen === "update-settings") && <SettingsDialog open onClose={() => {}} workspace={null} />}
+        {screen === "update-sheet" && (
+          <UpdateSheet
+            open
+            version="0.4.0"
+            currentVersion="0.3.0"
+            notes={"Outrein can now update itself.\n\n- Quiet checks after launch and every few hours.\n- Restart to Update when you are ready."}
+            downloaded
+            busyMessage={null}
+            error={null}
+            working={false}
+            onClose={() => {}}
+            onDownload={() => {}}
+            onRestart={() => {}}
+          />
+        )}
+        {(screen === "chat" || screen === "settings" || screen === "update-ready" || screen === "update-sheet" || screen === "update-settings") && (
           <ScreenFrame
             title="What is 17 × 23?"
             active
