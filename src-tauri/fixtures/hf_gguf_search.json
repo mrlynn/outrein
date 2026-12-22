@@ -1,0 +1,34 @@
+[
+  {
+    "id": "unsloth/Qwen4-30B-A3B-GGUF", "author": "unsloth", "downloads": 1500000, "likes": 666,
+    "createdAt": "2026-12-18T09:00:00.000Z", "pipeline_tag": "text-generation", "trendingScore": 90,
+    "tags": ["gguf", "conversational", "license:apache-2.0", "base_model:Qwen/Qwen4-30B-A3B", "base_model:quantized:Qwen/Qwen4-30B-A3B"],
+    "gguf": { "total": 30532122624, "architecture": "qwen3moe", "context_length": 262144, "chat_template": "{%- if tools %}tools{%- endif %}<think>" }
+  },
+  {
+    "id": "bartowski/Qwen4-30B-A3B-GGUF", "author": "bartowski", "downloads": 400000, "likes": 80,
+    "createdAt": "2026-12-19T09:00:00.000Z", "pipeline_tag": "text-generation", "trendingScore": 40,
+    "tags": ["gguf", "base_model:quantized:Qwen/Qwen4-30B-A3B"],
+    "gguf": { "total": 30532122624, "architecture": "qwen3moe", "context_length": 262144 }
+  },
+  {
+    "id": "someone/Behemoth-763B-Uncensored-GGUF", "author": "someone", "downloads": 90000, "likes": 900,
+    "createdAt": "2026-12-20T09:00:00.000Z", "pipeline_tag": "text-generation", "trendingScore": 100,
+    "tags": ["gguf"], "gguf": { "total": 763000000000, "architecture": "deepseek2", "context_length": 131072 }
+  },
+  {
+    "id": "someone/Tiny-8B-abliterated-GGUF", "author": "someone", "downloads": 90000, "likes": 900,
+    "createdAt": "2026-12-20T09:00:00.000Z", "pipeline_tag": "text-generation", "trendingScore": 99,
+    "tags": ["gguf"], "gguf": { "total": 8000000000, "architecture": "llama", "context_length": 131072 }
+  },
+  {
+    "id": "google/gemma-4-12b-it-GGUF", "author": "google", "downloads": 900000, "likes": 400,
+    "createdAt": "2026-12-01T09:00:00.000Z", "pipeline_tag": "image-text-to-text", "trendingScore": 60,
+    "tags": ["gguf", "license:gemma"], "gguf": { "total": 12000000000, "architecture": "gemma4", "context_length": 131072 }
+  },
+  {
+    "id": "city96/FLUX.2-GGUF", "author": "city96", "downloads": 900000, "likes": 400,
+    "createdAt": "2026-12-01T09:00:00.000Z", "pipeline_tag": "text-to-image", "trendingScore": 70,
+    "tags": ["gguf"], "gguf": { "total": 12000000000, "architecture": "flux" }
+  }
+]

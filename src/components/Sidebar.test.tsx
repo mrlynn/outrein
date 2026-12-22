@@ -62,6 +62,7 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("navigation", { name: "Lab" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Model hub" })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
   });
 

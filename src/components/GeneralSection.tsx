@@ -218,7 +218,7 @@ export function GeneralSection() {
         Reduce motion or in Low Power Mode.
       </Setting>
       <Setting id="lab-switch-help" checked={lab} onChange={setLab} title="Show Lab and learning">
-        Adds Models, Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it
+        Adds Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it
         off hides them and keeps everything they saved.
       </Setting>
       <Setting
@@ -231,7 +231,7 @@ export function GeneralSection() {
         title="Show new open models on Home"
       >
         A line under the composer walks through the newest open-weight releases from Hugging Face, checked every 6 hours.
-        Models › New releases keeps the full list either way.
+        Model hub › New releases keeps the full list either way.
       </Setting>
       <Setting
         id="release-notice-switch-help"

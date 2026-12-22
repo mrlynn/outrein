@@ -14,6 +14,14 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 - **Or a first download**, picked for this Mac's memory, free disk and what you came to do. The questions go on while it downloads, and you can go in early: it keeps downloading, and Home shows how far it is.
 - **The model says hello.** The last screen is the model's own first words on your Mac, with how fast it ran, and prompts that fit what you came for.
 
+### Model hub
+
+- Explore is now the **Model hub**, in the sidebar for everyone (⌘1), not only with Lab and learning on. A list sits beside the model's page, so you can look through models without losing your place.
+- **Discover** searches GGUF models on Hugging Face and sizes each one against the memory this Mac has for models. What doesn't fit is held back until you ask for it. Filter by tools, images, reasoning and coding; sort by recommended, trending, downloads, likes or newest. Browsing leaves out uncensored re-uploads and merges and shows each model once; a search shows them, marked.
+- **One picker for every version** of a model, with its full download size (all shards and the vision file), whether it fits, and what its quantization costs in plain words. Download puts it in the built-in engine, keeps going while you look around, and ends in Chat with it. Install with Ollama is still there.
+- **On this Mac** lists what your model servers offer and what is already on disk from Ollama, LM Studio, oMLX, the Hugging Face cache and folders you add. Use in Outrein runs a GGUF it found without a second copy.
+- File sizes now show on GGUF model pages, and quantizations such as Unsloth's UD-Q4_K_XL are recognized.
+
 ## [0.3.0] - 2026-12-21
 
 ### Built-in engine

@@ -1731,11 +1731,49 @@ export interface ReleaseFeed {
   vetBudgetTypical: boolean;
 }
 
+export type HubSort = "recommended" | "trending" | "downloads" | "likes" | "newest";
+export type Capability = "tools" | "vision" | "reasoning" | "coding";
+
+/** One GGUF repo in the model hub, sized and vetted for this Mac (modelhub.rs). */
+export interface HubRow {
+  /** Opens the model card: `hf:<repo>`. */
+  id: string;
+  repo: string;
+  /** The repo name without its `-GGUF` ending. */
+  name: string;
+  publisher: string;
+  baseModel: string | null;
+  downloads: number | null;
+  likes: number | null;
+  createdAt: string | null;
+  license: string | null;
+  parameterLabel: string | null;
+  contextLength: number | null;
+  /** Weights at Q4_K_M, estimated from the parameter count. */
+  estimateBytes: number | null;
+  fit: VramFit | null;
+  /** Needs more than this Mac has at Q4_K_M, with cache. */
+  tooBig: boolean;
+  capabilities: Capability[];
+  /** uncensored, merge, finetune, base, instruct, tools. */
+  flags: string[];
+  installed: boolean;
+  featured: boolean;
+  /** One line on why it is or is not a pick for this Mac. */
+  vetting: string | null;
+}
+
+export interface HubPage {
+  rows: HubRow[];
+  fromCache: boolean;
+  /** The memory a model must fit in, in GB. */
+  budgetGb: number;
+  /** True when this Mac's memory is unknown and a typical 64 GB Mac stood in. */
+  budgetTypical: boolean;
+}
+
 export interface ExplorePage {
   installed: ModelCard[];
-  hub: ModelCard[];
-  hubError: string | null;
-  hubFromCache: boolean;
   explainers: Explainer[];
   detectedVramGb: number | null;
 }
@@ -3361,7 +3399,8 @@ export const api = {
     invoke<Conversation>("branch_chat", { conversationId, messageId }),
   cancelGeneration: (conversationId: string) =>
     invoke<void>("cancel_generation", { conversationId }),
-  exploreLibrary: (query: string) => invoke<ExplorePage>("explore_library", { query }),
+  exploreLibrary: () => invoke<ExplorePage>("explore_library"),
+  hubSearch: (query: string, sort: HubSort, refresh: boolean) => invoke<HubPage>("hub_search", { query, sort, refresh }),
   modelReleases: (watchlist?: string[]) => invoke<ReleaseFeed>("model_releases", { watchlist: watchlist ?? null }),
   releaseWatchlistDefault: () => invoke<string[]>("release_watchlist_default"),
   modelDetail: (id: string) => invoke<ModelProfile>("model_detail", { id }),

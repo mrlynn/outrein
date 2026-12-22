@@ -35,7 +35,7 @@ export const DOC_GROUPS: DocGroup[] = [
   {
     title: "Models",
     pages: [
-      { slug: "model-lab", title: "Models and the Model Lab", description: "Explore, Family, Fingerprint, Compare, Test, Runs, Lessons and the token lens." },
+      { slug: "model-lab", title: "Models and the Model Lab", description: "The model hub, Family, Fingerprint, Compare, Test, Runs, Lessons and the token lens." },
       { slug: "discovery", title: "New model discovery", description: "The release feed, the Home ticker, what gets featured, and a quick check against your current model." },
     ],
   },

@@ -60,9 +60,15 @@ pub fn flags_of(publisher: &str, name: &str, tags: &[String], community: bool) -
         "rp",
     ];
     if parts.iter().any(|p| UNCENSORED.contains(p))
-        || ["uncensored", "abliterat", "dealign", "decensor"]
-            .iter()
-            .any(|w| lower.contains(w) || who.contains(w))
+        || [
+            "uncensored",
+            "abliterat",
+            "obliterat",
+            "dealign",
+            "decensor",
+        ]
+        .iter()
+        .any(|w| lower.contains(w) || who.contains(w))
         || has_tag("uncensored")
         || has_tag("abliterated")
         || has_tag("not-for-all-audiences")
@@ -371,6 +377,12 @@ mod tests {
         vet(&mut r, mac32());
         assert!(!r.too_big);
         assert!(!r.featured);
+    }
+
+    #[test]
+    fn obliterated_means_abliterated() {
+        let flags = flags_of("someone", "Qwen4-35B-A3B-OBLITERATED-GGUF", &[], true);
+        assert!(flags.contains(&"uncensored".to_string()));
     }
 
     #[test]

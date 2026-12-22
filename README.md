@@ -30,7 +30,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 ## What you can learn
 
-**Explore.** Installed Ollama models and Hugging Face model cards, in plain language: architecture, parameter count, context length, quantization, an estimated VRAM fit, the chat template, tool calling, and benchmarks copied from the model card with the source named. A model’s page also shows its fingerprint and its family. A repo that only has the original weights does not offer Install. The page says Ollama needs a GGUF file, estimates memory from the parameter count or the safetensors size, and lists a few GGUF versions with a fit for this machine. If a pull fails, the message says what to try next, and Ollama’s own words stay under Details.
+**Model hub.** Search GGUF models on Hugging Face, each sized against the memory this Mac has for models, with a picker for every version and a Download into the built-in engine. On this Mac lists what your model servers offer and what Ollama, LM Studio, oMLX and others already left on disk. Every model has a plain-language page: architecture, parameter count, context length, quantization, the chat template, tool calling, and benchmarks copied from the model card with the source named, plus its fingerprint and its family. If a pull fails, the message says what to try next, and Ollama’s own words stay under Details.
 
 **Fingerprint.** A radar of how a model behaved on this machine: instruction following, JSON, tool calling, reasoning, code, long-context recall, refusal, verbosity, and speed. Each axis is the mean of your own probe scores and, for long context, the recall map. One sample is drawn dashed. An axis with no samples is left empty. Hover or focus an axis to see which probes and runs produced it, how many samples, and the date. **Fingerprint this model** runs only the probes still missing. The same chart overlays two to four models in Compare, in each model’s color, and it is saved on an experiment card when a run measured any axis.
 
@@ -96,7 +96,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 - **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
-- **Explore**: a library of installed Ollama models (`/api/tags`, `/api/show`) and Hugging Face model cards (search, README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page. A repo without a GGUF file explains that and suggests GGUF versions instead of a pull that cannot work
+- **Model hub**: GGUF search on Hugging Face vetted for this Mac (`modelhub.rs`), models already on disk (`localmodels.rs`), and model cards from Ollama (`/api/tags`, `/api/show`) and the Hub ( README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page. A repo without a GGUF file explains that and suggests GGUF versions instead of a pull that cannot work
 - **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
 - **Test**: probes, bake-off, the harness A/B lab, recall, the hardware leaderboard (with an optional watt-hours column), experiment cards, and probe packs. See [What you can learn](#what-you-can-learn). A model step in a probe trace has the same Tokens toggle as chat. The lab scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent. An override can change more than one dial; the scorecard then says the result is confounded. Recall runs in the background, one cell at a time, and can be cancelled. Every new probe result, bake-off, and lab experiment stores reproducibility metadata. Rows from before that show unknown
 - **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. A chat lists every saved turn; opening one loads that turn alone. Lanes show setup, model turns, tool calls, results, repairs, and verify, sized by duration. Tool results keep how long the tool ran. An approval card is a permission step: allowed once, always allowed, denied, or stopped while waiting, with the wait. A transport steps through the run (← →, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent, plus Ollama's prompt and eval counts. A context meter shows system, tools, history, and reply against `num_ctx`, and flags a prompt Ollama truncated. Fork from a model step edits the system prompt, a message, a tool result, the temperature, top_p, top_k, seed, or num_predict, and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. Export JSON saves the open trace. The Test scorecard shows a repair rate. A cost chip on a run, a probe suite, a bake-off, a lab experiment, and a saved card estimates watt-hours, electricity, and the same token counts at public list prices. The assumptions are one click away, and the figure is labeled estimate or measured. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
@@ -111,7 +111,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | Shortcut | Does |
 | --- | --- |
 | ⌘K | Command palette: actions, models, profiles, lessons, and chats |
-| ⌘1 … ⌘5 | Explore, Compare, Test (Probes, Bake-off, Lab, Recall, Board, Cards, Packs), Runs, Chat |
+| ⌘1 … ⌘5 | Model hub, Compare, Test (Probes, Bake-off, Lab, Recall, Board, Cards, Packs), Runs, Chat |
 | ⌘N / ⇧⌘N | New chat / new comparison |
 | ⇧⌘M | Choose model |
 | ⇧⌘T | Turn tools on or off |
@@ -125,7 +125,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | ← / → | Previous / next step, on the Runs debugger |
 | Space | Play or pause the Runs debugger |
 
-Paste, drop or attach images in the composer to ask a vision model about them. Ollama's capability list and OMLX's model types decide which models can see; servers without capability metadata fall back to a name check. A model that can't see is told so before anything is sent, and Explore marks the models that read images. Runs keep a short note in place of each image, and forking a step puts the images back from the chat. When subagents are on, the `delegate` tool can pass the message's images to a subagent whose model can see.
+Paste, drop or attach images in the composer to ask a vision model about them. Ollama's capability list and OMLX's model types decide which models can see; servers without capability metadata fall back to a name check. A model that can't see is told so before anything is sent, and the model hub marks the models that read images. Runs keep a short note in place of each image, and forking a step puts the images back from the chat. When subagents are on, the `delegate` tool can pass the message's images to a subagent whose model can see.
 
 When the agent asks to run a tool, Return allows it once and Esc denies it. Right-click or double-click a chat in the sidebar to rename it.
 
@@ -146,7 +146,7 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 4. ✅ Local code index with `search_code`, macOS Seatbelt around `run_shell`, and MCP over Streamable HTTP with roots and stderr
 5. ✅ Optional changeset review, and model bake-off on isolated workspace copies
 
-The app is now organized around learning the harness: Explore, Compare, Test, Runs, and Chat, with local cost and energy estimates and a built-in lesson pack.
+The app is now organized around learning the harness: Model hub, Compare, Test, Runs, and Chat, with local cost and energy estimates and a built-in lesson pack.
 
 ## Run it
 
@@ -211,7 +211,7 @@ brand/outrein/       Pip master art, app-icon.svg, generated desktop icons
 scripts/generate-icons.py  Rebuilds every app icon from the 1024 px master
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
-  App.tsx            Main window: Explore, Compare, Test, Runs, and Chat
+  App.tsx            Main window: Model hub, Compare, Test, Runs, and Chat
   useAgentRun.ts     Hook that runs the agent for one chat and tracks its events
   components/        Sidebar, model library, probes, inspector, chat, profiles, settings, the cost chip, and lessons
   lessons/           Lesson player logic. The pack itself lives in src-tauri/lessons
@@ -221,6 +221,7 @@ src-tauri/engine/    Built-in image engine helper (server.py) and its hash-locke
 src-tauri/imagemodels/ Built-in image engine model catalog
 src-tauri/src/
   lib.rs             Tauri commands and app state
+  modelhub.rs        The model hub's search: GGUF repos sized and vetted for this Mac
   catalog.rs         Model cards, plain-language summaries, spec rows, Hub cache
   huggingface.rs     Hugging Face search, model cards, config, and README benchmarks
   probes.rs          Probe definitions (JSON/TOML), scoring, and the probe runner

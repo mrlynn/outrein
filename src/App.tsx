@@ -180,12 +180,11 @@ type CommandId =
   | "go-to-sleep";
 
 /** Palette entries hidden with Lab and learning. */
-const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-explore", "go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
+const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
 
 /** Commands that belong to Lab and learning, and do nothing while it is hidden. */
 const LAB_ONLY: ReadonlySet<string> = new Set([
   "new-comparison",
-  "go-explore",
   "go-compare",
   "go-test",
   "go-lab",
@@ -290,7 +289,7 @@ export default function App() {
   }, []);
   const chrome = useChromeState();
   // Hiding Lab and learning while one of its sections is open returns to chat.
-  // Explore stays reachable without it, through Get More Models.
+  // The model hub is always there.
   useEffect(() => {
     if (lab) return;
     setLearning(false);
@@ -802,7 +801,7 @@ export default function App() {
 
   const windowTitle =
     section === "explore"
-      ? "Explore"
+      ? "Model Hub"
       : section === "compare"
         ? (current?.title ?? "Compare")
         : section === "test"
@@ -1564,7 +1563,7 @@ export default function App() {
 
   const commands: Command[] = useMemo(
     () => [
-      { id: "go-explore", section: "Go", title: "Explore", hint: "⌘1", icon: <ExploreIcon />, keywords: "models library", run: () => go("explore") },
+      { id: "go-explore", section: "Go", title: "Model hub", hint: "⌘1", icon: <ExploreIcon />, keywords: "models library explore discover", run: () => go("explore") },
       { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => go("compare") },
       { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => go("test") },
       { id: "go-lab", section: "Go", title: "Harness lab", hint: "⌘3", icon: <ScienceIcon />, keywords: "a/b dial experiment probes", run: openLab },
@@ -2358,6 +2357,13 @@ export default function App() {
               openVisionToken={exploreVisionToken}
               openRelease={openRelease}
               currentModel={model.endsWith("::") ? undefined : model}
+              onChat={(key) => {
+                // The list first: choosing a model it doesn't hold yet would be undone.
+                void loadModels().then(() => {
+                  newChat();
+                  setModel(key);
+                });
+              }}
               onOpenBoard={() => {
                 setFocusTab("board");
                 setFocusToken(Date.now());

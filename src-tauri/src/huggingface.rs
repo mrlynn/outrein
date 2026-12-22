@@ -26,6 +26,35 @@ pub struct HubSummary {
     /// When the repo was created, as the Hub writes it (RFC 3339).
     pub created_at: Option<String>,
     pub trending_score: Option<f64>,
+    /// What the Hub read from the GGUF header, for GGUF repos.
+    pub gguf: Option<GgufMeta>,
+}
+
+/// The facts the Hub reads out of a repo's GGUF header.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GgufMeta {
+    /// Parameters, not bytes.
+    pub parameters: Option<u64>,
+    pub architecture: Option<String>,
+    pub context_length: Option<u64>,
+    pub chat_template: Option<String>,
+}
+
+impl GgufMeta {
+    /// True when the chat template has a slot for tools.
+    pub fn takes_tools(&self) -> bool {
+        self.chat_template
+            .as_deref()
+            .is_some_and(|t| t.contains("tools"))
+    }
+
+    /// True when the chat template marks out a thinking section.
+    pub fn thinks(&self) -> bool {
+        self.chat_template
+            .as_deref()
+            .is_some_and(|t| t.contains("<think>") || t.contains("enable_thinking"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -49,6 +78,7 @@ pub struct HubModel {
     pub license: Option<String>,
     pub base_model: Option<String>,
     pub gguf: Vec<GgufFile>,
+    pub gguf_meta: Option<GgufMeta>,
     pub siblings: Vec<String>,
     /// From `safetensors.total`, when the model payload includes it.
     pub parameter_count: Option<u64>,
@@ -109,6 +139,36 @@ impl Hub {
         })
     }
 
+    /// GGUF repos for the model hub, with what the Hub read from their headers.
+    /// `sort` is the Hub's own key: `trendingScore`, `downloads`, `likes` or `createdAt`.
+    pub async fn gguf_repos(&self, query: &str, sort: &str) -> AppResult<String> {
+        let mut url = format!(
+            "{}/api/models?filter=gguf&limit=100&sort={}&direction=-1",
+            self.base,
+            encode_query(sort)
+        );
+        for field in [
+            "author",
+            "createdAt",
+            "downloads",
+            "gguf",
+            "library_name",
+            "likes",
+            "pipeline_tag",
+            "tags",
+            "trendingScore",
+        ] {
+            url.push_str("&expand=");
+            url.push_str(field);
+        }
+        let query = query.trim();
+        if !query.is_empty() {
+            url.push_str("&search=");
+            url.push_str(&encode_query(query));
+        }
+        self.get_text(&url).await
+    }
+
     pub async fn search(&self, query: &str) -> AppResult<String> {
         let mut url = format!(
             "{}/api/models?limit=24&sort=downloads&direction=-1",
@@ -149,9 +209,10 @@ impl Hub {
         self.get_text(&url).await
     }
 
+    /// One repo's card. `blobs` makes the Hub list every file's size.
     pub async fn model(&self, id: &str) -> AppResult<String> {
         let id = check_repo_id(id)?;
-        self.get_text(&format!("{}/api/models/{id}", self.base))
+        self.get_text(&format!("{}/api/models/{id}?blobs=true", self.base))
             .await
     }
 
@@ -346,6 +407,7 @@ pub fn parse_model(body: &str) -> Result<HubModel, String> {
         base_model: base_model_of(&v, &tags),
         tags,
         gguf,
+        gguf_meta: gguf_meta_of(&v),
         parameter_count: parameter_count_of(&v),
         safetensors_bytes: safetensors_bytes_of(&siblings),
         stored_bits: stored_bits_of(&v),
@@ -572,31 +634,50 @@ pub fn gguf_files(siblings: &[Value]) -> Vec<GgufFile> {
     files
 }
 
+/// The quantization in a GGUF file name: `Q4_K_M` from `model-Q4_K_M.gguf`,
+/// `UD-Q4_K_XL` from Unsloth's dynamic files, and the same for one shard of a
+/// split model (`model-Q8_0-00001-of-00002.gguf`).
 pub fn quant_from_filename(name: &str) -> Option<String> {
-    let stem = name.rsplit('/').next().unwrap_or(name);
-    let stem = stem.trim_end_matches(".gguf").trim_end_matches(".GGUF");
-    let token = stem.rsplit(['-', '_', '.']).next().unwrap_or(stem);
-    // Filenames look like `model-Q4_K_M.gguf`. The quant itself contains underscores,
-    // so scan for a known prefix instead of taking the last token only.
-    let upper = stem.to_ascii_uppercase();
-    const MARKERS: &[&str] = &[
-        "IQ4_XS", "IQ4_NL", "IQ3_XS", "IQ3_M", "IQ2_M", "IQ2_XS", "Q8_0", "Q6_K", "Q5_K_M",
-        "Q5_K_S", "Q5_0", "Q4_K_M", "Q4_K_S", "Q4_0", "Q3_K_M", "Q3_K_S", "Q2_K", "F16", "BF16",
-        "F32",
-    ];
-    for marker in MARKERS {
-        if upper.contains(marker) {
-            return Some((*marker).to_string());
-        }
-    }
-    let token = token.to_ascii_uppercase();
-    if token.starts_with('Q')
-        || token.starts_with("IQ")
-        || matches!(token.as_str(), "F16" | "F32" | "BF16")
-    {
-        return Some(token);
+    let upper = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
+    let stem = upper.strip_suffix(".GGUF").unwrap_or(&upper);
+    let parts: Vec<&str> = stem.split(['-', '.']).collect();
+    for (i, part) in parts.iter().enumerate().rev() {
+        let Some(quant) = quant_token(part) else {
+            continue;
+        };
+        return Some(if i > 0 && parts[i - 1] == "UD" {
+            format!("UD-{quant}")
+        } else {
+            quant.to_string()
+        });
     }
     None
+}
+
+/// The quant at the end of one dash-separated part: `Q4_K_M`, `IQ2_XXS`, `BF16`.
+/// Names that join with underscores (`model_Q4_0`) work too.
+fn quant_token(part: &str) -> Option<&str> {
+    let starts = std::iter::once(0).chain(part.match_indices('_').map(|(i, _)| i + 1));
+    starts.map(|at| &part[at..]).find(|t| is_quant(t))
+}
+
+fn is_quant(token: &str) -> bool {
+    if matches!(token, "F16" | "BF16" | "F32" | "MXFP4" | "NVFP4") {
+        return true;
+    }
+    let mut words = token.split('_');
+    let head = words.next().unwrap_or_default();
+    let bits = head
+        .strip_prefix("IQ")
+        .or_else(|| head.strip_prefix("TQ"))
+        .or_else(|| head.strip_prefix('Q'));
+    bits.is_some_and(|n| n.len() == 1 && n.chars().all(|c| c.is_ascii_digit()))
+        && words.all(|w| {
+            matches!(
+                w,
+                "0" | "1" | "K" | "S" | "M" | "L" | "XS" | "XXS" | "XL" | "XXL" | "NL"
+            )
+        })
 }
 
 fn summary_from(v: &Value) -> Option<HubSummary> {
@@ -632,7 +713,25 @@ fn summary_from(v: &Value) -> Option<HubSummary> {
             .and_then(Value::as_str)
             .map(str::to_string),
         trending_score: v.get("trendingScore").and_then(Value::as_f64),
+        gguf: gguf_meta_of(v),
         tags,
+    })
+}
+
+fn gguf_meta_of(v: &Value) -> Option<GgufMeta> {
+    let g = v.get("gguf").filter(|g| g.is_object())?;
+    let text = |key: &str| {
+        g.get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.trim().is_empty())
+    };
+    let count = |key: &str| g.get(key).and_then(json_u64).filter(|n| *n > 0);
+    Some(GgufMeta {
+        parameters: count("total"),
+        architecture: text("architecture"),
+        context_length: count("context_length"),
+        chat_template: text("chat_template"),
     })
 }
 
@@ -848,6 +947,33 @@ mod tests {
                 .iter()
                 .all(|c| c.source.starts_with("Model card README"))
         );
+    }
+
+    #[test]
+    fn reads_quants_from_file_names() {
+        for (file, quant) in [
+            ("Qwen2.5-7B-Instruct-Q4_K_M.gguf", Some("Q4_K_M")),
+            ("qwen2.5-7b-instruct-q8_0.gguf", Some("Q8_0")),
+            ("Qwen3-30B-A3B-UD-Q4_K_XL.gguf", Some("UD-Q4_K_XL")),
+            ("Qwen3-8B-UD-IQ1_S.gguf", Some("UD-IQ1_S")),
+            ("BF16/M-BF16-00001-of-00002.gguf", Some("BF16")),
+            ("Q8_0/M-Q8_0-00001-of-00003.gguf", Some("Q8_0")),
+            ("model.IQ2_XXS.gguf", Some("IQ2_XXS")),
+            ("model_Q4_0.gguf", Some("Q4_0")),
+            ("gpt-oss-20b-mxfp4.gguf", Some("MXFP4")),
+            ("Qwen3-8B.gguf", None),
+        ] {
+            assert_eq!(quant_from_filename(file).as_deref(), quant, "{file}");
+        }
+    }
+
+    #[test]
+    fn reads_the_gguf_header_facts() {
+        let rows = parse_search(include_str!("../fixtures/hf_gguf_search.json")).unwrap();
+        let meta = rows[0].gguf.as_ref().unwrap();
+        assert_eq!(meta.parameters, Some(30_532_122_624));
+        assert_eq!(meta.context_length, Some(262_144));
+        assert!(meta.takes_tools() && meta.thinks());
     }
 
     #[test]

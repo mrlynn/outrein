@@ -503,7 +503,7 @@ export const GLOSSARY: Term[] = [
     kind: "local",
     aka: ["The Hub"],
     definition:
-      "The main place open-weight models are published. Outrein reads model cards, configs and file lists from it for Explore, the [Family](#family) graph and the [release feed](/docs/discovery).",
+      "The main place open-weight models are published. Outrein reads model cards, configs and file lists from it for the model hub, the [Family](#family) graph and the [release feed](/docs/discovery).",
   },
   {
     id: "instruct",

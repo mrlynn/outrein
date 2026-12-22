@@ -1,16 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import type { ExplorePage, GgufVariant, ModelProfile } from "../api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, type EngineDownloadEvent, type ExplorePage, type GgufVariant, type HubPage, type HubRow, type LocalModel, type ModelProfile } from "../api";
 import { ExploreView } from "./ExploreView";
 
 const RAW = 'pull model manifest: 400: {"error":"Repository is not GGUF or is not compatible with llama.cpp"}';
 
 const PAGE: ExplorePage = {
   installed: [],
-  hub: [],
-  hubError: null,
-  hubFromCache: false,
   explainers: [],
   detectedVramGb: 24,
 };
@@ -82,6 +79,7 @@ function renderDetail(detail: ModelProfile, pullError?: string) {
       onCompare={() => {}}
       fixturePage={PAGE}
       fixtureDetail={detail}
+      fixtureEngine={[]}
       startOnDetail
       fixturePullError={pullError}
     />,
@@ -89,15 +87,19 @@ function renderDetail(detail: ModelProfile, pullError?: string) {
 }
 
 describe("non-GGUF model page", () => {
-  it("hides Install for the repo and offers a GGUF variant instead", () => {
+  it("offers the repos that package it, smallest version first when none fits", async () => {
+    const user = userEvent.setup();
     renderDetail(profile());
+    expect(screen.queryByText(/original weights only/)).toBeNull();
+    expect(screen.getByText(/Needs more memory than this Mac has/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Version: Q2_K/ }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([expect.stringContaining("Q2_K"), expect.stringContaining("Q4_K_M")]);
+  });
+
+  it("says so when nobody has packaged it", () => {
+    renderDetail(profile({ variants: [] }));
     expect(screen.getByText(/original weights only/)).toBeTruthy();
-    expect(screen.getByText(/will not fit/)).toBeTruthy();
-    expect(screen.getAllByText("Q2_K").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Install deepseek-ai/DeepSeek-V3.2" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Install bartowski/DeepSeek-V3.2-GGUF" })).toBeTruthy();
-    expect(screen.getByText(/bartowski/)).toBeTruthy();
-    expect(screen.getAllByText("May spill").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /^Download/ })).toBeNull();
   });
 
   it("shows a friendly pull error and keeps the raw text under Details", async () => {
@@ -116,5 +118,108 @@ describe("non-GGUF model page", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByText(/llama\.cpp/)).toBeNull();
     expect(details.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+function hubRow(name: string, over: Partial<HubRow> = {}): HubRow {
+  return {
+    id: `hf:unsloth/${name}-GGUF`,
+    repo: `unsloth/${name}-GGUF`,
+    name,
+    publisher: "unsloth",
+    baseModel: null,
+    downloads: 10,
+    likes: 1,
+    createdAt: null,
+    license: null,
+    parameterLabel: null,
+    contextLength: null,
+    estimateBytes: 5e9,
+    fit: "fits",
+    tooBig: false,
+    capabilities: [],
+    flags: [],
+    installed: false,
+    featured: false,
+    vetting: null,
+    ...over,
+  };
+}
+
+describe("model hub", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const HUB: HubPage = {
+    fromCache: false,
+    budgetGb: 32,
+    budgetTypical: false,
+    rows: [hubRow("Small-8B", { capabilities: ["tools"] }), hubRow("Seer-12B", { capabilities: ["vision"] }), hubRow("Giant-700B", { tooBig: true })],
+  };
+  const FILE = { filename: "Small-8B-Q4_K_M.gguf", size: 5e9, quant: "Q4_K_M" };
+  const renderHub = (props: Partial<Parameters<typeof ExploreView>[0]> = {}) =>
+    render(
+      <ExploreView
+        active
+        onCompare={() => {}}
+        fixturePage={PAGE}
+        fixtureHub={HUB}
+        fixtureEngine={[]}
+        fixtureDetail={profile({ gguf: [FILE], variants: [], pullable: true })}
+        {...props}
+      />,
+    );
+
+  it("holds back models too big for this Mac until asked", async () => {
+    const user = userEvent.setup();
+    renderHub();
+    expect(screen.queryByRole("button", { name: /^Giant-700B/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show 1 more too big for this Mac" }));
+    expect(screen.getByRole("button", { name: /^Giant-700B.*too big for this Mac/ })).toBeTruthy();
+  });
+
+  it("opens on models that read images when asked for one", () => {
+    renderHub({ openVisionToken: 1 });
+    expect(screen.getByRole("button", { name: /^Seer-12B/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Small-8B/ })).toBeNull();
+  });
+
+  it("downloads the chosen version into the engine and shows how far it is", async () => {
+    const user = userEvent.setup();
+    let send: (e: EngineDownloadEvent) => void = () => {};
+    let finish: (name: string) => void = () => {};
+    const start = vi.spyOn(api, "engineDownload").mockImplementation((_request, onEvent) => {
+      send = onEvent;
+      return new Promise((resolve) => (finish = resolve));
+    });
+    renderHub();
+    await user.click(screen.getByRole("button", { name: "Download Small-8B-Q4_K_M" }));
+    expect(start.mock.calls[0][0]).toEqual({ name: "Small-8B-Q4_K_M", repo: "unsloth/Small-8B-GGUF", files: [FILE.filename] });
+    act(() => send({ event: "progress", data: { file: FILE.filename, done: 2.5e9, total: 5e9, bytesPerSec: 1e8 } }));
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+    await act(async () => finish("Small-8B-Q4_K_M"));
+    await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+  });
+
+  it("offers a chat with a version the engine already has", async () => {
+    const user = userEvent.setup();
+    const onChat = vi.fn();
+    renderHub({ fixtureEngine: ["Small-8B-Q4_K_M"], onChat });
+    await user.click(screen.getByRole("button", { name: "Chat with it" }));
+    expect(onChat).toHaveBeenCalledWith("engine::Small-8B-Q4_K_M");
+  });
+
+  it("puts a model found on disk to use without another download", async () => {
+    const user = userEvent.setup();
+    const onChat = vi.fn();
+    vi.spyOn(api, "adoptLocalModel").mockResolvedValue("mistral");
+    const model = { id: "lm:1", name: "Mistral", source: "lmstudio", format: "gguf", kind: "chat", path: "/m.gguf", files: [], sizeBytes: 1e9, quant: "Q4_K_M", inEngine: false, problem: null } as unknown as LocalModel;
+    renderHub({
+      startOn: "device",
+      onChat,
+      fixtureDevice: { models: [], scan: { models: [model], folders: [] }, facts: { chip: "", memoryBytes: null, osVersion: "", freeBytes: null } },
+    });
+    await user.click(within(screen.getByRole("region", { name: "Mistral" })).getByRole("button", { name: "Use in Outrein" }));
+    expect(api.adoptLocalModel).toHaveBeenCalledWith("lm:1");
+    await waitFor(() => expect(onChat).toHaveBeenCalledWith("engine::mistral"));
   });
 });
