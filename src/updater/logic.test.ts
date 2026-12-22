@@ -58,6 +58,11 @@ describe("updater logic", () => {
     expect(friendlyError("error sending request for url")).toMatch(/internet/);
     expect(friendlyError("404 Not Found")).toMatch(/published/);
     expect(pubkeyConfigured("REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY")).toBe(false);
+    expect(
+      pubkeyConfigured(
+        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDRDg0MTQ5REVGRDVFQjcKUldTM1h2M2VTVUhZWE44WnRxSjNyTHdzMW1PeFhTMXFSL0V5SHdzNFR1RDdvQnErUC9kOG9yVlQK",
+      ),
+    ).toBe(true);
     expect(indicatorLabel("ready", true)).toBe("Update ready");
     expect(indicatorLabel("available", false)).toBe("Update available");
     expect(indicatorLabel("upToDate", false)).toBeNull();
