@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { Page } from "./learn";
+import { EmptyState } from "./design";
 import { CARD_SX } from "../ui/surfaces";
 import { api } from "../api";
 import type { RecipeRun } from "../recipes/types";
@@ -47,7 +48,7 @@ export function RecipeRunsView({
       }
     >
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-        {runs.length === 0 && <Typography sx={{ color: "var(--oh-label-2)" }}>No runs yet.</Typography>}
+        {runs.length === 0 && <EmptyState title="No runs yet" body="Begin a recipe to see its runs here." />}
         {runs.map((run) => (
           <Box key={run.id} sx={{ ...CARD_SX, display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
             <Box sx={{ flex: 1, minWidth: 180 }}>

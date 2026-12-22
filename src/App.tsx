@@ -129,7 +129,7 @@ const LAST_MODEL_KEY = "outrein.lastModel";
 const USE_TOOLS_KEY = "outrein.useTools";
 const SIDEBAR_KEY = "outrein.sidebar";
 const FILES_PANE_KEY = "outrein.filesPane";
-const SIDEBAR_W = 272;
+const SIDEBAR_W = 272; // matches --oh-sidebar-w and layout.sidebar
 const CONTINUE_PROMPT =
   "Continue the task from where you stopped. Don't redo finished steps or re-read files you already have; pick up with what is left to do.";
 /** Built in, so `/goal` is offered even when no skills are installed. */

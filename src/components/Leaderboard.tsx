@@ -3,6 +3,7 @@ import { Box, Typography } from "@mui/material";
 import { formatBytes, modelName, type BoardRow } from "../api";
 import { filterBoard, formatScore, formatTps, formatTtft, sortBoard, type BoardSortKey, type SortDir } from "../board/logic";
 import { formatWhen } from "../ui/format";
+import { EmptyState } from "./design";
 
 const COLUMNS: { key: BoardSortKey; label: string }[] = [
   { key: "model", label: "Model" },
@@ -101,9 +102,7 @@ export function Leaderboard({ rows, revealEnergy = 0 }: { rows: BoardRow[]; reve
         </Box>
       </Box>
       {rows.length === 0 ? (
-        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
-          No runs on this machine yet. Scores and speed show up here after a probe or a lab experiment.
-        </Typography>
+        <EmptyState title="No runs on this machine yet" body="Scores and speed show up here after a probe or a lab experiment." />
       ) : (
         <Box sx={{ overflowX: "auto" }}>
           <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 15 }}>
@@ -157,7 +156,11 @@ export function Leaderboard({ rows, revealEnergy = 0 }: { rows: BoardRow[]; reve
                       </Box>
                     </Cell>
                   )}
-                  <Cell>{formatWhen(row.lastRun)}</Cell>
+                  <Cell>
+                    <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+                      {formatWhen(row.lastRun)}
+                    </Box>
+                  </Cell>
                 </Box>
               ))}
             </Box>

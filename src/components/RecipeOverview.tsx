@@ -92,7 +92,7 @@ export function RecipeOverview({
             </Button>
           )}
           {yours && onDelete && (
-            <Button onClick={onDelete} sx={{ textTransform: "none", color: "var(--oh-danger, #d15b4a)" }}>
+            <Button onClick={onDelete} sx={{ textTransform: "none", color: "var(--oh-red)" }}>
               Delete
             </Button>
           )}
@@ -128,7 +128,7 @@ export function RecipeOverview({
         </Box>
       )}
       {recipe.problem && (
-        <Typography sx={{ color: "var(--oh-danger, #d15b4a)", mb: 2, lineHeight: 1.45 }}>{recipe.problem}</Typography>
+        <Typography sx={{ color: "var(--oh-red)", mb: 2, lineHeight: 1.45 }}>{recipe.problem}</Typography>
       )}
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, mb: 2 }}>
         <Box

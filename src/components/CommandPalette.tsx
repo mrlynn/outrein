@@ -80,7 +80,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
             position: "absolute",
             top: "14vh",
             m: 0,
-            borderRadius: "14px",
+            borderRadius: "16px",
             bgcolor: "var(--oh-menu)",
             backdropFilter: "blur(40px) saturate(180%)",
             WebkitBackdropFilter: "blur(40px) saturate(180%)",
@@ -121,7 +121,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
         <Box
           ref={listRef}
           role="listbox"
-          sx={{ maxHeight: 380, overflowY: "auto", borderTop: "0.5px solid var(--oh-separator)", p: 0.75 }}
+          sx={{ maxHeight: 440, overflowY: "auto", borderTop: "0.5px solid var(--oh-separator)", p: 0.75 }}
         >
           {results.map((c, i) => {
             const header = c.section !== lastSection ? c.section : null;
@@ -144,11 +144,11 @@ export function CommandPalette({ open, onClose, commands }: Props) {
                     alignItems: "center",
                     gap: 1.25,
                     px: 1.25,
-                    height: 34,
-                    borderRadius: "7px",
-                    color: i === active ? "var(--oh-on-accent)" : "var(--oh-label)",
-                    bgcolor: i === active ? "var(--oh-accent)" : "transparent",
-                    "& svg": { fontSize: 19, opacity: i === active ? 1 : 0.6 },
+                    minHeight: 36,
+                    borderRadius: "10px",
+                    color: "var(--oh-label)",
+                    bgcolor: i === active ? "var(--oh-accent-soft)" : "transparent",
+                    "& svg": { fontSize: 20, color: i === active ? "var(--oh-accent)" : "var(--oh-label-2)" },
                   }}
                 >
                   {c.icon}
@@ -156,7 +156,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
                     {c.title}
                   </Typography>
                   {c.hint && (
-                    <Typography sx={{ fontSize: 13, color: i === active ? "rgba(255,255,255,0.8)" : "var(--oh-label-3)" }}>
+                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
                       {c.hint}
                     </Typography>
                   )}

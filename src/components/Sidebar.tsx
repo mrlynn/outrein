@@ -127,6 +127,8 @@ function NavRow({
           cursor: "pointer",
           "&:hover": { bgcolor: active ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
           "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+          "& .oh-nav-hint": { opacity: 0 },
+          "&:hover .oh-nav-hint, &:focus-visible .oh-nav-hint": { opacity: 1 },
         }}
       >
         {!indent && <Icon sx={{ fontSize: 20, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />}
@@ -141,7 +143,14 @@ function NavRow({
           />
         )}
         <Box sx={{ flex: 1 }} />
-        {hint && <Typography sx={{ fontSize: 12, color: "var(--oh-label-3)" }}>{hint}</Typography>}
+        {hint && (
+          <Typography
+            className={hint.startsWith("⌘") ? "oh-nav-hint" : undefined}
+            sx={{ fontSize: 12, color: "var(--oh-label-3)", transition: "opacity 120ms" }}
+          >
+            {hint}
+          </Typography>
+        )}
         {expanded !== undefined && (
           <ChevronIcon
             sx={{
@@ -568,9 +577,8 @@ export function Sidebar({
       </Box>
 
       <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flexShrink: 0 }}>
+        <Eyebrow>Start</Eyebrow>
         {onNewChat && <NavRow label="New chat" hint="⌘N" Icon={ChatIcon} active={false} onClick={onNewChat} />}
-        <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
-        <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
         <Box
           sx={{
             display: "flex",
@@ -608,8 +616,12 @@ export function Sidebar({
             </IconButton>
           )}
         </Box>
+        <Eyebrow>Library</Eyebrow>
+        <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
+        <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
         {lab && (
-          <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
+          <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: 0.25, mt: 0.5 }}>
+            <Eyebrow>Lab</Eyebrow>
             <NavRow
               label="Model Lab"
               Icon={ScienceIcon}
@@ -646,6 +658,8 @@ export function Sidebar({
           </Box>
         )}
         {onOpenJournal && (
+          <>
+          <Eyebrow>Night</Eyebrow>
           <NavRow
             label="Dream Journal"
             ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
@@ -663,6 +677,7 @@ export function Sidebar({
               )
             }
           />
+          </>
         )}
       </Box>
 

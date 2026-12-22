@@ -3,6 +3,7 @@ import { Box, Button, Typography } from "@mui/material";
 import type { CardSummary, Comparison, ExperimentCard } from "../api";
 import { formatWhen } from "../ui/format";
 import { CardView } from "./CardView";
+import { EmptyState } from "./design";
 
 function kindLabel(kind: CardSummary["kind"]): string {
   switch (kind) {
@@ -120,9 +121,7 @@ export function CardLibrary({
           />
         </Box>
       ) : cards.length === 0 ? (
-        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>
-          No cards yet. Save one from a probe scorecard, a bake-off, or a lab result.
-        </Typography>
+        <EmptyState title="No cards yet" body="Save one from a probe scorecard, a bake-off, or a lab result." />
       ) : (
         <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1 }}>
           {cards.map((card) => (

@@ -239,7 +239,9 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
         sx={{
           display: "flex",
           justifyContent: "center",
-          gap: 0.5,
+          flexWrap: "wrap",
+          gap: 0.75,
+          px: 2,
           pb: 1.5,
           borderBottom: "0.5px solid var(--oh-separator)",
         }}
@@ -259,17 +261,18 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               flexDirection: "column",
               alignItems: "center",
               gap: 0.25,
-              width: 84,
-              py: 0.75,
-              borderRadius: "7px",
-              fontSize: 12,
+              minWidth: 76,
+              px: 0.75,
+              py: 0.85,
+              borderRadius: "10px",
+              fontSize: 13,
               color: tab === id ? "var(--oh-accent)" : "var(--oh-label-2)",
               bgcolor: tab === id ? "var(--oh-fill)" : "transparent",
               "&:hover": { bgcolor: "var(--oh-fill)" },
               "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
             }}
           >
-            <Icon sx={{ fontSize: 24 }} />
+            <Icon sx={{ fontSize: 20 }} />
             {label}
           </Box>
         ))}

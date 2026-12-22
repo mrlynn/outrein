@@ -1,6 +1,8 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Box } from "@mui/material";
 import CheckIcon from "@mui/icons-material/CheckRounded";
+import { SplitPane } from "../components/design";
+import { layout } from "../design/tokens";
 
 export function SearchField({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
   return (
@@ -137,27 +139,18 @@ export function ListRow({ selected, label, onSelect, children }: { selected: boo
   );
 }
 
-/** A list on the left and the chosen thing on the right. */
+/** A list on the left and the chosen thing on the right. The list pane resizes. */
 export function Split({ list, detail }: { list: ReactNode; detail: ReactNode }) {
-  return (
-    <Box sx={{ flex: 1, minHeight: 0, display: "flex", borderTop: "1px solid var(--oh-separator)" }}>
-      <Box
-        data-rows
-        sx={{
-          width: detail ? 400 : "100%",
-          flexShrink: 0,
-          overflowY: "auto",
-          px: detail ? 1.5 : 4,
-          pt: 1.5,
-          pb: 4,
-          borderRight: detail ? "1px solid var(--oh-separator)" : 0,
-        }}
-      >
-        {list}
+  if (!detail) {
+    return (
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", borderTop: "1px solid var(--oh-separator)" }}>
+        <Box data-rows sx={{ width: "100%", overflowY: "auto", px: 4, pt: 1.5, pb: 4 }}>
+          {list}
+        </Box>
       </Box>
-      {detail}
-    </Box>
-  );
+    );
+  }
+  return <SplitPane list={list} detail={detail} defaultListWidth={layout.hubList} storageKey="outrein.hubSplit" listLabel="Models" />;
 }
 
 /** True while the element is at least `min` wide. Starts true, so a test or the first paint shows both panes. */

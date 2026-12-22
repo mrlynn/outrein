@@ -33,6 +33,7 @@ import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
 import VerticalSplitOutlined from "@mui/icons-material/VerticalSplitOutlined";
 import { SearchDialog } from "./components/SearchDialog";
+import { CommandPalette } from "./components/CommandPalette";
 import { ModeSwitch, type ChatMode } from "./components/ModeSwitch";
 import { runState } from "./runState";
 import { PlanReview } from "./components/PlanReview";
@@ -1621,6 +1622,7 @@ type Screen =
   | "rendering"
   | "find"
   | "search"
+  | "palette"
   | "attach"
   | "modes"
   | "agent-run"
@@ -1847,6 +1849,7 @@ function screenFromHash(): Screen {
     case "rendering":
     case "find":
     case "search":
+    case "palette":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2014,6 +2017,7 @@ function sectionFor(screen: Screen): Section {
     case "rendering":
     case "find":
     case "search":
+    case "palette":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2059,6 +2063,7 @@ function sectionFor(screen: Screen): Section {
     case "journal-logbook":
     case "go-to-sleep":
     case "sleep-settings":
+    case "palette":
       return "chat";
     case "diverge":
       return "compare";
@@ -2526,7 +2531,7 @@ function PreviewScreens() {
   }, [screen]);
   return (
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
-      <Box sx={{ width: 272, flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
+      <Box sx={{ width: "var(--oh-sidebar-w)", flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
         <Sidebar
           conversations={projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
           projects={projectsScreen ? (longName ? [{ ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }, ...PREVIEW_PROJECTS.slice(1)] : PREVIEW_PROJECTS) : []}
@@ -4010,6 +4015,18 @@ function PreviewScreens() {
           conversations={SIDEBAR_CHATS}
           onOpen={() => setScreen("chat")}
           searchMessages={previewSearch}
+        />
+        <CommandPalette
+          open={screen === "palette"}
+          onClose={() => setScreen("home")}
+          commands={[
+            { id: "new", section: "Actions", title: "New chat", hint: "⌘N", run: () => setScreen("home") },
+            { id: "hub", section: "Go", title: "Model hub", hint: "⌘1", run: () => setScreen("explore") },
+            { id: "recipes", section: "Go", title: "Recipes", run: () => setScreen("recipes") },
+            { id: "runs", section: "Go", title: "Runs", hint: "⌘4", run: () => setScreen("runs") },
+            { id: "settings", section: "Go", title: "Settings", hint: "⌘,", run: () => setScreen("settings") },
+            { id: "chat1", section: "Chats", title: "What is 17 × 23?", run: () => setScreen("chat") },
+          ]}
         />
         {screen === "rendering" && (
           <ScreenFrame title="Split the router" active column>
