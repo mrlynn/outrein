@@ -11,6 +11,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 - **Or a first download**, picked for this Mac's memory, free disk and what you came to do. The questions go on while it downloads, and you can go in early: it keeps downloading, and Home shows how far it is.
 - **The model says hello.** The last screen is the model's own first words on your Mac, with how fast it ran, and prompts that fit what you came for.
 
+- The macOS app icon is rebuilt from a 1024 px master with Lanczos downscales, so Pip stays sharp in Cmd+Tab, the Dock, Finder and Spotlight. `npm run icons` regenerates every size.
+
 ## [0.3.0] - 2026-12-21
 
 ### Built-in engine
