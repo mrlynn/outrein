@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.learn-topic",
+  "name": "Learn a topic step by step",
+  "version": "1.0.0",
+  "author": "Outrein",
+  "category": "learning",
+  "starter": true,
+  "icon": "learn",
+  "summary": "Learn something properly, one sitting at a time.",
+  "duration": "A few sittings",
+  "outcome": "A plain map of the topic, practice you actually tried, and a note of what still feels fuzzy.",
+  "description": "Pick a topic, map it in ordinary language, practice, then check what stuck. The model teaches from the conversation, not from the web.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.45,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": ["named_topic", "need_start", "already_know"],
+      "default": "named_topic"
+    }
+  ],
+  "starters": [
+    {
+      "id": "topic",
+      "label": "I have a topic",
+      "promise": "Name it, and say why it matters to you.",
+      "params": { "entry_mode": "named_topic" },
+      "fields": [
+        { "key": "topic", "label": "What do you want to learn?", "type": "text", "placeholder": "How DNS works, sourdough, linear algebra" },
+        { "key": "why", "label": "Why now?", "type": "textarea", "placeholder": "A project, a conversation, curiosity" },
+        { "key": "level", "label": "Where are you starting?", "type": "chips", "options": ["New to this", "I know a little", "I want a deeper pass"] }
+      ],
+      "message": "I want to learn a topic step by step."
+    },
+    {
+      "id": "start",
+      "label": "Help me pick a starting point",
+      "promise": "You know the area, not the first question.",
+      "params": { "entry_mode": "need_start" },
+      "fields": [
+        { "key": "area", "label": "What area?", "type": "text", "placeholder": "Cooking, local models, music theory" },
+        { "key": "goal", "label": "What would useful look like?", "type": "textarea", "placeholder": "I want to follow a conversation, or finish a small project" }
+      ],
+      "message": "I know the area I want to learn, but not where to start."
+    },
+    {
+      "id": "deeper",
+      "label": "I already know a little",
+      "promise": "Skip the basics that are already solid. Go to the next layer.",
+      "params": { "entry_mode": "already_know" },
+      "fields": [
+        { "key": "topic", "label": "Topic", "type": "text", "placeholder": "The subject" },
+        { "key": "known", "label": "What already feels solid?", "type": "textarea", "placeholder": "A few things you can already explain" }
+      ],
+      "message": "I already know a little about this topic and want the next layer."
+    }
+  ],
+  "tools": {
+    "allow": [],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "aim",
+      "label": "Aim",
+      "summary": "Name the topic, why it matters, and what useful would look like.",
+      "needs": "Tell me the topic, and what you want to be able to do with it.",
+      "action": { "label": "Name the topic", "kind": "focus" },
+      "chips": ["I am new to this", "I know a little", "I need this for a project"],
+      "skill": "aim",
+      "outputArtifact": "LearningAim",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "map",
+      "label": "Map",
+      "summary": "Lay out the topic in ordinary language, in an order you can follow.",
+      "needs": "Read the map. Say which part to linger on, and which part to skip.",
+      "action": { "label": "Look at the map", "kind": "focus" },
+      "chips": ["Start with the first idea", "Skip what I already know", "This map is too much"],
+      "skill": "map",
+      "inputArtifacts": ["LearningAim"],
+      "outputArtifact": "TopicMap",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "practice",
+      "label": "Practice",
+      "summary": "Try a few questions or a small exercise, then correct gently.",
+      "needs": "Answer in your own words. A rough try is more useful than a perfect one.",
+      "action": { "label": "Try a question", "kind": "focus" },
+      "chips": ["Ask me something", "Give me a small exercise", "Explain that part again"],
+      "skill": "practice",
+      "inputArtifacts": ["TopicMap"],
+      "outputArtifact": "PracticeNotes",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "check",
+      "label": "Check",
+      "summary": "Recap what stuck, name what is still fuzzy, and keep a note for next time.",
+      "needs": "Read the recap. Approve this stage when it matches what you actually know.",
+      "action": { "label": "Read the recap", "kind": "focus" },
+      "skill": "check",
+      "inputArtifacts": ["PracticeNotes"],
+      "outputArtifact": "LearningCheck",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

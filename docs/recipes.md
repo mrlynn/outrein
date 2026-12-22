@@ -1,38 +1,83 @@
 # Recipes
 
-Recipes turn Outrein into a set of guided, local workflows. A recipe is a folder of JSON and Markdown: a manifest, a system prompt, and stage skills. It never carries executable code. The same trust rule as probe packs and plugins applies: text is read, nothing from the folder is run.
+Recipes turn Outrein into a set of guided, local projects. A recipe is a folder of JSON and Markdown: a manifest, a system prompt, and stage skills. It never carries executable code. The same trust rule as probe packs and plugins applies: text is read, nothing from the folder is run.
 
-Phase 1 ships the framework core and the first starter, **Poetry Assistant**.
+The app ships five built-in starters: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. Built-ins are read-only and update with the app. Duplicate any recipe to make a copy you own.
 
 ## What a recipe bundles
 
-- `recipe.json`: id, version, privacy, parameters, tool allow-list, and ordered stages with typed artifacts.
+- `recipe.json`: id, version, privacy, parameters, tool allow-list, ordered stages, and optional guide fields.
 - `prompts/system.md`: the assistant's standing instructions.
 - `skills/*/SKILL.md`: one skill per stage, loaded into the prompt for the active stage only.
 
-Built-in starters live in `src-tauri/recipes/`. User recipes can sit in `<data dir>/recipes/<id>/`. A project can override with `.outrein/recipes/<id>/`. Later sources replace the same id.
+Built-in starters live in `src-tauri/recipes/` and are compiled into the app. User recipes sit in `<data dir>/recipes/<id>/`. A project can add `.outrein/recipes/<id>/`. Later sources replace the same id, except a built-in id is never replaced. User copies always receive a fresh id (`user.<name>-…`), so they cannot shadow a built-in.
+
+## Guide fields
+
+These fields are optional. Older recipes still load. Missing values get quiet defaults.
+
+| Field | Where | Default |
+| --- | --- | --- |
+| `summary` | recipe | `description` |
+| `duration` | recipe | `A sitting or two` |
+| `icon` | recipe | `recipe` (`poetry` for Poetry Assistant) |
+| `outcome` | recipe | the summary |
+| `starters` | recipe | one **Begin** starter |
+| `summary` | stage | `Work through` the stage name |
+| `needs` | stage | a short prompt for the Now card |
+| `action` | stage | none |
+| `chips` | stage | none |
+
+A starter can include a short form (`text`, `textarea`, or `chips`). **Begin** composes the first chat message from those answers, so the person does not have to invent an opening.
+
+Stage labels are shown without a leading number. The meter strip stays visual: filled pips for beats, and a plain hint. Counts stay off the page.
+
+## Gallery, overview, and run
+
+**Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Built-in cards say **Built in**. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
+
+Clicking a recipe opens its overview, not a chat. The overview says what you will make, lists the stages as a vertical stepper with one sentence each, notes that Sleep and global memory stay out, and offers two or three ways to begin. **Duplicate** is on the card menu and the overview. A copy opens with a name like `Poetry Assistant copy`; **Rename** is on that overview. User recipes also offer **Open folder** and **Delete**, with a confirmation. Built-ins and project recipes cannot be deleted. If a user recipe fails Validate, it still appears in the gallery with a plain-language problem, and Begin stays off.
+
+A run is a project workspace. The header holds the title (click to rename) and a stage stepper. Done stages can be opened to look back. The **Now** card says what this stage needs, with a suggested action or chips. Poetry Studio is the work surface beside the chat. Re-opening a run lands on that Now card.
+
+When edits are waiting, the Now card asks you to review them, with **Approve all** and **Review each**. Typing `approve` in the chat points to those cards. The cards still apply the edits.
 
 ## Validate, Preview, Full Run
 
-**Validate** checks the manifest with no model call: schema, stage order, skill files, known tools, and privacy. Recipes that set `localOnly` cannot allow web or shell.
+**Validate** checks the manifest with no model call: schema, stage order, skill files, known tools, starters, and privacy. Recipes that set `localOnly` cannot allow web or shell.
 
-**Preview** opens a short run. Poetry Assistant seeds two sample stanzas and scans them with the meter tools, so you can see the strip before a long draft.
+**Preview** opens a short run. Poetry Assistant seeds two sample stanzas and scans them with the meter tools, so you can see the strip before a long draft. **See a sample** on the overview starts that preview.
 
-**Full Run** creates a chat, binds the recipe's tools, and saves each stage's artifact in SQLite (`recipe_runs`, `recipe_stage_artifacts`, `recipe_revisions`). You can pause, quit, and resume. Stages with an approval gate wait.
+**Full Run** creates a chat, binds the recipe's tools, and saves each stage's artifact in SQLite (`recipe_runs`, `recipe_stage_artifacts`, `recipe_revisions`). You can pause, quit, and resume. Stages with an approval gate wait. Existing runs keep their ids and titles; renaming updates the run and the chat together. No new columns were needed for the guide fields.
 
 ## Privacy
 
 A recipe can keep the chat local, refuse web and shell, and leave Sleep and global memory out. You can tighten those settings. A run never loosens them.
 
+## Built-in starters
+
+**Poetry Assistant.** Intent, Form, Stanza Map, Arc Shaping, Polish. A personal poem, with a meter strip and a Story Map.
+
+**Meeting notes to action items.** Gather, Sort, Owners, Recap. Paste notes or talk through a meeting. Owners stay blank when the notes never named one.
+
+**Learn a topic step by step.** Aim, Map, Practice, Check. A few sittings, taught from the conversation, with no web.
+
+**Careful code review.** Scope, Read, Findings, Report. Choose a folder. The run may list, search, and read files there. It cannot edit, run a shell, or leave this Mac.
+
+**Letter or email drafter.** Purpose, Shape, Draft, Read-through. A letter or reply in your voice, kept on this Mac.
+
+Each starter uses the guide fields, two or three ways to begin, and an approval gate only on the last stage, when the work is ready to keep.
+
 ## Poetry Assistant
 
 Five stages: Intent, Form, Stanza Map, Arc Shaping, Polish.
 
+Ways to begin: **Start from an idea**, **Bring a poem I wrote**, **Pick a form first**.
+
 Every syllable count, stress pattern, meter check, and rhyme check runs in `prosody.rs`. The dictionary is the CMU Pronouncing Dictionary, gzipped in the binary, with a vowel-cluster fallback for names. The model is told to call `analyze_meter` and never to count.
 
-The Poetry Studio side pane shows:
+The Poetry Studio work surface shows:
 
-- a stage stepper
 - the draft with a meter strip of beats per line (a filled pip is a stressed beat)
 - a status mark for each line: a circle labeled On, a diamond labeled Close, or a triangle labeled Off, plus a plain hint such as "This line runs short for the form"
 - a Story Map: movements, a thread grid, and a stanza list
@@ -45,8 +90,33 @@ Arc edits wait on the approval cards. Typing approval in the chat does not apply
 
 If a chat is opened after a tool step stopped before its result was saved, Outrein marks that step `This step didn't finish. Retry?` and shows the thread. A meter report the strip cannot draw is left off the card, so the window stays up. Preview of that recovered state: `?preview=1#poetry-recovered`.
 
+Preview routes for the guided start:
+
+- Gallery: `?preview=1#recipes`
+- Poetry overview: `?preview=1#recipe-overview`
+- Meeting notes overview: `?preview=1#recipe-overview-notes`
+- Duplicate copy: `?preview=1#recipe-duplicate`
+- Starter form: `?preview=1#recipe-starter`
+- Intent stage: `?preview=1#poetry-intent`
+- Waiting approval: `?preview=1#poetry-approval`
+- Resumed run: `?preview=1#poetry-resume`
+
 ![Recipes gallery, light](screenshots/recipes/gallery-light.png)
 ![Recipes gallery, dark](screenshots/recipes/gallery-dark.png)
+![Poetry overview, light](screenshots/recipes/overview-light.png)
+![Poetry overview, dark](screenshots/recipes/overview-dark.png)
+![Meeting notes overview, light](screenshots/recipes/overview-notes-light.png)
+![Meeting notes overview, dark](screenshots/recipes/overview-notes-dark.png)
+![Duplicate copy, light](screenshots/recipes/duplicate-light.png)
+![Duplicate copy, dark](screenshots/recipes/duplicate-dark.png)
+![Starter form, light](screenshots/recipes/starter-light.png)
+![Starter form, dark](screenshots/recipes/starter-dark.png)
+![Intent stage, light](screenshots/recipes/intent-light.png)
+![Intent stage, dark](screenshots/recipes/intent-dark.png)
+![Waiting approval, light](screenshots/recipes/approval-light.png)
+![Waiting approval, dark](screenshots/recipes/approval-dark.png)
+![Resumed run, light](screenshots/recipes/resume-light.png)
+![Resumed run, dark](screenshots/recipes/resume-dark.png)
 ![Poetry run with the meter strip, light](screenshots/recipes/poetry-run-light.png)
 ![Poetry run with the meter strip, dark](screenshots/recipes/poetry-run-dark.png)
 ![Story Map, light](screenshots/recipes/story-map-light.png)
@@ -56,7 +126,7 @@ If a chat is opened after a tool step stopped before its result was saved, Outre
 
 ## Where to open it
 
-Recipes is in the sidebar and in ⌘K. **Run** starts a full chat. **Preview** starts the sample. **Runs** lists that recipe's executions.
+Recipes is in the sidebar and in ⌘K. Open a card for the overview, then **Begin**. Runs in progress show **Resume**. Recipe chats appear in Recents with the recipe name and the current stage.
 
 ## License notice for the dictionary
 

@@ -47,6 +47,28 @@ export interface RecipeParameter {
   default?: string | null;
 }
 
+export interface RecipeStarterField {
+  key: string;
+  label: string;
+  type: string;
+  options: string[];
+  placeholder?: string | null;
+}
+
+export interface RecipeStarter {
+  id: string;
+  label: string;
+  promise: string;
+  params: Record<string, unknown>;
+  fields: RecipeStarterField[];
+  message: string;
+}
+
+export interface RecipeStageAction {
+  label: string;
+  kind: string;
+}
+
 export interface RecipeInfo {
   id: string;
   name: string;
@@ -55,19 +77,32 @@ export interface RecipeInfo {
   category: string;
   starter: boolean;
   description: string;
+  summary: string;
+  duration: string;
+  icon: string;
+  outcome: string;
   source: string;
   stageCount: number;
+  stages: RecipeStage[];
+  starters: RecipeStarter[];
   deterministicTools: string[];
   aiTools: string[];
   privacy: RecipePrivacy;
   estimatedContext: number;
   panel?: { type: string; component?: string | null; title?: string | null } | null;
   parameters: RecipeParameter[];
+  problem?: string | null;
+  folderPath?: string | null;
+  needsFolder?: boolean;
 }
 
 export interface RecipeStage {
   id: string;
   label: string;
+  summary: string;
+  needs: string;
+  action?: RecipeStageAction | null;
+  chips: string[];
   skill?: string | null;
   inputArtifacts: string[];
   outputArtifact: string;

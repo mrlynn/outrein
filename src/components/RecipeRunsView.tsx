@@ -53,7 +53,7 @@ export function RecipeRunsView({
             <Box sx={{ flex: 1, minWidth: 180 }}>
               <Typography sx={{ fontWeight: 650 }}>{run.title}</Typography>
               <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
-                {STATUS[run.status] ?? run.status} · {run.currentStage.replace("_", " ")} · {run.mode}
+                {STATUS[run.status] ?? run.status} · {run.currentStage.replace("_", " ")}
               </Typography>
             </Box>
             <Button variant="contained" onClick={() => onResume(run)} sx={{ textTransform: "none", borderRadius: "10px" }}>

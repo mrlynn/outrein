@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.code-review",
+  "name": "Careful code review",
+  "version": "1.0.0",
+  "author": "Outrein",
+  "category": "code",
+  "starter": true,
+  "icon": "review",
+  "summary": "Read a folder closely and leave with a review you can use.",
+  "duration": "About an hour",
+  "outcome": "A written review: what looks solid, what to fix, and what is only a suggestion.",
+  "description": "Choose a folder. The assistant may read and search files there. It cannot edit, run a shell, or leave this Mac.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.25,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": ["whole_folder", "recent_change", "one_concern"],
+      "default": "whole_folder"
+    }
+  ],
+  "starters": [
+    {
+      "id": "folder",
+      "label": "Review this folder",
+      "promise": "A careful pass over the code you point at.",
+      "params": { "entry_mode": "whole_folder" },
+      "fields": [
+        { "key": "focus", "label": "Anything to keep in mind?", "type": "textarea", "placeholder": "A release, a new contributor, a part that feels fragile" }
+      ],
+      "message": "I would like a careful review of the folder I chose."
+    },
+    {
+      "id": "change",
+      "label": "Look at a recent change",
+      "promise": "Name the files or the change. We will read those first.",
+      "params": { "entry_mode": "recent_change" },
+      "fields": [
+        { "key": "change", "label": "What changed?", "type": "textarea", "placeholder": "File names, a short description, or a pasted diff" }
+      ],
+      "message": "I would like a review of a recent change in the folder I chose."
+    },
+    {
+      "id": "concern",
+      "label": "Focus on one concern",
+      "promise": "Clarity, tests, safety, or another worry you name.",
+      "params": { "entry_mode": "one_concern" },
+      "fields": [
+        { "key": "concern", "label": "Concern", "type": "chips", "options": ["Clarity", "Tests", "Safety", "Performance"] },
+        { "key": "detail", "label": "Anything else?", "type": "textarea", "placeholder": "A file, a fear, a question" }
+      ],
+      "message": "I would like a code review focused on one concern."
+    }
+  ],
+  "tools": {
+    "allow": ["list_dir", "glob", "grep", "search_code", "read_file"],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "label": "Scope",
+      "summary": "Agree what to read, and what this review is for.",
+      "needs": "Say what this review is for. The folder is already chosen.",
+      "action": { "label": "Set the scope", "kind": "focus" },
+      "chips": ["Review the whole folder", "Focus on a recent change", "Look at tests first"],
+      "skill": "scope",
+      "outputArtifact": "ReviewScope",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "read",
+      "label": "Read",
+      "summary": "Read the code in the chosen folder. Nothing is edited.",
+      "needs": "I am reading the folder. Point me at a file if I should start there.",
+      "action": { "label": "Name a starting file", "kind": "focus" },
+      "chips": ["Start at the README", "Start with the tests", "Look at the newest files"],
+      "skill": "read",
+      "inputArtifacts": ["ReviewScope"],
+      "outputArtifact": "ReviewNotes",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "findings",
+      "label": "Findings",
+      "summary": "Sort what matters: fix soon, consider, or leave as a note.",
+      "needs": "Read the findings. Tell me what is overstated, and what I missed.",
+      "action": { "label": "Discuss the findings", "kind": "focus" },
+      "chips": ["That is not a problem", "This one matters most", "You missed a file"],
+      "skill": "findings",
+      "inputArtifacts": ["ReviewNotes"],
+      "outputArtifact": "ReviewFindings",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "report",
+      "label": "Report",
+      "summary": "Write the review, then keep it when you could share it.",
+      "needs": "Read the report. Approve this stage when you could share it as it stands.",
+      "action": { "label": "Read the report", "kind": "focus" },
+      "skill": "report",
+      "inputArtifacts": ["ReviewFindings"],
+      "outputArtifact": "ReviewReport",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

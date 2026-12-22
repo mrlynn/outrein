@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.meeting-notes",
+  "name": "Meeting notes to action items",
+  "version": "1.0.0",
+  "author": "Outrein",
+  "category": "work",
+  "starter": true,
+  "icon": "notes",
+  "summary": "Turn a messy meeting into decisions and next steps.",
+  "duration": "A short sitting",
+  "outcome": "A clear recap: what was decided, what is still open, and who does what.",
+  "description": "Paste notes or talk through a meeting. Leave with decisions, open questions, and action items you can send.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.3,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": ["paste_notes", "talk_through", "few_bullets"],
+      "default": "paste_notes"
+    }
+  ],
+  "starters": [
+    {
+      "id": "paste",
+      "label": "Paste the notes",
+      "promise": "Drop in whatever you captured. Rough is fine.",
+      "params": { "entry_mode": "paste_notes" },
+      "fields": [
+        { "key": "notes", "label": "Meeting notes", "type": "textarea", "placeholder": "Paste the notes, transcript, or scribbles" },
+        { "key": "audience", "label": "Who is the recap for?", "type": "text", "placeholder": "The team, your manager, just you" }
+      ],
+      "message": "I have notes from a meeting and want a clear recap with action items."
+    },
+    {
+      "id": "talk",
+      "label": "Talk through the meeting",
+      "promise": "No notes handy. We will reconstruct it together.",
+      "params": { "entry_mode": "talk_through" },
+      "fields": [
+        { "key": "meeting", "label": "What was the meeting?", "type": "text", "placeholder": "Weekly standup, a client call, a planning session" },
+        { "key": "remember", "label": "What do you still remember?", "type": "textarea", "placeholder": "Decisions, names, anything unfinished" }
+      ],
+      "message": "I want to reconstruct a meeting from memory and leave with action items."
+    },
+    {
+      "id": "bullets",
+      "label": "I only have a few bullets",
+      "promise": "Start from a short list. We will fill the gaps without inventing facts.",
+      "params": { "entry_mode": "few_bullets" },
+      "fields": [
+        { "key": "bullets", "label": "Your bullets", "type": "textarea", "placeholder": "One line per point" }
+      ],
+      "message": "I only have a few bullets from a meeting. Help me turn them into a recap."
+    }
+  ],
+  "tools": {
+    "allow": [],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "gather",
+      "label": "Gather",
+      "summary": "Collect what was said, without filling gaps with guesses.",
+      "needs": "Paste the notes, or tell me what you remember. Rough is fine.",
+      "action": { "label": "Share the notes", "kind": "focus" },
+      "chips": ["I pasted the notes", "I only remember the decisions", "There were no notes"],
+      "skill": "gather",
+      "outputArtifact": "MeetingNotes",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "sort",
+      "label": "Sort",
+      "summary": "Separate decisions, open questions, and work that still needs an owner.",
+      "needs": "Check the three lists. Tell me what I sorted wrong.",
+      "action": { "label": "Correct the lists", "kind": "focus" },
+      "chips": ["That was a decision", "That is still open", "Leave that out"],
+      "skill": "sort",
+      "inputArtifacts": ["MeetingNotes"],
+      "outputArtifact": "SortedNotes",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "owners",
+      "label": "Owners",
+      "summary": "Name who does what, and leave a blank where the notes never said.",
+      "needs": "Confirm each owner, or leave it blank if the meeting never named one.",
+      "action": { "label": "Name the owners", "kind": "focus" },
+      "chips": ["I will take that", "Leave the owner blank", "That is not an action"],
+      "skill": "owners",
+      "inputArtifacts": ["SortedNotes"],
+      "outputArtifact": "OwnedActions",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "recap",
+      "label": "Recap",
+      "summary": "Read the recap once more, then keep it when it is ready to send.",
+      "needs": "Read the recap. Approve this stage when you could send it as it stands.",
+      "action": { "label": "Read the recap", "kind": "focus" },
+      "skill": "recap",
+      "inputArtifacts": ["OwnedActions"],
+      "outputArtifact": "MeetingRecap",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

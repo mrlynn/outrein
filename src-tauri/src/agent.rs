@@ -3165,6 +3165,7 @@ async fn run_one(
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let poetry_call = crate::poetry::TOOLS.contains(&call.name.as_str());
+    let recipe_stage_call = call.name == crate::recipes::SAVE_STAGE_RESULT;
     let library_call = crate::library::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
@@ -3180,6 +3181,7 @@ async fn run_one(
         || dream_call
         || wiki_call
         || poetry_call
+        || recipe_stage_call
         || library_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
@@ -3610,6 +3612,9 @@ async fn run_one(
                 "Error: this chat isn't in a project, so it has no library.".into(),
             ),
         }
+    } else if recipe_stage_call {
+        let conn = state.db.lock().unwrap();
+        crate::recipes::save_stage_result(&conn, &state.data_dir, ctx.conv, &call.arguments)
     } else if poetry_call {
         // Dictionary load and the scan stay off the database lock's first touch,
         // and a scan that overruns returns instead of holding the chat open.
