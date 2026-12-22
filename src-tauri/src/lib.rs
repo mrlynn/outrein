@@ -30,6 +30,7 @@ mod fingerprint;
 mod fitness;
 mod folders;
 mod fork;
+mod gguf;
 mod git;
 mod gitops;
 mod goal;
@@ -54,6 +55,7 @@ mod links;
 pub mod llamaengine;
 mod llamamodels;
 mod llmjson;
+mod localmodels;
 mod marketplace;
 mod mcp;
 mod memory;
@@ -3947,6 +3949,84 @@ async fn engine_restart() -> AppResult<()> {
     llama()?.restart().await.map_err(AppError::Other)
 }
 
+/// Where the scan looks: known apps' folders and the ones the person added.
+fn model_places(state: &AppState) -> AppResult<localmodels::Places> {
+    let extra = localmodels::folders(&state.db.lock().unwrap())?;
+    let engine = llamaengine::get().map(|e| e.models_dir());
+    Ok(localmodels::Places::on_this_mac(engine, extra))
+}
+
+/// Models already on this Mac, from Ollama, LM Studio and others (see `localmodels.rs`).
+#[tauri::command]
+async fn scan_local_models(state: State<'_, AppState>) -> AppResult<localmodels::LocalScan> {
+    let places = model_places(&state)?;
+    tauri::async_runtime::spawn_blocking(move || localmodels::scan(&places))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))
+}
+
+/// Links a scanned GGUF into the built-in engine and restarts its router.
+/// Returns the engine's name for it.
+#[tauri::command]
+async fn adopt_local_model(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    let engine = llama()?;
+    let places = model_places(&state)?;
+    let before = engine.models().len();
+    let name = tauri::async_runtime::spawn_blocking(move || localmodels::adopt(&places, &id))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?
+        .map_err(AppError::Other)?;
+    if engine.models().len() != before {
+        engine.restart().await.map_err(AppError::Other)?;
+    }
+    Ok(name)
+}
+
+/// Adds or removes a folder the scan looks in, and scans again.
+#[tauri::command]
+async fn set_model_folder(
+    state: State<'_, AppState>,
+    path: String,
+    included: bool,
+) -> AppResult<localmodels::LocalScan> {
+    let dir = std::path::PathBuf::from(&path);
+    if included && !(dir.is_absolute() && dir.is_dir()) {
+        return Err(AppError::Other(format!("{path} isn't a folder.")));
+    }
+    {
+        let conn = state.db.lock().unwrap();
+        let mut list = localmodels::folders(&conn)?;
+        list.retain(|p| *p != dir);
+        if included {
+            list.push(dir);
+        }
+        localmodels::save_folders(&conn, &list)?;
+    }
+    scan_local_models(state).await
+}
+
+/// This Mac's chip, memory and macOS version.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MachineView {
+    chip: String,
+    memory_bytes: Option<u64>,
+    os_version: String,
+    /// Free space where models are kept.
+    free_bytes: Option<u64>,
+}
+
+#[tauri::command]
+async fn machine_facts() -> MachineView {
+    let facts = repro::current_machine();
+    MachineView {
+        chip: facts.chip,
+        memory_bytes: facts.memory_bytes,
+        os_version: facts.os_version,
+        free_bytes: llamaengine::get().and_then(|e| imagemodels::free_bytes(&e.models_dir())),
+    }
+}
+
 #[tauri::command]
 fn system_ram() -> Option<u64> {
     imageengine::ram_bytes()
@@ -5809,6 +5889,10 @@ pub fn run() {
             engine_cancel_download,
             engine_partial_bytes,
             engine_discard_download,
+            scan_local_models,
+            adopt_local_model,
+            set_model_folder,
+            machine_facts,
             get_memory_settings,
             save_memory_settings,
             list_memories,
