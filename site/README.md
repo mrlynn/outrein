@@ -46,7 +46,7 @@ The small Pip used in the nav, the footer and the browser tab lives with the sit
 
 | File | What it is |
 |---|---|
-| `src/brand/pipMark.ts` | The path and `0 0 32 32` viewBox. Edit this when the mark changes. |
+| `src/brand/pipMark.ts` | The path and `0 0 24 24` viewBox. Edit this when the mark changes. |
 | `src/components/BrandMark.tsx` | Inline SVG used by `Nav` and `Footer`. |
 | `public/brand-mark.svg` | The same mark as a standalone SVG (`currentColor`). |
 | `public/favicon.svg` | Tab icon. Deep green in light mode, ivory in dark mode. |

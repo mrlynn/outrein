@@ -27,7 +27,7 @@ export function Nav({ wide = false }: { wide?: boolean }) {
     >
       <Box component="nav" aria-label="Main" sx={{ maxWidth: wide ? 1440 : 1200, mx: "auto", px: { xs: 2, sm: 3 }, height: 60, display: "flex", alignItems: "center", gap: { xs: 1, sm: 1.5, md: 3 } }}>
         <Link href="/" underline="none" sx={{ display: "flex", alignItems: "center", gap: "0.35em", color: "var(--oh-mark)" }} aria-label="Outrein home">
-          <BrandMark size={22} />
+          <BrandMark size={20} />
           <Box component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, fontSize: 21, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
             Outrein
           </Box>

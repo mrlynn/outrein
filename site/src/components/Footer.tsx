@@ -25,7 +25,7 @@ export function Footer({ weatherCredit = true }: { weatherCredit?: boolean } = {
     <Box component="footer" sx={{ borderTop: "1px solid var(--oh-separator)" }}>
       <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 2.5, sm: 3 }, py: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, color: "var(--oh-label-2)", fontSize: 14 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.35em", color: "var(--oh-mark)" }}>
-          <BrandMark size={20} />
+          <BrandMark size={18} />
           <Typography component="span" sx={{ fontFamily: wordmarkFont, fontWeight: 500, fontSize: 16, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--oh-label)" }}>
             Outrein
           </Typography>
