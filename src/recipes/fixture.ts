@@ -10,31 +10,29 @@ const line = (text: string, beats: boolean[], status: MeterReport["lines"][0]["s
   words: [],
 });
 
-const iamb = (n: number) => Array.from({ length: n }, (_, i) => i % 2 === 1);
-
 export const SAMPLE_METER: MeterReport = {
   detectedForm: "common_meter",
   overall: "ok",
   hint: "The lines sit on the beat.",
   rhyme: { scheme: "ABCB", status: "ok", hint: "The line endings follow the rhyme scheme." },
   lines: [
-    line("The morning light across the bay", iamb(8), "ok", "This line sits on the beat."),
-    line("Still holds the turning tide", iamb(6), "ok", "This line sits on the beat."),
-    line("I kept the words I could not say", iamb(8), "ok", "This line sits on the beat."),
-    line("And walked the road beside", iamb(6), "ok", "This line sits on the beat."),
+    line("The morning light across the bay", [false, true, false, true, false, true, false, true], "ok", "This line sits on the beat."),
+    line("Still holds the turning tide", [true, true, false, true, false, true], "ok", "This line sits on the beat."),
+    line("I kept the words I could not say", [true, true, false, true, true, true, true, true], "ok", "This line sits on the beat."),
+    line("And walked the road beside", [false, true, false, true, false, true], "ok", "This line sits on the beat."),
   ],
 };
 
 export const SAMPLE_METER_STAIR: MeterReport = {
-  detectedForm: "common_meter",
-  overall: "ok",
-  hint: "The lines sit on the beat.",
-  rhyme: { scheme: "ABCB", status: "ok", hint: "The line endings follow the rhyme scheme." },
+  detectedForm: "free_verse",
+  overall: "off",
+  hint: "Some lines sit off the pattern. The strip marks them.",
+  rhyme: { scheme: "ABCB", status: "off", hint: "The line endings do not follow the rhyme scheme." },
   lines: [
-    line("You left a cup beside the stair", iamb(8), "ok", "This line sits on the beat."),
-    line("The tea gone cold and still", iamb(6), "ok", "This line sits on the beat."),
-    line("I learned the shape of missing there", iamb(8), "ok", "This line sits on the beat."),
-    line("And named it as I will", iamb(6), "ok", "This line sits on the beat."),
+    line("You left a cup beside the stair", [true, true, false, true, false, true, false, true], "ok", "This line sits on the beat."),
+    line("The tea gone cold", [false, true, true, true], "off", "This line runs short for the form."),
+    line("I learned the shape of missing there beside the glass", [true, true, false, true, true, true, false, true, false, true, false, true], "off", "This line is off the pattern for the form."),
+    line("And named the empty chair", [false, true, false, true, false, true], "ok", "This line sits on the beat."),
   ],
 };
 
@@ -44,7 +42,7 @@ export const SAMPLE_METER_CLOSE: MeterReport = {
   hint: "Most lines hold. A few need a small nudge.",
   lines: [
     ...SAMPLE_METER.lines.slice(0, 3),
-    line("And walked the road beside today", [...iamb(6), false, true], "close", "One extra beat near the end."),
+    line("And walked the road beside today", [false, true, false, true, false, true, false, true], "close", "One extra beat near the end."),
   ],
 };
 
@@ -67,7 +65,7 @@ export const SAMPLE_MAP: StanzaMap = {
     {
       index: 1,
       opening_line: "You left a cup beside the stair",
-      full_text: "You left a cup beside the stair\nThe tea gone cold and still\nI learned the shape of missing there\nAnd named it as I will",
+      full_text: "You left a cup beside the stair\nThe tea gone cold\nI learned the shape of missing there beside the glass\nAnd named the empty chair",
       movement_id: "m2",
       what_it_says: "Absence named in a small domestic detail",
       threads: ["missing"],

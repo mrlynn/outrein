@@ -2780,7 +2780,7 @@ function PreviewScreens() {
               <MessageList
                 messages={[
                   { id: "pm1", conversationId: "pc-poetry", role: "user", content: "I pasted a short draft. Can we see how it sits on the beat?", model: null, createdAt: SAMPLE_RUN.createdAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
-                  { id: "pm2", conversationId: "pc-poetry", role: "assistant", content: "The strip on the right shows each line. Most lines sit on the beat. We can shape the second stanza next.", model: "ollama::qwen2.5:14b", createdAt: SAMPLE_RUN.updatedAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                  { id: "pm2", conversationId: "pc-poetry", role: "assistant", content: "The strip on the right shows each line. The second stanza has lines off the pattern, and the endings miss the rhyme. We can shape that next.", model: "ollama::qwen2.5:14b", createdAt: SAMPLE_RUN.updatedAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
                 ]}
                 streamingText={null}
                 streamingModel="ollama::qwen2.5:14b"
