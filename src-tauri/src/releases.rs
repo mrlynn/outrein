@@ -226,7 +226,7 @@ pub fn is_release(row: &HubSummary) -> bool {
     !name_parts(&name).any(|part| DERIVED_MARKERS.contains(&part))
 }
 
-fn repo_name(repo: &str) -> &str {
+pub(crate) fn repo_name(repo: &str) -> &str {
     repo.split_once('/').map_or(repo, |(_, n)| n)
 }
 
@@ -234,7 +234,7 @@ fn name_parts(name: &str) -> impl Iterator<Item = &str> {
     name.split(['-', '_', '.']).filter(|p| !p.is_empty())
 }
 
-fn release_from(
+pub(crate) fn release_from(
     row: &HubSummary,
     trending: bool,
     budget: Option<u64>,

@@ -59,6 +59,7 @@ mod mcp;
 mod memory;
 mod menu;
 mod menubar;
+mod modelhub;
 mod news;
 mod nextstep;
 mod night;
@@ -4012,11 +4013,7 @@ fn locals_from(list: &backend::ModelList) -> Vec<catalog::LocalModel> {
 }
 
 #[tauri::command]
-async fn explore_library(
-    state: State<'_, AppState>,
-    query: Option<String>,
-) -> AppResult<catalog::ExplorePage> {
-    let query = query.unwrap_or_default();
+async fn explore_library(state: State<'_, AppState>) -> AppResult<catalog::ExplorePage> {
     let listed = list_models(state.clone()).await?;
     let mut locals = locals_from(&listed);
     let sight =
@@ -4024,34 +4021,28 @@ async fn explore_library(
     for (local, seen) in locals.iter_mut().zip(sight) {
         local.vision = seen.ok().map(|v| v.supported);
     }
-    let installed: Vec<_> = locals.iter().map(catalog::card_from_local).collect();
-    let hub = huggingface::Hub::new()?;
-    let (hub_cards, hub_error, hub_from_cache) =
-        match catalog::search_hub(&state.db, &hub, &query).await {
-            Ok((rows, cached)) => {
-                let names: Vec<&str> = locals.iter().map(|m| m.name.as_str()).collect();
-                let cards = rows
-                    .iter()
-                    .map(|row| {
-                        let pull = format!("hf.co/{}", row.id);
-                        let installed = names
-                            .iter()
-                            .any(|name| catalog::installed_names_match(name, &pull));
-                        catalog::card_from_summary(row, installed)
-                    })
-                    .collect();
-                (cards, None, cached)
-            }
-            Err(err) => (Vec::new(), Some(err.to_string()), false),
-        };
     Ok(catalog::ExplorePage {
-        installed,
-        hub: hub_cards,
-        hub_error,
-        hub_from_cache,
+        installed: locals.iter().map(catalog::card_from_local).collect(),
         explainers: catalog::explainers(),
         detected_vram_gb: ollama::detect_vram_bytes().map(ollama::bytes_to_gb),
     })
+}
+
+/// The model hub's Discover list. `refresh` skips the saved copy.
+#[tauri::command]
+async fn hub_search(
+    state: State<'_, AppState>,
+    query: String,
+    sort: modelhub::Sort,
+    refresh: bool,
+) -> AppResult<modelhub::HubPage> {
+    let installed: Vec<String> = match list_models(state.clone()).await {
+        Ok(list) => list.models.into_iter().map(|m| m.name).collect(),
+        Err(_) => Vec::new(),
+    };
+    let budget = budget_of(&state);
+    let hub = huggingface::Hub::new()?;
+    modelhub::search(&state.db, &hub, &query, sort, refresh, budget, &installed).await
 }
 
 #[tauri::command]
@@ -6038,6 +6029,7 @@ pub fn run() {
             check_plugin_update,
             preview_plugin_update,
             explore_library,
+            hub_search,
             model_releases,
             release_watchlist_default,
             model_detail,

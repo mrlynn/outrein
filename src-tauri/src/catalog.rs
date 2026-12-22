@@ -134,9 +134,6 @@ pub struct SpecRow {
 #[serde(rename_all = "camelCase")]
 pub struct ExplorePage {
     pub installed: Vec<ModelCard>,
-    pub hub: Vec<ModelCard>,
-    pub hub_error: Option<String>,
-    pub hub_from_cache: bool,
     pub explainers: Vec<Explainer>,
     pub detected_vram_gb: Option<f64>,
 }
@@ -306,30 +303,6 @@ pub fn card_from_local(model: &LocalModel) -> ModelCard {
     }
 }
 
-pub fn card_from_summary(row: &huggingface::HubSummary, installed: bool) -> ModelCard {
-    ModelCard {
-        id: format!("hf:{}", row.id),
-        source: "huggingface".into(),
-        name: row.id.clone(),
-        publisher: row.author.clone(),
-        family: None,
-        parameter_label: None,
-        quantization: None,
-        downloads: row.downloads,
-        likes: row.likes,
-        fit: None,
-        installed,
-        pipeline: row.pipeline.clone(),
-        blurb: hub_blurb(row.pipeline.as_deref(), row.license.as_deref()),
-        size_bytes: None,
-        context_length: None,
-        tool_calling: None,
-        vision: hub_vision(row.pipeline.as_deref(), &row.tags, &row.id).then_some(true),
-        purpose: row.pipeline.as_ref().map(|p| p.replace('-', " ")),
-        updated_at: None,
-    }
-}
-
 pub fn profile_from_show(
     name: &str,
     show: &OllamaShow,
@@ -440,9 +413,12 @@ pub fn profile_from_hub(
 ) -> ModelProfile {
     let pullable = huggingface::repo_is_pullable(model);
     let quant = preferred_quant(&model.gguf).map(str::to_string);
+    // GGUF repos rarely carry a config.json; the Hub reads these from the file itself.
+    let meta = model.gguf_meta.as_ref();
     let params = model
         .parameter_count
-        .or_else(|| config.and_then(|c| c.parameter_count));
+        .or_else(|| config.and_then(|c| c.parameter_count))
+        .or_else(|| meta.and_then(|m| m.parameters));
     let parameter_label = params.map(format_params);
     let file_size = model
         .gguf
@@ -470,14 +446,18 @@ pub fn profile_from_hub(
     } else {
         weight_honesty(params, stored, &estimates, budget)
     };
-    let context = config.and_then(|c| c.max_position_embeddings);
+    let context = config
+        .and_then(|c| c.max_position_embeddings)
+        .or_else(|| meta.and_then(|m| m.context_length));
     let architecture = config
         .and_then(|c| c.architectures.first().cloned())
-        .or_else(|| config.and_then(|c| c.model_type.clone()));
-    let tool = if model.tags.iter().any(|t| {
-        let t = t.to_ascii_lowercase();
-        t.contains("tool") || t.contains("function-calling")
-    }) {
+        .or_else(|| config.and_then(|c| c.model_type.clone()))
+        .or_else(|| meta.and_then(|m| m.architecture.clone()));
+    let tool = if meta.is_some_and(|m| m.takes_tools())
+        || model.tags.iter().any(|t| {
+            let t = t.to_ascii_lowercase();
+            t.contains("tool") || t.contains("function-calling")
+        }) {
         "native"
     } else {
         "unknown"
@@ -486,7 +466,8 @@ pub fn profile_from_hub(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .or_else(|| config.and_then(|c| c.chat_template.clone()));
+        .or_else(|| config.and_then(|c| c.chat_template.clone()))
+        .or_else(|| meta.and_then(|m| m.chat_template.clone()));
     let summary = plain_summary(SummaryFacts {
         name: &model.id,
         architecture: architecture.as_deref(),
@@ -713,16 +694,32 @@ pub fn weight_bytes(
     Some(((params as f64) * bits / 8.0 * 1.05).round() as u64)
 }
 
+/// A vision model's image encoder, published beside its weights.
+fn is_projector(filename: &str) -> bool {
+    filename
+        .rsplit('/')
+        .next()
+        .is_some_and(|n| n.to_ascii_lowercase().starts_with("mmproj"))
+}
+
 pub fn preferred_quant(files: &[GgufFile]) -> Option<&str> {
     const ORDER: &[&str] = &[
-        "Q4_K_M", "Q5_K_M", "Q4_K_S", "Q6_K", "Q8_0", "Q4_0", "Q3_K_M",
+        "Q4_K_M",
+        "UD-Q4_K_XL",
+        "Q5_K_M",
+        "Q4_K_S",
+        "Q6_K",
+        "Q8_0",
+        "Q4_0",
+        "Q3_K_M",
     ];
+    let weights = || files.iter().filter(|f| !is_projector(&f.filename));
     for q in ORDER {
-        if let Some(f) = files.iter().find(|f| f.quant.eq_ignore_ascii_case(q)) {
+        if let Some(f) = weights().find(|f| f.quant.eq_ignore_ascii_case(q)) {
             return Some(f.quant.as_str());
         }
     }
-    files.first().map(|f| f.quant.as_str())
+    weights().next().map(|f| f.quant.as_str())
 }
 
 const ESTIMATE_QUANTS: &[&str] = &["Q2_K", "Q3_K_M", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"];
@@ -869,11 +866,16 @@ fn variant_from(model: &HubModel, budget: Option<u64>) -> Option<GgufVariant> {
 }
 
 fn choose_gguf_file(files: &[GgufFile], budget: Option<u64>) -> Option<&GgufFile> {
+    let files: Vec<&GgufFile> = files
+        .iter()
+        .filter(|f| !is_projector(&f.filename))
+        .collect();
     if files.is_empty() {
         return None;
     }
     let fitting: Vec<&GgufFile> = files
         .iter()
+        .copied()
         .filter(|file| match (file.size, budget) {
             (Some(size), Some(b)) => ollama::classify_fit(size, b) != VramFit::Spill,
             _ => false,
@@ -884,15 +886,23 @@ fn choose_gguf_file(files: &[GgufFile], budget: Option<u64>) -> Option<&GgufFile
     }
     if budget.is_some() && files.iter().any(|file| file.size.is_some()) {
         return files
-            .iter()
+            .into_iter()
             .min_by_key(|file| file.size.unwrap_or(u64::MAX));
     }
-    preferred_file(&files.iter().collect::<Vec<_>>())
+    preferred_file(&files)
 }
 
 fn preferred_file<'a>(files: &[&'a GgufFile]) -> Option<&'a GgufFile> {
     const ORDER: &[&str] = &[
-        "Q4_K_M", "Q5_K_M", "Q4_K_S", "Q6_K", "Q8_0", "Q4_0", "Q3_K_M", "Q2_K",
+        "Q4_K_M",
+        "UD-Q4_K_XL",
+        "Q5_K_M",
+        "Q4_K_S",
+        "Q6_K",
+        "Q8_0",
+        "Q4_0",
+        "Q3_K_M",
+        "Q2_K",
     ];
     for quant in ORDER {
         if let Some(file) = files
@@ -1021,7 +1031,19 @@ pub async fn load_hub_profile(
 ) -> AppResult<ModelProfile> {
     let (model_body, model_cached) =
         cached_text(db, hub.model(repo), &format!("model:{repo}"), CARD_TTL).await?;
-    let model = huggingface::parse_model(&model_body).map_err(AppError::Other)?;
+    let mut model = huggingface::parse_model(&model_body).map_err(AppError::Other)?;
+    let mut model_cached = model_cached;
+    // Cards saved before file sizes were asked for list GGUF files without them.
+    if model_cached
+        && !model.gguf.is_empty()
+        && model.gguf.iter().all(|f| f.size.is_none())
+        && let Ok((body, cached)) =
+            cached_text(db, hub.model(repo), &format!("model:{repo}"), 0).await
+        && let Ok(fresh) = huggingface::parse_model(&body)
+    {
+        model = fresh;
+        model_cached = cached;
+    }
     let readme =
         match cached_optional(db, hub.readme(repo), &format!("readme:{repo}"), CARD_TTL).await {
             Ok(text) => text.unwrap_or_default(),
@@ -1232,21 +1254,6 @@ fn display_opt(v: Option<&str>) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or("—")
         .to_string()
-}
-
-fn hub_blurb(pipeline: Option<&str>, license: Option<&str>) -> String {
-    let mut parts = Vec::new();
-    if let Some(p) = pipeline {
-        parts.push(p.replace('-', " "));
-    }
-    if let Some(l) = license {
-        parts.push(l.to_string());
-    }
-    if parts.is_empty() {
-        "Hugging Face model".into()
-    } else {
-        parts.join(" · ")
-    }
 }
 
 pub fn format_bytes(n: u64) -> String {
@@ -1661,7 +1668,7 @@ mod tests {
     #[tokio::test]
     async fn missing_variant_metadata_stays_calm_when_the_hub_errors() {
         let base = super::spawn_hub(|path| {
-            if path.contains('?') {
+            if path.contains("filter=") || path.contains("search=") {
                 return (500, r#"{"error":"unavailable"}"#.to_string());
             }
             if path.contains("/api/models/deepseek-ai/") {
