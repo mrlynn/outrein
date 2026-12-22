@@ -165,6 +165,16 @@ npm run tauri build
 
 The database lives at `~/Library/Application Support/com.outrein.app/outrein.db`.
 
+### App icon
+
+Pip’s desktop icon is generated from `brand/outrein/dreamer.png` (1254×1254) placed on Apple’s macOS icon grid in `brand/outrein/app-icon.svg`. `npm run icons` rasterizes that tile once at 1024×1024, then writes every `.icns`, `.ico` and PNG size from that master with premultiplied Lanczos. It needs Node, the Tauri CLI from `npm install`, and Pillow.
+
+```sh
+npm run icons
+```
+
+The files land in `src-tauri/icons/` (what the app bundles) and `brand/outrein/desktop/`. Do not run `tauri icon` on the SVG itself: that rasterizes the embedded bitmap at each small size and makes Cmd+Tab look pixelated.
+
 ### Headless
 
 The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI:
@@ -197,6 +207,8 @@ Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at t
 ## Layout
 
 ```
+brand/outrein/       Pip master art, app-icon.svg, generated desktop icons
+scripts/generate-icons.py  Rebuilds every app icon from the 1024 px master
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
   App.tsx            Main window: Explore, Compare, Test, Runs, and Chat
