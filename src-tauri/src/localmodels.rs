@@ -778,8 +778,34 @@ fn describe(f: Found) -> LocalModel {
 /// Looks in every known place. A model reachable from two places is listed
 /// once, and one the engine already holds is listed as the engine's.
 pub fn scan(places: &Places) -> LocalScan {
-    let mut out = LocalScan::default();
+    let LocalScan { models, folders } = scan_all(places);
+    let mut out = LocalScan {
+        folders,
+        ..LocalScan::default()
+    };
     let mut at: HashMap<(u64, u64), usize> = HashMap::new();
+    for m in models {
+        let id = m.files.first().and_then(|p| file_id(Path::new(p)));
+        // Two Ollama tags can share one file; both names are real, so both stay.
+        if let Some(&i) = id.and_then(|id| at.get(&id))
+            && !(m.source == Source::Ollama && out.models[i].source == Source::Ollama)
+        {
+            // The engine's copy has lost where it came from; keep that.
+            let kept = &mut out.models[i];
+            kept.repo = kept.repo.take().or(m.repo);
+            continue;
+        }
+        if let Some(id) = id {
+            at.insert(id, out.models.len());
+        }
+        out.models.push(m);
+    }
+    out
+}
+
+/// Every model in every place, the engine's first, with repeats.
+fn scan_all(places: &Places) -> LocalScan {
+    let mut out = LocalScan::default();
     for (source, root) in places.list() {
         let found = root.is_dir();
         let models: Vec<LocalModel> = if !found {
@@ -803,22 +829,7 @@ pub fn scan(places: &Places) -> LocalScan {
             found,
             count: models.len(),
         });
-        for m in models {
-            let id = m.files.first().and_then(|p| file_id(Path::new(p)));
-            // Two Ollama tags can share one file; both names are real, so both stay.
-            if let Some(&i) = id.and_then(|id| at.get(&id))
-                && !(m.source == Source::Ollama && out.models[i].source == Source::Ollama)
-            {
-                // The engine's copy has lost where it came from; keep that.
-                let kept = &mut out.models[i];
-                kept.repo = kept.repo.take().or(m.repo);
-                continue;
-            }
-            if let Some(id) = id {
-                at.insert(id, out.models.len());
-            }
-            out.models.push(m);
-        }
+        out.models.extend(models);
     }
     out
 }
@@ -906,12 +917,19 @@ fn link(src: &Path, dest: &Path) -> Result<(), String> {
 pub fn adopt(places: &Places, id: &str) -> Result<String, String> {
     let models = places.engine.as_deref().ok_or("no engine folder")?;
     // Scan again: only a model we find ourselves is ever linked.
-    let model = scan(places)
-        .models
-        .into_iter()
+    let all = scan_all(places).models;
+    let model = all
+        .iter()
         .find(|m| m.id == id)
+        .cloned()
         .ok_or("That model isn't there any more. Look again.")?;
-    if let Some(name) = model.engine_name {
+    // Already linked, perhaps under the id it had before.
+    let file = |m: &LocalModel| m.files.first().and_then(|p| file_id(Path::new(p)));
+    if let Some(name) = all
+        .iter()
+        .filter(|m| m.id == id || (file(m).is_some() && file(m) == file(&model)))
+        .find_map(|m| m.engine_name.clone())
+    {
         return Ok(name);
     }
     if let Some(problem) = model.problem {
@@ -1279,8 +1297,63 @@ mod tests {
         let q = by(&s, "qwen3-8b");
         assert!(q.in_engine && q.source == Source::Engine);
         assert_eq!(adopt(&places, &q.id).unwrap(), "qwen3-8b");
+        assert_eq!(
+            adopt(&places, "ollama:qwen3:8b").unwrap(),
+            "qwen3-8b",
+            "its old id still works"
+        );
         // Ollama deleting its copy leaves the engine's.
         std::fs::remove_file(&blob).unwrap();
         assert!(engine.join("qwen3-8b.gguf").is_file());
+    }
+
+    /// A model Ollama downloaded, linked from another disk and served by the
+    /// real router. Skipped unless both are given, like the test in
+    /// `llamaengine.rs`: OUTREIN_LLAMA_SERVER and OUTREIN_TEST_GGUF.
+    #[tokio::test]
+    async fn the_real_engine_serves_adopted_models() {
+        let (Some(server), Some(tiny)) = (
+            std::env::var_os("OUTREIN_LLAMA_SERVER"),
+            std::env::var_os("OUTREIN_TEST_GGUF"),
+        ) else {
+            return;
+        };
+        let mac = Mac::new();
+        let body = std::fs::read(tiny).unwrap();
+        mac.ollama(
+            "manifests/registry.ollama.ai/library/tiny/1b",
+            &[("model", 'a', body.clone())],
+        );
+        let engine =
+            crate::llamaengine::LlamaEngine::new(mac.0.join("llm"), Some(PathBuf::from(server)));
+        let places = Places {
+            engine: Some(engine.models_dir()),
+            ..mac.places()
+        };
+        let linked = adopt(&places, "ollama:tiny:1b").unwrap();
+        // What `link` does when the model is on another disk.
+        let far = mac.put("other-disk/far.gguf", body);
+        std::os::unix::fs::symlink(&far, engine.models_dir().join("far.gguf")).unwrap();
+        assert!(engine.models().iter().all(|m| m.size > 1000));
+
+        let url = engine.ensure_running().await.unwrap();
+        for name in [linked.as_str(), "far"] {
+            let res: Value = reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap()
+                .post(format!("{url}/chat/completions"))
+                .bearer_auth(engine.api_key())
+                .json(&serde_json::json!({ "model": name, "max_tokens": 4,
+                    "messages": [{ "role": "user", "content": "hi" }] }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert!(res["choices"][0]["message"].is_object(), "{name}: {res}");
+        }
+        engine.stop().await;
     }
 }

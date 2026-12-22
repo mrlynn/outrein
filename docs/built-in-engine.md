@@ -26,7 +26,7 @@ OpenAI-compatible servers still work alongside it.
 
 ## Models
 
-The welcome and Settings › Models suggest a model for this Mac's memory (the
+The first run (`docs/first-run.md`) and Settings › Models suggest a model for this Mac's memory (the
 same tiers as the Ollama suggestions in `src/ui/recommend.ts`, each with a
 GGUF build on Hugging Face) and download it with `engine_download`
 (`src-tauri/src/llamamodels.rs`): the files are pinned to the revision the Hub
@@ -61,7 +61,10 @@ Without a build, `build.rs` puts a small stand-in script there so the crate
 compiles and tests everywhere; the app then says the engine isn't included.
 The release workflow refuses to ship the stand-in.
 
-To bump llama.cpp, change both lines of `src-tauri/llama/VERSION`.
+To bump llama.cpp, change both lines of `src-tauri/llama/VERSION`, then run
+`scripts/engine-architectures.sh`, which lists the model architectures that
+release loads. The scan of models already on the Mac reads that list, and a test
+fails when the two disagree.
 
 ## Tests
 
