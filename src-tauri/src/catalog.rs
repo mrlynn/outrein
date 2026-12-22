@@ -702,6 +702,23 @@ fn is_projector(filename: &str) -> bool {
         .is_some_and(|n| n.to_ascii_lowercase().starts_with("mmproj"))
 }
 
+/// A draft model that speeds up the main one (`MTP/mtp-….gguf`) and can't chat
+/// alone. Same rule as `isDraft` in engineGguf.ts.
+fn is_draft(filename: &str) -> bool {
+    let path = filename.to_ascii_lowercase();
+    let (dir, name) = path.rsplit_once('/').unwrap_or(("", &path));
+    dir.split('/').any(|d| d == "mtp")
+        || ["mtp-", "dspark-", "dflash-"]
+            .iter()
+            .any(|p| name.starts_with(p))
+        || name.contains("-draft")
+}
+
+/// The model itself, not a file that goes with it.
+fn is_weights(file: &GgufFile) -> bool {
+    !is_projector(&file.filename) && !is_draft(&file.filename)
+}
+
 pub fn preferred_quant(files: &[GgufFile]) -> Option<&str> {
     const ORDER: &[&str] = &[
         "Q4_K_M",
@@ -713,7 +730,7 @@ pub fn preferred_quant(files: &[GgufFile]) -> Option<&str> {
         "Q4_0",
         "Q3_K_M",
     ];
-    let weights = || files.iter().filter(|f| !is_projector(&f.filename));
+    let weights = || files.iter().filter(|f| is_weights(f));
     for q in ORDER {
         if let Some(f) = weights().find(|f| f.quant.eq_ignore_ascii_case(q)) {
             return Some(f.quant.as_str());
@@ -866,10 +883,7 @@ fn variant_from(model: &HubModel, budget: Option<u64>) -> Option<GgufVariant> {
 }
 
 fn choose_gguf_file(files: &[GgufFile], budget: Option<u64>) -> Option<&GgufFile> {
-    let files: Vec<&GgufFile> = files
-        .iter()
-        .filter(|f| !is_projector(&f.filename))
-        .collect();
+    let files: Vec<&GgufFile> = files.iter().filter(|f| is_weights(f)).collect();
     if files.is_empty() {
         return None;
     }
@@ -1376,6 +1390,24 @@ async fn spawn_hub(handler: impl Fn(&str) -> (u16, String) + Send + Sync + 'stat
 mod tests {
     use super::*;
     use crate::db;
+
+    #[test]
+    fn draft_models_are_never_the_version_offered() {
+        let file = |name: &str, gb: u64, quant: &str| GgufFile {
+            filename: name.into(),
+            size: Some(gb * 1_000_000_000),
+            quant: quant.into(),
+        };
+        let files = [
+            file("MTP/dflash-m-Q4_K_M.gguf", 1, "Q4_K_M"),
+            file("MTP/mtp-m-Q8_0.gguf", 2, "Q8_0"),
+            file("m-UD-Q4_K_XL.gguf", 12, "UD-Q4_K_XL"),
+        ];
+        assert_eq!(preferred_quant(&files), Some("UD-Q4_K_XL"));
+        let chosen = choose_gguf_file(&files, Some(32_000_000_000)).unwrap();
+        assert_eq!(chosen.filename, "m-UD-Q4_K_XL.gguf");
+        assert!(choose_gguf_file(&files[..2], Some(32_000_000_000)).is_none());
+    }
 
     #[test]
     fn cache_roundtrip_and_stale_fallback() {

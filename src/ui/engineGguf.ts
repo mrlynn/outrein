@@ -10,6 +10,12 @@ export function isProjector(path: string): boolean {
   return base(path).toLowerCase().startsWith("mmproj");
 }
 
+/** A draft model that speeds up the main one (`MTP/mtp-….gguf`) and can't chat alone. */
+export function isDraft(path: string): boolean {
+  const name = base(path).toLowerCase();
+  return /(^|\/)mtp\//i.test(path) || /^(mtp|dspark|dflash)-/.test(name) || name.includes("-draft");
+}
+
 /** A name the engine accepts: letters, digits, dash, underscore, dot; no leading dot. */
 function engineName(stem: string): string {
   const clean = stem.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
@@ -19,10 +25,10 @@ function engineName(stem: string): string {
 /**
  * What the built-in engine downloads for one GGUF file of a repo: every shard
  * when the model is split, and the repo's vision projector (`mmproj`, F16
- * preferred) when it has one. Null for a projector on its own.
+ * preferred) when it has one. Null for a projector or a draft model on its own.
  */
 export function ggufRequestFor(repo: string, file: GgufFile, all: GgufFile[]): GgufRequest | null {
-  if (isProjector(file.filename)) return null;
+  if (isProjector(file.filename) || isDraft(file.filename)) return null;
   let files = [file.filename];
   let stem = base(file.filename).replace(/\.gguf$/i, "");
   const shard = base(file.filename).match(SHARD);

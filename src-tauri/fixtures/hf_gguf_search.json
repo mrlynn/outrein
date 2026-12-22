@@ -14,12 +14,12 @@
   {
     "id": "someone/Behemoth-763B-Uncensored-GGUF", "author": "someone", "downloads": 90000, "likes": 900,
     "createdAt": "2026-12-20T09:00:00.000Z", "pipeline_tag": "text-generation", "trendingScore": 100,
-    "tags": ["gguf"], "gguf": { "total": 763000000000, "architecture": "deepseek2" }
+    "tags": ["gguf"], "gguf": { "total": 763000000000, "architecture": "deepseek2", "context_length": 131072 }
   },
   {
     "id": "someone/Tiny-8B-abliterated-GGUF", "author": "someone", "downloads": 90000, "likes": 900,
     "createdAt": "2026-12-20T09:00:00.000Z", "pipeline_tag": "text-generation", "trendingScore": 99,
-    "tags": ["gguf"], "gguf": { "total": 8000000000, "architecture": "llama" }
+    "tags": ["gguf"], "gguf": { "total": 8000000000, "architecture": "llama", "context_length": 131072 }
   },
   {
     "id": "google/gemma-4-12b-it-GGUF", "author": "google", "downloads": 900000, "likes": 400,

@@ -94,6 +94,15 @@ pub struct HubPage {
 }
 
 fn chats(row: &HubSummary) -> bool {
+    // An adapter, or a repo whose GGUF the Hub could not read as a model.
+    if row.gguf.is_none()
+        || row
+            .tags
+            .iter()
+            .any(|t| t.starts_with("base_model:adapter:"))
+    {
+        return false;
+    }
     match row.pipeline.as_deref() {
         Some(p) => CHAT_PIPELINES.contains(&p),
         None => !row.tags.iter().any(|t| {
@@ -151,7 +160,9 @@ fn row_from(
     // The header of a split model can count one shard only, so the larger of the
     // header's count and the name's wins: a guess that is too small does harm here.
     let named = releases::parameter_size(&release.name).map(|(n, _)| n);
-    let params = meta.parameters.max(named);
+    // Without a context length the header came from a side file (vision, draft),
+    // so the size is not known, and a name alone is too weak to say it fits.
+    let params = meta.context_length.and_then(|_| meta.parameters.max(named));
     release.estimate_bytes = catalog::weight_bytes(None, params, Some("Q4_K_M"));
     release.fit = release
         .estimate_bytes
@@ -203,8 +214,8 @@ fn row_from(
 }
 
 /// Turns the Hub's answer into rows for this Mac. Without a search the list is
-/// ours to curate: uncensored re-uploads and merges are left out, and each model
-/// shows once, from the best-ranked packager. A search shows everything it
+/// ours to curate: uncensored re-uploads, merges and models whose size can't be
+/// read are left out, and each model shows once, from the best-ranked packager. A search shows everything it
 /// found, with those marked and, under Recommended, ranked last.
 pub fn build_rows(
     rows: &[HubSummary],
@@ -220,7 +231,9 @@ pub fn build_rows(
         .map(|r| row_from(r, budget, watchlist, installed))
         .collect();
     if !searching {
-        out.retain(|(r, _)| !r.flags.iter().any(|f| f == "uncensored" || f == "merge"));
+        out.retain(|(r, _)| {
+            r.context_length.is_some() && !r.flags.iter().any(|f| f == "uncensored" || f == "merge")
+        });
         let mut ranked: Vec<usize> = (0..out.len()).collect();
         ranked.sort_by_key(|&i| std::cmp::Reverse(out[i].1));
         let mut seen = HashSet::new();
@@ -352,5 +365,45 @@ mod tests {
         assert!(have(&["Qwen3-8B-UD-Q4_K_XL"]));
         assert!(have(&["hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M"]));
         assert!(!have(&["Qwen3-8B-Coder-Q4_K_M"]));
+    }
+
+    #[test]
+    fn a_side_file_header_never_says_a_model_fits() {
+        let body = r#"[{"id":"someone/Qwen4-35B-A3B-Tuned-GGUF","tags":["gguf"],
+            "pipeline_tag":"text-generation","downloads":90000,"likes":900,
+            "gguf":{"total":4521984,"architecture":"qwen4exp"}}]"#;
+        let found = huggingface::parse_search(body).unwrap();
+        let build = |searching| build_rows(&found, Sort::Recommended, searching, 32 * GB, &[], &[]);
+        assert!(build(false).is_empty());
+        let row = &build(true)[0];
+        assert!(!row.featured);
+        assert_eq!((row.estimate_bytes, row.fit), (None, None));
+    }
+
+    /// Prints what the hub would show, from the real Hub. Skipped unless
+    /// OUTREIN_LIVE_HUB is set to a search ("-" browses).
+    #[tokio::test]
+    async fn searches_the_real_hub() {
+        let Ok(query) = std::env::var("OUTREIN_LIVE_HUB") else {
+            return;
+        };
+        let query = if query == "-" { "" } else { query.as_str() };
+        let db = Mutex::new(crate::db::open_in_memory().unwrap());
+        let hub = Hub::new().unwrap();
+        let budget = Some(32 * GB);
+        let page = search(&db, &hub, query, Sort::Recommended, false, budget, &[])
+            .await
+            .unwrap();
+        assert!(!page.rows.is_empty());
+        for r in &page.rows {
+            let gb = r.estimate_bytes.unwrap_or(0) as f64 / GB as f64;
+            println!(
+                "{} {gb:>6.1} GB {} {:?} {:?}",
+                if r.featured { "*" } else { " " },
+                r.repo,
+                r.capabilities,
+                r.vetting
+            );
+        }
     }
 }

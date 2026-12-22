@@ -32,6 +32,15 @@ describe("versionsOf", () => {
   });
 });
 
+it("leaves out draft models, which can't chat alone", () => {
+  const files = [
+    file("MTP/dflash-m-Q4_K_M.gguf", 0.2, "Q4_K_M"),
+    file("MTP/mtp-m-Q8_0.gguf", 2, "Q8_0"),
+    file("m-UD-Q4_K_XL.gguf", 12, "UD-Q4_K_XL"),
+  ];
+  expect(versionsOf(profile(files), 32).map((v) => v.quant)).toEqual(["UD-Q4_K_XL"]);
+});
+
 describe("pickVersion", () => {
   const pick = (files: GgufFile[], budget: number | null) => pickVersion(versionsOf(profile(files), budget))?.quant;
   const files = [file("m-Q2_K.gguf", 6, "Q2_K"), file("m-Q4_K_M.gguf", 10, "Q4_K_M"), file("m-Q8_0.gguf", 20, "Q8_0")];

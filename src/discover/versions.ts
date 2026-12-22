@@ -1,5 +1,5 @@
 import type { GgufFile, GgufRequest, ModelProfile, VramFit } from "../api";
-import { ggufRequestFor, isProjector, requestBytes } from "../ui/engineGguf";
+import { ggufRequestFor, requestBytes } from "../ui/engineGguf";
 
 const GB = 1024 ** 3;
 
@@ -37,9 +37,8 @@ export function versionsOf(profile: ModelProfile, budgetGb: number | null): Vers
   for (const { repo, publisher, files } of repos) {
     const seen = new Set<string>();
     for (const file of files) {
-      if (isProjector(file.filename)) continue;
       const request = ggufRequestFor(repo, file, files);
-      // The shards of a split model all give the same request.
+      // Null for vision and draft files. The shards of a split model all give the same request.
       if (!request || seen.has(request.name)) continue;
       seen.add(request.name);
       const bytes = requestBytes(request, files);
