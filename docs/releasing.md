@@ -1,0 +1,65 @@
+# Releasing
+
+From the repo root on `main`:
+
+```sh
+npm run release                 # suggests the next patch and asks
+npm run release -- 0.4.0        # or patch, minor, or major
+npm run release -- --dry-run    # show every step, change nothing
+npm run release -- 0.4.0 --publish
+```
+
+`npm run release` is the whole local process. It:
+
+1. Suggests the next patch when you omit a version, or accepts `X.Y.Z`, `patch`, `minor`, or `major`.
+2. Checks that you are on `main`, the working tree is clean, `main` matches origin, the `vX.Y.Z` tag is new, `gh` is installed and signed in, and `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` is not the placeholder.
+3. If `CHANGELOG.md` has no `## [X.Y.Z]` section, drafts one from the Unreleased notes, or from merged pull request titles and commits since the last tag. It opens `$EDITOR` when that is set; otherwise it shows the draft and asks.
+4. Runs `npm run version:set X.Y.Z`, commits `Release X.Y.Z`, tags `vX.Y.Z`, and pushes `main` and the tag.
+5. If you pass `--publish`, or say yes when asked, watches `.github/workflows/release.yml`, checks that the draft has `Outrein.dmg`, `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig`, and `latest.json`, then publishes the release (not as a prerelease) and prints the URL.
+
+Installed copies read `https://github.com/mrlynn/outrein/releases/latest/download/latest.json`. That URL works only after the release is published and not marked prerelease. A draft is never offered.
+
+The workflow builds one universal macOS app and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz`, `SHA256SUMS.txt`, and the updater files to the draft. A tagged release needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Apple Developer ID secrets, when present, sign and notarize the same build. See [updater.md](updater.md) for the signing key, and the comments at the top of the workflow for the Apple secrets.
+
+`--dry-run` prints every step and changes nothing.
+
+## Dry run
+
+```
+$ npm run release -- --dry-run --publish
+
+Releasing Outrein
+
+  Current version is 0.3.0. Next patch is 0.3.1.
+✓ Releasing 0.3.1
+  Dry run: nothing will be written, committed, tagged, pushed, or published.
+
+✓ On main
+✓ Working tree is clean
+✓ Up to date with origin/main
+✓ Release tag is free
+✓ GitHub CLI is signed in
+✓ Updater public key is set
+✓ CHANGELOG.md has no ## [0.3.1] section yet
+  Drafted notes from Unreleased, merged pull requests, and commits since the last tag.
+
+## [0.3.1] - 2026-12-22
+
+- `npm run release` cuts a version from the repo root: it checks `main`, drafts changelog notes if needed, sets the version, tags, and can watch the Release workflow and publish the draft.
+- The Update ready sheet shows release notes as formatted text: headings, bullets, bold, italic, inline code, and links that open in the default browser.
+- Outrein can update itself with Tauri's updater. […]
+
+✓ Would write those notes into CHANGELOG.md
+✓ Would run npm run version:set 0.3.1
+✓ Would commit "Release 0.3.1"
+✓ Would tag v0.3.1
+✓ Would push main and v0.3.1
+✓ Would watch the Release workflow
+✓ Would check the draft for Outrein.dmg, the updater archive and signature, and latest.json
+✓ Would publish the release, not as a prerelease
+  https://github.com/mrlynn/outrein/releases/tag/v0.3.1
+
+✓ Dry run finished. Nothing changed.
+```
+
+The Unreleased notes in a real dry run are the full section from `CHANGELOG.md`; the middle of that draft is shortened here.
