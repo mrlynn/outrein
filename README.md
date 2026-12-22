@@ -58,6 +58,11 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
+**Recipes.** Guided local workflows. A recipe is JSON and Markdown: stages, skills, a tool allow-list, and privacy defaults. It never carries code. **Poetry Assistant** is the first starter: five stages from a feeling or a pasted draft to a finished poem, with a visual meter strip and a Story Map. Syllable counts, stress, meter, and rhyme are checked in Rust from the CMU Pronouncing Dictionary. The side pane shows beats per line and a plain hint; it does not ask you to count. See [docs/recipes.md](docs/recipes.md).
+
+![Recipes gallery](docs/screenshots/recipes/gallery-light.png)
+![Poetry Assistant with the meter strip](docs/screenshots/recipes/poetry-run-light.png)
+
 ## Status
 
 **The original four product steps and local-model phases 1–5 are built** (signing is ready but off until there's a Developer ID).
@@ -148,7 +153,7 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 4. ✅ Local code index with `search_code`, macOS Seatbelt around `run_shell`, and MCP over Streamable HTTP with roots and stderr
 5. ✅ Optional changeset review, and model bake-off on isolated workspace copies
 
-The app is now organized around learning the harness: Model hub, Compare, Test, Runs, and Chat, with local cost and energy estimates and a built-in lesson pack.
+The app is now organized around learning the harness: Model hub, Compare, Test, Runs, Chat, and Recipes, with local cost and energy estimates and a built-in lesson pack.
 
 ## Run it
 

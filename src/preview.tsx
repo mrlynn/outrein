@@ -80,6 +80,10 @@ import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/
 import { renderCardPng } from "./cards/png";
 import { LAB_EXPERIMENT } from "./lab/fixture";
 import { LessonsView } from "./components/LessonsView";
+import { RecipesGallery } from "./components/RecipesGallery";
+import { RecipeRunsView } from "./components/RecipeRunsView";
+import { RecipeSidePane } from "./components/RecipeSidePane";
+import { SAMPLE_RECIPES, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
@@ -1616,6 +1620,10 @@ type Screen =
   | "modes"
   | "agent-run"
   | "agent-summary"
+  | "recipes"
+  | "recipe-runs"
+  | "poetry-run"
+  | "poetry-map"
   | "welcome"
   | "welcome-empty"
   | "quick-ask"
@@ -1733,6 +1741,10 @@ function screenFromHash(): Screen {
     case "runs-assumptions":
     case "runs-turns":
     case "runs-approval":
+    case "recipes":
+    case "recipe-runs":
+    case "poetry-run":
+    case "poetry-map":
     case "lessons":
     case "lesson":
     case "chat":
@@ -1892,6 +1904,12 @@ function sectionFor(screen: Screen): Section {
     case "runs-turns":
     case "runs-approval":
       return "runs";
+    case "recipes":
+    case "recipe-runs":
+      return "recipes";
+    case "poetry-run":
+    case "poetry-map":
+      return "chat";
     case "lessons":
     case "lesson":
       return "explore";
@@ -2749,6 +2767,30 @@ function PreviewScreens() {
             onOpenTraces={() => setScreen("runs")}
             onChooseWorkspace={() => {}}
           />
+        )}
+        {screen === "recipes" && (
+          <RecipesGallery recipes={SAMPLE_RECIPES} runs={[SAMPLE_RUN]} onRun={() => setScreen("poetry-run")} onPreview={() => setScreen("poetry-run")} onOpenRuns={() => setScreen("recipe-runs")} />
+        )}
+        {screen === "recipe-runs" && (
+          <RecipeRunsView recipeId={SAMPLE_RECIPES[0].id} recipeName={SAMPLE_RECIPES[0].name} runs={[SAMPLE_RUN]} onBack={() => setScreen("recipes")} onResume={() => setScreen("poetry-run")} onInspect={() => setScreen("runs")} onDelete={() => {}} />
+        )}
+        {(screen === "poetry-run" || screen === "poetry-map") && (
+          <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+            <ScreenFrame title="Poetry Assistant preview" active column footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message" />}>
+              <MessageList
+                messages={[
+                  { id: "pm1", conversationId: "pc-poetry", role: "user", content: "I pasted a short draft. Can we see how it sits on the beat?", model: null, createdAt: SAMPLE_RUN.createdAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                  { id: "pm2", conversationId: "pc-poetry", role: "assistant", content: "The strip on the right shows each line. Most lines sit on the beat. We can shape the second stanza next.", model: "ollama::qwen2.5:14b", createdAt: SAMPLE_RUN.updatedAt, toolCalls: null, toolCallId: null, toolName: null, toolOk: null },
+                ]}
+                streamingText={null}
+                streamingModel="ollama::qwen2.5:14b"
+                awaiting={new Set()}
+                notices={[]}
+                onDecide={() => {}}
+              />
+            </ScreenFrame>
+            <RecipeSidePane view={screen === "poetry-map" ? { ...SAMPLE_RUN_VIEW, pendingEdit: { edits: [] } } : SAMPLE_RUN_VIEW} initialTab={screen === "poetry-map" ? "map" : screen === "poetry-run" ? "draft" : undefined} />
+          </Box>
         )}
         {(screen === "runs" || screen === "runs-fork" || screen === "runs-failure" || screen === "runs-cost" || screen === "runs-assumptions" || screen === "runs-turns" || screen === "runs-approval") && (
           <InspectorView

@@ -1008,6 +1008,24 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             .as_str()
             .is_some_and(crate::runtime::tool_allowed)
     });
+    // A recipe run sees only its allow-list, plus load_skill.
+    if let Ok(Some(allow)) =
+        crate::recipes::allowed_tools(&state.db.lock().unwrap(), &state.data_dir, &conv)
+    {
+        tool_defs.retain(|d| {
+            d["function"]["name"]
+                .as_str()
+                .is_some_and(|n| allow.iter().any(|a| a == n) || n == skills::LOAD_SKILL_TOOL)
+        });
+        for def in crate::recipes::recipe_tool_defs() {
+            let name = def["function"]["name"].as_str().unwrap_or("");
+            if allow.iter().any(|a| a == name)
+                && !tool_defs.iter().any(|d| d["function"]["name"] == name)
+            {
+                tool_defs.push(def);
+            }
+        }
+    }
     let offered = |name: &str| tool_defs.iter().any(|d| d["function"]["name"] == name);
     let git_note = git_dir
         .as_deref()
@@ -1120,7 +1138,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let (memory_prompt, sleep_prompt, project_prompt, idea_context) = {
         let conn = state.db.lock().unwrap();
         let sleep = Some(crate::dreams::prompt_note(&conn, dream_tool)?);
-        let memory = if memory_on() {
+        let memory = if memory_on() && !crate::recipes::excludes_memory(&conn, &conv) {
             crate::memory::prompt_from_within(&conn, budgets.memory)?
         } else {
             None
@@ -1158,6 +1176,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         project_prompt,
         wiki_prompt,
         profile_prompt,
+        crate::recipes::bind_prompt(&state.db.lock().unwrap(), &state.data_dir, &conv)?,
     ]
     .into_iter()
     .flatten()
@@ -3110,6 +3129,17 @@ async fn run_one(
             ),
         ));
     }
+    if !verify
+        && let Ok(Some(allow)) =
+            crate::recipes::allowed_tools(&state.db.lock().unwrap(), &state.data_dir, ctx.conv)
+        && !allow.iter().any(|a| a == &call.name)
+        && call.name != skills::LOAD_SKILL_TOOL
+    {
+        return Ok((
+            false,
+            format!("Error: `{}` is not part of this recipe.", call.name),
+        ));
+    }
     let delegate = call.name == subagent::DELEGATE_TOOL;
     if delegate && ctx.delegation.is_none() {
         let why = if ctx.subagent.is_some() {
@@ -3127,6 +3157,7 @@ async fn run_one(
     let memory_call = call.name == crate::memory::REMEMBER_TOOL;
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
+    let poetry_call = crate::poetry::TOOLS.contains(&call.name.as_str());
     let library_call = crate::library::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
@@ -3141,6 +3172,7 @@ async fn run_one(
         || memory_call
         || dream_call
         || wiki_call
+        || poetry_call
         || library_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
@@ -3333,6 +3365,16 @@ async fn run_one(
         (Permission::Allow, Some(_)) => Permission::Ask,
         (p, _) => p,
     };
+    if permission != Permission::Deny
+        && crate::recipes::tool_asks(
+            &state.db.lock().unwrap(),
+            &state.data_dir,
+            ctx.conv,
+            &call.name,
+        )
+    {
+        permission = Permission::Ask;
+    }
     // Computer use: find the app, refuse the ones that can never be used,
     // and ask before the first use of an app in this chat. That card is
     // this call's approval too.
@@ -3547,6 +3589,15 @@ async fn run_one(
                 "Error: this chat isn't in a project, so it has no library.".into(),
             ),
         }
+    } else if poetry_call {
+        let conn = state.db.lock().unwrap();
+        crate::poetry::run(
+            &conn,
+            &state.data_dir,
+            ctx.conv,
+            &call.name,
+            &call.arguments,
+        )
     } else if wiki_call {
         let dir = {
             let conn = state.db.lock().unwrap();
