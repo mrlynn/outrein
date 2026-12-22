@@ -6,6 +6,13 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 - The macOS app icon is rebuilt from a 1024 px master with Lanczos downscales, so Pip stays sharp in Cmd+Tab, the Dock, Finder and Spotlight. `npm run icons` regenerates every size.
 
+### A guided first run
+
+- **Pip shows you in.** The first time Outrein opens, Pip asks what to call you, what you came to do and how you like your answers, while the app checks the engine, this Mac and the models you already have, and shows each result as it lands. Your answers go into Settings › Memory, on this Mac, so models know them from the first chat. Skip it at any point; Show Welcome… in ⌘K brings it back.
+- **Models you already have.** Outrein looks where Ollama, LM Studio, oMLX, Hugging Face tools, llama.cpp, Jan and GPT4All keep models, and in folders you add. The built-in engine links a GGUF it can run instead of copying it, so it takes no extra space. For the rest it says why: MLX weights, a missing file, or a model only Ollama can read.
+- **Or a first download**, picked for this Mac's memory, free disk and what you came to do. The questions go on while it downloads, and you can go in early: it keeps downloading, and Home shows how far it is.
+- **The model says hello.** The last screen is the model's own first words on your Mac, with how fast it ran, and prompts that fit what you came for.
+
 ## [0.3.0] - 2026-12-21
 
 ### Built-in engine

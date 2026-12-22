@@ -15,8 +15,8 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, LibraryItem, Message, ModelEntry, ModelProfile, ProbeSession, Project, PullEvent, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
-import { Onboarding } from "./components/Onboarding";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, ImageEngineStatus, LibraryItem, Message, ModelEntry, ModelProfile, ProbeSession, Project, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog } from "./components/NewProjectDialog";
@@ -2042,38 +2042,6 @@ const QUICK_EXCHANGE: QuickMessage[] = [
   },
 ];
 
-/** First run on a 36 GB Mac: the built-in engine and Ollama, no models; Download plays a fake download. Empty: no engine, no server. */
-function WelcomeScreen({ empty }: { empty: boolean }) {
-  const fakePull = (name: string, onEvent: (e: PullEvent) => void) =>
-    new Promise<void>(() => {
-      const total = 14 * 1024 ** 3;
-      onEvent({ event: "progress", data: { status: `pulling ${name}`, completed: total * 0.42, total } });
-    });
-  return (
-    <Box sx={{ flex: 1, display: "flex", minWidth: 0 }}>
-      <Onboarding
-        models={[]}
-        loading={false}
-        reachable={empty ? [] : ["Ollama"]}
-        currentModel=""
-        ramBytes={36 * 1024 ** 3}
-        pull={fakePull}
-        engineAvailable={!empty}
-        download={(req, onEvent) =>
-          new Promise<string>(() => {
-            const total = 11.3 * 1024 ** 3;
-            onEvent({ event: "progress", data: { file: req.files[0], done: total * 0.42, total, bytesPerSec: 48_000_000 } });
-          })
-        }
-        onRefresh={() => {}}
-        onUseModel={() => {}}
-        onStart={() => {}}
-        onOpenSettings={() => {}}
-      />
-    </Box>
-  );
-}
-
 function ModesScreen() {
   const [mode, setMode] = useState<ChatMode>("chat");
   useEffect(() => {
@@ -2852,7 +2820,7 @@ function PreviewScreens() {
         )}
         {screen === "home" && <HomeScreen />}
         {screen === "plates" && <PlatesScreen />}
-        {(screen === "welcome" || screen === "welcome-empty") && <WelcomeScreen empty={screen === "welcome-empty"} />}
+        {(screen === "welcome" || screen === "welcome-empty") && <FirstRunPreview empty={screen === "welcome-empty"} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (
           <Box
             sx={{

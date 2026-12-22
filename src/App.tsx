@@ -85,7 +85,9 @@ import { useSleep } from "./sleep/useSleep";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import type { NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
-import { Onboarding, ONBOARDED_KEY } from "./components/Onboarding";
+import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
+import { DownloadBar } from "./firstrun/steps";
+import { engineDownload, stopEngineDownload, useEngineDownload } from "./ui/engineDownload";
 import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
@@ -324,7 +326,7 @@ export default function App() {
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
-  // First run: a welcome that finds a model server, gets a model and starts a chat.
+  // First run: Pip looks around the Mac, asks a few questions, gets a model ready and starts a chat.
   const [onboarded, setOnboarded] = useState(() => localStorage.getItem(ONBOARDED_KEY) === "1");
   const [backendNames, setBackendNames] = useState<string[]>([]);
   const [chatsLoaded, setChatsLoaded] = useState(false);
@@ -402,6 +404,10 @@ export default function App() {
       setModelsLoading(false);
     }
   }, []);
+
+  // A model that lands while any screen is open joins the picker.
+  const download = useEngineDownload();
+  useEffect(() => engineDownload.onFinish(() => void loadModels()), [loadModels]);
 
   const loadConversations = useCallback(async () => {
     setConversations(await api.listConversations());
@@ -1835,7 +1841,7 @@ export default function App() {
   // Shown on first run, or when asked for from ⌘K; never over an open chat.
   const pageProject = projectPage ? projects.find((p) => p.id === projectPage) : undefined;
   const draftProject = !selectedId && draftProjectId ? projects.find((p) => p.id === draftProjectId) : undefined;
-  const welcome = !selectedId && !pageProject && !busy && chatsLoaded && (welcomeAsked || (!onboarded && conversations.length === 0));
+  const welcome = section === "chat" && !learning && !selectedId && !pageProject && !busy && chatsLoaded && (welcomeAsked || (!onboarded && conversations.length === 0));
 
   const accessories = (
     <>
@@ -2081,8 +2087,32 @@ export default function App() {
 
   return (
     <Box sx={{ display: "flex", height: "100vh", position: "relative" }}>
+      {welcome && (
+        <FirstRun
+          models={models}
+          loading={modelsLoading}
+          reachable={backendNames.filter((name) => !unreachable.includes(name))}
+          onRefresh={loadModels}
+          onUseModel={setModel}
+          onOpenSettings={() => openSettings("models")}
+          onBrowse={() => {
+            finishWelcome();
+            go("explore");
+          }}
+          onStart={(starter) => {
+            finishWelcome();
+            newChat();
+            if (starter) {
+              setChatMode(starter.mode);
+              setDraft(starter.prompt);
+            }
+            focusComposer();
+          }}
+        />
+      )}
       {/* Sidebar (vibrant material shows through) */}
       <Box
+        inert={welcome}
         sx={{
           width: sidebarOpen ? SIDEBAR_W : 0,
           flexShrink: 0,
@@ -2145,6 +2175,7 @@ export default function App() {
         <IconButton
           size="small"
           onClick={() => setSidebarOpen((o) => !o)}
+          disabled={welcome}
           aria-label="Toggle sidebar"
           sx={{ position: "absolute", left: 80, top: 12, zIndex: 2 }}
         >
@@ -2152,7 +2183,7 @@ export default function App() {
         </IconButton>
       </Tooltip>
 
-      <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
+      <Box inert={welcome} sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
         {/* Unified toolbar */}
         <Box
           data-tauri-drag-region
@@ -2410,26 +2441,7 @@ export default function App() {
         )}
         {seen.includes("chat") && (
           <SectionHost active={!learning && section === "chat"}>
-            {welcome ? (
-              <Onboarding
-                models={models}
-                loading={modelsLoading}
-                reachable={backendNames.filter((name) => !unreachable.includes(name))}
-                currentModel={model}
-                onRefresh={loadModels}
-                onUseModel={setModel}
-                onOpenSettings={() => openSettings("models")}
-                onStart={(starter) => {
-                  finishWelcome();
-                  newChat();
-                  if (starter) {
-                    setChatMode(starter.mode);
-                    setDraft(starter.prompt);
-                  }
-                  focusComposer();
-                }}
-              />
-            ) : journal ? (
+            {welcome ? null : journal ? (
               <DreamJournal
                 key={`${journal}-${journalTab}`}
                 initialNight={journal === "latest" ? null : journal}
@@ -2492,11 +2504,20 @@ export default function App() {
               <HomeView desk={{
                 projects, chats: conversations, threads: homeFacts.threads, night: homeFacts.night,
                 project: openProject, chat: selectChat, journal: openJournal,
-              }} greeting={greeting.text} plate={greeting.plate} pip={draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
+              }} greeting={greeting.text} plate={greeting.plate} pip={download && !model ? "working" : draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}
                   </InlineNote>
+                )}
+                {download && (
+                  <Box role="status" sx={{ mb: 1.5 }}>
+                    <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.75 }}>
+                      Downloading {download.label}
+                      {model ? "" : ". You can chat as soon as it's here."}
+                    </Typography>
+                    <DownloadBar download={download} label={download.label} onStop={() => void stopEngineDownload()} />
+                  </Box>
                 )}
               </HomeView>
             ) : (

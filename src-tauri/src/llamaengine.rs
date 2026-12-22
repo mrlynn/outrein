@@ -153,7 +153,11 @@ pub fn scan_models(dir: &Path) -> Vec<LocalModel> {
                 for f in inner.flatten() {
                     let n = f.file_name().to_string_lossy().into_owned();
                     if n.ends_with(".gguf") {
-                        size += f.metadata().map(|m| m.len()).unwrap_or(0);
+                        // Follows links to models on other disks; a dead one isn't a model.
+                        let Ok(meta) = std::fs::metadata(f.path()) else {
+                            continue;
+                        };
+                        size += meta.len();
                         has_model |= !companion(&n);
                     }
                 }
@@ -167,10 +171,11 @@ pub fn scan_models(dir: &Path) -> Vec<LocalModel> {
             }
         } else if let Some(stem) = file_name.strip_suffix(".gguf")
             && !companion(&file_name)
+            && let Ok(meta) = std::fs::metadata(&path)
         {
             out.push(LocalModel {
                 name: stem.to_string(),
-                size: entry.metadata().map(|m| m.len()).unwrap_or(0),
+                size: meta.len(),
                 path: path.to_string_lossy().into_owned(),
             });
         }
