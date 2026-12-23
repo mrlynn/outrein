@@ -222,6 +222,8 @@ pub struct LlamaEngine {
     /// One model download at a time; `cancel` stops it.
     pub downloading: std::sync::atomic::AtomicBool,
     pub cancel: std::sync::atomic::AtomicBool,
+    /// A fixed context window, instead of one picked for this Mac's memory.
+    context: Option<u32>,
 }
 
 impl LlamaEngine {
@@ -236,7 +238,18 @@ impl LlamaEngine {
             crashes: std::sync::Mutex::new(Vec::new()),
             downloading: std::sync::atomic::AtomicBool::new(false),
             cancel: std::sync::atomic::AtomicBool::new(false),
+            context: None,
         }
+    }
+
+    pub fn with_context(mut self, tokens: u32) -> Self {
+        self.context = Some(tokens);
+        self
+    }
+
+    fn context(&self) -> u32 {
+        self.context
+            .unwrap_or_else(|| context_for_ram(crate::imageengine::ram_bytes()))
     }
 
     pub fn models_dir(&self) -> PathBuf {
@@ -308,7 +321,7 @@ impl LlamaEngine {
             version: llama_tag(),
             models_dir: self.models_dir().to_string_lossy().into_owned(),
             models: self.models(),
-            context: context_for_ram(crate::imageengine::ram_bytes()),
+            context: self.context(),
             last_error: self.last_error.lock().unwrap().clone(),
             log_path: self.log_path().to_string_lossy().into_owned(),
             problem,
@@ -391,7 +404,7 @@ impl LlamaEngine {
         self.stop_leftover();
         let port = free_port().ok_or("could not find a free port for the engine")?;
         let key = self.api_key();
-        let ctx = context_for_ram(crate::imageengine::ram_bytes());
+        let ctx = self.context();
         let log = self.open_log()?;
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = tokio::process::Command::new(&bin);

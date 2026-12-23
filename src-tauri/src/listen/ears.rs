@@ -13,6 +13,9 @@ use crate::llamaengine::{LlamaEngine, locate_binary};
 use crate::llamamodels::{Download, GgufRequest, HUB, is_installed};
 
 const MODEL: &str = "Qwen3-ASR-0.6B";
+/// Plenty for 15 seconds of speech and its words. The chat engine's window
+/// would take 3 GB more.
+const CONTEXT: u32 = 4096;
 
 fn request() -> GgufRequest {
     GgufRequest {
@@ -38,7 +41,8 @@ impl Ears {
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self {
-            engine: LlamaEngine::new(data_dir.join("speech"), locate_binary()),
+            engine: LlamaEngine::new(data_dir.join("speech"), locate_binary())
+                .with_context(CONTEXT),
             http,
         })
     }

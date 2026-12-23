@@ -696,7 +696,9 @@ async fn listen(
             };
             // Lets go of the microphone before the last lines are written.
             drop(capture.take());
-            tell(Update::Note("Stopped. Writing the last lines."));
+            if options.live() {
+                tell(Update::Note("Stopped. Writing the last lines."));
+            }
             for side in &mut sides {
                 pieces.extend(side.cutter.finish().map(|p| (side.who, p)));
             }
