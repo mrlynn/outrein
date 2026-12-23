@@ -11,6 +11,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 - **Job kits: will this model do my work?** Five sets of 12 real jobs, for Engineering, Writing and communication, Knowledge work, Science and data, and Video work. Each job has automatic checks, so no model judges another. `outrein kits run` tries every job three times with different names and numbers, one model at a time, and says what went wrong. See [docs/kits.md](docs/kits.md).
 - **Install the command line tool from the app.** Outrein › Install Command Line Tool… puts `outrein` on PATH as a link to this copy of the app. Settings › General shows whether it is installed. The same install is `outrein install-cli`. A file that is not Outrein is never overwritten. See [docs/headless.md](docs/headless.md).
 - **Before and after, for the adaptive harness.** `outrein prove` and Lab › Before and after run the same probes and bench tasks twice per model: Baseline, with the adaptive harness off, and Adaptive, with today's defaults. The report leads with a plain sentence and calls a gap inside the noise no clear difference. See [docs/adaptive-harness/proof.md](docs/adaptive-harness/proof.md).
+- **A retry no longer breaks the chat on the built-in engine.** When a model ran over its length limit twice in one turn, the next request ended in two replies in a row, and the engine refused it with "Cannot have 2 or more assistant messages". Replies in a row are now sent as one, and a retry starts a fresh reply instead of carrying on the discarded one.
 
 ## [0.5.2] - 2026-12-23
 
