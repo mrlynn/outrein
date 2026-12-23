@@ -64,6 +64,7 @@ import { DreamJournal } from "./components/DreamJournal";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { SleepSection } from "./components/SleepSection";
 import { RunDebugger } from "./components/RunDebugger";
+import { TRAIL_RUN, TRAIL_TRACE } from "./runs/trailFixture";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
 import { ModelPill } from "./components/ModelPill";
 import { RecallMap } from "./components/RecallMap";
@@ -1557,6 +1558,7 @@ type Screen =
   | "runs-assumptions"
   | "runs-turns"
   | "runs-approval"
+  | "runs-trail"
   | "runs-read"
   | "lessons"
   | "lesson"
@@ -1773,6 +1775,7 @@ function screenFromHash(): Screen {
     case "runs-assumptions":
     case "runs-turns":
     case "runs-approval":
+    case "runs-trail":
     case "runs-read":
     case "recipes":
     case "recipe-runs":
@@ -1959,6 +1962,7 @@ function sectionFor(screen: Screen): Section {
     case "runs-subagent":
     case "runs-turns":
     case "runs-approval":
+    case "runs-trail":
     case "runs-read":
       return "runs";
     case "recipes":
@@ -3110,6 +3114,17 @@ function PreviewScreens() {
             fixtureIndex={screen === "runs-failure" ? REPAIR_AT : screen === "runs-fork" ? FORK_AT : screen === "runs-approval" ? APPROVAL_AT : MODEL_AT}
             fixtureProbes={{ [SESSION.id]: SESSION }}
             costOpen={screen === "runs-assumptions"}
+          />
+        )}
+        {screen === "runs-trail" && (
+          <InspectorView
+            active
+            onOpenChat={() => setScreen("chat")}
+            fixtureRuns={[TRAIL_RUN, ...RUNS]}
+            fixtureTraces={{ ...TRACES, [TRAIL_TRACE.id]: TRAIL_TRACE }}
+            fixtureTrace={TRAIL_TRACE}
+            fixtureSelected={TRAIL_TRACE.id}
+            fixtureIndex={TRAIL_TRACE.steps.findIndex((step) => step.title === "Model turn 3")}
           />
         )}
         {screen === "runs-read" && (

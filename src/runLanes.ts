@@ -1,14 +1,16 @@
 import type { TraceStep } from "./api";
 
-/** Swimlanes in the run debugger. Timing steps are omitted; they repeat the model duration. */
-export type Lane = "setup" | "model" | "tool" | "subagent" | "result" | "repair" | "verify";
+/** What a step was, for its label and colour in the run debugger. */
+export type Lane = "setup" | "model" | "tool" | "subagent" | "result" | "repair" | "verify" | "outcome";
 
+/** Timing steps are left out because they repeat the model's duration. A kind this list doesn't know still shows. */
 export function laneOf(kind: string): Lane | null {
   switch (kind) {
     case "system":
     case "tools":
     case "template":
     case "request":
+    case "plan":
       return "setup";
     case "model":
       return "model";
@@ -17,6 +19,8 @@ export function laneOf(kind: string): Lane | null {
     case "permission":
     case "hook":
     case "skill":
+    case "git":
+    case "computer":
       return "tool";
     case "subagent":
       return "subagent";
@@ -28,9 +32,14 @@ export function laneOf(kind: string): Lane | null {
       return "repair";
     case "verify":
     case "check":
+    case "image_review":
       return "verify";
-    default:
+    case "completion":
+      return "outcome";
+    case "timing":
       return null;
+    default:
+      return "setup";
   }
 }
 
@@ -50,6 +59,8 @@ export function laneLabel(lane: Lane): string {
       return "Repair";
     case "verify":
       return "Verify";
+    case "outcome":
+      return "Outcome";
     default: {
       const unexpected: never = lane;
       return unexpected;
@@ -57,7 +68,9 @@ export function laneLabel(lane: Lane): string {
   }
 }
 
-export const LANE_ORDER: Lane[] = ["setup", "model", "tool", "subagent", "result", "repair", "verify"];
+export function laneVar(lane: Lane): string {
+  return `var(--oh-lane-${lane})`;
+}
 
 export interface VisibleStep {
   step: TraceStep;
@@ -85,6 +98,18 @@ export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
   const seconds = ms / 1000;
   return `${seconds < 10 ? seconds.toFixed(2) : seconds.toFixed(1)} s`;
+}
+
+/** A short duration for labels in tight places, such as "9 s". */
+export function formatMsShort(ms: number): string {
+  if (ms < 1000) return "<1 s";
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return seconds % 60 && minutes < 10 ? `${minutes} min ${seconds % 60} s` : `${Math.round(seconds / 60)} min`;
+  const total = Math.round(seconds / 60);
+  const hours = Math.floor(total / 60);
+  return total % 60 ? `${hours} h ${total % 60} min` : `${hours} h`;
 }
 
 /** A duration a person can read without counting digits. */

@@ -77,6 +77,7 @@
   --oh-lane-repair: var(--oh-orange);
   --oh-lane-verify: #4aa3c7;
   --oh-lane-subagent: #9a6bc0;
+  --oh-lane-outcome: var(--oh-label-2);
 }
 
 @media (prefers-color-scheme: dark) {
