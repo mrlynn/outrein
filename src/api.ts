@@ -288,6 +288,17 @@ export interface ModelTuning {
   dials: TuningDial[];
 }
 
+/** The setting a suggestion changes when it is accepted. */
+export interface SuggestedChange {
+  dial: TuningDialId;
+  value: string;
+  /** The setting's name and the new value, as the tuning list words them. */
+  title: string;
+  label: string;
+  /** Failure kinds this answers. */
+  kinds: string[];
+}
+
 export interface ModelPrefs {
   /** The window in use: the chosen one, or the automatic one when numCtxAuto. */
   numCtx: number;
@@ -1999,7 +2010,7 @@ export interface BacklogItem {
   target: string | null;
   files: string[];
   size: "S" | "M" | "L";
-  source: "repairs" | "bench" | "goals" | "commands" | "person";
+  source: "repairs" | "bench" | "goals" | "commands" | "lab" | "person";
   model: string | null;
   evidence: number;
   state: BacklogState;
@@ -2007,6 +2018,8 @@ export interface BacklogItem {
   moved: boolean;
   /** Why it is blocked, parked, dropped or back. */
   note: string | null;
+  /** Set on a suggestion about a model's settings, which belongs to no project. */
+  change?: SuggestedChange | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -3107,6 +3120,10 @@ export const api = {
     invoke<ModelTuning>("set_model_tuning_dial", { model, dial, value }),
   setModelTuningEnabled: (model: string, enabled: boolean) =>
     invoke<ModelTuning>("set_model_tuning_enabled", { model, enabled }),
+  /** Settings that repeated failures or Lab results point to, waiting for an answer. */
+  getTuningSuggestions: (model: string) => invoke<BacklogItem[]>("get_tuning_suggestions", { model }),
+  /** Accepting changes the setting. Dismissing puts the suggestion away. */
+  answerTuningSuggestion: (id: string, accept: boolean) => invoke<void>("answer_tuning_suggestion", { id, accept }),
   setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
   getModelPrefs: (model: string) => invoke<ModelPrefs>("get_model_prefs", { model }),
   setModelPref: (

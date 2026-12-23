@@ -94,6 +94,9 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
   - When a turn gets stuck, or needs something the model measured as weak at, the chat can offer to continue with a bigger model you have that fits in memory. Nothing switches without a yes, and Runs records it. See [docs/adaptive-harness/handoff.md](docs/adaptive-harness/handoff.md)
 
     ![A card offering to continue with a bigger installed model](docs/screenshots/adaptive-harness/handoff-light.png)
+  - When the same failure keeps coming back, or Lab shows one setting beat another, the model's settings list suggests a change with its evidence. Nothing changes until you accept it. See [docs/adaptive-harness/learning.md](docs/adaptive-harness/learning.md)
+
+    ![Two suggestions with their evidence, above the settings tuned for a model](docs/screenshots/adaptive-harness/suggestions-light.png)
   - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`

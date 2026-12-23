@@ -1079,6 +1079,7 @@ pub fn candidates(m: &Measurement, c: &Charter) -> Vec<crate::ratchet_backlog::C
                 source: "commands".into(),
                 model: None,
                 evidence: 1,
+                change: None,
             }
         })
         .collect()

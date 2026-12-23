@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::charter::{self, ALWAYS_OFF_LIMITS, Charter};
 use crate::error::{AppError, AppResult};
+use crate::ratchet_learning::{self as learning, Change};
 
 pub const PROPOSED: &str = "proposed";
 pub const APPROVED: &str = "approved";
@@ -32,6 +33,10 @@ const STATE_ORDER: [&str; 6] = [APPROVED, PROPOSED, BLOCKED, PARKED, DROPPED, DO
 pub const LOOKBACK_DAYS: i64 = 14;
 /// Repairs of one kind for one model before they become an item.
 pub const MIN_REPAIRS: u32 = 3;
+/// The project of an item that belongs to none: a suggestion about a model's
+/// settings, which apply in every project.
+pub const EVERYWHERE: &str = "";
+
 /// A dropped idea comes back only with at least this much more evidence.
 pub const REOPEN_FACTOR: u32 = 2;
 
@@ -42,7 +47,7 @@ pub struct Item {
     pub project_id: String,
     /// What the item is about, so collecting again updates it instead of
     /// adding a twin: `repairs:<model>:<kind>`, `bench:<model>:<task>`,
-    /// `goal:<id>`, `person:<uuid>`.
+    /// `goal:<id>`, `person:<uuid>`, `tuning:<model>:<dial>:<value>`.
     pub dedupe: String,
     pub title: String,
     /// One of [`charter::LANES`].
@@ -58,7 +63,7 @@ pub struct Item {
     pub files: Vec<String>,
     /// S, M or L. Anything bigger than one Goal run should be split.
     pub size: String,
-    /// `repairs`, `bench`, `goals`, `commands` (Measure Now) or `person`.
+    /// `repairs`, `bench`, `goals`, `commands` (Measure Now), `lab` or `person`.
     pub source: String,
     pub model: Option<String>,
     /// How much evidence: repairs counted, failed runs, and so on.
@@ -70,6 +75,8 @@ pub struct Item {
     pub moved: bool,
     /// Why it is blocked, parked, dropped or back.
     pub note: Option<String>,
+    /// Set on a suggestion: the tuned setting it changes when accepted.
+    pub change: Option<Change>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -94,6 +101,7 @@ impl Default for Item {
             rank: 0.0,
             moved: false,
             note: None,
+            change: None,
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -119,15 +127,69 @@ fn parse(json: &str) -> AppResult<Item> {
         .map_err(|e| AppError::Other(format!("A backlog item can't be read: {e}")))
 }
 
+/// The project's items and the suggestions about models, which belong to every
+/// project's list. An idea nobody has answered yet is left out while a
+/// suggestion offers a simpler answer to the same failure.
 pub fn list(conn: &Connection, project: &str) -> AppResult<Vec<Item>> {
-    let mut stmt = conn.prepare("SELECT data FROM ratchet_items WHERE project_id = ?1")?;
-    let rows = stmt.query_map(params![project], read_row)?;
+    let mut items = everywhere(conn)?;
+    if project != EVERYWHERE {
+        let mut own = select(conn, "project_id = ?1", params![project])?;
+        own.retain(|i| {
+            !matches!(i.state.as_str(), PROPOSED | BLOCKED)
+                || repair_kind(i)
+                    .is_none_or(|(model, kind)| !answered(&items, model, kind, &since()))
+        });
+        items.extend(own);
+    }
+    sort(&mut items);
+    Ok(items)
+}
+
+fn everywhere(conn: &Connection) -> AppResult<Vec<Item>> {
+    select(conn, "project_id IS NULL", params![])
+}
+
+fn select(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> AppResult<Vec<Item>> {
+    let mut stmt = conn.prepare(&format!("SELECT data FROM ratchet_items WHERE {filter}"))?;
+    let rows = stmt.query_map(args, read_row)?;
     let mut items = Vec::new();
     for row in rows {
         items.push(parse(&row?)?);
     }
-    sort(&mut items);
     Ok(items)
+}
+
+fn since() -> String {
+    (chrono::Utc::now() - chrono::Duration::days(LOOKBACK_DAYS)).to_rfc3339()
+}
+
+/// The model and failure kind of an item that came from repairs in Runs.
+fn repair_kind(item: &Item) -> Option<(&str, &str)> {
+    item.dedupe.strip_prefix("repairs:")?.rsplit_once(':')
+}
+
+fn answered(suggestions: &[Item], model: &str, kind: &str, since: &str) -> bool {
+    suggestions
+        .iter()
+        .any(|s| learning::answers(s, model, kind, since))
+}
+
+/// The kinds of failure Ratchet is already dealing with for a model.
+pub fn kinds_in_hand(conn: &Connection, model: &str, since: &str) -> AppResult<Vec<String>> {
+    let items = select(conn, "dedupe LIKE 'repairs:%'", params![])?;
+    Ok(items
+        .iter()
+        .filter(|i| learning::in_hand(i, since))
+        .filter_map(repair_kind)
+        .filter(|(m, _)| *m == model)
+        .map(|(_, kind)| kind.to_string())
+        .collect())
+}
+
+/// Deletes an item outright, with nothing remembered.
+pub fn forget(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM ratchet_items WHERE id = ?1", params![id])?;
+    Ok(())
 }
 
 fn sort(items: &mut [Item]) {
@@ -154,7 +216,7 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Item> {
 fn by_dedupe(conn: &Connection, project: &str, dedupe: &str) -> AppResult<Option<Item>> {
     let json: Option<String> = conn
         .query_row(
-            "SELECT data FROM ratchet_items WHERE project_id = ?1 AND dedupe = ?2",
+            "SELECT data FROM ratchet_items WHERE project_id IS NULLIF(?1, '') AND dedupe = ?2",
             params![project, dedupe],
             read_row,
         )
@@ -166,7 +228,7 @@ pub fn save(conn: &Connection, item: &Item) -> AppResult<()> {
     let json = serde_json::to_string(item).map_err(|e| AppError::Other(e.to_string()))?;
     conn.execute(
         "INSERT INTO ratchet_items (id, project_id, dedupe, state, rank, data, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         VALUES (?1, NULLIF(?2, ''), ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO UPDATE SET state = ?4, rank = ?5, data = ?6, updated_at = ?8",
         params![
             item.id,
@@ -184,7 +246,7 @@ pub fn save(conn: &Connection, item: &Item) -> AppResult<()> {
 
 fn min_rank(conn: &Connection, project: &str) -> AppResult<f64> {
     let r: Option<f64> = conn.query_row(
-        "SELECT MIN(rank) FROM ratchet_items WHERE project_id = ?1",
+        "SELECT MIN(rank) FROM ratchet_items WHERE project_id IS NULLIF(?1, '')",
         params![project],
         |r| r.get(0),
     )?;
@@ -300,6 +362,8 @@ pub struct Candidate {
     pub source: String,
     pub model: Option<String>,
     pub evidence: u32,
+    /// Set when the answer is a tuned setting, not work for the loop.
+    pub change: Option<Change>,
 }
 
 fn repair_title(kind: &str, model: &str) -> Option<(&'static str, String)> {
@@ -370,6 +434,7 @@ pub fn from_repairs(counts: &BTreeMap<(String, String), (u32, u32)>) -> Vec<Cand
                 source: "repairs".into(),
                 model: Some(model.clone()),
                 evidence: *n,
+                change: None,
             })
         })
         .collect()
@@ -427,6 +492,7 @@ pub fn from_bench(rows: &[crate::fitness::Row]) -> Vec<Candidate> {
                 source: "bench".into(),
                 model: Some(model),
                 evidence: runs - passed,
+                change: None,
             }
         })
         .collect()
@@ -464,6 +530,7 @@ pub fn from_goals(conn: &Connection, project: &str, since: &str) -> AppResult<Ve
             source: "goals".into(),
             model: None,
             evidence: 1,
+            change: None,
         });
         // The same failure, kept as a bench task, stops it coming back.
         out.push(Candidate {
@@ -481,6 +548,7 @@ pub fn from_goals(conn: &Connection, project: &str, since: &str) -> AppResult<Ve
             source: "goals".into(),
             model: None,
             evidence: 1,
+            change: None,
         });
     }
     Ok(out)
@@ -497,6 +565,18 @@ pub struct Report {
     pub blocked: u32,
 }
 
+impl Report {
+    pub fn add(&mut self, other: Report) {
+        for (source, n) in other.found {
+            *self.found.entry(source).or_default() += n;
+        }
+        self.added += other.added;
+        self.updated += other.updated;
+        self.reopened += other.reopened;
+        self.blocked += other.blocked;
+    }
+}
+
 /// Merges candidates into the project's backlog.
 pub fn merge(
     conn: &Connection,
@@ -510,16 +590,20 @@ pub fn merge(
         *report.found.entry(c.source.clone()).or_default() += 1;
         match by_dedupe(conn, project, &c.dedupe)? {
             Some(mut item) => {
-                if item.state == DONE {
+                // An accepted suggestion may be undone by hand later, so it can
+                // come back like a dropped one.
+                if item.state == DONE && item.change.is_none() {
                     continue;
                 }
                 let more = c.evidence > item.evidence;
                 let old = item.evidence;
                 item.why = c.why;
+                item.source = c.source;
+                item.change = c.change;
                 item.evidence = c.evidence;
                 item.updated_at = t.clone();
                 match item.state.as_str() {
-                    DROPPED => {
+                    DROPPED | DONE => {
                         if c.evidence >= old.max(1) * REOPEN_FACTOR {
                             item.state = PROPOSED.into();
                             item.note =
@@ -566,6 +650,7 @@ pub fn merge(
                     source: c.source,
                     model: c.model,
                     evidence: c.evidence,
+                    change: c.change,
                     created_at: t.clone(),
                     updated_at: t.clone(),
                     ..Item::default()
@@ -586,11 +671,17 @@ pub fn merge(
 
 /// Runs every collector and merges what they find.
 pub fn collect(conn: &Connection, project: &str, charter: Option<&Charter>) -> AppResult<Report> {
-    let since = (chrono::Utc::now() - chrono::Duration::days(LOOKBACK_DAYS)).to_rfc3339();
-    let mut all = from_repairs(&count_repairs(conn, &since)?);
+    let since = since();
+    // Suggestions first: a failure one of them answers isn't raised twice.
+    let mut report = learning::collect_all(conn)?;
+    let suggestions = everywhere(conn)?;
+    let mut repairs = count_repairs(conn, &since)?;
+    repairs.retain(|(model, kind), _| !answered(&suggestions, model, kind, &since));
+    let mut all = from_repairs(&repairs);
     all.extend(from_bench(&latest_bench(conn)?));
     all.extend(from_goals(conn, project, &since)?);
-    merge(conn, project, charter, all)
+    report.add(merge(conn, project, charter, all)?);
+    Ok(report)
 }
 
 // ---- What the person does ----
@@ -672,6 +763,11 @@ pub fn edit(
     input: Input,
 ) -> AppResult<Item> {
     let mut item = get(conn, id)?;
+    if item.change.is_some() {
+        return Err(AppError::Other(
+            "A suggestion can be accepted or dismissed, not edited.".into(),
+        ));
+    }
     apply_input(&mut item, input)?;
     item.updated_at = now();
     if matches!(item.state.as_str(), PROPOSED | APPROVED | BLOCKED) {
@@ -700,6 +796,13 @@ pub fn act(
     charter: Option<&Charter>,
 ) -> AppResult<Item> {
     let mut item = get(conn, id)?;
+    if item.change.is_some() {
+        match action {
+            "approve" => return learning::accept(conn, id),
+            "drop" => return learning::dismiss(conn, id),
+            _ => {}
+        }
+    }
     let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     match action {
         "approve" => {
@@ -883,6 +986,7 @@ mod tests {
             source: "bench".into(),
             model: None,
             evidence,
+            change: None,
         }
     }
 

@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { api } from "../api";
-import { TUNED, UNMEASURED } from "../ui/tuningFixture";
-import { TuningChip, TuningPanel, chipLabel } from "./TuningPanel";
+import { SUGGESTIONS, TUNED, UNMEASURED } from "../ui/tuningFixture";
+import { TuningChip, TuningPanel, chipLabel, chipText } from "./TuningPanel";
 
 const model = TUNED.model;
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.spyOn(api, "getTuningSuggestions").mockResolvedValue([]);
 });
 
 describe("TuningPanel", () => {
@@ -53,6 +54,51 @@ describe("TuningPanel", () => {
     render(<TuningPanel model={model} />);
     fireEvent.click(await screen.findByLabelText("Tune settings to this model"));
     expect(await screen.findByText(/^Tuning is off/)).toBeTruthy();
+  });
+});
+
+describe("suggestions", () => {
+  it("shows the evidence, and changes the setting only on Accept", async () => {
+    const tuning = vi.spyOn(api, "getModelTuning").mockResolvedValue(TUNED);
+    vi.spyOn(api, "getTuningSuggestions").mockResolvedValueOnce(SUGGESTIONS).mockResolvedValue([]);
+    const answer = vi.spyOn(api, "answerTuningSuggestion").mockResolvedValue();
+    render(<TuningPanel model={model} />);
+    const card = await screen.findByRole("group", { name: "Suggestion for tools on offer" });
+    expect(card.textContent).toContain("called tools that don't exist 5 times");
+    expect(answer).not.toHaveBeenCalled();
+    const before = tuning.mock.calls.length;
+    fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(tuning.mock.calls.length).toBeGreaterThan(before));
+    expect(answer).toHaveBeenCalledWith("s1", true);
+    await waitFor(() => expect(screen.queryByRole("group", { name: /^Suggestion/ })).toBeNull());
+  });
+
+  it("puts a dismissed one away and leaves the other", async () => {
+    vi.spyOn(api, "getModelTuning").mockResolvedValue(TUNED);
+    vi.spyOn(api, "getTuningSuggestions").mockResolvedValue(SUGGESTIONS);
+    const answer = vi.spyOn(api, "answerTuningSuggestion").mockResolvedValue();
+    render(<TuningPanel model={model} />);
+    const card = await screen.findByRole("group", { name: "Suggestion for temperature" });
+    fireEvent.click(within(card).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.getAllByRole("group", { name: /^Suggestion/ })).toHaveLength(1));
+    expect(answer).toHaveBeenCalledWith("s2", false);
+  });
+
+  it("keeps the settings when suggestions can't be read, and says when an answer fails", async () => {
+    vi.spyOn(api, "getModelTuning").mockResolvedValue(TUNED);
+    vi.spyOn(api, "getTuningSuggestions").mockRejectedValueOnce("no").mockResolvedValue(SUGGESTIONS);
+    vi.spyOn(api, "answerTuningSuggestion").mockRejectedValue("It has already been answered.");
+    const { rerender } = render(<TuningPanel model={model} />);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(7);
+    rerender(<TuningPanel model={model} refresh={1} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Accept" }))[0]);
+    expect((await screen.findByRole("alert")).textContent).toContain("already been answered");
+  });
+
+  it("counts them on the chip", () => {
+    expect(chipText("Tuned", 0)).toBe("Tuned");
+    expect(chipText("Tuned", 1)).toBe("Tuned, 1 suggestion");
+    expect(chipText("Custom", 2)).toBe("Custom, 2 suggestions");
   });
 });
 

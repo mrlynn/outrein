@@ -47,6 +47,11 @@ const EXTRA_TOOLS: [&str; 3] = [
     crate::subagent::DELEGATE_TOOL,
 ];
 
+/// Whether the "fewer" setting leaves this tool out.
+pub fn is_extra_tool(name: &str) -> bool {
+    EXTRA_TOOLS.contains(&name)
+}
+
 /// The tools a weak tool caller sees. Editing pictures has the longest
 /// definition of all, so it is offered only in a chat that has some.
 pub fn essentials(defs: &[Value], has_images: bool) -> Vec<Value> {
@@ -74,7 +79,15 @@ pub enum DialId {
 const DIAL_COUNT: usize = 7;
 
 impl DialId {
-    fn title(self) -> &'static str {
+    /// The name used in saved data, such as `toolMode`.
+    pub fn key(self) -> String {
+        match serde_json::to_value(self) {
+            Ok(Value::String(s)) => s,
+            _ => String::new(),
+        }
+    }
+
+    pub fn title(self) -> &'static str {
         match self {
             DialId::ToolMode => "Tools",
             DialId::PromptStyle => "Instructions",
@@ -123,7 +136,7 @@ impl DialId {
             }
     }
 
-    fn label(self, value: &str) -> String {
+    pub fn label(self, value: &str) -> String {
         match (self, value) {
             (DialId::ToolMode, "prompt") => "Described in the prompt".into(),
             (DialId::ToolMode, _) => "Built-in tool calling".into(),
@@ -535,6 +548,11 @@ fn refused_key(model: &str) -> String {
 /// Records that the server refused built-in tool calls for `model`.
 pub fn note_refusal(conn: &Connection, model: &str) -> AppResult<()> {
     db::set_setting(conn, &refused_key(model), "1")
+}
+
+/// Whether built-in tool calls were last refused, in a chat or in a probe.
+pub fn native_refused(conn: &Connection, model: &str) -> AppResult<bool> {
+    Ok(gather(conn, model)?.native_refused)
 }
 
 /// The person's tool mode, or the fallback a refusal left. Tuning aside.

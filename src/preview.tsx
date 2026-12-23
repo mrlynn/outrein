@@ -92,7 +92,7 @@ import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_N
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { TuningChip } from "./components/TuningPanel";
 import { HANDOFF, STUCK_HANDOFF } from "./ui/handoffFixture";
-import { TUNED, UNMEASURED } from "./ui/tuningFixture";
+import { SUGGESTIONS, TUNED, UNMEASURED } from "./ui/tuningFixture";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
 import CALCULATOR_LOCATE from "./preview-assets/calculator-locate.jpg?inline";
@@ -1632,6 +1632,8 @@ type Screen =
   | "agent-summary"
   | "agent-stuck"
   | "tuned"
+  | "tuned-suggest"
+  | "tuned-suggest-chat"
   | "tuned-new"
   | "tuned-chat"
   | "self-check"
@@ -1866,6 +1868,8 @@ function screenFromHash(): Screen {
     case "agent-summary":
     case "agent-stuck":
     case "tuned":
+    case "tuned-suggest":
+    case "tuned-suggest-chat":
     case "tuned-new":
     case "tuned-chat":
     case "self-check":
@@ -2041,6 +2045,8 @@ function sectionFor(screen: Screen): Section {
     case "agent-summary":
     case "agent-stuck":
     case "tuned":
+    case "tuned-suggest":
+    case "tuned-suggest-chat":
     case "tuned-new":
     case "tuned-chat":
     case "self-check":
@@ -2431,7 +2437,7 @@ const STRONGER_PREVIEW = [
   { key: "ollama::gpt-oss:120b", name: "gpt-oss:120b", size: 65.4e9 },
 ] as ModelEntry[];
 
-function AgentRunScreen({ live, stuck = false, tuned = false, checked = false, handoff = null }: { live: boolean; stuck?: boolean; tuned?: boolean; checked?: boolean; handoff?: Handoff | null }) {
+function AgentRunScreen({ live, stuck = false, tuned = false, suggest = false, checked = false, handoff = null }: { live: boolean; stuck?: boolean; tuned?: boolean; suggest?: boolean; checked?: boolean; handoff?: Handoff | null }) {
   return (
     <ScreenFrame
       title="Breakout game progress"
@@ -2448,7 +2454,7 @@ function AgentRunScreen({ live, stuck = false, tuned = false, checked = false, h
           modelControl={
             <>
               <ComposerModelButton name="qwen4:latest" onClick={() => {}} />
-              {tuned && <TuningChip model="ollama::qwen4:latest" fixture={TUNED} startOpen />}
+              {tuned && <TuningChip model="ollama::qwen4:latest" fixture={TUNED} fixtureSuggestions={suggest ? SUGGESTIONS.slice(0, 1) : []} startOpen />}
             </>
           }
           images={[]}
@@ -2737,19 +2743,21 @@ function PreviewScreens() {
             startOnDetail
           />
         )}
-        {(screen === "tuned" || screen === "tuned-new") && (
+        {(screen === "tuned" || screen === "tuned-new" || screen === "tuned-suggest") && (
           <ExploreView
             active
             onCompare={() => setScreen("compare")}
             fixturePage={PAGE}
             fixtureDetail={INSTALLED_DETAIL}
             fixtureFingerprint={QWEN_PLAN}
-            fixtureTuning={screen === "tuned" ? TUNED : UNMEASURED}
+            fixtureTuning={screen === "tuned-new" ? UNMEASURED : TUNED}
+            fixtureSuggestions={screen === "tuned-suggest" ? SUGGESTIONS : []}
             fixtureLineage={FAMILY_GRAPH}
             startOnDetail
           />
         )}
         {screen === "tuned-chat" && <AgentRunScreen live={false} tuned />}
+        {screen === "tuned-suggest-chat" && <AgentRunScreen live={false} tuned suggest />}
         {screen === "handoff" && <AgentRunScreen live={false} handoff={HANDOFF} />}
         {screen === "handoff-stuck" && <AgentRunScreen live={false} stuck handoff={STUCK_HANDOFF} />}
         {screen === "self-check" && <AgentRunScreen live={false} checked />}
