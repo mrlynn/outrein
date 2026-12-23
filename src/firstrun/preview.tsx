@@ -1,4 +1,6 @@
 /** The first run with a made-up Mac, for the preview. `?step=2` opens on a step; `#welcome-empty` is a Mac with no models. */
+import { coming, HERE, MISSING, SOURCES } from "../listen.fixture";
+import { listenModels } from "../ui/listenModels";
 import type { LocalModel, LocalScan, ModelEntry } from "../api";
 import { FirstRun, type FirstRunApi } from "./FirstRun";
 
@@ -63,6 +65,8 @@ const entry = (name: string, size: number): ModelEntry => ({
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const HELLO = "Hello, Michael! It's lovely to meet you. I'm all warmed up and ready to help with your code and your writing. What are you working on today?";
 
+const query = new URLSearchParams(window.location.search);
+
 function fakeApi(empty: boolean): FirstRunApi {
   let stop: ((why: Error) => void) | null = null;
   return {
@@ -103,6 +107,10 @@ function fakeApi(empty: boolean): FirstRunApi {
       onEvent({ event: "done" });
     },
     cancelQuickAsk: async () => {},
+    listenSources: async () => ({ ...SOURCES, models: listenModels.get() ?? (query.has("calls-here") ? HERE : MISSING) }),
+    // Holds partway, like the model above.
+    listenGetModels: async () => listenModels.set(coming(431e6)),
+    listenStopModels: async () => listenModels.set({ ...coming(431e6), running: false }),
   };
 }
 
@@ -115,7 +123,7 @@ export function FirstRunPreview({ empty }: { empty: boolean }) {
       models={empty ? [] : [entry("gpt-oss:20b", 12.8 * GB)]}
       loading={false}
       reachable={empty ? [] : ["Ollama"]}
-      initialStep={Number(new URLSearchParams(window.location.search).get("step") ?? 0)}
+      initialStep={Number(query.get("step") ?? 0)}
       pickFolder={async () => "/Volumes/Models"}
       onRefresh={() => {}}
       onUseModel={() => {}}

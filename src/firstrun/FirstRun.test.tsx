@@ -1,7 +1,9 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EngineDownloadEvent, GgufRequest, MemorySettings, QuickEvent } from "../api";
+import { coming, HERE, MISSING, SOURCES } from "../listen.fixture";
+import { listenModels } from "../ui/listenModels";
 import { engineDownload, startEngineDownload } from "../ui/engineDownload";
 import { FirstRun, type FirstRunApi } from "./FirstRun";
 import { FOUND } from "./preview";
@@ -25,6 +27,9 @@ function setup(over: Partial<FirstRunApi> = {}, props: Partial<React.ComponentPr
       onEvent({ event: "done" });
     }),
     cancelQuickAsk: vi.fn(async () => {}),
+    listenSources: vi.fn(async () => ({ ...SOURCES, models: MISSING })),
+    listenGetModels: vi.fn(async () => {}),
+    listenStopModels: vi.fn(async () => {}),
     ...over,
   } satisfies FirstRunApi;
   const on = { onRefresh: vi.fn(), onUseModel: vi.fn(), onStart: vi.fn(), onBrowse: vi.fn(), onOpenSettings: vi.fn() };
@@ -48,7 +53,10 @@ function heldDownload() {
   return { held, engineDownload };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  listenModels.set(null);
+});
 
 describe("FirstRun", () => {
   it("goes from hello to a chat with a model that was already here", async () => {
@@ -166,6 +174,72 @@ describe("FirstRun", () => {
     await click("Choose later");
     await click("Continue");
     expect(await screen.findByText("You need a model before you can chat.")).toBeTruthy();
+  });
+});
+
+describe("the question about calls", () => {
+  const yes = () => userEvent.click(screen.getByRole("radio", { name: "Yes, I'd like that" }));
+  const show = (m: typeof MISSING) => act(() => listenModels.set(m));
+
+  it("gets both models and follows them to the end", async () => {
+    const t = setup({}, { initialStep: 1 });
+    expect(await screen.findByText(/two models of its own, 1.1 GB together/)).toBeTruthy();
+    await yes();
+    await click("Continue");
+    expect(await screen.findByText("Nemotron-3-Diarization")).toBeTruthy();
+    expect(screen.getByText("They start downloading when you continue, 1.1 GB in all.")).toBeTruthy();
+    expect(t.io.listenGetModels).not.toHaveBeenCalled();
+    await screen.findByText("Use qwen3-coder:30b");
+    await click("Use qwen3-coder:30b");
+    expect(t.io.listenGetModels).toHaveBeenCalledOnce();
+    show(coming((MISSING.models[0].total + MISSING.models[1].total) / 2));
+    expect(screen.getByRole("progressbar", { name: "Getting the models for calls" }).getAttribute("aria-valuenow")).toBe("50");
+    await click("Continue");
+    expect(await screen.findByText("Downloading the models for calls")).toBeTruthy();
+    await click("Stop");
+    expect(t.io.listenStopModels).toHaveBeenCalledOnce();
+    show({ ...coming(563e6), running: false, error: "Could not reach Hugging Face" });
+    expect(screen.getByRole("alert").textContent).toContain("Could not reach Hugging Face");
+    await click("Try again");
+    expect(t.io.listenGetModels).toHaveBeenCalledTimes(2);
+    show(HERE);
+    expect(screen.getByText("I can listen to your calls")).toBeTruthy();
+  });
+
+  it("downloads nothing when they are here already", async () => {
+    const t = setup({ listenSources: vi.fn(async () => ({ ...SOURCES, models: HERE })) }, { initialStep: 1 });
+    expect(await screen.findByText(/already here/)).toBeTruthy();
+    await yes();
+    await click("Continue");
+    await click(await screen.findByText("Use qwen3-coder:30b").then(() => "Use qwen3-coder:30b"));
+    await click("Continue");
+    expect(await screen.findByText("I can listen to your calls")).toBeTruthy();
+    expect(t.io.listenGetModels).not.toHaveBeenCalled();
+  });
+
+  it("downloads nothing for a no, and stops when a yes becomes a no", async () => {
+    const t = setup({}, { initialStep: 1 });
+    await screen.findByText(/Should I listen to your calls/);
+    await yes();
+    await click("Continue");
+    await click(await screen.findByText("Use qwen3-coder:30b").then(() => "Use qwen3-coder:30b"));
+    show(coming(1e6));
+    await click("Back");
+    await click("Back");
+    await userEvent.click(screen.getByRole("radio", { name: "Not now" }));
+    await click("Continue");
+    expect(t.io.listenStopModels).toHaveBeenCalledOnce();
+    expect(screen.queryByText("For your calls")).toBeNull();
+    show({ ...coming(1e6), running: false });
+    await click("Use qwen3-coder:30b");
+    expect(t.io.listenGetModels).toHaveBeenCalledOnce();
+  });
+
+  it("isn't asked where Outrein can't listen", async () => {
+    const t = setup({ listenSources: vi.fn(async () => ({ ...SOURCES, problem: "Listening to a call needs macOS 14.4 or later.", models: MISSING })) }, { initialStep: 1 });
+    await waitFor(() => expect(t.io.listenSources).toHaveBeenCalled());
+    await screen.findByText("What brings you here? Pick as many as you like.");
+    expect(screen.queryByText(/Should I listen/)).toBeNull();
   });
 });
 

@@ -28,7 +28,7 @@ const JOBS: Record<ListenModel["kind"], { title: string; job: string }> = {
 };
 
 /** What Pip needs first, and how far each one is. */
-function ModelList({ models }: { models: ListenModels }) {
+export function ListenModelList({ models }: { models: ListenModels }) {
   return (
     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1.25 }}>
       {models.models.map((m) => {
@@ -140,7 +140,7 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
           </Typography>
         ) : getting ? (
           <>
-            <ModelList models={models} />
+            <ListenModelList models={models} />
             <Typography aria-live="polite" sx={{ fontSize: 14, lineHeight: 1.45, color: models.error ? "var(--oh-red)" : "var(--oh-label-2)", "&:not(:empty)": { mt: 1.5 }, overflowWrap: "anywhere" }}>
               {models.running
                 ? `${left ? `${left[0].toUpperCase()}${left.slice(1)} left. ` : ""}You can close this and carry on; the sidebar shows how far it is.`
