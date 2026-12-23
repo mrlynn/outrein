@@ -317,6 +317,16 @@ pub async fn run(
                     // it is not kept and a later run does it again.
                     if trial.ending != Ending::Error {
                         report.trials.push(trial);
+                    } else if errors < MAX_ERRORS {
+                        report.skipped.push(Skipped {
+                            model: model.clone(),
+                            kit: kit.id.clone(),
+                            job: Some(job.id.clone()),
+                            reason: format!(
+                                "try {attempt} failed to run: {}",
+                                why.as_deref().unwrap_or("no reason given")
+                            ),
+                        });
                     }
                     save(&spec.out, &mut report)?;
                     if errors >= MAX_ERRORS {
@@ -405,7 +415,12 @@ async fn known_models(state: &AppState, wanted: &[String]) -> AppResult<Vec<(Str
 
 fn find_bench(root: Option<&Path>) -> Result<Bench, String> {
     let here = std::env::current_dir().ok();
-    let bench = Bench::find(root.or(here.as_deref()), None).map_err(|e| e.to_string())?;
+    let mut bench = Bench::find(root.or(here.as_deref()), None).map_err(|e| e.to_string())?;
+    // The checks run from the job's folder, where a relative path is lost.
+    bench.dir = bench
+        .dir
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", bench.dir.display()))?;
     let mut node = Command::new(&bench.node);
     if let Some(path) = &bench.path {
         node.env("PATH", path);
@@ -555,6 +570,10 @@ async fn bench_job(
     task: &str,
 ) -> AppResult<(Ran, Vec<Miss>)> {
     let dir = bench.dir.join("tasks").join(task);
+    let check = dir.join("check.mjs");
+    if !check.is_file() {
+        return Err(AppError::Other(format!("{} is missing", check.display())));
+    }
     let spec: BenchTask = serde_json::from_str(&std::fs::read_to_string(dir.join("task.json"))?)
         .map_err(|e| AppError::Other(format!("bench task {task}: {e}")))?;
     let folder = TempDir::new("job")?;
@@ -572,14 +591,9 @@ async fn bench_job(
     let answers = TempDir::new("answer")?;
     let answer_file = answers.path().join("answer.txt");
     std::fs::write(&answer_file, &ran.answer)?;
-    let command = [
-        Path::new(&bench.node),
-        &dir.join("check.mjs"),
-        folder.path(),
-        &answer_file,
-    ]
-    .map(|p| quote(&p.to_string_lossy()))
-    .join(" ");
+    let command = [Path::new(&bench.node), &check, folder.path(), &answer_file]
+        .map(|p| quote(&p.to_string_lossy()))
+        .join(" ");
     let workspace = folder.path().to_path_buf();
     let path = bench.path.clone();
     let missed = tokio::task::spawn_blocking(move || bench_check(&workspace, &command, path))

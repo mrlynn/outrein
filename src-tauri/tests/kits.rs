@@ -79,6 +79,32 @@ fn runs_a_job_on_the_tiny_model_and_carries_on() {
     let second = run("2");
     assert_eq!(second["trials"].as_array().unwrap().len(), 2, "{second}");
     assert_eq!(second["trials"][0], first["trials"][0]);
+
+    // A relative bench path has to survive the move to the job's folder.
+    let coding = data.join("coding");
+    let output = outrein(
+        &data,
+        &[
+            "kits",
+            "run",
+            "-m",
+            "engine::tiny",
+            "-j",
+            "fix-discount",
+            "--repeats",
+            "1",
+            "--bench",
+            "../bench",
+            "--out",
+            coding.to_str().unwrap(),
+        ],
+    );
+    assert!(output.status.success(), "{}", result(&output));
+    let saved = std::fs::read_to_string(coding.join("results.json")).unwrap();
+    assert!(!saved.contains("Cannot find module"), "{saved}");
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["trials"].as_array().unwrap().len(), 1, "{saved}");
+
     let report = std::fs::read_to_string(out.join("results.md")).unwrap();
     assert!(report.contains("Writing and communication"), "{report}");
     let chats = result(&outrein(&data, &["list", "chats"]));

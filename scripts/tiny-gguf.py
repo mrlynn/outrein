@@ -11,7 +11,7 @@ out = sys.argv[2]
 w = gguf.GGUFWriter(out, "llama")
 n_vocab, n_embd, n_ff, n_layer, n_head = 261, 64, 128, 2, 4
 w.add_name("tiny-test")
-w.add_context_length(2048); w.add_embedding_length(n_embd); w.add_block_count(n_layer)
+w.add_context_length(5120); w.add_embedding_length(n_embd); w.add_block_count(n_layer)
 w.add_feed_forward_length(n_ff); w.add_head_count(n_head); w.add_head_count_kv(n_head)
 w.add_rope_dimension_count(n_embd // n_head); w.add_layer_norm_rms_eps(1e-5)
 w.add_file_type(gguf.LlamaFileType.ALL_F32)
