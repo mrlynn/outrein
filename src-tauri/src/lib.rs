@@ -82,6 +82,7 @@ mod prosody;
 mod quickask;
 mod ratchet;
 mod ratchet_backlog;
+mod ratchet_learning;
 mod ratchet_project;
 mod recipe_builtins;
 pub mod recipes;
@@ -665,6 +666,34 @@ fn set_model_tuning_dial(
     let conn = state.db.lock().unwrap();
     tuning::set_dial(&conn, &model, dial, value.as_deref())?;
     tuning::view(&conn, &model)
+}
+
+/// Changes that Runs or Lab point to for a model, waiting for an answer. Reads
+/// a lot of saved runs, so it stays off the main thread.
+#[tauri::command]
+async fn get_tuning_suggestions(
+    app: tauri::AppHandle,
+    model: String,
+) -> AppResult<Vec<ratchet_backlog::Item>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        ratchet_learning::suggestions(&conn, &model)
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))?
+}
+
+/// Accepts a suggestion, which changes the setting, or puts it away.
+#[tauri::command]
+fn answer_tuning_suggestion(state: State<'_, AppState>, id: String, accept: bool) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    if accept {
+        ratchet_learning::accept(&conn, &id)?;
+    } else {
+        ratchet_learning::dismiss(&conn, &id)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -6561,6 +6590,8 @@ pub fn run() {
             get_model_tuning,
             set_model_tuning_dial,
             set_model_tuning_enabled,
+            get_tuning_suggestions,
+            answer_tuning_suggestion,
             lineage_graph,
             list_packs,
             preview_pack,

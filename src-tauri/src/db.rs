@@ -768,6 +768,30 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_handoffs_conversation ON handoffs(conversation_id);
     "#,
+    // v43: backlog items that belong to no project: suggestions about a model's
+    // settings (ratchet_learning.rs). SQLite can't drop a NOT NULL in place, so
+    // the table is copied, all or nothing.
+    r#"
+    BEGIN;
+    CREATE TABLE ratchet_items_new (
+        id TEXT PRIMARY KEY,
+        project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+        dedupe TEXT NOT NULL,
+        state TEXT NOT NULL,
+        rank REAL NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (project_id, dedupe)
+    );
+    INSERT INTO ratchet_items_new
+        SELECT id, project_id, dedupe, state, rank, data, created_at, updated_at FROM ratchet_items;
+    DROP TABLE ratchet_items;
+    ALTER TABLE ratchet_items_new RENAME TO ratchet_items;
+    CREATE INDEX idx_ratchet_items_project ON ratchet_items(project_id, state, rank);
+    CREATE UNIQUE INDEX idx_ratchet_items_everywhere ON ratchet_items(dedupe) WHERE project_id IS NULL;
+    COMMIT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

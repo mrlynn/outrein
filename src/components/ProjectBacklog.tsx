@@ -21,6 +21,7 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import { api, type Backlog, type BacklogAction, type BacklogInput, type BacklogItem, type BacklogReport, type CharterMenu } from "../api";
+import { modelSettingsChanged } from "../ui/modelSettings";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 
 interface Props {
@@ -41,13 +42,15 @@ const SOURCE: Record<BacklogItem["source"], string> = {
   bench: "Bench",
   goals: "Goal",
   commands: "Measure Now",
+  lab: "Lab",
 };
+const FOUND_IN: Record<string, string> = { bench: "bench misses", goals: "stuck goals", commands: "failing commands", lab: "Lab results" };
 const ORDER = ["approved", "proposed", "blocked", "parked", "dropped", "done"];
 
 /** One sentence on what a collection found. */
 export function reportText(r: BacklogReport): string {
   const found = Object.entries(r.found)
-    .map(([source, n]) => `${n} from ${source === "bench" ? "bench misses" : source === "goals" ? "stuck goals" : source === "commands" ? "failing commands" : "tool-call repairs"}`)
+    .map(([source, n]) => `${n} from ${FOUND_IN[source] ?? "tool-call repairs"}`)
     .join(", ");
   if (!found) return "Nothing new: no repeated repairs, bench misses or stuck goals in the last 14 days.";
   const parts = [`${r.added} new`, r.updated ? `${r.updated} updated` : "", r.reopened ? `${r.reopened} back` : "", r.blocked ? `${r.blocked} blocked by the charter` : ""].filter(Boolean);
@@ -70,13 +73,14 @@ function actLocally(items: BacklogItem[], id: string, action: BacklogAction, not
   const set = (patch: Partial<BacklogItem>) => items.map((i) => (i.id === id ? { ...i, ...patch } : i));
   switch (action) {
     case "approve":
+      if (item.change) return set({ state: "done", note: "Accepted. The model uses this setting now." });
       if (!lanes.includes(item.lane)) throw new Error(`The charter doesn't allow the ${item.lane} lane. Edit the charter to turn it on.`);
       if ((item.lane === "fix" || item.lane === "tool") && !item.check.trim()) throw new Error("Add a check first: a command that fails now and should pass after the change.");
       return set({ state: "approved", note: null });
     case "park":
       return set({ state: "parked", note });
     case "drop":
-      return set({ state: "dropped", note: note ?? "Dropped." });
+      return set({ state: "dropped", note: note ?? (item.change ? "Dismissed." : "Dropped.") });
     case "reopen":
       return set({ state: "proposed", note: null });
     case "top":
@@ -154,6 +158,7 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
         return;
       }
       await api.ratchetItemAct(item.id, action, note);
+      if (item.change && action === "approve") modelSettingsChanged();
       // Moving one item can move its neighbour, so read the list again.
       setItems((await api.ratchetBacklog(projectId)).items);
     });
@@ -189,7 +194,7 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
         </Typography>
       </Box>
       <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mb: 1, lineHeight: 1.45 }}>
-        What the loop could work on, from tool-call repairs, bench misses and stuck goals, plus your own ideas on top. Approve the ones it may try.
+        What the loop could work on, from tool-call repairs, bench misses and stuck goals, plus your own ideas on top. Approve the ones it may try. A suggestion about a model changes its setting everywhere when you accept it.
       </Typography>
       <Box sx={{ display: "flex", gap: 1, mb: 1, flexWrap: "wrap", "& .MuiButton-root": { whiteSpace: "nowrap" } }}>
         <Button size="small" variant="outlined" disabled={busy !== null} onClick={() => void collect()} startIcon={busy === "collect" ? <CircularProgress size={14} color="inherit" /> : undefined}>
@@ -227,7 +232,7 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
             <ItemRow
               key={item.id}
               item={item}
-              allowed={lanes.includes(item.lane)}
+              allowed={!!item.change || lanes.includes(item.lane)}
               first={i === 0 || shown[i - 1].state !== item.state}
               last={i === shown.length - 1 || shown[i + 1].state !== item.state}
               busy={busy}
@@ -246,10 +251,10 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
 
       <Menu anchorEl={menuFor?.el} open={!!menuFor} onClose={() => setMenuFor(null)}>
         {menuFor && [
-          <MenuItem key="edit" onClick={() => (setEditing(menuFor.item), setMenuFor(null))}>
+          !menuFor.item.change && <MenuItem key="edit" onClick={() => (setEditing(menuFor.item), setMenuFor(null))}>
             Edit…
           </MenuItem>,
-          NOW.includes(menuFor.item.state) && (
+          NOW.includes(menuFor.item.state) && !menuFor.item.change && (
             <MenuItem key="top" onClick={() => (void act(menuFor.item, "top"), setMenuFor(null))}>
               Move to Top
             </MenuItem>
@@ -259,7 +264,7 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
               Park for Now
             </MenuItem>
           ),
-          menuFor.item.state !== "dropped" && (
+          menuFor.item.state !== "dropped" && !menuFor.item.change && (
             <MenuItem key="drop" onClick={() => (void act(menuFor.item, "drop"), setMenuFor(null))}>
               Drop (Remember Why It Was Tried)
             </MenuItem>
@@ -300,7 +305,7 @@ function ItemRow({
   onMore: (el: HTMLElement) => void;
 }) {
   const chip = { height: 20, fontSize: 11.5, fontWeight: 600, bgcolor: "var(--oh-fill)", color: "var(--oh-label-2)" };
-  const movable = NOW.includes(item.state);
+  const movable = NOW.includes(item.state) && !item.change;
   return (
     <Box component="li" aria-label={item.title} sx={{ p: 1, borderRadius: "8px", border: "1px solid var(--oh-separator, rgba(0,0,0,0.08))", opacity: item.state === "dropped" || item.state === "parked" ? 0.75 : 1 }}>
       <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
@@ -360,9 +365,14 @@ function ItemRow({
         </Typography>
       )}
       {item.state === "proposed" && (
-        <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 0.75 }}>
+        <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mt: 0.75 }}>
+          {item.change && (
+            <Button size="small" disabled={busy !== null} onClick={() => onAct("drop")}>
+              Dismiss
+            </Button>
+          )}
           <Button size="small" variant="contained" disabled={busy !== null} onClick={() => onAct("approve")}>
-            Approve
+            {item.change ? "Accept" : "Approve"}
           </Button>
         </Box>
       )}

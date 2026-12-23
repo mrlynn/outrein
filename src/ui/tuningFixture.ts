@@ -1,4 +1,4 @@
-import type { ModelTuning, TuningDial } from "../api";
+import type { BacklogItem, ModelTuning, SuggestedChange, TuningDial } from "../api";
 
 const choices: Record<TuningDial["id"], [string, string][]> = {
   toolMode: [
@@ -83,3 +83,44 @@ export const UNMEASURED: ModelTuning = {
     dial("handoff", "Bigger models", "ask", "If a turn gets stuck, or needs something this model measured as weak at, the chat may offer a bigger model you have. Nothing switches without a yes.", 0),
   ],
 };
+
+const suggestion = (id: string, change: SuggestedChange, why: string, source: "repairs" | "lab", evidence: number): BacklogItem => ({
+  id,
+  projectId: "",
+  dedupe: `tuning:${TUNED.model}:${change.dial}:${change.value}`,
+  title: `${change.title}: ${change.label}`,
+  lane: "tune",
+  why,
+  check: "",
+  target: null,
+  files: [],
+  size: "S",
+  source,
+  model: TUNED.model,
+  evidence,
+  state: "proposed",
+  rank: -40,
+  moved: false,
+  note: null,
+  change,
+  createdAt: "2026-12-23T09:00:00Z",
+  updatedAt: "2026-12-23T09:00:00Z",
+});
+
+/** Example suggestions; the wording matches `ratchet_learning.rs`. */
+export const SUGGESTIONS: BacklogItem[] = [
+  suggestion(
+    "s1",
+    { dial: "toolSet", value: "fewer", title: "Tools on offer", label: "The essentials", kinds: ["unknown_tool"] },
+    "It called tools that don't exist 5 times in 3 runs over the last 14 days. Retries only put some of them right.",
+    "repairs",
+    5,
+  ),
+  suggestion(
+    "s2",
+    { dial: "temperature", value: "0.2", title: "Temperature", label: "0.2", kinds: [] },
+    "In Lab, it passed 11 of 12 tests with temperature 0.2, and 2 of 12 with temperature 0.7.",
+    "lab",
+    24,
+  ),
+];

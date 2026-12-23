@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { ProjectBacklog, reportText } from "./ProjectBacklog";
 import { BACKLOG, CHARTER_MENU } from "../ratchet/fixture";
+import { SUGGESTIONS } from "../ui/tuningFixture";
 
 const names = () => within(screen.getByRole("list", { name: "Up next" })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
 
@@ -34,6 +35,17 @@ describe("ProjectBacklog", () => {
     await userEvent.type(screen.getByLabelText("Idea"), "Trim the system prompt for 9B models");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(names()[1]).toBe("Trim the system prompt for 9B models");
+  });
+
+  it("offers a suggestion about a model to accept or dismiss, whatever the charter allows", async () => {
+    render(<ProjectBacklog projectId="pp1" lanes={["fix"]} menu={CHARTER_MENU} fixture={{ ...BACKLOG, items: SUGGESTIONS }} />);
+    const first = screen.getByRole("listitem", { name: "Tools on offer: The essentials" });
+    expect(within(first).queryByRole("button", { name: /^Move/ })).toBeNull();
+    await userEvent.click(within(first).getByRole("button", { name: "Accept" }));
+    await userEvent.click(within(screen.getByRole("listitem", { name: "Temperature: 0.2" })).getByRole("button", { name: "Dismiss" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set aside · 2" }));
+    expect(screen.getByText("Accepted. The model uses this setting now.")).toBeTruthy();
+    expect(screen.getByText("Dismissed.")).toBeTruthy();
   });
 
   it("says what a collection found", () => {

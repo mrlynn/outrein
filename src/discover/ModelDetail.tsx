@@ -10,6 +10,7 @@ import {
   type Explainer,
   type FingerprintPlan,
   type LineageGraph as LineageGraphData,
+  type BacklogItem,
   type ModelTuning,
   type ModelProfile,
   type PullEvent,
@@ -105,6 +106,7 @@ export function ModelDetail({
   fixtureFingerprint,
   fixtureLineage,
   fixtureTuning,
+  fixtureSuggestions,
   fixturePullError,
   fixtureErrorOpen = false,
 }: {
@@ -126,6 +128,7 @@ export function ModelDetail({
   fixtureFingerprint?: FingerprintPlan | null;
   fixtureLineage?: LineageGraphData | null;
   fixtureTuning?: ModelTuning;
+  fixtureSuggestions?: BacklogItem[];
   fixturePullError?: string;
   fixtureErrorOpen?: boolean;
 }) {
@@ -411,7 +414,7 @@ export function ModelDetail({
           )}
 
           {tuningKey && (!fixture || fixtureTuning) && (
-            <TuningPanel model={tuningKey} refresh={`${measuring}-${checked}`} fixture={fixtureTuning} />
+            <TuningPanel model={tuningKey} refresh={`${measuring}-${checked}`} fixture={fixtureTuning} fixtureSuggestions={fixtureSuggestions} />
           )}
 
           <FingerprintBlock

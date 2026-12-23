@@ -321,7 +321,6 @@ pub enum LabEvent {
 }
 
 /// Mean and sample standard deviation. Spread is `None` when there is one value.
-#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spread {
     pub mean: f64,
@@ -331,7 +330,6 @@ pub struct Spread {
 
 /// A cell is within noise when the mean ± spread ranges overlap, or when either
 /// side has fewer than two repetitions. One run cannot show a spread.
-#[cfg(test)]
 pub fn within_noise(a: &[f64], b: &[f64]) -> (bool, &'static str) {
     if a.is_empty() || b.is_empty() {
         return (true, "no_data");
@@ -352,7 +350,6 @@ pub fn within_noise(a: &[f64], b: &[f64]) -> (bool, &'static str) {
     }
 }
 
-#[cfg(test)]
 pub fn summarize(values: &[f64]) -> Spread {
     let n = values.len() as u32;
     if n == 0 {
@@ -1626,6 +1623,67 @@ pub fn list_experiments(conn: &Connection) -> AppResult<Vec<ExperimentSummary>> 
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// What one experiment found about a single dial.
+#[derive(Debug, Clone)]
+pub struct Comparison {
+    pub dial: Dial,
+    pub variant_a: Variant,
+    pub variant_b: Variant,
+    /// Whether each test that ran passed.
+    pub passed_a: Vec<bool>,
+    pub passed_b: Vec<bool>,
+}
+
+/// A model's experiments that changed one dial and nothing else, newest first.
+pub fn comparisons(conn: &Connection, model: &str) -> AppResult<Vec<Comparison>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, dial, variant_a, variant_b FROM lab_experiments
+         WHERE model = ?1 AND confounded = 0 ORDER BY updated_at DESC",
+    )?;
+    let rows = stmt.query_map(params![model], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
+    // A trial with no steps never reached the model.
+    let mut trials = conn
+        .prepare("SELECT variant, passed FROM lab_trials WHERE experiment_id = ?1 AND steps > 0")?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, dial, a, b) = row?;
+        let (Some(dial), Ok(variant_a), Ok(variant_b)) = (
+            dial.as_deref().and_then(Dial::parse),
+            serde_json::from_str(&a),
+            serde_json::from_str(&b),
+        ) else {
+            continue;
+        };
+        let (mut passed_a, mut passed_b) = (Vec::new(), Vec::new());
+        let results = trials.query_map(params![id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        })?;
+        for result in results {
+            let (variant, passed) = result?;
+            if variant == "a" {
+                passed_a.push(passed);
+            } else {
+                passed_b.push(passed);
+            }
+        }
+        out.push(Comparison {
+            dial,
+            variant_a,
+            variant_b,
+            passed_a,
+            passed_b,
+        });
+    }
+    Ok(out)
 }
 
 pub fn get_experiment(conn: &Connection, id: &str) -> AppResult<ExperimentView> {

@@ -42,6 +42,10 @@ A context window set by hand is used whole. A profile's or recipe's own tool lis
 
 When a server refuses built-in tool calls in a chat, that is now remembered as a refusal, not as your choice. A fallback saved by an earlier version can't be told apart from a choice, so it shows as Custom. Pick Auto to clear it.
 
+## Suggestions
+
+When failures in Runs or a Lab result point to a better setting, the list shows a suggestion with Accept and Dismiss. See [learning.md](learning.md).
+
 ## What is stored
 
 `model_tuning` has a row for each model: the settings with their reasons and evidence, your overrides, the switch, when it was worked out, and what it was worked out from. It is worked out again when there are new measurements or the rules change. Tool mode, temperature and context window keep their existing settings keys.
