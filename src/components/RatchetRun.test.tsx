@@ -1,10 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { RatchetRun } from "./RatchetRun";
 import { RatchetLogbook, byDay } from "./RatchetLogbook";
 import { HomeView } from "./HomeView";
-import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "../ratchet/fixture";
+import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RUN_IDLE, RUN_LOGS, LOGBOOK_RUNNING, RUN_NIGHTS, RUN_STATUS } from "../ratchet/fixture";
 import { logNow, logText, took } from "../ratchet/log";
 import { changeLine, dayRange, nightNotice, overviewLine, scoreLines } from "../ratchet/cycles";
 
@@ -57,6 +58,15 @@ describe("RatchetRun", () => {
     expect((screen.getByRole("button", { name: "Run Now" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("points to the project a run is on when it isn't this one", async () => {
+    let opened = "";
+    render(<RatchetRun projectId="p2" approved fixture={{ ...RUN_IDLE, active: true, elsewhere: { id: "p1", name: "Outrein" } }} onOpenRatchet={(id) => (opened = id)} />);
+    expect(screen.getByText("Ratchet is running on Outrein")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run Now" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "See That Run" }));
+    expect(opened).toBe("p1");
+  });
+
   it("says why a run paused", () => {
     render(<RatchetRun projectId="p1" approved fixture={{ ...RUN_IDLE, paused: "5 changes are waiting for review." }} />);
     expect(screen.getByText("5 changes are waiting for review.")).toBeTruthy();
@@ -66,7 +76,7 @@ describe("RatchetRun", () => {
 describe("RatchetLogbook", () => {
   it("groups cycles by day with the numbers first", async () => {
     let opened = "";
-    render(<RatchetLogbook fixture={LOGBOOK} onOpenProject={(id) => (opened = id)} />);
+    render(<RatchetLogbook entries={LOGBOOK} onOpenProject={(id) => (opened = id)} />);
     expect(screen.getAllByRole("article")).toHaveLength(4);
     expect(screen.getByText(/2 changes waiting for your review/)).toBeTruthy();
     expect(screen.getByText(/which is off limits \(bench\/\*\*\)/)).toBeTruthy();
@@ -75,8 +85,27 @@ describe("RatchetLogbook", () => {
     expect(byDay(LOGBOOK).length).toBe(2);
   });
 
+  it("says which project is running, with its live log open", async () => {
+    let opened = "";
+    render(<RatchetLogbook entries={LOGBOOK_RUNNING} logFixtures={RUN_LOGS} onOpenProject={(id) => (opened = id)} />);
+    const now = screen.getByRole("region", { name: "Running now" });
+    expect(within(now).getByText("Running now on Outrein")).toBeTruthy();
+    expect(within(now).getByRole("log")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Open Reimann Explorer" }));
+    expect(opened).toBe("pp1");
+  });
+
+  it("reads a real cycle's log from disk", async () => {
+    const read = vi.spyOn(api, "ratchetLog").mockResolvedValue(RUN_LOGS.c3);
+    render(<RatchetLogbook entries={LOGBOOK} />);
+    await userEvent.click(screen.getAllByRole("button", { name: "Show Log" })[0]);
+    expect(await screen.findByRole("log")).toBeTruthy();
+    expect(read).toHaveBeenCalledWith("c3");
+    read.mockRestore();
+  });
+
   it("explains itself when empty", () => {
-    render(<RatchetLogbook fixture={[]} />);
+    render(<RatchetLogbook entries={[]} />);
     expect(screen.getByText("No cycles yet")).toBeTruthy();
   });
 });

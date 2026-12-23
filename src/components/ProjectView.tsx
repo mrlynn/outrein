@@ -118,6 +118,8 @@ interface Props {
   digestFixture?: RatchetDigest | null;
   logFixtures?: Record<string, RatchetLogLine[]>;
   onOpenLogbook?: () => void;
+  /** Opens the Ratchet tab of another project. */
+  onOpenRatchet?: (projectId: string) => void;
 }
 
 export type ProjectTab = "overview" | "wiki" | "library" | "improve" | "settings";
@@ -253,7 +255,7 @@ function Card({ title, hint, children, action }: { title: string; hint?: string;
 }
 
 /** A project's page: start a chat, see its chats, and edit what every chat shares. */
-export function ProjectView({ project, onSuggestName, initialShorten = false, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, wikiFixturePages, initialTab = "overview", initialWikiPage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, measurementFixture, backlogFixture, runFixture, nightFixture, digestFixture, logFixtures, onOpenLogbook }: Props) {
+export function ProjectView({ project, onSuggestName, initialShorten = false, chats, models, onSave, onDelete, onNewChat, onOpenChat, onChooseFolder, readFile, onStartChat, wikiFixture, wikiFixturePage, wikiFixturePages, initialTab = "overview", initialWikiPage, currentModel, contextFixture, pluginsFixture, kickoff, onSuggest, onStarter, briefFixture, threads = [], briefVersion = 0, onStartThread, onRunThread, onMergeThread, onDiscardThread, onSaveStyle, onDeskTurn, deskFixture, libraryFixture, usageFixture, ratchetFixture, measurementFixture, backlogFixture, runFixture, nightFixture, digestFixture, logFixtures, onOpenLogbook, onOpenRatchet }: Props) {
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [goal, setGoal] = useState(project.goal);
@@ -636,7 +638,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
 
         {tab === "improve" && (
           <Box sx={{ mt: 2.5, maxWidth: 760, display: "flex", flexDirection: "column", gap: 1.5 }}>
-            <ProjectRatchet projectId={project.id} model={project.model ?? currentModel ?? null} models={models} fixture={ratchetFixture} backlogFixture={backlogFixture} runFixture={runFixture} nightFixture={nightFixture} digestFixture={digestFixture} logFixtures={logFixtures} measurementFixture={measurementFixture} onOpenLogbook={onOpenLogbook} />
+            <ProjectRatchet projectId={project.id} model={project.model ?? currentModel ?? null} models={models} fixture={ratchetFixture} backlogFixture={backlogFixture} runFixture={runFixture} nightFixture={nightFixture} digestFixture={digestFixture} logFixtures={logFixtures} measurementFixture={measurementFixture} onOpenLogbook={onOpenLogbook} onOpenRatchet={onOpenRatchet} />
           </Box>
         )}
 

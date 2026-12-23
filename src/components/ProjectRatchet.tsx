@@ -47,6 +47,8 @@ interface Props {
   measurementFixture?: Measurement | null;
   /** Opens the logbook in the Dream Journal. */
   onOpenLogbook?: () => void;
+  /** Opens the Ratchet tab of another project. */
+  onOpenRatchet?: (projectId: string) => void;
 }
 
 const NO_BACKLOG: Backlog = { items: [], counts: {}, report: null };
@@ -69,7 +71,7 @@ function firstOpen(r: Ratchet): number {
  * an Approve button that only works when nothing blocks it. Any later change
  * needs approving again. See docs/plan-self-improvement.md §5.
  */
-export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, nightFixture, digestFixture, logFixtures, measurementFixture, onOpenLogbook }: Props) {
+export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, nightFixture, digestFixture, logFixtures, measurementFixture, onOpenLogbook, onOpenRatchet }: Props) {
   const local = fixture !== undefined;
   const [menu, setMenu] = useState<CharterMenu>(CHARTER_MENU);
   const [r, setR] = useState<Ratchet | null>(fixture ?? null);
@@ -342,7 +344,7 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
       <ProjectBaseline projectId={projectId} charter={r.charter} fixture={measurementFixture ?? (local ? null : undefined)} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
-      <RatchetRun projectId={projectId} approved={approved} ownProject={isProject(r.charter)} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} logFixtures={logFixtures} />
+      <RatchetRun projectId={projectId} approved={approved} ownProject={isProject(r.charter)} onOpenLogbook={onOpenLogbook} onOpenRatchet={onOpenRatchet} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} logFixtures={logFixtures} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
       <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />

@@ -514,6 +514,7 @@ export default function App() {
   // Projects: the page that is open, and the project a new chat will start in.
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectPage, setProjectPage] = useState<string | null>(null);
+  const [projectTab, setProjectTab] = useState<"overview" | "improve">("overview");
   // Sleep: the Dream Journal page ("latest" opens the newest night), the
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
@@ -1018,14 +1019,16 @@ export default function App() {
       ? api.newProjectChat(draftProjectId, model)
       : api.createConversation(model, draftWorkspace);
 
-  const openProject = (id: string) => {
+  const openProject = (id: string, tab: "overview" | "improve" = "overview") => {
     go("chat");
     setView("chat");
     setSelectedId(null);
     setSearch("");
     setJournal(null);
     setProjectPage(id);
+    setProjectTab(tab);
   };
+  const openRatchet = (id: string) => openProject(id, "improve");
 
   const openJournal = (night: string = "latest", tab: JournalTab = "nights") => {
     setJournalTab(tab);
@@ -1037,10 +1040,10 @@ export default function App() {
   };
   openJournalRef.current = openJournal;
   // The menu bar's self-improvement rows open the project.
-  const openProjectRef = useRef<(id: string) => void>(() => {});
-  openProjectRef.current = openProject;
+  const openRatchetRef = useRef<(id: string) => void>(() => {});
+  openRatchetRef.current = openRatchet;
   useEffect(() => {
-    const unlisten = listen<string>("open-ratchet", (e) => openProjectRef.current(e.payload));
+    const unlisten = listen<string>("open-ratchet", (e) => openRatchetRef.current(e.payload));
     return () => {
       unlisten.then((f) => f()).catch(() => {});
     };
@@ -2227,8 +2230,8 @@ export default function App() {
       ? {
           line: ratchetText,
           onOpen: () => {
-            const target = ratchetOv.review[0]?.projectId ?? ratchetOv.running?.projectId;
-            if (target) openProject(target);
+            const target = ratchetOv.running?.projectId ?? ratchetOv.review[0]?.projectId;
+            if (target) openRatchet(target);
             else openJournal("latest", "logbook");
           },
         }
@@ -2326,7 +2329,7 @@ export default function App() {
             onRename={renameChat}
             projects={projects}
             activeProjectId={section === "chat" ? projectPage : null}
-            onOpenProject={openProject}
+            onOpenProject={(id) => openProject(id)}
             onNewProject={newProject}
             onDeleteProject={(id) => void askDeleteProject(id)}
             onNewChatInProject={(id) => {
@@ -2745,7 +2748,8 @@ export default function App() {
                 key={`${journal}-${journalTab}`}
                 initialNight={journal === "latest" ? null : journal}
                 initialTab={journalTab}
-                onOpenProject={openProject}
+                onOpenProject={(id) => openProject(id)}
+                onOpenRatchet={openRatchet}
                 onOpenChat={selectChat}
                 onSleep={() => void openSleepDialog()}
                 onChanged={sleep.refreshPending}
@@ -2754,6 +2758,8 @@ export default function App() {
               <ProjectView
                 project={pageProject}
                 onSuggestName={(text, goal) => api.shortProjectName(text, goal, pageProject.model ?? (model || null))}
+                initialTab={projectTab}
+                onOpenRatchet={openRatchet}
                 onOpenLogbook={() => openJournal("latest", "logbook")}
                 chats={conversations.filter((c) => c.projectId === pageProject.id && !c.archivedAt)}
                 models={models}

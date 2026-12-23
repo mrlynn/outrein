@@ -436,3 +436,6 @@ export const RUN_LOGS: Record<string, RatchetLogLine[]> = {
     line(F, 2340, { text: `Kept, waiting for you. ${CYCLE_FIX_KEPT.result}` }),
   ],
 };
+
+/** The logbook while Outrein is being worked on. */
+export const LOGBOOK_RUNNING: RatchetLogEntry[] = [{ ...CYCLE_RUNNING, projectName: "Outrein" }, { ...CYCLE_PROJECT_KEPT, projectName: "Reimann Explorer" }, ...LOGBOOK];

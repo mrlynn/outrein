@@ -56,7 +56,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
-import { BACKLOG, DIGEST, LOGBOOK, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
+import { BACKLOG, DIGEST, LOGBOOK, LOGBOOK_RUNNING, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, JOURNAL_NIGHTS, NIGHT_MAP, SLEEP_SETTINGS, journalDetails } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
@@ -3388,7 +3388,9 @@ function PreviewScreens() {
         {(screen === "journal" || screen === "journal-empty" || screen === "journal-logbook") && (
           <DreamJournal
             initialTab={screen === "journal-logbook" ? "logbook" : "nights"}
-            logbookFixture={screen === "journal-empty" ? [] : LOGBOOK}
+            logFixtures={RUN_LOGS}
+            onOpenRatchet={() => setScreen("project-runs")}
+            logbookFixture={screen === "journal-empty" ? [] : new URLSearchParams(window.location.search).get("running") === "1" ? LOGBOOK_RUNNING : LOGBOOK}
             onOpenChat={() => setScreen("chat")}
             onSleep={() => setScreen("go-to-sleep")}
             fixture={

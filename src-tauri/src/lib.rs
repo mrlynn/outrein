@@ -3503,10 +3503,11 @@ fn ratchet_logbook(
     project: Option<String>,
 ) -> AppResult<Vec<LogEntry>> {
     let conn = state.db.lock().unwrap();
-    let cycles = match &project {
+    let mut cycles = match &project {
         Some(p) => ratchet::cycles(&conn, p)?,
         None => ratchet::all_cycles(&conn, 300)?,
     };
+    ratchet::settle_view(&mut cycles, &state.data_dir);
     let names: std::collections::HashMap<String, String> = projects::list(&conn)?
         .into_iter()
         .map(|p| (p.id, p.name))

@@ -69,9 +69,9 @@ The step limit isn't on the list, because the bench sets its own for each task, 
 ## In the app
 
 - **Project page.** Under the charter, the **Runs** card starts a run (1, 3, 5 or 10 cycles), shows what it is trying now with a **Stop** button, shows its [log](#the-log) as it happens, says why a run paused, and lists kept changes under **Waiting for you** with their bench numbers, what changed and the verdict. The backlog stays below it.
-- **Logbook.** The Dream Journal gets a **Ratchet** tab once any cycle has run: every cycle, kept or not, grouped by day, with the numbers first. ⌘K "Ratchet Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
+- **Logbook.** The Dream Journal gets a **Ratchet** tab once any cycle has run: what is running now and on which project, with its live log, then every cycle from every project, kept or not, grouped by day, with the numbers first. ⌘K "Ratchet Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
 - **Home.** A line under the Dream Journal teaser: what is running, or how many cycles ran in the last day and how many changes wait for review. It opens the project with changes waiting.
-- **Menu bar.** A Ratchet section while a run goes or changes wait: "Trying: …" with **Stop Ratchet**, and one row per project with changes to review. ⌘K "Stop Ratchet" does the same while a run goes.
+- **Menu bar.** A Ratchet section while a run goes or changes wait: "Trying in Outrein: …" with **Stop Ratchet**, and one row per project with changes to review. ⌘K "Stop Ratchet" does the same while a run goes.
 
 A run started in the app runs in the app's process and ends if you quit it. A run from a terminal shows in the app too, since both use the same lock and database.
 
@@ -95,7 +95,7 @@ The log is `<data>/ratchet/logs/<cycle>.jsonl`, one JSON object per line, on thi
 - There's nothing approved left to try in the lanes the run can work.
 - `outrein ratchet stop` was run. It writes `<data>/ratchet/STOP`, and the running Goal turn, build or bench is stopped within a second or two. The cycle is recorded as stopped. A new run clears the file.
 
-Only one run can go at a time. A lock file in `<data>/ratchet/` enforces it, and the lock goes away when the process ends. If a run dies, its unfinished cycle is marked stopped at the next run.
+Only one run can go at a time, across all projects. While one goes, the Runs card of every other project says which project it is on and links to it. A lock file in `<data>/ratchet/` enforces it, and the lock goes away when the process ends. If a run dies, its unfinished cycle is marked stopped at the next run.
 
 ## Where it lives
 
