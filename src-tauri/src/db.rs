@@ -1358,6 +1358,24 @@ pub fn ui_lab(conn: &Connection) -> AppResult<bool> {
 static OVERLAY: std::sync::OnceLock<std::collections::HashMap<String, String>> =
     std::sync::OnceLock::new();
 
+/// Replaces an answer's text with its corrected version. The token view
+/// belonged to the first draft, so it goes.
+pub fn revise_message(
+    conn: &Connection,
+    conv: &str,
+    id: &str,
+    content: &str,
+) -> AppResult<Message> {
+    conn.execute(
+        "UPDATE messages SET content = ?1, tokens = NULL WHERE id = ?2 AND conversation_id = ?3",
+        params![content, id, conv],
+    )?;
+    list_messages(conn, conv)?
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| crate::error::AppError::Other("that message is gone".into()))
+}
+
 /// Installs the overlay. Returns false if one was already set.
 pub fn set_overlay(values: std::collections::HashMap<String, String>) -> bool {
     OVERLAY.set(values).is_ok()

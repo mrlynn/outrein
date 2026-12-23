@@ -576,6 +576,9 @@ impl App {
                 review.verify_ok,
                 review.verify_output.unwrap_or_default()
             )),
+            ChatEvent::Revised { message } => {
+                self.write(&format!("\n\nCorrected answer:\n{}\n", message.content))
+            }
             ChatEvent::Notice { text } => self.write(&format!("\n{text}\n")),
             ChatEvent::StepLimit { stuck: Some(_), .. } => {
                 self.write("\nSend a hint, or switch models, to try another way.\n")

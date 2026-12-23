@@ -62,6 +62,8 @@ pub enum ChatEvent {
     },
     /// An assistant turn is complete and saved (it may carry tool calls).
     Assistant { message: Message },
+    /// The self-check fixed the answer. This is the saved message with its new text.
+    Revised { message: Message },
     /// A tool call is waiting for the user to approve or deny it.
     #[serde(rename_all = "camelCase")]
     ApprovalNeeded {
@@ -1324,6 +1326,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         let mut recovery_ceiling = None;
         let mut handoff = verify::Handoff::default();
         let mut looping = false;
+        let mut self_checked = false;
         let recipe_run = crate::recipes::run_for_conversation(&state.db.lock().unwrap(), &conv)
             .ok()
             .flatten()
@@ -1481,6 +1484,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         },
                     )?
                 };
+                let message_id = message.id.clone();
                 send(on_event, ChatEvent::Assistant { message })?;
 
                 if stored.is_empty() {
@@ -1514,6 +1518,22 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     } else {
                         final_answer = Some(step.answer.clone());
                         answered = true;
+                        // A verify command is the better check when there is one.
+                        let verified = task_check.is_some()
+                            || profile
+                                .as_ref()
+                                .and_then(|p| p.verify_command.as_deref())
+                                .is_some_and(|c| !c.trim().is_empty());
+                        if use_tools && !self_checked && !verified {
+                            self_checked = true;
+                            if let Some(fixed) = self_check(
+                                state, &conv, &turn_id, &content, &step, &message_id, &footer, on_event, &cancel,
+                            )
+                            .await?
+                            {
+                                final_answer = Some(fixed);
+                            }
+                        }
                     }
                     break;
                 }
@@ -1825,6 +1845,64 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             },
         ),
     }
+}
+
+/// Has the model look over its answer once, when its settings ask for that,
+/// and saves the corrected text in place of the draft. Returns the new answer.
+/// Whatever goes wrong here, the draft stands.
+#[allow(clippy::too_many_arguments)]
+async fn self_check(
+    state: &AppState,
+    conv: &str,
+    turn_id: &str,
+    request: &str,
+    step: &StepOutput,
+    message_id: &str,
+    footer: &str,
+    on_event: &dyn EventSink,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<Option<String>> {
+    if cancel.load(Ordering::SeqCst) || !tuning_for(state, &step.model_key)?.self_check {
+        return Ok(None);
+    }
+    let turn: Vec<Message> = {
+        let conn = state.db.lock().unwrap();
+        db::list_messages(&conn, conv)?
+            .into_iter()
+            .skip_while(|m| m.id != turn_id)
+            .collect()
+    };
+    let view = think::stream_view(&step.answer, false);
+    let draft = view.visible.trim();
+    let used_tools = turn.iter().any(|m| m.role == "tool");
+    if !crate::selfcheck::worth_checking(request, draft, used_tools) {
+        return Ok(None);
+    }
+    let done = crate::selfcheck::check(state, &step.model_key, request, &turn, draft, cancel).await;
+    crate::trace::record_step(
+        state,
+        conv,
+        "check",
+        done.title(),
+        &done.body(draft),
+        Some(done.elapsed_ms),
+    );
+    let conn = state.db.lock().unwrap();
+    let _ = crate::usage::record(&conn, conv, &step.model_key, &done.stats, done.elapsed_ms);
+    let Ok(Some(fixed)) = done.result else {
+        return Ok(None);
+    };
+    let answer = think::wrap(&view.reasoning, &fixed);
+    let message = db::revise_message(&conn, conv, message_id, &format!("{answer}{footer}"))?;
+    drop(conn);
+    send(on_event, ChatEvent::Revised { message })?;
+    send(
+        on_event,
+        ChatEvent::Notice {
+            text: "Checked the answer against your request and fixed a mistake. The first draft is in Runs.".into(),
+        },
+    )?;
+    Ok(Some(answer))
 }
 
 /// Turn stop: offers the composer a next message, from a shell hook's
@@ -7968,6 +8046,106 @@ mod tests {
         })
         .await;
         assert!(request_tool_names(&req.to_string()).contains(&"transform_image".to_string()));
+    }
+
+    /// A turn that reads a file, answers with a mistake, then checks itself.
+    async fn checked_turn(
+        check: &str,
+        on: bool,
+        verify: Option<&str>,
+    ) -> (
+        Vec<Value>,
+        Vec<Message>,
+        Vec<String>,
+        Vec<crate::trace::TraceStep>,
+    ) {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("read_file", serde_json::json!({"path": "a.txt"})),
+            text_reply("The file says goodbye."),
+            text_reply(check),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            if on {
+                crate::tuning::set_dial(&conn, "m", crate::tuning::DialId::SelfCheck, Some("on"))
+                    .unwrap();
+            }
+            let ws = workspace_with("a.txt", "hello");
+            let conv = db::create_conversation(&conn, None, Some(ws)).unwrap();
+            if verify.is_some() {
+                profile_with(&conn, &conv.id, None, None, verify, None);
+            }
+            conv
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "what does a.txt say?".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let conn = state.db.lock().unwrap();
+        let msgs = db::list_messages(&conn, &conv.id).unwrap();
+        let steps = crate::trace::inspect_conversation(&conn, &conv.id)
+            .unwrap()
+            .steps;
+        let events = events.lock().unwrap().clone();
+        let seen = seen.lock().unwrap().clone();
+        (events, msgs, seen, steps)
+    }
+
+    #[tokio::test]
+    async fn a_self_check_fixes_the_saved_answer_once_and_says_so() {
+        let (events, msgs, seen, steps) =
+            checked_turn("FIX:\nThe file says hello.", true, None).await;
+        assert_eq!(seen.len(), 3);
+        let req: Value = serde_json::from_str(&seen[2]).unwrap();
+        assert!(req["tools"].is_null());
+        let asked = req["messages"][0]["content"].as_str().unwrap();
+        assert!(asked.contains("what does a.txt say?") && asked.contains("[read_file]"));
+        assert!(asked.contains("The file says goodbye."));
+        assert_eq!(msgs.len(), 4);
+        assert_eq!(msgs[3].content, "The file says hello.");
+        let revised = events.iter().find(|e| e["event"] == "revised").unwrap();
+        assert_eq!(revised["data"]["message"]["id"], msgs[3].id.as_str());
+        assert!(events.iter().any(|e| {
+            e["event"] == "notice"
+                && e["data"]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("fixed a mistake")
+        }));
+        let step = steps.iter().find(|s| s.kind == "check").unwrap();
+        assert!(step.body.contains("goodbye") && step.duration_ms.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_self_check_that_finds_nothing_changes_nothing() {
+        let (events, msgs, seen, steps) = checked_turn("OK", true, None).await;
+        assert_eq!(seen.len(), 3);
+        assert_eq!(msgs[3].content, "The file says goodbye.");
+        assert!(!events.iter().any(|e| e["event"] == "revised"));
+        assert!(
+            steps
+                .iter()
+                .any(|s| s.title == "Self-check: kept the answer")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_self_check_stays_out_when_off_or_when_a_verify_command_exists() {
+        assert_eq!(checked_turn("FIX: no", false, None).await.2.len(), 2);
+        assert_eq!(checked_turn("FIX: no", true, Some("true")).await.2.len(), 2);
     }
 
     #[tokio::test]

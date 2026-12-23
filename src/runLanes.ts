@@ -26,6 +26,7 @@ export function laneOf(kind: string): Lane | null {
     case "guard":
       return "repair";
     case "verify":
+    case "check":
       return "verify";
     default:
       return null;

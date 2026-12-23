@@ -19,10 +19,12 @@ use crate::fingerprint::Confidence;
 use crate::tokens::RecallRun;
 
 /// Raised when the rules change, so stored dials are worked out again.
-const RULES: u32 = 1;
+const RULES: u32 = 2;
 
 /// Below this share of passes, a model counts as weak at following instructions.
 const WEAK_INSTRUCTIONS: f64 = 0.6;
+/// Below this share, a model looks over its answer before the turn ends.
+const MISSES_SOME: f64 = 0.8;
 /// Below this share, a model is offered fewer tools.
 const WEAK_TOOLS: f64 = 0.7;
 /// Below this share, replies are kept steady with a low temperature.
@@ -65,9 +67,10 @@ pub enum DialId {
     Context,
     ToolSet,
     Temperature,
+    SelfCheck,
 }
 
-const DIAL_COUNT: usize = 5;
+const DIAL_COUNT: usize = 6;
 
 impl DialId {
     fn title(self) -> &'static str {
@@ -77,6 +80,7 @@ impl DialId {
             DialId::Context => "Long chats",
             DialId::ToolSet => "Tools on offer",
             DialId::Temperature => "Temperature",
+            DialId::SelfCheck => "Self-check",
         }
     }
 
@@ -87,6 +91,7 @@ impl DialId {
             DialId::Context => "full",
             DialId::ToolSet => "all",
             DialId::Temperature => "default",
+            DialId::SelfCheck => "off",
         }
     }
 
@@ -99,6 +104,7 @@ impl DialId {
             DialId::Context => &["full", "4608"],
             DialId::ToolSet => &["all", "fewer"],
             DialId::Temperature => &["default", "0", "0.2", "0.7", "1"],
+            DialId::SelfCheck => &["off", "on"],
         }
     }
 
@@ -128,6 +134,8 @@ impl DialId {
             (DialId::ToolSet, _) => "All of them".into(),
             (DialId::Temperature, "default") => "The model's own default".into(),
             (DialId::Temperature, t) => t.to_string(),
+            (DialId::SelfCheck, "on") => "Checks its answer once before finishing".into(),
+            (DialId::SelfCheck, _) => "Off".into(),
         }
     }
 }
@@ -251,6 +259,7 @@ pub fn tune(inputs: &Inputs) -> Vec<Tuned> {
         long_chats(&inputs.recall),
         tool_set(calls),
         temperature(calls, inputs.json),
+        self_check(inputs.instruction, inputs.json),
     ]
 }
 
@@ -380,6 +389,28 @@ fn temperature(calls: Tally, json: Tally) -> Tuned {
     tuned(id, id.default_value(), reason, samples)
 }
 
+fn self_check(instruction: Tally, json: Tally) -> Tuned {
+    let id = DialId::SelfCheck;
+    let weak = [instruction, json]
+        .into_iter()
+        .find(|t| t.weak(MISSES_SOME));
+    if let Some(t) = weak {
+        return tuned(
+            id,
+            "on",
+            "It missed some of what was asked in its probes, so it looks over its answer once. Answers take a little longer.",
+            t.total,
+        );
+    }
+    let samples = instruction.total.max(json.total);
+    let reason = match samples {
+        0 => "Following instructions hasn't been measured, so answers aren't held up for a check.",
+        1 => "One probe isn't enough to change this.",
+        _ => "It did what was asked in its probes, so a check would only cost time.",
+    };
+    tuned(id, id.default_value(), reason, samples)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Choice {
@@ -429,6 +460,8 @@ pub struct Active {
     /// Older messages are summarized once they pass this many tokens.
     pub history: Option<u32>,
     pub temperature: Option<f32>,
+    /// Look over the answer once before the turn ends.
+    pub self_check: bool,
 }
 
 struct Stored {
@@ -642,7 +675,7 @@ fn chosen(conn: &Connection, model: &str, id: DialId, row: &Stored) -> AppResult
         // A window set by hand is a choice about long chats, so the whole of
         // it is used.
         DialId::Context => db::get_setting(conn, &num_ctx_key(model))?.map(|_| "full".to_string()),
-        DialId::PromptStyle | DialId::ToolSet => None,
+        DialId::PromptStyle | DialId::ToolSet | DialId::SelfCheck => None,
     })
 }
 
@@ -733,6 +766,7 @@ pub fn active(conn: &Connection, model: &str) -> AppResult<Active> {
         fewer_tools: value(DialId::ToolSet)? == "fewer",
         history: value(DialId::Context)?.parse().ok(),
         temperature: value(DialId::Temperature)?.parse().ok(),
+        self_check: value(DialId::SelfCheck)? == "on",
     })
 }
 
@@ -868,7 +902,7 @@ mod tests {
         .unwrap();
     }
 
-    const DEFAULTS: [&str; 5] = ["native", "full", "full", "all", "default"];
+    const DEFAULTS: [&str; 6] = ["native", "full", "full", "all", "default", "off"];
 
     #[test]
     fn unmeasured_and_strong_models_keep_the_defaults() {
@@ -935,7 +969,7 @@ mod tests {
         let dials = tune(&weak);
         assert_eq!(
             values(&weak),
-            ["prompt", "short", "4608", "fewer", "0.2"].map(String::from)
+            ["prompt", "short", "4608", "fewer", "0.2", "on"].map(String::from)
         );
         assert!(
             dials[2].reason.contains("4,100 tokens"),
@@ -969,7 +1003,7 @@ mod tests {
             prompt_tools: t(4, 4),
             ..Inputs::default()
         });
-        assert_eq!(v, ["prompt", "full", "full", "all", "default"]);
+        assert_eq!(v, ["prompt", "full", "full", "all", "default", "off"]);
     }
 
     #[test]

@@ -1336,7 +1336,10 @@ mod tests {
         std::os::unix::fs::symlink(&far, engine.models_dir().join("far.gguf")).unwrap();
         assert!(engine.models().iter().all(|m| m.size > 1000));
 
-        let url = engine.ensure_running().await.unwrap();
+        let url = match engine.ensure_running().await {
+            Ok(url) => url,
+            Err(e) => panic!("{e}\n{}", engine.log_text()),
+        };
         for name in [linked.as_str(), "far"] {
             let res: Value = reqwest::Client::builder()
                 .no_proxy()

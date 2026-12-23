@@ -742,7 +742,21 @@ pub fn request_stop(data_dir: &Path) -> AppResult<()> {
     Ok(())
 }
 
-fn run_lock(data_dir: &Path) -> AppResult<std::fs::File> {
+/// Holds `run.lock` while a run goes on.
+///
+/// The lock belongs to the open file, which a child process started by any
+/// thread shares until it has finished launching. Closing our copy alone would
+/// leave the lock held for that long, so it is given up outright.
+#[derive(Debug)]
+struct RunLock(std::fs::File);
+
+impl Drop for RunLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn run_lock(data_dir: &Path) -> AppResult<RunLock> {
     let dir = data_dir.join("ratchet");
     std::fs::create_dir_all(&dir)?;
     let f = std::fs::OpenOptions::new()
@@ -751,7 +765,7 @@ fn run_lock(data_dir: &Path) -> AppResult<std::fs::File> {
         .write(true)
         .open(dir.join("run.lock"))?;
     match f.try_lock() {
-        Ok(()) => Ok(f),
+        Ok(()) => Ok(RunLock(f)),
         Err(std::fs::TryLockError::WouldBlock) => Err(AppError::Other(
             "A Ratchet run is already going. `outrein ratchet stop` ends it.".into(),
         )),
@@ -765,7 +779,13 @@ pub fn run_active(data_dir: &Path) -> bool {
     let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) else {
         return false;
     };
-    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    match f.try_lock() {
+        Ok(()) => {
+            drop(RunLock(f));
+            false
+        }
+        Err(e) => matches!(e, std::fs::TryLockError::WouldBlock),
+    }
 }
 
 /// The held-out tasks for the fitness gate: `<data>/ratchet/held-out` if it
@@ -2907,6 +2927,28 @@ mod tests {
         chrono::Local
             .with_ymd_and_hms(2026, 12, d, h, m, 0)
             .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_finished_run_frees_its_lock_while_a_child_still_has_the_file() {
+        use std::os::fd::AsRawFd;
+        let dir = std::env::temp_dir().join(format!("ratchet-lock-{}", uuid::Uuid::new_v4()));
+        let held = run_lock(&dir).unwrap();
+        // What a child has between fork and exec, held long enough to see.
+        unsafe { libc::fcntl(held.0.as_raw_fd(), libc::F_SETFD, 0) };
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        assert!(run_active(&dir));
+        drop(held);
+        let again = run_lock(&dir).map(drop);
+        let _ = child.kill();
+        let _ = child.wait();
+        again.unwrap();
+        assert!(!run_active(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

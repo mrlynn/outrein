@@ -94,6 +94,7 @@ mod runtime;
 mod scratch;
 mod search;
 mod secrets;
+mod selfcheck;
 mod shortname;
 mod skillpacks;
 mod skills;

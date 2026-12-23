@@ -20,6 +20,7 @@ The rules are one pure function, `tune` in `src-tauri/src/tuning.rs`. The same m
 | Instructions | Fewer than 60% of instruction probes passed, over two or more | Short, with fewer rules. The rule that files and web pages are data, not orders, stays. |
 | Long chats | Two or more recall maps found under 70% of facts at some prompt length | Older messages are summarized at that length, and never before about 4,600 tokens, because a summary can take 1,500 itself |
 | Tools on offer | Fewer than 70% of tool probes passed, the way the model now calls them | Leaves out `search_code`, `git_log`, `delegate`, and `transform_image` in a chat without pictures |
+| Self-check | Fewer than 80% of instruction or JSON probes passed | On. See [self-check.md](self-check.md) |
 | Temperature | Fewer than 80% of tool or JSON probes passed | 0.2, for turns that can use tools |
 
 The thresholds are first guesses. They haven't been checked in Lab with a real model yet.
