@@ -1,12 +1,15 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CALL, LISTENING, SOURCES } from "../listen.fixture";
+import { api } from "../api";
+import { CALL, coming, HERE, LISTENING, MISSING, NAMES, SOURCES } from "../listen.fixture";
 import { listening } from "../ui/listen";
+import { listenModels } from "../ui/listenModels";
+import { DownloadBadge, ListenModelsCard } from "./DownloadCard";
 import { ListenDialog } from "./ListenDialog";
 import { CallIntro, ListeningCard, TranscriptPane } from "./Listening";
 
-const pane = { meeting: CALL, now: null, onStop: () => {}, onAllow: () => {}, onClose: () => {} };
+const pane = { meeting: CALL, now: null, onStop: () => {}, onAllow: () => {}, onName: () => {}, onClose: () => {} };
 
 describe("TranscriptPane", () => {
   it("stops a call that is on, and offers notes only afterwards", async () => {
@@ -31,8 +34,8 @@ describe("TranscriptPane", () => {
     expect(onAllow).toHaveBeenCalledWith("them");
   });
 
-  it("doesn't claim to listen while the model downloads", () => {
-    const now = { ...LISTENING, phase: "preparing" as const, download: 38 };
+  it("doesn't claim to listen while the models load", () => {
+    const now = { ...LISTENING, phase: "preparing" as const };
     const meeting = { ...CALL, lines: [] };
     render(
       <>
@@ -41,8 +44,37 @@ describe("TranscriptPane", () => {
       </>,
     );
     expect(screen.getByText("Pip is getting ready")).toBeTruthy();
-    expect(screen.getByText("Getting the speech model, 38%.")).toBeTruthy();
+    expect(screen.getByText("Loading the models.")).toBeTruthy();
     expect(screen.queryByText("Pip is listening")).toBeNull();
+  });
+});
+
+describe("speakers", () => {
+  it("numbers them until the person says who they are", async () => {
+    const onName = vi.fn();
+    const { rerender } = render(<TranscriptPane {...pane} onName={onName} />);
+    expect(screen.queryByRole("button", { name: "You" })).toBeNull();
+    await userEvent.click(screen.getAllByRole("button", { name: "Speaker 2" })[0]);
+    await userEvent.type(screen.getByRole("textbox", { name: "Name for Speaker 2" }), " Theo {Enter}");
+    expect(onName).toHaveBeenCalledExactlyOnceWith(2, "Theo");
+    rerender(<TranscriptPane {...pane} onName={onName} meeting={{ ...CALL, names: NAMES }} />);
+    expect(screen.queryByText(/Speaker/)).toBeNull();
+    expect(screen.queryByText(/Click a name/)).toBeNull();
+    await userEvent.click(screen.getAllByRole("button", { name: "Dana" })[0]);
+    await userEvent.clear(screen.getByRole("textbox"));
+    await userEvent.keyboard("{Enter}");
+    expect(onName).toHaveBeenLastCalledWith(1, "");
+  });
+
+  it("leaves the name alone on Escape, and keeps the transcript open", async () => {
+    const onName = vi.fn();
+    const onClose = vi.fn();
+    render(<TranscriptPane {...pane} onName={onName} onClose={onClose} />);
+    await userEvent.click(screen.getAllByRole("button", { name: "Speaker 1" })[0]);
+    await userEvent.keyboard("Dana{Escape}");
+    expect(onName).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 
@@ -93,5 +125,77 @@ describe("ListenDialog", () => {
     render(<ListenDialog {...props} load={async () => ({ ...SOURCES, problem: "Needs macOS 14.4" })} onStart={async () => {}} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Needs macOS 14.4");
     expect(screen.queryByRole("button", { name: "Start listening" })).toBeNull();
+  });
+});
+
+describe("the models Pip needs first", () => {
+  const props = { open: true, projects: [], projectId: null, onClose: () => {}, onStart: async () => {} };
+  const show = (models: typeof HERE) => act(() => listenModels.set(models));
+  afterEach(() => {
+    act(() => listenModels.set(null));
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("asks for them, follows them to the end, and then asks which call", async () => {
+    const get = vi.spyOn(api, "listenGetModels").mockResolvedValue();
+    const stop = vi.spyOn(api, "listenStopModels").mockResolvedValue();
+    render(<ListenDialog {...props} load={async () => ({ ...SOURCES, models: MISSING })} />);
+    await screen.findByText("Pip needs two models first");
+    expect(screen.queryByRole("button", { name: "Start listening" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Listen without it" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Download 1.1 GB" }));
+    expect(get).toHaveBeenCalledOnce();
+    show(coming(509_571_040));
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
+    show({ ...coming(509_571_040), running: false });
+    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+    show(HERE);
+    expect(screen.getByRole("button", { name: "Start listening" })).toBeTruthy();
+  });
+
+  it("lets a call start without telling people apart, but not without the words", async () => {
+    const models = { ...MISSING, models: [HERE.models[0], MISSING.models[1]] };
+    render(<ListenDialog {...props} load={async () => ({ ...SOURCES, models })} />);
+    await screen.findByText("Pip needs one more model");
+    expect(screen.getByRole("button", { name: "Download 107 MB" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Listen without it" }));
+    expect(screen.getByRole("button", { name: "Start listening" })).toBeTruthy();
+  });
+
+  it("shows in the sidebar until they are here, also after a restart", async () => {
+    const onListen = vi.fn();
+    const get = vi.spyOn(api, "listenGetModels").mockResolvedValue();
+    render(<ListenModelsCard onListen={onListen} />);
+    show(MISSING);
+    expect(screen.queryByRole("status")).toBeNull();
+    show(coming(431e6));
+    expect(screen.getByText("431 MB of 1.1 GB, under a minute left")).toBeTruthy();
+    show({ ...coming(431e6), running: false, error: "Could not reach Hugging Face" });
+    expect(screen.getByText("Could not reach Hugging Face")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(get).toHaveBeenCalledOnce();
+    show(coming(1e9));
+    show(HERE);
+    await userEvent.click(screen.getByRole("button", { name: "Listen to a call" }));
+    expect(onListen).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("stays away once dismissed, until they are downloading again", async () => {
+    render(
+      <>
+        <ListenModelsCard />
+        <DownloadBadge onOpen={() => {}} />
+      </>,
+    );
+    show({ ...coming(431e6), running: false });
+    expect(screen.getByRole("button", { name: /didn't finish downloading/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("button")).toBeNull();
+    show(coming(440e6));
+    expect(screen.getByRole("button", { name: /38%|39%/ })).toBeTruthy();
   });
 });

@@ -56,7 +56,8 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/llama-server"
+      "binaries/llama-server",
+      "binaries/outrein-voices"
     ],
     "category": "DeveloperTool",
     "macOS": {

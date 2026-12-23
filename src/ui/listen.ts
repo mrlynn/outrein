@@ -4,7 +4,8 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type Listening, type Meeting, type MeetingLine } from "../api";
+import { api, type Listening, type ListenModels, type Meeting, type MeetingLine } from "../api";
+import { listenModels } from "./listenModels";
 
 export interface Levels {
   you: number;
@@ -55,8 +56,10 @@ export function useListenEvents(onEnd: (end: ListenEnd) => void) {
       listen<Listening | null>("listen-state", (e) => listening.set(e.payload)),
       listen<Levels>("listen-level", (e) => listening.setLevels(e.payload)),
       listen<ListenEnd>("listen-ended", (e) => onEnd(e.payload)),
+      listen<ListenModels>("listen-models", (e) => listenModels.set(e.payload)),
     ];
     api.listenStatus().then((s) => live && s && listening.set(s)).catch(() => {});
+    api.listenModels().then((m) => live && listenModels.set(m)).catch(() => {});
     return () => {
       live = false;
       offs.forEach((o) => o.then((f) => f()).catch(() => {}));
@@ -71,6 +74,15 @@ export function withLine(lines: MeetingLine[], line: MeetingLine): MeetingLine[]
   let at = lines.length;
   while (at > 0 && lines[at - 1].start > line.start) at--;
   return [...lines.slice(0, at), line, ...lines.slice(at)];
+}
+
+const named = new Set<(chat: string, names: Meeting["names"]) => void>();
+
+/** Says who a speaker is, on every line of the call. An empty name takes it back. */
+export async function nameSpeaker(chat: string, speaker: number, name: string): Promise<void> {
+  await api.listenNameSpeaker(chat, speaker, name);
+  const names = (await api.getMeeting(chat))?.names;
+  if (names) named.forEach((tell) => tell(chat, names));
 }
 
 /** The call written down in this chat, growing while it goes on. */
@@ -102,8 +114,13 @@ export function useMeeting(chat: string | null): Meeting | null {
       }),
     ];
     void load();
+    const renamed = (id: string, names: Meeting["names"]) => {
+      if (id === chat) setMeeting((m) => m && { ...m, names });
+    };
+    named.add(renamed);
     return () => {
       live = false;
+      named.delete(renamed);
       offs.forEach((o) => o.then((f) => f()).catch(() => {}));
     };
   }, [chat]);
@@ -129,10 +146,25 @@ export function useClock(since: number | null): string {
   return stamp(since === null ? 0 : (Date.now() - since) / 1000);
 }
 
-export const speaker = (line: MeetingLine) => (line.who === "you" ? "You" : "Them");
+/**
+ * What people on a call are called: by name once the person has said it, or
+ * "Speaker 1" and so on. One other person is just "Them". The model reads the
+ * same (Labels in listen/mod.rs).
+ */
+export function labels(m: Pick<Meeting, "lines" | "names">): (line: MeetingLine) => string {
+  const several = new Set(m.lines.map((l) => l.speaker).filter((s) => s !== null)).size > 1;
+  return (l) => {
+    if (l.who === "you") return "You";
+    if (l.speaker === null) return "Them";
+    return m.names[l.speaker] ?? (several ? `Speaker ${l.speaker}` : "Them");
+  };
+}
 
 /** The transcript as text to paste. */
-export const transcriptText = (m: Meeting) => m.lines.map((l) => `[${stamp(l.start)}] ${speaker(l)}: ${l.text}`).join("\n");
+export function transcriptText(m: Meeting): string {
+  const label = labels(m);
+  return m.lines.map((l) => `[${stamp(l.start)}] ${label(l)}: ${l.text}`).join("\n");
+}
 
 /** Asks for the notes. How they are laid out goes along with the transcript (listen/meeting.rs), so asking in other words works too. */
 export const NOTES_PROMPT = "Write the notes for this call.";

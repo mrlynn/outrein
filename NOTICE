@@ -24,3 +24,10 @@ The full CMUdict notice is in src-tauri/prosody/CMUDICT-LICENSE.txt.
 This product includes the Source Serif 4 font, licensed under the SIL Open
 Font License, Version 1.1. The license is in
 public/licenses/source-serif-4-OFL.txt.
+
+The app bundles outrein-voices, built from NVIDIA NeMo-Speech.cpp
+(https://github.com/NVIDIA/NeMo-Speech.cpp), Copyright (c) NVIDIA CORPORATION
+& AFFILIATES, licensed under the Apache License, Version 2.0. It includes ggml
+(MIT License, Copyright (c) 2023-2026 The ggml authors) and SentencePiece
+(Apache License, Version 2.0, Copyright Google Inc.). Outrein builds NVIDIA's
+two shared libraries as static ones; see scripts/build-voices.sh.

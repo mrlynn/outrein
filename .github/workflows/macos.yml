@@ -93,6 +93,14 @@ jobs:
           triple=$(rustc -vV | sed -n 's/^host: //p')
           echo "OUTREIN_LLAMA_SERVER=$PWD/src-tauri/binaries/llama-server-$triple" >> "$GITHUB_ENV"
           echo "OUTREIN_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
+      # The program that tells speakers apart on a call.
+      - name: Cache outrein-voices
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/outrein-voices
+          key: voices-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('src-tauri/voices/*', 'scripts/build-voices.sh') }}
+      - name: Build outrein-voices
+        run: VOICES_BUILD_DIR=~/.cache/outrein-voices scripts/build-voices.sh native
       - name: Frontend build
         run: npm run build
       - name: Rust lint

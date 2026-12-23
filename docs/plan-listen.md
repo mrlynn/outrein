@@ -14,6 +14,8 @@ You're on a Zoom or Google Meet call. You ask Pip to listen. Pip writes down bot
 ## In the app now
 
 ![The start panel](listen/app-start.webp)
+![The first time, Pip asks for its two models](listen/app-models.webp)
+![A call going on, with everyone on the other side told apart](listen/app-speakers.webp)
 ![A call going on, with a question about it](listen/app-ask.webp)
 ![The notes, beside the transcript](listen/app-notes.webp)
 
@@ -24,10 +26,24 @@ You're on a Zoom or Google Meet call. You ask Pip to listen. Pip writes down bot
 | A card at the foot of the sidebar on every screen, and "Listening" in the menu bar | |
 | Questions during the call and after it. The transcript goes along with each question, and a call longer than the model's window loses its middle and says so | Long calls written up in parts |
 | **Write the notes**: decided, to do, still open, each with its time | Times you can click, unclear words with playback, the recipe and the project wiki |
-| It stops a minute after the call app lets go of sound | Names for the voices on the other side |
+| Everyone on the other side has a number, and a name once you click it and say who it is | Remembering a voice from one call to the next |
+| It stops a minute after the call app lets go of sound | |
 | A silent side says so, with a button to the right settings page | A warning when the chat model's server is on another machine |
 
 The app keeps no sound, which is stricter than the 24 hours proposed below. Playback of unclear words would need it, so that choice comes back with phase 2.
+
+## How Pip tells voices apart
+
+NVIDIA's [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) (107 MB, up to eight people) hears the other side of the call about a second behind it. A small program that ships in the app runs it: `outrein-voices`, in `src-tauri/voices`, on NVIDIA's own [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp). `npm run voices:build` builds it. Without a build, a stand-in takes its place, and the others stay "Them".
+
+- A stretch of speech waits until the model has heard it to the end, for three seconds at most. Where the speaker changes it's cut in the pause, and each part goes to the speech model by itself (`listen/voices.rs`).
+- When two people talk at once, the line belongs to whoever had the floor.
+- A line nobody could be found for says "Them". So does everyone, when there is only one other person.
+- Your own side is never sorted, because your microphone is only you.
+- Give two speakers the same name and they read as one person. That mends a voice that was taken for two.
+- Numbers and names belong to one call. Nothing about a voice is kept.
+
+The models come from Hugging Face once. The first time you choose **Listen to a call**, Pip says what it needs and how big it is, and the download shows in the panel and at the foot of the sidebar until it's done. It can be stopped, and it carries on after a restart.
 
 ## Why Pip doesn't join as a guest
 
@@ -142,7 +158,7 @@ I'd start with **Qwen3-ASR 0.6B** (Apache 2.0, about 1.0 GB with its audio part 
 
 Those published numbers come from people reading aloud. Real calls are harder: Parakeet v3 gets [16.5% of words wrong on earnings calls](https://github.com/FluidInference/FluidAudio/blob/main/Documentation/Benchmarks.md) in its Core ML version. This is why the unclear words are marked.
 
-**Telling speakers apart** on the other side needs its own model. In the same benchmarks, sorting voices after the call gets about 11% of the time wrong, and doing it live gets 21% to 56% wrong depending on the method. So live lines say "Them", and names come afterwards, with a click to correct them.
+**Telling speakers apart** on the other side needs its own model. In the same benchmarks, sorting voices after the call gets about 11% of the time wrong, and doing it live gets 21% to 56% wrong depending on the method. That was the plan's reason for "Them" during the call. Nemotron 3 Diarization, out since, does it live with [about 10% to 13% wrong on meeting recordings](https://huggingface.co/nvidia/Nemotron-3-Diarization) by NVIDIA's own count, so lines now have speakers as they come.
 
 ## Phases
 
@@ -171,5 +187,7 @@ Go on if the best open model keeps up live and its transcript is good enough to 
 Checked in the source at tag b13581: the transcription endpoint exists, works through the router mode we use, and accepts only the `json` format. Checked in this repository: everything in "How it fits the code".
 
 Checked on an M4 Pro with macOS 26.6: `outrein listen --file` with two computer voices. All six lines were right, 24 seconds of speech took 1.1 seconds, and silence gave no invented words. The Mac also lists the programs using sound, Zoom and Chrome among them. macOS asks its microphone question while the device is being opened, and Core Audio doesn't return until somebody answers.
+
+Telling voices apart, on the same Mac: in two half-minute recordings of real two-person talk, lines went to the right person, except a few words said over somebody else, which went to whoever had the floor. With four computer voices taking turns it mixed up two that sound alike. Half a minute of sound took it about a second.
 
 Not checked: hearing a real app or a microphone, and real people talking. Both need somebody at the Mac to answer the permission questions, which is what [the test](listen/try-it.md) is for.

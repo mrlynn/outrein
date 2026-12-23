@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
+use super::models::{self, Kind, Models};
 use super::{CallApp, Line, Mic, Microphone, Options, Target, Update, Who, meeting};
 use crate::AppState;
 use crate::db::Conversation;
@@ -15,7 +16,7 @@ use crate::error::{AppError, AppResult};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Phase {
-    /// The speech model is downloading or loading.
+    /// The models are loading.
     Preparing,
     Listening,
     /// Stopped, with the last lines on their way.
@@ -30,8 +31,6 @@ pub struct Listening {
     pub phase: Phase,
     /// When listening began, in Unix milliseconds.
     pub since: Option<i64>,
-    /// Percent of the speech model that is here, while it downloads.
-    pub download: Option<u64>,
     /// The last thing worth saying, such as which microphone it uses.
     pub note: Option<String>,
     /// Sides that give only silence, probably for want of permission.
@@ -74,7 +73,8 @@ pub struct Sources {
     pub problem: Option<String>,
     pub apps: Vec<CallApp>,
     pub microphones: Vec<Microphone>,
-    pub model_ready: bool,
+    /// The models Pip needs, and how far they are.
+    pub models: Models,
 }
 
 pub fn sources(state: &AppState) -> Sources {
@@ -82,8 +82,21 @@ pub fn sources(state: &AppState) -> Sources {
         problem: super::problem(),
         apps: super::call_apps(&super::programs().unwrap_or_default()),
         microphones: super::microphones(),
-        model_ready: super::model_ready(&state.data_dir),
+        models: models::state(&state.data_dir),
     }
+}
+
+/// Gets the models that are missing, on its own time, and tells every window
+/// how it goes until they are here.
+pub fn get_models(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        models::get_missing(&state.data_dir, &state.http, |m| {
+            let _ = app.emit("listen-models", m);
+        })
+        .await;
+    });
 }
 
 /// Changes what windows know, and tells them.
@@ -116,6 +129,11 @@ pub fn start(
         _ => "call".into(),
     };
     let state = app.state::<AppState>();
+    if !Kind::Words.is_here(&state.data_dir) {
+        return Err(AppError::Other(
+            "Pip needs the speech model first. Open Listen to a Call to get it.".into(),
+        ));
+    }
     let stop = Arc::new(Notify::new());
     let mut slot = SESSION.lock().unwrap();
     if slot.is_some() {
@@ -141,7 +159,6 @@ pub fn start(
         app: name,
         phase: Phase::Preparing,
         since: None,
-        download: None,
         note: None,
         silent: Vec::new(),
     };
@@ -160,6 +177,7 @@ pub fn start(
         minutes: None,
         out: None,
         keep_audio: None,
+        fetch: false,
         stop,
     };
     tauri::async_runtime::spawn(work(app.clone(), chat.id.clone(), options));
@@ -196,11 +214,11 @@ async fn work(app: AppHandle, id: String, options: Options) {
     let state = app.state::<AppState>();
     let tell = |update: Update| match update {
         Update::Note(n) => change(&app, |s| s.note = Some(n.to_string())),
-        Update::Download(p) => change(&app, |s| s.download = Some(p)),
+        // The app gets the models before a call, not during one.
+        Update::Download(_) => {}
         Update::Started => change(&app, |s| {
             s.phase = Phase::Listening;
             s.since = Some(chrono::Utc::now().timestamp_millis());
-            s.download = None;
             s.note = None;
         }),
         Update::Level { you, them } => {

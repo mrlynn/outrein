@@ -1,14 +1,15 @@
 # Try Listen on a real call
 
-You need macOS 14.4 or later and about 1 GB for the speech model, which downloads the first time.
+You need macOS 14.4 or later and about 1.1 GB for two models: one for the words, one to tell people apart. Pip asks for them the first time.
 
 ## In the app
 
 1. Join the call, and tell the others you're writing it down. In some places you need their yes.
-2. Choose **Listen to a call** on Home, in ⌘K or in the menu bar. The app that is on a call is already picked. Check the microphone, and press **Start listening**.
+2. Choose **Listen to a call** on Home, in ⌘K or in the menu bar. The app that is on a call is already picked. The first time, press **Download** and wait for the two models. Then check the microphone, and press **Start listening**.
 3. macOS asks two questions the first time, for the microphone and for recording sound. Allow both.
 4. Lines appear a second or two after somebody pauses. Ask about the call in the chat whenever you like.
-5. Press **Stop**, then **Write the notes**. Leaving the call stops it too, after a minute.
+5. With several people on the other side, lines say Speaker 1, Speaker 2 and so on. Click one to give it a name; it changes on every line and in the notes.
+6. Press **Stop**, then **Write the notes**. Leaving the call stops it too, after a minute.
 
 A copy of Outrein you built yourself is a new app to macOS after each build, so it can ask again. In `npm run tauri dev` the questions may come in the terminal's name.
 
@@ -46,7 +47,7 @@ Use `--app safari` in Safari, or `--app meet` for any browser. It hears every ta
 
 ## What to look at
 
-- **Both sides are there**, under You and Them.
+- **Both sides are there**, under You, and Speaker 1, Speaker 2 and so on (Them, if it isn't clear who spoke).
 - **Which words are wrong.** Names and product words matter most. The sound files let us count, and try other speech models on the same call.
 - **`usualWait` and `longestWait`** in the report: seconds from the end of a sentence to its line. If they grow during the call, the Mac isn't keeping up. Try one call with your chat model busy.
 - **`echoes`**, if you try it on speakers: your microphone hears the others, and copies of their lines are dropped.

@@ -1,0 +1,4 @@
+# NVIDIA NeMo-Speech.cpp release that outrein-voices is built from.
+# Bump both lines together; scripts/build-voices.sh checks the commit.
+tag=v0.4.0
+commit=0ebf18b708e45a699177cb90814f81217eb0e598
