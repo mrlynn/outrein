@@ -116,7 +116,7 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 
 | Part | Change |
 | --- | --- |
-| `profiles` table | Migration v44 adds tagline, look and greeting. Tone, example lines and the job kit come with phase 2. Listen also plans v44, so it takes the next number if this lands first |
+| `profiles` table | Migration v45 adds tagline, look and greeting. Tone, example lines and the job kit come with phase 2 |
 | `messages` table | The assistant's id and name on each reply, so a handover keeps its history |
 | `HomeView.tsx` | The row of birds beside Pip's spot |
 | `Composer.tsx` | A name button and menu, replacing Tools › Assistant |

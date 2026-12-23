@@ -88,8 +88,12 @@ import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
 import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
+import { ListenDialog } from "./components/ListenDialog";
+import { CallIntro, TranscriptPane } from "./components/Listening";
+import { listening, NOTES_PROMPT, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
+import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import type { NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
@@ -199,7 +203,9 @@ type CommandId =
   | "go-journal"
   | "see-releases"
   | "settings-models"
-  | "go-to-sleep";
+  | "go-to-sleep"
+  | "listen"
+  | "show-call";
 
 /** Palette entries hidden with Lab and learning. */
 const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
@@ -345,7 +351,13 @@ export default function App() {
   /** Whether the files pane is open beside the chat. Kept across launches. */
   const [filesOpen, setFilesOpen] = useState(localStorage.getItem(FILES_PANE_KEY) === "true");
   useEffect(() => localStorage.setItem(FILES_PANE_KEY, String(filesOpen)), [filesOpen]);
+  // A call's transcript takes the pane's place until it is hidden or a file opens.
+  const [transcriptOpen, setTranscriptOpen] = useState(true);
+  const meeting = useMeeting(selectedId);
+  const call = useListening();
+  const [listenDialog, setListenDialog] = useState(false);
   const showFile = useCallback((ref: ArtifactRef) => {
+    setTranscriptOpen(false);
     setArtifact(ref);
     setFilesOpen(true);
   }, []);
@@ -505,6 +517,16 @@ export default function App() {
       unlisten.then((f) => f()).catch(() => {});
     };
   }, [loadConversations]);
+  // A call that ended on its own, or never got going, says why.
+  const onListenEnd = useCallback(
+    (end: ListenEnd) => {
+      if (end.removed && selectedIdRef.current === end.conversationId) setSelectedId(null);
+      if (end.error) setError(`Pip stopped listening: ${end.error}`);
+      void loadConversations();
+    },
+    [loadConversations],
+  );
+  useListenEvents(onListenEnd);
   // Coming back to the app clears the mark on the chat that is open.
   useEffect(() => {
     const onFocus = () => {
@@ -1322,6 +1344,22 @@ export default function App() {
     setCompareKey((k) => k + 1);
     setError(null);
   };
+  /** The start panel, or the call Pip is on already. */
+  const openListen = () => {
+    const on = listening.get();
+    if (on) showCall(on.conversationId);
+    else setListenDialog(true);
+  };
+  const showCall = (id: string) => {
+    selectChat(id);
+    setTranscriptOpen(true);
+  };
+  const startListening = async (how: { target: string | null; mic: string | null; project: string | null }) => {
+    const conv = await api.listenStart({ ...how, model: model || null });
+    setListenDialog(false);
+    setConversations((cs) => [conv, ...cs]);
+    showCall(conv.id);
+  };
   const startRecipe = async (
     recipe: RecipeInfo,
     mode: "preview" | "full",
@@ -1586,6 +1624,13 @@ export default function App() {
     scroll.pin();
     run.send(withModel, prompt, useTools).catch((e) => setError(String(e))).finally(loadConversations);
   };
+  /** Notes come from the transcript alone, so no tools. */
+  const writeNotes = () => {
+    if (!model || busy || !selectedId) return;
+    setError(null);
+    scroll.pin();
+    run.send(model, NOTES_PROMPT, false).catch((e) => setError(String(e))).finally(loadConversations);
+  };
   const continueRun = () => sendAs(model, CONTINUE_PROMPT);
 
   /** Sends a turn again from one of the user's messages, as a new version. */
@@ -1659,6 +1704,13 @@ export default function App() {
     const mode = !!profile?.planFirst === wantPlan ? null : wantPlan;
     if (mode !== planMode) void setPlanMode(mode);
   };
+  const showTranscript = !!meeting && transcriptOpen;
+  const filesShown = filesOpen && !showTranscript;
+  const toggleFiles = () => {
+    // Behind the transcript the files pane is out of sight, so this shows it.
+    setFilesOpen((o) => showTranscript || !o);
+    if (showTranscript) setTranscriptOpen(false);
+  };
   const actions: Record<CommandId, () => void> = {
     "new-chat": newChat,
     "new-comparison": newComparison,
@@ -1675,7 +1727,7 @@ export default function App() {
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
     "toggle-files": () => {
       go("chat");
-      setFilesOpen((o) => !o);
+      toggleFiles();
     },
     stop: () => run.stop(),
     "focus-composer": focusComposer,
@@ -1711,6 +1763,8 @@ export default function App() {
     },
     "settings-models": () => openSettings("models"),
     "go-to-sleep": () => setSleepDialog(true),
+    listen: openListen,
+    "show-call": openListen,
   };
   const labRef = useRef(lab);
   labRef.current = lab;
@@ -1762,12 +1816,23 @@ export default function App() {
       {
         id: "a-files",
         section: "Actions",
-        title: filesOpen ? "Hide Files Pane" : "Show Files Pane",
+        title: filesShown ? "Hide Files Pane" : "Show Files Pane",
         hint: "⌃⌘I",
         icon: <FilesPaneIcon />,
         keywords: "artifacts preview viewer right panel diff images attachments library",
-        run: () => setFilesOpen((o) => !o),
+        run: toggleFiles,
       },
+      {
+        id: "a-listen",
+        section: "Actions",
+        title: call ? "Show the Call Pip Is Hearing" : "Listen to a Call…",
+        icon: <WaveIcon />,
+        keywords: "zoom google meet teams facetime meeting transcribe transcript notes record listen microphone",
+        run: openListen,
+      },
+      ...(call
+        ? [{ id: "a-listen-stop", section: "Actions" as const, title: "Stop Listening", icon: <StopIcon />, keywords: "call meeting transcript end", run: () => void api.listenStop() }]
+        : []),
       {
         id: "a-sleep",
         section: "Actions",
@@ -1975,7 +2040,7 @@ export default function App() {
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, busy, lab, projects, projectPage, appearanceNow, panels, ratchetOv],
+    [models, model, profiles, conversations, useTools, chatMode, sidebarOpen, filesOpen, showTranscript, call, draftProjectId, busy, lab, projects, projectPage, appearanceNow, panels, ratchetOv],
   );
   const visibleCommands = lab ? commands : commands.filter((c) => !PALETTE_LAB_ONLY.has(c.id));
 
@@ -1991,7 +2056,7 @@ export default function App() {
     }
   };
   const rate = run.liveRate ?? run.stats?.tokensPerSecond ?? null;
-  const empty = run.messages.length === 0 && !busy;
+  const empty = run.messages.length === 0 && !busy && !meeting;
 
   /** The project the open chat belongs to, for the files pane's project list. */
   const chatProject = useMemo(() => {
@@ -2147,7 +2212,9 @@ export default function App() {
             ? "Choose a model to start"
             : goalMode
               ? "Describe the goal and how to check it's done. Send opens the Goal dialog."
-              : empty
+              : meeting
+                ? "Ask about the call"
+                : empty
                 ? draftProject
                   ? `Ask ${profile ? `${profile.name} ` : ""}about ${draftProject.name}…`
                   : profile
@@ -2299,6 +2366,7 @@ export default function App() {
     ) : null;
   const homeActions: QuickAction[] = [
     { id: "compare", label: "Compare models", icon: <BalanceIcon />, onClick: newComparison },
+    { id: "listen", label: call ? "Show the call" : "Listen to a call", icon: <WaveIcon />, onClick: openListen },
     ...(reviewThread
       ? [{ id: "review", label: "Review changes", icon: <ForkIcon />, onClick: () => openProject(reviewThread.projectId) }]
       : []),
@@ -2551,22 +2619,39 @@ export default function App() {
                 </Menu>
               </>
             )}
-            {section === "chat" && view === "chat" && !pageProject && !empty && (
-              <Tooltip title={filesOpen ? "Hide files (⌃⌘I)" : `Show files${paneFiles.length ? ` · ${paneFiles.length}` : ""} (⌃⌘I)`}>
+            {section === "chat" && view === "chat" && !pageProject && meeting && (
+              <Tooltip title={showTranscript ? "Hide the transcript" : "Show the transcript"}>
                 <IconButton
                   size="small"
-                  onClick={() => setFilesOpen((o) => !o)}
-                  aria-label={filesOpen ? "Hide files" : "Show files"}
-                  aria-pressed={filesOpen}
+                  onClick={() => setTranscriptOpen(!showTranscript)}
+                  aria-label={showTranscript ? "Hide transcript" : "Show transcript"}
+                  aria-pressed={showTranscript}
+                  sx={{
+                    color: showTranscript ? "var(--oh-accent)" : "var(--oh-label-2)",
+                    bgcolor: showTranscript ? "var(--oh-accent-soft)" : "transparent",
+                    "&:hover": { bgcolor: showTranscript ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
+                  }}
+                >
+                  <WaveIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {section === "chat" && view === "chat" && !pageProject && !empty && (
+              <Tooltip title={filesShown ? "Hide files (⌃⌘I)" : `Show files${paneFiles.length ? ` · ${paneFiles.length}` : ""} (⌃⌘I)`}>
+                <IconButton
+                  size="small"
+                  onClick={toggleFiles}
+                  aria-label={filesShown ? "Hide files" : "Show files"}
+                  aria-pressed={filesShown}
                   sx={{
                     position: "relative",
-                    color: filesOpen ? "var(--oh-accent)" : "var(--oh-label-2)",
-                    bgcolor: filesOpen ? "var(--oh-accent-soft)" : "transparent",
-                    "&:hover": { bgcolor: filesOpen ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
+                    color: filesShown ? "var(--oh-accent)" : "var(--oh-label-2)",
+                    bgcolor: filesShown ? "var(--oh-accent-soft)" : "transparent",
+                    "&:hover": { bgcolor: filesShown ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
                   }}
                 >
                   <FilesPaneIcon fontSize="small" sx={{ transform: "scaleX(-1)" }} />
-                  {!filesOpen && paneFiles.some((f) => f.group === "chat") && (
+                  {!filesShown && paneFiles.some((f) => f.group === "chat") && (
                     <Box
                       aria-hidden
                       sx={{ position: "absolute", top: 5, right: 5, width: 6, height: 6, borderRadius: "50%", bgcolor: "var(--oh-accent)", boxShadow: "0 0 0 1.5px var(--oh-content)" }}
@@ -2996,6 +3081,9 @@ export default function App() {
                   {error}
                 </InlineNote>
               )}
+              {meeting && run.messages.length === 0 && !busy && (
+                <CallIntro meeting={meeting} now={call?.conversationId === meeting.conversationId ? call : null} onNotes={writeNotes} canWrite={!!model} />
+              )}
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
                   <AssistantInk who={profile}>
@@ -3095,7 +3183,18 @@ export default function App() {
                 onClose={() => setOpenPanel(null)}
               />
             )}
-            {!openPanel && filesOpen && !empty && !recipeView && (
+            {!openPanel && meeting && showTranscript && (
+              <TranscriptPane
+                key={meeting.conversationId}
+                meeting={meeting}
+                now={call?.conversationId === meeting.conversationId ? call : null}
+                onStop={() => void api.listenStop()}
+                onAllow={(who) => void api.listenAllow(who).catch((e: unknown) => setError(String(e)))}
+                onClose={() => setTranscriptOpen(false)}
+                onNotes={run.messages.length > 0 && !busy ? writeNotes : undefined}
+              />
+            )}
+            {!openPanel && filesShown && !empty && !recipeView && (
               <FilesPane
                 artifact={artifact}
                 messages={run.messages}
@@ -3369,6 +3468,14 @@ export default function App() {
         wikiPages={deletingProject?.wikiPages ?? 0}
         onClose={() => setDeletingProject(null)}
         onDelete={deleteProject}
+      />
+      <ListenDialog
+        open={listenDialog}
+        load={api.listenSources}
+        projects={projects}
+        projectId={projectPage ?? current?.projectId ?? draftProjectId ?? null}
+        onClose={() => setListenDialog(false)}
+        onStart={startListening}
       />
       <GoToSleepDialog
         open={sleepDialog}

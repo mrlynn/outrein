@@ -240,6 +240,11 @@ pub fn parse_prefs(stored: StoredPrefs<'_>) -> Prefs {
     }
 }
 
+/// About how many characters fit in this many tokens.
+pub fn chars_for(tokens: u32) -> usize {
+    tokens as usize * CHARS_PER_TOKEN
+}
+
 pub fn estimate_tokens(text: &str) -> u32 {
     let chars = text.chars().count();
     if chars == 0 {
@@ -311,7 +316,7 @@ pub fn input_budget_for(prefs: Prefs) -> u32 {
     }
 }
 
-fn is_tool_output(m: &ChatMessage) -> bool {
+pub(crate) fn is_tool_output(m: &ChatMessage) -> bool {
     m.role == "tool" || (m.role == "user" && m.content.contains("<tool_result"))
 }
 

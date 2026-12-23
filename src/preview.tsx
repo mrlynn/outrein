@@ -33,8 +33,13 @@ import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_TRACES } from "./runs/fixture";
 import { MessageList } from "./components/MessageList";
+import { CallIntro, TranscriptPane } from "./components/Listening";
+import { ListenDialog } from "./components/ListenDialog";
+import { CALL, LISTENING, NOTES, SOURCES } from "./listen.fixture";
+import { listening, NOTES_PROMPT } from "./ui/listen";
 import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
+import GraphicEqRounded from "@mui/icons-material/GraphicEqRounded";
 import VerticalSplitOutlined from "@mui/icons-material/VerticalSplitOutlined";
 import { SearchDialog } from "./components/SearchDialog";
 import { CommandPalette } from "./components/CommandPalette";
@@ -1257,6 +1262,59 @@ const FILES_LIBRARY: LibraryItem[] = [
   { kind: "image", name: "receipt-scan.png", path: "receipt-scan.png", chatId: "other-chat-2", chatTitle: "Scan a receipt", when: null, pinned: false, size: 90000, summary: "", edits: 1 },
 ];
 
+type ListenScreen = "listen-start" | "listen-first" | "listen-live" | "listen-ask" | "listen-denied" | "listen-after" | "listen-notes";
+
+/** A call's chat: `listen-first` downloads the model, `listen-denied` has a microphone macOS keeps shut. */
+function ListenPreview({ screen }: { screen: ListenScreen }) {
+  const over = screen === "listen-after" || screen === "listen-notes" || screen === "listen-start";
+  const first = screen === "listen-first";
+  const now = over
+    ? null
+    : {
+        ...LISTENING,
+        phase: first ? ("preparing" as const) : ("listening" as const),
+        since: first ? null : Date.now() - 1_450_000,
+        download: first ? 38 : null,
+        silent: screen === "listen-denied" ? (["you"] as const).slice() : [],
+      };
+  useEffect(() => {
+    listening.set(now);
+    listening.setLevels({ you: 0.1, them: 0.85 });
+    return () => listening.set(null);
+    // Once for each screen: `now` is new on every render.
+  }, [screen]);
+  const meeting = {
+    ...CALL,
+    live: !over,
+    lines: first ? [] : screen === "listen-denied" ? CALL.lines.filter((l) => l.who === "them") : CALL.lines,
+  };
+  const chat = (question: string, answer: string) => [
+    { ...IMAGE_CHAT[0], id: "lu", content: question, images: null, attachments: null },
+    { ...IMAGE_CHAT[1], id: "la", model: "ollama::gemma3:12b", content: answer, toolCalls: null },
+  ];
+  const messages =
+    screen === "listen-ask"
+      ? chat("What date did we land on for the beta?", "January 20. It was the 13th first, and then you gave it an extra week because notarizing took so long. [19:17] [19:26]")
+      : screen === "listen-notes"
+        ? chat(NOTES_PROMPT, NOTES)
+        : [];
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
+      <ScreenFrame
+        title="Zoom call, Wed Dec 23, 2:02 PM"
+        active
+        column
+        footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Ask about the call" modelControl={<ComposerModelButton name="Gemma 3 12B" onClick={() => {}} />} />}
+      >
+        {messages.length === 0 && <CallIntro meeting={meeting} now={now} onNotes={() => {}} canWrite />}
+        <MessageList messages={messages} streamingText={null} streamingModel="ollama::gemma3:12b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
+      </ScreenFrame>
+      <TranscriptPane meeting={meeting} now={now} onStop={() => {}} onAllow={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
+      <ListenDialog open={screen === "listen-start"} load={async () => SOURCES} projects={PREVIEW_PROJECTS} projectId={null} onClose={() => {}} onStart={async () => {}} />
+    </Box>
+  );
+}
+
 function FilesPreview({ screen }: { screen: "files" | "files-changes" | "files-image" | "files-empty" }) {
   const messages = screen === "files-empty" ? ARTIFACT_CHAT.slice(0, 1).map((m) => ({ ...m, attachments: null })) : FILES_CHAT;
   const first: ArtifactRef | null =
@@ -1775,6 +1833,7 @@ type Screen =
   | "files-changes"
   | "files-image"
   | "files-empty"
+  | ListenScreen
   | "update-ready"
   | "update-sheet"
   | "update-settings"
@@ -1996,6 +2055,13 @@ function screenFromHash(): Screen {
     case "files-changes":
     case "files-image":
     case "files-empty":
+    case "listen-start":
+    case "listen-first":
+    case "listen-live":
+    case "listen-ask":
+    case "listen-denied":
+    case "listen-after":
+    case "listen-notes":
     case "sleep":
     case "sleep-dream":
     case "drowsy":
@@ -2180,6 +2246,13 @@ function sectionFor(screen: Screen): Section {
     case "files-changes":
     case "files-image":
     case "files-empty":
+    case "listen-start":
+    case "listen-first":
+    case "listen-live":
+    case "listen-ask":
+    case "listen-denied":
+    case "listen-after":
+    case "listen-notes":
     case "sleep":
     case "sleep-dream":
     case "drowsy":
@@ -2666,6 +2739,7 @@ function HomeScreen() {
       }
       actions={[
         { id: "compare", label: "Compare models", icon: <BalanceRounded />, onClick: () => {} },
+        { id: "listen", label: "Listen to a call", icon: <GraphicEqRounded />, onClick: () => {} },
         { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
       ]}
       dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => {} }}
@@ -3916,6 +3990,7 @@ function PreviewScreens() {
         {screen.startsWith("files") && (
           <FilesPreview screen={screen as "files" | "files-changes" | "files-image" | "files-empty"} />
         )}
+        {screen.startsWith("listen-") && <ListenPreview screen={screen as ListenScreen} />}
         {screen === "remember" && (
           <ScreenFrame
             title="Planting plan"

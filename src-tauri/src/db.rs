@@ -792,7 +792,27 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX idx_ratchet_items_everywhere ON ratchet_items(dedupe) WHERE project_id IS NULL;
     COMMIT;
     "#,
-    // v44: assistants you can recognise (a line about them, a bird, a greeting),
+    // v44: calls Pip wrote down (listen/meeting.rs). A call is a chat with a
+    // transcript beside it, and goes when the chat goes.
+    r#"
+    CREATE TABLE meetings (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+        app             TEXT NOT NULL,
+        live            INTEGER NOT NULL,
+        started_at      TEXT NOT NULL,
+        seconds         REAL NOT NULL DEFAULT 0
+    );
+    CREATE TABLE meeting_lines (
+        id              INTEGER PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES meetings(conversation_id) ON DELETE CASCADE,
+        who             TEXT NOT NULL,
+        start           REAL NOT NULL,
+        end             REAL NOT NULL,
+        text            TEXT NOT NULL
+    );
+    CREATE INDEX idx_meeting_lines ON meeting_lines(conversation_id, start);
+    "#,
+    // v45: assistants you can recognise (a line about them, a bird, a greeting),
     // and who wrote each reply. The name is kept so an old reply still says it
     // after the assistant is renamed or deleted.
     r#"

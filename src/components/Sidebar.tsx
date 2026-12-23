@@ -22,6 +22,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
+import { ListeningCard } from "./Listening";
 import { DownloadCard } from "./DownloadCard";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
@@ -974,6 +975,7 @@ export function Sidebar({
         )}
       </Box>
 
+      <ListeningCard onOpen={onSelect} onStop={() => void api.listenStop()} />
       <DownloadCard onChat={onChatWith} />
       <Box
         sx={{
