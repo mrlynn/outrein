@@ -3,6 +3,7 @@ import type { NewsSettings, NewsFeed } from "./morning/news";
 import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { TokenLens } from "./tokens/lens";
+import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
@@ -3551,6 +3552,9 @@ export const api = {
       message: string | null;
     }>("download_update"),
   installUpdate: () => invoke<void>("install_update"),
+  cliStatus: () => invoke<CliStatus>("cli_status"),
+  installCliTool: (user: boolean) => invoke<CliStatus>("install_cli_tool", { user }),
+  uninstallCliTool: () => invoke<CliStatus>("uninstall_cli_tool"),
   updaterBusy: () => invoke<{ busy: boolean; message: string | null }>("updater_busy"),
   listMessages: (conversationId: string) =>
     invoke<Message[]>("list_messages", { conversationId }),

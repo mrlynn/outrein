@@ -6,6 +6,8 @@ Run interactive coding conversations in the existing Outrein executable:
 cargo run --manifest-path src-tauri/Cargo.toml -- tui --model ollama::YOUR_MODEL
 # Or, after installing a build containing the TUI:
 /Applications/Outrein.app/Contents/MacOS/outrein tui --model ollama::YOUR_MODEL
+# After Outrein › Install Command Line Tool…:
+# outrein tui --model ollama::YOUR_MODEL
 ```
 
 Run `outrein tui` without a model flag to start with the searchable model picker. Use `outrein list models` to find model keys for a direct launch. `tui --help` lists flags. Terminal flags follow `tui`; existing headless commands and bare desktop launch are unchanged. This preview targets macOS and still builds with Tauri.

@@ -10,6 +10,8 @@ import { notifyEnabled, setNotifyEnabled } from "../notify";
 import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
 import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
+import { CommandLineSetting } from "./CommandLineSetting";
+import type { CliStatus } from "../cli/status";
 
 function Setting({
   id,
@@ -186,7 +188,13 @@ function AppearanceSetting() {
 }
 
 /** Settings › General: switches that shape the whole app. */
-export function GeneralSection() {
+export function GeneralSection({
+  cliPreview,
+  onCliInstalled,
+}: {
+  cliPreview?: CliStatus;
+  onCliInstalled?: (status: CliStatus) => void;
+} = {}) {
   const { lab, setLab } = useFeatures();
   const [autoTitles, setAutoTitles] = useState(true);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled);
@@ -212,6 +220,7 @@ export function GeneralSection() {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <AppearanceSetting />
+      <CommandLineSetting previewStatus={cliPreview} onInstalled={onCliInstalled} />
       <PipGallery />
       <Setting
         id="plates-switch-help"

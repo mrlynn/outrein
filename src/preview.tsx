@@ -77,6 +77,8 @@ import { GitSection } from "./components/GitSection";
 import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { UpdateSheet } from "./components/UpdateSheet";
+import { CliSheet } from "./components/CliSheet";
+import { CLI_PREVIEW_INSTALLED } from "./cli/status";
 import { TestView } from "./components/TestView";
 import { PredictionFlow } from "./components/PredictionFlow";
 import { LIBRARY_CARDS, SAMPLE_BOARD, SAMPLE_CARD, SAMPLE_PACKS } from "./cards/fixture";
@@ -1771,7 +1773,9 @@ type Screen =
   | "files-empty"
   | "update-ready"
   | "update-sheet"
-  | "update-settings";
+  | "update-settings"
+  | "cli-settings"
+  | "cli-installed";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -1935,6 +1939,8 @@ function screenFromHash(): Screen {
     case "update-ready":
     case "update-sheet":
     case "update-settings":
+    case "cli-settings":
+    case "cli-installed":
     case "versions":
     case "rendering":
     case "find":
@@ -1997,6 +2003,8 @@ function screenFromHash(): Screen {
     case "update-ready":
     case "update-sheet":
     case "update-settings":
+    case "cli-settings":
+    case "cli-installed":
     case "explore":
     case "hub-device":
     case "releases":
@@ -2115,6 +2123,8 @@ function sectionFor(screen: Screen): Section {
     case "update-ready":
     case "update-sheet":
     case "update-settings":
+    case "cli-settings":
+    case "cli-installed":
     case "versions":
     case "rendering":
     case "find":
@@ -4272,7 +4282,22 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
-        {(screen === "settings" || screen === "update-settings") && <SettingsDialog open onClose={() => {}} workspace={null} />}
+        {(screen === "settings" || screen === "update-settings" || screen === "cli-settings") && (
+          <SettingsDialog open onClose={() => {}} workspace={null} />
+        )}
+        {screen === "cli-installed" && (
+          <CliSheet
+            open
+            mode="confirm"
+            status={CLI_PREVIEW_INSTALLED}
+            working={false}
+            error={null}
+            onClose={() => {}}
+            onInstall={() => {}}
+            onInstallUser={() => {}}
+            onFix={() => {}}
+          />
+        )}
         {screen === "update-sheet" && (
           <UpdateSheet
             open
@@ -4288,7 +4313,7 @@ function PreviewScreens() {
             onRestart={() => {}}
           />
         )}
-        {(screen === "chat" || screen === "settings" || screen === "update-ready" || screen === "update-sheet" || screen === "update-settings") && (
+        {(screen === "chat" || screen === "settings" || screen === "update-ready" || screen === "update-sheet" || screen === "update-settings" || screen === "cli-settings" || screen === "cli-installed") && (
           <ScreenFrame
             title="What is 17 × 23?"
             active

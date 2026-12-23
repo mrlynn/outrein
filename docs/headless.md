@@ -2,10 +2,24 @@
 
 The app's own binary doubles as a command-line tool. When its first argument is `run`, `probes`, `lab`, `card` or `list`, it runs headless and prints JSON instead of opening a window. It uses the same database as the app, so runs, probe sessions, Lab experiments and cards it makes show up in Runs, Test and Cards.
 
-```sh
-# Put it on your PATH once
-ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein
+In the app, choose **Outrein › Install Command Line Tool…**. That adds `/usr/local/bin/outrein` as a link to this copy of the app, so later updates in the same place keep working. If macOS needs an administrator password, it asks. You can also install for this user only, at `~/.local/bin/outrein`. Settings › General shows whether the command is installed.
 
+The same install is available from a terminal:
+
+```sh
+# After the app is in Applications, from the copy inside the bundle
+/Applications/Outrein.app/Contents/MacOS/outrein install-cli
+# No administrator password: ~/.local/bin/outrein
+/Applications/Outrein.app/Contents/MacOS/outrein install-cli --user
+```
+
+If you prefer to make the link yourself:
+
+```sh
+ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein
+```
+
+```sh
 # During development
 cargo run --manifest-path src-tauri/Cargo.toml -- list models
 ```
@@ -33,6 +47,8 @@ A second binary would have to be shipped as a Tauri sidecar, built per target tr
 | `ratchet run PROJECT`, `ratchet status PROJECT`, `ratchet apply\|discard CYCLE`, `ratchet stop`, `ratchet digest PROJECT [--days N]`, `ratchet nightly PROJECT on\|off` | Ratchet cycles: a settings change (tune) or a code change on a branch (fix, tool), measured against the current build, then waiting for you. See [Cycles](ratchet-cycle.md). |
 | `fitness --baseline BIN --candidate BIN -m MODEL` | Compares two builds on the bench, tier by tier, and says whether to keep the candidate. See [Fitness](fitness.md). |
 | `prove [--models a,b] [--repeats N] [--suite quick\|full] [--out DIR]` | Runs each model twice, Baseline and Adaptive, and writes a plain report. See [Before and after](adaptive-harness/proof.md). |
+| `install-cli [--user]` | Puts `outrein` on PATH as a link to this app. `--user` writes `~/.local/bin/outrein` and needs no administrator password. Prints plain status. If `/usr/local/bin` needs administrator rights and this is not a terminal, it prints the `sudo` command instead of asking. |
+| `uninstall-cli` | Removes the `outrein` link only when it points at an Outrein binary. Never deletes a different file at that path. |
 | `sleep -m MODEL` | Runs a real Sleep night, the same one the app runs: memory changes wait in the Dream Journal for Morning review, and facts go into the wikis of projects that have one turned on. Prints the night's journal entry, whose `night.status` says done, woken or failed. |
 | `sleep --dry-run -m MODEL` | Sleep mode, Phase 0: reads recent chats, memories and projects and prints the memory and wiki changes a night would propose, with timings. Writes nothing. See [Sleep Phase 0](#sleep-phase-0). |
 

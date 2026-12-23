@@ -50,6 +50,7 @@ import { StepLimitSection } from "./StepLimitSection";
 import { FoldersSection } from "./FoldersSection";
 import { McpServersSection } from "./McpServersSection";
 import { PluginsSection } from "./PluginsSection";
+import type { CliStatus } from "../cli/status";
 
 interface Props {
   open: boolean;
@@ -57,6 +58,7 @@ interface Props {
   workspace: string | null;
   /** The page to open on. General when left out. */
   initialTab?: SettingsTab;
+  onCliInstalled?: (status: CliStatus) => void;
 }
 
 const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
@@ -93,7 +95,7 @@ function SectionHeading({ id, children, first }: { id: string; children: string;
   );
 }
 
-export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) {
+export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
@@ -279,7 +281,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
         ))}
       </Box>
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
-        {tab === "general" && <GeneralSection />}
+        {tab === "general" && <GeneralSection onCliInstalled={onCliInstalled} />}
         {tab === "memory" && <MemorySection />}
         {tab === "models" && (
           <>
