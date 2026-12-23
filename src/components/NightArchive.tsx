@@ -247,7 +247,7 @@ export function NightArchive({
               {day.label}
             </Typography>
             {pending > 0 && (
-              <Box component="span" sx={{ px: 0.5, borderRadius: 9, bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", fontSize: 12 }}>
+              <Box component="span" sx={{ px: 0.5, borderRadius: 9, bgcolor: "var(--oh-lamp-mark)", color: "#1d1200", fontWeight: 600, fontSize: 12 }}>
                 {pending}
               </Box>
             )}
@@ -278,7 +278,7 @@ export function NightArchive({
                     {runTimeLabel(night)}
                   </Typography>
                   {night.pending > 0 && (
-                    <Box component="span" sx={{ px: 0.5, borderRadius: 9, bgcolor: "var(--oh-accent)", color: "var(--oh-on-accent)", fontSize: 12 }}>
+                    <Box component="span" sx={{ px: 0.5, borderRadius: 9, bgcolor: "var(--oh-lamp-mark)", color: "#1d1200", fontWeight: 600, fontSize: 12 }}>
                       {night.pending}
                     </Box>
                   )}

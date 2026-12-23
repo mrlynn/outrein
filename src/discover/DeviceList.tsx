@@ -152,7 +152,7 @@ export function DeviceDetail({
 
   return (
     <Box component="section" aria-label={pick.model.name} sx={{ flex: 1, minWidth: 0, overflowY: "auto", px: 4, pt: 2, pb: 6 }}>
-      <Typography component="h2" sx={{ fontSize: 26, fontWeight: 600, letterSpacing: "-0.02em", lineHeight: 1.2, mb: 1, overflowWrap: "anywhere" }}>
+      <Typography component="h2" className="oh-display" sx={{ fontSize: 28, fontWeight: 600, letterSpacing: "-0.02em", lineHeight: 1.2, mb: 1, overflowWrap: "anywhere" }}>
         {pick.model.name}
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2.5, fontSize: 15, color: "var(--oh-label-2)" }}>

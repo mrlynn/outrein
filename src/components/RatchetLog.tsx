@@ -15,7 +15,7 @@ const MARK = {
 } as const;
 
 function Mark({ state, live }: { state: RatchetLogLine["state"]; live: boolean }) {
-  if (state === "running" && live) return <CircularProgress size={11} aria-label="Running" sx={{ color: "var(--oh-accent)" }} />;
+  if (state === "running" && live) return <CircularProgress size={11} aria-label="Running" sx={{ color: "var(--oh-lamp-mark)" }} />;
   if (!state) return null;
   // Still open in a cycle that is over: it was cut off.
   const m = state === "running" ? { sign: "–", label: "Cut off", color: "var(--oh-label-3)" } : MARK[state];

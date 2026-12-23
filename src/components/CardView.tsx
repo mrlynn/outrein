@@ -50,7 +50,7 @@ export function CardView({
   const max = Math.max(1, ...card.chart.map((bar) => bar.value));
   return (
     <Box component="article" className="oh-experiment-card" aria-label={card.title}>
-      <Typography sx={{ fontSize: 13, fontWeight: 650, letterSpacing: "0.04em", color: "var(--oh-accent)", textTransform: "uppercase" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)" }}>
         {kindLabel(card.kind)} · {formatWhen(card.createdAt)}
       </Typography>
       <Typography component="h2" sx={{ fontFamily: "var(--oh-font-display)", fontSize: 30, fontWeight: 650, letterSpacing: "-0.02em", mt: 0.5, lineHeight: 1.15 }}>

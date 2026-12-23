@@ -1,6 +1,6 @@
 import { pipMark } from "./pipMark";
 
-export const wordmarkFont = 'Georgia, "Times New Roman", serif';
+export const wordmarkFont = "var(--oh-font-display)";
 
 export function Logo({ size = 26, title = "Outrein" }: { size?: number; title?: string }) {
   return (

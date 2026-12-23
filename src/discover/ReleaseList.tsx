@@ -252,7 +252,7 @@ function ReleaseRow({
         }}
       >
         <Box sx={{ width: 40, flexShrink: 0, textAlign: "center", lineHeight: 1 }} aria-hidden>
-          <Typography sx={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-label-2)" }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
             {date.month}
           </Typography>
           <Typography sx={{ fontSize: 22, fontWeight: 500, fontVariantNumeric: "tabular-nums", color: "var(--oh-label)" }}>{date.day}</Typography>
@@ -266,7 +266,7 @@ function ReleaseRow({
               <PickIcon aria-hidden sx={{ fontSize: 17, color: "var(--oh-accent)", flexShrink: 0 }} />
             )}
             {isNew && (
-              <Box component="span" sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
+              <Box component="span" sx={{ fontSize: 13, fontWeight: 700, color: "var(--oh-lamp)" }}>
                 New
               </Box>
             )}

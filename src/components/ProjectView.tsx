@@ -335,7 +335,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
               if (e.key === "Escape") setName(project.name);
             }}
             inputProps={{ "aria-label": "Project name", title: name.length > 40 ? name : undefined }}
-            sx={{ flex: 1, fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.15, "& input": { fontVariationSettings: "'opsz' 60" } }}
+            sx={{ flex: 1, fontFamily: "var(--oh-font-display)", fontSize: 42, fontWeight: 500, letterSpacing: "-0.018em", lineHeight: 1.15, "& input": { fontVariationSettings: "'opsz' 60" } }}
           />
           <Typography aria-live="polite" sx={{ fontSize: 13, color: "var(--oh-label-3)" }}>
             {saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}

@@ -66,7 +66,7 @@ export function PoetryStudio({
   return (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", minWidth: 0, bgcolor: "var(--oh-content)" }}>
       <Box sx={{ px: 2, pt: 1.75, pb: 1, borderBottom: "1px solid var(--oh-separator)" }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
           Poetry Studio
         </Typography>
         <Box sx={{ display: "flex", gap: 0.5, mt: 1.25 }}>
@@ -131,7 +131,7 @@ export function PoetryStudio({
             )}
             {view.revisions.length > 0 && (
               <Box sx={{ mt: 1 }}>
-                <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.75 }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.75 }}>
                   Revisions
                 </Typography>
                 {view.revisions.map((r) => (
@@ -177,7 +177,7 @@ function EditCard({
   const meter = asMeterReport(edit.meter_report);
   return (
     <Box sx={{ ...CARD_SX, p: 1.5 }}>
-      <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
         {action.replace("_", " ")}
       </Typography>
       <Typography sx={{ fontSize: 14, mt: 0.5 }}>{edit.rationale}</Typography>

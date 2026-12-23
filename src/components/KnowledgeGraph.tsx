@@ -212,9 +212,9 @@ export function KnowledgeGraph({ controls, graph, example, onOpenChat, onOpenNig
                 <rect x={-labelWidth / 2} y="39" width={labelWidth} height={labelHeight} rx="8" fill="var(--oh-elevated)" opacity=".96" />
                 <circle r="28" fill="var(--oh-elevated)" stroke="var(--oh-accent)" strokeWidth={selected === n.id ? 2 : .8} />
                 <circle r="33" fill="none" stroke="var(--oh-accent)" strokeWidth=".6" strokeDasharray="1 3" />
-                <text textAnchor="middle" y="7" fontFamily="Georgia, serif" fontSize="25" fill="var(--oh-accent)">{glyph(n)}</text>
+                <text textAnchor="middle" y="7" fontFamily="var(--oh-font-display)" fontSize="25" fill="var(--oh-accent)">{glyph(n)}</text>
                 <text y="51" textAnchor="middle" fontSize="10" letterSpacing="1.5" fill="var(--oh-accent)">{n.kind.toUpperCase()}{expanded.includes(n.id) ? ' · OPEN' : ''}</text>
-                <text y="74" textAnchor="middle" fontSize="19" fontFamily="Georgia, serif" fill="var(--oh-label)" stroke="var(--oh-elevated)" strokeWidth="5" paintOrder="stroke">{lines.slice(0, maxLines).map((line, i) => <tspan x="0" dy={i ? 23 : 0} key={i}>{line}{i === maxLines - 1 && lines.length > maxLines ? '…' : ''}</tspan>)}</text>
+                <text y="74" textAnchor="middle" fontSize="19" fontFamily="var(--oh-font-display)" fill="var(--oh-label)" stroke="var(--oh-elevated)" strokeWidth="5" paintOrder="stroke">{lines.slice(0, maxLines).map((line, i) => <tspan x="0" dy={i ? 23 : 0} key={i}>{line}{i === maxLines - 1 && lines.length > maxLines ? '…' : ''}</tspan>)}</text>
               </g>;
             })}
           </g>
@@ -222,7 +222,7 @@ export function KnowledgeGraph({ controls, graph, example, onOpenChat, onOpenNig
         <Typography sx={{ p: 2, fontSize: 12, color: 'var(--oh-label-2)', borderTop: '1px solid var(--oh-separator)' }}>{neighborhood ? `Focused neighborhood · ${visible.length} nodes` : `${visible.length} of ${graph.nodes.length} nodes revealed`} · {Math.round(camera.k * 100)}% · Solid lines: recorded or example relationships; dashed: hypotheses.</Typography>
       </Box>
       <Box component="section" aria-label="Graph details" sx={{ ...CARD_SX, alignSelf: 'start' }}>
-        {fact && <><Typography sx={EYEBROW_SX}>{fact.kind}{example ? ' · example' : ''}</Typography><Typography component="h3" sx={{ fontFamily: 'Georgia, serif', fontSize: 24, my: 1.5 }}>{fact.title}</Typography>{fact.status && <Chip label={fact.status} size="small" sx={{ mb: 1 }} />}<Typography sx={{ fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflowY: 'auto' }}>{fact.text}</Typography>
+        {fact && <><Typography sx={EYEBROW_SX}>{fact.kind}{example ? ' · example' : ''}</Typography><Typography component="h3" sx={{ fontFamily: 'var(--oh-font-display)', fontSize: 24, my: 1.5 }}>{fact.title}</Typography>{fact.status && <Chip label={fact.status} size="small" sx={{ mb: 1 }} />}<Typography sx={{ fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflowY: 'auto' }}>{fact.text}</Typography>
           <Stack spacing={1} sx={{ my: 2 }}><Button variant="contained" disabled={expanded.includes(fact.id)} onClick={() => setExpanded(ids => [...ids, fact.id])}>{expanded.includes(fact.id) ? 'Neighbors revealed' : `Expand ${neighbors.length} connections`}</Button>
           {(expanded.includes(fact.id) || neighborhood) && neighbors.length > (limits[fact.id] ?? (neighborhood ? 6 : 12)) && <Button onClick={() => setLimits(l => ({ ...l, [fact.id]: (l[fact.id] ?? (neighborhood ? 6 : 12)) + 12 }))}>Reveal 12 more connections</Button>}
           {expanded.includes(fact.id) && fact.id !== graph.root && <Button onClick={() => { setExpanded(ids => ids.filter(id => id !== fact.id)); setNeighborhood(false); }}>Collapse this branch</Button>}

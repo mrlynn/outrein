@@ -150,7 +150,7 @@ export function ProjectBrief({ projectId, version, fixture, clamp }: Props) {
               overflow: "hidden",
               "& .selectable": { fontSize: 13.5, lineHeight: 1.5 },
               "& h1": { fontSize: "16px !important", mt: "0 !important" },
-              "& h2": { fontSize: "11.5px !important", fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-accent)", mt: "14px !important", mb: "4px !important" },
+              "& h2": { fontSize: "13px !important", fontWeight: 600, color: "var(--oh-label-2)", mt: "14px !important", mb: "4px !important" },
               "& h3": { fontSize: "14px !important" },
               "& ul, & ol": { pl: "18px !important", my: "4px !important" },
               "& p": { my: "4px !important" },

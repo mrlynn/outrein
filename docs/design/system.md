@@ -22,6 +22,10 @@ Page gutters use 24px on a narrow window and 40px from the `sm` breakpoint up.
 
 ## Type
 
+Titles (`h1`, the project name, a model's name, a logbook entry) are set in Source Serif 4 through `--oh-font-display`: any `h1` Typography gets it, and the `oh-display` class gives it to anything else. Everything you press or read at length stays in the system font. The font ships in the app; its license is `public/licenses/source-serif-4-OFL.txt`.
+
+Section labels are 13px, semibold, sentence case and `--oh-label-2`. Do not track them out or set them in capitals.
+
 The engraved scale from `docs/plan-engraved-look.md`:
 
 | Token | Size | Use |
@@ -52,6 +56,8 @@ Buttons, chips, nav rows, and settings tabs use the 10px radius. Cards and dialo
 
 Light paper is sea-glass (`#f4f9f9` content, `#e1ecec` sidebar). Dark paper is deep green-black (`#0f1817` content, `#0b1312` sidebar). Labels, separators, fills, and the brand accent are CSS variables (`--oh-label`, `--oh-accent`, and the rest). Danger uses `--oh-red` (also aliased as `--oh-danger`).
 
+Amber, the light in the cottage window on the home plate, has one meaning: something is running, new or waiting for you. Use `--oh-lamp` for text, `--oh-lamp-mark` for dots, ticks and badges, and `--oh-lamp-soft` for a faint glow. Green stays for actions, selection and passes.
+
 Selected rows use `--oh-accent-soft` with the label color, so a highlight stays readable in both schemes. Solid accent fill is reserved for primary actions such as Save, Download, and Begin.
 
 ## Motion
@@ -77,7 +83,7 @@ Primitives:
 - **SplitPane.** List and detail side by side, with a drag handle and arrow-key resize. Stacks when the pane itself is narrower than 900px. The Model hub list starts at 400px; Runs starts at 300px. Width is remembered in `localStorage`.
 - **SidePanel.** A labeled aside with its own scroll.
 - **Card.** Elevated paper, 16px corners, the shared card shadow.
-- **SectionHeader.** Small-caps label with an optional trailing action.
+- **SectionHeader.** Quiet sentence-case label with an optional trailing action.
 - **EmptyState / ErrorState.** Pip, a title, a sentence. Errors use `role="alert"` and the red token.
 - **FilterChip / Toolbar.** Quiet chips on a wrapping toolbar.
 - **TabBar.** Pill tabs used on Model hub, Test, Recipes, and Dream Journal.

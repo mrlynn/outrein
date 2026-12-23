@@ -167,14 +167,14 @@ export function MarkdownText({ text, onOpenChat }: { text: string; onOpenChat?: 
         "& ul, & ol": { pl: 2.5, my: 1 },
         "& h1": { fontSize: 24, fontWeight: 600, mt: 2, mb: 1 },
         "& h2": { fontSize: 20, fontWeight: 600, mt: 2, mb: 0.75 },
-        "& h3": { fontSize: 17, fontWeight: 600, mt: 2, mb: 0.75 },
+        "& h3": { fontSize: 19, fontWeight: 600, mt: 2, mb: 0.75 },
         "& a": { color: "var(--oh-accent)", textDecoration: "underline", textDecorationThickness: "1px", textUnderlineOffset: "3px", textDecorationColor: "var(--oh-accent-ring)" },
         "& code": { fontFamily: "var(--oh-mono)", fontSize: "0.88em" },
         "& :not(pre) > code": { px: 0.5, py: 0.1, borderRadius: "5px", bgcolor: "var(--oh-code)", border: "1px solid var(--oh-separator)" },
         "& blockquote": { mx: 0, my: 1.5, pl: 2, borderLeft: "2px solid var(--oh-accent)", color: "var(--oh-label-2)", fontStyle: "italic" },
         "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 15 },
         "& th, & td": { borderBottom: "1px solid var(--oh-separator)", px: 1.25, py: 0.75, textAlign: "left", fontVariantNumeric: "tabular-nums" },
-            "& th": { fontSize: 12.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--oh-label-2)" },
+            "& th": { fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" },
         "& img": { maxWidth: "100%" },
       }}
     >
@@ -255,7 +255,7 @@ export function ModelLabel({ model, route }: { model: string; route?: string | n
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.5, height: 22 }}>
       <Typography
         variant="caption"
-        sx={{ color: "var(--oh-label-2)", fontWeight: 600, fontSize: 15.5, letterSpacing: "0.06em", fontVariantCaps: "all-small-caps" }}
+        sx={{ color: "var(--oh-label-2)", fontWeight: 600, fontSize: 13 }}
       >
         {model}
       </Typography>
@@ -475,7 +475,7 @@ export function MessageBubble({
   const thought = saved.reasoning;
   const empty = !visible;
   return (
-    <Box sx={{ mb: 2.5, position: "relative", "&:hover .oh-actions": { opacity: 1 } }}>
+    <Box sx={{ mb: 2.5, position: "relative", "&:hover .oh-actions, &:hover .oh-tokens, & .oh-tokens:focus-within": { opacity: 1 } }}>
       {model && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
           <ModelLabel model={model} route={route} />
@@ -488,7 +488,9 @@ export function MessageBubble({
       )}
       <ThinkBlock text={thought} streaming={streaming} />
       {!streaming && lab && (
-        <TokenToggle pressed={tokensOn} onToggle={() => setTokensOn((value) => !value)} />
+        <Box className="oh-tokens" sx={{ position: "absolute", right: 0, top: 0, opacity: tokensOn ? 1 : 0, transition: "opacity 120ms" }}>
+          <TokenToggle pressed={tokensOn} onToggle={() => setTokensOn((value) => !value)} />
+        </Box>
       )}
       {empty && streaming && !thought && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, ml: "-4px" }}>
@@ -520,17 +522,18 @@ export function MessageBubble({
         <Box
           className="selectable"
           sx={{
-            fontSize: 16,
-            lineHeight: 1.6,
-            maxWidth: "72ch",
+            fontSize: 17,
+            lineHeight: 1.62,
+            maxWidth: "68ch",
+            "& h1, & h2, & h3": { fontFamily: "var(--oh-font-display)", letterSpacing: "-0.01em" },
             wordBreak: "break-word",
             "& > :first-of-type": { mt: 0 },
             "& > :last-child": { mb: 0 },
             "& p": { my: 1 },
             "& ul, & ol": { pl: 2.5, my: 1 },
             "& li": { my: 0.25 },
-            "& h1": { fontSize: 22, fontWeight: 600, lineHeight: 1.25, mt: 2.5, mb: 1 },
-            "& h2": { fontSize: 19, fontWeight: 600, lineHeight: 1.3, mt: 2.25, mb: 0.75 },
+            "& h1": { fontSize: 27, fontWeight: 600, lineHeight: 1.25, mt: 2.5, mb: 1 },
+            "& h2": { fontSize: 23, fontWeight: 600, lineHeight: 1.3, mt: 2.25, mb: 0.75 },
             "& h3": { fontSize: 17, fontWeight: 600, mt: 2, mb: 0.75 },
             "& hr": { border: 0, borderTop: "1px solid var(--oh-separator)", my: 2.5 },
             "& a": { color: "var(--oh-accent)", textDecoration: "underline", textDecorationThickness: "1px", textUnderlineOffset: "3px", textDecorationColor: "var(--oh-accent-ring)" },
@@ -539,7 +542,7 @@ export function MessageBubble({
             "& blockquote": { mx: 0, my: 1.5, pl: 2, borderLeft: "2px solid var(--oh-accent)", color: "var(--oh-label-2)", fontStyle: "italic" },
             "& table": { borderCollapse: "collapse", my: 1.5, fontSize: 15 },
             "& th, & td": { borderBottom: "1px solid var(--oh-separator)", px: 1.25, py: 0.75, textAlign: "left", fontVariantNumeric: "tabular-nums" },
-            "& th": { fontSize: 12.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--oh-label-2)" },
+            "& th": { fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" },
             ...(streaming && {
               "& > :last-child::after": {
                 content: '""',

@@ -34,7 +34,7 @@ const INDENT_ROW_H = 28;
 /** Projects listed before the rest fold behind "more", so Recents stays in view. */
 const PROJECTS_SHOWN = 5;
 
-/** Small-caps group label: PROJECTS, RECENTS. */
+/** Quiet group label: Projects, Recents. */
 function Eyebrow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 2.25, pr: 1.25, pt: 1.25, pb: 0.5, minHeight: 20 }}>
@@ -46,10 +46,8 @@ function Eyebrow({ children, action }: { children: React.ReactNode; action?: Rea
           display: "flex",
           alignItems: "center",
           gap: 0.5,
-          fontSize: 11.5,
+          fontSize: 12.5,
           fontWeight: 600,
-          letterSpacing: "0.14em",
-          textTransform: "uppercase",
           color: "var(--oh-label-2)",
         }}
       >
@@ -144,7 +142,7 @@ function NavRow({
           <Box
             component="span"
             aria-hidden
-            sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "var(--oh-accent)", flexShrink: 0, mt: -1 }}
+            sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "var(--oh-lamp-mark)", flexShrink: 0, mt: -1 }}
           />
         )}
         <Box sx={{ flex: 1 }} />
@@ -411,7 +409,7 @@ function SidebarRow({
           <Box
             role="img"
             aria-label="New reply"
-            sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "var(--oh-accent)", flexShrink: 0 }}
+            sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "var(--oh-lamp-mark)", flexShrink: 0 }}
           />
         </Tooltip>
       )}
