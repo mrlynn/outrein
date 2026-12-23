@@ -641,6 +641,7 @@ mod tests {
     #[test]
     fn tool_call_arguments_count() {
         let m = ChatMessage {
+            thinking: String::new(),
             role: "assistant".into(),
             content: String::new(),
             tool_calls: Some(vec![ToolCall {

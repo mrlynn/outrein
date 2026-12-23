@@ -861,6 +861,7 @@ fn to_wire(messages: &[Message]) -> Vec<ChatMessage> {
     ordered
         .iter()
         .map(|m| ChatMessage {
+            thinking: String::new(),
             role: m.role.clone(),
             // Attached files reach the model as text ahead of the message.
             content: match &m.attachments {
@@ -1426,6 +1427,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             // reminder before it counts as the answer.
             let mut empty_retried = false;
             let mut empty_nudge: Option<String> = None;
+            // That step answers from the model's own thinking, when there is any.
+            let mut from_notes = false;
             loop {
                 let last = looping || max_steps.is_some_and(|m| step_no >= m);
                 let output_ceiling = recovery_ceiling.take();
@@ -1469,6 +1472,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     tool_defs: if last || handoff_reason.is_some() { &[] } else { &tool_defs },
                     may_narrow,
                     output_ceiling,
+                    no_think: std::mem::take(&mut from_notes),
                     prior: &prior,
                     on_event,
                     cancel: &cancel,
@@ -1571,16 +1575,29 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 last_model.clone_from(&step.model_key);
                 send(on_event, ChatEvent::Assistant { message })?;
 
+                if !stored.is_empty() {
+                    // Work went on, so a later empty reply gets its own retry.
+                    empty_retried = false;
+                }
                 if stored.is_empty() {
                     if !last && !empty_retried && crate::steplimit::is_empty_reply(&step.answer) {
                         empty_retried = true;
-                        empty_nudge = Some(crate::steplimit::empty_nudge());
+                        from_notes = !step.thinking.trim().is_empty();
+                        empty_nudge = Some(if from_notes {
+                            crate::steplimit::notes_nudge(&step.thinking)
+                        } else {
+                            crate::steplimit::empty_nudge()
+                        });
                         crate::trace::record_note(
                             state,
                             &conv,
                             "repair",
                             "Empty reply",
-                            "The model replied with no text and no tool call, so it got one more step with a reminder.",
+                            if from_notes {
+                                "The model replied with no text and no tool call, so it got its own thinking back and one more step to answer from it."
+                            } else {
+                                "The model replied with no text and no tool call, so it got one more step with a reminder."
+                            },
                         );
                         continue;
                     }
@@ -2090,6 +2107,8 @@ struct StepEnv<'a> {
     may_narrow: bool,
     /// Applies only to the one recovery response, never saved as a preference.
     output_ceiling: Option<u32>,
+    /// Thinking off for this one step, whatever the model's setting.
+    no_think: bool,
     prior: &'a [PriorTool],
     on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
@@ -2098,6 +2117,7 @@ struct StepEnv<'a> {
 
 struct StepOutput {
     answer: String,
+    thinking: String,
     calls: Vec<ToolCall>,
     model_key: String,
     /// `None` when the profile has a single model.
@@ -2108,8 +2128,9 @@ struct StepOutput {
 enum Streamed {
     Reply {
         answer: String,
+        thinking: String,
         calls: Vec<ToolCall>,
-        tokens: crate::tokens::TokenLens,
+        tokens: Box<crate::tokens::TokenLens>,
     },
     /// Native tools were rejected. The model's setting is now prompt mode.
     RetryPrompt,
@@ -2171,6 +2192,7 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
             Streamed::RetryPrompt => continue,
             Streamed::Reply {
                 answer,
+                thinking,
                 calls,
                 tokens,
             } => {
@@ -2187,10 +2209,11 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
                     .then(|| decision.role.as_str().to_string());
                 return Ok(StepOutput {
                     answer,
+                    thinking,
                     calls,
                     model_key: decision.model_key,
                     route,
-                    tokens,
+                    tokens: *tokens,
                 });
             }
         }
@@ -2453,6 +2476,9 @@ async fn stream_once(
         params.max_tokens = params.max_tokens.min(ceiling);
         params.num_predict = Some(params.num_predict.unwrap_or(params.max_tokens).min(ceiling));
     }
+    if env.no_think {
+        params.think = Some(false);
+    }
     params.logprobs = {
         let conn = env.state.db.lock().unwrap();
         db::runtime_prefs(&conn)
@@ -2480,6 +2506,7 @@ async fn stream_once(
     );
 
     let mut text = String::new();
+    let mut thinking = String::new();
     let turn_started = std::time::Instant::now();
     let mut shown_v = 0usize;
     let mut shown_r = 0usize;
@@ -2498,6 +2525,7 @@ async fn stream_once(
             }
             stats.observe(&chunk);
             if let Some(m) = chunk.message {
+                thinking.push_str(&m.thinking);
                 if !m.content.is_empty() {
                     text.push_str(&m.content);
                     let view = think::stream_view(&text, prompt_mode);
@@ -2683,10 +2711,13 @@ async fn stream_once(
         }
         return Err(AppError::IncompleteOutput(reason.into()));
     }
+    // Servers send thinking beside the reply or in it.
+    thinking.push_str(&think::stream_view(&text, prompt_mode).reasoning);
     Ok(Streamed::Reply {
         answer,
+        thinking,
         calls,
-        tokens,
+        tokens: Box::new(tokens),
     })
 }
 
@@ -3144,6 +3175,7 @@ async fn plan_phase(
                 tool_defs: if last { &[] } else { &defs },
                 may_narrow: false,
                 output_ceiling: None,
+                no_think: false,
                 prior,
                 on_event: p.on_event,
                 cancel: p.cancel,
@@ -6606,13 +6638,87 @@ mod tests {
         );
         let reqs = seen.lock().unwrap();
         assert_eq!(reqs.len(), 2, "one more step after the empty reply");
-        assert!(reqs[1].contains("Your last reply was empty"));
+        assert!(reqs[1].contains("<notes>\\nhmm\\n</notes>"));
         assert!(!reqs[0].contains("Your last reply was empty"));
         let first: Value = serde_json::from_str(&reqs[0]).unwrap();
         assert_eq!(
             first["options"]["num_predict"],
             crate::context::STEP_NUM_PREDICT
         );
+    }
+
+    #[tokio::test]
+    async fn a_model_that_stops_after_thinking_answers_from_its_notes() {
+        let (url, seen) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"thinking\":\"The total is 42.\"},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"42\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, Some(ws)).unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "add it up".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs.last().unwrap().content, "42");
+        let reqs = seen.lock().unwrap();
+        let first: Value = serde_json::from_str(&reqs[0]).unwrap();
+        let second: Value = serde_json::from_str(&reqs[1]).unwrap();
+        assert!(first["think"].is_null());
+        assert_eq!(second["think"], false);
+        let system = second["messages"][0]["content"].as_str().unwrap();
+        assert!(system.contains("<notes>\nThe total is 42.\n</notes>"));
+    }
+
+    #[tokio::test]
+    async fn an_empty_reply_after_more_work_gets_its_own_retry() {
+        let say = |text: &str| {
+            format!(
+                "{}\n",
+                serde_json::json!({"message": {"role": "assistant", "content": text}, "done": true})
+            )
+        };
+        let read = format!(
+            "{}\n",
+            serde_json::json!({"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "read_file", "arguments": {"path": "a.txt"}}}
+            ]}, "done": true})
+        );
+        let (url, seen) = fake_ollama(vec![say(""), read, say(""), say("It says hello.")]).await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, Some(ws)).unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "check a.txt".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(msgs.last().unwrap().content, "It says hello.");
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 
     #[tokio::test]
