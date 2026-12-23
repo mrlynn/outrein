@@ -173,6 +173,29 @@ pub fn wire(messages: &[QuickMessage], personal: Option<&str>) -> Vec<crate::oll
     out
 }
 
+/// Told to an assistant that is being tried out before it is saved.
+const TRY_NOTE: &str = "This is a short try-out. You can't open files, go online or use tools here, so work with what the person writes.";
+
+/// The exchange with an assistant that may not be saved yet.
+pub fn wire_try(
+    messages: &[QuickMessage],
+    personal: Option<&str>,
+    who: &crate::profiles::Profile,
+) -> Vec<crate::ollama::ChatMessage> {
+    let mut out = wire(messages, None);
+    let system: Vec<String> = [
+        personal.map(str::to_string),
+        Some(TRY_NOTE.to_string()),
+        Some(who.prompt()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|s| !s.is_empty())
+    .collect();
+    out[0] = crate::ollama::ChatMessage::text("system", system.join("\n\n"));
+    out
+}
+
 /// A chat title from the first question.
 pub fn title(messages: &[QuickMessage]) -> String {
     let first = messages
@@ -847,6 +870,26 @@ mod tests {
             title(&[m("user", "What is the capital of France?")]),
             "What is the capital of France?"
         );
+    }
+
+    #[test]
+    fn trying_an_assistant_uses_its_own_prompt() {
+        let who: crate::profiles::Profile = serde_json::from_str(
+            r#"{"id":"","name":"Wren","systemPrompt":"Edit what I write.","model":null,"useTools":true,"allowedTools":null,"tone":["plain"]}"#,
+        )
+        .unwrap();
+        let ask = QuickMessage {
+            role: "user".into(),
+            content: "hi".into(),
+        };
+        let w = wire_try(&[ask], Some("Likes tea."), &who);
+        assert_eq!(w.len(), 2);
+        assert!(w[0].content.starts_with("Likes tea."));
+        assert!(
+            w[0].content
+                .ends_with("Your name is Wren. Edit what I write.\nYou sound plain.")
+        );
+        assert!(!w[0].content.contains("floating window"));
     }
 
     #[test]

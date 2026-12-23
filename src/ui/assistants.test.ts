@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
-import { byLastUse, limitsLine, perch, switchSetup } from "./assistants";
+import { ABILITIES, aboutLine, blankAssistant, isAble, setAble, byLastUse, limitsLine, perch, switchSetup } from "./assistants";
 
 const [rook, scout, wren] = ASSISTANTS;
 const chat = (profileId: string | null, updatedAt: string) => ({ profileId, updatedAt }) as Conversation;
@@ -49,5 +49,39 @@ describe("switchSetup", () => {
   });
   it("skips a model that isn't here", () => {
     expect(switchSetup(mine, null, { model: "gone", useTools: true }, has).setup.model).toBe("a");
+  });
+});
+
+describe("setAble", () => {
+  const [read, change, online] = ABILITIES;
+  it("starts a new assistant with reading only", () => {
+    const p = blankAssistant();
+    expect(ABILITIES.map((a) => isAble(p, a))).toEqual([true, false, false, false]);
+  });
+  it("takes one ability from an assistant that may use every tool", () => {
+    const all = { ...blankAssistant(), allowedTools: null };
+    const p = setAble(all, change, false, ["remember", "github__*"]);
+    expect(ABILITIES.map((a) => isAble(p, a))).toEqual([true, false, true, true]);
+    expect(p.allowedTools).toEqual(expect.arrayContaining(["remember", "github__*"]));
+    expect(p.allowedTools).not.toContain("git_commit");
+  });
+  it("gives back only what was switched on when tools were off", () => {
+    const none = { ...blankAssistant(), allowedTools: null, useTools: false };
+    expect(isAble(none, read)).toBe(false);
+    const p = setAble(none, online, true, []);
+    expect(p.useTools).toBe(true);
+    expect(p.allowedTools).toEqual(["web_search", "fetch_url"]);
+  });
+  it("shows edits first once it may make them", () => {
+    expect(setAble(blankAssistant(), change, true, []).reviewEdits).toBe(true);
+    expect(setAble(blankAssistant(), online, true, []).reviewEdits).toBe(false);
+  });
+});
+
+describe("aboutLine", () => {
+  it("uses the tagline, or the start of the job", () => {
+    expect(aboutLine({ tagline: "Edits", systemPrompt: "x" })).toBe("Edits");
+    expect(aboutLine({ tagline: null, systemPrompt: "Use v1.2 files. Then stop." })).toBe("Use v1.2 files");
+    expect(aboutLine({ tagline: null, systemPrompt: "" })).toBe("");
   });
 });

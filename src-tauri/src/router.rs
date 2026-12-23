@@ -269,6 +269,8 @@ mod tests {
             tagline: None,
             look: None,
             greeting: None,
+            tone: Vec::new(),
+            sample: None,
         }
     }
 

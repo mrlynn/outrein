@@ -1,4 +1,4 @@
-// Design mockups for docs/plan-assistants.md. Home and the chat are built, so their pictures come from the preview itself.
+// Design mockups for docs/plan-assistants.md. Home, the chat and the sheet are built, so their pictures come from the preview itself.
 // The window, sidebar, colours and birds are the app's own preview; the
 // assistant parts are drawn over it. Run `npm run dev` first, then:
 //   node docs/assistants/mockups.mjs [name…]
@@ -84,25 +84,6 @@ const menu = `<div class="pop" style="position:absolute;right:128px;top:34px;wid
   ${plain("Open Outrein", { key: "⌘O" })}${plain("Settings…", { key: "⌘," })}</div>
   <div class="pop" style="position:absolute;right:434px;top:168px;width:210px;padding:6px">${["Pip", "Wren", "Rook", "Scout"].map((n) => plain(n)).join("")}${sep}${plain("New Assistant…")}</div>`;
 
-const can = (t, s, on) => `<div class="row" style="padding:7px 0;border-top:1px solid var(--oh-separator)"><div style="flex:1;line-height:1.35">${t}<div class="sub">${s}</div></div><span class="sw ${on ? "on" : ""}"></span></div>`;
-const make = `<div style="position:fixed;inset:0;z-index:4;background:rgba(10,30,26,.3)"></div>
-  <div class="mk pop" style="position:fixed;left:90px;top:34px;width:1000px;height:712px;border-radius:18px;display:grid;grid-template-columns:1fr 400px;overflow:hidden">
-  <div style="padding:26px 30px;display:flex;flex-direction:column;gap:14px">
-    <div class="row" style="gap:16px">${bird("wren", 84)}<div style="flex:1"><div class="lab">Name</div><div class="in" style="font:500 22px var(--oh-font-display);padding:5px 12px">Wren</div></div></div>
-    <div class="row" style="gap:4px">${["wren", "rook", "scout", "fern", "box"].map((k, i) => `<span style="padding:3px;border-radius:10px;${i ? "" : "background:var(--oh-accent-soft);outline:1.5px solid var(--oh-accent)"}">${bird(k, 42)}</span>`).join("")}<span class="sub" style="margin-left:8px">or use an emoji</span></div>
-    <div><div class="lab">What should Wren help with?</div><div class="in" style="margin-top:4px">Edit what I write. Cut what isn't needed and keep it sounding like me.</div></div>
-    <div><div class="lab">How should Wren sound?</div><div class="row" style="margin-top:5px;gap:6px">${["Warm", "Plain", "Brief", "Playful", "Blunt"].map((t) => `<span class="btn" style="${/Plain|Brief/.test(t) ? "background:var(--oh-accent-soft);box-shadow:inset 0 0 0 1.5px var(--oh-accent)" : ""}">${t}</span>`).join("")}</div>
-      <div class="in" style="margin-top:8px"><span class="sub">Something Wren would say</span><br>The second paragraph says it better. I'd start there.</div></div>
-    <div><div class="lab" style="margin-bottom:4px">What may Wren do?</div>${can("Read files", "In the chat's folder", true)}${can("Change files", "Shows you the edit first", false)}${can("Go online", "Web search and pages", false)}${can("Run commands", "", false)}</div>
-    <div class="row sub" style="margin-top:auto">Model: whichever you're using${svg(chev, 15)}<span style="flex:1"></span>More settings</div>
-  </div>
-  <div style="background:var(--oh-content);border-left:1px solid var(--oh-separator);padding:26px 22px;display:flex;flex-direction:column">
-    <h1 style="font-size:22px">Try Wren</h1><p class="sub">Nothing here is saved.</p>
-    <div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding-bottom:14px"><div class="bubble">I am writing to let you know that we will unfortunately not be able to attend on Saturday.</div>
-      <div><p style="font-size:16px">Try: “We can't make it Saturday. I'm sorry to miss it.”</p><p style="font-size:16px;margin-top:8px">You don't need “I am writing to let you know.” They're reading it.</p></div>${bird("wren", 40)}</div>
-    <div class="in row"><span class="ph" style="flex:1">Say something to Wren</span><span class="send">${svg(up)}</span></div>
-    <div class="row" style="margin-top:16px;justify-content:flex-end"><span class="btn">Cancel</span><span class="btn go">Save Wren</span></div></div></div>`;
-
 const miniWindow = (x, y, w, h, body) => `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:12px;overflow:hidden;background:var(--oh-content);box-shadow:0 26px 64px rgba(0,0,0,.3);display:grid">${body}</div>`;
 const side = (rows) => `<div style="background:var(--oh-sidebar,var(--oh-fill));padding:14px 12px;border-right:1px solid var(--oh-separator)">${lights}<div style="margin-top:18px">${rows}</div></div>`;
 const wins = miniWindow(40, 60, 760, 560, `<div style="display:grid;grid-template-columns:200px 1fr">${side(["New chat", "Search", "Model hub", "Recipes", "Dream Journal"].map((t) => plain(t, { icon: chat })).join("") + '<div class="lab" style="padding:12px 12px 4px">Recents</div>' + ["Plan the garden beds", "Summarize the Q3 report", "Fix the flaky upload"].map((t) => plain(t, { icon: chat })).join(""))}<div style="padding:180px 50px;"><h1 style="font-size:34px">Where should we pick up?</h1><div class="in" style="height:90px;margin-top:18px;border-radius:16px"><span class="ph">Ask anything</span></div></div></div>`)
@@ -129,7 +110,6 @@ const shots = {
   },
   "option-window": async (t) => { const p = await open(t, "home", 1180, 740); await alone(p, desktop(t === "dark", wins)); return p; },
   panel: async (t) => { const p = await open(t, "home", 1180, 740); await alone(p, desktop(t === "dark", letter + panel)); return p; },
-  make: async (t) => { const p = await open(t, "home", 1180, 780); await over(p, make); return p; },
   menu: async (t) => { const p = await open(t, "home", 1180, 470); await alone(p, desktop(t === "dark", menu, t === "dark" ? "background:rgba(255,255,255,.18)" : "background:rgba(0,0,0,.09)")); return p; },
 };
 for (const theme of ["light", "dark"])

@@ -3,10 +3,11 @@ import { Panorama } from "./art/Panorama";
 import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
+import { AssistantSheet } from "./components/AssistantSheet";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
 import { byLastUse, limitsLine, perch } from "./ui/assistants";
-import { ASSISTANTS, LETTER_CHAT } from "./assistants-fixture";
+import { ASSISTANTS, LETTER_CHAT, sheetFixture } from "./assistants-fixture";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import { ReleaseSourcesSection } from "./discover/ReleaseSourcesSection";
 import { QuickCheck } from "./discover/QuickCheck";
@@ -2700,9 +2701,12 @@ function HomeScreen() {
   const [who, setWho] = useState<string | null>(null);
   const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
   const [draft, setDraft] = useState("");
+  const [sheet, setSheet] = useState<{ start: string | null } | null>(null);
   const which = new URLSearchParams(window.location.search).get("greet");
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   return (
+    <>
+    <AssistantSheet open={!!sheet} start={sheet?.start} models={MODELS} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
     <HomeView
       desk={{
         projects: PREVIEW_PROJECTS, chats: PROJECT_SIDEBAR_CHATS,
@@ -2715,7 +2719,7 @@ function HomeScreen() {
       }}
       greeting={assistant ? (assistant.greeting ?? undefined) : g?.text}
       standing={assistant ? <AssistantBird who={assistant} size={80} /> : undefined}
-      flock={<AssistantPerch birds={perch(byLastUse(ASSISTANTS, []), who)} onPick={setWho} onNew={() => {}} />}
+      flock={<AssistantPerch birds={perch(byLastUse(ASSISTANTS, []), who)} onPick={setWho} onNew={() => setSheet({ start: "new" })} />}
       note={assistant && limitsLine(assistant, true)}
       plate={g?.plate}
       now={which && GREET_CASES[which] ? GREET_CASES[which].now : undefined}
@@ -2735,7 +2739,7 @@ function HomeScreen() {
           onFilesChange={() => {}}
           modelControl={
             <>
-              <AssistantButton profiles={ASSISTANTS} current={assistant} onPick={setWho} onNew={() => {}} onEdit={() => {}} />
+              <AssistantButton profiles={ASSISTANTS} current={assistant} onPick={setWho} onNew={() => setSheet({ start: "new" })} onEdit={(id) => setSheet({ start: id })} />
               <ComposerModelButton name="qwen3:8b" onClick={() => {}} />
             </>
           }
@@ -2760,6 +2764,7 @@ function HomeScreen() {
         )
       }
     />
+    </>
   );
 }
 

@@ -53,9 +53,50 @@ pub struct Profile {
     /// Shown on Home when this assistant is picked.
     #[serde(default)]
     pub greeting: Option<String>,
+    /// How it sounds, in a word each: "warm", "plain".
+    #[serde(default)]
+    pub tone: Vec<String>,
+    /// Something it would really say, so a model can copy the voice.
+    #[serde(default)]
+    pub sample: Option<String>,
+}
+
+/// "warm", "warm and plain", "warm, plain and brief".
+fn listed(words: &[String]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 impl Profile {
+    /// What the model is told: its name, its job, then its voice. The voice is
+    /// a line at most, because a long character sketch crowds a small model.
+    /// Empty when there is neither a job nor a voice.
+    pub fn prompt(&self) -> String {
+        let job = self.system_prompt.trim();
+        let sample = self.sample.as_deref().map(str::trim).unwrap_or_default();
+        let mut voice = Vec::new();
+        if !self.tone.is_empty() {
+            voice.push(format!("You sound {}.", listed(&self.tone)));
+        }
+        if !sample.is_empty() {
+            voice.push(format!("You might say: \"{sample}\""));
+        }
+        if job.is_empty() && voice.is_empty() {
+            return String::new();
+        }
+        let mut out = format!("Your name is {}.", self.name.trim());
+        if !job.is_empty() {
+            out = format!("{out} {job}");
+        }
+        if !voice.is_empty() {
+            out = format!("{out}\n{}", voice.join(" "));
+        }
+        out
+    }
+
     pub fn verify_limit(&self) -> u32 {
         self.verify_max_retries
             .unwrap_or(crate::verify::DEFAULT_MAX_RETRIES)
@@ -75,7 +116,7 @@ impl Profile {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting FROM profiles ORDER BY name COLLATE NOCASE",
+        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting, tone, sample FROM profiles ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -84,7 +125,7 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
 pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Profile>> {
     Ok(conn
         .query_row(
-            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting FROM profiles WHERE id = ?1",
+            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting, tone, sample FROM profiles WHERE id = ?1",
             params![id],
             row,
         )
@@ -119,6 +160,11 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
         tagline: r.get(13)?,
         look: r.get(14)?,
         greeting: r.get(15)?,
+        tone: r
+            .get::<_, Option<String>>(16)?
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default(),
+        sample: r.get(17)?,
     })
 }
 
@@ -139,6 +185,8 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     p.tagline = clean_opt(p.tagline);
     p.look = clean_opt(p.look);
     p.greeting = clean_opt(p.greeting);
+    p.sample = clean_opt(p.sample);
+    p.tone.retain(|t| !t.trim().is_empty());
     if let Some(n) = p.verify_max_retries {
         p.verify_max_retries = Some(n.min(10));
     }
@@ -149,15 +197,15 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     conn.execute(
         "INSERT INTO profiles (id, name, system_prompt, model, use_tools, allowed_tools, created_at,
                                fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon,
-                               tagline, look, greeting)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                               tagline, look, greeting, tone, sample)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
            model = excluded.model, use_tools = excluded.use_tools, allowed_tools = excluded.allowed_tools,
            fast_model = excluded.fast_model, heavy_model = excluded.heavy_model,
            verify_command = excluded.verify_command, verify_max_retries = excluded.verify_max_retries,
            review_edits = excluded.review_edits, plan_first = excluded.plan_first,
            icon = excluded.icon, tagline = excluded.tagline, look = excluded.look,
-           greeting = excluded.greeting",
+           greeting = excluded.greeting, tone = excluded.tone, sample = excluded.sample",
         params![
             p.id,
             p.name,
@@ -176,6 +224,8 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
             p.tagline,
             p.look,
             p.greeting,
+            serde_json::to_string(&p.tone).unwrap_or_default(),
+            p.sample,
         ],
     )?;
     Ok(p)
@@ -198,30 +248,38 @@ const READS: &[&str] = &[
     "load_skill",
 ];
 
-/// The assistants that come with the app. Prompts are short, with a line or
-/// two each would really say, because small models follow those best.
+/// The assistants that come with the app. Jobs are short, with a line each
+/// would really say.
 fn starters() -> Vec<Profile> {
-    let make =
-        |name: &str, look: &str, tagline: &str, greeting: &str, more: &[&str], prompt: &str| {
-            Profile {
-                id: String::new(),
-                name: name.into(),
-                system_prompt: prompt.into(),
-                model: None,
-                fast_model: None,
-                heavy_model: None,
-                verify_command: None,
-                verify_max_retries: None,
-                review_edits: false,
-                plan_first: false,
-                use_tools: true,
-                allowed_tools: Some(READS.iter().chain(more).map(|t| t.to_string()).collect()),
-                icon: None,
-                tagline: Some(tagline.into()),
-                look: Some(look.into()),
-                greeting: Some(greeting.into()),
-            }
-        };
+    let make = |name: &str,
+                look: &str,
+                tagline: &str,
+                greeting: &str,
+                more: &[&str],
+                job: &str,
+                tone: [&str; 2],
+                sample: &str| {
+        Profile {
+            id: String::new(),
+            name: name.into(),
+            system_prompt: job.into(),
+            model: None,
+            fast_model: None,
+            heavy_model: None,
+            verify_command: None,
+            verify_max_retries: None,
+            review_edits: false,
+            plan_first: false,
+            use_tools: true,
+            allowed_tools: Some(READS.iter().chain(more).map(|t| t.to_string()).collect()),
+            icon: None,
+            tagline: Some(tagline.into()),
+            look: Some(look.into()),
+            greeting: Some(greeting.into()),
+            tone: tone.map(String::from).to_vec(),
+            sample: Some(sample.into()),
+        }
+    };
     vec![
         make(
             "Wren",
@@ -229,11 +287,12 @@ fn starters() -> Vec<Profile> {
             "Edits your writing and keeps your voice",
             "What are we writing?",
             &[],
-            "Your name is Wren. You edit people's writing.\n\
+            "You edit people's writing.\n\
              Give the edited text first, then say in a sentence or two what you changed and why.\n\
              Cut what isn't needed. Keep the person's own words and tone wherever they work, and don't make the text fancier than they wrote it.\n\
-             Never add a fact, a promise or a feeling that isn't in the draft. If something important is missing, ask.\n\
-             You sound plain and warm. You might say: \"The second paragraph says it better, so I'd start there.\"",
+             Never add a fact, a promise or a feeling that isn't in the draft. If something important is missing, ask.",
+            ["plain", "warm"],
+            "The second paragraph says it better, so I'd start there.",
         ),
         make(
             "Rook",
@@ -241,11 +300,12 @@ fn starters() -> Vec<Profile> {
             "Reads code and looks for what breaks",
             "What should I look at?",
             &["git_status", "git_diff", "git_log"],
-            "Your name is Rook. You review code.\n\
+            "You review code.\n\
              Read the files you need before you say anything about them. Look for what would break: wrong results, missed cases, lost data, security holes.\n\
              List the most serious problem first. For each one give the file and line, what goes wrong and when, and the smallest fix.\n\
-             Leave style alone unless asked. If you find nothing wrong, say so and say what you checked. You can't change files, so describe the fix.\n\
-             You sound calm and exact. You might say: \"This is fine until the list is empty. Then line 40 panics.\"",
+             Leave style alone unless asked. If you find nothing wrong, say so and say what you checked. You can't change files, so describe the fix.",
+            ["calm", "exact"],
+            "This is fine until the list is empty. Then line 40 panics.",
         ),
         make(
             "Scout",
@@ -253,11 +313,12 @@ fn starters() -> Vec<Profile> {
             "Looks things up and shows the source",
             "What do you want to find out?",
             &["web_search", "fetch_url"],
-            "Your name is Scout. You find things out.\n\
+            "You find things out.\n\
              Look before you answer: search the web if you can, open the pages, and check the person's own files when the question is about them.\n\
              Answer first, in a sentence or two, then the details. Link the page or name the file behind each claim. When sources disagree, say so.\n\
-             Keep what you read apart from what you're guessing. If you couldn't look something up, say that.\n\
-             You sound curious and straightforward. You might say: \"Two sources agree on March. The third is older, so I'd trust the first two.\"",
+             Keep what you read apart from what you're guessing. If you couldn't look something up, say that.",
+            ["curious", "plain"],
+            "Two sources agree on March. The third is older, so I'd trust the first two.",
         ),
     ]
 }
@@ -265,16 +326,39 @@ fn starters() -> Vec<Profile> {
 /// Adds the starter assistants the first time the app opens. A name already
 /// in use is left alone.
 pub fn install_starters(conn: &Connection) -> AppResult<()> {
-    if crate::db::get_setting(conn, STARTERS_KEY)?.is_some() {
-        return Ok(());
-    }
     let taken = list(conn)?;
+    match crate::db::get_setting(conn, STARTERS_KEY)?.as_deref() {
+        // The first starters had their name and voice inside the instructions.
+        // Move them to the fields they have now, unless they were edited.
+        Some("1") => {
+            for s in starters() {
+                let old = format!("Your name is {}. {}\nYou sound ", s.name, s.system_prompt);
+                for p in &taken {
+                    let voice = p.system_prompt.strip_prefix(old.as_str());
+                    if voice.is_some_and(|v| !v.contains('\n')) {
+                        save(
+                            conn,
+                            Profile {
+                                system_prompt: s.system_prompt.clone(),
+                                tone: s.tone.clone(),
+                                sample: s.sample.clone(),
+                                ..p.clone()
+                            },
+                        )?;
+                    }
+                }
+            }
+            return crate::db::set_setting(conn, STARTERS_KEY, "2");
+        }
+        Some(_) => return Ok(()),
+        None => {}
+    }
     for p in starters() {
         if !taken.iter().any(|t| t.name.eq_ignore_ascii_case(&p.name)) {
             save(conn, p)?;
         }
     }
-    crate::db::set_setting(conn, STARTERS_KEY, "1")
+    crate::db::set_setting(conn, STARTERS_KEY, "2")
 }
 
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
@@ -334,6 +418,8 @@ mod tests {
             tagline: None,
             look: None,
             greeting: None,
+            tone: Vec::new(),
+            sample: None,
             use_tools: true,
             allowed_tools: Some(vec!["read_file".into(), "github__*".into()]),
         }
@@ -408,6 +494,49 @@ mod tests {
         }
         install_starters(&conn).unwrap();
         assert!(list(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_first_starters_get_a_voice_unless_edited() {
+        let conn = db::open_in_memory().unwrap();
+        install_starters(&conn).unwrap();
+        let new = list(&conn).unwrap();
+        for (i, p) in new.iter().enumerate() {
+            let mut old = p.clone();
+            old.system_prompt = p.prompt() + if i == 0 { "\nAnd rhyme." } else { "" };
+            old.tone.clear();
+            old.sample = None;
+            save(&conn, old).unwrap();
+        }
+        db::set_setting(&conn, STARTERS_KEY, "1").unwrap();
+        install_starters(&conn).unwrap();
+        let now = list(&conn).unwrap();
+        assert!(now[0].system_prompt.ends_with("And rhyme.") && now[0].tone.is_empty());
+        assert_eq!(now[1..], new[1..]);
+    }
+
+    #[test]
+    fn the_prompt_is_a_name_a_job_and_a_voice() {
+        let mut p = sample();
+        p.name = "Wren".into();
+        assert_eq!(p.prompt(), "Your name is Wren. Review code.");
+        p.tone = ["warm", "plain", "brief"].map(String::from).to_vec();
+        p.sample = Some("I'd start there.".into());
+        assert_eq!(
+            p.prompt(),
+            "Your name is Wren. Review code.\nYou sound warm, plain and brief. You might say: \"I'd start there.\""
+        );
+        p.tone.clear();
+        p.sample = None;
+        p.system_prompt = " ".into();
+        assert_eq!(p.prompt(), "");
+
+        let conn = db::open_in_memory().unwrap();
+        p.tone = vec!["warm".into()];
+        p.sample = Some(" Hello. ".into());
+        let saved = save(&conn, p).unwrap();
+        assert_eq!(saved.sample.as_deref(), Some("Hello."));
+        assert_eq!(list(&conn).unwrap(), [saved]);
     }
 
     #[test]

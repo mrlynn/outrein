@@ -4,6 +4,7 @@ import AddIcon from "@mui/icons-material/AddRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import type { Profile } from "../api";
 import { AssistantBird } from "../art/AssistantBird";
+import { aboutLine } from "../ui/assistants";
 import { ComposerModelButton } from "./Composer";
 
 const PIP_LINE = "Helps with anything";
@@ -24,7 +25,7 @@ export function AssistantPerch({
       {birds.map((p) => {
         const name = p?.name ?? "Pip";
         return (
-          <Tooltip key={p?.id ?? "pip"} title={p ? (p.tagline ?? "") : PIP_LINE}>
+          <Tooltip key={p?.id ?? "pip"} title={p ? aboutLine(p) : PIP_LINE}>
             <ButtonBase
               onClick={() => onPick(p?.id ?? null)}
               aria-label={`Talk to ${name}`}
@@ -104,7 +105,7 @@ export function AssistantButton({
       >
         {[null, ...profiles].map((p) => {
           const on = (p?.id ?? null) === (current?.id ?? null);
-          const line = p ? p.tagline : PIP_LINE;
+          const line = p ? aboutLine(p) : PIP_LINE;
           return (
             <MenuItem key={p?.id ?? "pip"} selected={on} onClick={close(() => onPick(p?.id ?? null))} sx={{ gap: 1.25, py: 0.5 }}>
               <AssistantBird who={p} size={36} />

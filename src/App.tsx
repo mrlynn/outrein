@@ -49,8 +49,8 @@ import type { CliStatus } from "./cli/status";
 import type { CliSheetMode } from "./components/CliSheet";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
-import { byLastUse, limitsLine, perch, switchSetup, type Borrowed } from "./ui/assistants";
-import { ProfilesDialog } from "./components/ProfilesDialog";
+import { aboutLine, byLastUse, limitsLine, perch, switchSetup, type Borrowed } from "./ui/assistants";
+import { AssistantSheet } from "./components/AssistantSheet";
 import { CompareView } from "./components/CompareView";
 import { ExploreView } from "./components/ExploreView";
 import { TestView } from "./components/TestView";
@@ -2025,7 +2025,7 @@ export default function App() {
         id: `p-${p.id}`,
         section: "Assistants",
         title: `Ask ${p.name}`,
-        hint: p.tagline ?? undefined,
+        hint: aboutLine(p) || undefined,
         keywords: "assistant profile",
         icon: <AssistantBird who={p} size={24} />,
         run: () => askAssistant(p),
@@ -3537,12 +3537,18 @@ export default function App() {
       )}
       {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
-      <ProfilesDialog
+      <AssistantSheet
         open={!!profilesOpen}
         start={profilesOpen?.start}
         models={models}
-        onClose={(changed) => {
+        currentModel={model}
+        onClose={(changed, made) => {
           setProfilesOpen(null);
+          // One you just made on Home steps up, ready to talk to.
+          if (made && !selectedId) {
+            setDraftProfileId(made.id);
+            takeSetup(made);
+          }
           if (changed) {
             loadProfiles();
             loadConversations();
