@@ -800,6 +800,41 @@ fn prepare_history(history: &[Message], prompt_mode: bool) -> Vec<ChatMessage> {
     }
 }
 
+/// Joins assistant messages that follow each other into one. A chat can hold
+/// several in a row (a discarded reply and its retry, a plan and the card that
+/// approved it), but llama-server and strict chat templates refuse them.
+fn join_replies(wire: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    let mut out: Vec<ChatMessage> = Vec::with_capacity(wire.len());
+    for message in wire {
+        let Some(last) = out
+            .last_mut()
+            .filter(|last| last.role == "assistant" && message.role == "assistant")
+        else {
+            out.push(message);
+            continue;
+        };
+        // The same note twice (two discarded replies) says nothing new.
+        if !message.content.is_empty() && message.content != last.content {
+            if !last.content.is_empty() {
+                last.content.push_str("\n\n");
+            }
+            last.content.push_str(&message.content);
+        }
+        if let Some(calls) = message.tool_calls {
+            last.tool_calls.get_or_insert_default().extend(calls);
+        }
+        if let Some(images) = message.images {
+            last.images.get_or_insert_default().extend(images);
+        }
+    }
+    out
+}
+
+/// Ends a request whose last message is the model's own. Servers take such a
+/// message as the start of the next reply and carry it on, so a retry would
+/// continue the reply it is meant to replace.
+const REPLY_NOW: &str = "(Reply now, following the instructions above.)";
+
 fn saved_reply(raw: &str, prompt_mode: bool) -> (String, Vec<ToolCall>) {
     let outside = think::stream_view(raw, false);
     let (answer, parsed) = if prompt_mode {
@@ -2351,6 +2386,7 @@ async fn stream_once(
         }
     }
     wire.extend(prepare_history(&history[start..], prompt_mode));
+    let mut wire = join_replies(wire);
     // A routed step, or a chat switched to another model, may land on a model
     // that can't see. It gets a note in place of the images.
     if crate::vision::has_images(&wire) {
@@ -2359,7 +2395,16 @@ async fn stream_once(
             crate::vision::strip_images(&mut wire, "this model can't read images");
         }
     }
-    let used_messages = context::fit_messages(&mut wire, budget);
+    // Added after the fitting, which keeps the last user message whole: that
+    // has to be the person's, not this one.
+    let reply_now = wire
+        .last()
+        .is_some_and(|m| m.role == "assistant")
+        .then(|| ChatMessage::text("user", REPLY_NOW));
+    let reply_tokens = context::estimate_messages(reply_now.as_slice());
+    let used_messages = context::fit_messages(&mut wire, budget.saturating_sub(reply_tokens))
+        .saturating_add(reply_tokens);
+    wire.extend(reply_now);
     let used = used_messages.saturating_add(tool_tokens);
     send(
         env.on_event,
@@ -5195,6 +5240,52 @@ mod tests {
         let v = serde_json::to_value(&w[0]).unwrap();
         assert_eq!(v["tool_calls"][0]["function"]["name"], "list_dir");
         assert!(v["tool_calls"][0].get("id").is_none());
+    }
+
+    #[test]
+    fn back_to_back_replies_become_one() {
+        let call = |id: &str| ToolCall {
+            id: Some(id.into()),
+            function: ToolCallFunction {
+                name: "read_file".into(),
+                arguments: serde_json::json!({"path": "a"}),
+            },
+            parse_error: None,
+            raw: None,
+        };
+        let joined = join_replies(vec![
+            ChatMessage::text("user", "one"),
+            ChatMessage::text("user", "two"),
+            ChatMessage::text("assistant", "discarded"),
+            ChatMessage::text("assistant", "discarded"),
+            ChatMessage::text("assistant", ""),
+            ChatMessage::text("assistant", "answer"),
+            ChatMessage {
+                tool_calls: Some(vec![call("x")]),
+                ..ChatMessage::text("assistant", "")
+            },
+            ChatMessage {
+                tool_call_id: Some("x".into()),
+                ..ChatMessage::text("tool", "result")
+            },
+            ChatMessage::text("assistant", "done"),
+        ]);
+        let turns: Vec<(&str, &str)> = joined
+            .iter()
+            .map(|m| (m.role.as_str(), m.content.as_str()))
+            .collect();
+        assert_eq!(
+            turns,
+            [
+                ("user", "one"),
+                ("user", "two"),
+                ("assistant", "discarded\n\nanswer"),
+                ("tool", "result"),
+                ("assistant", "done"),
+            ]
+        );
+        let calls = joined[2].tool_calls.as_ref().unwrap();
+        assert_eq!(calls[0].id.as_deref(), Some("x"));
     }
 
     #[test]
@@ -11306,6 +11397,22 @@ mod tests {
             .await;
     }
 
+    /// No two assistant messages in a row, and the model has the next turn.
+    fn assert_turns_alternate(request: &str) {
+        let body: Value = serde_json::from_str(request).unwrap();
+        let roles: Vec<&str> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect();
+        assert!(
+            !roles.windows(2).any(|w| w == ["assistant", "assistant"]),
+            "{roles:?}"
+        );
+        assert_ne!(roles.last(), Some(&"assistant"), "{roles:?}");
+    }
+
     #[tokio::test]
     async fn output_limit_never_dispatches_pending_tools_or_claims_completion() {
         let response = serde_json::json!({
@@ -11358,6 +11465,11 @@ mod tests {
         assert_eq!(requests.len(), 3);
         let last: Value = serde_json::from_str(&requests[2]).unwrap();
         assert!(last.get("tools").is_none());
+        // Both discarded replies are in the chat, back to back. Servers refuse
+        // a request that ends that way, or carry on the old reply.
+        for request in requests.iter() {
+            assert_turns_alternate(request);
+        }
         let stop = events.iter().find(|e| e["event"] == "stepLimit").unwrap();
         assert_eq!(stop["data"]["stuck"]["kind"], "runaway");
         assert!(messages.iter().any(|m| m.content.contains("Left to do")));
