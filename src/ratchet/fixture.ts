@@ -1,4 +1,4 @@
-import type { Backlog, BacklogItem, CharterMenu, Measurement, Ratchet, RatchetCycle, RatchetDigest, RatchetLogEntry, RatchetNightPlan, RatchetOverview, RatchetStatus } from "../api";
+import type { Backlog, BacklogItem, CharterMenu, Measurement, Ratchet, RatchetCycle, RatchetDigest, RatchetLogEntry, RatchetLogLine, RatchetNightPlan, RatchetOverview, RatchetStatus } from "../api";
 
 /** The same menu `charter.rs` serves, for the preview and tests. */
 export const CHARTER_MENU: CharterMenu = {
@@ -386,3 +386,53 @@ export const CYCLE_PROJECT_KEPT = cycle({
 });
 
 export const RUN_PROJECT: RatchetStatus = { active: false, running: null, stopRequested: false, review: [CYCLE_PROJECT_KEPT], counts: { kept: 1 }, recent: [CYCLE_PROJECT_KEPT], paused: null };
+
+/** A line `sec` seconds into its log; `secs` is how long a finished step took. */
+const line = (start: string, sec: number, over: Partial<RatchetLogLine>, secs?: number): RatchetLogLine => {
+  const at = new Date(start).getTime() + sec * 1000;
+  return {
+    at: new Date(at).toISOString(),
+    endedAt: secs === undefined ? null : new Date(at + secs * 1000).toISOString(),
+    kind: "note",
+    state: "",
+    text: "",
+    detail: "",
+    n: null,
+    total: null,
+    ...over,
+  };
+};
+
+const R = CYCLE_RUNNING.startedAt;
+const F = CYCLE_FIX_KEPT.startedAt;
+const SMOKE = ["Fix a failing test", "Add a command to a small CLI", "Answer a question about the code", "Fix an async total", "Fix a crash from a log", "Clean up with care"];
+const smoke = (sec: number, passes: string): RatchetLogLine[] =>
+  [...passes].map((p, i) =>
+    line(R, sec + i * 45, { kind: "step", state: p === "✓" ? "ok" : "bad", text: SMOKE[i], detail: p === "✓" ? "pass in 41s, 6 steps" : "step limit in 41s, 30 steps", n: i + 1, total: 6 }, 41),
+  );
+
+/** Logs by cycle id: a settings change halfway through its bench, and a kept fix. */
+export const RUN_LOGS: Record<string, RatchetLogLine[]> = {
+  [CYCLE_RUNNING.id]: [
+    line(R, 0, { kind: "stage", text: "Choosing a change to try" }),
+    line(R, 0, { kind: "step", state: "done", text: "Asking qwen4:latest for a settings change" }, 34),
+    line(R, 34, { text: "Long tool descriptions crowd out the request on a 9B model, so a short reminder should help." }),
+    line(R, 34, { text: "Trying model note → Call one tool at a time, and give only the arguments it lists." }),
+    line(R, 36, { kind: "stage", text: "Tier 1 of 2 · what you have now · qwen3.5:9b" }),
+    line(R, 36, { text: "Measured before with the same settings and model, so those results are used again." }),
+    line(R, 37, { kind: "stage", text: "Tier 1 of 2 · with the change · qwen3.5:9b" }),
+    ...smoke(37, "✓✓✕"),
+    line(R, 172, { kind: "step", state: "running", text: SMOKE[3], n: 4, total: 6 }),
+  ],
+  [CYCLE_FIX_KEPT.id]: [
+    line(F, 0, { kind: "step", state: "bad", text: "Running the check: `cargo test prompt_tools`", detail: "not passing yet" }, 21),
+    line(F, 21, { kind: "stage", text: "Making the change · turn 1 of 12" }),
+    line(F, 40, { kind: "step", state: "ok", text: "read_file src-tauri/src/prompt_tools.rs" }, 1),
+    line(F, 88, { kind: "step", state: "ok", text: "search_replace src-tauri/src/prompt_tools.rs" }, 1),
+    line(F, 96, { kind: "step", state: "ok", text: "Running the check: `cargo test prompt_tools`", detail: "passed" }, 38),
+    line(F, 134, { kind: "stage", text: "Building both versions of the app" }),
+    line(F, 134, { kind: "step", state: "ok", text: "Building what you have now" }, 312),
+    line(F, 446, { kind: "step", state: "ok", text: "Building the change" }, 74),
+    line(F, 2340, { text: `Kept, waiting for you. ${CYCLE_FIX_KEPT.result}` }),
+  ],
+};

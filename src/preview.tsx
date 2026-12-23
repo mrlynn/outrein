@@ -56,7 +56,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
-import { BACKLOG, DIGEST, LOGBOOK, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
+import { BACKLOG, DIGEST, LOGBOOK, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, JOURNAL_NIGHTS, NIGHT_MAP, SLEEP_SETTINGS, journalDetails } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
@@ -3500,6 +3500,7 @@ function PreviewScreens() {
             runFixture={screen === "project-measure" ? RUN_PROJECT : screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : screen === "project-nights" ? RUN_NIGHTS : undefined}
             nightFixture={screen === "project-nights" ? NIGHT_PLAN : null}
             digestFixture={screen === "project-nights" ? DIGEST : null}
+            logFixtures={RUN_LOGS}
             measurementFixture={screen === "project-measure" ? (new URLSearchParams(window.location.search).get("fresh") ? null : MEASUREMENT) : undefined}
             onOpenLogbook={() => setScreen("journal-logbook")}
             onSuggestName={() => new Promise((resolve) => setTimeout(() => resolve({ name: "Weekend Vegetable Garden", source: "model" }), 250))}

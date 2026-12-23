@@ -112,6 +112,10 @@ Held-out tasks live outside the repository and stay anonymous, so neither the lo
 
 On the Ratchet tab, the **Runs** card starts a run of 1, 3, 5 or 10 cycles, shows what it's trying now with a **Stop** button, and says why a run paused. A run stops when it has done its cycles, used its hours, reached the charter's review cap, or after five rejected changes in a row.
 
+### The live log
+
+While a run goes, the Runs card shows what it's doing now: the part it's in, the bench task or tool call it's on and for how long, and how many are done. Every step so far is listed below, with whether it passed. Finished cycles keep their log for 30 days: press **Show Log** on the Runs card or in the logbook.
+
 ### Waiting for you
 
 Kept changes wait under **Waiting for you** with their bench numbers, what changed and the verdict:
@@ -150,6 +154,7 @@ outrein ratchet measure "My Site"    # Measure Now
 outrein ratchet backlog "My Project" --collect
 outrein ratchet run "My Project"
 outrein ratchet status "My Project"
+outrein ratchet log "My Project"       # the latest cycle, step by step
 outrein ratchet apply CYCLE        # or: outrein ratchet discard CYCLE
 outrein fitness --baseline ./outrein-main --candidate ./outrein-new -m ollama::qwen4:latest
 ```

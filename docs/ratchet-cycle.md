@@ -68,12 +68,24 @@ The step limit isn't on the list, because the bench sets its own for each task, 
 
 ## In the app
 
-- **Project page.** Under the charter, the **Runs** card starts a run (1, 3, 5 or 10 cycles), shows what it is trying now with a **Stop** button, says why a run paused, and lists kept changes under **Waiting for you** with their bench numbers, what changed and the verdict. The backlog stays below it.
+- **Project page.** Under the charter, the **Runs** card starts a run (1, 3, 5 or 10 cycles), shows what it is trying now with a **Stop** button, shows its [log](#the-log) as it happens, says why a run paused, and lists kept changes under **Waiting for you** with their bench numbers, what changed and the verdict. The backlog stays below it.
 - **Logbook.** The Dream Journal gets a **Ratchet** tab once any cycle has run: every cycle, kept or not, grouped by day, with the numbers first. ⌘K "Ratchet Logbook" opens it. When the project has a wiki, the app also rewrites `pages/ratchet/log.md` after every cycle.
 - **Home.** A line under the Dream Journal teaser: what is running, or how many cycles ran in the last day and how many changes wait for review. It opens the project with changes waiting.
 - **Menu bar.** A Ratchet section while a run goes or changes wait: "Trying: …" with **Stop Ratchet**, and one row per project with changes to review. ⌘K "Stop Ratchet" does the same while a run goes.
 
 A run started in the app runs in the app's process and ends if you quit it. A run from a terminal shows in the app too, since both use the same lock and database.
+
+## The log
+
+Every cycle writes down what it does as it does it. While a run goes, the Runs card shows the part it is in, the step it is on and for how long, and how many of the bench tasks are done, above a list of every step so far. The list follows the newest line unless you scroll up. **Show Log** on a finished cycle, on the Runs card or in the logbook, opens the same list.
+
+- **Tune:** asking the model for a change, what it proposed, then every bench task for both sides, with how each went, and the verdict per tier.
+- **Fix and tool:** the Goal's setup, turns, tool calls and checks, both builds, then the bench.
+- **Your own project:** the Goal, then each of the charter's commands on `main` and on the change.
+
+Held-out tasks appear as `held-out-01` and so on, without how they went, so the log can't teach the tasks to anyone.
+
+The log is `<data>/ratchet/logs/<cycle>.jsonl`, one JSON object per line, on this Mac only. A run in a terminal writes it too, so the app shows that run live. Logs are removed 30 days after their last line. Cycles from before logs were kept have none.
 
 ## When a run stops
 
@@ -95,6 +107,7 @@ Cycles are kept in the `ratchet_cycles` table (migration v37). Fitness runs that
 outrein ratchet run "My Project"                       # up to 3 cycles, k=3, tier 3 if held-out tasks exist
 outrein ratchet run "My Project" --cycles 1 --repeat 2 --bench ~/code/outrein
 outrein ratchet status "My Project"                    # running, waiting for review, recent cycles
+outrein ratchet log "My Project" [--cycle CYCLE_ID]    # the latest cycle's log, step by step
 outrein ratchet apply CYCLE_ID
 outrein ratchet discard CYCLE_ID
 outrein ratchet stop

@@ -87,6 +87,7 @@ mod quickask;
 mod ratchet;
 mod ratchet_backlog;
 mod ratchet_learning;
+mod ratchet_log;
 mod ratchet_project;
 mod recipe_builtins;
 pub mod recipes;
@@ -3474,6 +3475,13 @@ fn ratchet_status(state: State<'_, AppState>, project: String) -> AppResult<ratc
     ratchet::status(&state, &project)
 }
 
+/// What a cycle did, step by step, and is doing now. The app asks again
+/// while the cycle runs.
+#[tauri::command]
+fn ratchet_log(state: State<'_, AppState>, id: String) -> Vec<ratchet_log::Line> {
+    ratchet_log::read(&state.data_dir, &id)
+}
+
 #[tauri::command]
 fn ratchet_overview(state: State<'_, AppState>) -> AppResult<ratchet::Overview> {
     ratchet::overview(&state.db.lock().unwrap(), &state.data_dir)
@@ -6429,6 +6437,7 @@ pub fn run() {
             ratchet_item_act,
             ratchet_item_delete,
             ratchet_status,
+            ratchet_log,
             ratchet_overview,
             ratchet_logbook,
             ratchet_run,

@@ -2083,6 +2083,20 @@ export interface RatchetLogEntry extends RatchetCycle {
   projectName: string;
 }
 
+/** One line of a cycle's log (`ratchet_log::Line`). */
+export interface RatchetLogLine {
+  at: string;
+  /** When a step ended. */
+  endedAt: string | null;
+  kind: "stage" | "step" | "note";
+  /** Steps only; `done` ended without a verdict. */
+  state: "" | "running" | "ok" | "bad" | "done";
+  text: string;
+  detail: string;
+  n: number | null;
+  total: number | null;
+}
+
 export interface RatchetStatus {
   active: boolean;
   running: RatchetCycle | null;
@@ -3366,6 +3380,8 @@ export const api = {
   ratchetItemAct: (id: string, action: BacklogAction, note: string | null) => invoke<BacklogItem>("ratchet_item_act", { id, action, note }),
   ratchetItemDelete: (id: string) => invoke<void>("ratchet_item_delete", { id }),
   ratchetStatus: (project: string) => invoke<RatchetStatus>("ratchet_status", { project }),
+  /** What a cycle did, step by step, and is doing now. Empty when it has no log. */
+  ratchetLog: (id: string) => invoke<RatchetLogLine[]>("ratchet_log", { id }),
   ratchetOverview: () => invoke<RatchetOverview>("ratchet_overview"),
   /** Cycles newest first: one project's, or every project's when null. */
   ratchetLogbook: (project: string | null) => invoke<RatchetLogEntry[]>("ratchet_logbook", { project }),

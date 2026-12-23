@@ -22,7 +22,7 @@ import {
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
-import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type Measurement, type ModelEntry, type ProjectCommand, type Ratchet, type RatchetDigest, type RatchetNightPlan, type RatchetStatus } from "../api";
+import { api, type Backlog, type Charter, type CharterMenu, type CharterMetric, type Measurement, type ModelEntry, type ProjectCommand, type Ratchet, type RatchetDigest, type RatchetLogLine, type RatchetNightPlan, type RatchetStatus } from "../api";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 import { ProjectBacklog } from "./ProjectBacklog";
 import { IDLE, RatchetRun } from "./RatchetRun";
@@ -42,6 +42,7 @@ interface Props {
   runFixture?: RatchetStatus;
   nightFixture?: RatchetNightPlan | null;
   digestFixture?: RatchetDigest | null;
+  logFixtures?: Record<string, RatchetLogLine[]>;
   /** A fixed Measure Now result for the preview and tests; `null` = never measured. */
   measurementFixture?: Measurement | null;
   /** Opens the logbook in the Dream Journal. */
@@ -68,7 +69,7 @@ function firstOpen(r: Ratchet): number {
  * an Approve button that only works when nothing blocks it. Any later change
  * needs approving again. See docs/plan-self-improvement.md §5.
  */
-export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, nightFixture, digestFixture, measurementFixture, onOpenLogbook }: Props) {
+export function ProjectRatchet({ projectId, model, models, fixture, backlogFixture, runFixture, nightFixture, digestFixture, logFixtures, measurementFixture, onOpenLogbook }: Props) {
   const local = fixture !== undefined;
   const [menu, setMenu] = useState<CharterMenu>(CHARTER_MENU);
   const [r, setR] = useState<Ratchet | null>(fixture ?? null);
@@ -341,7 +342,7 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
       <ProjectBaseline projectId={projectId} charter={r.charter} fixture={measurementFixture ?? (local ? null : undefined)} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
-      <RatchetRun projectId={projectId} approved={approved} ownProject={isProject(r.charter)} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} />
+      <RatchetRun projectId={projectId} approved={approved} ownProject={isProject(r.charter)} onOpenLogbook={onOpenLogbook} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} logFixtures={logFixtures} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
       <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />
