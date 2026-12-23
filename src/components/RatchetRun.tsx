@@ -14,6 +14,8 @@ interface Props {
   /** The charter is approved, so a run may start. */
   approved: boolean;
   onOpenLogbook?: () => void;
+  /** Opens the Ratchet tab of another project. */
+  onOpenRatchet?: (projectId: string) => void;
   /** A fixed status for the preview and tests; actions then stay local. */
   fixture?: RatchetStatus;
   /** Fixed nights and digest for the preview and tests. */
@@ -35,7 +37,7 @@ export const IDLE: RatchetStatus = { active: false, running: null, stopRequested
  * trying, stop it, and decide on the changes it kept. Nothing is applied
  * until you press Apply (a setting) or Merge (a branch).
  */
-export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightFixture = null, digestFixture = null, logFixtures, ownProject = false }: Props) {
+export function RatchetRun({ projectId, approved, onOpenLogbook, onOpenRatchet, fixture, nightFixture = null, digestFixture = null, logFixtures, ownProject = false }: Props) {
   const local = fixture !== undefined;
   const [s, setS] = useState<RatchetStatus | null>(fixture ?? null);
   const [plan, setPlan] = useState<RatchetNightPlan | null>(local ? nightFixture : null);
@@ -141,7 +143,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
 
   const running = s.running;
   const done = s.recent.filter((c) => c.status !== "running" && c.status !== "kept").slice(0, 3);
-  const chip = s.active ? (s.stopRequested ? "Stopping" : "Running") : s.paused ? "Paused" : null;
+  const chip = s.elsewhere ? null : s.active ? (s.stopRequested ? "Stopping" : "Running") : s.paused ? "Paused" : null;
 
   return (
     <Box component="section" aria-label="Ratchet runs" sx={CARD_SX}>
@@ -158,7 +160,19 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
         )}
       </Box>
 
-      {s.active ? (
+      {s.elsewhere ? (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 0.5 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>Ratchet is running on {s.elsewhere.name}</Typography>
+            <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>It works on one project at a time. You can run it here when that run ends.</Typography>
+          </Box>
+          {onOpenRatchet && (
+            <Button size="small" onClick={() => onOpenRatchet(s.elsewhere!.id)}>
+              See That Run
+            </Button>
+          )}
+        </Box>
+      ) : s.active ? (
         <>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 0.5 }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>

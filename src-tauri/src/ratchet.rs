@@ -643,6 +643,8 @@ pub fn get_cycle(conn: &Connection, id: &str) -> AppResult<Cycle> {
     parse_cycle(&json.ok_or_else(|| AppError::Other("That cycle no longer exists.".into()))?)
 }
 
+const CUT_OFF: &str = "The run ended before this cycle finished.";
+
 /// Cycles left `running` by a run that died are marked stopped.
 pub fn settle_stale(conn: &Connection, project: &str) -> AppResult<usize> {
     let mut n = 0;
@@ -651,7 +653,7 @@ pub fn settle_stale(conn: &Connection, project: &str) -> AppResult<usize> {
         .filter(|c| c.status == RUNNING)
     {
         c.status = STOPPED.into();
-        c.result = "The run ended before this cycle finished.".into();
+        c.result = CUT_OFF.into();
         c.finished_at = Some(now());
         save_cycle(conn, &c)?;
         n += 1;
@@ -789,6 +791,35 @@ pub fn run_active(data_dir: &Path) -> bool {
     }
 }
 
+fn run_project_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("ratchet").join("run.project")
+}
+
+/// The project the run going on now belongs to, also between its cycles.
+pub fn run_project(data_dir: &Path) -> Option<String> {
+    if !run_active(data_dir) {
+        return None;
+    }
+    let id = std::fs::read_to_string(run_project_file(data_dir)).ok()?;
+    Some(id.trim().to_string()).filter(|id| !id.is_empty())
+}
+
+/// Every run's cycle still marked running is over, except the newest one of
+/// the project that is running now. Those read as stopped.
+pub fn settle_view(all: &mut [Cycle], data_dir: &Path) {
+    let active = run_active(data_dir);
+    let project = run_project(data_dir);
+    let mut live = active;
+    for c in all.iter_mut().filter(|c| c.status == RUNNING) {
+        if live && project.as_ref().is_none_or(|p| *p == c.project_id) {
+            live = false;
+            continue;
+        }
+        c.status = STOPPED.into();
+        c.result = CUT_OFF.into();
+    }
+}
+
 /// The held-out tasks for the fitness gate: `<data>/ratchet/held-out` if it
 /// has tasks, else `OUTREIN_BENCH_HELD_OUT`.
 pub fn held_out_dir(data_dir: &Path) -> Option<PathBuf> {
@@ -901,6 +932,7 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
     // One run at a time. The lock goes when the process does, so a run
     // that died leaves nothing to clean up.
     let _lock = run_lock(&state.data_dir)?;
+    let _ = std::fs::write(run_project_file(&state.data_dir), project);
     // A fresh run: an old STOP file would end it at once.
     let _ = std::fs::remove_file(stop_file(&state.data_dir));
     settle_stale(&state.db.lock().unwrap(), project)?;
@@ -2073,11 +2105,19 @@ pub fn discard(conn: &Connection, id: &str) -> AppResult<Cycle> {
     Ok(c)
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProjectRef {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     /// A run holds the lock (here or in a terminal).
     pub active: bool,
+    /// That run is another project's: only one goes at a time.
+    pub elsewhere: Option<ProjectRef>,
     pub running: Option<Cycle>,
     pub stop_requested: bool,
     /// Kept changes waiting for the person.
@@ -2096,13 +2136,24 @@ pub fn status(state: &crate::AppState, project: &str) -> AppResult<Status> {
         *counts.entry(c.status.clone()).or_default() += 1;
     }
     let active = run_active(&state.data_dir);
+    let elsewhere = match run_project(&state.data_dir).filter(|id| id != project) {
+        Some(id) => Some(ProjectRef {
+            name: crate::projects::get(&conn, &id)?
+                .map(|p| p.name)
+                .unwrap_or_else(|| "another project".into()),
+            id,
+        }),
+        None => None,
+    };
+    let here = active && elsewhere.is_none();
     Ok(Status {
         active,
+        elsewhere,
         // A cycle left running by a run that died isn't running.
         running: all
             .iter()
             .find(|c| c.status == RUNNING)
-            .filter(|_| active)
+            .filter(|_| here)
             .cloned(),
         stop_requested: stop_requested(&state.data_dir),
         review: all.iter().filter(|c| c.status == KEPT).cloned().collect(),
@@ -2895,8 +2946,10 @@ pub fn overview(conn: &Connection, data_dir: &Path) -> AppResult<Overview> {
         .collect();
     let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| "A project".into());
     let active = run_active(data_dir);
+    let project = run_project(data_dir);
     let running = all
         .iter()
+        .filter(|c| project.as_ref().is_none_or(|p| *p == c.project_id))
         .find(|c| c.status == RUNNING)
         .filter(|_| active)
         .cloned();
@@ -2923,7 +2976,10 @@ pub fn overview(conn: &Connection, data_dir: &Path) -> AppResult<Overview> {
     Ok(Overview {
         active,
         stop_requested: stop_requested(data_dir),
-        running_project: running.as_ref().map(|c| name(&c.project_id)),
+        running_project: project
+            .as_deref()
+            .or(running.as_ref().map(|c| c.project_id.as_str()))
+            .map(name),
         running,
         review,
         recent: recent.len() as u32,
@@ -2944,7 +3000,9 @@ pub fn menu_lines(o: &Overview) -> Vec<(String, String)> {
         let what = if o.stop_requested {
             "Stopping…".to_string()
         } else {
-            format!("Trying: {title}")
+            let project = o.running_project.as_deref().unwrap_or("a project");
+            let project: String = project.chars().take(32).collect();
+            format!("Trying in {project}: {title}")
         };
         out.push((what, String::new()));
         if !o.stop_requested {
@@ -3213,7 +3271,19 @@ mod tests {
             o.running.as_ref().map(|c| c.id.as_str()),
             Some(r.id.as_str())
         );
+        assert_eq!(o.running_project.as_deref(), Some("Outrein"));
+        // Another project's run: this project's leftover cycle isn't live.
+        std::fs::write(run_project_file(&dir), "other").unwrap();
+        assert!(overview(&conn, &dir).unwrap().running.is_none());
+        let mut seen = all_cycles(&conn, 10).unwrap();
+        settle_view(&mut seen, &dir);
+        assert!(seen.iter().all(|c| c.status != RUNNING));
+        std::fs::write(run_project_file(&dir), &p.id).unwrap();
+        let mut seen = all_cycles(&conn, 10).unwrap();
+        settle_view(&mut seen, &dir);
+        assert_eq!(seen.iter().filter(|c| c.status == RUNNING).count(), 1);
         let lines = menu_lines(&o);
+        assert!(lines[0].0.starts_with("Trying in Outrein: "), "{lines:?}");
         assert_eq!(
             lines[1],
             ("Stop Ratchet".to_string(), "tray:ratchet:stop".to_string())
@@ -3638,6 +3708,14 @@ writeFileSync(out + "/results.json", JSON.stringify({ results }));
         );
         drop(held);
         assert!(run_lock(&state.data_dir).is_ok());
+
+        // While one project runs, another's page says where.
+        let held = run_lock(&state.data_dir).unwrap();
+        assert!(status(&state, "p1").unwrap().elsewhere.is_none());
+        let other = status(&state, "p2").unwrap().elsewhere.unwrap();
+        assert_eq!((other.id.as_str(), other.name.as_str()), ("p1", "P"));
+        drop(held);
+        assert!(status(&state, "p2").unwrap().elsewhere.is_none());
 
         // A stop file before the next run's cycle ends it at once.
         request_stop(&state.data_dir).unwrap();

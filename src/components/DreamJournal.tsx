@@ -9,7 +9,7 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import MoreIcon from "@mui/icons-material/MoreHoriz";
 import { RatchetLogbook } from "./RatchetLogbook";
 import { useRatchetChanged } from "../ratchet/cycles";
-import { api, modelName, type DreamMap, type RatchetLogEntry, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
+import { api, modelName, type DreamMap, type RatchetLogEntry, type RatchetLogLine, type NightDetail, type NightSummary, type SleepDecision, type SleepProposal } from "../api";
 import { formatWhen } from "../ui/format";
 import { Hypnogram, elapsed } from "./SleepScreen";
 import { Vignette } from "../art/Engraving";
@@ -35,6 +35,10 @@ interface Props {
   logbookFixture?: RatchetLogEntry[];
   /** Opens a project page, from the logbook. */
   onOpenProject?: (id: string) => void;
+  /** Opens a project on its Ratchet tab. */
+  onOpenRatchet?: (id: string) => void;
+  /** Fixed Ratchet logs by cycle id for the preview. */
+  logFixtures?: Record<string, RatchetLogLine[]>;
 }
 
 export type JournalTab = "nights" | "logbook" | "knowledge" | "ideas";
@@ -204,7 +208,7 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
  * The Dream Journal: nights of sleep, and (once self-improvement has run)
  * a second tab with its logbook.
  */
-export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProject, ...props }: Props) {
+export function DreamJournal({ initialTab = "nights", logbookFixture, logFixtures, onOpenProject, onOpenRatchet, ...props }: Props) {
   const [tab, setTab] = useState<JournalTab>(initialTab);
   const [knowledgeNight, setKnowledgeNight] = useState<string | null>(null);
   const [log, setLog] = useState<RatchetLogEntry[] | null>(logbookFixture ?? null);
@@ -242,7 +246,7 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, onOpenProj
       ) : tab === "knowledge" ? (
         <KnowledgeBrowser fixture={props.fixture} onOpenChat={props.onOpenChat} onOpenProject={onOpenProject} onOpenNight={id => { setKnowledgeNight(id); setTab("nights"); }} />
       ) : tab === "logbook" ? (
-        log && <RatchetLogbook fixture={log} onOpenProject={onOpenProject} />
+        log && <RatchetLogbook entries={log} logFixtures={logFixtures} onOpenProject={onOpenRatchet} />
       ) : (
         <Nights {...props} initialNight={knowledgeNight ?? props.initialNight} />
       )}
@@ -263,7 +267,7 @@ function showProposal(id: string) {
   el.animate?.([{ boxShadow: "0 0 0 2px var(--oh-accent-ring)" }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1600, easing: "ease-out" });
 }
 
-function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMap }: Omit<Props, "initialTab" | "logbookFixture" | "onOpenProject">) {
+function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMap }: Omit<Props, "initialTab" | "logbookFixture" | "logFixtures" | "onOpenProject" | "onOpenRatchet">) {
   const [nights, setNights] = useState<NightSummary[] | null>(fixture?.nights ?? null);
   const [selected, setSelected] = useState<string | null>(initialNight ?? (fixture?.nights.length ? dayOpenId(fixture.nights) : null));
   const [detail, setDetail] = useState<NightDetail | null>(null);

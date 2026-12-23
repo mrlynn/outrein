@@ -2099,6 +2099,8 @@ export interface RatchetLogLine {
 
 export interface RatchetStatus {
   active: boolean;
+  /** The run going on is this other project's: only one goes at a time. */
+  elsewhere?: { id: string; name: string } | null;
   running: RatchetCycle | null;
   stopRequested: boolean;
   review: RatchetCycle[];
