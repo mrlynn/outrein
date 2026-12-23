@@ -2182,6 +2182,20 @@ const PROJECT_SIDEBAR_CHATS: Conversation[] = [
   { ...previewChat("pc9", "Tomato spacing in bed 1", 5, "ollama::gemma3:12b"), projectId: "pp1" },
 ];
 
+/** `?crowd=1`: a sidebar with months of chats and many projects. */
+const CROWD = new URLSearchParams(window.location.search).get("crowd") === "1";
+const CROWD_CHATS: Conversation[] = [
+  "Sourdough starter schedule", "Rename photos by date", "Trip to Lisbon in May", "Compare two mortgage offers",
+  "Regex for invoice numbers", "Birthday toast for Ana", "Why is my build slow?", "Notes from the design review",
+  "Python script to merge PDFs", "Explain attention heads", "Meal plan for the week", "Cover letter, second draft",
+].map((title, i) => previewChat(`cc${i}`, title, 50 + i * 9));
+const CROWD_PROJECTS: Project[] = ["Attic", "Book club", "Choir", "Field notes", "Podcast", "Taxes"].map((name, i) => ({
+  ...PREVIEW_PROJECTS[1],
+  id: `cp${i}`,
+  name,
+  updatedAt: new Date(PREVIEW_NOW - (i + 1) * 86_400_000).toISOString(),
+}));
+
 /** Search results for the preview, as the core would return them. */
 async function previewSearch(query: string): Promise<SearchHit[]> {
   const q = query.toLowerCase();
@@ -2589,8 +2603,8 @@ function PreviewScreens() {
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: "var(--oh-sidebar-w)", flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
         <Sidebar
-          conversations={projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS}
-          projects={projectsScreen ? (longName ? [{ ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }, ...PREVIEW_PROJECTS.slice(1)] : PREVIEW_PROJECTS) : []}
+          conversations={[...(projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS), ...(CROWD ? CROWD_CHATS : [])]}
+          projects={projectsScreen ? (longName ? [{ ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }, ...PREVIEW_PROJECTS.slice(1)] : PREVIEW_PROJECTS) : CROWD ? [...PREVIEW_PROJECTS, ...CROWD_PROJECTS].sort((a, b) => a.name.localeCompare(b.name)) : []}
           activeProjectId={projectsScreen ? "pp1" : null}
           onOpenProject={() => setScreen("projects")}
           onNewProject={() => setScreen("new-project")}

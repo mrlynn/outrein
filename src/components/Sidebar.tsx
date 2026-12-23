@@ -27,12 +27,17 @@ import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
 import { wordmarkFont } from "../art/Logo";
 
-const LAB_OPEN_KEY = "outrein.labOpen";
+const LAB_OPEN_KEY = "outrein.labKeptOpen";
+/** One height for every row, so the lists get the room and not the gaps. */
+const ROW_H = 30;
+const INDENT_ROW_H = 28;
+/** Projects listed before the rest fold behind "more", so Recents stays in view. */
+const PROJECTS_SHOWN = 5;
 
 /** Small-caps group label: PROJECTS, RECENTS. */
 function Eyebrow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 2.25, pr: 1.25, pt: 2, pb: 0.75, minHeight: 20 }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 2.25, pr: 1.25, pt: 1.25, pb: 0.5, minHeight: 20 }}>
       <Typography
         component="h2"
         sx={{
@@ -117,9 +122,9 @@ function NavRow({
           mx: 1,
           pl: indent ? 4.5 : 1.25,
           pr: 1,
-          height: indent ? 32 : 36,
+          height: indent ? INDENT_ROW_H : ROW_H,
           border: 0,
-          borderRadius: "10px",
+          borderRadius: "8px",
           bgcolor: active ? "var(--oh-accent-soft)" : "transparent",
           color: "var(--oh-label)",
           font: "inherit",
@@ -268,6 +273,24 @@ function collapseGroups(conversations: Conversation[], recipeMarks: Record<strin
   return out;
 }
 
+/** The projects used most lately, plus the open one, in the order given. */
+function busiestProjects(projects: Project[], conversations: Conversation[], currentId: string | null): Project[] {
+  if (projects.length <= PROJECTS_SHOWN) return projects;
+  const used = new Map(projects.map((p) => [p.id, p.updatedAt]));
+  for (const c of conversations) {
+    const at = c.projectId ? used.get(c.projectId) : undefined;
+    if (c.projectId && at !== undefined && c.updatedAt > at) used.set(c.projectId, c.updatedAt);
+  }
+  const rank = (p: Project) => (p.id === currentId ? "~" : used.get(p.id)!);
+  const top = new Set(
+    [...projects]
+      .sort((a, b) => (rank(a) < rank(b) ? 1 : rank(a) > rank(b) ? -1 : 0))
+      .slice(0, PROJECTS_SHOWN)
+      .map((p) => p.id),
+  );
+  return projects.filter((p) => top.has(p.id));
+}
+
 function SidebarRow({
   row,
   selected,
@@ -315,10 +338,10 @@ function SidebarRow({
         alignItems: "center",
         gap: 1.25,
         px: 1.25,
-        minHeight: 34,
+        minHeight: ROW_H,
         py: row.snippet || row.compare ? 0.5 : 0,
         mx: 1,
-        borderRadius: "10px",
+        borderRadius: "8px",
         color: "var(--oh-label)",
         bgcolor: selected ? "var(--oh-accent-soft)" : "transparent",
         "&:hover": { bgcolor: selected ? "var(--oh-accent-soft)" : "var(--oh-fill)" },
@@ -515,6 +538,8 @@ export function Sidebar({
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const chatCount = (id: string) => conversations.filter((c) => c.projectId === id && !c.archivedAt).length;
   const currentProject = activeProjectId ?? (inChat ? (selected?.projectId ?? null) : null);
+  const [allProjects, setAllProjects] = useState(false);
+  const shownProjects = allProjects ? projects : busiestProjects(projects, conversations, currentProject);
   const showProjects = !!onOpenProject && !q && !archivedView;
   const menuConv = menu ? conversations.find((c) => c.id === menu.id) : undefined;
 
@@ -533,13 +558,20 @@ export function Sidebar({
     .filter(Boolean)
     .join(" · ");
 
-  // Model Lab opens and closes; it opens by itself when a Lab section is shown.
-  const labSection = learnActive || section !== "chat";
-  const [labOpen, setLabOpen] = useState(() => localStorage.getItem(LAB_OPEN_KEY) === "1");
+  // Model Lab opens by itself while one of its screens is shown and folds away
+  // after. Only opening it by hand keeps it open.
+  const labSection = learnActive || LAB_NAV.some((n) => n.id === section);
+  const [labKept, setLabKept] = useState(() => localStorage.getItem(LAB_OPEN_KEY) === "1");
+  const [labFolded, setLabFolded] = useState(false);
   useEffect(() => {
-    if (labSection) setLabOpen(true);
+    if (!labSection) setLabFolded(false);
   }, [labSection]);
-  useEffect(() => localStorage.setItem(LAB_OPEN_KEY, labOpen ? "1" : "0"), [labOpen]);
+  useEffect(() => localStorage.setItem(LAB_OPEN_KEY, labKept ? "1" : "0"), [labKept]);
+  const labOpen = labKept || (labSection && !labFolded);
+  const toggleLab = () => {
+    setLabKept(!labOpen);
+    setLabFolded(labOpen);
+  };
   // A hairline under the fixed nav once the list scrolls beneath it, so a
   // half-hidden group label reads as scrolled away, not as overlapping rows.
   const [listScrolled, setListScrolled] = useState(false);
@@ -554,8 +586,8 @@ export function Sidebar({
         bgcolor: "var(--oh-sidebar)",
       }}
     >
-      <Box data-tauri-drag-region sx={{ height: 44, flexShrink: 0 }} />
-      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 1.5, flexShrink: 0 }}>
+      <Box data-tauri-drag-region sx={{ height: 40, flexShrink: 0 }} />
+      <Box data-tauri-drag-region sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 2.25, pb: 1, flexShrink: 0 }}>
         <SidebarPip />
         <Typography
           data-tauri-drag-region
@@ -576,8 +608,7 @@ export function Sidebar({
         </Typography>
       </Box>
 
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flexShrink: 0 }}>
-        <Eyebrow>Start</Eyebrow>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "1px", flexShrink: 0 }}>
         {onNewChat && <NavRow label="New chat" hint="⌘N" Icon={ChatIcon} active={false} onClick={onNewChat} />}
         <Box
           sx={{
@@ -586,8 +617,8 @@ export function Sidebar({
             gap: 1.25,
             mx: 1,
             px: 1.25,
-            height: 36,
-            borderRadius: "10px",
+            height: ROW_H,
+            borderRadius: "8px",
             "&:hover": { bgcolor: "var(--oh-fill)" },
             "&:focus-within": { bgcolor: "var(--oh-elevated)", boxShadow: "0 0 0 3px var(--oh-accent-ring)" },
           }}
@@ -616,69 +647,6 @@ export function Sidebar({
             </IconButton>
           )}
         </Box>
-        <Eyebrow>Library</Eyebrow>
-        <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
-        <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
-        {lab && (
-          <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: 0.25, mt: 0.5 }}>
-            <Eyebrow>Lab</Eyebrow>
-            <NavRow
-              label="Model Lab"
-              Icon={ScienceIcon}
-              active={false}
-              expanded={labOpen}
-              onClick={() => setLabOpen((o) => !o)}
-            />
-            {labOpen && (
-              <>
-                {LAB_NAV.map((item) => (
-                  <NavRow
-                    key={item.id}
-                    indent
-                    label={item.label}
-                    hint={item.hint}
-                    Icon={item.Icon}
-                    active={!learnActive && section === item.id}
-                    onClick={() => onSection(item.id)}
-                  />
-                ))}
-                {onLearn && (
-                  <NavRow
-                    indent
-                    label="Lessons"
-                    ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
-                    hint={learnProgress}
-                    Icon={SchoolIcon}
-                    active={learnActive}
-                    onClick={onLearn}
-                  />
-                )}
-              </>
-            )}
-          </Box>
-        )}
-        {onOpenJournal && (
-          <>
-          <Eyebrow>Night</Eyebrow>
-          <NavRow
-            label="Dream Journal"
-            ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
-            Icon={MoonIcon}
-            dot={journalBadge > 0}
-            active={journalActive}
-            onClick={onOpenJournal}
-            trailing={
-              onSleep && (
-                <Tooltip title="Go to Sleep…">
-                  <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
-                    <SleepIcon sx={{ fontSize: 17 }} />
-                  </IconButton>
-                </Tooltip>
-              )
-            }
-          />
-          </>
-        )}
       </Box>
 
       <Box
@@ -689,12 +657,76 @@ export function Sidebar({
           minHeight: 0,
           overflowY: "auto",
           pb: 1,
-          mt: 0.75,
+          mt: "1px",
           borderTop: "1px solid",
           borderColor: listScrolled ? "var(--oh-separator)" : "transparent",
           transition: "border-color 120ms",
         }}
       >
+        {/* These scroll with the lists, so a short window or an open Lab never
+            squeezes Recents. A search gives the whole height to its results. */}
+        {!q && (
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+            <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
+            <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
+            {lab && (
+              <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                <NavRow
+                  label="Model Lab"
+                  Icon={ScienceIcon}
+                  active={false}
+                  expanded={labOpen}
+                  onClick={toggleLab}
+                />
+                {labOpen && (
+                  <>
+                    {LAB_NAV.map((item) => (
+                      <NavRow
+                        key={item.id}
+                        indent
+                        label={item.label}
+                        hint={item.hint}
+                        Icon={item.Icon}
+                        active={!learnActive && section === item.id}
+                        onClick={() => onSection(item.id)}
+                      />
+                    ))}
+                    {onLearn && (
+                      <NavRow
+                        indent
+                        label="Lessons"
+                        ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
+                        hint={learnProgress}
+                        Icon={SchoolIcon}
+                        active={learnActive}
+                        onClick={onLearn}
+                      />
+                    )}
+                  </>
+                )}
+              </Box>
+            )}
+            {onOpenJournal && (
+              <NavRow
+                label="Dream Journal"
+                ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
+                Icon={MoonIcon}
+                dot={journalBadge > 0}
+                active={journalActive}
+                onClick={onOpenJournal}
+                trailing={
+                  onSleep && (
+                    <Tooltip title="Go to Sleep…">
+                      <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
+                        <SleepIcon sx={{ fontSize: 17 }} />
+                      </IconButton>
+                    </Tooltip>
+                  )
+                }
+              />
+            )}
+          </Box>
+        )}
         {conversations.length === 0 && (
           <Typography sx={{ px: 2.25, py: 2, fontSize: 13, color: "var(--oh-label-2)" }}>
             Your chats appear here. Press ⌘N to start one.
@@ -739,7 +771,7 @@ export function Sidebar({
           </Typography>
         )}
         {showProjects && (
-          <Box component="nav" aria-label="Projects" sx={{ mb: 1 }}>
+          <Box component="nav" aria-label="Projects">
             <Eyebrow
               action={
                 onNewProject &&
@@ -754,7 +786,7 @@ export function Sidebar({
             >
               Projects
             </Eyebrow>
-            {projects.map((p) => {
+            {shownProjects.map((p) => {
               const on = currentProject === p.id;
               const n = chatCount(p.id);
               return (
@@ -775,10 +807,10 @@ export function Sidebar({
                     gap: 1.25,
                     mx: 1,
                     px: 1.25,
-                    height: 34,
+                    height: ROW_H,
                     width: "calc(100% - 16px)",
                     border: 0,
-                    borderRadius: "10px",
+                    borderRadius: "8px",
                     bgcolor: on ? "var(--oh-accent-soft)" : "transparent",
                     color: "var(--oh-label)",
                     font: "inherit",
@@ -801,6 +833,35 @@ export function Sidebar({
                 </Box>
               );
             })}
+            {projects.length > PROJECTS_SHOWN && (
+              <Box
+                component="button"
+                type="button"
+                aria-expanded={allProjects}
+                onClick={() => setAllProjects((o) => !o)}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  mx: 1,
+                  pl: 5,
+                  pr: 1.25,
+                  height: INDENT_ROW_H,
+                  width: "calc(100% - 16px)",
+                  border: 0,
+                  borderRadius: "8px",
+                  bgcolor: "transparent",
+                  color: "var(--oh-label-2)",
+                  font: "inherit",
+                  fontSize: 13,
+                  textAlign: "left",
+                  cursor: "pointer",
+                  "&:hover": { bgcolor: "var(--oh-fill)" },
+                  "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                }}
+              >
+                {allProjects ? "Show fewer" : `${projects.length - shownProjects.length} more`}
+              </Box>
+            )}
             {projects.length === 0 && onNewProject && (
               <Box
                 component="button"
@@ -812,10 +873,10 @@ export function Sidebar({
                   gap: 1.25,
                   mx: 1,
                   px: 1.25,
-                  height: 34,
+                  height: ROW_H,
                   width: "calc(100% - 16px)",
                   border: 0,
-                  borderRadius: "10px",
+                  borderRadius: "8px",
                   bgcolor: "transparent",
                   color: "var(--oh-label-2)",
                   font: "inherit",
@@ -834,7 +895,7 @@ export function Sidebar({
         )}
         <Box component="nav" aria-label="Chats">
           {groups.map((g) => (
-            <Box key={g.label} sx={{ mb: 0.5 }}>
+            <Box key={g.label}>
               <Eyebrow>
                 {g.label === "Pinned" && <PinIcon sx={{ fontSize: 12, transform: "rotate(30deg)" }} />}
                 {g.label}
