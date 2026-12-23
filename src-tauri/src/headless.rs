@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "ratchet",
     "fitness",
     "prove",
+    "kits",
     "install-cli",
     "uninstall-cli",
     "art",
@@ -279,6 +280,59 @@ struct ProveCmd {
     /// Save the finished comparison as an experiment card.
     #[arg(long)]
     save_card: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum KitsCmd {
+    /// List the kits and their jobs.
+    List,
+    /// Print one job as a model sees it, with its checks.
+    Show {
+        kit: String,
+        job: String,
+        /// Which try's names and numbers to fill in.
+        #[arg(long, default_value_t = 1)]
+        attempt: u32,
+    },
+    /// Check the kits themselves: every good answer passes and every wrong
+    /// one is caught. Needs no model. Exit 3 when one is not.
+    Check,
+    /// Run kits against models, one model at a time. Results are saved after
+    /// every try, and running it again with the same --out carries on.
+    Run(KitsRunCmd),
+}
+
+#[derive(Args, Debug)]
+struct KitsRunCmd {
+    /// Models to run, as keys or names. Comma-separated or repeated.
+    #[arg(
+        short = 'm',
+        long = "models",
+        visible_alias = "model",
+        value_delimiter = ',',
+        required = true
+    )]
+    models: Vec<String>,
+    /// Kits to run (default: all five). Comma-separated or repeated.
+    #[arg(short = 'k', long = "kit", value_delimiter = ',')]
+    kits: Vec<String>,
+    /// Only these jobs. Comma-separated or repeated.
+    #[arg(short = 'j', long = "job", value_delimiter = ',')]
+    jobs: Vec<String>,
+    /// Tries per job. A kit where the first round passes a quarter or less
+    /// stops there.
+    #[arg(long, default_value_t = crate::kitrun::DEFAULT_REPEATS, value_parser = clap::value_parser!(u32).range(1..=10))]
+    repeats: u32,
+    /// Where to write results.json and results.md (default: ./outrein-kits).
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// Start over instead of carrying on from the results in --out.
+    #[arg(long)]
+    fresh: bool,
+    /// The bench folder or checkout for the Engineering kit (default: here,
+    /// else the copy in the app).
+    #[arg(long, value_name = "DIR")]
+    bench: Option<PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -523,6 +577,10 @@ enum Command {
     Fitness(FitnessCmd),
     /// Compare Baseline and Adaptive on the same probes and bench tasks.
     Prove(ProveCmd),
+    /// List, check or run job kits: real jobs for one kind of user, with
+    /// checks that decide pass or fail. See docs/kits.md.
+    #[command(subcommand)]
+    Kits(KitsCmd),
     /// Put `outrein` on PATH as a link to this app. Prints plain status.
     InstallCli {
         /// Install to ~/.local/bin without administrator rights.
@@ -1073,6 +1131,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Ratchet(_) => "ratchet",
         Command::Fitness(_) => "fitness",
         Command::Prove(_) => "prove",
+        Command::Kits(_) => "kits",
         Command::InstallCli { .. } => "install-cli",
         Command::UninstallCli => "uninstall-cli",
         Command::Art(_) => "art",
@@ -1157,6 +1216,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Ratchet(cmd) => Box::pin(run_ratchet(state, cmd)).await,
         Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
         Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
+        Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::InstallCli { .. } | Command::UninstallCli => {
             Err(AppError::Other("install-cli needs no app data".into()))
@@ -2255,6 +2315,170 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
             let id = project_id(&project)?;
             charter::remove(&state.db.lock().unwrap(), &id)?;
             Outcome::plain(json!({ "reset": id }))
+        }
+    }
+}
+
+/// One kit job through `run`, in a chat the caller made and will delete.
+/// Extras are off, as in the bench, so a try depends on the model and the
+/// agent loop. Returns the same result `outrein run` prints.
+pub(crate) async fn run_job(
+    state: &AppState,
+    conversation: &str,
+    model: &str,
+    prompt: &str,
+    image: Option<&std::path::Path>,
+    max_steps: u32,
+    timeout: u64,
+) -> AppResult<Value> {
+    let steps = max_steps.to_string();
+    let secs = timeout.to_string();
+    let mut args: Vec<OsString> = [
+        "outrein",
+        "run",
+        "--conversation",
+        conversation,
+        "--model",
+        model,
+        "--ask",
+        "allow",
+        "--no-mcp",
+        "--max-steps",
+        &steps,
+        "--timeout",
+        &secs,
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    for extra in [
+        "--memory",
+        "--skills",
+        "--subagents",
+        "--web-search",
+        "--image-gen",
+        "--git",
+        "--plan",
+        "--review",
+        "--handoff",
+    ] {
+        args.extend([extra.into(), "off".into()]);
+    }
+    if let Some(path) = image {
+        args.extend(["--image".into(), path.into()]);
+    }
+    args.extend(["--".into(), prompt.into()]);
+    let Command::Run(cmd) = Cli::try_parse_from(args)
+        .map_err(|e| AppError::Other(e.to_string()))?
+        .command
+    else {
+        return Err(AppError::Other("the job did not parse as a run".into()));
+    };
+    let out = Out {
+        jsonl: false,
+        pretty: false,
+        command: "kits",
+    };
+    Ok(Box::pin(run_prompt(state, cmd, out)).await?.result)
+}
+
+async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome> {
+    let all = crate::kits::all().map_err(AppError::Other)?;
+    match cmd {
+        KitsCmd::List => Outcome::plain(json!(
+            all.iter()
+                .map(|kit| json!({
+                    "id": kit.id,
+                    "title": kit.title,
+                    "version": kit.version,
+                    "summary": kit.summary,
+                    "interests": kit.interests,
+                    "jobs": kit.jobs.iter().map(|job| json!({
+                        "id": job.id,
+                        "title": job.title,
+                        "skill": job.skill,
+                        "needsVision": job.image.is_some(),
+                        "needsNode": job.bench.is_some(),
+                    })).collect::<Vec<_>>(),
+                }))
+                .collect::<Vec<_>>()
+        )),
+        KitsCmd::Show { kit, job, attempt } => {
+            let found = all
+                .iter()
+                .find(|k| k.id == kit)
+                .and_then(|k| k.jobs.iter().find(|j| j.id == job))
+                .ok_or_else(|| {
+                    AppError::Other(format!("no job {job:?} in a kit called {kit:?}"))
+                })?;
+            let ready = found.prepare(attempt);
+            Outcome::plain(json!({
+                "title": found.title,
+                "skill": found.skill,
+                "bench": found.bench,
+                "prompt": ready.prompt,
+                "files": ready.files,
+                "image": found.image,
+                "checks": ready.checks.iter().map(|c| &c.name).collect::<Vec<_>>(),
+            }))
+        }
+        KitsCmd::Check => {
+            let faults: Vec<Value> = all
+                .iter()
+                .flat_map(|kit| kit.jobs.iter().map(move |job| (kit, job)))
+                .flat_map(|(kit, job)| {
+                    crate::kits::faults(job)
+                        .into_iter()
+                        .map(move |fault| json!({ "kit": kit.id, "job": job.id, "fault": fault }))
+                })
+                .collect();
+            Ok(Outcome {
+                gate: Some(Gate {
+                    passed: faults.is_empty(),
+                    reason: format!("{} faults", faults.len()),
+                }),
+                result: json!({ "faults": faults }),
+            })
+        }
+        KitsCmd::Run(cmd) => {
+            let out_dir = cmd.out.unwrap_or_else(|| {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join("outrein-kits")
+            });
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = cancel.clone();
+            tokio::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    eprintln!("outrein: stopping after this try");
+                    flag.store(true, Ordering::SeqCst);
+                }
+            });
+            let spec = crate::kitrun::Spec {
+                models: cmd.models,
+                kits: cmd.kits,
+                jobs: cmd.jobs,
+                repeats: cmd.repeats,
+                out: out_dir.clone(),
+                resume: !cmd.fresh,
+                bench: cmd.bench,
+            };
+            let report = crate::kitrun::run(state, spec, cancel, move |event| {
+                if out.jsonl
+                    && let Ok(raw) = serde_json::to_string(&event)
+                {
+                    print_line(&event_line(out.command, &raw));
+                }
+            })
+            .await?;
+            Outcome::plain(json!({
+                "report": out_dir.join("results.md"),
+                "results": out_dir.join("results.json"),
+                "cancelled": report.cancelled,
+                "scores": report.scores,
+                "versus": report.versus,
+                "skipped": report.skipped,
+            }))
         }
     }
 }

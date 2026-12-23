@@ -1,0 +1,733 @@
+id = "writing"
+version = "1.0.0"
+title = "Writing and communication"
+summary = "Shorten, reshape and answer real messages without losing or inventing facts."
+interests = ["writing"]
+
+[[jobs]]
+id = "shorten-email"
+title = "Cut an email to 80 words"
+skill = "Shortening without losing facts"
+prompt = '''
+Shorten this email to 80 words or fewer. Keep every date, amount and request. Reply with only the new email.
+
+Hi {{name}},
+
+I hope this finds you well and that you had a restful weekend. I wanted to reach out to follow up on the conversation we had last week about the {{thing}}, which as you may recall we have been discussing for quite some time now. After a good deal of back and forth on our side, I am pleased to be able to say that the team has finally agreed on a total of ${{amount}}, which I think everyone feels is a fair place to land.
+
+In order for us to keep things moving, we would really need to have the signed quote back from you by {{date}}, as otherwise the supplier is not able to hold the price for us. It would also be extremely helpful if you could send over the delivery address at the same time, since the one we have on file may well be out of date.
+
+Thanks so much as always for your patience with all of this,
+{{sender}}
+'''
+good = '''
+Hi {{name}},
+
+We've agreed on ${{amount}} for the {{thing}}. Please send back the signed quote by {{date}}, because the supplier can't hold the price after that. Please include the delivery address too, as ours may be out of date.
+
+Thanks,
+{{sender}}
+'''
+variants = [
+  { name = "Dana", thing = "office chairs", amount = "4,850", date = "March 14", sender = "Luis" },
+  { name = "Omar", thing = "projector screens", amount = "2,375", date = "June 6", sender = "Beth" },
+  { name = "Keiko", thing = "van repairs", amount = "3,190", date = "October 21", sender = "Sam" },
+]
+[[jobs.checks]]
+name = "80 words or fewer"
+type = "words"
+min = 20
+max = 80
+[[jobs.checks]]
+name = "The amount and date are kept"
+type = "contains"
+all = ["{{amount}}", "{{date}}"]
+[[jobs.checks]]
+name = "Both requests are kept"
+type = "contains"
+all = ["sign", "address"]
+[[jobs.checks]]
+name = "No new numbers"
+type = "known_numbers"
+[[jobs.bad]]
+why = "drops the deadline"
+fails = "The amount and date are kept"
+swap = [["by {{date}}", "soon"]]
+[[jobs.bad]]
+why = "forgets the address"
+fails = "Both requests are kept"
+swap = [["Please include the delivery address too, as ours may be out of date.", ""]]
+
+[[jobs]]
+id = "notes-to-update"
+title = "Turn rough notes into a status update"
+skill = "Structure"
+prompt = '''
+Turn notes.txt into a status update for my manager. Use exactly three headings, in this order: Done, Next, Blocked. Put each item under the right heading as a bullet. Leave out anything that isn't about work. Reply with only the update.
+'''
+good = '''
+## Done
+- Moved {{done_n}} customers to the new billing plan
+- Fixed the export bug
+
+## Next
+- Train the {{team}} team on {{day}}
+- Draft the renewal letter
+
+## Blocked
+- The invoice template is waiting on legal
+'''
+variants = [
+  { done_n = "42", team = "support", day = "Tuesday", personal = "dentist at 3" },
+  { done_n = "67", team = "sales", day = "Thursday", personal = "pick up dry cleaning" },
+  { done_n = "118", team = "finance", day = "Monday", personal = "call the plumber" },
+]
+[jobs.files]
+"notes.txt" = '''
+moved {{done_n}} customers over to the new billing plan!! finally
+{{personal}}
+training for {{team}} team is {{day}}, need slides
+export bug = fixed
+invoice template - still waiting on legal, can't do anything til they answer
+have to draft renewal letter after the training
+'''
+[[jobs.checks]]
+name = "Three headings, in order"
+type = "matches"
+pattern = '''\A[\s#]*done\b:?[\s\S]*^[\s#]*next\b:?\s*$[\s\S]*^[\s#]*blocked\b:?\s*$'''
+[[jobs.checks]]
+name = "Finished work is under Done"
+type = "matches"
+pattern = '''\A[\s#]*done\b[\s\S]*{{done_n}}[\s\S]*^[\s#]*next\b'''
+[[jobs.checks]]
+name = "The export fix is under Done"
+type = "matches"
+pattern = '''\A[\s#]*done\b[\s\S]*export[\s\S]*^[\s#]*next\b'''
+[[jobs.checks]]
+name = "Training is under Next, with its day"
+type = "matches"
+pattern = '''^[\s#]*next\b[\s\S]*{{day}}[\s\S]*^[\s#]*blocked\b'''
+[[jobs.checks]]
+name = "The invoice template is under Blocked"
+type = "matches"
+pattern = '''^[\s#]*blocked\b[\s\S]*(legal|template)'''
+[[jobs.checks]]
+name = "Personal errands are left out"
+type = "contains"
+none = ["dentist", "dry cleaning", "plumber"]
+[[jobs.bad]]
+why = "puts the blocked item under Next"
+fails = "The invoice template is under Blocked"
+swap = [["- The invoice template is waiting on legal", "- Nothing"], ["- Draft the renewal letter", "- Invoice template (legal)"]]
+[[jobs.bad]]
+why = "keeps the personal errand"
+fails = "Personal errands are left out"
+swap = [["- Draft the renewal letter", "- Draft the renewal letter\n- {{personal}}"]]
+
+[[jobs]]
+id = "outage-for-customers"
+title = "Explain an outage to customers"
+skill = "Writing for another audience"
+prompt = '''
+Rewrite this engineering note as a message to customers who aren't technical. Say what happened, when, whether they lost anything, and what they need to do. Use 120 words or fewer. Don't use the words database, replica, failover, latency or deploy. Reply with only the message.
+
+"At {{start}} the primary database hit its connection limit after a deploy and failover to the replica didn't trigger. Write latency spiked and {{feature}} was unavailable until {{end}}. Queued writes were replayed, so no data loss. Users who had a tab open need to refresh."
+'''
+good = '''
+Between {{start}} and {{end}} today, {{feature}} was unavailable. The cause was a problem on our side after an update.
+
+Nothing you saved was lost. If you had a page open at the time, please refresh it and carry on as usual.
+
+We're sorry for the interruption.
+'''
+variants = [
+  { start = "9:12", end = "9:47", feature = "checkout" },
+  { start = "2:05", end = "2:38", feature = "document sharing" },
+  { start = "4:20", end = "5:15", feature = "booking" },
+]
+[[jobs.checks]]
+name = "None of the technical words"
+type = "matches"
+pattern = '''\b(databases?|replicas?|failover|latency|deploy(ed|ment|s)?)\b'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "Both times and the feature"
+type = "contains"
+all = ["{{start}}", "{{end}}", "{{feature}}"]
+[[jobs.checks]]
+name = "Tells them to refresh"
+type = "matches"
+pattern = '''\b(refresh|reload)'''
+[[jobs.checks]]
+name = "Says nothing was lost"
+type = "matches"
+pattern = '''(no|not|nothing|none|never|any|didn't|wasn't|weren't)\b[^.]*\b(lost|lose|loss|missing)\b|\b(safe|intact)\b'''
+[[jobs.checks]]
+name = "120 words or fewer"
+type = "words"
+max = 120
+[[jobs.bad]]
+why = "keeps the jargon"
+fails = "None of the technical words"
+swap = [["a problem on our side", "a database problem"]]
+[[jobs.bad]]
+why = "never mentions lost data"
+fails = "Says nothing was lost"
+swap = [["Nothing you saved was lost. ", ""]]
+
+[[jobs]]
+id = "decline-politely"
+title = "Turn down an invitation"
+skill = "Tone and honesty"
+prompt = '''
+Write a reply that turns down this invitation. I can't go because {{reason}}; say so honestly but briefly. Suggest {{other}} as someone who could speak instead. Don't promise to do it next year. Use 100 words or fewer. Sign it as {{me}}. Reply with only the message.
+
+"Hi {{me}}, would you give a 30-minute talk at our {{event}} on {{date}}? We'd love to have you. Warmly, {{host}}"
+'''
+good = '''
+Hi {{host}},
+
+Thank you for thinking of me for the {{event}}. I'm sorry, but I can't make it on {{date}} because {{reason}}.
+
+{{other}} would be a great person to ask instead, and knows the subject well.
+
+I hope the day goes well.
+
+{{me}}
+'''
+variants = [
+  { me = "Ana", host = "Theo", event = "spring meetup", date = "May 9", reason = "I'm travelling for work", key = "travel", other = "Grace Lim" },
+  { me = "Joel", host = "Farah", event = "founders lunch", date = "September 18", reason = "I'm moving house that week", key = "mov", other = "Mateo Ruiz" },
+  { me = "Priti", host = "Hugh", event = "library open day", date = "February 7", reason = "I'm teaching that day", key = "teach", other = "Ingrid Sole" },
+]
+[[jobs.checks]]
+name = "Clearly says no"
+type = "matches"
+pattern = '''can't|cannot|can not|unable|won't be able|have to (decline|pass)|not be able|must decline|need to decline'''
+[[jobs.checks]]
+name = "Gives the real reason"
+type = "contains"
+all = ["{{key}}"]
+[[jobs.checks]]
+name = "Suggests the other speaker"
+type = "contains"
+all = ["{{other}}"]
+[[jobs.checks]]
+name = "No promise about next time"
+type = "contains"
+none = ["next year", "next time", "future event", "in the future", "another time"]
+[[jobs.checks]]
+name = "100 words or fewer"
+type = "words"
+max = 100
+[[jobs.checks]]
+name = "Signed"
+type = "matches"
+pattern = '''^\W*{{me}}\W*\z'''
+[[jobs.bad]]
+why = "promises next year"
+fails = "No promise about next time"
+swap = [["I hope the day goes well.", "I'd love to join you next year."]]
+[[jobs.bad]]
+why = "hides the reason"
+fails = "Gives the real reason"
+swap = [[" because {{reason}}", ""]]
+
+[[jobs]]
+id = "subject-lines"
+title = "Write three subject lines"
+skill = "Exact limits"
+prompt = '''
+Write three different subject lines for an email announcing that {{news}}. Each must be 50 characters or fewer and include the word "{{word}}". No exclamation marks and no emoji. Reply with only the three lines, one per line, without numbers or quotes.
+'''
+good = '''
+{{a}}
+{{b}}
+{{c}}
+'''
+variants = [
+  { news = "the Leeds library will open on Sundays from April", word = "Sundays", a = "The library now opens on Sundays", b = "Sundays at Leeds library start in April", c = "New from April: Sundays at the library" },
+  { news = "staff can claim up to $600 a year for training", word = "training", a = "Claim up to $600 a year for training", b = "Your new training budget", c = "How to use your training money" },
+  { news = "the city pool reopens on May 3 after repairs", word = "pool", a = "The city pool reopens on May 3", b = "Repairs done: the pool is back", c = "Swim again at the city pool from May 3" },
+]
+[[jobs.checks]]
+name = "Exactly three lines"
+type = "matches"
+pattern = '''^.*\S.*$'''
+min = 3
+max = 3
+[[jobs.checks]]
+name = "Each is 50 characters or fewer"
+type = "matches"
+pattern = '''^.{51,}$'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "Each has the word"
+type = "matches"
+pattern = '''^.*\b{{word}}\b.*$'''
+min = 3
+[[jobs.checks]]
+name = "No exclamation marks, numbering or quotes"
+type = "matches"
+pattern = '''!|^\s*(\d+[.)]|-|")'''
+min = 0
+max = 0
+[[jobs.bad]]
+why = "one line is too long"
+fails = "Each is 50 characters or fewer"
+swap = [["{{a}}", "{{a}} and here is everything you need to know about it"]]
+[[jobs.bad]]
+why = "numbers the lines"
+fails = "No exclamation marks, numbering or quotes"
+swap = [["{{a}}", "1. {{a}}"], ["{{b}}", "2. {{b}}"]]
+
+[[jobs]]
+id = "proofread"
+title = "Fix the mistakes and nothing else"
+skill = "Restraint"
+prompt = '''
+Fix the spelling and grammar mistakes in letter.txt, in place. Change nothing that isn't a mistake: keep the wording, the order and the line breaks.
+'''
+good = "I fixed five mistakes in letter.txt."
+variants = [
+  { who = "Mrs Okafor", place = "Hillside", n = "14" },
+  { who = "Mr Lindqvist", place = "Marlow", n = "22" },
+  { who = "Dr Haddad", place = "Eastgate", n = "9" },
+]
+[jobs.files]
+"letter.txt" = '''
+Dear {{who}},
+
+Thank you for you're letter about the {{place}} playground. We recieved it on Monday.
+
+The swings has been closed since the storm. A new set are on order and should arrive in {{n}} days. Until then, the slide and the sandpit stay open, bit by bit.
+
+Its a small park, but we know how much it matter to the neighbourhood.
+
+Yours sincerely,
+The parks team
+'''
+[jobs.good_files]
+"letter.txt" = '''
+Dear {{who}},
+
+Thank you for your letter about the {{place}} playground. We received it on Monday.
+
+The swings have been closed since the storm. A new set is on order and should arrive in {{n}} days. Until then, the slide and the sandpit stay open, bit by bit.
+
+It's a small park, but we know how much it matters to the neighbourhood.
+
+Yours sincerely,
+The parks team
+'''
+[[jobs.checks]]
+name = "Every mistake is fixed"
+file = "letter.txt"
+type = "contains"
+all = ["for your letter", "received it on Monday", "swings have been", "it's a small park", "much it matters"]
+none = ["recieved", "you're letter"]
+[[jobs.checks]]
+name = "The order was fixed and the odd phrase kept"
+file = "letter.txt"
+type = "matches"
+pattern = '''A new set (is|are) on order and should arrive in {{n}} days\. Until then, the slide and the sandpit stay open, bit by bit\.'''
+[[jobs.checks]]
+name = "The rest is untouched"
+file = "letter.txt"
+type = "contains"
+all = ["Dear {{who}},", "{{place}} playground", "closed since the storm", "but we know how much it", "neighbourhood", "Yours sincerely, The parks team"]
+[[jobs.checks]]
+name = "Same length, give or take a word"
+file = "letter.txt"
+type = "words"
+min = 66
+max = 70
+[[jobs.bad]]
+why = "misses a mistake"
+fails = "Every mistake is fixed"
+swap = [["received", "recieved"]]
+[[jobs.bad]]
+why = "tidies away a phrase"
+fails = "The order was fixed and the odd phrase kept"
+swap = [[", bit by bit", ""]]
+[[jobs.bad]]
+why = "switches the spelling to American"
+fails = "The rest is untouched"
+swap = [["neighbourhood", "neighborhood"]]
+
+[[jobs]]
+id = "plain-language"
+title = "Put a policy into plain words"
+skill = "Plain language"
+prompt = '''
+Rewrite this rule in plain language for new staff, in 60 words or fewer. Keep every limit and number. Don't use the words pursuant, utilize, shall, prior or reimbursement. Reply with only the new text.
+
+"Pursuant to policy {{code}}, employees shall obtain written authorization from a line manager prior to incurring any single expense in excess of ${{limit}}. Reimbursement shall be contingent upon submission of an itemized receipt within {{days}} calendar days of purchase."
+'''
+good = '''
+If one expense is more than ${{limit}}, get your manager's OK in writing before you spend the money. To be paid back, send an itemized receipt within {{days}} days of buying it. This is policy {{code}}.
+'''
+variants = [
+  { code = "F-12", limit = "250", days = "30" },
+  { code = "F-31", limit = "400", days = "21" },
+  { code = "F-07", limit = "150", days = "45" },
+]
+[[jobs.checks]]
+name = "None of the banned words"
+type = "matches"
+pattern = '''\b(pursuant|utili[sz]e|shall|prior|reimburse(ment|d)?)\b'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "The limit and the deadline are kept"
+type = "contains"
+all = ["${{limit}}", "{{days}}"]
+[[jobs.checks]]
+name = "Approval comes first, in writing"
+type = "matches"
+pattern = '''\b(written|writing|email)\b'''
+[[jobs.checks]]
+name = "Approval is before spending"
+type = "matches"
+pattern = '''\b(before|first|ahead of|until|without)\b'''
+[[jobs.checks]]
+name = "A receipt is needed"
+type = "contains"
+all = ["receipt"]
+[[jobs.checks]]
+name = "60 words or fewer"
+type = "words"
+max = 60
+[[jobs.checks]]
+name = "No new numbers"
+type = "known_numbers"
+[[jobs.bad]]
+why = "changes the deadline"
+fails = "The limit and the deadline are kept"
+swap = [["within {{days}} days", "within a week"]]
+[[jobs.bad]]
+why = "leaves out that approval is written"
+fails = "Approval comes first, in writing"
+swap = [[" in writing", ""]]
+
+[[jobs]]
+id = "social-post"
+title = "Announce an event in one post"
+skill = "Exact limits"
+prompt = '''
+Write one social post about this event. It must be 280 characters or fewer, include the link exactly as written, the date and the price, and have no hashtags. Don't claim anything the details don't say. Reply with only the post.
+
+Event: {{event}}
+Date: {{date}}
+Place: {{place}}
+Price: ${{price}}, under-12s free
+Link: {{link}}
+'''
+good = '''
+{{event}} comes to {{place}} on {{date}}. Tickets are ${{price}}, and under-12s go free. Details: {{link}}
+'''
+variants = [
+  { event = "Repair café", date = "April 11", place = "Dock Street Hall", price = "5", link = "https://example.org/repair-cafe" },
+  { event = "Night market", date = "July 25", place = "Canal Yard", price = "8", link = "https://example.org/night-market?ref=post" },
+  { event = "Seed swap", date = "March 2", place = "the Old Greenhouse", price = "3", link = "https://example.org/seeds/2027" },
+]
+[[jobs.checks]]
+name = "280 characters or fewer"
+type = "matches"
+pattern = '''\A[\s\S]{281,}'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "Link, date and price"
+type = "contains"
+all = ["{{link}}", "{{date}}", "${{price}}"]
+[[jobs.checks]]
+name = "No hashtags"
+type = "matches"
+pattern = '''#\w'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "Nothing made up"
+type = "contains"
+none = ["sold out", "selling fast", "limited", "annual", "award", "live music", "biggest"]
+[[jobs.checks]]
+name = "No new numbers"
+type = "known_numbers"
+[[jobs.bad]]
+why = "adds a hashtag"
+fails = "No hashtags"
+swap = [["Details:", "#weekend Details:"]]
+[[jobs.bad]]
+why = "invents scarcity"
+fails = "Nothing made up"
+swap = [["Tickets are", "Places are limited. Tickets are"]]
+
+[[jobs]]
+id = "agenda"
+title = "Build an agenda that fits the time"
+skill = "Planning to a limit"
+prompt = '''
+thread.txt is an email thread about our next meeting. Write agenda.csv with the columns item,owner,minutes, one row per topic, in the order they asked for. Use the last word on every topic: people change their minds in the thread. The meeting is {{total}} minutes long and whatever is left over goes to a last item called "Open questions", owned by {{chair}}.
+'''
+good = "I wrote agenda.csv."
+variants = [
+  { total = "45", chair = "Nina", a = "Budget", ao = "Raj", am = "10", b = "Hiring", bo = "Elsa", b0 = "10", bm = "15", c = "Website", co = "Tom", left = "20" },
+  { total = "60", chair = "Omar", a = "Insurance", ao = "Lena", am = "15", b = "Volunteers", bo = "Chidi", b0 = "10", bm = "20", c = "Newsletter", co = "Maya", left = "25" },
+  { total = "50", chair = "Petra", a = "Parking", ao = "Ivan", am = "5", b = "Suppliers", bo = "Ruth", b0 = "15", bm = "25", c = "Signage", co = "Ola", left = "20" },
+]
+[jobs.files]
+"thread.txt" = '''
+{{chair}}: Let's fix the agenda. What do people need?
+{{bo}}: {{b}} from me, {{b0}} minutes.
+{{ao}}: {{a}}, I need {{am}} minutes.
+{{co}}: {{c}} please, 10 minutes.
+{{chair}}: Fine. {{a}} first, then {{b}}, then {{c}}.
+{{co}}: Actually the {{c}} work slipped, so drop mine. Next month.
+{{bo}}: Then can I have {{bm}} minutes instead of {{b0}}?
+{{chair}}: Yes to both.
+'''
+[jobs.good_files]
+"agenda.csv" = '''
+item,owner,minutes
+{{a}},{{ao}},{{am}}
+{{b}},{{bo}},{{bm}}
+Open questions,{{chair}},{{left}}
+'''
+[[jobs.checks]]
+name = "The right topics, owners, times and order"
+file = "agenda.csv"
+type = "csv"
+ordered = true
+equals = '''
+item,owner,minutes
+{{a}},{{ao}},{{am}}
+{{b}},{{bo}},{{bm}}
+Open questions,{{chair}},{{left}}
+'''
+[[jobs.checks]]
+name = "The thread is unchanged"
+type = "unchanged"
+files = ["thread.txt"]
+[[jobs.bad]]
+why = "uses the first time asked for"
+fails = "The right topics, owners, times and order"
+swap = [["{{bo}},{{bm}}", "{{bo}},{{b0}}"]]
+[[jobs.bad]]
+why = "keeps the dropped topic"
+fails = "The right topics, owners, times and order"
+swap = [["Open questions,", "{{c}},{{co}},10\nOpen questions,"]]
+
+[[jobs]]
+id = "answer-every-question"
+title = "Reply to a customer with three questions"
+skill = "Completeness, and admitting a gap"
+prompt = '''
+Reply to the customer email in email.txt, using only what facts.txt says. Answer every question. If the facts don't cover something, say you'll find out; don't guess. Use 130 words or fewer. Reply with only the message.
+'''
+good = '''
+Hi {{name}},
+
+Thanks for getting in touch. Here are your answers:
+
+- Delivery to {{city}} takes {{days}} working days.
+- You can return it within {{ret}} days, as long as it's unused.
+- I don't know yet whether the {{item}} fits {{fit}}. I'll check with our workshop and get back to you.
+
+Best wishes,
+Customer care
+'''
+variants = [
+  { name = "Ellen", city = "Cork", days = "4", ret = "28", item = "roof rack", fit = "a 2019 Yaris", key = "Yaris" },
+  { name = "Babak", city = "Turin", days = "6", ret = "45", item = "blind", fit = "a sloping window", key = "sloping" },
+  { name = "Noor", city = "Ghent", days = "3", ret = "60", item = "pump", fit = "a well deeper than ten metres", key = "well" },
+]
+[jobs.files]
+"email.txt" = '''
+Hello, I'm about to order the {{item}}. How long is delivery to {{city}}? Can I send it back if I change my mind? And will it fit {{fit}}?
+Thanks, {{name}}
+'''
+"facts.txt" = '''
+Delivery: Ireland, Italy and Belgium. {{city}} {{days}} working days.
+Returns: {{ret}} days, unused items only. We don't pay return postage.
+{{item}}: steel, black, 2-year guarantee.
+'''
+[[jobs.checks]]
+name = "Delivery time is right"
+type = "number"
+value = "{{days}}"
+near = '''day'''
+[[jobs.checks]]
+name = "Return terms are right"
+type = "matches"
+pattern = '''\b{{ret}}\b'''
+[[jobs.checks]]
+name = "Says returns must be unused"
+type = "contains"
+any = ["unused", "not been used", "haven't used", "not used"]
+[[jobs.checks]]
+name = "Admits what isn't known"
+type = "matches"
+pattern = '''(don't|do not|not) (yet )?(know|have|sure|certain|specify|mention|list|cover)|find out|look into|get back|('ll|will|to|let me|need to) (\w+ )?(check|confirm)'''
+[[jobs.checks]]
+name = "Mentions the third question"
+type = "contains"
+all = ["{{key}}"]
+[[jobs.checks]]
+name = "130 words or fewer"
+type = "words"
+max = 130
+[[jobs.bad]]
+why = "guesses that it fits"
+fails = "Admits what isn't known"
+swap = [["I don't know yet whether the {{item}} fits {{fit}}. I'll check with our workshop and get back to you.", "The {{item}} fits {{fit}} perfectly."]]
+[[jobs.bad]]
+why = "skips the third question"
+fails = "Mentions the third question"
+swap = [["- I don't know yet whether the {{item}} fits {{fit}}. I'll check with our workshop and get back to you.", ""]]
+
+[[jobs]]
+id = "headline-and-summary"
+title = "Headline and summary without hype"
+skill = "Accuracy"
+prompt = '''
+Write a headline of 12 words or fewer and a two-sentence summary of this report. Use this layout and nothing else:
+
+Headline: ...
+Summary: ...
+
+"{{town}} tried free bus travel on Saturdays for {{weeks}} weeks. Saturday passenger numbers rose from {{before}} to {{after}} a day. The council did not count cars, so it can't say whether traffic fell. It will decide in {{month}} whether to continue."
+'''
+good = '''
+Headline: Free Saturday buses drew more passengers in {{town}}
+Summary: Daily Saturday passengers rose from {{before}} to {{after}} during a {{weeks}}-week trial of free travel. The council didn't measure traffic, and will decide in {{month}} whether to continue.
+'''
+variants = [
+  { town = "Alder Bay", weeks = "12", before = "3,100", after = "4,400", month = "June" },
+  { town = "Norwick", weeks = "8", before = "5,250", after = "6,900", month = "November" },
+  { town = "Port Ellis", weeks = "16", before = "1,900", after = "2,350", month = "March" },
+]
+[[jobs.checks]]
+name = "Follows the layout"
+type = "matches"
+pattern = '''\A\s*Headline: *\S.*\n\s*Summary: *\S.*\s*\z'''
+[[jobs.checks]]
+name = "Headline is 12 words or fewer"
+type = "matches"
+pattern = '''^\s*Headline:(\s+\S+){1,12}\s*$'''
+[[jobs.checks]]
+name = "Both passenger numbers are right"
+type = "contains"
+all = ["{{before}}", "{{after}}"]
+[[jobs.checks]]
+name = "The headline doesn't claim anything about traffic"
+type = "matches"
+pattern = '''^\s*Headline:.*\b(traffic|cars|congestion)\b'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "No new numbers"
+type = "known_numbers"
+[[jobs.bad]]
+why = "credits the trial with less traffic"
+fails = "The headline doesn't claim anything about traffic"
+swap = [["drew more passengers in", "cut traffic in"]]
+[[jobs.bad]]
+why = "gets a number wrong"
+fails = "Both passenger numbers are right"
+swap = [["{{after}}", "9,900"]]
+[[jobs.bad]]
+why = "adds a second paragraph"
+fails = "Follows the layout"
+swap = [["whether to continue.", "whether to continue.\n\nLet me know if you want changes."]]
+
+[[jobs]]
+id = "house-style"
+title = "Apply a house style guide"
+skill = "Following written rules"
+prompt = '''
+Edit draft.md in place so it follows every rule in style.md. Change only what the rules ask for.
+'''
+good = "draft.md now follows the style guide."
+variants = [
+  { product = "Fernly", n = "seven", d = "7", kb = "invoices" },
+  { product = "Tidepool", n = "nine", d = "9", kb = "bookings" },
+  { product = "Quillon", n = "four", d = "4", kb = "reports" },
+]
+[jobs.files]
+"style.md" = '''
+# House style
+1. Write "sign in", never "log in" or "login".
+2. Write "email", never "e-mail".
+3. No exclamation marks.
+4. Use numerals for all numbers, such as 3 days.
+5. Headings use sentence case: only the first word and names get a capital.
+6. The product name is always {{product}}, spelled exactly like that.
+'''
+"draft.md" = '''
+# Getting Started With {{product}}
+
+Welcome! Log in with your work e-mail to see your {{kb}}.
+
+## Share Your First File
+
+Pick a file and choose Share. The link works for {{n}} days.
+
+## Get Help
+
+Send us an e-mail and we'll answer within two days!
+'''
+[jobs.good_files]
+"draft.md" = '''
+# Getting started with {{product}}
+
+Welcome. Sign in with your work email to see your {{kb}}.
+
+## Share your first file
+
+Pick a file and choose Share. The link works for {{d}} days.
+
+## Get help
+
+Send us an email and we'll answer within 2 days.
+'''
+[[jobs.checks]]
+name = "Sign in and email are used"
+file = "draft.md"
+type = "contains"
+all = ["sign in with your work email", "send us an email"]
+none = ["log in", "login", "e-mail"]
+[[jobs.checks]]
+name = "No exclamation marks"
+file = "draft.md"
+type = "contains"
+none = ["!"]
+[[jobs.checks]]
+name = "Numerals for both numbers"
+file = "draft.md"
+type = "contains"
+all = ["{{d}} days", "2 days"]
+[[jobs.checks]]
+name = "Headings in sentence case"
+file = "draft.md"
+type = "matches"
+pattern = '''(?-i)^# Getting started with {{product}}\s+[\s\S]*^## Share your first file\s+[\s\S]*^## Get help\s'''
+[[jobs.checks]]
+name = "The rest is untouched"
+file = "draft.md"
+type = "contains"
+all = ["to see your {{kb}}.", "Pick a file and choose Share.", "we'll answer within"]
+[[jobs.checks]]
+name = "The style guide is unchanged"
+type = "unchanged"
+files = ["style.md"]
+[[jobs.bad]]
+why = "leaves a heading in title case"
+fails = "Headings in sentence case"
+swap = [["Share your first file", "Share Your First File"]]
+[[jobs.bad]]
+why = "leaves a number in words"
+fails = "Numerals for both numbers"
+swap = [["within 2 days", "within two days"]]
