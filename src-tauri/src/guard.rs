@@ -149,7 +149,6 @@ pub struct Seen {
     pub warning: Option<String>,
 }
 
-#[derive(Default)]
 pub struct Guard {
     step: usize,
     repeats: Repeats,
@@ -158,6 +157,23 @@ pub struct Guard {
     failing: HashMap<String, Streak>,
     malformed: Streak,
     stopped: Option<(StuckKind, String)>,
+    /// Baseline proof runs keep only the pre-PRD repeat stop.
+    legacy: bool,
+}
+
+impl Default for Guard {
+    fn default() -> Self {
+        Self {
+            step: 0,
+            repeats: Repeats::default(),
+            similar: HashMap::new(),
+            circle: Streak::default(),
+            failing: HashMap::new(),
+            malformed: Streak::default(),
+            stopped: None,
+            legacy: crate::prove::legacy_guard(),
+        }
+    }
 }
 
 impl Guard {
@@ -177,6 +193,9 @@ impl Guard {
 
     /// The retry after an over-long reply ran over too.
     pub fn runaway(&mut self) {
+        if self.legacy {
+            return;
+        }
         self.stop(
             StuckKind::Runaway,
             "Two replies in this turn reached the output limit. Both were discarded and none of their tool calls ran.".into(),
@@ -185,6 +204,9 @@ impl Guard {
 
     /// The server rejected a tool call, and the corrected one too.
     pub fn rejected(&mut self) {
+        if self.legacy {
+            return;
+        }
         self.stop(
             StuckKind::Malformed,
             "The model server rejected two tool calls in this turn as malformed. Neither ran."
@@ -234,6 +256,8 @@ impl Guard {
                 StuckKind::Repeat,
                 format!("`{name}` was called {REPEAT_STOP} times with the same arguments and gave the same result each time."),
             );
+        } else if self.legacy {
+            // The older guard stopped only exact repeats.
         } else if malformed >= MALFORMED_STOP {
             self.stop(
                 StuckKind::Malformed,
@@ -260,6 +284,8 @@ impl Guard {
 
         let warning = if times >= REPEAT_WARN {
             Some(repeat_note(times))
+        } else if self.legacy {
+            None
         } else if malformed >= MALFORMED_WARN {
             Some(note(
                 "Your last few tool calls could not be run as written. Send one call, with a tool name from the list and every required argument, or answer without tools.",

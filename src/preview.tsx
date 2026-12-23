@@ -15,7 +15,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Project, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -817,6 +817,77 @@ const MODELS: ModelEntry[] = [
   },
 ];
 
+/** Sample before-and-after preview. Not a real run. */
+const SAMPLE_PROVE: ProveReport = {
+  schema: 1,
+  suite: "quick",
+  repeats: 3,
+  startedAt: "2026-12-23T10:00:00Z",
+  finishedAt: "2026-12-23T10:20:00Z",
+  cancelled: false,
+  repro: {
+    digest: "unknown",
+    quantization: "unknown",
+    harnessVariant: "prove",
+    harnessOptions: null,
+    packName: "unknown",
+    packVersion: "unknown",
+    probeName: "unknown",
+    ollamaVersion: "unknown",
+    chip: "Sample chip",
+    memoryBytes: null,
+    memoryLabel: "Sample memory",
+    osVersion: "Sample OS",
+  },
+  models: [
+    {
+      model: "ollama::qwen2.5:7b",
+      skipped: null,
+      verdict: "Adaptive passed more tool calling tasks; the difference is bigger than the noise",
+      categories: [
+        {
+          category: "tool_calling",
+          label: "Tool calling",
+          baseline: [0.3, 0.3, 0.4],
+          adaptive: [0.9, 0.9, 1],
+          meanBaseline: 0.33,
+          meanAdaptive: 0.93,
+          spreadBaseline: 0.05,
+          spreadAdaptive: 0.05,
+          withinNoise: false,
+          noise: "clear",
+          verdict: "Adaptive passed more tool calling tasks; the difference is bigger than the noise",
+        },
+        {
+          category: "coding",
+          label: "Coding",
+          baseline: [0.5, 0.6, 0.5],
+          adaptive: [0.5, 0.5, 0.6],
+          meanBaseline: 0.53,
+          meanAdaptive: 0.53,
+          spreadBaseline: 0.05,
+          spreadAdaptive: 0.05,
+          withinNoise: true,
+          noise: "overlap",
+          verdict: "No clear difference",
+        },
+      ],
+      loopingBaseline: 2,
+      loopingAdaptive: 1,
+      repairsBaseline: 3,
+      repairsAdaptive: 1,
+      secondsBaseline: 120,
+      secondsAdaptive: 130,
+      tokensBaseline: 4000,
+      tokensAdaptive: 4200,
+      handoffsBaseline: 0,
+      handoffsAdaptive: 1,
+    },
+  ],
+  skipped: [],
+  markdown: "SAMPLE",
+};
+
 const RED_DOT = "iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAIAAABC8jL9AAAET0lEQVR42u3bsZHjMAxAUVHjPhio/5IUsBIolCOPx4kM4L38EgJf5O7OjYjYgJx2RwACBgQMCBgEDAgYEDAgYBAwIGBAwCBgQMCAgAEBg4ABAQMCBgQMAgYEDAgYBAwIGBAwIGAQMCBgQMCAgEHAgIABAYOAAQEDAgYEDAIGBAwIGAQMCBgQMCBgEDAgYEDAgIBBwICAAQGDgAEBAwIGBAwCBgQMCBgQMFTwcgQFnHP+9g+PtZxeaiMinEL5UIUtYCoXq2cBUypaMQuYOt0qWcBU6FbJAqZCt0oWsHQ3GSNg3SpZwEhXxgJGujIWsHRljIClK2MBI10Z/yf/nVC9TswNbBFxFQtYujLGE1q9zlPA2Dan6gltyfCcdgOr1zkjYFvltD2hLROe025g9eL8BWx7TEHA2BuzELCNwUQEbFcwFwHbEtMRsP3AjARsMzApAdsJzEvAtsHUBGwPMDsB2wBMUMBmb44CNnVMU8DmjZkKGBCwT7XJCtiMMV8Bmy6mLGCgW8CuX7MWsIli4gI2S8xdwOBnYJ9hTF/AgIB9gLEDAlYvLTbBExoE7KOLfRAwIGDXL122wg0MAvahxW4IGGgdsOuXVhviBgYB+7hiTwQMCBgE7F2EV7SAAQG7frEzbmBwAwMC9hbC5ggY3MCAgL2CsD8CBgQMAvb+wStawICAAQGDgP3ogh+DBQwIGAQMCBgQ8Cd+g4WNcgODGxgQMCBgEDAgYEDAQKGA/REYe+UGBjcwIGBAwCBgQMCAgAEBg4ABAQMCBgE7AhAwIGBAwCBgQMCAgIEiAR9rmRz2yg0MbmBAwICAQcCAgAEBA7UC9qdgbJQbGNzAgIABAYOAM/B7LOySGxjcwICAgUYB+zGY5lvkBgY3MCBgr2jsjxsY3MCAgL2CsDkCBgQMAvYWws4IGBCwS5jG2+IGBgEDAvYuwp64gcEN7OOK61fAgIBdwtgNNzAI2IcWWyFgQMAuYRrvgxsYBOyji00QsMlhBwQMntA+wJi+gAEB+wxj7o1vYA2rV8AmilkLGBCwDzOmvJsu5itgM8ZkBQwI2KfaTAVs3pimgE0dcxSw2WOCArYBZidge4CpCdg2YF4CthMmJWBshhkJ2H5gOgK2JZiLgO2KiQjYxmAWArY3mIKAbY/z582ICKfwjXNOhyBdN7B9wmkL2FY5ZzyhPael6wa2ZzhVAds254kntOe0dAWMjKXrCW0XcWJuYFexdBGwjKUrYGQsXQHLWLoIWMbSFTBK1q2AaZ6xdAWsZN0iYCXrVsAoWbcCJn3MohUwmXpWrIBJELZQBQw8xn8nBAEDAgYEDAIGBAwIGBAwCBgQMCBgEDAgYEDAgIBBwICAAQEDAgYBAwIGBAwCBgQMCBgQMAgYEDAgYEDAIGBAwICAQcCAgAEBAwIGAQMCBgQMAgYEDAgYEDAIGBAwIGBAwCBgQMCAgEHAgIABAQMCBgEDAgYEDNwuHubTAn129fYAAAAASUVORK5CYII=";
 const GREEN_TRIANGLE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAIAAABC8jL9AAAEXklEQVR42u3W0YHiMBBEQUwiREKwRDqEwB/tUVclcIusp75rZh7ATk9HAAIGBAwIGAQMCBgQMCBgEDAgYEDAIGBAwICAAQGDgAEBAwIGBAwCBgQMCBgEDAgYEDAgYBAwIGBAwICAQcCAgAEBg4ABAQMCBgQMAgYEDAiYn16ft0MQMIvr1bCAAQET+s+zERYwIGD+Pr9GWMCAgAnNrxEWMCBgQvNrhAUMCJjQ/BphAQMCJjS/RljAgIAJza8RFjAgYELza4QFDAiY0PwaYQEDAiY0v0ZYwICAiY6nERYwW+vVsIABARMdTCMsYEDAhKbSCAsYEDChkTTCAgYETGgejbCAAQETGkYjLGBAwIQm0QgLGBCw+Q2NoREWMCBg81v5ryNgEDDFA2iEBQwI2PwaYQQMAqZr9IywgNldi4YFDAjY/PrbEDAImK6JM8ICBgRsfv2dAnYEIGC6Zs0ICxgQsPn1NwsYEDBdU2aEBQwI2Pz6+wUMCJiu+TLCAgYEbLj8FgEDAqZrsoywgAEBGyu/S8C45X6dgAEBGyi/EQGDgDFNfqmAAQEbJb9XwICAMUdGWMCAgA2R3y5gQMAmyAkgYEDAxsc5CBgQsNlxGggYBIzBcSYCBgRsapwMAgYBY2Scj4DdTpySgAEBGxZnJWBAwCbFiSFgEDDGxLkJGBCwGXF6CBgEjAFxhgIGBGw6nKSAHQEI2GjgPAUMCNhcOFUBAwI2FDhbAQMCNhFOWMCAgI0DzlnAbpXTFjAgYIOAMxcwIGBT4OQFDAjYCOD8BQwI2PPvKwgYELCHH99CwCBgPPm+iIABAXvs8V0EDAL2zOPrCBgQsAfeN0LAIGBPO76UgAEBe9R9LwG7DfhqAgYE7CHHtxMwCNgTji8oYEDAHm/Kv6MFBgF7tvE1BQwI2IPtmwoYELCnGl9WwICAza/vK2BAwJ5nfGUBgwX2MONbCxgQsCcZX1zAIGCPMb67gH1FfH0BA0UBm1/OvgMWGATs6cVNEDAgYPNLy32wwCBgzy1uhYCB9oDNLz13wwKDgD2xuCECBnoDNr+03RMLDAL2rOK2CBhoDNj80nlnLDAI2FOKmyNgoCtg80vz/Xk6fTQsYEDA5hd3yQKDBfZkYoQFDAjY/OJeWWCwwJ5JjLCAga6AzS/umAUGC+xpxAgLGDg/YPOL+2aBwQJ7DjHCAgbOD9j84u5ZYLDAnkCMsICB8wM2v7iHWwNWL26j/0KD/0J78DDCt7yTFhgssPnFCAsY2B2w+cUIW2CwwOYX7n1LLTBYYPOLEbbAwMqAzS9G2AKDBTa/sOTeWmCwwOYXI2yBgU0Bm1+MsAUGC2x+YdtNtsBggc0vRjjhmhmnDxYYEDAgYBAwIGBAwICAQcCAgAEBg4ABAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgEHAgIABAQMCBgEDAgYEDAIGBAwIGBAwCBgQMCBgEDAgYEDAgIBBwICAAQEDAgYBA3Ffd0/2pnxsk6MAAAAASUVORK5CYII=";
 
@@ -1551,6 +1622,8 @@ type Screen =
   | "lab-setup"
   | "lab-score"
   | "lab-diff"
+  | "prove-setup"
+  | "prove-score"
   | "runs"
   | "runs-fork"
   | "runs-failure"
@@ -1768,6 +1841,8 @@ function screenFromHash(): Screen {
     case "lab-setup":
     case "lab-score":
     case "lab-diff":
+    case "prove-setup":
+    case "prove-score":
     case "runs":
     case "runs-fork":
     case "runs-failure":
@@ -1953,6 +2028,8 @@ function sectionFor(screen: Screen): Section {
     case "lab-setup":
     case "lab-score":
     case "lab-diff":
+    case "prove-setup":
+    case "prove-score":
       return "test";
     case "runs":
     case "runs-fork":
@@ -2915,6 +2992,22 @@ function PreviewScreens() {
             labFixture={{
               step: screen === "lab-score" ? "scorecard" : screen === "lab-diff" ? "diff" : "setup",
               experiment: LAB_EXPERIMENT,
+            }}
+            onOpenTraces={() => setScreen("runs")}
+            onChooseWorkspace={() => {}}
+          />
+        )}
+        {(screen === "prove-setup" || screen === "prove-score") && (
+          <TestView
+            active
+            models={MODELS}
+            workspace={null}
+            profile={null}
+            useTools
+            fixtureProbes={PROBES}
+            proveFixture={{
+              step: screen === "prove-score" ? "results" : "setup",
+              report: screen === "prove-score" ? SAMPLE_PROVE : undefined,
             }}
             onOpenTraces={() => setScreen("runs")}
             onChooseWorkspace={() => {}}

@@ -13,6 +13,7 @@ import ShieldIcon from "@mui/icons-material/ShieldOutlined";
 import HookIcon from "@mui/icons-material/WebhookOutlined";
 import { BakeoffView } from "./BakeoffView";
 import { LabView, type LabFixture } from "./LabView";
+import type { ProveFixture } from "./ProveView";
 import {
   api,
   formatBytes,
@@ -62,6 +63,7 @@ interface Props {
   profiles?: Profile[];
   onOpenTraces?: (traceA: string, traceB: string) => void;
   labFixture?: LabFixture;
+  proveFixture?: ProveFixture;
   recallFixture?: RecallRun | null;
   initialTab?: Tab;
   boardFixture?: BoardRow[];
@@ -94,6 +96,7 @@ export function TestView({
   profiles = [],
   onOpenTraces,
   labFixture,
+  proveFixture,
   recallFixture,
   initialTab,
   boardFixture,
@@ -109,7 +112,7 @@ export function TestView({
   labPresetToken = 0,
 }: Props) {
   const [tab, setTab] = useState<Tab>(
-    initialTab ?? (recallFixture ? "recall" : labFixture ? "lab" : openBakeoff ? "bakeoff" : "probes"),
+    initialTab ?? (recallFixture ? "recall" : labFixture || proveFixture ? "lab" : openBakeoff ? "bakeoff" : "probes"),
   );
   const [probes, setProbes] = useState<ProbeSummary[]>(fixtureProbes ?? []);
   const [directory, setDirectory] = useState("");
@@ -471,7 +474,8 @@ export function TestView({
           probes={probes}
           onOpenTraces={onOpenTraces ?? (() => {})}
           fixture={labFixture}
-          offline={!!fixtureProbes && !labFixture}
+          proveFixture={proveFixture}
+          offline={!!fixtureProbes}
           preset={labPreset}
           presetToken={labPresetToken}
         />

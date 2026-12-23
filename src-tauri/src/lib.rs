@@ -79,6 +79,7 @@ mod profiles;
 mod projects;
 mod prompt_tools;
 mod prosody;
+mod prove;
 mod quickask;
 mod ratchet;
 mod ratchet_backlog;
@@ -204,7 +205,7 @@ impl AppState {
     }
 
     /// Resolves a `backend::model` key to a client and the backend's own model name.
-    fn client_for(&self, model_key: &str) -> AppResult<(backend::Client, String)> {
+    pub(crate) fn client_for(&self, model_key: &str) -> AppResult<(backend::Client, String)> {
         let (id, name) = backend::split_key(model_key);
         let configs = backend::load(&self.db.lock().unwrap())?;
         let cfg = configs
@@ -5230,6 +5231,7 @@ fn stage_fork(state: State<'_, AppState>, trace_id: String) -> AppResult<changes
 }
 
 const RECALL_KEY: &str = "recall-map";
+const PROVE_KEY: &str = "prove-run";
 const RECALL_SETTING: &str = "recall_map_last";
 
 #[derive(Clone, Serialize)]
@@ -5386,6 +5388,73 @@ fn cancel_recall_map(state: State<'_, AppState>) {
     if let Some(flag) = state.running.lock().unwrap().get(RECALL_KEY) {
         flag.store(true, Ordering::SeqCst);
     }
+}
+
+#[tauri::command]
+async fn run_prove(
+    state: State<'_, AppState>,
+    models: Vec<String>,
+    repeats: u32,
+    suite: String,
+    resume: bool,
+    on_event: Channel<prove::ProveEvent>,
+) -> AppResult<prove::ProveReport> {
+    {
+        let mut running = state.running.lock().unwrap();
+        if running.contains_key(PROVE_KEY) {
+            return Err(AppError::Other(
+                "a before-and-after run is already going".into(),
+            ));
+        }
+        running.insert(PROVE_KEY.to_string(), Arc::new(AtomicBool::new(false)));
+    }
+    let cancel = state
+        .running
+        .lock()
+        .unwrap()
+        .get(PROVE_KEY)
+        .cloned()
+        .ok_or_else(|| AppError::Other("the run was cancelled before it started".into()))?;
+    let suite = prove::Suite::parse(&suite)
+        .ok_or_else(|| AppError::Other("suite must be quick or full".into()))?;
+    let spec = prove::ProveSpec {
+        models,
+        repeats,
+        suite,
+        out: state.data_dir.join("prove"),
+        resume,
+        skip_bench: false,
+    };
+    let result = prove::run(&state, spec, cancel, |event| {
+        let _ = on_event.send(event);
+    })
+    .await;
+    state.running.lock().unwrap().remove(PROVE_KEY);
+    result
+}
+
+#[tauri::command]
+fn cancel_prove(state: State<'_, AppState>) {
+    if let Some(flag) = state.running.lock().unwrap().get(PROVE_KEY) {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+fn latest_prove(state: State<'_, AppState>) -> AppResult<Option<prove::ProveReport>> {
+    let path = state.data_dir.join("prove");
+    if !path.join("evidence.json").is_file() {
+        return Ok(None);
+    }
+    Ok(Some(prove::load_report(&path)?))
+}
+
+#[tauri::command]
+fn save_prove_card(state: State<'_, AppState>) -> AppResult<cards::ExperimentCard> {
+    let report = prove::load_report(&state.data_dir.join("prove"))?;
+    let card = prove::card_from_report(&report);
+    cards::insert_card(&state.db.lock().unwrap(), &card)?;
+    Ok(card)
 }
 
 #[tauri::command]
@@ -5734,6 +5803,11 @@ pub(crate) async fn rerun_card_with(
         cards::RerunRecipe::Bakeoff { .. } => {
             return Err(AppError::Other(
                 "Re-run a bake-off from the Bake-off tab. This card keeps the prompt, the models, and the settings.".into(),
+            ));
+        }
+        cards::RerunRecipe::Prove { .. } => {
+            return Err(AppError::Other(
+                "Re-run a before-and-after comparison from Lab › Before and after. This card keeps the models, the suite, and the repeats.".into(),
             ));
         }
     };
@@ -6585,6 +6659,10 @@ pub fn run() {
             run_recall_map,
             cancel_recall_map,
             latest_recall_map,
+            run_prove,
+            cancel_prove,
+            latest_prove,
+            save_prove_card,
             model_fingerprint,
             fingerprint_plan,
             get_model_tuning,

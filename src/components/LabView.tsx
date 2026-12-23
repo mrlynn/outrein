@@ -46,6 +46,7 @@ import {
 } from "../lab/logic";
 import { marksInOrder, modelMark } from "../ui/marks";
 import { CostChip } from "./CostChip";
+import { ProveView, type ProveFixture } from "./ProveView";
 
 export interface LabFixture {
   step: "setup" | "scorecard" | "diff";
@@ -62,6 +63,7 @@ interface Props {
   offline?: boolean;
   preset?: LessonPreset | null;
   presetToken?: number;
+  proveFixture?: ProveFixture;
 }
 
 export interface DialState {
@@ -71,7 +73,7 @@ export interface DialState {
   confounded: boolean;
 }
 
-export function LabView({ models, profiles, probes, onOpenTraces, fixture, offline = false, preset = null, presetToken = 0 }: Props) {
+export function LabView({ models, profiles, probes, onOpenTraces, fixture, offline = false, preset = null, presetToken = 0, proveFixture }: Props) {
   const quiet = !!fixture || offline;
   const forced = fixture?.step ?? null;
   const [phase, setPhase] = useState<"setup" | "results">(forced && forced !== "setup" ? "results" : "setup");
@@ -270,7 +272,8 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
       <Box sx={{ maxWidth: 1040, width: "100%", mx: "auto", px: 5, pt: 1, pb: 6 }}>
         {error && <ErrorNote>{error}</ErrorNote>}
-        {showSetup && (
+        <ProveView models={models} fixture={proveFixture} offline={offline || !!fixture} />
+        {!proveFixture && showSetup && (
           <>
             <Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
               <PipScene scene="lab" size={72} />
@@ -337,22 +340,22 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
           </>
         )}
 
-        {!showSetup && shown && (
+        {!proveFixture && !showSetup && shown && (
           <ResultsHeader experiment={shown} running={running} />
         )}
-        {!showSetup && !shown && running && (
+        {!proveFixture && !showSetup && !shown && running && (
           <Typography sx={{ fontSize: 16, mb: 2 }}>{running}</Typography>
         )}
 
-        {showScore && (
+        {!proveFixture && showScore && (
           <Box sx={{ mt: showSetup ? 4 : 0 }}>
             <LabScorecard trials={trials} probeOrder={shown?.probeIds ?? picked} onOpenTraces={onOpenTraces} />
           </Box>
         )}
 
-        {showDiff && <DiffBlock trials={trials} />}
+        {!proveFixture && showDiff && <DiffBlock trials={trials} />}
 
-        {!forced && phase === "results" && shown && (
+        {!proveFixture && !forced && phase === "results" && shown && (
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
             <QuietButton onClick={() => setPhase("setup")}>Change the dial</QuietButton>
             <QuietButton onClick={() => rerun(shown.id)}>Rerun</QuietButton>
@@ -370,13 +373,13 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
             </QuietButton>
           </Box>
         )}
-        {cardNote && (
+        {!proveFixture && cardNote && (
           <Typography role="status" sx={{ fontSize: 15, color: "var(--oh-label-2)", mt: 1 }}>
             {cardNote}
           </Typography>
         )}
 
-        {!quiet && history.length > 0 && (
+        {!proveFixture && !quiet && history.length > 0 && (
           <Box sx={{ mt: 4 }}>
             <Typography component="h2" sx={{ fontSize: 15, fontWeight: 650, mb: 0.75 }}>
               Saved experiments

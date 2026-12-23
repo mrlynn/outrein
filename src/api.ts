@@ -2500,6 +2500,56 @@ export interface ProbeSession {
   estimate?: CostEstimate | null;
 }
 
+export interface ProveCategory {
+  category: string;
+  label: string;
+  baseline: number[];
+  adaptive: number[];
+  meanBaseline: number;
+  meanAdaptive: number;
+  spreadBaseline: number | null;
+  spreadAdaptive: number | null;
+  withinNoise: boolean;
+  noise: string;
+  verdict: string;
+}
+
+export interface ProveModelReport {
+  model: string;
+  skipped: string | null;
+  verdict: string;
+  categories: ProveCategory[];
+  loopingBaseline: number;
+  loopingAdaptive: number;
+  repairsBaseline: number;
+  repairsAdaptive: number;
+  secondsBaseline: number;
+  secondsAdaptive: number;
+  tokensBaseline: number;
+  tokensAdaptive: number;
+  handoffsBaseline: number;
+  handoffsAdaptive: number;
+}
+
+export interface ProveReport {
+  schema: number;
+  suite: "quick" | "full";
+  repeats: number;
+  startedAt: string;
+  finishedAt: string;
+  cancelled: boolean;
+  repro: Repro;
+  models: ProveModelReport[];
+  skipped: { model: string; reason: string }[];
+  markdown: string;
+}
+
+export type ProveEvent =
+  | { event: "started"; data: { total: number; models: string[]; suite: "quick" | "full"; repeats: number; out: string } }
+  | { event: "progress"; data: { done: number; total: number; model: string; arm: "baseline" | "adaptive"; task: string; repetition: number } }
+  | { event: "modelFinished"; data: { report: ProveModelReport } }
+  | { event: "finished"; data: { report: ProveReport } };
+
 /** Facts stored with a result so it can be run again. Missing facts are the word "unknown". */
 export interface Repro {
   digest: string;
@@ -2516,7 +2566,7 @@ export interface Repro {
   osVersion: string;
 }
 
-export type CardKind = "probe" | "bakeoff" | "lab";
+export type CardKind = "probe" | "bakeoff" | "lab" | "prove";
 
 export interface CardDial {
   name: string;
@@ -2546,7 +2596,8 @@ export interface ScorePoint {
 export type RerunRecipe =
   | { kind: "probes"; probeIds: string[]; models: string[] }
   | { kind: "bakeoff"; prompt: string; models: string[]; useTools: boolean; workspace: string; profileId: string | null }
-  | { kind: "lab"; model: string; probeIds: string[]; variantA: unknown; variantB: unknown; repetitions: number };
+  | { kind: "lab"; model: string; probeIds: string[]; variantA: unknown; variantB: unknown; repetitions: number }
+  | { kind: "prove"; models: string[]; suite: string; repetitions: number };
 
 export type FingerprintConfidence = "none" | "low" | "solid";
 
@@ -3585,6 +3636,20 @@ export const api = {
   saveProbeCard: (sessionId: string) => invoke<ExperimentCard>("save_probe_card", { sessionId }),
   saveBakeoffCard: (bakeoffId: string) => invoke<ExperimentCard>("save_bakeoff_card", { bakeoffId }),
   saveLabCard: (experimentId: string) => invoke<ExperimentCard>("save_lab_card", { experimentId }),
+  runProve: (
+    models: string[],
+    repeats: number,
+    suite: "quick" | "full",
+    resume: boolean,
+    onEvent: (event: ProveEvent) => void,
+  ) => {
+    const channel = new Channel<ProveEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ProveReport>("run_prove", { models, repeats, suite, resume, onEvent: channel });
+  },
+  cancelProve: () => invoke<void>("cancel_prove"),
+  latestProve: () => invoke<ProveReport | null>("latest_prove"),
+  saveProveCard: () => invoke<ExperimentCard>("save_prove_card"),
   importCard: (json: string) => invoke<ExperimentCard>("import_card", { json }),
   exportCard: (id: string) => invoke<string>("export_card", { id }),
   deleteCard: (id: string) => invoke<void>("delete_card", { id }),

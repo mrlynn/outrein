@@ -40,7 +40,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Compare.** Two to four models, a spec table of what differs, the fingerprint overlay when you have local scores, and the same prompt streaming in each column. Token lens can mark the first token where two replies diverge.
 
-**Test.** A curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, refusal, verbosity, latency, tokens per second). The scorecard shows the raw reply and the harness trace. Bake-off runs one task on isolated copies of a workspace. The Lab tab is a harness A/B test: one model, two variants that differ in one dial, repeated N times, with the mean, the spread, and whether the gap is within that noise. Recall plants one fact at several depths and lengths and draws whether the model still has it.
+**Test.** A curated probe suite (tool calling, instruction following, reasoning, coding with a Python check, needle-in-a-haystack, structured output, refusal, verbosity, latency, tokens per second). The scorecard shows the raw reply and the harness trace. Bake-off runs one task on isolated copies of a workspace. The Lab tab is a harness A/B test: one model, two variants that differ in one dial, repeated N times, with the mean, the spread, and whether the gap is within that noise. **Before and after** in the same Lab runs each model twice, once with the adaptive harness off and once with today's defaults, and says in a plain sentence whether Adaptive helped, hurt, or made no clear difference. Recall plants one fact at several depths and lengths and draws whether the model still has it.
 
 **This machine.** A leaderboard of your own probe and lab runs: model, quantization, tokens per second, time to first token (load time plus prompt evaluation), VRAM from Ollama, probe score, and when you last ran it. An optional column shows watt-hours per passed probe. It is an estimate unless powermetrics could sample this Mac without administrator rights. A pass with no timing is left unknown. Filter to models that fit and score above a line you choose.
 
@@ -48,7 +48,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Guess.** Before a probe run, optionally pick the model you think will pass each probe. The scorecard marks the guesses and keeps a running intuition score. On a token-lens reply you can guess the next word, then reveal the model’s top choices.
 
-**Cards.** Save a probe scorecard, a bake-off, or a lab result as a card: the question, the dials, the verdict, a small chart, the fingerprint when the run measured one, and the facts needed to run it again (model digest and quantization, harness variant, probe pack and version, Ollama version, chip, memory, and OS). Export JSON or a PNG. Open a card someone else exported and re-run it here. The comparison says **similar** or **different**. The same settings can still diverge across hardware, even at temperature 0 with a fixed seed, so a match is not called identical. Older results that were saved before these facts existed show unknown.
+**Cards.** Save a probe scorecard, a bake-off, a lab result, or a before-and-after comparison as a card: the question, the dials, the verdict, a small chart, the fingerprint when the run measured one, and the facts needed to run it again (model digest and quantization, harness variant, probe pack and version, Ollama version, chip, memory, and OS). Export JSON or a PNG. Open a card someone else exported and re-run it here. The comparison says **similar** or **different**. The same settings can still diverge across hardware, even at temperature 0 with a fixed seed, so a match is not called identical. Older results that were saved before these facts existed show unknown.
 
 **Packs.** The built-in suite ships as a pack. You can add another pack from a folder or a Git URL: a manifest with a name, version, author, categories, and a line about what each probe teaches. Packs are JSON and TOML only. The app never runs code from an imported pack, and it asks before it copies one. A probe that checks code uses the app’s own Python checker, inside the sandbox it already uses. Packs can be enabled, disabled, updated, or removed.
 
@@ -97,6 +97,10 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
   - When the same failure keeps coming back, or Lab shows one setting beat another, the model's settings list suggests a change with its evidence. Nothing changes until you accept it. See [docs/adaptive-harness/learning.md](docs/adaptive-harness/learning.md)
 
     ![Two suggestions with their evidence, above the settings tuned for a model](docs/screenshots/adaptive-harness/suggestions-light.png)
+  - To see whether that harness helps a model on this Mac, run `outrein prove` or open Lab › Before and after. See [docs/adaptive-harness/proof.md](docs/adaptive-harness/proof.md)
+
+    ![Before and after setup, light](docs/screenshots/prove/prove-setup-light.png)
+    ![Before and after sample verdicts, dark](docs/screenshots/prove/prove-score-dark.png)
   - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`

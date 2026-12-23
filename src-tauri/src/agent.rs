@@ -1816,7 +1816,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     tools: &prior,
                     edited_code,
                 }),
-                unattended().is_none(),
+                unattended().is_none() || crate::prove::adaptive_arm(),
             )
             .await?;
             if let Some(handoff) = suggested {
@@ -2371,6 +2371,9 @@ async fn stream_once(
         },
     )?;
     let mut params = GenParams::from_prefs(prefs, used);
+    if let Some(seed) = crate::prove::current_seed() {
+        params.seed = Some(seed);
+    }
     if matches!(client, crate::backend::Client::Ollama(_)) {
         params.num_predict = context::step_num_predict(params.num_predict);
     }
@@ -4141,6 +4144,9 @@ fn run_subagent<'a>(
                     .max(128);
                 let used = context::fit_messages(&mut wire, budget).saturating_add(tool_tokens);
                 let mut params = GenParams::from_prefs(prefs, used);
+                if let Some(seed) = crate::prove::current_seed() {
+                    params.seed = Some(seed);
+                }
                 if matches!(client, crate::backend::Client::Ollama(_)) {
                     params.num_predict = context::step_num_predict(params.num_predict);
                 }

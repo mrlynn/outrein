@@ -14,6 +14,8 @@ function kindLabel(kind: ExperimentCard["kind"]): string {
       return "Bake-off";
     case "lab":
       return "Harness lab";
+    case "prove":
+      return "Before and after";
     default: {
       const unexpected: never = kind;
       return unexpected;

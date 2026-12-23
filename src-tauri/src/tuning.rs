@@ -795,6 +795,9 @@ pub fn view(conn: &Connection, model: &str) -> AppResult<ModelTuning> {
 }
 
 pub fn active(conn: &Connection, model: &str) -> AppResult<Active> {
+    if crate::prove::baseline_arm() {
+        return crate::prove::baseline_active(conn, model);
+    }
     let row = current(conn, model)?;
     let value = |id: DialId| -> AppResult<String> {
         if let Some(v) = chosen(conn, model, id, &row)? {

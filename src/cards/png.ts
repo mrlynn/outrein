@@ -83,7 +83,7 @@ export function renderCardPng(card: ExperimentCard, palette: CardPalette = palet
   let y = 52;
   ctx.fillStyle = palette.accent;
   ctx.font = `600 13px ${SANS}`;
-  ctx.fillText(card.kind === "lab" ? "HARNESS LAB" : card.kind === "bakeoff" ? "BAKE-OFF" : "PROBE", pad, y);
+  ctx.fillText(card.kind === "lab" ? "HARNESS LAB" : card.kind === "bakeoff" ? "BAKE-OFF" : card.kind === "prove" ? "BEFORE AND AFTER" : "PROBE", pad, y);
   y += 36;
   ctx.fillStyle = palette.ink;
   ctx.font = `600 34px ${SANS}`;
