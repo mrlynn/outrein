@@ -57,6 +57,7 @@ mod lessons;
 mod library;
 mod lineage;
 mod links;
+mod listen;
 pub mod llamaengine;
 mod llamamodels;
 mod llmjson;

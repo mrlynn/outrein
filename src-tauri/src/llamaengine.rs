@@ -61,7 +61,7 @@ pub fn get() -> Option<&'static LlamaEngine> {
 
 /// Where the sidecar sits: beside our own executable, as Tauri bundles it
 /// (and copies it in dev builds). `OUTREIN_LLAMA_SERVER` overrides it.
-fn locate_binary() -> Option<PathBuf> {
+pub(crate) fn locate_binary() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("OUTREIN_LLAMA_SERVER") {
         return Some(PathBuf::from(p));
     }
@@ -259,6 +259,11 @@ impl LlamaEngine {
 
     pub fn problem(&self) -> Option<String> {
         binary_problem(self.binary.as_deref())
+    }
+
+    /// The running router's process, which leads its own group.
+    pub fn pid(&self) -> Option<u32> {
+        *self.pid.lock().unwrap()
     }
 
     pub fn models(&self) -> Vec<LocalModel> {
