@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-23
+
 - **A run you can read like a landscape.** Runs draws the selected run above its steps. Width is time, and the ground rises as the model's context window fills. Dark hatching is the model at work, a dotted trail is a wait for you, a curl is a repair or a stop, and a subagent gets its own small land below the wait it caused. Pip walks to the current step, and a click on the land or a label opens that step. Long waits are drawn shorter and marked with a break, so the rest stays readable.
 - **Runs lists every step, in order.** Steps used to be grouped by type, which hid the order they happened in. Git, computer use, plan mode, image review and the run's outcome were recorded but never shown; they are listed now, in old runs too.
 - **More room for recent chats in the sidebar.** Rows sit closer together, and the Start, Library, Lab and Night headings are gone. Everything below Search now scrolls as one list, so Recents is never squeezed into a sliver, and a search gets the whole height. Model Lab folds away when you leave its screens unless you opened it yourself. With more than five projects, the ones used last are listed and the rest sit behind "more".
@@ -115,10 +117,11 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
+[0.5.2]: https://github.com/mrlynn/outrein/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/mrlynn/outrein/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/mrlynn/outrein/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.5.2...HEAD
 [0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0
