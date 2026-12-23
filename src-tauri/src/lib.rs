@@ -187,6 +187,7 @@ impl AppState {
         rename::rename_db(&dir)?;
         let conn = db::open(&dir.join(rename::DB_FILE))?;
         let _ = recipes::install_builtins(&conn);
+        let _ = profiles::install_starters(&conn);
         let _ = std::fs::create_dir_all(dir.join("probes"));
         let _ = std::fs::create_dir_all(dir.join("recipes"));
         Ok(AppState {

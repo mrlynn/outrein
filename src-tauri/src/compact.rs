@@ -210,6 +210,7 @@ mod tests {
             tokens: None,
             images: None,
             attachments: None,
+            speaker: None,
         }
     }
 

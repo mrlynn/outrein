@@ -24,6 +24,8 @@ interface Props {
   role: "user" | "assistant" | "system";
   content: string;
   model?: string | null;
+  /** The assistant that wrote this, named before the model. */
+  speaker?: string | null;
   /** `fast` or `heavy` when this step was routed. */
   route?: string | null;
   streaming?: boolean;
@@ -240,7 +242,7 @@ function ThinkBlock({ text, streaming }: { text: string; streaming?: boolean }) 
   );
 }
 
-export function ModelLabel({ model, route }: { model: string; route?: string | null }) {
+export function ModelLabel({ model, route, speaker }: { model: string; route?: string | null; speaker?: string | null }) {
   const chip = route === "fast" ? "Fast" : route === "heavy" ? "Heavy" : route === "subagent" ? "Subagent" : null;
   const hint =
     route === "fast"
@@ -257,8 +259,9 @@ export function ModelLabel({ model, route }: { model: string; route?: string | n
         variant="caption"
         sx={{ color: "var(--oh-label-2)", fontWeight: 600, fontSize: 13 }}
       >
-        {model}
+        {speaker ?? model}
       </Typography>
+      {speaker && <Typography component="span" sx={{ color: "var(--oh-label-3)", fontSize: 13 }}>{model}</Typography>}
       {chip && (
         <Tooltip title={hint}>
           <Typography
@@ -286,6 +289,7 @@ export function MessageBubble({
   role,
   content,
   model,
+  speaker,
   route,
   streaming,
   status,
@@ -478,7 +482,7 @@ export function MessageBubble({
     <Box sx={{ mb: 2.5, position: "relative", "&:hover .oh-actions, &:hover .oh-tokens, & .oh-tokens:focus-within": { opacity: 1 } }}>
       {model && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-          <ModelLabel model={model} route={route} />
+          <ModelLabel model={model} route={route} speaker={speaker} />
           {!streaming && visible && (
             <Box className="oh-actions" sx={{ opacity: 0, transition: "opacity 120ms", mb: 0.5 }}>
               <CopyButton text={visible} label="Copy reply" />

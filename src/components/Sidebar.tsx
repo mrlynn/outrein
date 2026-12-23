@@ -1,6 +1,7 @@
 import { useEffect, useState, type Ref } from "react";
 import { SidebarPip } from "../art/SidebarPip";
 import { Pip } from "../art/pip/Pip";
+import { AssistantBird } from "../art/AssistantBird";
 import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
@@ -20,7 +21,7 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
-import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
+import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
 import { ListeningCard } from "./Listening";
 import { DownloadCard } from "./DownloadCard";
 import { Snippet } from "./Snippet";
@@ -241,6 +242,8 @@ interface Props {
   onOpenUpdate?: () => void;
   /** Recipe badge and stage for chats that belong to a run. */
   recipeMarks?: Record<string, string>;
+  /** Shown in place of the chat icon on the chats they were in. */
+  assistants?: Profile[];
 }
 
 interface Row {
@@ -302,7 +305,10 @@ function SidebarRow({
   renaming,
   onRenameDone,
   mark,
+  assistant,
 }: {
+  /** Who the chat is with, when it isn't Pip. */
+  assistant?: Profile;
   /** A reply is running, or finished while the person was elsewhere. */
   mark?: "running" | "done";
   row: Row;
@@ -350,7 +356,13 @@ function SidebarRow({
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
       }}
     >
-      <Icon sx={{ fontSize: 18, color: selected ? "var(--oh-accent)" : "var(--oh-label-2)", flexShrink: 0 }} />
+      {assistant && Icon === ChatIcon ? (
+        <Box component="span" sx={{ display: "flex", width: 18, justifyContent: "center", flexShrink: 0 }}>
+          <AssistantBird who={assistant} size={24} />
+        </Box>
+      ) : (
+        <Icon sx={{ fontSize: 18, color: selected ? "var(--oh-accent)" : "var(--oh-label-2)", flexShrink: 0 }} />
+      )}
       <Box sx={{ minWidth: 0, flex: 1 }}>
         {renaming ? (
           <InputBase
@@ -460,6 +472,7 @@ export function Sidebar({
   updateLabel = null,
   onOpenUpdate,
   recipeMarks = {},
+  assistants = [],
 }: Props) {
   const { lab } = useFeatures();
   const marks = useRunMarks();
@@ -908,6 +921,7 @@ export function Sidebar({
                   key={`${g.label}:${r.conv.id}`}
                   row={r}
                   mark={markFor(r.conv)}
+                  assistant={assistants.find((p) => p.id === r.conv.profileId)}
                   selected={
                     (inChat || section === "compare") &&
                     (r.conv.id === selectedId || (!!r.conv.compareGroup && r.conv.compareGroup === selected?.compareGroup))

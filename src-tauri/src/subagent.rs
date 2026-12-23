@@ -440,6 +440,9 @@ mod tests {
             review_edits: false,
             plan_first: false,
             icon: None,
+            tagline: None,
+            look: None,
+            greeting: None,
         };
         assert_eq!(
             resolve_model(&agent, Some(&profile), "ollama::chat"),
