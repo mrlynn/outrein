@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, Button, Dialog, DialogActions, DialogContent, MenuItem, TextField, Typography } from "@mui/material";
-import type { ListenSources, ListenStart, Project } from "../api";
+import { Box, Button, Dialog, DialogActions, DialogContent, LinearProgress, MenuItem, TextField, Typography } from "@mui/material";
+import CheckIcon from "@mui/icons-material/CheckCircleRounded";
+import { formatBytes, type ListenModel, type ListenModels, type ListenSources, type ListenStart, type Project } from "../api";
 import { Pip } from "../art/pip/Pip";
+import { timeLeft } from "../ui/engineDownload";
+import { allHere, listenModels, toCome, useListenModels } from "../ui/listenModels";
 
 interface Props {
   open: boolean;
@@ -19,7 +22,36 @@ export const TELL_THEM = "I'm using Outrein to write down this call on my Mac. T
 /** Stands for null in the pickers, which only take strings. */
 const AUTO = "";
 
-/** Asks which call, before Pip listens to anything. */
+const JOBS: Record<ListenModel["kind"], { title: string; job: string }> = {
+  words: { title: "Words", job: "Turns what people say into text." },
+  voices: { title: "Voices", job: "Tells the people on the call apart." },
+};
+
+/** What Pip needs first, and how far each one is. */
+function ModelList({ models }: { models: ListenModels }) {
+  return (
+    <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1.25 }}>
+      {models.models.map((m) => {
+        const begun = !m.ready && m.done > 0;
+        const { title, job } = JOBS[m.kind];
+        return (
+          <Box component="li" key={m.kind} sx={{ p: 1.5, borderRadius: "10px", bgcolor: "var(--oh-fill)" }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+              <Typography sx={{ flex: 1, fontSize: 15, fontWeight: 600 }}>{title}</Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>{begun ? `${formatBytes(m.done)} of ${formatBytes(m.total)}` : m.ready ? "Here" : formatBytes(m.total)}</Typography>
+              {m.ready && <CheckIcon aria-hidden sx={{ fontSize: 18, color: "var(--oh-accent)" }} />}
+            </Box>
+            <Typography sx={{ fontSize: 14, lineHeight: 1.45 }}>{job}</Typography>
+            <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{m.name}</Typography>
+            {begun && <LinearProgress variant="determinate" value={Math.min(100, (m.done / m.total) * 100)} aria-label={`Downloading ${m.name}`} sx={{ mt: 1, height: 5, borderRadius: 3 }} />}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+/** Asks which call, before Pip listens to anything. The first time, it gets the models for it. */
 export function ListenDialog({ open, load, projects, projectId, onClose, onStart }: Props) {
   const [sources, setSources] = useState<ListenSources | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -28,6 +60,8 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [without, setWithout] = useState(false);
+  const models = useListenModels();
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -39,10 +73,15 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
     setProject(projectId ?? AUTO);
     setCopied(false);
     setProblem(null);
+    setWithout(false);
     const read = () =>
       loadRef
         .current()
-        .then((s) => live && setSources(s))
+        .then((s) => {
+          if (!live) return;
+          setSources(s);
+          listenModels.set(s.models);
+        })
         .catch((e) => live && setProblem(String(e)));
     void read();
     // A call that starts while the panel is up shows by itself.
@@ -61,6 +100,12 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
   const picked = known ? target : (apps.find((a) => a.calling)?.key ?? AUTO);
   const pickedMic = mic === "off" || mics.some((m) => m.name === mic) ? mic : AUTO;
   const blocked = sources?.problem ?? null;
+  const getting = !blocked && !without && models !== null && !allHere(models);
+  const rest = models ? toCome(models) : { done: 0, total: 0 };
+  // Pip can write a call down without telling people apart, but not without the words.
+  const optional = models?.models.every((m) => m.ready || m.kind === "voices");
+  const one = models?.models.filter((m) => !m.ready).length === 1;
+  const left = models?.running ? timeLeft({ ...rest, bytesPerSec: models.bytesPerSec }) : null;
 
   const start = async () => {
     setBusy(true);
@@ -79,18 +124,29 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="listen-title">
       <DialogContent sx={{ pt: 3 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2.5 }}>
-          <Pip state="listening" size={56} />
+          <Pip state={getting && models.running ? "working" : "listening"} size={56} />
           <Box>
             <Typography id="listen-title" component="h1" className="oh-display" sx={{ fontSize: 24, lineHeight: 1.2 }}>
-              Listen to a call
+              {!getting ? "Listen to a call" : models.running ? "Pip is learning to listen" : one ? "Pip needs one more model" : "Pip needs two models first"}
             </Typography>
-            <Typography sx={{ fontSize: 15, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.5 }}>Pip writes down both sides. No one new joins the call.</Typography>
+            <Typography sx={{ fontSize: 15, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.5 }}>
+              {getting ? "It downloads once from Hugging Face and runs on this Mac. Calls never leave it." : "Pip writes down both sides. No one new joins the call."}
+            </Typography>
           </Box>
         </Box>
         {blocked ? (
           <Typography role="alert" sx={{ fontSize: 15, lineHeight: 1.5 }}>
             {blocked}
           </Typography>
+        ) : getting ? (
+          <>
+            <ModelList models={models} />
+            <Typography aria-live="polite" sx={{ fontSize: 14, lineHeight: 1.45, color: models.error ? "var(--oh-red)" : "var(--oh-label-2)", mt: 1.5, minHeight: 20, overflowWrap: "anywhere" }}>
+              {models.running
+                ? `${left ? `${left[0].toUpperCase()}${left.slice(1)} left. ` : ""}You can close this and carry on; the sidebar shows how far it is.`
+                : (models.error ?? (rest.done > 0 ? "It stopped partway. What came down is kept." : ""))}
+            </Typography>
+          </>
         ) : (
           <Box sx={{ display: "grid", gap: 2 }}>
             <TextField select fullWidth size="small" label="Call" value={picked} onChange={(e) => setTarget(e.target.value)} slotProps={shrink}>
@@ -137,11 +193,6 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
                 {copied ? "Copied. Paste it in the call's chat" : "Copy a line for the call's chat"}
               </Button>
             </Box>
-            {sources && !sources.modelReady && (
-              <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
-                The first time, Pip gets a speech model of about 1 GB, and can't hear the call until it's here.
-              </Typography>
-            )}
             <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>macOS asks the first time whether Outrein may use the microphone and hear other apps.</Typography>
           </Box>
         )}
@@ -152,8 +203,23 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose}>{blocked ? "Close" : "Cancel"}</Button>
-        {!blocked && (
+        {getting && !models.running && optional && (
+          <Button onClick={() => setWithout(true)} sx={{ mr: "auto" }}>
+            Listen without it
+          </Button>
+        )}
+        <Button onClick={onClose}>{blocked || (getting && models.running) ? "Close" : getting ? "Not now" : "Cancel"}</Button>
+        {getting &&
+          (models.running ? (
+            <Button variant="outlined" onClick={() => void listenModels.stop()}>
+              Stop
+            </Button>
+          ) : (
+            <Button variant="contained" disableElevation onClick={() => void listenModels.start().catch((e: unknown) => setProblem(String(e)))}>
+              {models.error ? "Try again" : rest.done > 0 ? "Resume" : `Download ${formatBytes(rest.total)}`}
+            </Button>
+          ))}
+        {!blocked && !getting && (
           <Button variant="contained" disableElevation disabled={!sources || busy} onClick={() => void start()}>
             Start listening
           </Button>

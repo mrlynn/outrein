@@ -22,7 +22,7 @@ import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
 import { ListeningCard } from "./Listening";
-import { DownloadCard } from "./DownloadCard";
+import { DownloadCard, ListenModelsCard } from "./DownloadCard";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
@@ -236,6 +236,8 @@ interface Props {
   onChatDreams?: (chatId: string, dream: boolean) => void;
   /** Starts a chat with a model that just finished downloading, by its key. */
   onChatWith?: (key: string) => void;
+  /** Opens the start panel for a call. */
+  onListen?: () => void;
   /** Quiet footer label when an update is waiting, such as Update ready. */
   updateLabel?: string | null;
   onOpenUpdate?: () => void;
@@ -457,6 +459,7 @@ export function Sidebar({
   dreamExcluded = [],
   onChatDreams,
   onChatWith,
+  onListen,
   updateLabel = null,
   onOpenUpdate,
   recipeMarks = {},
@@ -963,6 +966,7 @@ export function Sidebar({
 
       <ListeningCard onOpen={onSelect} onStop={() => void api.listenStop()} />
       <DownloadCard onChat={onChatWith} />
+      <ListenModelsCard onListen={onListen} />
       <Box
         sx={{
           mx: 1.5,

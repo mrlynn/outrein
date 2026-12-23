@@ -3128,12 +3128,11 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
                     print_line(&event_line(out.command, &raw));
                 }
             } else {
-                eprintln!(
-                    "{}  {:<4}  {}",
-                    listen::stamp(l.start),
-                    l.who.name(),
-                    l.text
-                );
+                let who = match l.speaker {
+                    Some(n) => format!("Speaker {n}"),
+                    None => l.who.name().into(),
+                };
+                eprintln!("{}  {who:<9}  {}", listen::stamp(l.start), l.text);
             }
         }
     };
@@ -3170,6 +3169,7 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
         minutes: cmd.minutes,
         out: cmd.out,
         keep_audio: cmd.keep_audio,
+        fetch: true,
         stop: stop.clone(),
     };
     tokio::spawn(async move {

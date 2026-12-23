@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, Button, CircularProgress, IconButton, LinearProgress, Tooltip, Typography } from "@mui/material";
+import { Box, Button, CircularProgress, IconButton, InputBase, LinearProgress, Tooltip, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import CopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import CheckIcon from "@mui/icons-material/Check";
 import StopIcon from "@mui/icons-material/StopRounded";
 import type { Listening, Meeting, Speaker } from "../api";
 import { Pip } from "../art/pip/Pip";
-import { speaker, stamp, transcriptText, useClock, useLevels, useListening } from "../ui/listen";
+import { labels, stamp, transcriptText, useClock, useLevels, useListening } from "../ui/listen";
 import { SidePane } from "./SidePane";
 
 const NOTE = { fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" } as const;
@@ -103,24 +103,72 @@ function Silent({ who, onAllow }: { who: Speaker; onAllow: (who: Speaker) => voi
   );
 }
 
+/** Who says the next lines. A click on anyone but "You" gives them a name. */
+function SpeakerName({ label, you, name, onName }: { label: string; you: boolean; /** What it is called now; null when nobody knows whose voice it is. */ name: string | null; onName: (name: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = { fontSize: 13, lineHeight: "22px", fontWeight: 600 } as const;
+  if (you || name === null) return <Typography sx={{ ...text, color: you ? "var(--oh-accent)" : "var(--oh-label-2)" }}>{label}</Typography>;
+  const save = () => {
+    if (draft !== null && draft.trim() !== name) onName(draft.trim());
+    setDraft(null);
+  };
+  if (draft !== null)
+    return (
+      <InputBase
+        autoFocus
+        value={draft}
+        placeholder={label}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") {
+            // Only this field; the pane would close on it.
+            e.stopPropagation();
+            setDraft(null);
+          }
+        }}
+        inputProps={{ "aria-label": `Name for ${label}`, maxLength: 60 }}
+        sx={{ ...text, width: "100%", maxWidth: 220, height: 22, ml: -0.75, px: 0.75, borderRadius: "6px", bgcolor: "var(--oh-fill)", boxShadow: "0 0 0 2px var(--oh-accent-ring)", "& input": { p: 0, height: 22 } }}
+      />
+    );
+  return (
+    <Tooltip describeChild title={name ? "Change the name" : "Say who this is"} placement="right">
+      <Box
+        component="button"
+        type="button"
+        onClick={() => setDraft(name)}
+        sx={{ all: "unset", ...text, display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer", borderRadius: "6px", ml: -0.75, px: 0.75, color: "var(--oh-label-2)", "&:hover": { bgcolor: "var(--oh-fill)" }, "&:focus-visible": { boxShadow: "0 0 0 3px var(--oh-accent-ring)" } }}
+      >
+        {label}
+      </Box>
+    </Tooltip>
+  );
+}
+
 interface PaneProps {
   meeting: Meeting;
   /** This call, while Pip is listening to it. */
   now: Listening | null;
   onStop: () => void;
   onAllow: (who: Speaker) => void;
+  /** Says who a numbered speaker is; an empty name takes it back. */
+  onName: (speaker: number, name: string) => void;
   onClose: () => void;
   /** Asks for the notes from here, once the chat has begun. */
   onNotes?: () => void;
 }
 
 /** What was said, beside the call's chat, line by line as it is said. */
-export function TranscriptPane({ meeting, now, onStop, onAllow, onClose, onNotes }: PaneProps) {
+export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose, onNotes }: PaneProps) {
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // Follows the newest line, unless the person scrolled up to read.
   const following = useRef(true);
   const count = meeting.lines.length;
+  const label = labels(meeting);
+  const nameless = meeting.lines.some((l) => l.speaker !== null) && Object.keys(meeting.names).length === 0;
   useEffect(() => {
     if (now && following.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [count, now]);
@@ -164,26 +212,19 @@ export function TranscriptPane({ meeting, now, onStop, onAllow, onClose, onNotes
       >
         {now?.phase === "preparing" && (
           <Box sx={{ pb: 2 }}>
-            <Typography sx={{ fontSize: 15 }}>
-              {now.download === null ? "Loading the speech model." : `Getting the speech model, ${now.download}%.`}
-            </Typography>
-            <LinearProgress
-              aria-label="Speech model"
-              variant={now.download === null ? "indeterminate" : "determinate"}
-              value={now.download ?? undefined}
-              sx={{ my: 1, height: 5, borderRadius: 3 }}
-            />
-            <Typography sx={NOTE}>
-              {now.download === null ? "Pip can't hear the call yet." : "About 1 GB, only this once. Pip can't hear the call yet."}
-            </Typography>
+            <Typography sx={{ fontSize: 15 }}>Loading the models.</Typography>
+            <LinearProgress aria-label="Loading the models" sx={{ my: 1, height: 5, borderRadius: 3 }} />
+            <Typography sx={NOTE}>Pip can't hear the call yet.</Typography>
           </Box>
         )}
         {count === 0 && now?.phase !== "preparing" && (
           <Typography sx={{ ...NOTE, fontSize: 15 }}>{now ? "Words show up here a moment after they are said." : "Nobody said anything Pip could write down."}</Typography>
         )}
+        {nameless && <Typography sx={{ ...NOTE, mb: 1.5 }}>Click a name to say who it is. It changes on every line, and in the notes.</Typography>}
         <Box component="ol" aria-live="off" sx={{ listStyle: "none", m: 0, p: 0 }}>
           {meeting.lines.map((l, i) => {
-            const same = i > 0 && meeting.lines[i - 1].who === l.who;
+            const who = label(l);
+            const same = i > 0 && label(meeting.lines[i - 1]) === who;
             return (
               <Box component="li" key={`${l.who}${l.start}`} sx={{ display: "grid", gridTemplateColumns: "52px 1fr", columnGap: 1, mt: i === 0 ? 0 : same ? 0.75 : 2 }}>
                 <Typography component="time" sx={{ fontSize: 12.5, lineHeight: "22px", color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
@@ -191,7 +232,12 @@ export function TranscriptPane({ meeting, now, onStop, onAllow, onClose, onNotes
                 </Typography>
                 <Box sx={{ minWidth: 0 }}>
                   {!same && (
-                    <Typography sx={{ fontSize: 13, lineHeight: "22px", fontWeight: 600, color: l.who === "you" ? "var(--oh-accent)" : "var(--oh-label-2)" }}>{speaker(l)}</Typography>
+                    <SpeakerName
+                      label={who}
+                      you={l.who === "you"}
+                      name={l.speaker === null ? null : (meeting.names[l.speaker] ?? "")}
+                      onName={(name) => l.speaker !== null && onName(l.speaker, name)}
+                    />
                   )}
                   <Typography sx={{ fontSize: 15, lineHeight: "22px", overflowWrap: "anywhere" }}>{l.text}</Typography>
                 </Box>
@@ -244,7 +290,7 @@ export function CallIntro({ meeting, now, onNotes, canWrite }: { meeting: Meetin
       )}
       <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", mt: 1.5 }}>
         {now?.phase === "preparing"
-          ? "Nothing is being written down yet. Pip starts by itself as soon as the speech model is ready."
+          ? "Nothing is being written down yet. Pip starts by itself in a few seconds."
           : now
           ? "Ask about the call at any time, like “What date did we land on?” The answer uses what was said so far."
           : said

@@ -812,6 +812,17 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_meeting_lines ON meeting_lines(conversation_id, start);
     "#,
+    // v45: who said what on a call. Voices on the other side have numbers,
+    // and names once the person gives them.
+    r#"
+    ALTER TABLE meeting_lines ADD COLUMN speaker INTEGER;
+    CREATE TABLE meeting_names (
+        conversation_id TEXT NOT NULL REFERENCES meetings(conversation_id) ON DELETE CASCADE,
+        speaker         INTEGER NOT NULL,
+        name            TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, speaker)
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

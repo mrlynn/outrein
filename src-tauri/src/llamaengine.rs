@@ -74,7 +74,7 @@ fn binary_problem(path: Option<&Path>) -> Option<String> {
     let Some(path) = path else {
         return Some("Could not find the app's own folder.".into());
     };
-    let Ok(head) = std::fs::read(path).map(|b| b.into_iter().take(64).collect::<Vec<u8>>()) else {
+    let Some(head) = first_bytes(path) else {
         return Some(format!(
             "This build of Outrein doesn't include the engine ({} is missing).",
             path.display()
@@ -87,6 +87,19 @@ fn binary_problem(path: Option<&Path>) -> Option<String> {
         );
     }
     None
+}
+
+fn first_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let file = std::fs::File::open(path).ok()?;
+    file.take(64).read_to_end(&mut head).ok()?;
+    Some(head)
+}
+
+/// A bundled program is there, and not the stand-in build.rs writes.
+pub(crate) fn is_real_binary(path: &Path) -> bool {
+    first_bytes(path).is_some_and(|h| !String::from_utf8_lossy(&h).contains(STUB_MARK))
 }
 
 /// A context window that leaves room for the model on this much memory.

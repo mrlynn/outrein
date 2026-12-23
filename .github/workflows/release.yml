@@ -157,6 +157,18 @@ jobs:
           lipo -info "$bin" | grep -q "x86_64 arm64\|arm64 x86_64" || { echo "::error::llama-server is not universal"; exit 1; }
           "$bin" --version
 
+      # The program that tells speakers apart on a call, bundled the same way.
+      - name: Cache outrein-voices
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/outrein-voices
+          key: voices-universal-${{ hashFiles('src-tauri/voices/*', 'scripts/build-voices.sh') }}
+      - name: Build outrein-voices (universal)
+        run: |
+          VOICES_BUILD_DIR=~/.cache/outrein-voices scripts/build-voices.sh universal
+          bin=src-tauri/binaries/outrein-voices-universal-apple-darwin
+          lipo -info "$bin" | grep -q "x86_64 arm64\|arm64 x86_64" || { echo "::error::outrein-voices is not universal"; exit 1; }
+
       - name: Updater signing key is present when publishing
         if: env.MAKE_RELEASE == 'true'
         run: |
@@ -209,7 +221,7 @@ jobs:
           # Take the binary from inside the bundle, which is the signed copy.
           bin="$out/bundle/macos/Outrein.app/Contents/MacOS"
           lipo -info "$bin/outrein"
-          tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein llama-server
+          tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein llama-server outrein-voices
           if [ "$HAS_UPDATER_KEY" = "true" ]; then
             tar_gz="$out/bundle/macos/Outrein.app.tar.gz"
             sig="$tar_gz.sig"
@@ -230,12 +242,14 @@ jobs:
           fi
           (cd assets && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           codesign -dv --verbose=2 "$out/bundle/macos/Outrein.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
-          # The engine ships inside the app, signed like it; never the build.rs stub.
-          engine="$bin/llama-server"
-          lipo -info "$engine"
-          if grep -q outrein-engine-stub "$engine"; then echo "::error::the bundled llama-server is the stub"; exit 1; fi
-          codesign --verify --strict --verbose=2 "$engine"
-          codesign -dv --verbose=2 "$engine" 2>&1 | grep -E "Authority|flags" || true
+          # These ship inside the app, signed like it; never the build.rs stub.
+          for name in llama-server outrein-voices; do
+            engine="$bin/$name"
+            lipo -info "$engine"
+            if grep -q outrein-engine-stub "$engine"; then echo "::error::the bundled $name is the stub"; exit 1; fi
+            codesign --verify --strict --verbose=2 "$engine"
+            codesign -dv --verbose=2 "$engine" 2>&1 | grep -E "Authority|flags" || true
+          done
 
       - name: Keep as workflow artifact
         uses: actions/upload-artifact@v4
