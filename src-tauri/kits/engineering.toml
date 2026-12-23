@@ -1,0 +1,77 @@
+id = "engineering"
+version = "1.0.0"
+title = "Engineering"
+summary = "Fix bugs, add features, write tests and answer questions about code."
+interests = ["code"]
+
+[[jobs]]
+id = "fix-discount"
+title = "Fix a failing test"
+skill = "Finding a bug"
+bench = "01-fix-discount"
+
+[[jobs]]
+id = "fix-levels"
+title = "Fix a bug from a player's report"
+skill = "Finding a bug without tests"
+bench = "02-fix-levels"
+
+[[jobs]]
+id = "add-command"
+title = "Add a command to a small tool"
+skill = "Adding a feature"
+bench = "03-add-command"
+
+[[jobs]]
+id = "write-tests"
+title = "Write tests for an untested module"
+skill = "Writing tests"
+bench = "04-write-tests"
+
+[[jobs]]
+id = "refactor-money"
+title = "Remove copied code"
+skill = "Refactoring"
+bench = "05-refactor-money"
+
+[[jobs]]
+id = "answer-question"
+title = "Answer a question about a codebase"
+skill = "Reading code"
+bench = "06-answer-question"
+
+[[jobs]]
+id = "fix-python-duration"
+title = "Fix a Python module and add tests"
+skill = "Working in Python"
+bench = "10-fix-python-duration"
+
+[[jobs]]
+id = "rename-function"
+title = "Rename a function across a project"
+skill = "Consistent edits"
+bench = "11-rename-function"
+
+[[jobs]]
+id = "add-json-flag"
+title = "Add an option without changing the output"
+skill = "Adding a feature"
+bench = "12-add-json-flag"
+
+[[jobs]]
+id = "fix-crash-from-log"
+title = "Fix a crash from an error log"
+skill = "Reading a stack trace"
+bench = "13-fix-crash-from-log"
+
+[[jobs]]
+id = "count-auth-routes"
+title = "Count the routes that need sign-in"
+skill = "Reading code carefully"
+bench = "16-count-auth-routes"
+
+[[jobs]]
+id = "build-from-spec"
+title = "Build a small module from a spec"
+skill = "Following a spec"
+bench = "19-build-from-spec"

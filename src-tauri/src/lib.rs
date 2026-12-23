@@ -49,6 +49,8 @@ mod imagemodels;
 mod imageops;
 mod imagereview;
 mod index;
+mod kitrun;
+mod kits;
 mod knowledge;
 mod lab;
 mod lessons;

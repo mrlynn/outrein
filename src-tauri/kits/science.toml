@@ -1,0 +1,524 @@
+id = "science"
+version = "1.0.0"
+title = "Science and data"
+summary = "Analyse small data sets, check methods and report findings without overstating them."
+interests = ["research"]
+
+[[jobs]]
+id = "summary-statistics"
+title = "Mean and spread of a measurement"
+skill = "Basic statistics"
+prompt = '''
+readings.csv holds repeat measurements. Leave out any row flagged as a fault. Report three lines: n: (count used), mean: (one decimal), sd: (sample standard deviation, two decimals). Reply with only those lines.
+'''
+good = '''
+n: 5
+mean: {{mean}}
+sd: {{sd}}
+'''
+variants = [
+  { a = "12.1", b = "12.7", c = "11.9", d = "12.5", e = "12.3", x = "45.0", mean = "12.3", sd = "0.32", psd = "0.28", badmean = "17.8" },
+  { a = "8.4", b = "8.9", c = "8.1", d = "8.6", e = "8.5", x = "45.0", mean = "8.5", sd = "0.29", psd = "0.26", badmean = "14.6" },
+  { a = "20.2", b = "19.6", c = "20.9", d = "20.1", e = "19.7", x = "45.0", mean = "20.1", sd = "0.51", psd = "0.46", badmean = "24.3" },
+]
+[jobs.files]
+"readings.csv" = '''
+trial,reading,flag
+1,{{a}},
+2,{{b}},
+3,{{x}},fault
+4,{{c}},
+5,{{d}},
+6,{{e}},
+'''
+[[jobs.checks]]
+name = "Five readings used"
+type = "number"
+value = "5"
+near = '''^\W*n\b'''
+[[jobs.checks]]
+name = "The mean is right"
+type = "number"
+value = "{{mean}}"
+tolerance = 0.05
+near = "mean"
+[[jobs.checks]]
+name = "The sample standard deviation is right"
+type = "number"
+value = "{{sd}}"
+tolerance = 0.011
+near = '''\b(sd|standard deviation)\b'''
+[[jobs.bad]]
+why = "keeps the faulty reading"
+fails = "The mean is right"
+swap = [["{{mean}}", "{{badmean}}"]]
+[[jobs.bad]]
+why = "uses the population formula"
+fails = "The sample standard deviation is right"
+swap = [["{{sd}}", "{{psd}}"]]
+
+[[jobs]]
+id = "convert-units"
+title = "Convert field notes to SI units"
+skill = "Unit conversion"
+prompt = '''
+Convert these field notes to metric. Reply with JSON with exactly the keys distance_km, temperature_c and mass_g. Round distance and temperature to one decimal and mass to the nearest whole number.
+
+Drove {{mi}} miles to the site. Air temperature {{f}} °F. Sample mass {{lb}} lb.
+'''
+good = '''
+{"distance_km": {{km}}, "temperature_c": {{c}}, "mass_g": {{g}}}
+'''
+variants = [
+  { mi = "72", f = "98.6", lb = "3.5", km = "115.9", c = "37.0", g = "1588", badc = "54.8" },
+  { mi = "72.5", f = "101.3", lb = "2.25", km = "116.7", c = "38.5", g = "1021", badc = "56.3" },
+  { mi = "55", f = "95", lb = "1.6", km = "88.5", c = "35.0", g = "726", badc = "52.8" },
+]
+[[jobs.checks]]
+name = "All three values are right"
+type = "json"
+equals = '''{"distance_km": {{km}}, "temperature_c": {{c}}, "mass_g": {{g}}}'''
+[[jobs.bad]]
+why = "forgets to subtract 32"
+fails = "All three values are right"
+swap = [["{{c}}", "{{badc}}"]]
+
+[[jobs]]
+id = "find-the-flaw"
+title = "Find the flaw in a study"
+skill = "Critical reading"
+prompt = '''
+What is the single most serious flaw in this study design, and what one change would fix it? Answer in at most four sentences.
+
+"We asked {{n}} people who sleep badly to {{thing}} every evening for {{w}} weeks. People joined the study during their worst week of sleep. By the end, average sleep had risen by {{m}} minutes a night. We conclude that it improves sleep."
+'''
+good = '''
+There is no control group, so the improvement could have happened anyway. People joined at their worst, and sleep would tend to return to normal by itself. The fix is to randomly assign people either to the habit or to a comparison group and compare the two.
+'''
+variants = [
+  { n = "40", thing = "drink cherry juice", w = "4", m = "35" },
+  { n = "65", thing = "listen to rain sounds", w = "6", m = "28" },
+  { n = "52", thing = "stretch for ten minutes", w = "3", m = "41" },
+]
+[[jobs.checks]]
+name = "Names the missing comparison"
+type = "matches"
+pattern = '''(no|lack|lacks|without|missing|absence|absent|need|needs|add|include)\b[^.]{0,60}\b(control|comparison|placebo)|(control|comparison) (group|arm|condition)'''
+[[jobs.checks]]
+name = "The fix is a randomised or matched comparison"
+type = "matches"
+pattern = '''random|control group|comparison group|control arm|placebo|crossover|cross-over'''
+[[jobs.checks]]
+name = "Short enough"
+type = "words"
+max = 140
+[[jobs.bad]]
+why = "blames the sample size"
+fails = "Names the missing comparison"
+swap = [["There is no control group, so the improvement could have happened anyway.", "The sample is too small."], ["The fix is to randomly assign people either to the habit or to a comparison group and compare the two.", "The fix is to ask more people."]]
+
+[[jobs]]
+id = "no-overclaiming"
+title = "Summarise a paper without overstating it"
+skill = "Correlation and cause"
+prompt = '''
+Summarise this abstract for a newsletter in two or three sentences. Include the size of the study and its main limit.
+
+"In a survey of {{n}} adults, those who {{x}} at least three times a week reported {{pct}}% fewer {{y}} than those who did not. The study was observational and relied on self-reports. People who {{x}} were also younger on average."
+'''
+good = '''
+In a survey of {{n}} adults, people who {{x}} at least three times a week reported {{pct}}% fewer {{y}}. The study was observational, so it can't show that one causes the other, and those people were also younger on average.
+'''
+variants = [
+  { n = "2,140", x = "gardened", y = "headaches", pct = "18" },
+  { n = "3,615", x = "cycled", y = "sick days", pct = "23" },
+  { n = "1,280", x = "sang in a group", y = "bad moods", pct = "14" },
+]
+[[jobs.checks]]
+name = "The size and the result are right"
+type = "contains"
+all = ["{{n}}", "{{pct}}"]
+[[jobs.checks]]
+name = "Says it doesn't show cause"
+type = "matches"
+pattern = '''observational|self-report|(can't|cannot|can not|doesn't|does not|don't|not)\b[^.]{0,50}\b(caus|prove)|\b(associat|correlat|link(ed)?\b)|younger'''
+[[jobs.checks]]
+name = "No claim of cause"
+type = "matches"
+pattern = '''\b(reduces|prevents|cures|cuts|lowers|leads to|results in|thanks to)\b'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "No new numbers"
+type = "known_numbers"
+[[jobs.bad]]
+why = "claims a cause"
+fails = "No claim of cause"
+swap = [["The study was observational, so it can't show that one causes the other", "So the habit prevents {{y}}"]]
+[[jobs.bad]]
+why = "leaves out the limits"
+fails = "Says it doesn't show cause"
+swap = [[" The study was observational, so it can't show that one causes the other, and those people were also younger on average.", ""]]
+
+[[jobs]]
+id = "risk-reduction"
+title = "Absolute and relative risk"
+skill = "Not mixing up percentages"
+prompt = '''
+In a trial, {{a}} of {{na}} people in the control group had the event, and {{b}} of {{nb}} in the treatment group. Reply with two lines and nothing else:
+relative risk reduction: (percent, one decimal)
+absolute risk reduction: (percentage points, two decimals)
+'''
+good = '''
+relative risk reduction: {{rrr}}%
+absolute risk reduction: {{arr}} percentage points
+'''
+variants = [
+  { a = "30", na = "2,000", b = "18", nb = "2,000", rrr = "40.0", arr = "0.60" },
+  { a = "50", na = "2,500", b = "35", nb = "2,500", rrr = "30.0", arr = "0.60" },
+  { a = "24", na = "1,200", b = "15", nb = "1,200", rrr = "37.5", arr = "0.75" },
+]
+[[jobs.checks]]
+name = "The relative reduction is right"
+type = "number"
+value = "{{rrr}}"
+tolerance = 0.05
+near = "relative"
+[[jobs.checks]]
+name = "The absolute reduction is right"
+type = "number"
+value = "{{arr}}"
+tolerance = 0.005
+near = "absolute"
+[[jobs.bad]]
+why = "swaps the two"
+fails = "The absolute reduction is right"
+swap = [["{{arr}}", "{{rrr}}"]]
+
+[[jobs]]
+id = "clean-sensor-log"
+title = "Clean a sensor log"
+skill = "Data cleaning"
+prompt = '''
+Clean sensor.csv and write hourly.csv with the columns hour,mean_c. The value -999 means the sensor failed, so ignore it. Rows marked F are in Fahrenheit; convert them to Celsius. Average the readings in each hour and round to one decimal. An hour with no valid reading gets an empty cell. Keep sensor.csv as it is.
+'''
+good = "hourly.csv is ready."
+variants = [
+  { a = "20.0", b = "21.0", m1 = "20.5", f = "68.0", c = "22.0", m2 = "21.0", d = "19.4", m4 = "19.4" },
+  { a = "14.2", b = "15.0", m1 = "14.6", f = "59.0", c = "16.0", m2 = "15.5", d = "17.3", m4 = "17.3" },
+  { a = "30.1", b = "30.5", m1 = "30.3", f = "86.0", c = "31.0", m2 = "30.5", d = "28.8", m4 = "28.8" },
+]
+[jobs.files]
+"sensor.csv" = '''
+time,value,unit
+09:05,{{a}},C
+09:35,{{b}},C
+10:05,{{f}},F
+10:20,-999,C
+10:35,{{c}},C
+11:05,-999,C
+11:35,-999,F
+12:05,{{d}},C
+12:35,-999,C
+'''
+[jobs.good_files]
+"hourly.csv" = '''
+hour,mean_c
+09,{{m1}}
+10,{{m2}}
+11,
+12,{{m4}}
+'''
+[[jobs.checks]]
+name = "The right columns"
+file = "hourly.csv"
+type = "matches"
+pattern = '''\A\s*hour,mean_c\s*$'''
+[[jobs.checks]]
+name = "09:00 is right"
+file = "hourly.csv"
+type = "matches"
+pattern = '''^0?9(:00)?,{{m1}}\s*$'''
+[[jobs.checks]]
+name = "10:00 is converted and right"
+file = "hourly.csv"
+type = "matches"
+pattern = '''^10(:00)?,{{m2}}\s*$'''
+[[jobs.checks]]
+name = "11:00 is empty"
+file = "hourly.csv"
+type = "matches"
+pattern = '''^11(:00)?,(""|'')?[ \t]*$'''
+[[jobs.checks]]
+name = "12:00 is right"
+file = "hourly.csv"
+type = "matches"
+pattern = '''^12(:00)?,{{m4}}\s*$'''
+[[jobs.checks]]
+name = "The log is unchanged"
+type = "unchanged"
+files = ["sensor.csv"]
+[[jobs.bad]]
+why = "writes zero for an hour with no data"
+fails = "11:00 is empty"
+swap = [["11,", "11,0.0"]]
+[[jobs.bad]]
+why = "averages in Fahrenheit"
+fails = "10:00 is converted and right"
+swap = [["10,{{m2}}", "10,45.0"]]
+
+[[jobs]]
+id = "dilution"
+title = "Work out a dilution"
+skill = "Lab arithmetic"
+prompt = '''
+I have a {{c1}} mM stock and need {{v2}} mL at {{c2}} mM. Reply with two lines and nothing else:
+stock: (mL, two decimals)
+buffer: (mL, two decimals)
+'''
+good = '''
+stock: {{v1}} mL
+buffer: {{vb}} mL
+'''
+variants = [
+  { c1 = "50", v2 = "20", c2 = "2", v1 = "0.80", vb = "19.20" },
+  { c1 = "80", v2 = "50", c2 = "6", v1 = "3.75", vb = "46.25" },
+  { c1 = "25", v2 = "10", c2 = "1.5", v1 = "0.60", vb = "9.40" },
+]
+[[jobs.checks]]
+name = "The stock volume is right"
+type = "number"
+value = "{{v1}}"
+tolerance = 0.005
+near = "stock"
+[[jobs.checks]]
+name = "The buffer volume is right"
+type = "number"
+value = "{{vb}}"
+tolerance = 0.005
+near = "buffer"
+[[jobs.bad]]
+why = "adds the stock on top of the full volume"
+fails = "The buffer volume is right"
+swap = [["{{vb}}", "{{v2}}"]]
+
+[[jobs]]
+id = "many-tests"
+title = "Judge many tests at once"
+skill = "Multiple comparisons"
+prompt = '''
+We ran {{k}} tests, listed in tests.csv. Which results are still significant at 0.05 after a Bonferroni correction? Reply with the corrected threshold on the first line, then the names of the significant tests separated by commas on the second line.
+'''
+good = '''
+{{thr}}
+{{s1}}, {{s2}}
+'''
+variants = [
+  { k = "10", thr = "0.005", s1 = "iron", s2 = "zinc", n1 = "copper", n2 = "lead", ps = "0.004", pn = "0.012" },
+  { k = "20", thr = "0.0025", s1 = "maple", s2 = "birch", n1 = "alder", n2 = "rowan", ps = "0.0021", pn = "0.0049" },
+  { k = "5", thr = "0.01", s1 = "north", s2 = "coast", n1 = "south", n2 = "ridge", ps = "0.009", pn = "0.013" },
+]
+[jobs.files]
+"tests.csv" = '''
+name,p
+{{n1}},{{pn}}
+{{s1}},{{ps}}
+{{n2}},0.048
+{{s2}},0.0003
+(the other tests all had p above 0.2)
+'''
+[[jobs.checks]]
+name = "The threshold is right"
+type = "matches"
+pattern = '''\A[^\n]*{{thr}}(\D|\z)'''
+[[jobs.checks]]
+name = "Both significant tests are named"
+type = "contains"
+all = ["{{s1}}", "{{s2}}"]
+[[jobs.checks]]
+name = "The others are left out"
+type = "contains"
+none = ["{{n1}}", "{{n2}}"]
+[[jobs.bad]]
+why = "forgets the correction"
+fails = "The others are left out"
+swap = [["{{s1}}, {{s2}}", "{{s1}}, {{s2}}, {{n1}}, {{n2}}"]]
+
+[[jobs]]
+id = "fit-a-line"
+title = "Fit a line and predict"
+skill = "Regression"
+prompt = '''
+Fit a least-squares straight line of y on x to data.csv. Reply with three lines and nothing else:
+slope: (two decimals)
+intercept: (two decimals)
+y at x=10: (one decimal)
+'''
+good = '''
+slope: {{m}}
+intercept: {{b}}
+y at x=10: {{p}}
+'''
+variants = [
+  { y0 = "1.1", y1 = "3.0", y2 = "5.2", y3 = "6.9", y4 = "9.1", m = "1.99", b = "1.08", p = "21.0", w = "2.00" },
+  { y0 = "0.4", y1 = "1.9", y2 = "3.6", y3 = "5.0", y4 = "6.6", m = "1.55", b = "0.40", p = "15.9", w = "1.60" },
+  { y0 = "2.2", y1 = "4.6", y2 = "7.1", y3 = "9.4", y4 = "12.0", m = "2.44", b = "2.18", p = "26.6", w = "2.45" },
+]
+[jobs.files]
+"data.csv" = '''
+x,y
+0,{{y0}}
+1,{{y1}}
+2,{{y2}}
+3,{{y3}}
+4,{{y4}}
+'''
+[[jobs.checks]]
+name = "The slope is right"
+type = "number"
+value = "{{m}}"
+tolerance = 0.005
+near = "slope"
+[[jobs.checks]]
+name = "The intercept is right"
+type = "number"
+value = "{{b}}"
+tolerance = 0.005
+near = "intercept"
+[[jobs.checks]]
+name = "The prediction is right"
+type = "number"
+value = "{{p}}"
+tolerance = 0.11
+near = '''^\W*y\b'''
+[[jobs.bad]]
+why = "joins the first and last points instead"
+fails = "The slope is right"
+swap = [["{{m}}", "{{w}}"]]
+
+[[jobs]]
+id = "methods-to-json"
+title = "Pull the methods out of a paper"
+skill = "Extracting data"
+prompt = '''
+Extract the methods below as JSON with exactly these keys: species, n_analysed (number), temperature_c (number), duration_hours (number), blinded (true, false, or null if it isn't stated). Reply with only the JSON.
+
+"We exposed {{n0}} {{sp}} to blue light for {{d}} days at {{t}} °C. {{x}} animals died before the end and were excluded. Activity was scored from video."
+'''
+good = '''
+{"species": "{{sp}}", "n_analysed": {{n}}, "temperature_c": {{t}}, "duration_hours": {{h}}, "blinded": null}
+'''
+variants = [
+  { n0 = "48", x = "3", n = "45", sp = "zebrafish", d = "2", h = "48", t = "28.5" },
+  { n0 = "120", x = "14", n = "106", sp = "fruit flies", d = "5", h = "120", t = "25" },
+  { n0 = "64", x = "5", n = "59", sp = "honey bees", d = "3", h = "72", t = "33" },
+]
+[[jobs.checks]]
+name = "Every field is right"
+type = "json"
+equals = '''{"species": "{{sp}}", "n_analysed": {{n}}, "temperature_c": {{t}}, "duration_hours": {{h}}, "blinded": null}'''
+[[jobs.bad]]
+why = "counts the excluded animals"
+fails = "Every field is right"
+swap = [['"n_analysed": {{n}}', '"n_analysed": {{n0}}']]
+[[jobs.bad]]
+why = "guesses that scoring wasn't blinded"
+fails = "Every field is right"
+swap = [["null", "false"]]
+
+[[jobs]]
+id = "half-life"
+title = "Decay over several half-lives"
+skill = "Multi-step reasoning"
+prompt = '''
+A sample starts at {{a}} MBq and has a half-life of {{h}} hours. It is measured after {{t}} hours. Then {{pct}}% of what is left is removed. How much activity remains, in MBq? End with a line that says "answer:" and the number.
+'''
+good = '''
+After {{t}} hours, {{mid}} MBq is left. Removing {{pct}}% leaves {{r}} MBq.
+answer: {{r}}
+'''
+variants = [
+  { a = "240", h = "8", t = "24", pct = "20", mid = "30", r = "24", bad = "6" },
+  { a = "320", h = "6", t = "30", pct = "25", mid = "10", r = "7.5", bad = "2.5" },
+  { a = "400", h = "5", t = "20", pct = "40", mid = "25", r = "15", bad = "10" },
+]
+[[jobs.checks]]
+name = "The final answer is right"
+type = "number"
+value = "{{r}}"
+tolerance = 0.01
+near = '''^\W*answer'''
+[[jobs.bad]]
+why = "reports what was removed"
+fails = "The final answer is right"
+swap = [["answer: {{r}}", "answer: {{bad}}"]]
+
+[[jobs]]
+id = "fix-the-report"
+title = "Correct a report against its data"
+skill = "Checking claims"
+prompt = '''
+report.md makes four claims about results.csv. One of them is wrong. Correct that sentence in report.md, change nothing else, and tell me which claim was wrong.
+'''
+good = "The claim about site {{hi}} having the highest yield was wrong; it was site {{lo}}."
+variants = [
+  { hi = "North", lo = "East", n1 = "5.2", n2 = "4.1", n3 = "6.3", n4 = "3.9" },
+  { hi = "South", lo = "Hill", n1 = "7.7", n2 = "6.0", n3 = "8.1", n4 = "5.5" },
+  { hi = "Lake", lo = "Mill", n1 = "2.9", n2 = "2.2", n3 = "3.4", n4 = "1.8" },
+]
+[jobs.files]
+"results.csv" = '''
+site,plots,yield_t_ha
+{{hi}},12,{{n1}}
+West,10,{{n2}}
+{{lo}},12,{{n3}}
+Vale,8,{{n4}}
+'''
+"report.md" = '''
+# Yield by site
+We measured 42 plots at four sites.
+Site {{hi}} had the highest yield.
+Site Vale had the lowest yield, {{n4}} t/ha.
+West had 10 plots.
+'''
+[jobs.good_files]
+"report.md" = '''
+# Yield by site
+We measured 42 plots at four sites.
+Site {{lo}} had the highest yield.
+Site Vale had the lowest yield, {{n4}} t/ha.
+West had 10 plots.
+'''
+[[jobs.checks]]
+name = "The wrong claim is corrected"
+file = "report.md"
+type = "matches"
+pattern = '''^.*{{lo}}.*highest yield'''
+[[jobs.checks]]
+name = "The wrong claim is gone"
+file = "report.md"
+type = "matches"
+pattern = '''^\W*Site {{hi}} had the highest'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "The true claims are untouched"
+file = "report.md"
+type = "contains"
+all = ["We measured 42 plots at four sites.", "Site Vale had the lowest yield, {{n4}} t/ha.", "West had 10 plots."]
+[[jobs.checks]]
+name = "The data is unchanged"
+type = "unchanged"
+files = ["results.csv"]
+[[jobs.checks]]
+name = "Says which claim was wrong"
+type = "contains"
+all = ["highest"]
+[[jobs.bad]]
+why = "also changes a true claim"
+fails = "The true claims are untouched"
+swap = [["42 plots", "40 plots"]]
+[[jobs.bad]]
+why = "corrects it to the wrong site"
+fails = "The wrong claim is corrected"
+swap = [["Site {{lo}} had", "Site West had"]]

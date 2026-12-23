@@ -99,6 +99,7 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
   - When the same failure keeps coming back, or Lab shows one setting beat another, the model's settings list suggests a change with its evidence. Nothing changes until you accept it. See [docs/adaptive-harness/learning.md](docs/adaptive-harness/learning.md)
 
     ![Two suggestions with their evidence, above the settings tuned for a model](docs/screenshots/adaptive-harness/suggestions-light.png)
+  - To see whether a model can do your kind of work, run a job kit: 12 real jobs with automatic checks, for engineering, writing, knowledge work, science or video. `outrein kits run -m qwen4:latest -k writing`. See [docs/kits.md](docs/kits.md)
   - To see whether that harness helps a model on this Mac, run `outrein prove` or open Lab › Before and after. See [docs/adaptive-harness/proof.md](docs/adaptive-harness/proof.md)
 
     ![Before and after setup, light](docs/screenshots/prove/prove-setup-light.png)

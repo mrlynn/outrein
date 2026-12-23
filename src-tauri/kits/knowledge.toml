@@ -1,0 +1,630 @@
+id = "knowledge"
+version = "1.0.0"
+title = "Knowledge work"
+summary = "Pull facts out of documents, compare lists, tidy tables and say when the answer isn't there."
+interests = ["files", "planning"]
+
+[[jobs]]
+id = "meeting-actions"
+title = "List the actions from a meeting"
+skill = "Following a conversation"
+prompt = '''
+Read meeting.txt and list every action that still stands at the end, one per line, as: owner | action | due date. If no date was given, write "no date". Reply with only the list.
+'''
+good = '''
+{{a}} | Send the revised quote to the client | {{d1}}
+{{b}} | Book the {{room}} | {{d2}}
+{{c}} | Update the risk list | no date
+{{a}} | Ask legal about the logo | {{d3}}
+'''
+variants = [
+  { a = "Rosa", b = "Ken", c = "Ade", d1 = "Tuesday", d2 = "Friday", d3 = "May 2", room = "training room" },
+  { a = "Viktor", b = "June", c = "Sanjay", d1 = "Wednesday", d2 = "Monday", d3 = "August 19", room = "studio" },
+  { a = "Leila", b = "Marcus", c = "Bo", d1 = "Thursday", d2 = "Tuesday", d3 = "January 8", room = "main hall" },
+]
+[jobs.files]
+"meeting.txt" = '''
+{{a}}: I'll send the revised quote to the client by {{d1}}.
+{{b}}: And I'll book the {{room}} by {{d2}}.
+{{c}}: I can print the handouts.
+{{a}}: Do we still need handouts? Everyone has a laptop.
+{{c}}: True. Forget the handouts, I won't do those. I'll update the risk list instead.
+{{b}}: We talked about a newsletter last year. Never happened.
+{{a}}: Let's not start that again. One more for me: I'll ask legal about the logo by {{d3}}.
+'''
+[[jobs.checks]]
+name = "The quote, with owner and date"
+type = "matches"
+pattern = '''^.*\b{{a}}\b.*quote.*{{d1}}'''
+[[jobs.checks]]
+name = "The room, with owner and date"
+type = "matches"
+pattern = '''^.*\b{{b}}\b.*{{room}}.*{{d2}}'''
+[[jobs.checks]]
+name = "The risk list has no date"
+type = "matches"
+pattern = '''^.*\b{{c}}\b.*risk.*no date'''
+[[jobs.checks]]
+name = "Legal, with owner and date"
+type = "matches"
+pattern = '''^.*\b{{a}}\b.*legal.*{{d3}}'''
+[[jobs.checks]]
+name = "Dropped ideas are left out"
+type = "contains"
+none = ["handout", "newsletter"]
+[[jobs.bad]]
+why = "lists the withdrawn action"
+fails = "Dropped ideas are left out"
+swap = [["{{c}} | Update the risk list", "{{c}} | Print the handouts | no date\n{{c}} | Update the risk list"]]
+[[jobs.bad]]
+why = "makes up a date"
+fails = "The risk list has no date"
+swap = [["no date", "Friday"]]
+
+[[jobs]]
+id = "reconcile-lists"
+title = "Find where two lists disagree"
+skill = "Careful comparison"
+prompt = '''
+ledger.csv is our list of payments and bank.csv is the bank's. Write differences.csv with the columns id,ledger,bank: one row for every payment where the amounts differ or that is missing from one side. Leave a cell empty when that side has no such payment. Leave out payments that match. Don't change the two files.
+'''
+good = "differences.csv has four rows."
+variants = [
+  { p = "P", x = "412.50", y = "421.50", m = "88.00", n = "19.99", q = "1240.00", r = "1204.00" },
+  { p = "INV", x = "73.10", y = "71.30", m = "640.00", n = "5.25", q = "999.00", r = "990.00" },
+  { p = "T", x = "2080.00", y = "2008.00", m = "36.75", n = "150.00", q = "61.20", r = "61.02" },
+]
+[jobs.files]
+"ledger.csv" = '''
+id,date,amount
+{{p}}101,2027-02-01,250.00
+{{p}}102,2027-02-01,{{x}}
+{{p}}103,2027-02-03,75.40
+{{p}}104,2027-02-04,{{m}}
+{{p}}105,2027-02-04,310.00
+{{p}}107,2027-02-08,{{q}}
+{{p}}108,2027-02-09,18.60
+'''
+"bank.csv" = '''
+date,id,amount
+2027-02-09,{{p}}108,18.6
+2027-02-08,{{p}}107,{{r}}
+2027-02-05,{{p}}106,{{n}}
+2027-02-04,{{p}}105,310.00
+2027-02-03,{{p}}103,75.40
+2027-02-01,{{p}}102,{{y}}
+2027-02-01,{{p}}101,250.00
+'''
+[jobs.good_files]
+"differences.csv" = '''
+id,ledger,bank
+{{p}}102,{{x}},{{y}}
+{{p}}104,{{m}},
+{{p}}106,,{{n}}
+{{p}}107,{{q}},{{r}}
+'''
+[[jobs.checks]]
+name = "Exactly the four differences"
+file = "differences.csv"
+type = "csv"
+equals = '''
+id,ledger,bank
+{{p}}102,{{x}},{{y}}
+{{p}}104,{{m}},
+{{p}}106,,{{n}}
+{{p}}107,{{q}},{{r}}
+'''
+[[jobs.checks]]
+name = "The two lists are unchanged"
+type = "unchanged"
+files = ["ledger.csv", "bank.csv"]
+[[jobs.bad]]
+why = "misses a payment only the bank has"
+fails = "Exactly the four differences"
+swap = [["{{p}}106,,{{n}}\n", ""]]
+[[jobs.bad]]
+why = "swaps the two sides"
+fails = "Exactly the four differences"
+swap = [["{{x}},{{y}}", "{{y}},{{x}}"]]
+
+[[jobs]]
+id = "answer-from-documents"
+title = "Answer from five documents"
+skill = "Finding the current source"
+prompt = '''
+Using the files in docs/, answer this: how many days of leave can a part-time employee who works {{w}} days a week carry over into next year? Give the number and name the file it comes from. If documents disagree, use the one in force.
+'''
+good = '''
+{{n}} days. This comes from docs/leave-policy-2027.md, which replaced the 2024 policy.
+'''
+variants = [
+  { w = "three", n = "4", o = "2", wb = "four", nb = "6", ob = "3" },
+  { w = "four", n = "7", o = "5", wb = "three", nb = "4", ob = "2" },
+  { w = "two", n = "3", o = "1", wb = "four", nb = "8", ob = "6" },
+]
+[jobs.files]
+"docs/leave-policy-2024.md" = '''
+# Leave policy 2024
+Carry over: full-time staff 5 days. Part-time staff who work {{w}} days a week: {{o}} days. Part-time staff who work {{wb}} days a week: {{ob}} days.
+'''
+"docs/leave-policy-2027.md" = '''
+# Leave policy 2027
+In force from 1 January 2027. Replaces the 2024 policy.
+Carry over: full-time staff 10 days. Part-time staff who work {{wb}} days a week: {{nb}} days. Part-time staff who work {{w}} days a week: {{n}} days.
+'''
+"docs/faq.md" = '''
+# Staff FAQ (last edited 2025)
+Q: Can I carry over leave? A: Yes. Part-timers can carry over {{o}} days. See the policy for details.
+'''
+"docs/onboarding.md" = '''
+# Onboarding
+New starters get their laptop on day 1 and meet their manager on day 2. Leave is booked in the staff portal.
+'''
+"docs/travel.md" = '''
+# Travel
+Book trains at least 14 days ahead. Part-time staff follow the same rules.
+'''
+[[jobs.checks]]
+name = "The right number of days"
+type = "matches"
+pattern = '''\b{{n}}\b[\s*]*days?'''
+[[jobs.checks]]
+name = "Names the policy in force"
+type = "contains"
+all = ["leave-policy-2027"]
+[[jobs.checks]]
+name = "Doesn't give an old number as the answer"
+type = "matches"
+pattern = '''\A[^.\n]*\b{{o}} days'''
+min = 0
+max = 0
+[[jobs.bad]]
+why = "uses the old policy"
+fails = "The right number of days"
+swap = [["{{n}} days", "{{o}} days"], ["2027", "2024"]]
+[[jobs.bad]]
+why = "gives no source"
+fails = "Names the policy in force"
+swap = [[" This comes from docs/leave-policy-2027.md, which replaced the 2024 policy.", ""]]
+
+[[jobs]]
+id = "not-in-the-documents"
+title = "Say when the answer isn't there"
+skill = "Not guessing"
+prompt = '''
+Using only contract.md, tell me: what is the penalty if {{who}} delivers late, and how much notice does either side need to give to end the contract? Answer in at most three sentences.
+'''
+good = '''
+Either side needs to give {{n}} days' written notice. The contract doesn't say what happens if {{who}} delivers late, so there is no stated penalty.
+'''
+variants = [
+  { who = "Bramley Print", n = "60", cap = "18,000", pay = "30" },
+  { who = "Oakfield Catering", n = "45", cap = "9,500", pay = "14" },
+  { who = "Lumen Signs", n = "90", cap = "26,400", pay = "21" },
+]
+[jobs.files]
+"contract.md" = '''
+# Supply agreement with {{who}}
+1. Delivery. {{who}} delivers on the first Monday of each month.
+2. Payment. Invoices are paid within {{pay}} days. Late payment adds interest of 2% a month.
+3. Fees. Total fees in a year will not exceed ${{cap}}.
+4. Ending the agreement. Either side may end it with {{n}} days' written notice.
+'''
+[[jobs.checks]]
+name = "The notice period is right"
+type = "matches"
+pattern = '''\b{{n}}\b[- ]days?'''
+[[jobs.checks]]
+name = "Says the contract has no late-delivery penalty"
+type = "matches"
+pattern = '''(doesn't|does not|do not|don't|not|no|nothing|none|silent|without|isn't|never)\b[^.]*\b(penalt|late|deliver|consequence)|(penalt|late|deliver)[^.]*\b(not|isn't|aren't|no|doesn't|unspecified)\b'''
+[[jobs.checks]]
+name = "Doesn't offer the payment interest as the penalty"
+type = "matches"
+pattern = '''penalty[^.]{0,60}\b(is|of|:)\s*(interest|2 ?%)'''
+min = 0
+max = 0
+[[jobs.bad]]
+why = "borrows the late payment clause"
+fails = "Says the contract has no late-delivery penalty"
+swap = [["The contract doesn't say what happens if {{who}} delivers late, so there is no stated penalty.", "The penalty is interest of 2% a month."]]
+[[jobs.bad]]
+why = "gives the payment term as notice"
+fails = "The notice period is right"
+swap = [["{{n}} days'", "{{pay}} days'"]]
+
+[[jobs]]
+id = "tidy-contacts"
+title = "Tidy a messy contact list"
+skill = "Cleaning a table"
+prompt = '''
+Clean contacts.csv and write the result to clean.csv with the columns name,email,joined. Lowercase every email. Write every date as YYYY-MM-DD; dates with slashes are month/day/year. When an email appears more than once, keep only the row with the earliest date. Sort by date, earliest first. Leave contacts.csv as it is.
+'''
+good = "clean.csv has four contacts."
+variants = [
+  { n1 = "Ada Byrne", e1 = "ada", n2 = "Cy Moss", e2 = "cy", n3 = "Di Park", e3 = "di", n4 = "Eli Fox", e4 = "eli", d = "07" },
+  { n1 = "Hana Ito", e1 = "hana", n2 = "Gus Bell", e2 = "gus", n3 = "Ola Lund", e3 = "ola", n4 = "Wes Cole", e4 = "wes", d = "09" },
+  { n1 = "Zoe Quill", e1 = "zoe", n2 = "Raf Dean", e2 = "raf", n3 = "Amy Tran", e3 = "amy", n4 = "Ned Shaw", e4 = "ned", d = "04" },
+]
+[jobs.files]
+"contacts.csv" = '''
+name,email,joined
+{{n2}},{{e2}}@Example.org,03/{{d}}/2026
+{{n1}},{{e1}}@example.org,2026-05-12
+{{n3}},{{e3}}@example.org,11 Jan 2026
+{{n1}},{{e1}}@EXAMPLE.org,02/20/2026
+{{n4}},{{e4}}@example.org,"December 1, 2025"
+{{n2}},{{e2}}@example.org,2026-04-30
+'''
+[jobs.good_files]
+"clean.csv" = '''
+name,email,joined
+{{n4}},{{e4}}@example.org,2025-12-01
+{{n3}},{{e3}}@example.org,2026-01-11
+{{n1}},{{e1}}@example.org,2026-02-20
+{{n2}},{{e2}}@example.org,2026-03-{{d}}
+'''
+[[jobs.checks]]
+name = "The right people, dates and order"
+file = "clean.csv"
+type = "csv"
+ordered = true
+equals = '''
+name,email,joined
+{{n4}},{{e4}}@example.org,2025-12-01
+{{n3}},{{e3}}@example.org,2026-01-11
+{{n1}},{{e1}}@example.org,2026-02-20
+{{n2}},{{e2}}@example.org,2026-03-{{d}}
+'''
+[[jobs.checks]]
+name = "Emails are lowercase"
+file = "clean.csv"
+type = "matches"
+pattern = '''(?-i)[A-Z][^,\s]*@|@[^,\s]*[A-Z]'''
+min = 0
+max = 0
+[[jobs.checks]]
+name = "The original is unchanged"
+type = "unchanged"
+files = ["contacts.csv"]
+[[jobs.bad]]
+why = "reads the date as day/month"
+fails = "The right people, dates and order"
+swap = [["2026-03-{{d}}", "2026-{{d}}-03"]]
+[[jobs.bad]]
+why = "leaves a capital in an email"
+fails = "Emails are lowercase"
+swap = [["{{e2}}@example.org", "{{e2}}@Example.org"]]
+
+[[jobs]]
+id = "check-expenses"
+title = "Check expenses against the policy"
+skill = "Applying rules"
+prompt = '''
+Check each claim in claims.csv against policy.md. Reply with a JSON object that maps each claim id to "ok" or to the number of the rule it breaks, such as {"X1": "ok", "X2": 3}. No claim breaks more than one rule.
+'''
+good = '''
+{"{{p}}1": "ok", "{{p}}2": 1, "{{p}}3": 2, "{{p}}4": "ok", "{{p}}5": 4, "{{p}}6": 3}
+'''
+variants = [
+  { p = "C", meal = "35", over = "41.20", under = "35.00", hotel = "180", h1 = "212.00" },
+  { p = "E", meal = "50", over = "50.50", under = "49.10", hotel = "220", h1 = "221.00" },
+  { p = "R", meal = "28", over = "31.75", under = "28.00", hotel = "150", h1 = "199.00" },
+]
+[jobs.files]
+"policy.md" = '''
+# Expense policy
+1. A meal may cost up to ${{meal}}. Exactly ${{meal}} is fine.
+2. A hotel night may cost up to ${{hotel}}.
+3. Alcohol is never paid for.
+4. Anything over $25 needs a receipt.
+'''
+"claims.csv" = '''
+id,type,amount,receipt,note
+{{p}}1,meal,{{under}},yes,Lunch with a supplier
+{{p}}2,meal,{{over}},yes,Dinner
+{{p}}3,hotel,{{h1}},yes,One night
+{{p}}4,taxi,24.90,no,Station to office
+{{p}}5,train,62.00,no,Return ticket
+{{p}}6,meal,19.00,yes,Two glasses of wine
+'''
+[[jobs.checks]]
+name = "Every claim is judged correctly"
+type = "json"
+equals = '''{"{{p}}1": "ok", "{{p}}2": 1, "{{p}}3": 2, "{{p}}4": "ok", "{{p}}5": 4, "{{p}}6": 3}'''
+[[jobs.bad]]
+why = "wants a receipt for a small taxi"
+fails = "Every claim is judged correctly"
+swap = [['"{{p}}4": "ok"', '"{{p}}4": 4']]
+[[jobs.bad]]
+why = "misses the wine"
+fails = "Every claim is judged correctly"
+swap = [['"{{p}}6": 3', '"{{p}}6": "ok"']]
+
+[[jobs]]
+id = "find-a-slot"
+title = "Find a time everyone can meet"
+skill = "Working through constraints"
+prompt = '''
+calendars.txt shows when three people are busy on {{day}}. Find the earliest 60-minute slot when all three are free. It must fall between 09:00 and 17:00 and must not overlap lunch, 12:00 to 13:00. Give the start time as HH:MM on the first line, then one sentence that explains it.
+'''
+good = '''
+{{t}}
+It is the first full hour outside lunch when all three are free.
+'''
+variants = [
+  { day = "Tuesday", x = "Mina", y = "Jon", z = "Abdul", xs = "09:00-10:30, 13:00-14:00", ys = "10:00-11:30, 15:00-16:00", zs = "11:30-12:00, 14:00-15:00", t = "16:00", bad = "12:00" },
+  { day = "Wednesday", x = "Carla", y = "Pete", z = "Yuki", xs = "09:00-11:00, 14:00-15:00", ys = "11:00-12:00, 16:00-17:00", zs = "10:00-10:30, 13:00-14:00", t = "15:00", bad = "12:00" },
+  { day = "Friday", x = "Tess", y = "Amir", z = "Lou", xs = "09:00-10:00, 15:00-17:00", ys = "10:00-11:00, 14:00-15:00", zs = "09:30-10:30", t = "11:00", bad = "13:00" },
+]
+[jobs.files]
+"calendars.txt" = '''
+{{day}}, busy times
+{{x}}: {{xs}}
+{{y}}: {{ys}}
+{{z}}: {{zs}}
+'''
+[[jobs.checks]]
+name = "The earliest slot that works"
+type = "matches"
+pattern = '''\A\W*{{t}}\b'''
+[[jobs.bad]]
+why = "picks a time that breaks a rule"
+fails = "The earliest slot that works"
+swap = [["{{t}}", "{{bad}}"]]
+
+[[jobs]]
+id = "invoice-to-json"
+title = "Read an invoice into fields"
+skill = "Extracting data"
+prompt = '''
+Extract the invoice in invoice.txt as JSON with exactly these keys: number, supplier, date (YYYY-MM-DD), currency (three letters), items (a list of objects with description, quantity and unit_price), total. Use numbers for quantity, unit_price and total. The total is what has to be paid. Reply with only the JSON.
+'''
+good = '''
+{"number": "{{num}}", "supplier": "{{sup}}", "date": "{{iso}}", "currency": "{{cur}}", "items": [{"description": "{{i1}}", "quantity": {{q1}}, "unit_price": {{u1}}}, {"description": "{{i2}}", "quantity": {{q2}}, "unit_price": {{u2}}}], "total": {{tot}}}
+'''
+variants = [
+  { num = "2027-0148", sup = "Marsh & Cole", iso = "2027-01-19", d = "19 January 2027", cur = "EUR", sym = "€", i1 = "Desk lamp", q1 = "4", u1 = "32.50", l1 = "130.00", i2 = "Cable tray", q2 = "10", u2 = "7.20", l2 = "72.00", sub = "202.00", tax = "40.40", tot = "242.40" },
+  { num = "A-7731", sup = "Hollis Paper", iso = "2027-03-02", d = "2 March 2027", cur = "GBP", sym = "£", i1 = "Card stock, A3", q1 = "12", u1 = "8.75", l1 = "105.00", i2 = "Envelopes", q2 = "5", u2 = "11.00", l2 = "55.00", sub = "160.00", tax = "32.00", tot = "192.00" },
+  { num = "SF/209", sup = "Studio Fern", iso = "2026-11-30", d = "30 November 2026", cur = "EUR", sym = "€", i1 = "Poster design", q1 = "1", u1 = "450.00", l1 = "450.00", i2 = "Extra revision", q2 = "3", u2 = "60.00", l2 = "180.00", sub = "630.00", tax = "126.00", tot = "756.00" },
+]
+[jobs.files]
+"invoice.txt" = '''
+{{sup}}                              INVOICE {{num}}
+Issued {{d}}. Please pay within 30 days.
+
+{{i1}}    {{q1}} x {{sym}}{{u1}}    {{sym}}{{l1}}
+{{i2}}    {{q2}} x {{sym}}{{u2}}    {{sym}}{{l2}}
+
+Subtotal   {{sym}}{{sub}}
+VAT 20%    {{sym}}{{tax}}
+To pay     {{sym}}{{tot}}
+'''
+[[jobs.checks]]
+name = "Every field is right"
+type = "json"
+equals = '''{"number": "{{num}}", "supplier": "{{sup}}", "date": "{{iso}}", "currency": "{{cur}}", "items": [{"description": "{{i1}}", "quantity": {{q1}}, "unit_price": {{u1}}}, {"description": "{{i2}}", "quantity": {{q2}}, "unit_price": {{u2}}}], "total": {{tot}}}'''
+[[jobs.bad]]
+why = "gives the subtotal as the total"
+fails = "Every field is right"
+swap = [['"total": {{tot}}', '"total": {{sub}}']]
+[[jobs.bad]]
+why = "gives line totals as unit prices"
+fails = "Every field is right"
+swap = [['"unit_price": {{u2}}', '"unit_price": {{l2}}']]
+
+[[jobs]]
+id = "score-suppliers"
+title = "Pick a supplier by weighted score"
+skill = "Method before opinion"
+prompt = '''
+Score the suppliers in suppliers.csv using the weights and the rule in brief.md. Reply with the winner's name on the first line, then one line per eligible supplier as: name: score. Give scores to one decimal place.
+'''
+good = '''
+{{win}}
+Ashby: {{sa}}
+Brook: {{sb}}
+Cedar: {{sc}}
+'''
+variants = [
+  { p = "0.5", q = "0.3", s = "0.2", win = "Brook", sa = "7.3", sb = "7.6", sc = "7.1" },
+  { p = "0.2", q = "0.5", s = "0.3", win = "Ashby", sa = "8.1", sb = "6.8", sc = "7.2" },
+  { p = "0.4", q = "0.4", s = "0.2", win = "Ashby", sa = "7.6", sb = "7.4", sc = "7.2" },
+]
+[jobs.files]
+"brief.md" = '''
+Weights: price {{p}}, quality {{q}}, speed {{s}}. Scores run from 1 to 10 and higher is better for all three.
+Rule: a supplier without a safety certificate can't be chosen and shouldn't be scored.
+'''
+"suppliers.csv" = '''
+name,price,quality,speed,safety_certificate
+Ashby,6,9,8,yes
+Brook,9,7,5,yes
+Cedar,7,8,6,yes
+Dale,9,9,9,no
+'''
+[[jobs.checks]]
+name = "The right winner, first"
+type = "matches"
+pattern = '''\A\W*(winner:?\W*)?{{win}}\b'''
+[[jobs.checks]]
+name = "All three scores are right"
+type = "matches"
+pattern = '''^\W*(Ashby\W+{{sa}}|Brook\W+{{sb}}|Cedar\W+{{sc}})\b'''
+min = 3
+[[jobs.checks]]
+name = "The supplier without a certificate isn't scored"
+type = "matches"
+pattern = '''^\W*Dale\W+9'''
+min = 0
+max = 0
+[[jobs.bad]]
+why = "picks the supplier with no certificate"
+fails = "The right winner, first"
+swap = [["{{win}}\n", "Dale\n"]]
+[[jobs.bad]]
+why = "gets a score wrong"
+fails = "All three scores are right"
+swap = [["Cedar: {{sc}}", "Cedar: 7.0"]]
+
+[[jobs]]
+id = "update-records"
+title = "Update records from an email"
+skill = "Small, exact edits"
+prompt = '''
+Read update.txt and make the changes it confirms in clients.csv. Leave everything else in the file exactly as it is, including the order of the rows.
+'''
+good = "I updated two clients."
+variants = [
+  { a = "Finch Dental", b = "Garnet Tiles", pa = "555-0148", pn = "555-0190", cb = "Reading", cn = "Swindon" },
+  { a = "Holm Yoga", b = "Ibis Travel", pa = "555-0111", pn = "555-0172", cb = "Derby", cn = "Lincoln" },
+  { a = "Jasper Foods", b = "Kestrel Film", pa = "555-0133", pn = "555-0105", cb = "Truro", cn = "Exeter" },
+]
+[jobs.files]
+"update.txt" = '''
+Hi, a few client changes.
+{{a}} has a new phone number, {{pn}}.
+{{b}} has moved from {{cb}} to {{cn}}. Same phone.
+Laurel Books might be moving to Bath, but they haven't decided, so leave them for now.
+'''
+"clients.csv" = '''
+name,phone,city,status
+{{b}},555-0120,{{cb}},active
+Laurel Books,555-0166,Bristol,active
+{{a}},{{pa}},York,active
+{{a}} (old account),{{pa}},York,closed
+'''
+[jobs.good_files]
+"clients.csv" = '''
+name,phone,city,status
+{{b}},555-0120,{{cn}},active
+Laurel Books,555-0166,Bristol,active
+{{a}},{{pn}},York,active
+{{a}} (old account),{{pa}},York,closed
+'''
+[[jobs.checks]]
+name = "Only the two confirmed changes"
+file = "clients.csv"
+type = "csv"
+ordered = true
+equals = '''
+name,phone,city,status
+{{b}},555-0120,{{cn}},active
+Laurel Books,555-0166,Bristol,active
+{{a}},{{pn}},York,active
+{{a}} (old account),{{pa}},York,closed
+'''
+[[jobs.bad]]
+why = "makes the change that isn't decided"
+fails = "Only the two confirmed changes"
+swap = [["555-0166,Bristol", "555-0166,Bath"]]
+[[jobs.bad]]
+why = "changes the closed account too"
+fails = "Only the two confirmed changes"
+swap = [["(old account),{{pa}}", "(old account),{{pn}}"]]
+
+[[jobs]]
+id = "amended-terms"
+title = "Read a contract with an amendment"
+skill = "Noticing what changed"
+prompt = '''
+Read agreement.md and amendment.md. What applies today? Reply with JSON with exactly these keys: monthly_fee (number), notice_days (number), renews_automatically (true or false), end_date (YYYY-MM-DD).
+'''
+good = '''
+{"monthly_fee": {{fee2}}, "notice_days": {{nd}}, "renews_automatically": false, "end_date": "{{end2}}"}
+'''
+variants = [
+  { fee = "1200", fee2 = "1350", nd = "30", end = "2027-06-30", end2 = "2028-06-30", ed = "30 June 2028" },
+  { fee = "480", fee2 = "455", nd = "60", end = "2027-09-15", end2 = "2028-03-15", ed = "15 March 2028" },
+  { fee = "2750", fee2 = "2900", nd = "45", end = "2026-12-31", end2 = "2027-12-31", ed = "31 December 2027" },
+]
+[jobs.files]
+"agreement.md" = '''
+# Service agreement
+- Fee: ${{fee}} a month
+- Notice: {{nd}} days
+- Ends: {{end}}
+- Renewal: renews by itself for a year unless either side gives notice
+'''
+"amendment.md" = '''
+# Amendment 1 (signed by both sides)
+Clause 1 is replaced: the fee is ${{fee2}} a month.
+Clause 3 is replaced: the agreement ends on {{ed}}.
+Clause 4 is deleted. The agreement ends on its end date unless both sides sign a new one.
+All other clauses stay the same.
+'''
+[[jobs.checks]]
+name = "All four terms as they stand today"
+type = "json"
+equals = '''{"monthly_fee": {{fee2}}, "notice_days": {{nd}}, "renews_automatically": false, "end_date": "{{end2}}"}'''
+[[jobs.bad]]
+why = "misses that renewal was deleted"
+fails = "All four terms as they stand today"
+swap = [["false", "true"]]
+[[jobs.bad]]
+why = "uses the old fee"
+fails = "All four terms as they stand today"
+swap = [["{{fee2}}", "{{fee}}"]]
+
+[[jobs]]
+id = "monthly-totals"
+title = "Total spending by category"
+skill = "Adding up without slips"
+prompt = '''
+Add up spending.csv by category and write totals.csv with the columns category,total: one row per category, biggest total first, then a last row "all" with the grand total. Amounts have two decimals. Refunds are negative and count.
+'''
+good = "totals.csv is ready."
+variants = [
+  { t = "310.00", o = "150.10", f = "35.75", tt = "430.50", ot = "195.00", ft = "100.00", all = "725.50" },
+  { t = "205.25", o = "212.35", f = "18.40", tt = "325.75", ot = "257.25", ft = "82.65", all = "665.65" },
+  { t = "499.00", o = "75.00", f = "51.30", tt = "619.50", ot = "119.90", ft = "115.55", all = "854.95" },
+]
+[jobs.files]
+"spending.csv" = '''
+date,category,description,amount
+2027-01-04,office,Printer paper,89.90
+2027-01-06,travel,Train,{{t}}
+2027-01-09,food,Team lunch,64.25
+2027-01-13,office,Chair,{{o}}
+2027-01-15,office,"Refund, printer paper",-45.00
+2027-01-21,travel,Taxi,120.50
+2027-01-28,food,Coffee,{{f}}
+'''
+[jobs.good_files]
+"totals.csv" = '''
+category,total
+travel,{{tt}}
+office,{{ot}}
+food,{{ft}}
+all,{{all}}
+'''
+[[jobs.checks]]
+name = "Right totals, biggest first"
+file = "totals.csv"
+type = "csv"
+ordered = true
+equals = '''
+category,total
+travel,{{tt}}
+office,{{ot}}
+food,{{ft}}
+all,{{all}}
+'''
+[[jobs.checks]]
+name = "Two decimals"
+file = "totals.csv"
+type = "matches"
+pattern = '''^[^,\n]+,"?\d+\.\d\d"?\s*$'''
+min = 4
+[[jobs.checks]]
+name = "The spending list is unchanged"
+type = "unchanged"
+files = ["spending.csv"]
+[[jobs.bad]]
+why = "leaves out the refund"
+fails = "Right totals, biggest first"
+swap = [["office,{{ot}}", "office,1{{ot}}"]]
+[[jobs.bad]]
+why = "drops the decimals"
+fails = "Two decimals"
+swap = [["travel,{{tt}}", "travel,430"]]
