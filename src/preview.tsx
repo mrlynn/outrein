@@ -15,7 +15,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Project, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Project, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -91,6 +91,7 @@ import { isApprovePhrase } from "./recipes/guide";
 import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_NOTICE } from "./recipes/hang-fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { TuningChip } from "./components/TuningPanel";
+import { HANDOFF, STUCK_HANDOFF } from "./ui/handoffFixture";
 import { TUNED, UNMEASURED } from "./ui/tuningFixture";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
@@ -1634,6 +1635,8 @@ type Screen =
   | "tuned-new"
   | "tuned-chat"
   | "self-check"
+  | "handoff"
+  | "handoff-stuck"
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
@@ -1866,6 +1869,8 @@ function screenFromHash(): Screen {
     case "tuned-new":
     case "tuned-chat":
     case "self-check":
+    case "handoff":
+    case "handoff-stuck":
     case "home":
     case "plates":
     case "welcome":
@@ -2039,6 +2044,8 @@ function sectionFor(screen: Screen): Section {
     case "tuned-new":
     case "tuned-chat":
     case "self-check":
+    case "handoff":
+    case "handoff-stuck":
     case "home":
     case "plates":
     case "welcome":
@@ -2424,7 +2431,7 @@ const STRONGER_PREVIEW = [
   { key: "ollama::gpt-oss:120b", name: "gpt-oss:120b", size: 65.4e9 },
 ] as ModelEntry[];
 
-function AgentRunScreen({ live, stuck = false, tuned = false, checked = false }: { live: boolean; stuck?: boolean; tuned?: boolean; checked?: boolean }) {
+function AgentRunScreen({ live, stuck = false, tuned = false, checked = false, handoff = null }: { live: boolean; stuck?: boolean; tuned?: boolean; checked?: boolean; handoff?: Handoff | null }) {
   return (
     <ScreenFrame
       title="Breakout game progress"
@@ -2456,10 +2463,13 @@ function AgentRunScreen({ live, stuck = false, tuned = false, checked = false }:
         streamingText={live ? "" : null}
         streamingModel="ollama::qwen4:latest"
         awaiting={new Set()}
-        notices={live || stuck ? [] : checked ? ["Checked the answer against your request and fixed a mistake. The first draft is in Runs."] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
-        stepLimit={live || stuck || checked ? null : 15}
+        notices={live || stuck || handoff ? [] : checked ? ["Checked the answer against your request and fixed a mistake. The first draft is in Runs."] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
+        stepLimit={live || stuck || checked || handoff ? null : 15}
         stuck={stuck ? { kind: "repeat", text: "I stopped because the same step kept repeating." } : null}
         stuckActions={{ stronger: STRONGER_PREVIEW, onHint: () => {}, onStronger: () => {}, onSmallerSteps: () => {}, onKeep: () => {} }}
+        handoff={handoff}
+        onHandoff={() => {}}
+        onDeclineHandoff={() => {}}
         onContinue={() => {}}
         maxSteps={15}
         onDecide={() => {}}
@@ -2740,6 +2750,8 @@ function PreviewScreens() {
           />
         )}
         {screen === "tuned-chat" && <AgentRunScreen live={false} tuned />}
+        {screen === "handoff" && <AgentRunScreen live={false} handoff={HANDOFF} />}
+        {screen === "handoff-stuck" && <AgentRunScreen live={false} stuck handoff={STUCK_HANDOFF} />}
         {screen === "self-check" && <AgentRunScreen live={false} checked />}
         {screen === "lineage" && (
           <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOn="family" />

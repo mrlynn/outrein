@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Box, Button, Menu, MenuItem, Typography } from "@mui/material";
-import { formatBytes, type ModelEntry, type Stuck } from "../api";
+import { formatBytes, type Handoff, type ModelEntry, type Stuck } from "../api";
 import { cssVar, space, typeScale } from "../design/tokens";
 import { Card } from "./design";
 
@@ -17,7 +17,19 @@ export interface StuckActions {
 }
 
 /** Why a stuck turn stopped, and what to do next. */
-export function StuckNote({ stuck, actions }: { stuck: Stuck; actions: StuckActions }) {
+export function StuckNote({
+  stuck,
+  actions,
+  handoff,
+  onHandoff,
+}: {
+  stuck: Stuck;
+  actions: StuckActions;
+  /** The bigger model to suggest by name. It takes the place of the menu. */
+  handoff?: Handoff | null;
+  onHandoff?: () => void;
+}) {
+  const suggested = handoff && onHandoff ? handoff : null;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <Card sx={{ mb: `${space[4]}px` }}>
@@ -26,13 +38,18 @@ export function StuckNote({ stuck, actions }: { stuck: Stuck; actions: StuckActi
           {stuck.text}
         </Typography>
         <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mt: `${space[1]}px` }}>
-          The work so far is still here. How would you like to go on?
+          The work so far is still here. {suggested ? `${suggested.detail} ` : ""}How would you like to go on?
         </Typography>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: `${space[2]}px`, mt: `${space[3]}px` }}>
-          <Button size="small" variant="contained" disableElevation onClick={actions.onHint}>
+          {suggested && (
+            <Button size="small" variant="contained" disableElevation onClick={onHandoff}>
+              Continue with {suggested.toName}
+            </Button>
+          )}
+          <Button size="small" variant={suggested ? "outlined" : "contained"} disableElevation onClick={actions.onHint}>
             Try again with a hint
           </Button>
-          {actions.stronger.length > 0 && (
+          {!suggested && actions.stronger.length > 0 && (
             <Button size="small" variant="outlined" aria-haspopup="menu" onClick={(e) => setAnchor(e.currentTarget)}>
               Use a stronger model
             </Button>

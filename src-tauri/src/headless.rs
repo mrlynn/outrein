@@ -668,6 +668,10 @@ struct RunCmd {
     /// when Settings say no limit.
     #[arg(long, value_name = "N")]
     max_steps: Option<u32>,
+    /// `on` lets a stuck turn carry on once with a bigger installed model that
+    /// fits in memory, whatever Settings say; `off` never does.
+    #[arg(long, value_enum)]
+    handoff: Option<Toggle>,
     /// What a tool call set to Ask becomes.
     #[arg(long, value_enum, default_value = "deny")]
     ask: AskArg,
@@ -1172,6 +1176,21 @@ struct RunResult {
     /// What the guard saw: repeat, similar, circle, failing, malformed or runaway.
     #[serde(skip_serializing_if = "Option::is_none")]
     stuck: Option<String>,
+    /// Set when the turn got stuck and a bigger model carried on. `model` is
+    /// then the bigger one, and the rest of this result is about its turn,
+    /// except `usage`, `seconds` and `toolCalls`, which cover both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    handoff: Option<HandoffResult>,
+}
+
+#[derive(Clone, Serialize)]
+struct HandoffResult {
+    from: String,
+    to: String,
+    reason: String,
+    /// The stuck turn's own timeline in Runs.
+    #[serde(rename = "traceId", skip_serializing_if = "Option::is_none")]
+    trace_id: Option<String>,
 }
 
 async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcome> {
@@ -1295,11 +1314,13 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let tps = Arc::new(std::sync::Mutex::new(None::<f64>));
     let limit = Arc::new(std::sync::Mutex::new(None::<usize>));
     let stuck = Arc::new(std::sync::Mutex::new(None::<String>));
+    let handed = Arc::new(std::sync::Mutex::new(None::<HandoffResult>));
     let channel: Channel<agent::ChatEvent> = {
         let completion = completion.clone();
         let tps = tps.clone();
         let limit = limit.clone();
         let stuck = stuck.clone();
+        let handed = handed.clone();
         let jsonl = out.jsonl;
         let command = out.command;
         Channel::new(move |body| {
@@ -1318,6 +1339,13 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
                 }
                 if let Some(kind) = stuck_kind(raw) {
                     *stuck.lock().unwrap() = Some(kind);
+                }
+                if let Some(next) = handoff_in(raw) {
+                    // The bigger model starts over, so how the stuck turn
+                    // ended no longer describes this run.
+                    *limit.lock().unwrap() = None;
+                    *stuck.lock().unwrap() = None;
+                    *handed.lock().unwrap() = Some(next);
                 }
                 if jsonl {
                     print_line(&event_line(command, raw));
@@ -1343,6 +1371,10 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let image_review = cmd.image_review.map(Toggle::on);
     let commit = cmd.commit.clone();
     let max_steps = cmd.max_steps;
+    let handoff = match cmd.handoff {
+        Some(on) => on.on(),
+        None => crate::handoff::load(&state.db.lock().unwrap())?.unattended,
+    };
     // Each layer is boxed: a layer holds its inner future in both match arms,
     // so unboxed the size doubles per layer and a debug build overflows the
     // stack before the run starts.
@@ -1350,10 +1382,13 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let inner = Box::pin(async {
             match subagents {
                 Some(on) => {
-                    agent::with_subagents(on, agent::run_unattended(state, args, policy, &channel))
-                        .await
+                    agent::with_subagents(
+                        on,
+                        agent::run_with_handoff(state, args, policy, handoff, &channel),
+                    )
+                    .await
                 }
-                None => agent::run_unattended(state, args, policy, &channel).await,
+                None => agent::run_with_handoff(state, args, policy, handoff, &channel).await,
             }
         });
         let inner = Box::pin(async {
@@ -1441,10 +1476,16 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         let conn = state.db.lock().unwrap();
         let messages = db::list_messages(&conn, &conversation_id)?;
         let trace = crate::trace::latest_for_conversation(&conn, &conversation_id)?;
-        let usage = trace
+        let mut usage = trace
             .as_ref()
             .map(|t| crate::trace::usage(&t.steps))
             .unwrap_or_default();
+        if let (Some(handed), Some(latest)) = (handed.lock().unwrap().as_mut(), &trace)
+            && let Some(first) = crate::trace::before(&conn, &conversation_id, &latest.id)?
+        {
+            usage.add(crate::trace::usage(&first.steps));
+            handed.trace_id = Some(first.id);
+        }
         (messages, trace.map(|t| t.id), usage)
     };
     let turn = messages.get(before..).unwrap_or_default();
@@ -1475,10 +1516,11 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         reason: completion.notice(),
     });
     let stuck = stuck.lock().unwrap().take();
+    let handed = handed.lock().unwrap().take();
     let mut outcome = Outcome::plain(RunResult {
         completion,
         conversation_id,
-        model,
+        model: handed.as_ref().map_or(model, |h| h.to.clone()),
         answer,
         tool_calls,
         trace_id,
@@ -1489,6 +1531,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         step_limit: *limit.lock().unwrap(),
         looping: stuck.is_some(),
         stuck,
+        handoff: handed,
     })?;
     outcome.gate = gate;
     Ok(outcome)
@@ -1612,6 +1655,24 @@ fn step_limit_hit(raw: &str) -> Option<usize> {
 }
 
 /// Reads why the guard stopped the turn from a `stepLimit` chat event.
+/// The bigger model a stuck turn is about to hand over to.
+fn handoff_in(raw: &str) -> Option<HandoffResult> {
+    if !raw.contains("\"handoff\"") {
+        return None;
+    }
+    let value: Value = serde_json::from_str(raw).ok()?;
+    if value["event"] != "handoff" {
+        return None;
+    }
+    let text = |key: &str| value["data"]["handoff"][key].as_str().map(str::to_string);
+    Some(HandoffResult {
+        from: text("from")?,
+        to: text("to")?,
+        reason: text("reason")?,
+        trace_id: None,
+    })
+}
+
 fn stuck_kind(raw: &str) -> Option<String> {
     step_limit_hit(raw)?;
     let value: Value = serde_json::from_str(raw).ok()?;
@@ -2889,6 +2950,12 @@ mod tests {
             stuck_kind(r#"{"event":"stepLimit","data":{"steps":50}}"#),
             None
         );
+        let next = handoff_in(
+            r#"{"event":"handoff","data":{"handoff":{"from":"a","to":"b","reason":"r"}}}"#,
+        )
+        .unwrap();
+        assert_eq!((next.from.as_str(), next.to.as_str()), ("a", "b"));
+        assert!(handoff_in(r#"{"event":"notice","data":{"text":"\"handoff\""}}"#).is_none());
     }
 
     #[test]

@@ -4,7 +4,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import WorkIcon from "@mui/icons-material/HandymanOutlined";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type ApprovalHint, type Decision, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
+import { modelName, type ApprovalHint, type Decision, type Handoff, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
 import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel, splitThink } from "./MessageBubble";
 import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
@@ -14,6 +14,7 @@ import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { INTERRUPTED_STEP } from "../recipes/types";
+import { HandoffNote } from "./HandoffNote";
 import { StuckNote, type StuckActions } from "./StuckNote";
 import { ChatPip, type ChatPose } from "../art/PipScene";
 
@@ -34,6 +35,10 @@ interface Props {
   /** Set when the last turn got stuck and was stopped. Shows ways to go on. */
   stuck?: Stuck | null;
   stuckActions?: StuckActions;
+  /** A bigger installed model to offer. It joins the stuck note when there is one. */
+  handoff?: Handoff | null;
+  onHandoff?: () => void;
+  onDeclineHandoff?: () => void;
   /** Sends a short message so the agent picks up where it stopped. */
   onContinue?: () => void;
   error?: string | null;
@@ -342,6 +347,9 @@ export function MessageList({
   stepLimit,
   stuck,
   stuckActions,
+  handoff,
+  onHandoff,
+  onDeclineHandoff,
   onContinue,
   error,
   turnEdits = [],
@@ -572,7 +580,10 @@ export function MessageList({
           {n}
         </InlineNote>
       ))}
-      {!busy && stuck && stuckActions && <StuckNote stuck={stuck} actions={stuckActions} />}
+      {!busy && stuck && stuckActions && <StuckNote stuck={stuck} actions={stuckActions} handoff={handoff} onHandoff={onHandoff} />}
+      {!busy && !stuck && handoff && onHandoff && onDeclineHandoff && (
+        <HandoffNote handoff={handoff} onAccept={onHandoff} onDecline={onDeclineHandoff} />
+      )}
       {!busy && stepLimit != null && onContinue && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: -1, mb: 2 }}>
           <Button size="small" variant="contained" disableElevation onClick={onContinue}>

@@ -236,6 +236,14 @@ pub struct Usage {
     pub reply_tokens: u64,
 }
 
+impl Usage {
+    pub fn add(&mut self, other: Usage) {
+        self.model_steps += other.model_steps;
+        self.prompt_tokens += other.prompt_tokens;
+        self.reply_tokens += other.reply_tokens;
+    }
+}
+
 pub fn usage(steps: &[TraceStep]) -> Usage {
     let mut total = Usage::default();
     for sample in timing_samples(steps) {
@@ -762,6 +770,20 @@ pub fn latest_for_conversation(
         return Ok(None);
     };
     Ok(Some(finish_view(conn, row, true)?))
+}
+
+/// The chat's timeline saved just before `id`.
+pub fn before(conn: &Connection, conversation_id: &str, id: &str) -> AppResult<Option<TraceView>> {
+    let found: Option<String> = conn
+        .query_row(
+            "SELECT id FROM harness_traces WHERE conversation_id = ?1 AND rowid <
+                 (SELECT rowid FROM harness_traces WHERE id = ?2)
+             ORDER BY rowid DESC LIMIT 1",
+            params![conversation_id, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    found.map(|id| get(conn, &id)).transpose()
 }
 
 pub fn get(conn: &Connection, id: &str) -> AppResult<TraceView> {

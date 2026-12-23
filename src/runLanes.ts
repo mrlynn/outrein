@@ -24,6 +24,7 @@ export function laneOf(kind: string): Lane | null {
       return "result";
     case "repair":
     case "guard":
+    case "handoff":
       return "repair";
     case "verify":
     case "check":

@@ -259,7 +259,7 @@ export type EngineDownloadEvent =
 
 export type ToolMode = "auto" | "native" | "prompt";
 
-export type TuningDialId = "toolMode" | "promptStyle" | "context" | "toolSet" | "temperature" | "selfCheck";
+export type TuningDialId = "toolMode" | "promptStyle" | "context" | "toolSet" | "temperature" | "selfCheck" | "handoff";
 
 /** One setting in the "Tuned for this model" list. */
 export interface TuningDial {
@@ -1340,6 +1340,8 @@ export type ChatEvent =
   | { event: "verification"; data: { verification: RunCompletion["verification"] } }
   /** The turn used its tool-step limit without a final answer, or `stuck` says why the guard stopped it. */
   | { event: "stepLimit"; data: { steps: number; stuck?: Stuck } }
+  /** A bigger installed model could do better. The chat asks before switching. */
+  | { event: "handoff"; data: { handoff: Handoff } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
   | { event: "changesetResolved"; data: { review: ChangesetView } }
   | { event: "planReady"; data: { plan: PlanView } }
@@ -1355,6 +1357,23 @@ export type StuckKind = "repeat" | "similar" | "circle" | "failing" | "malformed
 export interface Stuck {
   kind: StuckKind;
   text: string;
+}
+
+/** A bigger installed model that fits, and why it might do better. Nothing switches without a yes. */
+export interface Handoff {
+  id: string;
+  /** `stuck`: the guard stopped the turn. `weak`: the turn needed something this model measured as weak at. */
+  cause: "stuck" | "weak";
+  from: string;
+  to: string;
+  toName: string;
+  reason: string;
+  detail: string;
+}
+
+export interface HandoffSettings {
+  /** Goals and headless runs may carry on with a bigger model when stuck. */
+  unattended: boolean;
 }
 
 /** A next message offered in the composer when a turn ends. Never sent on its own. */
@@ -3120,6 +3139,9 @@ export const api = {
   /** One of the chat's images as a data URL, for the files pane. */
   readChatImage: (id: string, path: string) => invoke<string>("read_chat_image", { id, path }),
   getStepLimit: () => invoke<StepLimitSettings>("get_step_limit"),
+  getHandoffSettings: () => invoke<HandoffSettings>("get_handoff_settings"),
+  setHandoffSettings: (settings: HandoffSettings) => invoke<HandoffSettings>("set_handoff_settings", { settings }),
+  declineHandoff: (id: string) => invoke<void>("decline_handoff", { id }),
   setStepLimit: (settings: StepLimitSettings) => invoke<StepLimitSettings>("set_step_limit", { settings }),
   getScratchSettings: () => invoke<ScratchSettings>("get_scratch_settings"),
   setScratchSettings: (settings: ScratchSettings) => invoke<ScratchSettings>("set_scratch_settings", { settings }),

@@ -18,6 +18,7 @@ import {
   type TurnEdit,
   type TurnVersions,
   type Attachment,
+  type Handoff,
   type Stuck,
 } from "./api";
 
@@ -118,6 +119,9 @@ export function useAgentRun(conversationId: string | null) {
   const [stuck, setStuck] = useState<Stuck | null>(null);
   /** Stuck turns by chat, so the way out is still there after a visit elsewhere. */
   const stuckIn = useRef(new Map<string, Stuck>());
+  /** A bigger model the last turn could go on with. Kept by chat, like a stuck turn. */
+  const [handoff, setHandoff] = useState<Handoff | null>(null);
+  const handoffIn = useRef(new Map<string, Handoff>());
   /** The tool-step limit a run works within, for "step 12 of 50". */
   const [maxSteps, setMaxSteps] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -163,6 +167,7 @@ export function useAgentRun(conversationId: string | null) {
     const rec = conversationId ? live.current.get(conversationId) : undefined;
     setStepLimit(null);
     setStuck((conversationId && stuckIn.current.get(conversationId)) || null);
+    setHandoff((conversationId && handoffIn.current.get(conversationId)) || null);
     setError(null);
     setStats(null);
     setContext(null);
@@ -235,6 +240,8 @@ export function useAgentRun(conversationId: string | null) {
     setStepLimit(null);
     setStuck(null);
     stuckIn.current.delete(id);
+    setHandoff(null);
+    handoffIn.current.delete(id);
     setError(null);
     setStats(null);
     setStreamingText("");
@@ -323,6 +330,7 @@ export function useAgentRun(conversationId: string | null) {
           // The note says it, so the plain notice would repeat it.
           rec.notices = rec.notices.filter((text) => text !== why.text);
         }
+        if (ev.event === "handoff" && !isGoal) handoffIn.current.set(id, ev.data.handoff);
         if (convRef.current !== id) return;
         if (bufferedFor !== shown.current) {
           pendingText = "";
@@ -405,6 +413,10 @@ export function useAgentRun(conversationId: string | null) {
             } else {
               setStepLimit(ev.data.steps);
             }
+            break;
+          case "handoff":
+            // A goal carries on by itself, and says so in a notice.
+            if (!isGoal) setHandoff(ev.data.handoff);
             break;
           case "changesetReady":
             setReview(ev.data.review);
@@ -596,11 +608,23 @@ export function useAgentRun(conversationId: string | null) {
 
 
 
+  /** Says no to the bigger model. The answer stays as it is. */
+  const declineHandoff = useCallback(() => {
+    const id = convRef.current;
+    const declined = id && handoffIn.current.get(id);
+    if (declined) {
+      handoffIn.current.delete(id);
+      api.declineHandoff(declined.id).catch(() => {});
+    }
+    setHandoff(null);
+  }, []);
+
   /** Puts the stuck note away and keeps the answer. */
   const dismissStuck = useCallback(() => {
     if (convRef.current) stuckIn.current.delete(convRef.current);
     setStuck(null);
-  }, []);
+    declineHandoff();
+  }, [declineHandoff]);
 
   const dismissSuggestion = useCallback(() => setSuggestion(null), []);
 
@@ -705,6 +729,8 @@ export function useAgentRun(conversationId: string | null) {
     stepLimit,
     stuck,
     dismissStuck,
+    handoff,
+    declineHandoff,
     maxSteps,
     error,
     stats,

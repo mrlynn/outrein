@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatEvent, Message } from "./api";
+import { api, type ChatEvent, type Message } from "./api";
+import { HANDOFF } from "./ui/handoffFixture";
 import { mergeMessages, useAgentRun } from "./useAgentRun";
 import { runState } from "./runState";
 
@@ -22,6 +23,7 @@ vi.mock("./api", async (importOriginal) => {
       getStepLimit: vi.fn(async () => ({ maxSteps: 0 })),
       respondToolCall: vi.fn(async () => {}),
       cancelGeneration: vi.fn(async () => {}),
+      declineHandoff: vi.fn(async () => {}),
       sendMessage: vi.fn(
         (id: string, _model: string, _content: string, _tools: boolean, onEvent: (e: ChatEvent) => void) =>
           new Promise<void>((resolve) => runs.set(id, { emit: onEvent, done: resolve })),
@@ -216,6 +218,23 @@ it("keeps a stuck turn's note through a visit to another chat, until it is put a
   await act(async () => hook.rerender({ id: "other" }));
   await act(async () => hook.rerender({ id: "stuck" }));
   expect(hook.result.current.stuck).toBeNull();
+});
+
+it("keeps a bigger model's offer until it is turned down", async () => {
+  const hook = mount();
+  const pending = startNewChat(hook, "small");
+  save(msg("u", "small", "user", "Fix the build"), "started");
+  emit("small", { event: "handoff", data: { handoff: HANDOFF } });
+  await finish("small");
+  await act(() => pending);
+  await act(async () => hook.rerender({ id: "other" }));
+  expect(hook.result.current.handoff).toBeNull();
+  await act(async () => hook.rerender({ id: "small" }));
+  expect(hook.result.current.handoff).toEqual(HANDOFF);
+
+  act(() => hook.result.current.declineHandoff());
+  expect(hook.result.current.handoff).toBeNull();
+  expect(api.declineHandoff).toHaveBeenCalledWith(HANDOFF.id);
 });
 
 it("shows a self-check's corrected answer in place of the draft", async () => {

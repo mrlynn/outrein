@@ -126,7 +126,7 @@ import { useAgentRun } from "./useAgentRun";
 import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
-import { SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
+import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
 const USE_TOOLS_KEY = "outrein.useTools";
@@ -2915,6 +2915,9 @@ export default function App() {
                           }
                         : undefined
                     }
+                    handoff={run.handoff}
+                    onHandoff={() => run.handoff && sendAs(run.handoff.to, run.stuck ? STRONGER_PROMPT : HANDOFF_PROMPT)}
+                    onDeclineHandoff={run.declineHandoff}
                     maxSteps={run.maxSteps}
                     quiet={!!recipeView}
                     onContinue={continueRun}
