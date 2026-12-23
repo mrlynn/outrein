@@ -24,10 +24,18 @@ use sound::{Cutter, Piece, RATE, Resampler};
 #[cfg(not(target_os = "macos"))]
 mod macos {
     //! Everywhere else, only recordings can be transcribed.
-    use super::{Heard, Program, Target};
+    use super::{Heard, Mic, Program, Target};
     use std::sync::Arc;
 
     pub struct Capture(#[allow(dead_code)] Arc<dyn Fn(Heard) + Send + Sync>);
+
+    impl Capture {
+        pub fn stop(&self) {}
+
+        pub fn stopped(&self) -> bool {
+            true
+        }
+    }
 
     pub fn programs() -> Vec<Program> {
         Vec::new()
@@ -39,7 +47,7 @@ mod macos {
 
     pub fn listen(
         _: Target,
-        _: bool,
+        _: Mic,
         _: Arc<dyn Fn(Heard) + Send + Sync>,
     ) -> Result<Capture, String> {
         Err(problem().unwrap_or_default())
@@ -78,6 +86,28 @@ pub enum Heard {
     /// Something the person should know: which app, which microphone, a snag.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Note(String),
+}
+
+/// Which microphone to use.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mic {
+    Off,
+    /// The one the Mac uses.
+    Default,
+    /// One whose name contains this.
+    Named(String),
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl Mic {
+    /// None when it stays off; Some(None) for the Mac's choice.
+    fn wanted(&self) -> Option<Option<&str>> {
+        match self {
+            Mic::Off => None,
+            Mic::Default => Some(None),
+            Mic::Named(n) => Some(Some(n)),
+        }
+    }
 }
 
 // ---- Which app ----
@@ -462,7 +492,7 @@ impl Drop for Tape {
 
 pub struct Options {
     pub target: Target,
-    pub mic: bool,
+    pub mic: Mic,
     /// Recordings to transcribe instead of listening: the call, and you.
     pub file: Option<PathBuf>,
     pub you_file: Option<PathBuf>,
@@ -562,7 +592,7 @@ async fn listen(
     if options.live() || options.file.is_some() {
         sides.push(Side::new(Who::Them, tape("them.wav")?));
     }
-    if (options.live() && options.mic) || options.you_file.is_some() {
+    if (options.live() && options.mic != Mic::Off) || options.you_file.is_some() {
         sides.push(Side::new(Who::You, tape("you.wav")?));
     }
 
@@ -571,7 +601,7 @@ async fn listen(
     if options.live() {
         capture = Some(macos::listen(
             options.target.clone(),
-            options.mic,
+            options.mic.clone(),
             Arc::new(move |h| {
                 let _ = heard_tx.send(h);
             }),
@@ -795,21 +825,30 @@ pub struct Check {
 pub async fn check(
     data_dir: &Path,
     hub: &reqwest::Client,
+    mic: Mic,
     tell: &(dyn Fn(Update) + Sync),
 ) -> Result<Check, String> {
     if let Some(p) = macos::problem() {
         return Err(p);
     }
     let ears = Ears::new(data_dir)?;
-    let result = match ears.ready(hub, |s| tell(Update::Note(&s))).await {
-        Ok(()) => check_sound(&ears, tell).await,
-        Err(e) => Err(e),
+    let work = async {
+        ears.ready(hub, |s| tell(Update::Note(&s))).await?;
+        check_sound(&ears, mic, tell).await
+    };
+    let result = tokio::select! {
+        r = work => r,
+        _ = tokio::signal::ctrl_c() => Err("stopped".into()),
     };
     ears.stop().await;
     result
 }
 
-async fn check_sound(ears: &Ears, tell: &(dyn Fn(Update) + Sync)) -> Result<Check, String> {
+async fn check_sound(
+    ears: &Ears,
+    mic: Mic,
+    tell: &(dyn Fn(Update) + Sync),
+) -> Result<Check, String> {
     let file = std::env::temp_dir().join(format!("outrein-check-{}.wav", std::process::id()));
     let made = tokio::process::Command::new("/usr/bin/say")
         .args(["--file-format=WAVE", "--data-format=LEI16@22050", "-o"])
@@ -820,7 +859,7 @@ async fn check_sound(ears: &Ears, tell: &(dyn Fn(Update) + Sync)) -> Result<Chec
     if !made.is_ok_and(|s| s.success()) {
         return Err("could not make the test sentence".into());
     }
-    let result = check_tries(ears, &file, tell).await;
+    let result = check_tries(ears, &file, mic, tell).await;
     let _ = std::fs::remove_file(&file);
     result
 }
@@ -828,6 +867,7 @@ async fn check_sound(ears: &Ears, tell: &(dyn Fn(Update) + Sync)) -> Result<Chec
 async fn check_tries(
     ears: &Ears,
     file: &Path,
+    mic: Mic,
     tell: &(dyn Fn(Update) + Sync),
 ) -> Result<Check, String> {
     tell(Update::Note(
@@ -835,9 +875,11 @@ async fn check_tries(
     ));
     let mut check = Check {
         call_sound: false,
-        microphone: false,
+        // Turned off, there is nothing to check.
+        microphone: mic == Mic::Off,
         heard: String::new(),
     };
+    let mut said = Vec::new();
     // More than once: the first try is usually spent on the questions.
     for _ in 0..6 {
         let mut player = tokio::process::Command::new("/usr/bin/afplay")
@@ -849,17 +891,35 @@ async fn check_tries(
         let (tx, mut heard) = mpsc::unbounded_channel::<Heard>();
         let capture = macos::listen(
             Target::Pid(pid),
-            !check.microphone,
+            if check.microphone {
+                Mic::Off
+            } else {
+                mic.clone()
+            },
             Arc::new(move |h| {
                 let _ = tx.send(h);
             }),
         )?;
         let _ = player.wait().await;
+        capture.stop();
+        // While a permission question is open this waits for the answer.
+        while !capture.stopped() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         drop(capture);
         let mut them = Resampler::new(RATE);
         let (mut rate, mut sound) = (RATE, Vec::new());
         while let Some(h) = heard.recv().await {
-            let Heard::Sound(s) = h else { continue };
+            let s = match h {
+                Heard::Sound(s) => s,
+                Heard::Note(n) => {
+                    if !said.contains(&n) {
+                        tell(Update::Note(&n));
+                        said.push(n);
+                    }
+                    continue;
+                }
+            };
             match s.who {
                 Who::You => check.microphone |= s.samples.iter().any(|x| *x != 0.0),
                 Who::Them => {

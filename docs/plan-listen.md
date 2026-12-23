@@ -1,6 +1,6 @@
 # Listen: Pip writes down your calls
 
-Status: proposal. Nothing here is built. The pictures are mockups drawn over the app's own preview (`docs/listen/mockups.mjs`).
+Status: phase 0, the test in the terminal, is built. [Try it on a call](listen/try-it.md). Everything else is a proposal, and the pictures are mockups drawn over the app's own preview (`docs/listen/mockups.mjs`).
 
 You're on a Zoom or Google Meet call. You ask Pip to listen. Pip writes down both sides on your Mac, and when the call ends you have notes where every line points back to the moment it was said.
 
@@ -118,7 +118,7 @@ I'd start with **Qwen3-ASR 0.6B** (Apache 2.0, about 1.0 GB with its audio part 
 
 | Model | For | Against |
 | --- | --- | --- |
-| Qwen3-ASR 0.6B | Runs in the engine we ship, on Apple silicon and Intel | Not yet tried here |
+| Qwen3-ASR 0.6B | Runs in the engine we ship, on Apple silicon and Intel. Right on clean computer speech | Not yet tried on people |
 | Apple's SpeechAnalyzer | Built into macOS 26. [2.1% word errors on clean English and 4.6% on harder recordings](https://www.gigazine.net/gsc_news/en/20260714-apple-speech-analyzer-benchmark/) in one test | macOS 26 only, needs a Swift bridge, and isn't an open model |
 | Parakeet v3 | 25 European languages, and [whisper.cpp runs it](https://github.com/ggml-org/whisper.cpp/releases) | A second engine to build, sign and ship |
 
@@ -136,6 +136,8 @@ Each phase is one pull request and is useful by itself.
 - Does it keep up while qwen4 is loaded, and how much memory does it take?
 - Does the permission survive an update of the signed app?
 
+`outrein listen` covers the first question and Qwen3-ASR. It can keep the sound of a call, so the other two models can be measured on the same recording. The last question waits for phase 1: run from a terminal, the permission belongs to the terminal and not to Outrein.
+
 Go on if the best open model keeps up live and its transcript is good enough to write correct notes from. If Qwen3-ASR fails and Parakeet passes, phase 1 adds whisper.cpp.
 
 **1. Listen and write it down.** Home and ⌘K entries, start panel, panel over the call, menu bar time, live transcript, the "can't hear" check, audio deletion.
@@ -150,4 +152,6 @@ Go on if the best open model keeps up live and its transcript is good enough to 
 
 Checked in the source at tag b13581: the transcription endpoint exists, works through the router mode we use, and accepts only the `json` format. Checked in this repository: everything in "How it fits the code".
 
-Not checked: the transcription itself. The model files couldn't be downloaded where this plan was written, and no audio has been captured on a Mac. Phase 0 exists for that.
+Checked on an M4 Pro with macOS 26.6: `outrein listen --file` with two computer voices. All six lines were right, 24 seconds of speech took 1.1 seconds, and silence gave no invented words. The Mac also lists the programs using sound, Zoom and Chrome among them. macOS asks its microphone question while the device is being opened, and Core Audio doesn't return until somebody answers.
+
+Not checked: hearing a real app or a microphone, and real people talking. Both need somebody at the Mac to answer the permission questions, which is what [the test](listen/try-it.md) is for.

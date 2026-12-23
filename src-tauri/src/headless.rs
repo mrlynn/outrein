@@ -648,6 +648,10 @@ struct ListenCmd {
     /// Print the programs that are using sound, and stop.
     #[arg(long)]
     list: bool,
+    /// The microphone to use, by part of its name. Without it, the Mac's
+    /// own choice, which may not be the one your call app uses.
+    #[arg(long, value_name = "NAME", conflicts_with = "no_mic")]
+    mic: Option<String>,
     /// Leave the microphone alone; only write down the others.
     #[arg(long)]
     no_mic: bool,
@@ -3125,8 +3129,13 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
             }
         }
     };
+    let mic = match cmd.mic {
+        _ if cmd.no_mic => listen::Mic::Off,
+        Some(name) => listen::Mic::Named(name),
+        None => listen::Mic::Default,
+    };
     if cmd.check {
-        let check = listen::check(&state.data_dir, &state.http, &tell)
+        let check = listen::check(&state.data_dir, &state.http, mic, &tell)
             .await
             .map_err(AppError::Other)?;
         let passed = check.call_sound && check.microphone;
@@ -3146,7 +3155,7 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
     }
     let options = listen::Options {
         target: listen::Target::parse(cmd.app.as_deref()).map_err(AppError::Other)?,
-        mic: !cmd.no_mic,
+        mic,
         file: cmd.file,
         you_file: cmd.you_file,
         minutes: cmd.minutes,

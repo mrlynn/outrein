@@ -8,7 +8,7 @@
 use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
@@ -25,7 +25,7 @@ use objc2_core_foundation::CFDictionary;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use super::sound::mono;
-use super::{Heard, Program, Sound, Target, Who};
+use super::{Heard, Mic, Program, Sound, Target, Who};
 
 type Send = Arc<dyn Fn(Heard) + std::marker::Send + Sync>;
 
@@ -96,11 +96,8 @@ fn text(object: AudioObjectID, selector: u32) -> Option<String> {
     }
 }
 
-fn process_objects() -> Vec<AudioObjectID> {
-    let mut address = address(
-        kAudioHardwarePropertyProcessObjectList,
-        kAudioObjectPropertyScopeGlobal,
-    );
+fn objects(selector: u32) -> Vec<AudioObjectID> {
+    let mut address = address(selector, kAudioObjectPropertyScopeGlobal);
     let system = kAudioObjectSystemObject as AudioObjectID;
     let mut size = 0u32;
     // SAFETY: the list is read into a buffer of the size Core Audio asked for,
@@ -141,7 +138,7 @@ pub fn programs() -> Vec<Program> {
     let flag = |id, selector| {
         value::<u32>(id, selector, kAudioObjectPropertyScopeGlobal).unwrap_or(0) != 0
     };
-    process_objects()
+    objects(kAudioHardwarePropertyProcessObjectList)
         .into_iter()
         .map(|id| Program {
             id,
@@ -197,32 +194,14 @@ pub fn problem() -> Option<String> {
 
 // ---- What runs while listening ----
 
-struct Meter {
-    /// Milliseconds since the start when sound last arrived with anything in it.
-    began: Instant,
-    any: AtomicBool,
-    chunks: AtomicU32,
-}
-
-impl Meter {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            began: Instant::now(),
-            any: AtomicBool::new(false),
-            chunks: AtomicU32::new(0),
-        })
-    }
-
-    fn only_zeros(&self) -> bool {
-        !self.any.load(Ordering::Relaxed) && self.began.elapsed() > SUSPICIOUS
-    }
-}
-
 /// A device being read. Stops when dropped.
 struct Reader {
     device: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
-    meter: Arc<Meter>,
+    /// Something other than zeros has arrived.
+    alive: Arc<AtomicBool>,
+    /// After any permission question: starting waits for the answer.
+    began: Instant,
     // Held until reading has stopped.
     _queue: DispatchRetained<DispatchQueue>,
 }
@@ -242,8 +221,8 @@ impl Reader {
         }
         let rate = format.mSampleRate.round() as u32;
         let split = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0;
-        let meter = Meter::new();
-        let seen = meter.clone();
+        let alive = Arc::new(AtomicBool::new(false));
+        let seen = alive.clone();
         let block = RcBlock::new(
             move |_now: NonNull<AudioTimeStamp>,
                   input: NonNull<AudioBufferList>,
@@ -280,9 +259,8 @@ impl Reader {
                 if samples.is_empty() {
                     return;
                 }
-                seen.chunks.fetch_add(1, Ordering::Relaxed);
                 if samples.iter().any(|s| *s != 0.0) {
-                    seen.any.store(true, Ordering::Relaxed);
+                    seen.store(true, Ordering::Relaxed);
                 }
                 send(Heard::Sound(Sound {
                     who,
@@ -293,6 +271,8 @@ impl Reader {
             },
         );
         let queue = DispatchQueue::new("com.outrein.listen", None);
+        // macOS asks for permission here, the first time, and this doesn't
+        // return until the question is answered.
         let mut proc_id: AudioDeviceIOProcID = None;
         // SAFETY: Core Audio copies the block; the queue outlives the reader.
         let status = unsafe {
@@ -306,19 +286,24 @@ impl Reader {
         if status != 0 {
             return Err(status_text("could not read that sound device", status));
         }
-        let reader = Self {
+        let mut reader = Self {
             device,
             proc_id,
-            meter,
+            alive,
+            began: Instant::now(),
             _queue: queue,
         };
-        // macOS asks for permission here, the first time.
         // SAFETY: the id was made for this device just above.
         let status = unsafe { AudioDeviceStart(device, proc_id) };
         if status != 0 {
             return Err(status_text("could not start listening", status));
         }
+        reader.began = Instant::now();
         Ok(reader)
+    }
+
+    fn only_zeros(&self) -> bool {
+        !self.alive.load(Ordering::Relaxed) && self.began.elapsed() > SUSPICIOUS
     }
 }
 
@@ -490,6 +475,35 @@ fn microphone(device: AudioObjectID, send: Send) -> Result<Reader, String> {
     Reader::start(device, format, Who::You, send)
 }
 
+/// The microphone to use: the Mac's own choice, or the one whose name was
+/// asked for. Call apps often use another one than the Mac does.
+fn find_microphone(wanted: Option<&str>) -> Result<AudioObjectID, String> {
+    let Some(wanted) = wanted else {
+        return default_device(kAudioHardwarePropertyDefaultInputDevice)
+            .ok_or_else(|| "none found".into());
+    };
+    let all: Vec<(AudioObjectID, String)> = objects(kAudioHardwarePropertyDevices)
+        .into_iter()
+        .filter(|id| {
+            value_format(
+                *id,
+                kAudioDevicePropertyStreamFormat,
+                kAudioObjectPropertyScopeInput,
+            )
+            .is_some()
+        })
+        .map(|id| (id, device_name(id)))
+        .collect();
+    let lower = wanted.to_lowercase();
+    all.iter()
+        .find(|(_, name)| name.to_lowercase().contains(&lower))
+        .map(|(id, _)| *id)
+        .ok_or_else(|| {
+            let names: Vec<&str> = all.iter().map(|(_, n)| n.as_str()).collect();
+            format!("no `{wanted}` here, only {}", names.join(", "))
+        })
+}
+
 fn device_name(device: AudioObjectID) -> String {
     text(device, kAudioObjectPropertyName).unwrap_or_else(|| "a sound device".into())
 }
@@ -500,17 +514,38 @@ pub struct Capture {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-impl Drop for Capture {
-    fn drop(&mut self) {
+impl Capture {
+    /// Asks it to stop without waiting.
+    pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
+        if let Some(t) = &self.thread {
             t.thread().unpark();
+        }
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+}
+
+impl Drop for Capture {
+    /// Waits for the devices to be let go, but not for long: while a macOS
+    /// permission question is on screen, Core Audio doesn't return.
+    fn drop(&mut self) {
+        self.stop();
+        let began = Instant::now();
+        while !self.stopped() && began.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if self.stopped()
+            && let Some(t) = self.thread.take()
+        {
             let _ = t.join();
         }
     }
 }
 
-pub fn listen(target: Target, mic: bool, send: Send) -> Result<Capture, String> {
+pub fn listen(target: Target, mic: Mic, send: Send) -> Result<Capture, String> {
     if let Some(p) = problem() {
         return Err(p);
     }
@@ -518,7 +553,7 @@ pub fn listen(target: Target, mic: bool, send: Send) -> Result<Capture, String> 
     let flag = stop.clone();
     let thread = std::thread::Builder::new()
         .name("listen".into())
-        .spawn(move || watch(&target, mic, &send, &flag))
+        .spawn(move || watch(&target, &mic, &send, &flag))
         .map_err(|e| e.to_string())?;
     Ok(Capture {
         stop,
@@ -541,7 +576,7 @@ impl Notes {
     }
 }
 
-fn watch(target: &Target, mic: bool, send: &Send, stop: &AtomicBool) {
+fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
     let mut you: Option<(AudioObjectID, Reader)> = None;
     let mut them: Option<AppSound> = None;
     let notes = || Notes {
@@ -553,22 +588,25 @@ fn watch(target: &Target, mic: bool, send: &Send, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         // The microphone first: opened second, it would drag AirPods from
         // music quality down to phone quality under a running tap.
-        if mic {
-            let device = default_device(kAudioHardwarePropertyDefaultInputDevice);
-            if you.as_ref().map(|(id, _)| *id) != device {
-                drop(you.take());
-                match device {
-                    None => about_mic.say("There is no microphone.".into()),
-                    Some(id) => match microphone(id, send.clone()) {
+        if let Some(wanted) = mic.wanted() {
+            match find_microphone(wanted) {
+                Ok(id) if you.as_ref().map(|(now, _)| *now) == Some(id) => {}
+                Ok(id) => {
+                    drop(you.take());
+                    match microphone(id, send.clone()) {
                         Ok(r) => {
                             about_mic.say(format!("Microphone: {}.", device_name(id)));
                             you = Some((id, r));
                         }
                         Err(e) => about_mic.say(format!("Microphone: {e}.")),
-                    },
+                    }
+                }
+                Err(e) => {
+                    you = None;
+                    about_mic.say(format!("Microphone: {e}."));
                 }
             }
-            if you.as_ref().is_some_and(|(_, r)| r.meter.only_zeros()) {
+            if you.as_ref().is_some_and(|(_, r)| r.only_zeros()) {
                 about_mic.say(
                     "The microphone gives only silence. If it isn't muted, allow this terminal in System Settings › Privacy & Security › Microphone.".into(),
                 );
@@ -616,7 +654,7 @@ fn watch(target: &Target, mic: bool, send: &Send, stop: &AtomicBool) {
             about_app.say(target.waiting());
         }
         let playing = everything || wanted.iter().any(|p| p.plays);
-        if playing && them.as_ref().is_some_and(|t| t.reader.meter.only_zeros()) {
+        if playing && them.as_ref().is_some_and(|t| t.reader.only_zeros()) {
             about_app.say(
                 "The app is playing but only silence arrives. If somebody is talking, allow this terminal in System Settings › Privacy & Security › Screen & System Audio Recording.".into(),
             );

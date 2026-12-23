@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **An early test of writing down calls.** `outrein listen --app zoom` turns a Zoom, Meet or other call into text in the terminal while people speak, all on your Mac, with your side and theirs kept apart. Nothing joins the call, and nothing is saved unless you ask. See [docs/listen/try-it.md](docs/listen/try-it.md).
 - **A model download stays in sight until it's done.** A model downloading into the built-in engine, from the first run, the Model hub or Settings, now shows at the bottom of the sidebar on every screen, with its progress and time left. With the sidebar hidden, a small ring sits beside the sidebar button. When the model is ready, the card says so and offers a chat with it. If the download stops, fails or Outrein quits, the card stays, says why, and picks up where it left off.
 
 ## [0.6.0] - 2026-12-23
