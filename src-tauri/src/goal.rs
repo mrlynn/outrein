@@ -1398,6 +1398,9 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
     }
 
     let mut errors_in_a_row = 0u32;
+    // A stuck turn may hand the rest of the goal to a bigger model.
+    let mut model = opts.model.clone();
+    let may_hand_off = crate::handoff::load(&state.db.lock().unwrap())?.unattended;
     loop {
         goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
         if slot.stopped() {
@@ -1440,18 +1443,21 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
         let turn_started = Instant::now();
         let result = agent::with_goal_guard(
             guard.clone(),
-            agent::run_unattended(
-                state,
-                agent::RunArgs {
-                    conversation_id: goal.conversation_id.clone(),
-                    model: opts.model.clone(),
-                    content: prompt,
-                    use_tools: true,
-                    images: Vec::new(),
-                    attachments: Vec::new(),
-                },
-                policy,
-                &channel,
+            crate::handoff::unattended(
+                may_hand_off,
+                agent::run_unattended(
+                    state,
+                    agent::RunArgs {
+                        conversation_id: goal.conversation_id.clone(),
+                        model: model.clone(),
+                        content: prompt,
+                        use_tools: true,
+                        images: Vec::new(),
+                        attachments: Vec::new(),
+                    },
+                    policy,
+                    &channel,
+                ),
             ),
         )
         .await;
@@ -1617,6 +1623,15 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
         }
         last_output = Some(check.output);
         persist(state, &mut goal, &emit)?;
+        let bigger = crate::handoff::next_model(&state.db.lock().unwrap(), &goal.conversation_id)?;
+        if let Some(bigger) = bigger.filter(|_| may_hand_off) {
+            let name = crate::backend::split_key(&bigger).1;
+            emit_notice(
+                &emit,
+                &format!("That turn got stuck, so the goal carries on with {name}."),
+            );
+            model = bigger;
+        }
     }
     drop(slot);
     Ok(goal)

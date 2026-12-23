@@ -115,6 +115,9 @@ pub enum ChatEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         stuck: Option<crate::guard::Stuck>,
     },
+    /// A bigger installed model could do better, and why. The UI asks; in a
+    /// goal or headless run it says what is about to happen.
+    Handoff { handoff: crate::handoff::Suggestion },
     /// File edits are staged. The run waits until the user applies or rejects them.
     #[serde(rename_all = "camelCase")]
     ChangesetReady { review: changeset::ChangesetView },
@@ -352,6 +355,33 @@ pub async fn run_unattended(
     on_event: &dyn EventSink,
 ) -> AppResult<()> {
     UNATTENDED.scope(policy, run(state, args, on_event)).await
+}
+
+/// Like [`run_unattended`], and carries on once with a bigger model when the
+/// turn got stuck and `handoff` allows it.
+pub async fn run_with_handoff(
+    state: &AppState,
+    args: RunArgs,
+    policy: Unattended,
+    handoff: bool,
+    on_event: &dyn EventSink,
+) -> AppResult<()> {
+    let conv = args.conversation_id.clone();
+    let use_tools = args.use_tools;
+    crate::handoff::unattended(handoff, run_unattended(state, args, policy, on_event)).await?;
+    let next = crate::handoff::next_model(&state.db.lock().unwrap(), &conv)?;
+    let Some(model) = next.filter(|_| handoff) else {
+        return Ok(());
+    };
+    let args = RunArgs {
+        conversation_id: conv,
+        model,
+        content: crate::handoff::CARRY_ON.into(),
+        use_tools,
+        images: Vec::new(),
+        attachments: Vec::new(),
+    };
+    run_unattended(state, args, policy, on_event).await
 }
 
 /// What the model is told when an unattended run refuses a tool call set to Ask.
@@ -930,6 +960,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let turn_id = user_message.id.clone();
     send(on_event, ChatEvent::Started { user_message })?;
     crate::trace::begin(state, &conv, &model);
+    crate::handoff::begin_turn(state, &conv, &model)?;
 
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
     state
@@ -1251,6 +1282,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let mut tps = None;
     let mut prior: Vec<PriorTool> = Vec::new();
     let mut files_modified = false;
+    let mut edited_code = false;
+    // The model that ran the latest step, which a fast and heavy pair can change.
+    let mut last_model = model.clone();
     let mut verify_failures = 0u32;
     let mut grounding = crate::grounding::Grounding::default();
     let turn_hooks = crate::hooks::for_run(state, Some(&conv))?;
@@ -1485,6 +1519,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     )?
                 };
                 let message_id = message.id.clone();
+                last_model.clone_from(&step.model_key);
                 send(on_event, ChatEvent::Assistant { message })?;
 
                 if stored.is_empty() {
@@ -1634,6 +1669,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     }
                     if ok && router::is_edit(&call.name) {
                         files_modified = true;
+                        edited_code |= call.arguments["path"]
+                            .as_str()
+                            .is_some_and(crate::handoff::is_code_path);
                     }
                     prior.push(PriorTool {
                         name: call.name.clone(),
@@ -1763,6 +1801,26 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         }
                     }
                 }
+            }
+        }
+        // Recipes stop and carry on in their own way.
+        if !recipe_run && !cancel.load(Ordering::SeqCst) {
+            let suggested = crate::handoff::after_turn(
+                state,
+                &conv,
+                &last_model,
+                guard.stuck(),
+                final_answer.as_deref().map(|answer| crate::handoff::Turn {
+                    request: &content,
+                    answer,
+                    tools: &prior,
+                    edited_code,
+                }),
+                unattended().is_none(),
+            )
+            .await?;
+            if let Some(handoff) = suggested {
+                send(on_event, ChatEvent::Handoff { handoff })?;
             }
         }
         if let Some(answer) = &final_answer {
@@ -5212,13 +5270,24 @@ mod tests {
 
     /// Serves one canned NDJSON body per request, in order, and records request bodies.
     async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
+        fake_ollama_with(bodies, None).await
+    }
+
+    /// `installed` answers the model list, whenever it is asked for. Without
+    /// it, every request takes the next body.
+    async fn fake_ollama_with(
+        bodies: Vec<String>,
+        installed: Option<Value>,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let seen2 = seen.clone();
         tokio::spawn(async move {
-            for body in bodies {
+            let mut bodies = bodies.into_iter();
+            while installed.is_some() || bodies.len() > 0 {
                 let (mut sock, _) = listener.accept().await.unwrap();
+                let mut listing = None;
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 8192];
                 // Read headers, then Content-Length bytes of body.
@@ -5235,6 +5304,19 @@ mod tests {
                                     .map(|v| v.trim().parse::<usize>().unwrap())
                             })
                             .unwrap_or(0);
+                        if text.starts_with("GET /api/") {
+                            listing = installed.as_ref().map(|models| {
+                                let models = if text.starts_with("GET /api/tags") {
+                                    models.clone()
+                                } else {
+                                    serde_json::json!([])
+                                };
+                                serde_json::json!({ "models": models }).to_string()
+                            });
+                            if listing.is_some() {
+                                break;
+                            }
+                        }
                         if buf.len() >= h + 4 + len {
                             seen2.lock().unwrap().push(
                                 String::from_utf8_lossy(&buf[h + 4..h + 4 + len]).to_string(),
@@ -5246,6 +5328,9 @@ mod tests {
                         break;
                     }
                 }
+                let body = listing
+                    .or_else(|| bodies.next())
+                    .unwrap_or_else(|| "500 no more replies".into());
                 // A body starting with a status code is sent as an error response.
                 let (status, body) = match body.split_once(' ') {
                     Some((code, rest)) if code.len() == 3 && code.parse::<u16>().is_ok() => {
@@ -8146,6 +8231,213 @@ mod tests {
     async fn the_self_check_stays_out_when_off_or_when_a_verify_command_exists() {
         assert_eq!(checked_turn("FIX: no", false, None).await.2.len(), 2);
         assert_eq!(checked_turn("FIX: no", true, Some("true")).await.2.len(), 2);
+    }
+
+    fn installed() -> Value {
+        let model = |name: &str, params: &str, gb: u64| serde_json::json!({"name": name, "size": gb << 30, "details": {"parameter_size": params}});
+        serde_json::json!([
+            model("m", "4B", 3),
+            model("medium", "8B", 5),
+            model("text-embed", "9B", 6),
+            model("huge", "70B", 40),
+        ])
+    }
+
+    async fn handoff_state(replies: Vec<String>) -> (AppState, String, Arc<Mutex<Vec<String>>>) {
+        let (url, seen) = fake_ollama_with(replies, Some(installed())).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::set_setting(&conn, db::SETTING_VRAM_BUDGET, "16").unwrap();
+            let ws = workspace_with("a.txt", "hello");
+            db::create_conversation(&conn, None, Some(ws)).unwrap().id
+        };
+        (state, conv, seen)
+    }
+
+    fn ask(conv: &str, model: &str) -> RunArgs {
+        RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.into(),
+            model: model.into(),
+            content: "what does a.txt say?".into(),
+            use_tools: true,
+            images: Vec::new(),
+        }
+    }
+
+    fn events_named(events: &Mutex<Vec<Value>>, name: &str) -> Vec<Value> {
+        let events = events.lock().unwrap();
+        events
+            .iter()
+            .filter(|e| e["event"] == name)
+            .cloned()
+            .collect()
+    }
+
+    fn handoff_steps(state: &AppState, conv: &str) -> Vec<String> {
+        crate::trace::latest_for_conversation(&state.db.lock().unwrap(), conv)
+            .unwrap()
+            .unwrap()
+            .steps
+            .into_iter()
+            .filter(|s| s.kind == "handoff")
+            .map(|s| s.title)
+            .collect()
+    }
+
+    fn stuck_replies() -> Vec<String> {
+        let mut replies: Vec<String> = (0..4)
+            .map(|_| tool_reply("read_file", serde_json::json!({"path": "a.txt"})))
+            .collect();
+        replies.push(text_reply("**Left to do** all of it."));
+        replies
+    }
+
+    const KEEP_ASKING: Unattended = Unattended {
+        ask: AskPolicy::Deny,
+        edits: EditsPolicy::Reject,
+    };
+
+    #[tokio::test]
+    async fn a_weak_model_is_offered_a_bigger_one_once_and_a_yes_is_in_runs() {
+        let prompt_call = || {
+            text_reply(
+                "<tool_call>{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.txt\"}}</tool_call>",
+            )
+        };
+        let (state, conv, _) = handoff_state(vec![
+            prompt_call(),
+            text_reply("It says hello."),
+            text_reply("OK"),
+            prompt_call(),
+            text_reply("Hello again."),
+            text_reply("OK"),
+            text_reply("It still says hello."),
+        ])
+        .await;
+        measure_as_weak(&state.db.lock().unwrap(), "m");
+        let (ch, events) = recording_channel();
+        run(&state, ask(&conv, "m"), &ch).await.unwrap();
+        let offers = events_named(&events, "handoff");
+        assert_eq!(offers.len(), 1);
+        let offer = &offers[0]["data"]["handoff"];
+        assert_eq!(offer["cause"], "weak");
+        assert_eq!(offer["to"], "ollama::medium");
+        assert!(offer["reason"].as_str().unwrap().contains("tool calls"));
+        assert_eq!(handoff_steps(&state, &conv), ["Suggested medium"]);
+
+        run(&state, ask(&conv, "m"), &ch).await.unwrap();
+        assert_eq!(events_named(&events, "handoff").len(), 1, "asked once");
+        assert!(
+            handoff_steps(&state, &conv).is_empty(),
+            "staying is not a handoff"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stuck_chat_names_a_bigger_model_and_waits_for_a_yes() {
+        let mut replies = stuck_replies();
+        replies.push(text_reply("It says hello."));
+        let (state, conv, seen) = handoff_state(replies).await;
+        let (ch, events) = recording_channel();
+        run(&state, ask(&conv, "m"), &ch).await.unwrap();
+        let offers = events_named(&events, "handoff");
+        assert_eq!(offers[0]["data"]["handoff"]["cause"], "stuck");
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            5,
+            "nothing ran on the bigger model"
+        );
+
+        run(&state, ask(&conv, "ollama::medium"), &ch)
+            .await
+            .unwrap();
+        assert_eq!(handoff_steps(&state, &conv), ["Continued with medium"]);
+    }
+
+    #[tokio::test]
+    async fn handoff_suggestions_can_be_turned_off_for_a_model() {
+        let (state, conv, _) = handoff_state(stuck_replies()).await;
+        crate::tuning::set_dial(
+            &state.db.lock().unwrap(),
+            "m",
+            crate::tuning::DialId::Handoff,
+            Some("off"),
+        )
+        .unwrap();
+        let (ch, events) = recording_channel();
+        run(&state, ask(&conv, "m"), &ch).await.unwrap();
+        assert_eq!(events_named(&events, "stepLimit").len(), 1);
+        assert!(events_named(&events, "handoff").is_empty());
+    }
+
+    #[tokio::test]
+    async fn runs_without_a_person_hand_off_only_when_allowed() {
+        for allowed in [false, true] {
+            let mut replies = stuck_replies();
+            replies.push(text_reply("It says hello."));
+            let (state, conv, seen) = handoff_state(replies).await;
+            let (ch, events) = recording_channel();
+            run_with_handoff(&state, ask(&conv, "m"), KEEP_ASKING, allowed, &ch)
+                .await
+                .unwrap();
+            assert_eq!(events_named(&events, "handoff").len(), usize::from(allowed));
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), if allowed { 6 } else { 5 });
+            if allowed {
+                assert!(seen[5].contains("\"model\":\"medium\""));
+                assert_eq!(handoff_steps(&state, &conv), ["Continued with medium"]);
+            }
+        }
+        // Bake-offs and the like measure the model they were given.
+        let (state, conv, _) = handoff_state(stuck_replies()).await;
+        let (ch, events) = recording_channel();
+        run_unattended(&state, ask(&conv, "m"), KEEP_ASKING, &ch)
+            .await
+            .unwrap();
+        assert!(events_named(&events, "handoff").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stuck_goal_carries_on_with_a_bigger_model_when_allowed() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        let mut replies: Vec<String> = (0..4)
+            .map(|_| tool_reply("list_dir", serde_json::json!({"path": "."})))
+            .collect();
+        replies.push(text_reply("**Left to do** all of it."));
+        replies.push(text_reply("Not sure."));
+        let (state, conv, seen) = handoff_state(replies).await;
+        {
+            let conn = state.db.lock().unwrap();
+            db::set_workspace(&conn, &conv, Some(&repo.display().to_string())).unwrap();
+            crate::handoff::save_settings(
+                &conn,
+                crate::handoff::HandoffSettings { unattended: true },
+            )
+            .unwrap();
+        }
+        let goal = crate::goal::create(&state, &conv, goal_spec("false", 2)).unwrap();
+        let (emit, _) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        assert_eq!(done.turns, 2);
+        let seen = seen.lock().unwrap();
+        assert!(seen[4].contains("\"model\":\"m\""));
+        assert!(seen[5].contains("\"model\":\"medium\""));
+        crate::goal::discard(&state, &done.id).unwrap();
     }
 
     #[tokio::test]

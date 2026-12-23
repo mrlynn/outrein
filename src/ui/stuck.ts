@@ -7,6 +7,10 @@ export const SMALLER_STEPS_PROMPT =
 export const STRONGER_PROMPT =
   "Pick this up from where it stopped. Use the summary above, don't repeat what already failed, and finish what is left.";
 
+/** Sent when a bigger model takes over a turn that finished, but may have fallen short. */
+export const HANDOFF_PROMPT =
+  "Look over the last answer against what I asked. Fix or finish whatever falls short, and say what you changed.";
+
 /** Starts a hint in the composer, for the person to finish. */
 export function hintDraft(kind: StuckKind): string {
   switch (kind) {

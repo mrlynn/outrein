@@ -37,6 +37,7 @@ mod goal;
 mod goalfolder;
 mod grounding;
 mod guard;
+mod handoff;
 pub mod headless;
 mod hooks;
 mod huggingface;
@@ -1089,6 +1090,24 @@ fn set_step_limit(
     settings: steplimit::StepLimitSettings,
 ) -> AppResult<steplimit::StepLimitSettings> {
     steplimit::save(&state.db.lock().unwrap(), settings)
+}
+
+#[tauri::command]
+fn get_handoff_settings(state: State<'_, AppState>) -> AppResult<handoff::HandoffSettings> {
+    handoff::load(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_handoff_settings(
+    state: State<'_, AppState>,
+    settings: handoff::HandoffSettings,
+) -> AppResult<handoff::HandoffSettings> {
+    handoff::save_settings(&state.db.lock().unwrap(), settings)
+}
+
+#[tauri::command]
+fn decline_handoff(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    handoff::decline(&state.db.lock().unwrap(), &id)
 }
 
 #[tauri::command]
@@ -6360,6 +6379,9 @@ pub fn run() {
             read_chat_image,
             get_step_limit,
             set_step_limit,
+            get_handoff_settings,
+            set_handoff_settings,
+            decline_handoff,
             get_scratch_settings,
             set_scratch_settings,
             set_workspace,

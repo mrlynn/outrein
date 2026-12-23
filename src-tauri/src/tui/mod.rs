@@ -586,6 +586,10 @@ impl App {
             ChatEvent::StepLimit { steps, .. } => self.write(&format!(
                 "\nStep limit ({steps}). Send a follow-up to continue.\n"
             )),
+            ChatEvent::Handoff { handoff } => self.write(&format!(
+                "\n{} {}\nSwitch models to carry on with it.\n",
+                handoff.reason, handoff.detail
+            )),
             ChatEvent::Finished { cancelled, .. } => {
                 self.write(if cancelled { "\nCancelled.\n" } else { "\n" })
             }

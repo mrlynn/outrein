@@ -45,6 +45,7 @@ import SleepTabIcon from "@mui/icons-material/BedtimeOutlined";
 import { SleepSection } from "./SleepSection";
 import { ImageGenSection } from "./ImageGenSection";
 import { ScratchSection } from "./ScratchSection";
+import { HandoffSection } from "./HandoffSection";
 import { StepLimitSection } from "./StepLimitSection";
 import { FoldersSection } from "./FoldersSection";
 import { McpServersSection } from "./McpServersSection";
@@ -418,6 +419,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab }: Props) 
               immediately.
             </Typography>
             <StepLimitSection />
+            <HandoffSection />
             <FormControlLabel
               sx={{ mb: 0.5, alignItems: "flex-start" }}
               control={

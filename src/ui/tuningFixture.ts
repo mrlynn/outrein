@@ -28,6 +28,10 @@ const choices: Record<TuningDial["id"], [string, string][]> = {
     ["off", "Off"],
     ["on", "Checks its answer once before finishing"],
   ],
+  handoff: [
+    ["ask", "Suggest one when it could help"],
+    ["off", "Never suggest one"],
+  ],
 };
 
 const dial = (id: TuningDial["id"], title: string, value: string, reason: string, samples: number, custom = false): TuningDial => {
@@ -61,6 +65,7 @@ export const TUNED: ModelTuning = {
     dial("toolSet", "Tools on offer", "all", "It called tools well enough in its probes to choose from them all.", 4),
     dial("temperature", "Temperature", "0.7", "You chose this.", 4, true),
     dial("selfCheck", "Self-check", "on", "It missed some of what was asked in its probes, so it looks over its answer once. Answers take a little longer.", 3),
+    dial("handoff", "Bigger models", "ask", "If a turn gets stuck, or needs something this model measured as weak at, the chat may offer a bigger model you have. Nothing switches without a yes.", 0),
   ],
 };
 
@@ -75,5 +80,6 @@ export const UNMEASURED: ModelTuning = {
     dial("toolSet", "Tools on offer", "all", "Tool calls haven't been measured, so it sees every tool.", 0),
     dial("temperature", "Temperature", "default", "Nothing measured calls for a change.", 0),
     dial("selfCheck", "Self-check", "off", "Following instructions hasn't been measured, so answers aren't held up for a check.", 0),
+    dial("handoff", "Bigger models", "ask", "If a turn gets stuck, or needs something this model measured as weak at, the chat may offer a bigger model you have. Nothing switches without a yes.", 0),
   ],
 };

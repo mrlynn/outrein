@@ -15,7 +15,7 @@ describe("TuningPanel", () => {
     vi.spyOn(api, "getModelTuning").mockResolvedValue(TUNED);
     render(<TuningPanel model={model} />);
     const rows = await screen.findAllByRole("listitem");
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(7);
     expect(rows[0].textContent).toContain("Described in the prompt");
     expect(rows[0].textContent).toContain("Measured 8 times.");
     expect(within(rows[0]).getByText("Auto")).toBeTruthy();
@@ -61,7 +61,7 @@ describe("TuningChip", () => {
     vi.spyOn(api, "getModelTuning").mockResolvedValue(TUNED);
     render(<TuningChip model={model} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Tuned/ }));
-    expect(await screen.findAllByRole("listitem")).toHaveLength(6);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(7);
   });
 
   it("says what state the model is in", () => {

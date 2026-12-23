@@ -752,6 +752,22 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_prompt_tool_results_model ON prompt_tool_results(model);
     "#,
+    // v42: suggestions to carry on with a bigger model (handoff.rs), and what
+    // came of each: waiting, accepted, declined, or passed over.
+    r#"
+    CREATE TABLE handoffs (
+        id              TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        cause           TEXT NOT NULL,
+        from_model      TEXT NOT NULL,
+        to_model        TEXT NOT NULL,
+        reason          TEXT NOT NULL,
+        status          TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        decided_at      TEXT
+    );
+    CREATE INDEX idx_handoffs_conversation ON handoffs(conversation_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
