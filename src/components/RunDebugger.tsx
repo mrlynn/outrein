@@ -1,5 +1,5 @@
 import { toDataUrl } from "../ui/images";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
@@ -8,13 +8,15 @@ import SubdirectoryArrowRightRoundedIcon from "@mui/icons-material/SubdirectoryA
 import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined";
 import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
 import SkipPreviousRoundedIcon from "@mui/icons-material/SkipPreviousRounded";
 import SkipNextRoundedIcon from "@mui/icons-material/SkipNextRounded";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import PauseRoundedIcon from "@mui/icons-material/PauseRounded";
 import type { ContextFill, ForkEdits, ForkFile, StepRequest, TraceMessage, TraceStep } from "../api";
 import type { TokenLens } from "../tokens/lens";
-import { LANE_ORDER, formatMsPlain, laneLabel, stepWindow, visibleSteps, type Lane } from "../runLanes";
+import { formatMsPlain, laneLabel, laneVar, stepWindow, visibleSteps, type Lane } from "../runLanes";
+import { RunLand } from "./RunLand";
 import { FailureAtlas } from "./FailureAtlas";
 import { TokenToggle, TokenView } from "./TokenView";
 import { MarkdownText } from "./MessageBubble";
@@ -54,6 +56,7 @@ export function RunDebugger({
   const [cursor, setCursor] = useState(() => cursorFor(steps, initialStep));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const listRef = useRef<HTMLDivElement>(null);
   const current = visible[cursor] ?? null;
 
   useEffect(() => {
@@ -74,6 +77,22 @@ export function RunDebugger({
     setPlaying(false);
     setCursor((value) => Math.min(visible.length - 1, Math.max(0, value + delta)));
   }
+
+  function pick(index: number) {
+    setPlaying(false);
+    setCursor(index);
+  }
+
+  // Keep the current step in view inside the list, without moving the page.
+  useEffect(() => {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!list || !row || list.scrollHeight <= list.clientHeight) return;
+    const above = row.offsetTop < list.scrollTop;
+    const below = row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight;
+    // Leave the step before it showing.
+    if (above || below) list.scrollTop = row.offsetTop - row.offsetHeight;
+  }, [cursor]);
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
@@ -113,7 +132,7 @@ export function RunDebugger({
         ...(nested
           ? {}
           : {
-              "@media (min-width: 1180px)": { minHeight: 0, flex: 1 },
+              "@media (min-width: 1180px)": { minHeight: 0, flex: 1, overflow: "auto" },
             }),
       }}
     >
@@ -126,6 +145,7 @@ export function RunDebugger({
         onPlay={() => setPlaying((value) => !value)}
         onSpeed={setSpeed}
       />
+      {!nested && <RunLand steps={steps} cursor={cursor} onPick={pick} />}
       {parentSteps && parentSteps.length > 0 && (
         <Divergence parent={parentSteps} child={steps} parentTitle={parentTitle ?? "Original"} />
       )}
@@ -139,7 +159,8 @@ export function RunDebugger({
             ? {
                 "@media (min-width: 1180px)": {
                   gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)",
-                  minHeight: 0,
+                  // On a short window the debugger scrolls, so the steps keep a usable height.
+                  minHeight: 320,
                   flex: 1,
                 },
               }
@@ -147,7 +168,9 @@ export function RunDebugger({
         }}
       >
         <Box
+          ref={listRef}
           sx={{
+            position: "relative",
             minWidth: 0,
             minHeight: 0,
             overflow: "visible",
@@ -157,10 +180,7 @@ export function RunDebugger({
           <Timeline
             steps={steps}
             cursor={cursor}
-            onPick={(index) => {
-              setPlaying(false);
-              setCursor(index);
-            }}
+            onPick={pick}
           />
         </Box>
         <Box
@@ -308,71 +328,57 @@ function Timeline({ steps, cursor, onPick }: { steps: TraceStep[]; cursor: numbe
   if (!Number.isFinite(min)) min = 0;
   const span = Math.max(max - min, 1);
   return (
-    <Box aria-label="Timeline" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-      {LANE_ORDER.map((lane) => {
-        const rows = visible
-          .map((item, cursorIndex) => ({ ...item, cursorIndex }))
-          .filter((item) => item.lane === lane);
-        if (rows.length === 0) return null;
+    <Box aria-label="Timeline" sx={{ display: "flex", flexDirection: "column" }}>
+      {visible.map((item, index) => {
+        const window = stepWindow(item.step);
+        const left = Math.min(((window.start - min) / span) * 100, 98);
+        const width = item.step.durationMs != null ? Math.max(((window.end - window.start) / span) * 100, 2) : 2;
+        const on = index === cursor;
+        const duration = item.step.durationMs != null ? formatMsPlain(item.step.durationMs) : null;
         return (
-          <Box key={lane}>
-            <Typography sx={{ fontSize: 11, fontWeight: 650, letterSpacing: "0.06em", textTransform: "uppercase", color: laneVar(lane), mb: 0.45, px: 0.75 }}>
-              {laneLabel(lane)}
+          <Box
+            key={item.index}
+            component="button"
+            type="button"
+            aria-label={item.step.title}
+            aria-current={on ? "step" : undefined}
+            onClick={() => onPick(index)}
+            sx={{
+              display: "block",
+              width: "100%",
+              border: 0,
+              px: 1,
+              py: 0.7,
+              bgcolor: on ? "var(--oh-fill-2)" : "transparent",
+              boxShadow: on ? `inset 2px 0 0 ${laneVar(item.lane)}` : "none",
+              borderRadius: "var(--oh-radius-xs)",
+              color: "inherit",
+              font: "inherit",
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
+            <Typography sx={{ fontSize: 14, fontWeight: on ? 650 : 500, lineHeight: 1.35, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+              {item.step.title}
             </Typography>
-            {rows.map((item) => {
-              const window = stepWindow(item.step);
-              const left = ((window.start - min) / span) * 100;
-              const width = item.step.durationMs != null ? Math.max(((window.end - window.start) / span) * 100, 2) : 2;
-              const on = item.cursorIndex === cursor;
-              const duration = item.step.durationMs != null ? formatMsPlain(item.step.durationMs) : null;
-              return (
-                <Box
-                  key={item.index}
-                  component="button"
-                  type="button"
-                  aria-label={item.step.title}
-                  aria-current={on ? "step" : undefined}
-                  onClick={() => onPick(item.cursorIndex)}
-                  sx={{
-                    display: "block",
-                    width: "100%",
-                    border: 0,
-                    px: 1,
-                    py: 0.7,
-                    bgcolor: on ? "var(--oh-fill-2)" : "transparent",
-                    boxShadow: on ? `inset 2px 0 0 ${laneVar(lane)}` : "none",
-                    borderRadius: "var(--oh-radius-xs)",
-                    color: "inherit",
-                    font: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Typography sx={{ fontSize: 14, fontWeight: on ? 650 : 500, lineHeight: 1.35, whiteSpace: "normal" }}>
-                    {item.step.title}
-                  </Typography>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.45 }}>
-                    <Box sx={{ position: "relative", flex: 1, height: 6, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
-                      <Box
-                        className={`oh-lane oh-lane-${lane}`}
-                        sx={{
-                          position: "absolute",
-                          left: `${left}%`,
-                          width: `${width}%`,
-                          top: 0,
-                          bottom: 0,
-                          borderRadius: 99,
-                          bgcolor: laneVar(lane),
-                        }}
-                      />
-                    </Box>
-                    {duration && (
-                      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>{duration}</Typography>
-                    )}
-                  </Box>
-                </Box>
-              );
-            })}
+            <Box sx={{ position: "relative", height: 6, mt: 0.45, borderRadius: 99, bgcolor: "var(--oh-fill)" }}>
+              <Box
+                className={`oh-lane oh-lane-${item.lane}`}
+                sx={{
+                  position: "absolute",
+                  left: `${left}%`,
+                  width: `${Math.min(width, 100 - left)}%`,
+                  top: 0,
+                  bottom: 0,
+                  borderRadius: 99,
+                  bgcolor: laneVar(item.lane),
+                }}
+              />
+            </Box>
+            <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, mt: 0.35, fontSize: 12 }}>
+              <Box component="span" sx={{ fontWeight: 600, color: laneVar(item.lane) }}>{laneLabel(item.lane)}</Box>
+              {duration && <Box component="span" sx={{ color: "var(--oh-label-2)" }}>{duration}</Box>}
+            </Box>
           </Box>
         );
       })}
@@ -1011,29 +1017,8 @@ function laneIcon(lane: Lane): typeof SettingsOutlinedIcon {
       return ReportProblemOutlinedIcon;
     case "verify":
       return FactCheckOutlinedIcon;
-    default: {
-      const unexpected: never = lane;
-      return unexpected;
-    }
-  }
-}
-
-function laneVar(lane: Lane): string {
-  switch (lane) {
-    case "setup":
-      return "var(--oh-lane-setup)";
-    case "model":
-      return "var(--oh-lane-model)";
-    case "tool":
-      return "var(--oh-lane-tool)";
-    case "subagent":
-      return "var(--oh-lane-subagent)";
-    case "result":
-      return "var(--oh-lane-result)";
-    case "repair":
-      return "var(--oh-lane-repair)";
-    case "verify":
-      return "var(--oh-lane-verify)";
+    case "outcome":
+      return FlagOutlinedIcon;
     default: {
       const unexpected: never = lane;
       return unexpected;

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => {
@@ -6,6 +6,7 @@ afterEach(() => {
 });
 import type { FailureRecord, TraceStep } from "../api";
 import { FailureAtlas } from "./FailureAtlas";
+import { TRAIL_STEPS } from "../runs/trailFixture";
 import { RunDebugger } from "./RunDebugger";
 
 const failure: FailureRecord = {
@@ -106,6 +107,21 @@ describe("run scrubber", () => {
     expect(screen.getByText(/"path": "notes.md"/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(writeText).toHaveBeenCalled();
+  });
+});
+
+describe("run landscape", () => {
+  it("lists steps in the order they happened, with git and the outcome", () => {
+    render(<RunDebugger steps={TRAIL_STEPS} replayable={false} />);
+    const names = within(screen.getByLabelText("Timeline")).getAllByRole("button").map((row) => row.getAttribute("aria-label"));
+    expect(names).toEqual(TRAIL_STEPS.map((step) => step.title));
+  });
+
+  it("opens the step behind a label, and says in words what it draws", () => {
+    render(<RunDebugger steps={TRAIL_STEPS} replayable={false} />);
+    const land = screen.getByRole("img", { name: /landscape.*waiting for you 9 s.*88% full/ });
+    fireEvent.click(within(land).getByText("Allowed once, 9 s", { selector: "text" }));
+    expect(screen.getByRole("button", { current: "step", name: "Allowed once" })).toBeTruthy();
   });
 });
 

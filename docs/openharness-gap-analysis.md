@@ -171,7 +171,7 @@ _✓ built in · partial · ✗ nothing found · ? could not verify. Bracketed I
 
 ### See inside a run
 
-- Runs debugger keeps the exact request for every step, with a waterfall, a context meter and fork-from-here.
+- Runs debugger keeps the exact request for every step, with a landscape of the run, a context meter and fork-from-here.
 - Token lens shows logprobs, hesitation spans and a perplexity estimate. No competitor doc mentions it.
 - Failure atlas names bad turns: invalid JSON, unknown tool, truncation, repetition.
 
