@@ -46,3 +46,17 @@ compatibility layer. They are still offered when Ollama is running.
 
 `npx vite`, then `/?preview=1#welcome` (a Mac with models) or
 `/?preview=1#welcome-empty` (a new Mac). `&step=2` before the `#` opens on a step.
+
+## After leaving with a download under way
+
+The engine's download belongs to the app, not to the first run (`src/ui/engineDownload.ts`).
+`DownloadCard` shows it at the foot of the sidebar on every screen, and
+`DownloadBadge` shows a ring beside the sidebar button while the sidebar is hidden.
+
+The card stays until the person deals with it. A finished model offers a chat. A
+stopped or failed one says why and offers to carry on. The unfinished request is
+kept in local storage, so the card is still there after a restart. It waits for a
+click rather than starting several gigabytes unasked. Dismissing it leaves the
+files, so downloading the same model later still resumes.
+
+![The download at the foot of the sidebar](first-run/download-in-sidebar.png)

@@ -92,10 +92,11 @@ import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import type { NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { DownloadBar } from "./firstrun/steps";
-import { engineDownload, stopEngineDownload, useEngineDownload } from "./ui/engineDownload";
+import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
 import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
+import { DownloadBadge } from "./components/DownloadCard";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import {
@@ -440,6 +441,7 @@ export default function App() {
 
   // A model that lands while any screen is open joins the picker.
   const download = useEngineDownload();
+  const downloadEnd = useDownloadEnd();
   useEffect(() => engineDownload.onFinish(() => void loadModels()), [loadModels]);
 
   const loadConversations = useCallback(async () => {
@@ -1238,6 +1240,16 @@ export default function App() {
     } catch (e) {
       setError(`Couldn't move the chat: ${e}`);
     }
+  };
+
+  /** A new chat with a model that may have just landed. */
+  const chatWith = (key: string) => {
+    engineDownload.dismiss();
+    // The list first: choosing a model it doesn't hold yet would be undone.
+    void loadModels().then(() => {
+      newChat();
+      setModel(key);
+    });
   };
 
   const newChat = () => {
@@ -2284,6 +2296,8 @@ export default function App() {
           }}
           onStart={(starter) => {
             finishWelcome();
+            // They met the model on the last screen, so there is no news to give.
+            if (engineDownload.ended()?.state === "ready") engineDownload.dismiss();
             newChat();
             if (starter) {
               setChatMode(starter.mode);
@@ -2345,6 +2359,7 @@ export default function App() {
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
             onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
+            onChatWith={chatWith}
             updateLabel={updater.indicator}
             onOpenUpdate={() => updater.setSheetOpen(true)}
             status={status}
@@ -2376,6 +2391,7 @@ export default function App() {
           <SidebarIcon fontSize="small" />
         </IconButton>
       </Tooltip>
+      {!sidebarOpen && !welcome && <DownloadBadge onOpen={() => setSidebarOpen(true)} sx={{ position: "absolute", left: 116, top: 12, zIndex: 2 }} />}
 
       <Box inert={welcome} sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
         {/* Unified toolbar */}
@@ -2388,7 +2404,7 @@ export default function App() {
             gridTemplateColumns: "1fr auto 1fr",
             alignItems: "center",
             gap: 1,
-            pl: sidebarOpen ? 2 : 15,
+            pl: sidebarOpen ? 2 : download || downloadEnd ? 19.5 : 15,
             pr: 1.5,
             transition: "padding-left 240ms cubic-bezier(0.2, 0.9, 0.3, 1)",
             borderBottom: "1px solid var(--oh-separator)",
@@ -2552,13 +2568,7 @@ export default function App() {
               openVisionToken={exploreVisionToken}
               openRelease={openRelease}
               currentModel={model.endsWith("::") ? undefined : model}
-              onChat={(key) => {
-                // The list first: choosing a model it doesn't hold yet would be undone.
-                void loadModels().then(() => {
-                  newChat();
-                  setModel(key);
-                });
-              }}
+              onChat={chatWith}
               onOpenBoard={() => {
                 setFocusTab("board");
                 setFocusToken(Date.now());
@@ -2891,11 +2901,10 @@ export default function App() {
                     {error}
                   </InlineNote>
                 )}
-                {download && (
+                {download && !model && (
                   <Box role="status" sx={{ mb: 1.5 }}>
                     <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.75 }}>
-                      Downloading {download.label}
-                      {model ? "" : ". You can chat as soon as it's here."}
+                      Downloading {download.label}. You can chat as soon as it's here.
                     </Typography>
                     <DownloadBar download={download} label={download.label} onStop={() => void stopEngineDownload()} />
                   </Box>

@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **A model download stays in sight until it's done.** A model downloading into the built-in engine, from the first run, the Model hub or Settings, now shows at the bottom of the sidebar on every screen, with its progress and time left. With the sidebar hidden, a small ring sits beside the sidebar button. When the model is ready, the card says so and offers a chat with it. If the download stops, fails or Outrein quits, the card stays, says why, and picks up where it left off.
+
 ## [0.6.0] - 2026-12-23
 
 - **A look that runs through the whole app.** The landscape on Home fills the width of the window, and Pip stands on the box you type in. Titles are set in Source Serif 4, a book face that suits the engraving, and everything you press or read stays in the Mac's own font. Amber now means something is running or waiting for you, so green is left mostly for things you can press. Section labels are quiet sentence case instead of small green capitals. Replies in chat are a size larger, and the Tokens button shows when you point at a step.
