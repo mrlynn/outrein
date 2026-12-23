@@ -61,7 +61,8 @@
     "category": "DeveloperTool",
     "macOS": {
       "minimumSystemVersion": "13.0",
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
     },
     "resources": {
       "../bench/run.mjs": "bench/run.mjs",

@@ -3114,6 +3114,14 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
     // The words go to stderr as they come, so stdout stays JSON.
     let tell = move |update: Update| match update {
         Update::Note(n) => eprintln!("{n}"),
+        Update::Download(percent) if percent % 10 == 0 => eprintln!("  {percent}%"),
+        Update::Silent(listen::Who::You) => eprintln!(
+            "The microphone gives only silence. If it isn't muted, allow this terminal in System Settings › Privacy & Security › Microphone."
+        ),
+        Update::Silent(listen::Who::Them) => eprintln!(
+            "The app is playing but only silence arrives. If somebody is talking, allow this terminal in System Settings › Privacy & Security › Screen & System Audio Recording."
+        ),
+        Update::Download(_) | Update::Started | Update::Level { .. } => {}
         Update::Line(l) => {
             if out.jsonl {
                 if let Ok(raw) = serde_json::to_string(l) {
@@ -3153,6 +3161,7 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
             }),
         });
     }
+    let stop = Arc::new(tokio::sync::Notify::new());
     let options = listen::Options {
         target: listen::Target::parse(cmd.app.as_deref()).map_err(AppError::Other)?,
         mic,
@@ -3161,7 +3170,13 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
         minutes: cmd.minutes,
         out: cmd.out,
         keep_audio: cmd.keep_audio,
+        stop: stop.clone(),
     };
+    tokio::spawn(async move {
+        while tokio::signal::ctrl_c().await.is_ok() {
+            stop.notify_one();
+        }
+    });
     let report = listen::run(&state.data_dir, &state.http, &options, &tell)
         .await
         .map_err(AppError::Other)?;

@@ -315,6 +315,11 @@ fn tray_menu<R: Runtime>(
         menu.append(&item("tray:stop-computer".into(), "Stop Using Apps")?)?;
         menu.append(&sep()?)?;
     }
+    if crate::listen::session::current().is_some() {
+        menu.append(&item("tray:show-call".into(), "Show the Transcript")?)?;
+        menu.append(&item("tray:stop-listening".into(), "Stop Listening")?)?;
+        menu.append(&sep()?)?;
+    }
     let titles = chat_titles(app);
     let title_of = |id: &str| -> String {
         let t = titles.get(id).cloned().unwrap_or_else(|| "Chat".into());
@@ -430,6 +435,9 @@ fn tray_menu<R: Runtime>(
     };
     menu.append(&item("tray:quick".into(), &quick)?)?;
     menu.append(&item("tray:new".into(), "New Chat")?)?;
+    if crate::listen::session::current().is_none() && crate::listen::problem().is_none() {
+        menu.append(&item("tray:listen".into(), "Listen to a Call…")?)?;
+    }
     if let Some(models) = model_menu(app, &ctx)? {
         menu.append(&models)?;
     }
@@ -677,6 +685,9 @@ pub fn refresh_tray<R: Runtime>(
                 "tray:quick" => show(app),
                 "tray:open" => show_main(app),
                 "tray:stop-computer" => crate::computer::stop_all(),
+                "tray:listen" => window_command(app, "listen"),
+                "tray:show-call" => window_command(app, "show-call"),
+                "tray:stop-listening" => crate::listen::session::stop(),
                 "tray:new" => window_command(app, "new-chat"),
                 "tray:settings" => window_command(app, "settings"),
                 "tray:sleep" => window_command(app, "go-to-sleep"),

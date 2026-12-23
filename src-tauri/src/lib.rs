@@ -1039,6 +1039,9 @@ fn set_auto_titles(state: State<'_, AppState>, on: bool) -> AppResult<()> {
 
 #[tauri::command]
 fn delete_conversation(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    if listen::session::current().is_some_and(|s| s.conversation_id == id) {
+        listen::session::stop();
+    }
     db::delete_conversation(&state.db.lock().unwrap(), &id)?;
     scratch::remove(&state.data_dir, &id);
     Ok(())
@@ -3932,6 +3935,62 @@ fn project_library(state: State<'_, AppState>, id: String) -> AppResult<Vec<libr
     library::list(&conn, &state.data_dir, &p)
 }
 
+#[tauri::command]
+fn listen_status() -> Option<listen::session::Listening> {
+    listen::session::current()
+}
+
+#[tauri::command(async)]
+fn listen_sources(state: State<'_, AppState>) -> listen::session::Sources {
+    listen::session::sources(&state)
+}
+
+/// Starts writing down a call, in a chat of its own. `target` is a call app's
+/// key or "everything"; `mic` a microphone's name, or "off".
+#[tauri::command(async)]
+fn listen_start(
+    app: tauri::AppHandle,
+    target: Option<String>,
+    mic: Option<String>,
+    project: Option<String>,
+    model: Option<String>,
+) -> AppResult<Conversation> {
+    let mic = match mic.as_deref() {
+        None => listen::Mic::Default,
+        Some("off") => listen::Mic::Off,
+        Some(name) => listen::Mic::Named(name.into()),
+    };
+    listen::session::start(&app, target.as_deref(), mic, project.as_deref(), model)
+}
+
+#[tauri::command]
+fn listen_stop() {
+    listen::session::stop();
+}
+
+/// Opens the page of System Settings where macOS lets Outrein hear this side.
+#[tauri::command]
+fn listen_allow(who: listen::Who) -> AppResult<()> {
+    let page = match who {
+        listen::Who::You => "Privacy_Microphone",
+        listen::Who::Them => "Privacy_ScreenCapture",
+    };
+    std::process::Command::new("open")
+        .arg(format!(
+            "x-apple.systempreferences:com.apple.preference.security?{page}"
+        ))
+        .spawn()?;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_meeting(
+    state: State<'_, AppState>,
+    conversation: String,
+) -> AppResult<Option<listen::meeting::Meeting>> {
+    listen::meeting::get(&state.db.lock().unwrap(), &conversation)
+}
+
 /// Starts a chat in a project: its folder and its model, unless it has none.
 #[tauri::command]
 fn new_project_chat(
@@ -6226,6 +6285,7 @@ pub fn run() {
             let db_path = dir.join(rename::DB_FILE);
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;
+            listen::meeting::close_leftovers(&state.db.lock().unwrap())?;
             std::thread::spawn(prosody::warm);
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
@@ -6333,6 +6393,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            listen_status,
+            listen_sources,
+            listen_start,
+            listen_stop,
+            listen_allow,
+            get_meeting,
             list_models,
             get_runtime_settings,
             set_runtime_settings,
@@ -6729,6 +6795,7 @@ pub fn run() {
                 if let Some(engine) = llamaengine::get() {
                     engine.stop_now();
                 }
+                listen::stop_now();
             }
             // Closing the main window keeps the app in the menu bar, so Quick Ask
             // and running agents carry on; the Dock icon or menu bar brings it back.

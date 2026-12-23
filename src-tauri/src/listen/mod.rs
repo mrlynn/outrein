@@ -7,6 +7,8 @@
 mod ears;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod meeting;
+pub mod session;
 mod sound;
 
 use std::collections::VecDeque;
@@ -16,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use ears::Ears;
 use sound::{Cutter, Piece, RATE, Resampler};
@@ -24,7 +26,7 @@ use sound::{Cutter, Piece, RATE, Resampler};
 #[cfg(not(target_os = "macos"))]
 mod macos {
     //! Everywhere else, only recordings can be transcribed.
-    use super::{Heard, Mic, Program, Target};
+    use super::{Heard, Mic, Microphone, Program, Target};
     use std::sync::Arc;
 
     pub struct Capture(#[allow(dead_code)] Arc<dyn Fn(Heard) + Send + Sync>);
@@ -41,6 +43,10 @@ mod macos {
         Vec::new()
     }
 
+    pub fn microphones() -> Vec<Microphone> {
+        Vec::new()
+    }
+
     pub fn problem() -> Option<String> {
         Some("Listening to a call needs a Mac. --file transcribes a recording.".into())
     }
@@ -54,7 +60,7 @@ mod macos {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Who {
     /// The microphone.
@@ -86,6 +92,20 @@ pub enum Heard {
     /// Something the person should know: which app, which microphone, a snag.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Note(String),
+    /// Nothing but zeros from this side, which is how macOS refuses.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Silent(Who),
+    /// The call app has let go of both the microphone and the speakers.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Over,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Microphone {
+    pub name: String,
+    /// The one the Mac uses.
+    pub usual: bool,
 }
 
 /// Which microphone to use.
@@ -268,6 +288,37 @@ fn under(bundle: &str, base: &str) -> bool {
     bundle
         .strip_prefix(&base)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// Notices when a call has ended, so a forgotten one doesn't run all day.
+#[derive(Default)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct CallEnd {
+    /// The app has used the microphone, so there was a call.
+    was_on: bool,
+    quiet: Option<Instant>,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl CallEnd {
+    /// Muting can let go of the microphone and a quiet room of the
+    /// speakers, so it takes both, for a minute.
+    const AFTER: Duration = Duration::from_secs(60);
+
+    fn over(&mut self, app: &[&Program], now: Instant) -> bool {
+        self.was_on |= app.iter().any(|p| p.hears);
+        if !self.was_on || app.iter().any(|p| p.hears || p.plays) {
+            self.quiet = None;
+            return false;
+        }
+        let since = *self.quiet.get_or_insert(now);
+        if now.duration_since(since) < Self::AFTER {
+            return false;
+        }
+        // Said once.
+        *self = Self::default();
+        true
+    }
 }
 
 // ---- What was said ----
@@ -501,6 +552,8 @@ pub struct Options {
     pub out: Option<PathBuf>,
     /// A folder for the sound itself, for judging the words afterwards.
     pub keep_audio: Option<PathBuf>,
+    /// Ends the run; a second time it doesn't wait for the last lines.
+    pub stop: Arc<Notify>,
 }
 
 impl Options {
@@ -535,6 +588,16 @@ pub struct Report {
 
 /// What a run tells whoever started it.
 pub enum Update<'a> {
+    /// The speech model is on its way, this many percent.
+    Download(u64),
+    /// The model is ready and listening begins now.
+    Started,
+    /// How loud each side is, 0 to 1, a few times a second.
+    Level {
+        you: f32,
+        them: f32,
+    },
+    Silent(Who),
     Note(&'a str),
     Line(&'a Line),
 }
@@ -544,6 +607,19 @@ struct Done {
     piece: Piece,
     text: Result<String, String>,
     took: Duration,
+}
+
+/// The error of a run that was stopped before it began to listen.
+pub const STOPPED: &str = "stopped";
+
+static LIVE: std::sync::Mutex<std::sync::Weak<Ears>> =
+    std::sync::Mutex::new(std::sync::Weak::new());
+
+/// Stops the speech model at once, for when the app quits.
+pub fn stop_now() {
+    if let Some(ears) = LIVE.lock().unwrap().upgrade() {
+        ears.stop_now();
+    }
 }
 
 /// Listens, or reads recordings, until told to stop.
@@ -559,10 +635,11 @@ pub async fn run(
         return Err(p);
     }
     let ears = Arc::new(Ears::new(data_dir)?);
-    // Ctrl-C while the model downloads or loads stops here, with the engine.
+    *LIVE.lock().unwrap() = Arc::downgrade(&ears);
+    // Stopped while the model downloads or loads: the engine goes too.
     let ready = tokio::select! {
-        r = ears.ready(hub, |s| tell(Update::Note(&s))) => r,
-        _ = tokio::signal::ctrl_c() => Err("stopped".into()),
+        r = ears.ready(hub, tell) => r,
+        _ = options.stop.notified() => Err(STOPPED.into()),
     };
     let result = match ready {
         Ok(()) => listen(&ears, options, tell).await,
@@ -647,6 +724,9 @@ async fn listen(
     });
 
     let began = Instant::now();
+    tell(Update::Started);
+    let mut levels = (0.0_f32, 0.0_f32);
+    let mut told = Instant::now();
     let limit = options
         .minutes
         .map(|m| Duration::from_secs_f64((m * 60.0).clamp(0.0, 86_400.0)));
@@ -664,7 +744,23 @@ async fn listen(
         tokio::select! {
             h = heard.recv(), if work.is_some() => match h {
                 Some(Heard::Note(n)) => tell(Update::Note(&n)),
+                Some(Heard::Silent(who)) => tell(Update::Silent(who)),
+                Some(Heard::Over) => {
+                    tell(Update::Note("The call ended."));
+                    stopping = true;
+                }
                 Some(Heard::Sound(s)) => {
+                    let loud = sound::loudness(&s.samples);
+                    let level = match s.who {
+                        Who::You => &mut levels.0,
+                        Who::Them => &mut levels.1,
+                    };
+                    *level = level.max(loud);
+                    if told.elapsed() > Duration::from_millis(150) {
+                        told = Instant::now();
+                        let (you, them) = std::mem::take(&mut levels);
+                        tell(Update::Level { you, them });
+                    }
                     let at = s.at.map(|t| t.saturating_duration_since(began).as_secs_f64());
                     if let Some(side) = sides.iter_mut().find(|x| x.who == s.who) {
                         let cut = side.hear(s.rate, &s.samples, at);
@@ -710,8 +806,8 @@ async fn listen(
                 }
                 stopping = limit.is_some_and(|l| began.elapsed() >= l);
             }
-            r = tokio::signal::ctrl_c() => {
-                if r.is_err() || work.is_none() {
+            _ = options.stop.notified() => {
+                if work.is_none() {
                     break;
                 }
                 stopping = true;
@@ -799,6 +895,56 @@ fn send_on(
     }
 }
 
+/// An app the start panel offers.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CallApp {
+    /// What `Target::parse` takes.
+    pub key: String,
+    pub name: String,
+    /// It is using a microphone now, so a call is probably on.
+    pub calling: bool,
+}
+
+/// The call apps that are open, the ones on a call first.
+pub fn call_apps(running: &[Program]) -> Vec<CallApp> {
+    let mine = std::process::id();
+    let mut out: Vec<CallApp> = APPS
+        .iter()
+        .filter_map(|a| {
+            let target = Target::known(a);
+            // WebKit's helpers belong to any app with a web view, this one
+            // too, so Safari itself has to be open.
+            let own = a.2[0];
+            let mut seen = running
+                .iter()
+                .filter(|p| p.pid != mine && target.matches(p));
+            let open = running.iter().any(|p| under(&p.bundle, own));
+            open.then(|| CallApp {
+                key: a.1[0].into(),
+                name: a.0.into(),
+                calling: seen.any(|p| p.hears),
+            })
+        })
+        .collect();
+    out.sort_by_key(|a| !a.calling);
+    out
+}
+
+pub fn microphones() -> Vec<Microphone> {
+    macos::microphones()
+}
+
+/// Why this computer can't listen to a call, if it can't.
+pub fn problem() -> Option<String> {
+    macos::problem()
+}
+
+/// Whether the speech model still has to be downloaded.
+pub fn model_ready(data_dir: &Path) -> bool {
+    Ears::new(data_dir).is_ok_and(|e| e.has_model())
+}
+
 /// Programs that are using sound, for `--list`.
 pub fn programs() -> Result<Vec<Program>, String> {
     match macos::problem() {
@@ -833,7 +979,7 @@ pub async fn check(
     }
     let ears = Ears::new(data_dir)?;
     let work = async {
-        ears.ready(hub, |s| tell(Update::Note(&s))).await?;
+        ears.ready(hub, tell).await?;
         check_sound(&ears, mic, tell).await
     };
     let result = tokio::select! {
@@ -912,6 +1058,7 @@ async fn check_tries(
         while let Some(h) = heard.recv().await {
             let s = match h {
                 Heard::Sound(s) => s,
+                Heard::Silent(_) | Heard::Over => continue,
                 Heard::Note(n) => {
                     if !said.contains(&n) {
                         tell(Update::Note(&n));
@@ -987,6 +1134,42 @@ mod tests {
         assert_eq!(guess.settle(&all).unwrap().label(), "Chrome");
         all.push(program(9, "us.zoom.xos", true));
         assert_eq!(guess.settle(&all).unwrap().label(), "Zoom");
+    }
+
+    #[test]
+    fn a_call_is_over_a_minute_after_the_app_lets_go() {
+        let mut end = CallEnd::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut p = program(1, "us.zoom.xos", false);
+        p.plays = false;
+        assert!(!end.over(&[&p], at(0)));
+        assert!(!end.over(&[&p], at(100)), "no call yet");
+        p.hears = true;
+        assert!(!end.over(&[&p], at(101)));
+        p.hears = false;
+        p.plays = true;
+        assert!(!end.over(&[&p], at(200)), "only muted");
+        assert!(!end.over(&[], at(201)));
+        assert!(!end.over(&[], at(230)));
+        assert!(end.over(&[], at(262)));
+        assert!(!end.over(&[], at(400)), "said once");
+    }
+
+    #[test]
+    fn offers_open_apps_with_the_call_first() {
+        let all = vec![
+            program(1, "com.apple.WebKit.GPU", false),
+            program(2, "com.google.Chrome.helper", true),
+            program(3, "us.zoom.xos", false),
+        ];
+        let apps = call_apps(&all);
+        let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Chrome", "Zoom"], "Safari isn't open");
+        assert!(apps[0].calling && !apps[1].calling);
+        for a in &apps {
+            assert!(Target::parse(Some(&a.key)).is_ok());
+        }
     }
 
     fn line(who: Who, start: f64, end: f64, text: &str) -> Line {

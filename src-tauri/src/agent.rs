@@ -830,6 +830,16 @@ fn join_replies(wire: Vec<ChatMessage>) -> Vec<ChatMessage> {
     out
 }
 
+/// Puts something to read ahead of the person's last message.
+fn put_before_the_ask(wire: &mut [ChatMessage], text: &str) {
+    let ask = wire
+        .iter_mut()
+        .rfind(|m| m.role == "user" && !context::is_tool_output(m));
+    if let Some(ask) = ask {
+        ask.content.insert_str(0, text);
+    }
+}
+
 /// Ends a request whose last message is the model's own. Servers take such a
 /// message as the start of the next reply and carry it on, so a retry would
 /// continue the reply it is meant to replace.
@@ -972,7 +982,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         )?;
         db::touch_conversation(&conn, &conv, &model)?;
         // A first turn sent again after an edit or retry keeps the chat's title.
-        if is_first && !crate::branches::has_branches(&conn, &conv)? {
+        // A call's chat keeps the call's name.
+        if is_first
+            && !crate::branches::has_branches(&conn, &conv)?
+            && !crate::listen::meeting::is_one(&conn, &conv)?
+        {
             let first = if content.trim().is_empty() {
                 attachments.first().map(|a| a.name.as_str()).unwrap_or("")
             } else {
@@ -2287,9 +2301,12 @@ async fn stream_once(
         prefs.temperature = tuned.temperature;
     }
     let prompt_mode = env.use_tools && mode == ToolMode::Prompt;
-    let history = {
+    let (history, call) = {
         let conn = env.state.db.lock().unwrap();
-        db::list_messages(&conn, env.conv)?
+        (
+            db::list_messages(&conn, env.conv)?,
+            crate::listen::meeting::get(&conn, env.conv)?,
+        )
     };
     let fewer = (tuned.fewer_tools && env.may_narrow).then(|| {
         let has_images = history
@@ -2355,6 +2372,11 @@ async fn stream_once(
     let budget = context::input_budget_for(prefs)
         .saturating_sub(tool_tokens)
         .max(128);
+    // In a call's chat the model reads what was said, so a question during the
+    // call works too. Half the room, so the chat itself still fits.
+    let call =
+        call.and_then(|c| crate::listen::meeting::quoted(&c, context::chars_for(budget / 2)));
+    let call_tokens = call.as_deref().map_or(0, context::estimate_tokens);
     // Older history is summarized before it would have to be cut, so the
     // model keeps the task and what it learned.
     let (summary, start) = compact_history(
@@ -2365,7 +2387,9 @@ async fn stream_once(
         // A model that loses facts in long prompts has older messages
         // summarized before the window makes it necessary.
         crate::compact::budget_for(
-            budget.saturating_sub(context::estimate_messages(&wire)),
+            budget
+                .saturating_sub(context::estimate_messages(&wire))
+                .saturating_sub(call_tokens),
             tuned.history,
         ),
         prompt_mode,
@@ -2387,6 +2411,9 @@ async fn stream_once(
     }
     wire.extend(prepare_history(&history[start..], prompt_mode));
     let mut wire = join_replies(wire);
+    if let Some(call) = call {
+        put_before_the_ask(&mut wire, &call);
+    }
     // A routed step, or a chat switched to another model, may land on a model
     // that can't see. It gets a note in place of the images.
     if crate::vision::has_images(&wire) {
@@ -9954,6 +9981,67 @@ mod tests {
         assert!(events.iter().any(|e| {
             e["event"] == "notice" && e["data"]["text"].as_str().unwrap().contains("Summarized")
         }));
+    }
+
+    #[tokio::test]
+    async fn a_question_in_a_calls_chat_goes_with_what_was_said() {
+        let reply = || {
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"January 20.\"},\"done\":true}\n"
+                .to_string()
+        };
+        let (url, seen) = fake_ollama(vec![reply(), reply()]).await;
+        let state = state_for(&url);
+        let conv = {
+            use crate::listen::{Line, Who, meeting};
+            let conn = state.db.lock().unwrap();
+            let conv = db::create_conversation(&conn, None, None).unwrap();
+            db::rename_conversation(&conn, &conv.id, "Zoom call").unwrap();
+            meeting::create(&conn, &conv.id, "Zoom").unwrap();
+            let line = Line {
+                who: Who::Them,
+                start: 1166.0,
+                end: 1170.0,
+                text: "January twentieth for the beta.".into(),
+            };
+            meeting::add_line(&conn, &conv.id, &line).unwrap();
+            conv
+        };
+        for ask in ["What date?", "And who said so?"] {
+            let (ch, _events) = recording_channel();
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "m".into(),
+                    content: ask.into(),
+                    use_tools: false,
+                    images: Vec::new(),
+                },
+                &ch,
+            )
+            .await
+            .unwrap();
+        }
+        let reqs = seen.lock().unwrap();
+        let body: Value = serde_json::from_str(&reqs[1]).unwrap();
+        let sent = body["messages"].as_array().unwrap();
+        let last = sent.last().unwrap()["content"].as_str().unwrap();
+        assert!(last.contains("[19:26] Them: January twentieth"), "{last}");
+        assert!(last.contains("still going on") && last.ends_with("And who said so?"));
+        assert_eq!(
+            body.to_string().matches("January twentieth").count(),
+            1,
+            "only the newest question carries the call"
+        );
+        let conn = state.db.lock().unwrap();
+        let saved = db::list_messages(&conn, &conv.id).unwrap();
+        assert_eq!(
+            saved[0].content, "What date?",
+            "the chat shows what was typed"
+        );
+        let title = db::list_conversations(&conn).unwrap().remove(0).title;
+        assert_eq!(title, "Zoom call");
     }
 
     #[tokio::test]

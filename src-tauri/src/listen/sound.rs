@@ -254,6 +254,16 @@ impl Open {
     }
 }
 
+/// How loud this is, 0 to 1, on a scale that looks right on a meter:
+/// -60 dB is empty and -10 dB is full.
+pub fn loudness(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let level = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
+    ((20.0 * level.max(1e-6).log10() + 60.0) / 50.0).clamp(0.0, 1.0)
+}
+
 /// A 16-bit mono WAV file.
 pub fn wav(samples: &[f32]) -> Vec<u8> {
     let mut out = wav_header(samples.len());
@@ -377,6 +387,7 @@ mod tests {
                 out.len()
             );
             let mid = &out[2_000..14_000];
+            assert!((loudness(mid) - 1.0).abs() < 0.2);
             assert!((level(mid) - 0.3535).abs() < 0.01, "{rate}: {}", level(mid));
         }
         // 12 kHz can't exist at 16 kHz; left in, it would sound like 4 kHz.

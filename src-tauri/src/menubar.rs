@@ -287,6 +287,9 @@ pub fn summary<R: Runtime>(app: &AppHandle<R>) -> String {
     if let Some(using) = crate::computer::driving_label() {
         parts.push(using);
     }
+    if let Some(clock) = crate::listen::session::clock() {
+        parts.push(format!("Listening {clock}"));
+    }
     if s.needs > 0 {
         parts.push(format!("{} waiting for you", s.needs));
     }
@@ -529,6 +532,7 @@ fn run(app: AppHandle) {
     let mut last_mood = None;
     let mut since = Instant::now();
     let mut shown: Option<(&'static str, Style)> = None;
+    let mut marked = false;
     let mut tip = String::new();
     let mut built = GENERATION.load(Ordering::Relaxed);
     let mut last_build = Instant::now();
@@ -568,6 +572,11 @@ fn run(app: AppHandle) {
             if words != tip {
                 let _ = tray.set_tooltip(Some(&words));
                 tip = words;
+            }
+            // A word beside the icon for as long as a call is being heard.
+            let hearing = crate::listen::session::current().is_some();
+            if hearing != marked && tray.set_title(hearing.then_some("Listening")).is_ok() {
+                marked = hearing;
             }
             // Rebuild the menu when something it shows changed, and once a
             // minute so "18 min ago" stays true.

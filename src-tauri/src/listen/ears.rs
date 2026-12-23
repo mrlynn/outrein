@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::sound;
+use super::{Update, sound};
 use crate::llamaengine::{LlamaEngine, locate_binary};
 use crate::llamamodels::{Download, GgufRequest, HUB, is_installed};
 
@@ -49,7 +49,11 @@ impl Ears {
 
     /// Gets the model if it isn't here, then loads it, so the first words of
     /// a call aren't the ones that wait.
-    pub async fn ready(&self, hub: &reqwest::Client, say: impl Fn(String)) -> Result<(), String> {
+    pub async fn ready(
+        &self,
+        hub: &reqwest::Client,
+        tell: &(dyn Fn(Update) + Sync),
+    ) -> Result<(), String> {
         if let Some(p) = self.engine.problem() {
             return Err(p);
         }
@@ -57,7 +61,7 @@ impl Ears {
         std::fs::create_dir_all(&models).map_err(|e| e.to_string())?;
         let request = request();
         if !is_installed(&models, &request) {
-            say("Getting the speech model, about 1 GB, once.".into());
+            tell(Update::Note("Getting the speech model, about 1 GB, once."));
             self.engine.cancel.store(false, Ordering::SeqCst);
             let mut said = 0;
             Download {
@@ -68,15 +72,15 @@ impl Ears {
                 free: crate::imagemodels::free_bytes(&models),
             }
             .run(&request, |p| {
-                let part = p.done * 10 / p.total.max(1);
+                let part = p.done * 100 / p.total.max(1);
                 if part > said {
                     said = part;
-                    say(format!("  {}%", part * 10));
+                    tell(Update::Download(part));
                 }
             })
             .await?;
         }
-        say("Loading the speech model.".into());
+        tell(Update::Note("Loading the speech model."));
         self.transcribe(&vec![0.0; sound::RATE as usize]).await?;
         Ok(())
     }
@@ -104,6 +108,14 @@ impl Ears {
             .map(|(_, rss)| rss)
             .sum();
         (kib > 0).then_some(kib * 1024)
+    }
+
+    pub fn has_model(&self) -> bool {
+        is_installed(&self.engine.models_dir(), &request())
+    }
+
+    pub fn stop_now(&self) {
+        self.engine.stop_now();
     }
 
     pub async fn stop(&self) {

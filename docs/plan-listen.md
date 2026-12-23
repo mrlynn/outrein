@@ -1,6 +1,6 @@
 # Listen: Pip writes down your calls
 
-Status: phase 0, the test in the terminal, is built. [Try it on a call](listen/try-it.md). Everything else is a proposal, and the pictures are mockups drawn over the app's own preview (`docs/listen/mockups.mjs`).
+Status: phases 0 and 1 are built, with a first form of the notes and of asking during the call. [Try it on a call](listen/try-it.md). [What is in the app](#in-the-app-now) shows the real screens. The other pictures are mockups drawn over the app's own preview (`docs/listen/mockups.mjs`).
 
 You're on a Zoom or Google Meet call. You ask Pip to listen. Pip writes down both sides on your Mac, and when the call ends you have notes where every line points back to the moment it was said.
 
@@ -10,6 +10,24 @@ You're on a Zoom or Google Meet call. You ask Pip to listen. Pip writes down bot
 - **A meeting is a chat with a transcript beside it.** It sits in Recents or in a project, like any other chat. There is no new sidebar section.
 - **You always start it.** Pip may notice a call and offer. It never starts on its own.
 - **The engine we already ship can probably do the transcription.** The pinned llama.cpp build has a transcription endpoint. We'd download a model of about 1 GB and wouldn't need a second engine program. This needs a test on a real Mac before anything else is built.
+
+## In the app now
+
+![The start panel](listen/app-start.webp)
+![A call going on, with a question about it](listen/app-ask.webp)
+![The notes, beside the transcript](listen/app-notes.webp)
+
+| Works | Not yet |
+| --- | --- |
+| Start from Home, ⌘K and the menu bar, with the call app that is on already picked | An offer in the menu bar when a call starts |
+| The transcript beside the chat, line by line, saved as it arrives | The small panel over the call, Pause, and notes of your own with times |
+| A card at the foot of the sidebar on every screen, and "Listening" in the menu bar | |
+| Questions during the call and after it. The transcript goes along with each question, and a call longer than the model's window loses its middle and says so | Long calls written up in parts |
+| **Write the notes**: decided, to do, still open, each with its time | Times you can click, unclear words with playback, the recipe and the project wiki |
+| It stops a minute after the call app lets go of sound | Names for the voices on the other side |
+| A silent side says so, with a button to the right settings page | A warning when the chat model's server is on another machine |
+
+The app keeps no sound, which is stricter than the 24 hours proposed below. Playback of unclear words would need it, so that choice comes back with phase 2.
 
 ## Why Pip doesn't join as a guest
 

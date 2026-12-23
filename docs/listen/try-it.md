@@ -1,10 +1,18 @@
 # Try Listen on a real call
 
-This is the test from phase 0 of [the plan](../plan-listen.md): does your Mac hear a Zoom and a Meet call well enough to take notes from? It runs in the terminal. There is nothing to see in the app yet.
-
 You need macOS 14.4 or later and about 1 GB for the speech model, which downloads the first time.
 
-Use the **Terminal** app for this. macOS gives these permissions to the terminal the command runs in, and iTerm may never ask for the second one.
+## In the app
+
+1. Join the call, and tell the others you're writing it down. In some places you need their yes.
+2. Choose **Listen to a call** on Home, in ⌘K or in the menu bar. The app that is on a call is already picked. Check the microphone, and press **Start listening**.
+3. macOS asks two questions the first time, for the microphone and for recording sound. Allow both.
+4. Lines appear a second or two after somebody pauses. Ask about the call in the chat whenever you like.
+5. Press **Stop**, then **Write the notes**. Leaving the call stops it too, after a minute.
+
+A copy of Outrein you built yourself is a new app to macOS after each build, so it can ask again. In `npm run tauri dev` the questions may come in the terminal's name.
+
+The rest of this page is the same thing in the terminal, which can also keep the sound to measure speech models with. Use the **Terminal** app for it: macOS gives the permissions to the terminal the command runs in, and iTerm may never ask for the second one.
 
 ## 1. Settle the permissions first
 

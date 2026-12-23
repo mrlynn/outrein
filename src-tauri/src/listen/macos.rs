@@ -25,7 +25,7 @@ use objc2_core_foundation::CFDictionary;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use super::sound::mono;
-use super::{Heard, Mic, Program, Sound, Target, Who};
+use super::{CallEnd, Heard, Mic, Microphone, Program, Sound, Target, Who};
 
 type Send = Arc<dyn Fn(Heard) + std::marker::Send + Sync>;
 
@@ -475,14 +475,8 @@ fn microphone(device: AudioObjectID, send: Send) -> Result<Reader, String> {
     Reader::start(device, format, Who::You, send)
 }
 
-/// The microphone to use: the Mac's own choice, or the one whose name was
-/// asked for. Call apps often use another one than the Mac does.
-fn find_microphone(wanted: Option<&str>) -> Result<AudioObjectID, String> {
-    let Some(wanted) = wanted else {
-        return default_device(kAudioHardwarePropertyDefaultInputDevice)
-            .ok_or_else(|| "none found".into());
-    };
-    let all: Vec<(AudioObjectID, String)> = objects(kAudioHardwarePropertyDevices)
+fn all_microphones() -> Vec<(AudioObjectID, String)> {
+    objects(kAudioHardwarePropertyDevices)
         .into_iter()
         .filter(|id| {
             value_format(
@@ -493,7 +487,28 @@ fn find_microphone(wanted: Option<&str>) -> Result<AudioObjectID, String> {
             .is_some()
         })
         .map(|id| (id, device_name(id)))
-        .collect();
+        .collect()
+}
+
+pub fn microphones() -> Vec<Microphone> {
+    let usual = default_device(kAudioHardwarePropertyDefaultInputDevice);
+    all_microphones()
+        .into_iter()
+        .map(|(id, name)| Microphone {
+            name,
+            usual: Some(id) == usual,
+        })
+        .collect()
+}
+
+/// The microphone to use: the Mac's own choice, or the one whose name was
+/// asked for. Call apps often use another one than the Mac does.
+fn find_microphone(wanted: Option<&str>) -> Result<AudioObjectID, String> {
+    let Some(wanted) = wanted else {
+        return default_device(kAudioHardwarePropertyDefaultInputDevice)
+            .ok_or_else(|| "none found".into());
+    };
+    let all = all_microphones();
     let lower = wanted.to_lowercase();
     all.iter()
         .find(|(_, name)| name.to_lowercase().contains(&lower))
@@ -585,6 +600,7 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
     };
     let (mut about_mic, mut about_app) = (notes(), notes());
     let mut chosen: Option<Target> = None;
+    let mut call = CallEnd::default();
     while !stop.load(Ordering::Relaxed) {
         // The microphone first: opened second, it would drag AirPods from
         // music quality down to phone quality under a running tap.
@@ -607,9 +623,7 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
                 }
             }
             if you.as_ref().is_some_and(|(_, r)| r.only_zeros()) {
-                about_mic.say(
-                    "The microphone gives only silence. If it isn't muted, allow this terminal in System Settings › Privacy & Security › Microphone.".into(),
-                );
+                send(Heard::Silent(Who::You));
                 you = None;
             }
         }
@@ -655,11 +669,12 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
         }
         let playing = everything || wanted.iter().any(|p| p.plays);
         if playing && them.as_ref().is_some_and(|t| t.reader.only_zeros()) {
-            about_app.say(
-                "The app is playing but only silence arrives. If somebody is talking, allow this terminal in System Settings › Privacy & Security › Screen & System Audio Recording.".into(),
-            );
+            send(Heard::Silent(Who::Them));
             // Made again, because a permission given now only counts for a new tap.
             them = None;
+        }
+        if !everything && call.over(&wanted, Instant::now()) {
+            send(Heard::Over);
         }
         std::thread::park_timeout(LOOK_AGAIN);
     }
