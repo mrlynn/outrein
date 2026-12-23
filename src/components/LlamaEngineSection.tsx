@@ -4,6 +4,7 @@ import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, formatBytes, type LlamaStatus } from "../api";
+import { startEngineDownload, stopEngineDownload, useEngineDownload } from "../ui/engineDownload";
 import { formatGB, recommendModels, type Recommendation } from "../ui/recommend";
 
 interface Props {
@@ -42,7 +43,8 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ram, setRam] = useState<number | null | undefined>(ramBytes);
-  const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
+  // The app has one download at a time, whichever screen it was started from.
+  const progress = useEngineDownload();
 
   useEffect(() => {
     if (ramBytes !== undefined || fixture) return;
@@ -58,9 +60,11 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
     }
   }, [fixture]);
 
+  // Asked again when a download ends, wherever it was started.
+  const downloading = progress !== null;
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, downloading]);
 
   const run = async (label: string, job: () => Promise<unknown>) => {
     setBusy(label);
@@ -88,16 +92,7 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
   };
 
   const get = (rec: Recommendation) =>
-    run(`Downloading ${rec.label}…`, async () => {
-      setProgress({ label: rec.label, done: 0, total: rec.gguf.sizeBytes });
-      try {
-        await api.engineDownload(rec.gguf, (e) => {
-          if (e.event === "progress") setProgress({ label: rec.label, done: e.data.done, total: e.data.total });
-        });
-      } finally {
-        setProgress(null);
-      }
-    });
+    run(`Downloading ${rec.label}…`, () => startEngineDownload(rec.gguf, rec.label));
 
   if (!status) return null;
   const have = new Set(status.models.map((m) => m.name));
@@ -134,7 +129,7 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
             aria-label={`Downloading ${progress.label}`}
             sx={{ flex: 1 }}
           />
-          <Button size="small" onClick={() => void api.engineCancelDownload()}>
+          <Button size="small" onClick={() => void stopEngineDownload()}>
             Stop
           </Button>
         </Stack>
@@ -181,7 +176,7 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
                   <Button
                     size="small"
                     variant="outlined"
-                    disabled={!!busy}
+                    disabled={!!busy || !!progress}
                     onClick={() => void get(rec)}
                     aria-label={`Download ${rec.label}`}
                   >

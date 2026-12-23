@@ -17,19 +17,67 @@ export interface EngineDownload {
   bytesPerSec: number;
 }
 
+/** How the last download ended. It stays until the person deals with it, so it never just disappears. */
+export type DownloadEnd =
+  | { state: "ready"; label: string; /** The engine's name for it. */ name: string }
+  | {
+      /** Stopped by the person, cut short by quitting, or failed; what came down is kept. */
+      state: "unfinished";
+      label: string;
+      request: GgufRequest;
+      done: number;
+      total: number;
+      /** Why, when it wasn't the person's choice. */
+      error: string | null;
+    };
+
 type Fetch = (request: GgufRequest, onEvent: (e: EngineDownloadEvent) => void) => Promise<string>;
 
+/** The download that hasn't landed yet, kept across launches so it can be picked up again. */
+const UNFINISHED_KEY = "outrein.unfinishedDownload";
+
+type Unfinished = Pick<EngineDownload, "request" | "label" | "done" | "total">;
+
+function remember(d: Unfinished | null) {
+  try {
+    if (!d) localStorage.removeItem(UNFINISHED_KEY);
+    else localStorage.setItem(UNFINISHED_KEY, JSON.stringify({ request: d.request, label: d.label, done: d.done, total: d.total }));
+  } catch {
+    // Without storage it is only forgotten at the next launch.
+  }
+}
+
+/** What the last launch left half done. */
+function recall(): DownloadEnd | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(UNFINISHED_KEY) ?? "null") as Unfinished | null;
+    if (!d || typeof d.label !== "string" || typeof d.request?.name !== "string" || !Array.isArray(d.request.files)) return null;
+    return { state: "unfinished", label: d.label, request: d.request, done: Number(d.done) || 0, total: Number(d.total) || 0, error: null };
+  } catch {
+    return null;
+  }
+}
+
 let current: EngineDownload | null = null;
+let ended: DownloadEnd | null = recall();
 const listeners = new Set<() => void>();
 const finished = new Set<(name: string, label: string) => void>();
 
-function set(next: EngineDownload | null) {
+function set(next: EngineDownload | null, end: DownloadEnd | null = null) {
   current = next;
+  ended = end;
   listeners.forEach((l) => l());
 }
 
 export const engineDownload = {
   get: () => current,
+  ended: () => ended,
+  /** Puts away the note about the last download. Its files stay, so a later try still resumes. */
+  dismiss() {
+    if (!ended) return;
+    remember(null);
+    set(current);
+  },
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => {
@@ -50,6 +98,11 @@ export function useEngineDownload(): EngineDownload | null {
   return useSyncExternalStore(engineDownload.subscribe, engineDownload.get);
 }
 
+/** How the last download ended, until it is dismissed or another starts. */
+export function useDownloadEnd(): DownloadEnd | null {
+  return useSyncExternalStore(engineDownload.subscribe, engineDownload.ended);
+}
+
 /** Downloads a model and resolves to the engine's name for it. Rejects when stopped, or when another is under way. */
 export async function startEngineDownload(
   request: GgufRequest & { sizeBytes?: number },
@@ -60,6 +113,8 @@ export async function startEngineDownload(
   const { name: id, repo, files, sizeBytes = 0 } = request;
   const wanted = { name: id, repo, files };
   set({ request: wanted, label, phase: "downloading", done: 0, total: sizeBytes, bytesPerSec: 0 });
+  remember(current);
+  let saved = 0;
   let name: string;
   try {
     name = await fetch(wanted, (e) => {
@@ -67,13 +122,31 @@ export async function startEngineDownload(
       if (e.event === "progress") {
         const { done, total, bytesPerSec } = e.data;
         set({ ...current, phase: done >= total ? "starting" : "downloading", done, total, bytesPerSec });
+        // Now and then is enough: the files on disk know the exact number.
+        if (Date.now() - saved > 5000) {
+          saved = Date.now();
+          remember(current);
+        }
       }
     });
-  } finally {
-    set(null);
+  } catch (e) {
+    const { done, total } = current ?? { done: 0, total: sizeBytes };
+    remember({ request: wanted, label, done, total });
+    const why = e instanceof Error ? e.message : String(e);
+    set(null, { state: "unfinished", label, request: wanted, done, total, error: why.startsWith("Download stopped") ? null : why });
+    throw e;
   }
+  remember(null);
+  set(null, { state: "ready", label, name });
   finished.forEach((l) => l(name, label));
   return name;
+}
+
+/** Carries on with a download that didn't finish. How it goes shows in the store, so this never rejects. */
+export async function resumeEngineDownload(fetch?: Fetch): Promise<void> {
+  if (current || ended?.state !== "unfinished") return;
+  const { request, label, total } = ended;
+  await startEngineDownload({ ...request, sizeBytes: total }, label, fetch).catch(() => {});
 }
 
 /** Stops it. What came down is kept, so starting again resumes. */

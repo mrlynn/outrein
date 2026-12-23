@@ -21,6 +21,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Project, type SearchHit } from "../api";
+import { DownloadCard } from "./DownloadCard";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
@@ -232,6 +233,8 @@ interface Props {
   dreamExcluded?: string[];
   /** Lets sleep read a chat, or not. */
   onChatDreams?: (chatId: string, dream: boolean) => void;
+  /** Starts a chat with a model that just finished downloading, by its key. */
+  onChatWith?: (key: string) => void;
   /** Quiet footer label when an update is waiting, such as Update ready. */
   updateLabel?: string | null;
   onOpenUpdate?: () => void;
@@ -452,6 +455,7 @@ export function Sidebar({
   journalBadge = 0,
   dreamExcluded = [],
   onChatDreams,
+  onChatWith,
   updateLabel = null,
   onOpenUpdate,
   recipeMarks = {},
@@ -956,6 +960,7 @@ export function Sidebar({
         )}
       </Box>
 
+      <DownloadCard onChat={onChatWith} />
       <Box
         sx={{
           mx: 1.5,

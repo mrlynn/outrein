@@ -460,8 +460,8 @@ export function ReadyStep({
           <DownloadBar download={download} label={prepared.label} onStop={prepared.download ? onStop : undefined} />
           {prepared.download && (
             <Typography sx={{ mt: 1.5, fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5 }}>
-              You can go in now. The download carries on, and Outrein picks the model up when it lands. If you quit, it
-              continues from where it was.
+              You can go in now. The download carries on, and you can follow it at the bottom of the sidebar. If you
+              quit, you can resume it from there next time.
             </Typography>
           )}
         </Box>
