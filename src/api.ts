@@ -354,6 +354,10 @@ export interface Profile {
   look?: string | null;
   /** Shown on Home when it is picked. */
   greeting?: string | null;
+  /** How it sounds, in a word each. */
+  tone?: string[];
+  /** Something it would really say. */
+  sample?: string | null;
 }
 
 /** Keys saved before multiple backends existed are plain Ollama model names. */
@@ -3597,10 +3601,11 @@ export const api = {
   newProjectChat: (project: string, model: string | null) => invoke<Conversation>("new_project_chat", { project, model }),
   getQuickAsk: () => invoke<QuickAskView>("get_quick_ask"),
   setQuickAsk: (settings: QuickAskSettings) => invoke<QuickAskView>("set_quick_ask", { settings }),
-  quickAsk: (id: string, model: string, messages: QuickMessage[], onEvent: (e: QuickEvent) => void) => {
+  /** `assistant` answers as that one, saved or not, instead of as the panel. */
+  quickAsk: (id: string, model: string, messages: QuickMessage[], onEvent: (e: QuickEvent) => void, assistant?: Profile) => {
     const channel = new Channel<QuickEvent>();
     channel.onmessage = onEvent;
-    return invoke<void>("quick_ask", { id, model, messages, onEvent: channel });
+    return invoke<void>("quick_ask", { id, model, messages, assistant: assistant ?? null, onEvent: channel });
   },
   cancelQuickAsk: (id: string) => invoke<void>("cancel_quick_ask", { id }),
   hideQuickAsk: () => invoke<void>("hide_quick_ask"),

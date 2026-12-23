@@ -443,6 +443,8 @@ mod tests {
             tagline: None,
             look: None,
             greeting: None,
+            tone: Vec::new(),
+            sample: None,
         };
         assert_eq!(
             resolve_model(&agent, Some(&profile), "ollama::chat"),

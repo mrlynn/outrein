@@ -1251,7 +1251,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     });
     let profile_prompt = profile
         .as_ref()
-        .map(|p| p.system_prompt.trim().to_string())
+        .map(crate::profiles::Profile::prompt)
         .filter(|p| !p.is_empty());
     // What the person told every model about themselves comes first, then
     // the project's instructions and files, then the profile's prompt.
@@ -8663,6 +8663,8 @@ mod tests {
                     tagline: None,
                     look: None,
                     greeting: None,
+                    tone: Vec::new(),
+                    sample: None,
                     use_tools: true,
                     allowed_tools: Some(vec!["list_dir".into()]),
                 },
@@ -8920,6 +8922,8 @@ mod tests {
                 tagline: None,
                 look: None,
                 greeting: None,
+                tone: Vec::new(),
+                sample: None,
                 use_tools: true,
                 allowed_tools: None,
             },
@@ -9523,6 +9527,8 @@ mod tests {
                     tagline: None,
                     look: None,
                     greeting: None,
+                    tone: Vec::new(),
+                    sample: None,
                     use_tools: true,
                     allowed_tools: None,
                 },

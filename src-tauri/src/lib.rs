@@ -3173,39 +3173,48 @@ fn set_quick_ask(
 }
 
 /// Streams one Quick Ask answer: no tools, a short system prompt, the panel's exchange so far.
+/// With an assistant, it answers as that one, by the model's own settings as a chat would.
 #[tauri::command]
 async fn quick_ask(
     state: State<'_, AppState>,
     id: String,
     model: String,
     messages: Vec<quickask::QuickMessage>,
+    assistant: Option<profiles::Profile>,
     on_event: Channel<quickask::QuickEvent>,
 ) -> AppResult<()> {
     let cancel = quickask::start_stream(&id);
     let result = async {
         let (client, name) = state.client_for(&model)?;
         let personal = memory::prompt_from(&state.db.lock().unwrap())?;
-        let params = context::GenParams {
-            temperature: Some(0.4),
-            think: Some(false),
-            ..context::GenParams::default()
+        let (wire, params) = match &assistant {
+            Some(who) => {
+                let wire = quickask::wire_try(&messages, personal.as_deref(), who);
+                let input = wire
+                    .iter()
+                    .map(|m| context::estimate_tokens(&m.content))
+                    .sum();
+                let prefs = effective_prefs(&state, &model).await?;
+                (wire, context::GenParams::from_prefs(prefs, input))
+            }
+            None => (
+                quickask::wire(&messages, personal.as_deref()),
+                context::GenParams {
+                    temperature: Some(0.4),
+                    think: Some(false),
+                    ..context::GenParams::default()
+                },
+            ),
         };
         client
-            .chat_stream(
-                &name,
-                &quickask::wire(&messages, personal.as_deref()),
-                None,
-                &params,
-                &cancel,
-                |chunk| {
-                    if let Some(m) = chunk.message
-                        && !m.content.is_empty()
-                    {
-                        let _ = on_event.send(quickask::QuickEvent::Delta { text: m.content });
-                    }
-                    Ok(())
-                },
-            )
+            .chat_stream(&name, &wire, None, &params, &cancel, |chunk| {
+                if let Some(m) = chunk.message
+                    && !m.content.is_empty()
+                {
+                    let _ = on_event.send(quickask::QuickEvent::Delta { text: m.content });
+                }
+                Ok(())
+            })
             .await
     }
     .await;

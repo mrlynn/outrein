@@ -1,14 +1,16 @@
-import type { Message, Profile } from "./api";
+import type { Message, Profile, QuickMessage, ToolSetting } from "./api";
 
 const READS = ["list_dir", "glob", "grep", "search_code", "read_file"];
-const made = (id: string, name: string, look: string, tagline: string, greeting: string, more: string[] = []): Profile => ({
+const made = (id: string, name: string, look: string, tagline: string, greeting: string, job: string, tone: string[], sample: string, more: string[] = []): Profile => ({
   id,
   name,
   look,
   tagline,
   greeting,
   icon: null,
-  systemPrompt: "",
+  systemPrompt: job,
+  tone,
+  sample,
   model: null,
   fastModel: null,
   heavyModel: null,
@@ -22,10 +24,28 @@ const made = (id: string, name: string, look: string, tagline: string, greeting:
 
 /** The starters in `profiles.rs`, for previews and tests. */
 export const ASSISTANTS: Profile[] = [
-  made("rook", "Rook", "lens", "Reads code and looks for what breaks", "What should I look at?", ["git_status", "git_diff", "git_log"]),
-  made("scout", "Scout", "glasses", "Looks things up and shows the source", "What do you want to find out?", ["web_search", "fetch_url"]),
-  made("wren", "Wren", "reader", "Edits your writing and keeps your voice", "What are we writing?"),
+  made("rook", "Rook", "lens", "Reads code and looks for what breaks", "What should I look at?", "You review code. List the most serious problem first.", ["calm", "exact"], "This is fine until the list is empty. Then line 40 panics.", ["git_status", "git_diff", "git_log"]),
+  made("scout", "Scout", "glasses", "Looks things up and shows the source", "What do you want to find out?", "You find things out. Answer first, then link the page or file behind each claim.", ["curious", "plain"], "Two sources agree on March.", ["web_search", "fetch_url"]),
+  made("wren", "Wren", "reader", "Edits your writing and keeps your voice", "What are we writing?", "You edit people's writing. Give the edited text first, then say in a sentence or two what you changed and why.", ["plain", "warm"], "The second paragraph says it better, so I'd start there."),
 ];
+
+/** What the assistant sheet asks the app for, and a try-out. */
+export const SHEET_FIXTURE: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[] } = {
+  profiles: ASSISTANTS,
+  tools: [...READS, "write_file", "search_replace", "run_shell", "web_search", "fetch_url", "remember"].map((name) => ({
+    name,
+    description: "",
+    risk: "",
+    source: "Built-in",
+    permission: "allow",
+  })),
+  tried: [
+    { role: "user", content: "I am writing to let you know that we will unfortunately not be able to attend on Saturday." },
+    { role: "assistant", content: "> We can't make it Saturday. I'm sorry to miss it.\n\nYou don't need “I am writing to let you know.” They're reading it." },
+  ],
+};
+const UNTRIED = { ...SHEET_FIXTURE, tried: [] };
+export const sheetFixture = (start: string | null) => (start === "new" ? UNTRIED : SHEET_FIXTURE);
 
 const say = (id: string, role: Message["role"], content: string, speaker?: Message["speaker"]): Message => ({
   id,

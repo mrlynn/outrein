@@ -194,6 +194,8 @@ mod tests {
             tagline: None,
             look: None,
             greeting: None,
+            tone: Vec::new(),
+            sample: None,
             use_tools: true,
             allowed_tools: None,
         }

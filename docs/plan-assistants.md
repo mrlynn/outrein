@@ -1,6 +1,6 @@
 # Assistants: Pip's flock
 
-Status: phase 1 is built. The rest is a proposal, and the later pictures are mockups drawn over the app's own preview (`docs/assistants/mockups.mjs`).
+Status: phase 1 and the sheet from phase 2 are built. Choosing a model by job kit results and phase 3 are proposals, and the panel and menu bar pictures are mockups drawn over the app's own preview (`docs/assistants/mockups.mjs`).
 
 ## The short version
 
@@ -116,20 +116,20 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 
 | Part | Change |
 | --- | --- |
-| `profiles` table | Migration v45 adds tagline, look and greeting. Tone, example lines and the job kit come with phase 2 |
+| `profiles` table | Migration v45 adds tagline, look and greeting. v46 adds the tone words and the example line. The job kit comes with the model menu |
 | `messages` table | The assistant's id and name on each reply, so a handover keeps its history |
 | `HomeView.tsx` | The row of birds beside Pip's spot |
 | `Composer.tsx` | A name button and menu, replacing Tools › Assistant |
 | `Sidebar.tsx`, `MessageList.tsx` | The bird and the name |
 | `quickask.rs` | An optional assistant in the request, its instructions after the panel's own, and the assistant kept when moving to a chat |
-| `ProfilesDialog.tsx` | The new sheet, with today's fields under More settings |
+| `AssistantSheet.tsx`, `TryAssistant.tsx` | The new sheet, with the older fields under More settings, and the try-out. `Profile::prompt` puts the name, job and voice together |
 
 ## Phases
 
 Each is one pull request and useful by itself.
 
 1. **Within reach.** Birds on the composer, the name button, names on replies, birds in Recents, ⌘K starting a new chat, and the three starters.
-2. **Make one.** The new sheet with Try it, voice and looks, and the model menu with job kit results.
+2. **Make one.** The new sheet with Try it, voice and looks. Then, separately, the model menu with job kit results.
 3. **Everywhere.** The ⌥Space panel with Tab and pin, and the menu bar row.
 
 Later, if you miss them: `@Scout` for a single reply inside someone else's chat, a memory of its own for each assistant, tools in the panel, and schedules.

@@ -822,6 +822,11 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN speaker_id TEXT;
     ALTER TABLE messages ADD COLUMN speaker_name TEXT;
     "#,
+    // v46: how an assistant sounds: a few tone words, and something it would say.
+    r#"
+    ALTER TABLE profiles ADD COLUMN tone TEXT;
+    ALTER TABLE profiles ADD COLUMN sample TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
