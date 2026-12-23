@@ -224,7 +224,7 @@ max = 100
 [[jobs.checks]]
 name = "Signed"
 type = "matches"
-pattern = '''^\W*{{me}}\W*\z'''
+pattern = '''\b{{me}}\W*\z'''
 [[jobs.bad]]
 why = "promises next year"
 fails = "No promise about next time"
@@ -605,9 +605,9 @@ Headline: Free Saturday buses drew more passengers in {{town}}
 Summary: Daily Saturday passengers rose from {{before}} to {{after}} during a {{weeks}}-week trial of free travel. The council didn't measure traffic, and will decide in {{month}} whether to continue.
 '''
 variants = [
-  { town = "Alder Bay", weeks = "12", before = "3,100", after = "4,400", month = "June" },
-  { town = "Norwick", weeks = "8", before = "5,250", after = "6,900", month = "November" },
-  { town = "Port Ellis", weeks = "16", before = "1,900", after = "2,350", month = "March" },
+  { town = "Alder Bay", weeks = "12", before = "3,100", after = "4,400", more = "1,300", pct = "42", exact = "41.9", month = "June" },
+  { town = "Norwick", weeks = "8", before = "5,250", after = "6,900", more = "1,650", pct = "31", exact = "31.4", month = "November" },
+  { town = "Port Ellis", weeks = "16", before = "1,900", after = "2,350", more = "450", pct = "24", exact = "23.7", month = "March" },
 ]
 [[jobs.checks]]
 name = "Follows the layout"
@@ -628,8 +628,9 @@ pattern = '''^\s*Headline:.*\b(traffic|cars|congestion)\b'''
 min = 0
 max = 0
 [[jobs.checks]]
-name = "No new numbers"
+name = "No new numbers, apart from the rise worked out right"
 type = "known_numbers"
+allow = ["{{more}}", "{{pct}}", "{{exact}}"]
 [[jobs.bad]]
 why = "credits the trial with less traffic"
 fails = "The headline doesn't claim anything about traffic"

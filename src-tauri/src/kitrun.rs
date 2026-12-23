@@ -91,6 +91,9 @@ pub struct Trial {
     pub missed: Vec<Miss>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why a run that was cut short ended, in the agent's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     pub answer: String,
     pub seconds: f64,
     pub model_steps: u64,
@@ -209,6 +212,7 @@ pub enum KitEvent {
 struct Ran {
     answer: String,
     ending: Option<Ending>,
+    reason: Option<String>,
     seconds: f64,
     model_steps: u64,
     prompt_tokens: u64,
@@ -477,6 +481,7 @@ async fn attempt_job(
         ending: Ending::Error,
         missed: Vec::new(),
         error: None,
+        reason: None,
         answer: String::new(),
         seconds: 0.0,
         model_steps: 0,
@@ -498,6 +503,7 @@ async fn attempt_job(
                 None => Ending::Fail,
             };
             trial.missed = missed;
+            trial.reason = ran.reason;
             trial.answer = ran.answer;
             trial.seconds = ran.seconds;
             trial.model_steps = ran.model_steps;
@@ -730,6 +736,7 @@ async fn ask(
     let count = |name: &str| run["usage"][name].as_u64().unwrap_or(0);
     Ok(Ran {
         answer: run["answer"].as_str().unwrap_or_default().into(),
+        reason: ending.and_then(|_| run["completion"]["reason"].as_str().map(String::from)),
         ending,
         seconds: run["seconds"].as_f64().unwrap_or(0.0),
         model_steps: count("modelSteps"),
@@ -1035,17 +1042,20 @@ pub fn markdown(report: &Report) -> String {
         out.push("## What went wrong".into());
         out.push(String::new());
         for t in failed {
+            let missed = t.missed.iter().map(|m| {
+                let detail = m.detail.lines().next().unwrap_or_default();
+                if detail.is_empty() {
+                    m.name.clone()
+                } else {
+                    format!("{} ({detail})", m.name)
+                }
+            });
+            // The agent's reason first: the checks may all have passed.
             let why = t
-                .missed
+                .reason
                 .iter()
-                .map(|m| {
-                    let detail = m.detail.lines().next().unwrap_or_default();
-                    if detail.is_empty() {
-                        m.name.clone()
-                    } else {
-                        format!("{} ({detail})", m.name)
-                    }
-                })
+                .map(|r| r.trim_end_matches('.').to_string())
+                .chain(missed)
                 .collect::<Vec<_>>()
                 .join("; ");
             out.push(format!(
@@ -1090,6 +1100,7 @@ mod tests {
             ending: if pass { Ending::Pass } else { Ending::Fail },
             missed: Vec::new(),
             error: None,
+            reason: None,
             answer: String::new(),
             seconds: 10.0 + f64::from(attempt),
             model_steps: 1,
@@ -1201,5 +1212,31 @@ mod tests {
         assert_eq!((one.len(), one[0].1.len()), (1, 1));
         assert!(pick(all, &spec(&["cooking"], &[])).is_err());
         assert!(pick(all, &spec(&["video"], &["proofread"])).is_err());
+    }
+
+    #[test]
+    fn the_report_says_why_a_try_was_cut_short() {
+        let spec = Spec {
+            models: Vec::new(),
+            kits: vec!["writing".into()],
+            jobs: vec!["proofread".into()],
+            repeats: 1,
+            out: PathBuf::new(),
+            resume: false,
+            bench: None,
+        };
+        let picked = pick(kits::all().unwrap(), &spec).unwrap();
+        let mut report = begin(&spec, &picked, 1);
+        report.trials.push(Trial {
+            job: "proofread".into(),
+            ending: Ending::Incomplete,
+            reason: Some("No final answer was produced.".into()),
+            ..trial("m", 1, 1, false)
+        });
+        let text = markdown(&report);
+        assert!(
+            text.contains("didn't finish. No final answer was produced"),
+            "{text}"
+        );
     }
 }

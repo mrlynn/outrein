@@ -337,8 +337,8 @@ type = "contains"
 all = ["{{s1}}", "{{s2}}"]
 [[jobs.checks]]
 name = "The others are left out"
-type = "contains"
-none = ["{{n1}}", "{{n2}}"]
+type = "matches"
+pattern = '''^(?:[^\n]*:)?\W*(?:{{s1}}\W+(?:and\W+)?{{s2}}|{{s2}}\W+(?:and\W+)?{{s1}})\W*\z'''
 [[jobs.bad]]
 why = "forgets the correction"
 fails = "The others are left out"
