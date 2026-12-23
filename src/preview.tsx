@@ -3,6 +3,10 @@ import { Panorama } from "./art/Panorama";
 import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
+import { AssistantButton, AssistantPerch } from "./components/Assistants";
+import { AssistantBird, AssistantInk } from "./art/AssistantBird";
+import { byLastUse, limitsLine, perch } from "./ui/assistants";
+import { ASSISTANTS, LETTER_CHAT } from "./assistants-fixture";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import { ReleaseSourcesSection } from "./discover/ReleaseSourcesSection";
 import { QuickCheck } from "./discover/QuickCheck";
@@ -15,7 +19,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -2300,9 +2304,9 @@ function previewChat(id: string, title: string, hoursAgo: number, model = "ollam
 }
 const SIDEBAR_CHATS: Conversation[] = [
   previewChat("pc1", "What is 17 × 23?", 0.2, "ollama::qwen2.5:7b"),
-  previewChat("pc2", "Summarize the Q3 report", 1.5),
-  previewChat("pc3", "Fix the flaky upload test", 3, "ollama::qwen3-coder:30b"),
-  previewChat("pc4", "Draft a reply to the landlord", 26, "ollama::llama3.1:8b"),
+  { ...previewChat("pc2", "Summarize the Q3 report", 1.5), profileId: "scout" },
+  { ...previewChat("pc3", "Fix the flaky upload test", 3, "ollama::qwen3-coder:30b"), profileId: "rook" },
+  { ...previewChat("pc4", "Draft a reply to the landlord", 26, "ollama::llama3.1:8b"), profileId: "wren" },
   previewChat("pc5", "Explain Rust lifetimes", 30),
   previewChat("pc6", "Plan the garden beds", 24 * 4, "ollama::gemma3:12b"),
   previewChat("pc7", "Compost ratios for raised beds", 24 * 40),
@@ -2515,7 +2519,11 @@ const QUICK_EXCHANGE: QuickMessage[] = [
   },
 ];
 
+/** `?who=1#modes` shows a chat with an assistant in place of the flaky test. */
+const WITH_ASSISTANT = new URLSearchParams(window.location.search).get("who") === "1";
+
 function ModesScreen() {
+  const [who, setWho] = useState<Profile | null>(ASSISTANTS.find((p) => p.id === "wren") ?? null);
   const [mode, setMode] = useState<ChatMode>("chat");
   useEffect(() => {
     runState.start("pc3");
@@ -2525,7 +2533,7 @@ function ModesScreen() {
   }, []);
   return (
     <ScreenFrame
-      title="Fix the flaky upload test"
+      title={WITH_ASSISTANT ? "Letter to the board" : "Fix the flaky upload test"}
       active
       column
       footer={
@@ -2535,7 +2543,12 @@ function ModesScreen() {
           onSend={() => {}}
           onStop={() => {}}
           busy={false}
-          placeholder={mode === "goal" ? "Describe the goal and how to check it's done. Send opens the Goal dialog." : "Message qwen3-coder:30b"}
+          placeholder={mode === "goal" ? "Describe the goal and how to check it's done. Send opens the Goal dialog." : WITH_ASSISTANT ? `Message ${who?.name ?? "qwen3:8b"}` : "Message qwen3-coder:30b"}
+          modelControl={
+            WITH_ASSISTANT ? (
+              <AssistantButton profiles={ASSISTANTS} current={who} onPick={(id) => setWho(ASSISTANTS.find((p) => p.id === id) ?? null)} onNew={() => {}} onEdit={() => {}} />
+            ) : undefined
+          }
           images={[]}
           onImagesChange={() => {}}
           files={[]}
@@ -2552,14 +2565,16 @@ function ModesScreen() {
         />
       }
     >
-      <MessageList
-        messages={MODES_CHAT}
-        streamingText={null}
-        streamingModel=""
-        awaiting={new Set()}
-        notices={[]}
-        onDecide={() => {}}
-      />
+      <AssistantInk who={WITH_ASSISTANT ? who : null}>
+        <MessageList
+          messages={WITH_ASSISTANT ? LETTER_CHAT : MODES_CHAT}
+          streamingText={null}
+          streamingModel=""
+          awaiting={new Set()}
+          notices={[]}
+          onDecide={() => {}}
+        />
+      </AssistantInk>
     </ScreenFrame>
   );
 }
@@ -2682,6 +2697,8 @@ const GREET_CASES: Record<string, GreetingContext> = {
 };
 
 function HomeScreen() {
+  const [who, setWho] = useState<string | null>(null);
+  const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
   const [draft, setDraft] = useState("");
   const which = new URLSearchParams(window.location.search).get("greet");
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
@@ -2696,7 +2713,10 @@ function HomeScreen() {
         night: {id:"last", endedAt:new Date().toISOString(), summary:"Three chats point to the same streaming bug.", pending:3},
         project: () => {}, chat: () => {}, journal: () => {},
       }}
-      greeting={g?.text}
+      greeting={assistant ? (assistant.greeting ?? undefined) : g?.text}
+      standing={assistant ? <AssistantBird who={assistant} size={80} /> : undefined}
+      flock={<AssistantPerch birds={perch(byLastUse(ASSISTANTS, []), who)} onPick={setWho} onNew={() => {}} />}
+      note={assistant && limitsLine(assistant, true)}
       plate={g?.plate}
       now={which && GREET_CASES[which] ? GREET_CASES[which].now : undefined}
       pip={draft.trim() ? "listening" : g ? greetingPip(g.why) : "idle"}
@@ -2707,13 +2727,18 @@ function HomeScreen() {
           onSend={() => {}}
           onStop={() => {}}
           busy={false}
-          placeholder={new URLSearchParams(window.location.search).get("project") === "1" ? "Ask about Garden…" : "Ask about outrein…"}
+          placeholder={assistant ? `Ask ${assistant.name}…` : new URLSearchParams(window.location.search).get("project") === "1" ? "Ask about Garden…" : "Ask about outrein…"}
           variant="home"
           images={[]}
           onImagesChange={() => {}}
           files={[]}
           onFilesChange={() => {}}
-          modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
+          modelControl={
+            <>
+              <AssistantButton profiles={ASSISTANTS} current={assistant} onPick={setWho} onNew={() => {}} onEdit={() => {}} />
+              <ComposerModelButton name="qwen3:8b" onClick={() => {}} />
+            </>
+          }
           accessories={<ComposerSummary summary="Tools on · 32k context · outrein">{null}</ComposerSummary>}
         />
       }
@@ -2773,6 +2798,7 @@ function PreviewScreens() {
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: "var(--oh-sidebar-w)", flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
         <Sidebar
+          assistants={ASSISTANTS}
           conversations={[...(projectsScreen ? PROJECT_SIDEBAR_CHATS : SIDEBAR_CHATS), ...(CROWD ? CROWD_CHATS : [])]}
           projects={projectsScreen ? (longName ? [{ ...PREVIEW_PROJECTS[0], name: LONG_PROJECT_NAME }, ...PREVIEW_PROJECTS.slice(1)] : PREVIEW_PROJECTS) : CROWD ? [...PREVIEW_PROJECTS, ...CROWD_PROJECTS].sort((a, b) => a.name.localeCompare(b.name)) : []}
           activeProjectId={projectsScreen ? "pp1" : null}

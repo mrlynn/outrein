@@ -266,6 +266,9 @@ mod tests {
             review_edits: false,
             plan_first: false,
             icon: None,
+            tagline: None,
+            look: None,
+            greeting: None,
         }
     }
 

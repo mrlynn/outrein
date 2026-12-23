@@ -812,7 +812,17 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_meeting_lines ON meeting_lines(conversation_id, start);
     "#,
-    // v45: who said what on a call. Voices on the other side have numbers,
+    // v45: assistants you can recognise (a line about them, a bird, a greeting),
+    // and who wrote each reply. The name is kept so an old reply still says it
+    // after the assistant is renamed or deleted.
+    r#"
+    ALTER TABLE profiles ADD COLUMN tagline TEXT;
+    ALTER TABLE profiles ADD COLUMN look TEXT;
+    ALTER TABLE profiles ADD COLUMN greeting TEXT;
+    ALTER TABLE messages ADD COLUMN speaker_id TEXT;
+    ALTER TABLE messages ADD COLUMN speaker_name TEXT;
+    "#,
+    // v46: who said what on a call. Voices on the other side have numbers,
     // and names once the person gives them.
     r#"
     ALTER TABLE meeting_lines ADD COLUMN speaker INTEGER;
@@ -922,6 +932,16 @@ pub struct Message {
     /// Files the user attached, with the text read from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<crate::attach::Attachment>>,
+    /// The assistant that wrote this reply. Absent when none was picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<Speaker>,
+}
+
+/// An assistant as it was when it wrote a reply.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Speaker {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1213,7 +1233,8 @@ pub fn messages_with_tool_results_in_order(messages: &[Message]) -> Vec<Message>
 pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at,
-                tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images, attachments
+                tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images, attachments,
+                speaker_id, speaker_name
          FROM messages WHERE conversation_id = ?1 AND branch_id IS NULL ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id], |r| {
@@ -1236,6 +1257,10 @@ pub fn list_messages(conn: &Connection, conversation_id: &str) -> AppResult<Vec<
             tokens: tokens.and_then(|raw| serde_json::from_str(&raw).ok()),
             images: images.and_then(|raw| serde_json::from_str(&raw).ok()),
             attachments: attachments.and_then(|raw| serde_json::from_str(&raw).ok()),
+            speaker: r
+                .get::<_, Option<String>>(14)?
+                .zip(r.get(15)?)
+                .map(|(id, name)| Speaker { id, name }),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -1267,6 +1292,16 @@ pub fn insert_message_with(
     model: Option<&str>,
     extras: MessageExtras,
 ) -> AppResult<Message> {
+    // Replies carry the assistant picked when they were written, so handing the
+    // chat to another one leaves the earlier replies as they were.
+    let speaker = if role == "assistant" {
+        crate::profiles::for_conversation(conn, conversation_id)?.map(|p| Speaker {
+            id: p.id,
+            name: p.name,
+        })
+    } else {
+        None
+    };
     let m = Message {
         id: uuid::Uuid::new_v4().to_string(),
         conversation_id: conversation_id.into(),
@@ -1282,6 +1317,7 @@ pub fn insert_message_with(
         tokens: extras.tokens,
         images: extras.images.filter(|i| !i.is_empty()),
         attachments: extras.attachments.filter(|a| !a.is_empty()),
+        speaker,
     };
     let calls_json = m
         .tool_calls
@@ -1301,8 +1337,9 @@ pub fn insert_message_with(
         .and_then(|files| serde_json::to_string(files).ok());
     conn.execute(
         "INSERT INTO messages (id, conversation_id, role, content, model, created_at,
-                               tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images, attachments)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                               tool_calls, tool_call_id, tool_name, tool_ok, route, tokens, images, attachments,
+                               speaker_id, speaker_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             m.id,
             m.conversation_id,
@@ -1317,7 +1354,9 @@ pub fn insert_message_with(
             m.route,
             tokens_json,
             images_json,
-            attachments_json
+            attachments_json,
+            m.speaker.as_ref().map(|s| &s.id),
+            m.speaker.as_ref().map(|s| &s.name)
         ],
     )?;
     Ok(m)

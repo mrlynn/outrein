@@ -57,6 +57,8 @@ interface Props {
   onRetry?: (userMessageId: string, model?: string) => void;
   /** Sends a turn again with new text. */
   onEdit?: (userMessageId: string, text: string) => void;
+  /** The assistant writing the live reply. */
+  streamingSpeaker?: string | null;
   /** Copies the chat through this message into a new chat. */
   onBranch?: (messageId: string) => void;
   /** Turns with more than one version. */
@@ -118,7 +120,7 @@ export function namesModel(messages: Message[], i: number): boolean {
     if (prev.role === "user") return true;
     if (prev.role !== "assistant") continue;
     if (!hasWords(prev) && !prev.toolCalls?.length) continue;
-    return prev.model !== m.model || (prev.route ?? null) !== (m.route ?? null);
+    return prev.speaker?.id !== m.speaker?.id || prev.model !== m.model || (prev.route ?? null) !== (m.route ?? null);
   }
   return true;
 }
@@ -338,6 +340,7 @@ export function MessageList({
   messages,
   streamingText,
   streamingThink = "",
+  streamingSpeaker,
   streamingModel,
   streamingRoute,
   showStreamingModel = false,
@@ -477,6 +480,7 @@ export function MessageList({
                 role={m.role}
                 content={m.content}
                 model={name}
+                speaker={m.speaker?.name}
                 route={m.route}
                 onRevert={edit && onRevert ? () => onRevert(m.id) : undefined}
                 reverted={edit?.reverted}
@@ -517,7 +521,7 @@ export function MessageList({
                   },
                 }}
               >
-                {!words && name && <ModelLabel model={name} route={m.route} />}
+                {!words && name && <ModelLabel model={name} route={m.route} speaker={m.speaker?.name} />}
                 {m.toolCalls.map((call) => (
                   <ToolCallCard
                     key={call.id}
@@ -601,6 +605,7 @@ export function MessageList({
           content={streamingText ?? ""}
           reasoning={streamingThink}
           model={showStreamingModel ? modelName(streamingModel) : null}
+          speaker={streamingSpeaker}
           route={showStreamingModel ? streamingRoute : null}
           status={lastUser >= 0 ? liveStatus(messages.slice(lastUser + 1), maxSteps) : null}
           pip={lastUser >= 0 ? livePip(messages.slice(lastUser + 1)) : "thinking"}

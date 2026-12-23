@@ -730,6 +730,7 @@ mod tests {
     ) -> Message {
         Message {
             attachments: None,
+            speaker: None,
             id: "m".into(),
             conversation_id: "c".into(),
             role: role.into(),
@@ -949,6 +950,9 @@ mod tests {
                     review_edits: true,
                     plan_first: false,
                     icon: None,
+                    tagline: None,
+                    look: None,
+                    greeting: None,
                     use_tools: true,
                     allowed_tools: None,
                 },

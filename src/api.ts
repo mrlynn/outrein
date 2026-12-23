@@ -348,6 +348,12 @@ export interface Profile {
   allowedTools: string[] | null;
   /** An emoji shown beside the assistant's name. */
   icon?: string | null;
+  /** What it's for, in a few words. */
+  tagline?: string | null;
+  /** The bird it is drawn as (`LOOKS`). Without one, the emoji is shown. */
+  look?: string | null;
+  /** Shown on Home when it is picked. */
+  greeting?: string | null;
 }
 
 /** Keys saved before multiple backends existed are plain Ollama model names. */
@@ -1377,6 +1383,8 @@ export interface Message {
   images?: string[] | null;
   /** Files the user attached, with the text read from them. */
   attachments?: Attachment[] | null;
+  /** The assistant that wrote this reply, as it was named then. Absent when none was picked. */
+  speaker?: { id: string; name: string } | null;
 }
 
 /** A PDF, text or code file attached to a message. The model reads `text`. */

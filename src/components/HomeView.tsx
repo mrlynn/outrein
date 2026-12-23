@@ -66,9 +66,18 @@ export function HomeView({
   ratchet,
   news,
   pip = "idle",
+  standing,
+  flock,
+  note,
   now,
   children,
 }: {
+  /** The assistant picked for this chat, standing where Pip does. */
+  standing?: ReactNode;
+  /** Other assistants on the composer's edge. */
+  flock?: ReactNode;
+  /** A line under the composer in place of the quick actions. */
+  note?: string | null;
   desk?: Desk;
   greeting?: string;
   /** The plate that pictures the greeting: where the long plate comes to rest. The windmill when left out. */
@@ -139,7 +148,7 @@ export function HomeView({
             fontSize: greeting.length > 46 ? "clamp(30px, 3.4vw, 40px)" : "clamp(36px, 4.6vw, 54px)",
             // Leaves the composer's right corner to Pip.
             pr: 13,
-            mb: 2.75,
+            mb: flock ? 9.5 : 2.75,
             textWrap: "balance",
             fontWeight: 500,
             lineHeight: 1.08,
@@ -149,13 +158,19 @@ export function HomeView({
         >
           {greeting}
         </Typography>
-        <Box sx={{ position: "relative", "& > :not(.home-perch)": { px: "0 !important", pb: "0 !important" } }}>
+        <Box sx={{ position: "relative", "& > :not(.home-perch, .home-flock)": { px: "0 !important", pb: "0 !important" } }}>
           <Box className="home-perch" data-testid="home-pip" data-pip={pip} sx={{ position: "absolute", right: 28, bottom: "calc(100% - 13px)", zIndex: 1, display: "flex", pointerEvents: "none" }}>
-            <Pip state={pip} size={80} />
+            {standing ?? <Pip state={pip} size={80} />}
           </Box>
+          {flock && (
+            <Box className="home-flock" sx={{ position: "absolute", left: 12, right: 124, bottom: "calc(100% - 8px)", zIndex: 1, display: "flex" }}>
+              {flock}
+            </Box>
+          )}
           {composer}
         </Box>
-        {actions.length > 0 && (
+        {note && <Typography sx={{ mt: 1.75, mb: 1, px: 0.5, fontSize: 14, color: "var(--oh-label-2)" }}>{note}</Typography>}
+        {!note && actions.length > 0 && (
           <Box component="nav" aria-label="Quick actions" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1.5, mb: 1, ml: -1 }}>
             {actions.map((a) => (
               <Box

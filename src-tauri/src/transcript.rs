@@ -292,6 +292,7 @@ mod tests {
     fn msg(id: &str, role: &str, content: &str) -> Message {
         Message {
             attachments: None,
+            speaker: None,
             id: id.into(),
             conversation_id: "c".into(),
             role: role.into(),
