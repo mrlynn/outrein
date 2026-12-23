@@ -41,7 +41,7 @@ describe("Sidebar", () => {
 
   it("activates a Lab section with Space and does not nest the Lab nav", async () => {
     const user = userEvent.setup();
-    const onSection = renderSidebar("explore");
+    const onSection = renderSidebar("test");
     const lab = screen.getByRole("navigation", { name: "Lab" });
     expect(lab.parentElement?.closest("nav")).toBeNull();
     screen.getByRole("button", { name: "Compare" }).focus();
@@ -91,13 +91,90 @@ describe("Sidebar", () => {
 
   it("opens and closes Model Lab", async () => {
     const user = userEvent.setup();
-    localStorage.removeItem("outrein.labOpen");
+    localStorage.removeItem("outrein.labKeptOpen");
     renderSidebar("chat");
     const toggle = screen.getByRole("button", { name: "Model Lab" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
     await user.click(toggle);
     expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+  });
+
+  it("folds Model Lab away after leaving a Lab screen, unless it was opened by hand", async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem("outrein.labKeptOpen");
+    const at = (section: Section) => (
+      <StaticFeatures lab>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          status={status}
+          section={section}
+          onSection={() => {}}
+        />
+      </StaticFeatures>
+    );
+    const { rerender } = render(at("compare"));
+    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+    rerender(at("chat"));
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    // Opened by hand, it stays through a visit.
+    await user.click(screen.getByRole("button", { name: "Model Lab" }));
+    rerender(at("compare"));
+    rerender(at("chat"));
+    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+    // Folded by hand on a Lab screen, it stays folded.
+    rerender(at("compare"));
+    await user.click(screen.getByRole("button", { name: "Model Lab" }));
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    rerender(at("chat"));
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+  });
+
+  it("lists the five projects used last and the open one, and folds the rest", async () => {
+    const user = userEvent.setup();
+    const projects = ["A", "B", "C", "D", "E", "F", "G"].map((name, i) => ({
+      id: name,
+      name: `Project ${name}`,
+      instructions: "",
+      goal: "",
+      starters: [],
+      workspace: null,
+      model: null,
+      files: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: `2026-01-0${i + 1}T00:00:00Z`,
+    }));
+    render(
+      <Sidebar
+        conversations={[]}
+        selectedId={null}
+        search=""
+        onSearch={() => {}}
+        onSelect={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onOpenSettings={() => {}}
+        status={status}
+        section="chat"
+        onSection={() => {}}
+        projects={projects}
+        activeProjectId="A"
+        onOpenProject={() => {}}
+      />,
+    );
+    const names = () => screen.getAllByRole("button", { name: /^Project / }).map((b) => b.textContent);
+    expect(names()).toEqual(["Project A", "Project D", "Project E", "Project F", "Project G"]);
+    await user.click(screen.getByRole("button", { name: "2 more" }));
+    expect(names()).toHaveLength(7);
+    await user.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(names()).toHaveLength(5);
   });
 
   it("starts a new chat from the button", async () => {
