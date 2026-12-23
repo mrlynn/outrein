@@ -582,7 +582,7 @@ export function NightMap({ map, onOpenChat, onShowProposal, still: stillAsked }:
       >
         {hovered && hovered.kind !== "you" ? (
           <>
-            <Typography sx={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: hovered.kind === "memory" ? "var(--oh-accent)" : "var(--oh-label-2)" }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, color: hovered.kind === "memory" ? "var(--oh-accent)" : "var(--oh-label-2)" }}>
               {KIND_LABEL[hovered.kind]}
               {tipText?.where && hovered.kind !== "project" ? ` · ${tipText.where}` : ""}
             </Typography>

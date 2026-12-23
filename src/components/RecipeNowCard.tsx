@@ -41,7 +41,7 @@ export function RecipeNowCard({
         gap: 1.1,
       }}
     >
-      <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
         {state.eyebrow}
       </Typography>
       <Typography sx={{ fontSize: 18, lineHeight: 1.4, letterSpacing: "-0.015em" }}>{state.sentence}</Typography>

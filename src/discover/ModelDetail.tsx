@@ -523,7 +523,7 @@ function Frame({
   }
   return (
     <Box component="section" aria-label={title} sx={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: "auto", px: 4, pt: 2, pb: 6 }}>
-      <Typography component="h2" sx={{ fontSize: 26, fontWeight: 600, letterSpacing: "-0.02em", lineHeight: 1.2, mb: 2, overflowWrap: "anywhere" }}>
+      <Typography component="h2" className="oh-display" sx={{ fontSize: 28, fontWeight: 600, letterSpacing: "-0.02em", lineHeight: 1.2, mb: 2, overflowWrap: "anywhere" }}>
         {title}
       </Typography>
       {children}

@@ -31,7 +31,7 @@ interface Props {
 
 const STATUS: Record<GoalStatus, { label: string; tone: string }> = {
   ready: { label: "Ready", tone: "var(--oh-label-2)" },
-  running: { label: "Working", tone: "var(--oh-accent)" },
+  running: { label: "Working", tone: "var(--oh-lamp)" },
   passed: { label: "Check passed", tone: "var(--oh-green)" },
   stopped: { label: "Stopped", tone: "var(--oh-label-2)" },
   budget: { label: "Out of budget", tone: "var(--oh-orange)" },

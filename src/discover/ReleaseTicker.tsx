@@ -85,22 +85,22 @@ export function ReleaseTicker({
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
       sx={{
-        mt: 4,
-        pt: 3,
+        mt: 1.5,
+        pt: 2,
         borderTop: "1px solid var(--oh-separator)",
         display: "flex",
         alignItems: "flex-start",
         gap: 2,
       }}
     >
-      <SparkIcon sx={{ fontSize: 24, color: "var(--oh-accent)", mt: 0.25 }} />
+      <SparkIcon sx={{ fontSize: 22, color: "var(--oh-label-2)", mt: 0.25 }} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--oh-accent)" }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
             New open models
           </Typography>
           {unseen > 0 && (
-            <Typography component="span" sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-label-2)" }}>
+            <Typography component="span" sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-lamp)" }}>
               {unseen} since you last looked
             </Typography>
           )}

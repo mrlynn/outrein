@@ -413,7 +413,7 @@ function Nights({ onOpenChat, onSleep, onChanged, initialNight, fixture, stillMa
               <PipScene scene="journal" size={76} />
               <Box sx={{ flex: 1 }}>
                 <Typography sx={{ ...EYEBROW_SX }}>{nightTitle(n)}</Typography>
-                <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>
+                <Typography component="h1" sx={{ fontSize: 42, lineHeight: 1.1, mt: 0.5 }}>
                   {greeting(n)}
                 </Typography>
                 <Typography sx={{ fontSize: 18, mt: 0.75, lineHeight: 1.55, color: "var(--oh-label-2)" }}>{n.summary || n.error || ""}</Typography>

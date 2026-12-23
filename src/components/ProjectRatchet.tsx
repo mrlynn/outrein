@@ -445,7 +445,7 @@ function Interview({
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Box sx={{ py: 0.75, borderTop: "1px solid var(--oh-separator)", fontSize: 14, lineHeight: 1.45, overflowWrap: "anywhere" }}>
-      <Box sx={{ color: "var(--oh-label-2)", fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", mb: 0.25 }}>{label}</Box>
+      <Box sx={{ color: "var(--oh-label-2)", fontSize: 13, fontWeight: 600, mb: 0.25 }}>{label}</Box>
       <Box>{children}</Box>
     </Box>
   );

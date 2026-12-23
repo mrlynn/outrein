@@ -9,7 +9,7 @@ import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
 
 const STATES: Record<ThreadState, { label: string; colour: string }> = {
   draft: { label: "Draft task", colour: "var(--oh-label-2)" },
-  working: { label: "Working", colour: "var(--oh-accent)" },
+  working: { label: "Working", colour: "var(--oh-lamp)" },
   queued: { label: "Queued", colour: "var(--oh-label-3)" },
   review: { label: "Ready for review", colour: "var(--oh-orange)" },
   done: { label: "Done", colour: "var(--oh-green)" },

@@ -69,7 +69,7 @@ export function KnowledgeBrowser({ fixture, onOpenChat, onOpenNight, onOpenProje
   const detailsPanel = (<Box component="section" aria-label="Knowledge details" sx={{ ...CARD_SX, minWidth: 0, alignSelf: 'start', overflowWrap: 'anywhere' }}>
               {!detailEntry ? <Typography sx={{ fontStyle: 'italic' }}>Select a record to read its provenance and follow its connections.</Typography> : <>
                 <Typography sx={EYEBROW_SX}>{detailEntry.kind} · {detailEntry.status}</Typography>
-                <Typography component="h2" sx={{ fontFamily: 'Georgia, serif', fontSize: 23, my: 1.5 }}>{detailEntry.text || 'No summary recorded'}</Typography>
+                <Typography component="h2" sx={{ fontFamily: 'var(--oh-font-display)', fontSize: 23, my: 1.5 }}>{detailEntry.text || 'No summary recorded'}</Typography>
                 {detailEntry.reason && <Typography sx={{ mb: 1 }}>{detailEntry.reason}</Typography>}
                 <Typography sx={{ fontSize: 13, color: 'var(--oh-label-2)' }}>Recorded / last seen: {date(detailEntry.date)}</Typography>
                 {detailEntry.confidence != null && <Typography sx={{ fontSize: 13 }}>Recorded confidence: {Math.round(detailEntry.confidence * 100)}% · Seen {detailEntry.seenCount} times</Typography>}
@@ -101,7 +101,7 @@ export function KnowledgeBrowser({ fixture, onOpenChat, onOpenNight, onOpenProje
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
         <Box>
           <Typography sx={EYEBROW_SX}>Dream Observatory · {fixture ? 'Preview collection' : 'Live knowledge'}</Typography>
-          <Typography component="h1" sx={{ fontFamily: 'Georgia, serif', fontSize: graphMode ? 26 : 34, mt: .5 }}>{graphMode ? 'Follow a thread of thought' : 'What the nights have taught us'}</Typography>
+          <Typography component="h1" sx={{ fontFamily: 'var(--oh-font-display)', fontSize: graphMode ? 26 : 34, mt: .5 }}>{graphMode ? 'Follow a thread of thought' : 'What the nights have taught us'}</Typography>
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
           <Button aria-pressed={graphMode} variant={graphMode ? 'contained' : 'outlined'} onClick={() => { setGraphMode(true); setContext(false); }}>Knowledge graph</Button>
@@ -142,7 +142,7 @@ export function KnowledgeBrowser({ fixture, onOpenChat, onOpenNight, onOpenProje
               <TextField select size="small" label="Context window" value={window} onChange={e => setWindow(Number(e.target.value))}>{[8192, 32768, 65536, 131072].map(n => <MenuItem key={n} value={n}>{n.toLocaleString()} tokens</MenuItem>)}</TextField>
             </Stack>) : undefined} key={`${revision}:${project}:${window}`} graph={exploration} example={!!fixture} onOpenChat={onOpenChat} onOpenNight={onOpenNight} onOpenProject={onOpenProject} />
         </> : context ? <Box sx={CARD_SX}>
-          <Typography component="h2" sx={{ fontFamily: 'Georgia, serif', fontSize: 24 }}>The knowledge carried into a chat</Typography>
+          <Typography component="h2" sx={{ fontFamily: 'var(--oh-font-display)', fontSize: 24 }}>The knowledge carried into a chat</Typography>
           <Typography sx={{ my: 1 }}>Approved memories and the sleep note can enter the prompt. Project briefs and the wiki index enter when applicable; full wiki pages and facts can be retrieved with tools. Kept cross-project ideas enter chats in their cited projects with supporting evidence and uncertainty, within the context budget. Ideas with outdated evidence, pending ideas, pending memories, chat digests, and unreviewed suggested connections are not automatically added.</Typography>
           <Typography sx={{ color: 'var(--oh-label-2)', mb: 2 }}>This is a current preview of knowledge layers using the same prompt builders as chat. It is not a transcript of a past request. The selected model’s window, tools, skills, and conversation change the final context.</Typography>
           <TextField select size="small" label="Context window for preview" value={window} onChange={e => setWindow(Number(e.target.value))} sx={{ minWidth: 220, mb: 2 }}>

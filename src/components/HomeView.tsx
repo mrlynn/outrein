@@ -46,14 +46,15 @@ const HomePlateView = memo(function HomePlate({ plate, now, paper }: { paper?: P
       foreground={paper ? period => <Hamlet lots={paper.lots} period={period} /> : undefined}
       busy={busy}
       reveal={reveal}
-      sx={{ mx: { xs: 0, md: -4 }, mb: 1 }}
+      sx={{ WebkitMaskImage: "none", maskImage: "none" }}
     />
   );
 });
 
 /**
- * The new-chat screen: an engraved plate, a greeting, the composer in the middle
- * of the page, a few quick actions, and what the last night of sleep turned up.
+ * The new-chat screen: the engraved land from edge to edge, a greeting, the
+ * composer with Pip standing on it, a few quick actions, what the last night of
+ * sleep turned up, and the morning paper.
  */
 export function HomeView({
   desk,
@@ -83,7 +84,7 @@ export function HomeView({
   pip?: PipState;
   /** The time the plate's light follows; the clock when left out (the preview sets it). */
   now?: Date;
-  /** Notes shown above the plate, such as an error. */
+  /** Notes shown above the greeting, such as an error. */
   children?: ReactNode;
 }) {
   const live = !!desk && !now;
@@ -103,13 +104,27 @@ export function HomeView({
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
       <Box
+        sx={{
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "flex-end",
+          overflow: "hidden",
+          maxHeight: "44vh",
+          // The land runs edge to edge and sinks into the paper at your feet.
+          WebkitMaskImage: "linear-gradient(180deg, #000 78%, transparent 100%)",
+          maskImage: "linear-gradient(180deg, #000 78%, transparent 100%)",
+        }}
+      >
+        <HomePlateView plate={plate} now={date} paper={paper} />
+      </Box>
+      <Box
         component="main"
         sx={{
           width: "100%",
           maxWidth: 820,
           mx: "auto",
           px: 6,
-          pt: "max(24px, 5vh)",
+          pt: 2.5,
           pb: 6,
           boxSizing: "border-box",
           display: "flex",
@@ -117,30 +132,31 @@ export function HomeView({
         }}
       >
         {children}
-        <HomePlateView plate={plate} now={date} paper={paper} />
-        {desk && paper && <Chronicle desk={desk} paper={paper} date={date} />}
-        <Box sx={{ display: "flex", alignItems: "center", gap: 2, mt: 2, mb: 3.5 }}>
-        <Box className="home-perch" data-testid="home-pip" data-pip={pip} sx={{ display: "flex", flexShrink: 0, ml: "-6px" }}>
-          <Pip state={pip} size={48} />
-        </Box>
         <Typography
           component="h1"
           sx={{
             // Long greetings (a thread's title, a night's news) step down a size so they stay at two lines.
-            fontSize: greeting.length > 46 ? "clamp(28px, 3.2vw, 38px)" : "clamp(32px, 4.2vw, 48px)",
+            fontSize: greeting.length > 46 ? "clamp(30px, 3.4vw, 40px)" : "clamp(36px, 4.6vw, 54px)",
+            // Leaves the composer's right corner to Pip.
+            pr: 13,
+            mb: 2.75,
             textWrap: "balance",
             fontWeight: 500,
-            lineHeight: 1.1,
-            letterSpacing: "-0.015em",
+            lineHeight: 1.08,
+            letterSpacing: "-0.022em",
             color: "var(--oh-label)",
           }}
         >
           {greeting}
         </Typography>
+        <Box sx={{ position: "relative", "& > :not(.home-perch)": { px: "0 !important", pb: "0 !important" } }}>
+          <Box className="home-perch" data-testid="home-pip" data-pip={pip} sx={{ position: "absolute", right: 28, bottom: "calc(100% - 13px)", zIndex: 1, display: "flex", pointerEvents: "none" }}>
+            <Pip state={pip} size={80} />
+          </Box>
+          {composer}
         </Box>
-        <Box sx={{ "& > *": { px: "0 !important", pb: "0 !important" } }}>{composer}</Box>
         {actions.length > 0 && (
-          <Box component="nav" aria-label="Quick actions" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 2, ml: -1 }}>
+          <Box component="nav" aria-label="Quick actions" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1.5, mb: 1, ml: -1 }}>
             {actions.map((a) => (
               <Box
                 key={a.id}
@@ -173,13 +189,14 @@ export function HomeView({
         )}
         {news}
         {dream && <Teaser eyebrow="Dream Journal" icon={<MoonIcon />} t={dream} />}
-        {ratchet && <Teaser eyebrow="Ratchet" icon={<RatchetIcon />} t={ratchet} tight={!!dream} />}
+        {ratchet && <Teaser eyebrow="Ratchet" icon={<RatchetIcon />} t={ratchet} />}
+        {desk && paper && <Box sx={{ mt: 1.5 }}><Chronicle desk={desk} paper={paper} date={date} /></Box>}
       </Box>
     </Box>
   );
 }
 
-function Teaser({ eyebrow, icon, t, tight = false }: { eyebrow: string; icon: ReactNode; t: DreamTeaser; tight?: boolean }) {
+function Teaser({ eyebrow, icon, t }: { eyebrow: string; icon: ReactNode; t: DreamTeaser }) {
   return (
     <Box
       component="button"
@@ -187,8 +204,8 @@ function Teaser({ eyebrow, icon, t, tight = false }: { eyebrow: string; icon: Re
       onClick={t.onOpen}
       aria-label={`${eyebrow}: ${t.line}`}
       sx={{
-        mt: tight ? 1 : 4,
-        pt: tight ? 2 : 3,
+        mt: 1.5,
+        pt: 2,
         pb: 1,
         px: 0,
         display: "flex",
@@ -202,7 +219,7 @@ function Teaser({ eyebrow, icon, t, tight = false }: { eyebrow: string; icon: Re
         font: "inherit",
         textAlign: "left",
         cursor: "pointer",
-        "& > svg:first-of-type": { fontSize: 24, color: "var(--oh-accent)", mt: 0.25 },
+        "& > svg:first-of-type": { fontSize: 22, color: "var(--oh-label-2)", mt: 0.25 },
         "&:hover .oh-dream-arrow": { transform: "translateX(3px)", color: "var(--oh-accent)" },
         "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)", outlineOffset: 4 },
       }}
@@ -211,11 +228,9 @@ function Teaser({ eyebrow, icon, t, tight = false }: { eyebrow: string; icon: Re
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography
           sx={{
-            fontSize: 12,
-            fontWeight: 700,
-            letterSpacing: "0.16em",
-            textTransform: "uppercase",
-            color: "var(--oh-accent)",
+            fontSize: 13,
+            fontWeight: 600,
+            color: "var(--oh-label-2)",
           }}
         >
           {eyebrow}

@@ -643,7 +643,7 @@ function Fold({ title, defaultOpen, children }: { title: string; defaultOpen: bo
 function MessageBlock({ message }: { message: TraceMessage }) {
   return (
     <Box sx={{ px: 1, py: 0.75, borderRadius: "var(--oh-radius-xs)", bgcolor: "var(--oh-code)" }}>
-      <Typography sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.35 }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.35 }}>
         {message.role}
         {message.tool_name ? ` · ${message.tool_name}` : ""}
       </Typography>
@@ -970,7 +970,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function QuietHeading({ children }: { children: ReactNode }) {
   return (
-    <Typography component="h3" sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.6 }}>
+    <Typography component="h3" sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.6 }}>
       {children}
     </Typography>
   );

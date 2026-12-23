@@ -278,7 +278,7 @@ function ActionCard({ a, onAnswer, onOpenThread }: { a: DeskAction; onAnswer: (a
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
         <Icon sx={{ fontSize: 17, color: a.status === "failed" ? "var(--oh-red)" : "var(--oh-label-2)" }} />
-        <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: "var(--oh-label-2)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+        <Typography component="span" sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" }}>
           {actionLabel(a)}
         </Typography>
         {a.status === "dismissed" && <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>· dismissed</Typography>}

@@ -44,7 +44,7 @@ export function FailureAtlas({ failure }: { failure: FailureRecord }) {
 function AtlasPane({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Box>
-      <Typography component="h3" sx={{ fontSize: 12, fontWeight: 650, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.4 }}>
+      <Typography component="h3" sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)", mb: 0.4 }}>
         {title}
       </Typography>
       <Box

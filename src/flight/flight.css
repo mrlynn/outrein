@@ -6,7 +6,7 @@
   font-size: 14px;
 }
 .flight header { display:flex; align-items:center; padding: 10px 16px; gap:10px; font-variant-numeric:tabular-nums }
-.flight strong { font: 500 26px Georgia, serif }
+.flight strong { font: 500 26px var(--oh-font-display) }
 .flight header strong { margin-right:auto }
 .flight-field { position:relative; touch-action:none; cursor:pointer; isolation:isolate; overflow:hidden; border-block:1px solid var(--oh-separator); background:linear-gradient(var(--oh-accent-soft), transparent 60%) }
 .flight-field > svg { position:relative; width:100%; display:block }

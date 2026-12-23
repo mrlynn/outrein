@@ -23,7 +23,7 @@ export function StoryMap({ map }: { map: StanzaMap }) {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
       <Box>
-        <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.75 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.75 }}>
           Movements
         </Typography>
         <Box sx={{ display: "flex", gap: 0.75, minHeight: 44 }}>
@@ -60,7 +60,7 @@ export function StoryMap({ map }: { map: StanzaMap }) {
 
       {threads.length > 0 && stanzas.length > 0 && (
         <Box sx={{ overflowX: "auto" }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 0.75 }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.75 }}>
             Threads
           </Typography>
           <Box

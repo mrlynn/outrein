@@ -152,7 +152,7 @@ export function RecipeOverview({
         </Box>
       </Box>
 
-      <Typography sx={{ fontSize: 12.5, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 1.25 }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1.25 }}>
         What you will do
       </Typography>
       <Box component="ol" aria-label="Stages" sx={{ m: 0, p: 0, listStyle: "none", mb: 2.5 }}>
@@ -186,7 +186,7 @@ export function RecipeOverview({
         </Typography>
       </Box>
 
-      <Typography sx={{ fontSize: 12.5, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--oh-label-2)", mb: 1.25 }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1.25 }}>
         How do you want to begin?
       </Typography>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 1.25, mb: 2 }}>

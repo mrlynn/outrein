@@ -4,13 +4,16 @@ import type { RatchetCycle, RatchetLogEntry, RatchetLogLine } from "../api";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import { formatWhen } from "../ui/format";
 import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
+import { Pip } from "../art/pip/Pip";
+import { Panorama } from "../art/Panorama";
 import { RatchetLog } from "./RatchetLog";
+import { ScoreRule } from "./ScoreRule";
 import { STATUS_LABEL, changeLine, dayOf, isCode, minutes, scoreLines } from "../ratchet/cycles";
 
 const TONE: Record<string, string> = {
-  kept: "var(--oh-accent)",
+  kept: "var(--oh-lamp)",
   applied: "var(--oh-accent)",
-  running: "var(--oh-accent)",
+  running: "var(--oh-lamp)",
   rejected: "var(--oh-label-2)",
   discarded: "var(--oh-label-3)",
   stopped: "var(--oh-label-3)",
@@ -35,7 +38,7 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
           disabled={!onOpenProject}
           onClick={() => onOpenProject?.(c.projectId)}
           aria-label={`Open ${project}`}
-          sx={{ ml: -0.75, mb: 0.25, minHeight: 0, py: 0.125, fontSize: 14, fontWeight: 600, "&.Mui-disabled": { color: "var(--oh-label)" } }}
+          sx={{ p: 0, mb: 0.25, minHeight: 0, "&:hover": { bgcolor: "transparent", textDecoration: "underline" }, fontSize: 14, fontWeight: 600, "&.Mui-disabled": { color: "var(--oh-label)" } }}
         >
           {project}
         </Button>
@@ -46,13 +49,14 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
           {[formatWhen(c.startedAt), c.lane, minutes(c.seconds)].filter(Boolean).join(" · ")}
         </Typography>
       </Box>
-      <Typography sx={{ fontSize: compact ? 15 : 16, fontWeight: 600, mt: 0.25, color: quiet ? "var(--oh-label-2)" : "var(--oh-label)" }}>{c.itemTitle}</Typography>
+      <Typography className={compact ? undefined : "oh-display"} sx={{ fontSize: compact ? 15 : quiet ? 17 : 22, fontWeight: 600, lineHeight: 1.25, mt: 0.25, color: quiet ? "var(--oh-label-2)" : "var(--oh-label)" }}>{c.itemTitle}</Typography>
       {!compact && c.hypothesis.trim() && (
         <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mt: 0.25, lineHeight: 1.45 }}>{c.hypothesis}</Typography>
       )}
-      {scores.length > 0 && (
+      {!compact && scores.map((s) => s.rule && <ScoreRule key={s.text} rule={s.rule} heldOut={s.heldOut} quiet={quiet} />)}
+      {scores.some((s) => compact || !s.rule) && (
         <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap", mt: 0.75 }}>
-          {scores.map((s) => (
+          {scores.filter((s) => compact || !s.rule).map((s) => (
             <Chip
               key={s.text}
               size="small"
@@ -92,7 +96,7 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
       )}
       {c.result.trim() && <Typography sx={{ fontSize: 13.5, mt: 0.5, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{c.result}</Typography>}
       <Box sx={{ display: "flex", gap: 1, mt: actions ? 1 : 0.25, alignItems: "center" }}>
-        <Button size="small" color="inherit" aria-expanded={showLog} onClick={() => setShowLog(!showLog)} sx={{ ml: -0.75, mr: "auto", color: "var(--oh-label-2)" }}>
+        <Button size="small" color="inherit" aria-expanded={showLog} onClick={() => setShowLog(!showLog)} sx={{ ml: -1.75, mr: "auto", color: "var(--oh-label-2)" }}>
           {showLog ? "Hide Log" : "Show Log"}
         </Button>
         {actions}
@@ -116,8 +120,8 @@ export function byDay<T extends { startedAt: string }>(entries: T[]): [string, T
 
 /**
  * The Ratchet logbook: what is running now, on which project, then every
- * cycle from every project, newest first, grouped by day. Lives as a tab of
- * the Dream Journal, which loads the entries. `logFixtures` are fixed logs
+ * change waiting for a decision, then the rest, newest first, grouped by day.
+ * Lives as a tab of the Dream Journal, which loads the entries. `logFixtures` are fixed logs
  * for the preview and tests; without them logs are read from disk.
  */
 export function RatchetLogbook({ entries, logFixtures, onOpenProject }: { entries: RatchetLogEntry[]; logFixtures?: Record<string, RatchetLogLine[]>; onOpenProject?: (id: string) => void }) {
@@ -138,47 +142,65 @@ export function RatchetLogbook({ entries, logFixtures, onOpenProject }: { entrie
   const running = entries.find((e) => e.status === "running");
   const past = entries.filter((e) => e !== running);
   const kept = entries.filter((e) => e.status === "kept");
+  const waiting = past.filter((e) => e.status === "kept");
+  const rest = past.filter((e) => e.status !== "kept");
+  const entry = (e: RatchetLogEntry, actions?: ReactNode) => (
+    <CycleEntry hideStatus={e.status === "kept"} key={e.id} c={e} project={e.projectName} logFixture={logOf(e.id)} onOpenProject={onOpenProject} actions={actions} />
+  );
   return (
     <Box sx={{ flex: 1, overflowY: "auto" }}>
-      <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 3, pb: 5 }}>
-        <Typography sx={EYEBROW_SX}>Ratchet</Typography>
-        <Typography component="h1" sx={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.015em", lineHeight: 1.2, mt: 0.5 }}>
+      <Box sx={{ height: 176, overflow: "hidden", display: "flex", alignItems: "flex-end", WebkitMaskImage: "linear-gradient(180deg, #000 62%, transparent 100%)", maskImage: "linear-gradient(180deg, #000 62%, transparent 100%)" }}>
+        <Panorama time="night" at="village" reveal={false} drift={3} sx={{ WebkitMaskImage: "none", maskImage: "none" }} />
+      </Box>
+      <Box sx={{ maxWidth: 820, mx: "auto", px: 4, pt: 1.5, pb: 5 }}>
+        <Typography component="h1" sx={{ fontSize: 42, lineHeight: 1.1 }}>
           Logbook
         </Typography>
-        <Typography sx={{ fontSize: 18, mt: 0.75, lineHeight: 1.55, color: "var(--oh-label-2)" }}>
+        <Typography sx={{ fontSize: 17, mt: 0.75, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
           {kept.length
-            ? `${kept.length} change${kept.length === 1 ? "" : "s"} waiting for your review. Apply or discard them on the project page.`
-            : "Nothing waiting for review. Every cycle from every project, kept or not, is below."}
+            ? `${kept.length} change${kept.length === 1 ? " is" : "s are"} waiting for you. Keep what you like.`
+            : "Nothing waiting for review. Everything Ratchet has tried is below."}
         </Typography>
-        {kept.length > 0 && onOpenProject && (
-          <Box sx={{ display: "flex", gap: 1, mt: 1.5, flexWrap: "wrap" }}>
-            {[...new Map(kept.map((k) => [k.projectId, k.projectName])).entries()].map(([id, name]) => (
-              <Button key={id} size="small" variant="outlined" onClick={() => onOpenProject(id)}>
-                Review in {name || "the project"}
-              </Button>
-            ))}
-          </Box>
-        )}
         {running && (
-          <Box component="section" aria-label="Running now" sx={{ mt: 4 }}>
+          <Box component="section" aria-label="Running now" sx={{ mt: 3 }}>
             <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 1 }}>
               Running now on {running.projectName || "a project"}
             </Typography>
-            <Box sx={{ ...CARD_SX, py: 0.5 }}>
-              <CycleEntry key={running.id} c={running} project={running.projectName} logFixture={logOf(running.id)} onOpenProject={onOpenProject} />
+            <Box sx={{ ...CARD_SX, px: 2.5, py: 1, display: "flex", gap: 2.5, backgroundImage: "radial-gradient(circle at 52px 56px, var(--oh-lamp-soft), transparent 150px)" }}>
+              <Box sx={{ pt: 1.5, flexShrink: 0 }}>
+                <Pip state="working" size={64} />
+              </Box>
+              <Box sx={{ flex: 1, minWidth: 0 }}>{entry(running)}</Box>
             </Box>
           </Box>
         )}
-        {byDay(past).map(([day, list]) => (
-          <Box component="section" key={day} aria-label={day} sx={{ mt: 4 }}>
+        {waiting.length > 0 && (
+          <Box component="section" aria-label="Waiting for you" sx={{ mt: 4 }}>
             <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 1 }}>
-              {day}
+              Waiting for you
             </Typography>
-            <Box sx={{ ...CARD_SX, py: 0.5, "& > article + article": { borderTop: "0.5px solid var(--oh-separator)" } }}>
-              {list.map((e) => (
-                <CycleEntry key={e.id} c={e} project={e.projectName} logFixture={logOf(e.id)} onOpenProject={onOpenProject} />
+            <Box sx={{ display: "grid", gap: 1.5 }}>
+              {waiting.map((e) => (
+                <Box key={e.id} sx={{ ...CARD_SX, px: 2.5, py: 1 }}>
+                  {entry(
+                    e,
+                    onOpenProject && (
+                      <Button variant="contained" onClick={() => onOpenProject(e.projectId)}>
+                        Review
+                      </Button>
+                    ),
+                  )}
+                </Box>
               ))}
             </Box>
+          </Box>
+        )}
+        {byDay(rest).map(([day, list]) => (
+          <Box component="section" key={day} aria-label={day} sx={{ mt: 4 }}>
+            <Typography component="h2" sx={{ ...EYEBROW_SX, mb: 0.5 }}>
+              {day}
+            </Typography>
+            <Box sx={{ "& > article": { borderTop: "1px solid var(--oh-separator)" } }}>{list.map((e) => entry(e))}</Box>
           </Box>
         ))}
       </Box>

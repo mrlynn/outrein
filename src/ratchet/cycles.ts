@@ -37,6 +37,14 @@ export const STATUS_LABEL: Record<CycleStatus, string> = {
 export const isCode = (c: RatchetCycle) => !!c.goalId;
 export const shortModel = (key: string) => key.replace(/^[^:]+::/, "");
 
+/** What one score rule draws: runs passed before and after, out of the same number. */
+export interface ScoreRuleData {
+  model: string;
+  before: number;
+  after: number;
+  runs: number;
+}
+
 interface ModelLine {
   model: string;
   baseline: { passed: number; runs: number };
@@ -45,7 +53,7 @@ interface ModelLine {
 }
 
 /** "qwen4 5/8 → 7/8" per model, from the cycle's last fitness tier. Mirrors `ratchet::score_lines`. */
-export function scoreLines(c: RatchetCycle): { text: string; better: boolean | null; heldOut: boolean | null }[] {
+export function scoreLines(c: RatchetCycle): { text: string; better: boolean | null; heldOut: boolean | null; rule?: ScoreRuleData }[] {
   // Your own project: one line per command, before and after.
   const f = c.fitness as { kind?: string; deltas?: { text: string; verdict: string }[] } | null;
   if (f && !Array.isArray(f) && f.kind === "commands") {
@@ -60,6 +68,8 @@ export function scoreLines(c: RatchetCycle): { text: string; better: boolean | n
       text: `${shortModel(m.model)} ${b.passed}/${b.runs} → ${k.passed}/${k.runs}`,
       better: k.passed === b.passed ? null : k.passed > b.passed,
       heldOut: m.heldOut ? m.heldOut.ok : null,
+      // A rule compares like with like: both sides must have had the same runs.
+      ...(k.runs > 0 && k.runs === b.runs ? { rule: { model: shortModel(m.model), before: b.passed, after: k.passed, runs: k.runs } } : {}),
     };
   });
 }

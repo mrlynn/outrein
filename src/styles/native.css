@@ -1,5 +1,7 @@
 /*
- * The engraved look: evergreen ink on sea-glass paper, set in the system sans stack.
+ * The engraved look: evergreen ink on sea-glass paper. Titles are set in Source Serif 4,
+ * everything else in the system sans stack. Green is for things you can press; --oh-lamp
+ * (the lit cottage window) marks what is running or waiting for you.
  * Semantic names (label, separator, fill) still mirror AppKit's roles. --oh-accent is
  * the brand green unless Settings › General › "Use the macOS accent color" is on.
  * See docs/plan-engraved-look.md.
@@ -18,7 +20,7 @@
   --oh-radius-lg: 16px;
   --oh-radius-xl: 22px;
   --oh-font: var(--oh-font-ui);
-  --oh-font-display: var(--oh-font-ui);
+  --oh-font-display: "Source Serif 4 Variable", "New York", Georgia, serif;
   --oh-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --oh-type-caption: 12px;
   --oh-type-small: 13px;
@@ -53,6 +55,9 @@
   --oh-menu: rgba(250, 253, 252, 0.9);
   --oh-shadow-pop: 0 0 0 1px rgba(15, 40, 35, 0.08), 0 10px 30px rgba(15, 40, 35, 0.12), 0 2px 6px rgba(15, 40, 35, 0.05);
   --oh-shadow-card: 0 0 0 1px rgba(15, 40, 35, 0.06), 0 1px 2px rgba(15, 40, 35, 0.05), 0 8px 24px rgba(15, 40, 35, 0.05);
+  --oh-lamp: #9a5b00;
+  --oh-lamp-mark: #d98a12;
+  --oh-lamp-soft: rgba(233, 164, 48, 0.14);
   --oh-green: #1f9d55;
   --oh-orange: #c27c0e;
   --oh-red: #c4413a;
@@ -96,6 +101,9 @@
     --oh-menu: rgba(23, 35, 34, 0.94);
     --oh-shadow-pop: 0 0 0 1px rgba(200, 235, 225, 0.1), 0 12px 36px rgba(0, 0, 0, 0.5);
     --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
+    --oh-lamp: #f2bd5c;
+    --oh-lamp-mark: #f2b33d;
+    --oh-lamp-soft: rgba(242, 179, 61, 0.1);
     --oh-green: #4cc38a;
     --oh-orange: #e0a33a;
     --oh-red: #ef6b62;
@@ -203,6 +211,9 @@ html[data-oh-scheme="light"] {
   --oh-menu: rgba(250, 253, 252, 0.9);
   --oh-shadow-pop: 0 0 0 1px rgba(15, 40, 35, 0.08), 0 10px 30px rgba(15, 40, 35, 0.12), 0 2px 6px rgba(15, 40, 35, 0.05);
   --oh-shadow-card: 0 0 0 1px rgba(15, 40, 35, 0.06), 0 1px 2px rgba(15, 40, 35, 0.05), 0 8px 24px rgba(15, 40, 35, 0.05);
+  --oh-lamp: #9a5b00;
+  --oh-lamp-mark: #d98a12;
+  --oh-lamp-soft: rgba(233, 164, 48, 0.14);
   --oh-green: #1f9d55;
   --oh-orange: #c27c0e;
   --oh-red: #c4413a;
@@ -230,6 +241,9 @@ html[data-oh-scheme="dark"] {
   --oh-menu: rgba(23, 35, 34, 0.94);
   --oh-shadow-pop: 0 0 0 1px rgba(200, 235, 225, 0.1), 0 12px 36px rgba(0, 0, 0, 0.5);
   --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
+  --oh-lamp: #f2bd5c;
+  --oh-lamp-mark: #f2b33d;
+  --oh-lamp-soft: rgba(242, 179, 61, 0.1);
   --oh-green: #4cc38a;
   --oh-orange: #e0a33a;
   --oh-red: #ef6b62;
@@ -643,4 +657,13 @@ table,
 @keyframes oh-rays {
   from { opacity: 0; transform: scale(0.82); }
   to { opacity: 1; transform: none; }
+}
+
+/* Titles speak in the engraved serif; everything you operate stays in the system face. */
+h1.MuiTypography-root,
+.oh-display.MuiTypography-root {
+  font-family: var(--oh-font-display);
+  font-optical-sizing: auto;
+  font-weight: 500;
+  letter-spacing: -0.018em;
 }

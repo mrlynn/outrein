@@ -51,10 +51,8 @@ export function SectionHeader({
         sx={{
           flex: 1,
           m: 0,
-          fontSize: typeScale.caption,
+          fontSize: typeScale.small,
           fontWeight: 600,
-          letterSpacing: "0.14em",
-          textTransform: "uppercase",
           color: cssVar.label2,
         }}
       >

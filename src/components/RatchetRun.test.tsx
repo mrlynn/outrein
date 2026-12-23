@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { RatchetRun } from "./RatchetRun";
 import { RatchetLogbook, byDay } from "./RatchetLogbook";
+import { ScoreRule } from "./ScoreRule";
 import { HomeView } from "./HomeView";
 import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RUN_IDLE, RUN_LOGS, LOGBOOK_RUNNING, RUN_NIGHTS, RUN_STATUS } from "../ratchet/fixture";
 import { logNow, logText, took } from "../ratchet/log";
@@ -44,7 +45,7 @@ describe("RatchetRun", () => {
     const review = screen.getByRole("region", { name: "Waiting for you" });
     expect(within(review).getAllByRole("article")).toHaveLength(2);
     const fix = within(review).getByRole("article", { name: "Strip code fences around tool calls" });
-    expect(within(fix).getByText("qwen3.5:9b 41/60 → 49/60")).toBeTruthy();
+    expect(within(fix).getByRole("img", { name: "qwen3.5:9b: 41 of 60 runs passed before, 49 after" })).toBeTruthy();
     await userEvent.click(within(fix).getByRole("button", { name: "Merge Branch" }));
     expect(screen.getByRole("status").textContent).toBe("Merged outrein/ratchet-strip-code-fences into your checkout.");
     const tune = within(screen.getByRole("region", { name: "Waiting for you" })).getByRole("article");
@@ -78,9 +79,12 @@ describe("RatchetLogbook", () => {
     let opened = "";
     render(<RatchetLogbook entries={LOGBOOK} onOpenProject={(id) => (opened = id)} />);
     expect(screen.getAllByRole("article")).toHaveLength(4);
-    expect(screen.getByText(/2 changes waiting for your review/)).toBeTruthy();
+    expect(screen.getByText(/2 changes are waiting for you/)).toBeTruthy();
     expect(screen.getByText(/which is off limits \(bench\/\*\*\)/)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Review in Outrein" }));
+    const waiting = screen.getByRole("region", { name: "Waiting for you" });
+    expect(within(waiting).getAllByRole("article")).toHaveLength(2);
+    expect(within(waiting).getByRole("img", { name: "qwen3.5:9b: 41 of 60 runs passed before, 49 after" })).toBeTruthy();
+    await userEvent.click(within(waiting).getAllByRole("button", { name: "Review" })[0]);
     expect(opened).toBe("p1");
     expect(byDay(LOGBOOK).length).toBe(2);
   });
@@ -110,6 +114,20 @@ describe("RatchetLogbook", () => {
   });
 });
 
+describe("ScoreRule", () => {
+  const ticks = (el: HTMLElement) => el.querySelectorAll("line").length;
+  it("draws a tick for every run and says when held-out tasks got worse", () => {
+    const { container, rerender } = render(<ScoreRule rule={{ model: "qwen4", before: 41, after: 49, runs: 60 }} heldOut={false} />);
+    expect(ticks(container)).toBe(60);
+    expect(screen.getByText("+8")).toBeTruthy();
+    expect(screen.getByText("Held-out tasks got worse.")).toBeTruthy();
+    rerender(<ScoreRule rule={{ model: "qwen4", before: 200, after: 190, runs: 300 }} />);
+    expect(ticks(container)).toBe(100);
+    expect(screen.getByText("\u221210")).toBeTruthy();
+    expect(screen.queryByText("Held-out tasks got worse.")).toBeNull();
+  });
+});
+
 describe("log text", () => {
   it("says what is happening now and copies as text", () => {
     const lines = RUN_LOGS.c4;
@@ -123,7 +141,7 @@ describe("log text", () => {
 
 describe("cycle text", () => {
   it("reads scores, changes and the Home line", () => {
-    expect(scoreLines(CYCLE_REJECTED)).toEqual([{ text: "qwen4 6/6 → 5/6", better: false, heldOut: null }]);
+    expect(scoreLines(CYCLE_REJECTED)).toEqual([{ text: "qwen4 6/6 → 5/6", better: false, heldOut: null, rule: { model: "qwen4", before: 6, after: 5, runs: 6 } }]);
     expect(changeLine(CYCLE_FIX_KEPT)).toBe("2 files: prompt_tools.rs, llmjson.rs");
     expect(changeLine(CYCLE_TUNE_KEPT)).toBe("temperature → 0.2");
     expect(overviewLine(OVERVIEW)).toBe("Ran 3 cycles in the last day, 2 kept. 2 ready for review.");

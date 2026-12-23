@@ -46,7 +46,7 @@ export function SynthesisIdeas({ preview = false, compact = false, onOpenChat, o
   const visible = (ideas ?? []).filter(i => compact ? i.status !== 'dismissed' : !filter || i.status === filter);
   return <Box component="section" aria-label="Nightly synthesis" sx={{ p: compact ? 0 : { xs: 2, md: 4 }, my: compact ? 3 : 0, overflowY: 'auto', flex: 1 }}>
     <Typography sx={EYEBROW_SX}>Dream Observatory · Nightly synthesis</Typography>
-    <Typography component={compact ? 'h3' : 'h1'} sx={{ fontFamily: 'Georgia, serif', fontSize: compact ? 28 : 34, mt: 1 }}>Ideas from the night</Typography>
+    <Typography component={compact ? 'h3' : 'h1'} sx={{ fontFamily: 'var(--oh-font-display)', fontSize: compact ? 28 : 34, mt: 1 }}>Ideas from the night</Typography>
     <Typography sx={{ my: 1, color: 'var(--oh-label-2)' }}>Connections proposed by the sleep model, with saved supporting evidence and an experiment to try. These are hypotheses to review, not established facts.</Typography>
     {preview && <Typography sx={{ fontSize: 13 }}>Illustrative preview idea · review changes here are temporary.</Typography>}
     {!compact && <Stack direction="row" spacing={1} sx={{ my: 2, flexWrap: 'wrap' }}>{[['pending', 'To review'], ['kept', 'Kept'], ['dismissed', 'Dismissed'], ['', 'All']].map(([value, label]) => <Button key={label} variant={filter === value ? 'contained' : 'outlined'} onClick={() => setFilter(value)}>{label}</Button>)}<Button onClick={() => setRevision(n => n + 1)}>Refresh</Button></Stack>}
@@ -55,7 +55,7 @@ export function SynthesisIdeas({ preview = false, compact = false, onOpenChat, o
     {ideas && !visible.length && <Typography sx={{ my: 2 }}>No {filter === 'kept' ? 'kept' : filter === 'dismissed' ? 'dismissed' : 'new'} ideas yet. After a night learns facts across projects, synthesis looks for useful connections. A night may find none.</Typography>}
     <Stack spacing={2} sx={{ mt: 2 }}>{(compact ? visible.slice(0, 3) : visible).map(idea => <Box key={idea.id} sx={CARD_SX}>
       <Typography sx={EYEBROW_SX}>{idea.status} · {new Date(idea.createdAt).toLocaleDateString()}</Typography>
-      <Typography component="h3" sx={{ fontFamily: 'Georgia, serif', fontSize: 24, mt: 1 }}>{idea.title}</Typography>
+      <Typography component="h3" sx={{ fontFamily: 'var(--oh-font-display)', fontSize: 24, mt: 1 }}>{idea.title}</Typography>
       <Typography sx={{ mt: 1 }}>{idea.explanation}</Typography>
       <Typography sx={{ mt: 1.5 }}><strong>Try this:</strong> {idea.action}</Typography>
       <Typography sx={{ mt: 1, fontStyle: 'italic', color: 'var(--oh-label-2)' }}>{idea.caveat}</Typography>
@@ -80,7 +80,7 @@ export function SynthesisIdeas({ preview = false, compact = false, onOpenChat, o
       {!compact && <Typography sx={{ fontSize: 12, mt: 1 }}>Kept ideas and their supporting evidence enter future chats in the cited projects, within the context budget. Outdated evidence is excluded. Dismiss an idea to stop including it on the next message.</Typography>}
     </Box>)}</Stack>
     <Dialog open={!!taskIdea} onClose={() => { if (!busy) setTaskIdea(null); }} fullWidth maxWidth="sm">
-      <DialogTitle sx={{ fontFamily: 'Georgia, serif' }}>Turn kept idea into a task</DialogTitle>
+      <DialogTitle sx={{ fontFamily: 'var(--oh-font-display)' }}>Turn kept idea into a task</DialogTitle>
       <DialogContent>
         <Typography sx={{ mb: 2 }}>Save a draft task in a cited project. It will wait until you choose Run Now.</Typography>
         {taskError && <Alert severity="error">{taskError}</Alert>}

@@ -118,7 +118,7 @@ export function ProveView({ models, fixture, offline = false }: Props) {
         Each chosen model runs the same tasks twice: Baseline, with the adaptive harness off, and Adaptive, with today's defaults. A gap inside the noise is called no clear difference.
       </Typography>
       {fixture && (
-        <Typography sx={{ fontSize: 13, fontWeight: 650, letterSpacing: "0.08em", textTransform: "uppercase", color: cssVar.accent, mb: 1 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 650, color: "var(--oh-label-2)", mb: 1 }}>
           Sample preview, not a real run
         </Typography>
       )}

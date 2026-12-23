@@ -151,7 +151,7 @@ export function makeTheme(accent?: string | null) {
       body1: { fontSize: typeScale.body, lineHeight: 1.5 },
       body2: { fontSize: typeScale.small, lineHeight: 1.45 },
       caption: { fontSize: typeScale.caption },
-      overline: { fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", lineHeight: 1.2, fontVariantCaps: "all-small-caps" },
+      overline: { fontSize: typeScale.small, fontWeight: 600, letterSpacing: 0, lineHeight: 1.2, textTransform: "none" },
       button: { fontSize: 14, fontWeight: 500, textTransform: "none" },
     },
     transitions: {
@@ -245,10 +245,8 @@ export function makeTheme(accent?: string | null) {
       MuiListSubheader: {
         styleOverrides: {
           root: {
-            fontSize: 11.5,
+            fontSize: 12.5,
             fontWeight: 600,
-            letterSpacing: "0.12em",
-            fontVariantCaps: "all-small-caps",
             lineHeight: "24px",
             padding: "4px 10px 0",
             color: "var(--oh-label-2)",

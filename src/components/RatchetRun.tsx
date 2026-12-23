@@ -155,7 +155,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, onOpenRatchet, 
           <Chip
             size="small"
             label={chip}
-            sx={{ height: 22, fontSize: 12, fontWeight: 600, bgcolor: "var(--oh-fill)", color: s.active ? "var(--oh-accent)" : "var(--oh-label-2)" }}
+            sx={{ height: 22, fontSize: 12, fontWeight: 600, bgcolor: "var(--oh-fill)", color: s.active ? "var(--oh-lamp)" : "var(--oh-label-2)" }}
           />
         )}
       </Box>

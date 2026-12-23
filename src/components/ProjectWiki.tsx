@@ -14,7 +14,7 @@ import { Vignette } from "../art/Engraving";
 import { CARD_SX, CARD_TITLE_SX, EYEBROW_SX } from "../ui/surfaces";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
-const GROUP_SX = { fontSize: 11.5, fontWeight: 600, color: "var(--oh-label-3)", textTransform: "uppercase", letterSpacing: "0.12em" } as const;
+const GROUP_SX = { fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)" } as const;
 
 /** What "Check the wiki" asks the model to do: Karpathy's lint pass. */
 export const LINT_PROMPT =

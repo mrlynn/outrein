@@ -354,7 +354,7 @@ export function SleepScreen({ status, onWake, now: fixedNow, still: forceStill }
         }}>
           <Pip state={dawn ? "waking" : "dreaming"} size={80} still={still || time === "dusk"} />
         </Box>
-        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 40, fontWeight: 600, letterSpacing: "-0.01em" }}>{title}</Typography>
+        <Typography sx={{ fontFamily: "var(--oh-font-display)", fontSize: 42, fontWeight: 500, letterSpacing: "-0.01em" }}>{title}</Typography>
         <Typography aria-live="polite" sx={{ fontSize: 17, color: NIGHT.text2 }}>
           {stageLine(status)}
         </Typography>

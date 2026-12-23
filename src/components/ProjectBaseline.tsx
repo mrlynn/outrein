@@ -143,7 +143,7 @@ function Result({
           <Typography sx={{ fontSize: 14.5, fontWeight: 600, lineHeight: 1.3 }}>
             {c.name}
             {primary && (
-              <Box component="span" sx={{ ml: 0.75, fontSize: 11, fontWeight: 600, color: "var(--oh-accent)", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+              <Box component="span" sx={{ ml: 0.75, fontSize: 13, fontWeight: 600, color: "var(--oh-accent)" }}>
                 primary
               </Box>
             )}
