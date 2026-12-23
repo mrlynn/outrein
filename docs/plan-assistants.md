@@ -94,7 +94,7 @@ Each assistant is matched to a [job kit](kits.md), and your models are ranked by
 
 Kits don't score voice. For that, a blind taste test: the assistant answers one of your prompts with two models, and you choose before the names are shown.
 
-Kits run only from the command line today, so this needs their results kept where the app can read them, a run started from the window, and one model tested at a time.
+The list and the tests are built; [kits.md](kits.md#from-the-window) says how they run. It is a list in the sheet instead of a menu, so there is room for the results. The taste test is not built yet: until then, the try-out beside the list shows the voice.
 
 ## Who comes with the app
 
@@ -116,13 +116,14 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 
 | Part | Change |
 | --- | --- |
-| `profiles` table | Migration v45 adds tagline, look and greeting. v47 adds the tone words and the example line. The job kit comes with the model menu |
+| `profiles` table | Migration v45 adds tagline, look and greeting. v47 adds the tone words and the example line. v48 adds the job kit |
 | `messages` table | The assistant's id and name on each reply, so a handover keeps its history |
 | `HomeView.tsx` | The row of birds beside Pip's spot |
 | `Composer.tsx` | A name button and menu, replacing Tools › Assistant |
 | `Sidebar.tsx`, `MessageList.tsx` | The bird and the name |
 | `quickask.rs` | An optional assistant in the request, its instructions after the panel's own, and the assistant kept when moving to a chat |
 | `AssistantSheet.tsx`, `TryAssistant.tsx` | The new sheet, with the older fields under More settings, and the try-out. `Profile::prompt` puts the name, job and voice together |
+| `kittest.rs`, `ModelChoice.tsx`, `ModelTestCard.tsx` | Tests a model on a kit from the window, reads the results back and ranks them |
 
 ## Phases
 

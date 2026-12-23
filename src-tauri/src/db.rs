@@ -838,6 +838,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE profiles ADD COLUMN tone TEXT;
     ALTER TABLE profiles ADD COLUMN sample TEXT;
     "#,
+    // v48: the job kit an assistant's models are tested on.
+    r#"
+    ALTER TABLE profiles ADD COLUMN kit TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -981,7 +985,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id FROM conversations ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
@@ -1003,6 +1007,32 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The chat one try of a kit job runs in. It is deleted when the try ends and
+/// never listed, so a test going on beside the window doesn't show in Recents.
+pub fn create_job_chat(conn: &Connection, model: &str, workspace: &str) -> AppResult<String> {
+    let id = format!("kit-{}", uuid::Uuid::new_v4());
+    let ts = now();
+    conn.execute(
+        "INSERT INTO conversations (id, title, model, workspace, created_at, updated_at) VALUES (?1, 'Kit job', ?2, ?3, ?4, ?4)",
+        params![id, model, workspace, ts],
+    )?;
+    Ok(id)
+}
+
+/// Deletes job chats a killed test left behind. One from today may still be running.
+pub fn clear_job_chats(conn: &Connection) -> AppResult<()> {
+    let before = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
+    let mut stmt =
+        conn.prepare("SELECT id FROM conversations WHERE id LIKE 'kit-%' AND updated_at < ?1")?;
+    let old = stmt
+        .query_map([before], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for id in old {
+        delete_conversation(conn, &id)?;
+    }
+    Ok(())
 }
 
 pub fn create_conversation(

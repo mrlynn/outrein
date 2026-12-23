@@ -955,6 +955,7 @@ mod tests {
                     greeting: None,
                     tone: Vec::new(),
                     sample: None,
+                    kit: None,
                     use_tools: true,
                     allowed_tools: None,
                 },

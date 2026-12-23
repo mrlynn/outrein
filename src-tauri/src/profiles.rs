@@ -59,6 +59,10 @@ pub struct Profile {
     /// Something it would really say, so a model can copy the voice.
     #[serde(default)]
     pub sample: Option<String>,
+    /// The job kit its models are tested on. Without one, the window suggests
+    /// a kit from what the assistant is for.
+    #[serde(default)]
+    pub kit: Option<String>,
 }
 
 /// "warm", "warm and plain", "warm, plain and brief".
@@ -116,7 +120,7 @@ impl Profile {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting, tone, sample FROM profiles ORDER BY name COLLATE NOCASE",
+        "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting, tone, sample, kit FROM profiles ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -125,7 +129,7 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Profile>> {
 pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Profile>> {
     Ok(conn
         .query_row(
-            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting, tone, sample FROM profiles WHERE id = ?1",
+            "SELECT id, name, system_prompt, model, use_tools, allowed_tools, fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon, tagline, look, greeting, tone, sample, kit FROM profiles WHERE id = ?1",
             params![id],
             row,
         )
@@ -165,6 +169,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Profile> {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default(),
         sample: r.get(17)?,
+        kit: r.get(18)?,
     })
 }
 
@@ -186,6 +191,7 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     p.look = clean_opt(p.look);
     p.greeting = clean_opt(p.greeting);
     p.sample = clean_opt(p.sample);
+    p.kit = clean_opt(p.kit);
     p.tone.retain(|t| !t.trim().is_empty());
     if let Some(n) = p.verify_max_retries {
         p.verify_max_retries = Some(n.min(10));
@@ -197,15 +203,15 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
     conn.execute(
         "INSERT INTO profiles (id, name, system_prompt, model, use_tools, allowed_tools, created_at,
                                fast_model, heavy_model, verify_command, verify_max_retries, review_edits, plan_first, icon,
-                               tagline, look, greeting, tone, sample)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                               tagline, look, greeting, tone, sample, kit)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
            model = excluded.model, use_tools = excluded.use_tools, allowed_tools = excluded.allowed_tools,
            fast_model = excluded.fast_model, heavy_model = excluded.heavy_model,
            verify_command = excluded.verify_command, verify_max_retries = excluded.verify_max_retries,
            review_edits = excluded.review_edits, plan_first = excluded.plan_first,
            icon = excluded.icon, tagline = excluded.tagline, look = excluded.look,
-           greeting = excluded.greeting, tone = excluded.tone, sample = excluded.sample",
+           greeting = excluded.greeting, tone = excluded.tone, sample = excluded.sample, kit = excluded.kit",
         params![
             p.id,
             p.name,
@@ -226,6 +232,7 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
             p.greeting,
             serde_json::to_string(&p.tone).unwrap_or_default(),
             p.sample,
+            p.kit,
         ],
     )?;
     Ok(p)
@@ -278,6 +285,7 @@ fn starters() -> Vec<Profile> {
             greeting: Some(greeting.into()),
             tone: tone.map(String::from).to_vec(),
             sample: Some(sample.into()),
+            kit: None,
         }
     };
     vec![
@@ -420,6 +428,7 @@ mod tests {
             greeting: None,
             tone: Vec::new(),
             sample: None,
+            kit: None,
             use_tools: true,
             allowed_tools: Some(vec!["read_file".into(), "github__*".into()]),
         }
@@ -534,8 +543,11 @@ mod tests {
         let conn = db::open_in_memory().unwrap();
         p.tone = vec!["warm".into()];
         p.sample = Some(" Hello. ".into());
+        p.kit = Some("writing".into());
         let saved = save(&conn, p).unwrap();
         assert_eq!(saved.sample.as_deref(), Some("Hello."));
+        let kept = get(&conn, &saved.id).unwrap().unwrap();
+        assert_eq!(kept.kit.as_deref(), Some("writing"));
         assert_eq!(list(&conn).unwrap(), [saved]);
     }
 

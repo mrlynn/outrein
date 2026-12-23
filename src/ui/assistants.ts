@@ -84,6 +84,7 @@ export const blankAssistant = (): Profile => ({
   greeting: null,
   tone: [],
   sample: null,
+  kit: null,
   systemPrompt: "",
   model: null,
   fastModel: null,

@@ -1,4 +1,4 @@
-import type { Message, Profile, QuickMessage, ToolSetting } from "./api";
+import type { Message, ModelTests, Profile, TestedModel, QuickMessage, ToolSetting } from "./api";
 
 const READS = ["list_dir", "glob", "grep", "search_code", "read_file"];
 const made = (id: string, name: string, look: string, tagline: string, greeting: string, job: string, tone: string[], sample: string, more: string[] = []): Profile => ({
@@ -29,9 +29,43 @@ export const ASSISTANTS: Profile[] = [
   made("wren", "Wren", "reader", "Edits your writing and keeps your voice", "What are we writing?", "You edit people's writing. Give the edited text first, then say in a sentence or two what you changed and why.", ["plain", "warm"], "The second paragraph says it better, so I'd start there."),
 ];
 
+const did = (model: string, kit: string, always: number, more: Partial<TestedModel> = {}): TestedModel => ({
+  model,
+  kit,
+  always,
+  sometimes: 0,
+  jobs: 12,
+  rounds: 1,
+  stoppedEarly: always <= 3,
+  medianSeconds: 30,
+  tokensPerSecond: 40,
+  testedAt: "2026-12-23T18:00:00Z",
+  finished: true,
+  outdated: false,
+  missed: [],
+  level: false,
+  ...more,
+});
+
+/** Made-up results, for previews and tests. */
+export const TESTS: ModelTests = {
+  kits: [
+    { id: "engineering", title: "Engineering", summary: "Fix bugs, add features, write tests and answer questions about code.", jobs: 12 },
+    { id: "writing", title: "Writing and communication", summary: "Shorten, reshape and answer real messages without losing or inventing facts.", jobs: 12 },
+    { id: "knowledge", title: "Knowledge work", summary: "Pull facts out of documents, compare lists, tidy tables and say when the answer isn't there.", jobs: 12 },
+    { id: "science", title: "Science and data", summary: "Analyse small data sets, check methods and report findings without overstating them.", jobs: 12 },
+    { id: "video", title: "Video work", summary: "Trim scripts, plan shoots, fix subtitles and write chapters for people who make videos.", jobs: 12 },
+  ],
+  tested: [
+    did("ollama::qwen2.5:7b", "writing", 9, { level: true, tokensPerSecond: 38, missed: ["Apply a style guide", "Explain an outage to customers", "Cut an email to 80 words"] }),
+    did("ollama::llama3.1:8b", "writing", 3, { tokensPerSecond: 35, missed: ["Apply a style guide"] }),
+  ],
+};
+
 /** What the assistant sheet asks the app for, and a try-out. */
-export const SHEET_FIXTURE: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[] } = {
+export const SHEET_FIXTURE: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests: ModelTests } = {
   profiles: ASSISTANTS,
+  tests: TESTS,
   tools: [...READS, "write_file", "search_replace", "run_shell", "web_search", "fetch_url", "remember"].map((name) => ({
     name,
     description: "",
