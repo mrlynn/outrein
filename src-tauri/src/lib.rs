@@ -13,6 +13,7 @@ mod changeset;
 mod charter;
 mod checkpoint;
 mod claudehooks;
+mod cli_install;
 mod compact;
 mod completion;
 mod computer;
@@ -6473,6 +6474,9 @@ pub fn run() {
             updater::check_for_update,
             updater::download_update,
             updater::install_update,
+            cli_install::cli_status,
+            cli_install::install_cli_tool,
+            cli_install::uninstall_cli_tool,
             delete_conversation,
             scratch_info,
             promote_scratch,

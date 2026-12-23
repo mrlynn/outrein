@@ -17,6 +17,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
         &[
             &item("about", "About Outrein", None)?,
             &item("check-updates", "Check for Updates…", None)?,
+            &item("cli-tool", &crate::cli_install::menu_label(), None)?,
             &sep()?,
             &item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
             &sep()?,
@@ -152,7 +153,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<()> {
         if id.starts_with("tray:") {
             return;
         }
-        if id == "about" || id == "check-updates" {
+        if id == "about" || id == "check-updates" || id == "cli-tool" {
             crate::quickask::show_main(app);
             let _ = app.emit_to("main", "menu", id);
             return;

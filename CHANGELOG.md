@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **Install the command line tool from the app.** Outrein › Install Command Line Tool… puts `outrein` on PATH as a link to this copy of the app. Settings › General shows whether it is installed. The same install is `outrein install-cli`. A file that is not Outrein is never overwritten. See [docs/headless.md](docs/headless.md).
 - **Before and after, for the adaptive harness.** `outrein prove` and Lab › Before and after run the same probes and bench tasks twice per model: Baseline, with the adaptive harness off, and Adaptive, with today's defaults. The report leads with a plain sentence and calls a gap inside the noise no clear difference. See [docs/adaptive-harness/proof.md](docs/adaptive-harness/proof.md).
 
 ## [0.5.2] - 2026-12-23

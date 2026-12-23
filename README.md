@@ -24,6 +24,8 @@ After the first updater-enabled release, Outrein can check for later versions an
 
 Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway** next to Outrein. (Or run `xattr -dr com.apple.quarantine /Applications/Outrein.app` once.)
 
+To run `outrein` in Terminal, choose **Outrein › Install Command Line Tool…**. That links `/usr/local/bin/outrein` to this app. Settings › General shows the same status. If you would rather make the link yourself: `ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein`. See [docs/headless.md](docs/headless.md).
+
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Terminal preview
@@ -215,7 +217,7 @@ The files land in `src-tauri/icons/` (what the app bundles) and `brand/outrein/d
 
 ### Headless
 
-The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI:
+The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI. Install the command from **Outrein › Install Command Line Tool…**, or see [docs/headless.md](docs/headless.md):
 
 ```sh
 outrein probes -m ollama::qwen3:8b --all --min-pass-rate 0.7
@@ -301,6 +303,7 @@ src-tauri/src/
   imagereview.rs     See-and-redo: a vision model checks generated images
   subagent.rs        Subagents: definitions, the delegate tool, model choice and tool allow-lists
   headless.rs        `outrein run|probes|lab|card|list`: the window-less runner and its JSON output
+  cli_install.rs     Installs `outrein` on PATH as a link to this app
   art.rs, art/       terminal logo and ASCII plates for the CLI (`outrein art`)
   mcp.rs             MCP client: stdio and Streamable HTTP, workspace roots, stderr capture
   backend.rs         Model servers config, `backend::model` keys, listing across servers

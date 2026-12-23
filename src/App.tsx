@@ -45,6 +45,8 @@ import {
   type ToolMode,
   type Vision,
 } from "./api";
+import type { CliStatus } from "./cli/status";
+import type { CliSheetMode } from "./components/CliSheet";
 import { ProfilesDialog } from "./components/ProfilesDialog";
 import { CompareView } from "./components/CompareView";
 import { ExploreView } from "./components/ExploreView";
@@ -160,10 +162,12 @@ function chatOrder(conversations: Conversation[]): Conversation[] {
 const AboutOutrein = lazy(() => import("./components/AboutOutrein"));
 const UpdateSheet = lazy(() => import("./components/UpdateSheet").then((m) => ({ default: m.UpdateSheet })));
 const UpdateNotice = lazy(() => import("./components/UpdateSheet").then((m) => ({ default: m.UpdateNotice })));
+const CliSheet = lazy(() => import("./components/CliSheet").then((m) => ({ default: m.CliSheet })));
 
 type CommandId =
   | "about"
   | "check-updates"
+  | "cli-tool"
   | "new-chat"
   | "new-comparison"
   | "export-chat"
@@ -345,6 +349,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cliStatus, setCliStatus] = useState<CliStatus | null>(null);
+  const [cliSheet, setCliSheet] = useState<CliSheetMode | null>(null);
+  const [cliWorking, setCliWorking] = useState(false);
+  const [cliError, setCliError] = useState<string | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   const openSettings = (tab?: SettingsTab) => {
     setSettingsTab(tab);
@@ -517,6 +525,47 @@ export default function App() {
     void api.ratchetOverview().then(setRatchetOv).catch(() => {});
   }, []);
   useEffect(loadRatchet, [loadRatchet]);
+  const loadCli = useCallback(() => {
+    if (!isTauri()) return;
+    void api.cliStatus().then(setCliStatus).catch(() => {});
+  }, []);
+  useEffect(loadCli, [loadCli]);
+  const runCli = async (work: () => Promise<CliStatus>, next: CliSheetMode | null) => {
+    setCliWorking(true);
+    setCliError(null);
+    try {
+      const status = await work();
+      setCliStatus(status);
+      setCliSheet(next);
+    } catch (e) {
+      setCliError(String(e));
+    } finally {
+      setCliWorking(false);
+    }
+  };
+  const openCliTool = () => {
+    setCliError(null);
+    const go = (status: CliStatus) => {
+      setCliStatus(status);
+      if (status.state === "installed") {
+        void runCli(() => api.uninstallCliTool(), "removed");
+      } else {
+        setCliSheet("install");
+      }
+    };
+    if (cliStatus) {
+      go(cliStatus);
+      return;
+    }
+    if (!isTauri()) return;
+    void api
+      .cliStatus()
+      .then(go)
+      .catch((e) => {
+        setCliError(String(e));
+        setCliSheet("install");
+      });
+  };
   useRatchetChanged((e) => {
     loadRatchet();
     // A night run tells you how it went, like a night of Sleep does.
@@ -1588,6 +1637,7 @@ export default function App() {
     "check-updates": () => {
       void updater.check(true);
     },
+    "cli-tool": () => openCliTool(),
     settings: () => setSettingsOpen(true),
     palette: () => setPaletteOpen((o) => !o),
     "toggle-sidebar": () => setSidebarOpen((o) => !o),
@@ -1802,6 +1852,14 @@ export default function App() {
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
       { id: "a-about", section: "Actions", title: "About Outrein", icon: <PersonIcon />, run: () => setAboutOpen(true) },
       { id: "a-updates", section: "Actions", title: "Check for Updates…", icon: <RefreshIcon />, run: () => void updater.check(true) },
+      {
+        id: "a-cli",
+        section: "Actions",
+        title: cliStatus?.menuLabel ?? "Install Command Line Tool…",
+        icon: <BuildIcon />,
+        keywords: "cli path terminal command line install uninstall outrein",
+        run: () => openCliTool(),
+      },
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
       ...(
         [
@@ -3324,6 +3382,25 @@ export default function App() {
           />
         </Suspense>
       )}
+      {cliSheet && (
+        <Suspense fallback={null}>
+          <CliSheet
+            open
+            mode={cliSheet}
+            status={cliStatus}
+            working={cliWorking}
+            error={cliError}
+            onClose={() => {
+              setCliSheet(null);
+              setCliError(null);
+              loadCli();
+            }}
+            onInstall={() => void runCli(() => api.installCliTool(false), "confirm")}
+            onInstallUser={() => void runCli(() => api.installCliTool(true), "confirm")}
+            onFix={() => void runCli(() => api.installCliTool(false), "confirm")}
+          />
+        </Suspense>
+      )}
       {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
       <ProfilesDialog
@@ -3342,10 +3419,15 @@ export default function App() {
         open={settingsOpen}
         initialTab={settingsTab}
         workspace={workspace}
+        onCliInstalled={(status) => {
+          setCliStatus(status);
+          setCliSheet("confirm");
+        }}
         onClose={(changed) => {
           setSettingsOpen(false);
           if (changed) loadModels();
           void api.getSleepSettings().then(setSleepSettings).catch(() => {});
+          loadCli();
         }}
       />
     </Box>

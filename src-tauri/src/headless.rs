@@ -50,6 +50,8 @@ const COMMANDS: &[&str] = &[
     "ratchet",
     "fitness",
     "prove",
+    "install-cli",
+    "uninstall-cli",
     "art",
     "help",
     "--help",
@@ -521,6 +523,14 @@ enum Command {
     Fitness(FitnessCmd),
     /// Compare Baseline and Adaptive on the same probes and bench tasks.
     Prove(ProveCmd),
+    /// Put `outrein` on PATH as a link to this app. Prints plain status.
+    InstallCli {
+        /// Install to ~/.local/bin without administrator rights.
+        #[arg(long)]
+        user: bool,
+    },
+    /// Remove the `outrein` link if it points at an Outrein binary.
+    UninstallCli,
     /// Start, show or feed a project's wiki.
     #[command(subcommand)]
     Wiki(WikiCmd),
@@ -1017,6 +1027,13 @@ fn print_line(text: &str) {
     let _ = out.flush();
 }
 
+fn print_cli_report(report: crate::cli_install::CliReport) -> i32 {
+    for line in &report.lines {
+        print_line(line);
+    }
+    if report.ok { 0 } else { EXIT_ERROR }
+}
+
 fn run_cli(args: Vec<OsString>) -> i32 {
     let args_for_help = args.clone();
     let cli = match Cli::try_parse_from(args) {
@@ -1035,6 +1052,12 @@ fn run_cli(args: Vec<OsString>) -> i32 {
     if let Command::Art(cmd) = &cli.command {
         return run_art(cmd);
     }
+    if let Command::InstallCli { user } = &cli.command {
+        return print_cli_report(crate::cli_install::headless_install(*user));
+    }
+    if matches!(cli.command, Command::UninstallCli) {
+        return print_cli_report(crate::cli_install::headless_uninstall());
+    }
     let command = match &cli.command {
         Command::Run(_) => "run",
         Command::Goal(_) => "goal",
@@ -1050,6 +1073,8 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Ratchet(_) => "ratchet",
         Command::Fitness(_) => "fitness",
         Command::Prove(_) => "prove",
+        Command::InstallCli { .. } => "install-cli",
+        Command::UninstallCli => "uninstall-cli",
         Command::Art(_) => "art",
     };
     let out = Out {
@@ -1133,6 +1158,9 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
         Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
         // Handled in run_cli before the data opens; nothing to do here.
+        Command::InstallCli { .. } | Command::UninstallCli => {
+            Err(AppError::Other("install-cli needs no app data".into()))
+        }
         Command::Art(_) => Err(AppError::Other("art needs no app data".into())),
         Command::Transcript {
             conversation,
@@ -2848,6 +2876,9 @@ mod tests {
     #[test]
     fn art_parses_and_the_banner_tops_only_the_main_help() {
         assert!(wants_cli(&os(&["outrein", "art"])));
+        assert!(wants_cli(&os(&["outrein", "install-cli"])));
+        assert!(wants_cli(&os(&["outrein", "install-cli", "--user"])));
+        assert!(wants_cli(&os(&["outrein", "uninstall-cli"])));
         let cli = Cli::try_parse_from(os(&["outrein", "art", "dawn", "--ascii", "--width", "60"]))
             .unwrap();
         let Command::Art(cmd) = cli.command else {
