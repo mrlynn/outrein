@@ -7,13 +7,29 @@ localStorage), and Show Welcome… in ⌘K opens it again.
 | Step | On screen | Behind it |
 | --- | --- | --- |
 | Hello | Pip asks for a name | Engine status, this Mac's chip, memory and disk, model servers, and the scan all start at once |
-| You | What for, how much experience, anything else | Orders the models and starters, and sets how much is explained |
-| Model | Models already here, then downloads that fit | Links or downloads the pick in the background |
+| You | What for, how much experience, whether to listen to calls, anything else | Orders the models and starters, and sets how much is explained |
+| Model | The two models for calls after a yes, then models already here and downloads that fit | Links or downloads the pick, and gets the models for calls, in the background |
 | Style | Answer length, light or dark, Pip's look | Applies at once |
-| Ready | The model's own hello, with its speed | A Quick Ask call: no tools, no chat saved |
+| Ready | The model's own hello, with its speed, and how the models for calls are doing | A Quick Ask call: no tools, no chat saved |
 
 The name, answers and style are saved with the memory settings (Settings ›
 Memory). Text already there is kept, and running it twice adds nothing twice.
+
+## Calls
+
+"Should I listen to your calls and transcribe them?" is only asked when the Mac
+can do it (`listen_sources` reports no problem, which takes macOS 14.4) and the
+build has the engine. After a yes, the Model step lists the speech model and
+Nemotron with what is already here. Continue starts whatever is missing through
+Listen's own downloader (`src-tauri/src/listen/models.rs`), which runs beside the
+chat model's download. Its size is taken off the free space before chat models
+are offered.
+
+The Ready step follows them until they are here, with the reason and a retry
+after a failure. Someone who goes in sooner finds the same progress in the
+sidebar (`ListenModelsCard`). Changing the answer to "Not now" stops a download
+under way. Skipping setup before the Model step downloads nothing, and Listen
+still asks for the models the first time.
 
 ## Models already on this Mac
 

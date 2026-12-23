@@ -4,8 +4,10 @@ import CheckIcon from "@mui/icons-material/CheckRounded";
 import WarnIcon from "@mui/icons-material/ErrorOutlineRounded";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
-import type { LocalScan, QuickEvent, QuickMessage } from "../api";
+import { formatBytes, type ListenModels, type LocalScan, type QuickEvent, type QuickMessage } from "../api";
 import { Pip, PipPreferences, type PipStyle } from "../art/pip/Pip";
+import { ListenModelList } from "../components/ListenDialog";
+import { allHere, inAll, toCome } from "../ui/listenModels";
 import { setAppearance, useAppearance, type Appearance } from "../theme";
 import { formatGB } from "../ui/recommend";
 import { timeLeft, type EngineDownload } from "../ui/engineDownload";
@@ -103,6 +105,9 @@ export function YouStep({
   onInterests,
   experience,
   onExperience,
+  calls,
+  onCalls,
+  callModels,
   note,
   onNote,
 }: {
@@ -110,6 +115,10 @@ export function YouStep({
   onInterests: (i: Interest[]) => void;
   experience: Experience | null;
   onExperience: (e: Experience) => void;
+  calls: boolean | null;
+  /** Left out when this Mac can't listen to calls. */
+  onCalls?: (yes: boolean) => void;
+  callModels: ListenModels | null;
   note: string;
   onNote: (n: string) => void;
 }) {
@@ -132,6 +141,26 @@ export function YouStep({
           </Chip>
         ))}
       </Box>
+      {onCalls && callModels && (
+        <>
+          <Ask
+            id="fr-calls"
+            hint={`On Zoom, Meet and other calls, I can write down who says what when you ask me to. It happens on this Mac, and the sound isn't kept. ${
+              allHere(callModels) ? "The models for it are already here." : `It takes ${callModels.models.length === 1 ? "a model" : "two models"} of its own, ${formatBytes(inAll(callModels).total)}${callModels.models.length === 1 ? "" : " together"}.`
+            }`}
+          >
+            Should I listen to your calls and transcribe them?
+          </Ask>
+          <Box role="radiogroup" aria-labelledby="fr-calls" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 3.5 }}>
+            <Chip radio on={calls === true} onClick={() => onCalls(true)}>
+              Yes, I'd like that
+            </Chip>
+            <Chip radio on={calls === false} onClick={() => onCalls(false)}>
+              Not now
+            </Chip>
+          </Box>
+        </>
+      )}
       <TextField
         fullWidth
         multiline
@@ -185,6 +214,7 @@ export function ModelStep({
   onBrowse,
   onOpenSettings,
   engine,
+  callModels,
 }: {
   offer: Offer;
   scanning: boolean;
@@ -197,94 +227,114 @@ export function ModelStep({
   onBrowse: () => void;
   onOpenSettings: () => void;
   engine: boolean;
+  /** The models for listening to calls, when the person wants that. */
+  callModels: ListenModels | null;
 }) {
   const [all, setAll] = useState(false);
   const { here, downloads, cannot } = offer;
   const shown = all ? here : here.slice(0, SHOWN);
   return (
-    <Box role="radiogroup" aria-label="Model">
-      {experience === "new" && (
-        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2.5, lineHeight: 1.5 }}>
-          A model is the part that thinks and writes. It's one big file, and once it's here it works without the internet.
-          Bigger models know more and use more memory. You can switch any time.
-        </Typography>
-      )}
-      {scanning && here.length === 0 && (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2.5, fontSize: 15, color: "var(--oh-label-2)" }}>
-          <CircularProgress size={14} /> Looking for models on this Mac…
-        </Box>
-      )}
-      {here.length > 0 && (
+    <>
+      {callModels && (
         <Box sx={{ mb: 3 }}>
-          <Ask hint="Nothing to download. Outrein uses the file where it is, so it takes no extra space.">Already on this Mac</Ask>
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            {shown.map((c) => (
-              <ModelCard key={c.id} c={c} on={picked === c.id} onPick={() => onPick(c.id)} detail={choiceDetail(c, experience)} badge={offer.pick?.id === c.id ? "Good place to start" : undefined} />
-            ))}
-          </Box>
-          {here.length > SHOWN && (
-            <Button size="small" onClick={() => setAll(!all)} sx={{ mt: 0.75 }}>
-              {all ? "Show fewer" : `Show all ${here.length}`}
-            </Button>
-          )}
+          <Ask
+            hint={
+              allHere(callModels)
+                ? "Both are on this Mac, so I can listen when you ask."
+                : callModels.running
+                  ? "They're on their way."
+                  : `They start downloading when you continue, ${formatBytes(toCome(callModels).total - toCome(callModels).done)} in all.`
+            }
+          >
+            For your calls
+          </Ask>
+          <ListenModelList models={callModels} />
         </Box>
       )}
-      {downloads.length > 0 && (
-        <Box sx={{ mb: 2 }}>
-          <Ask hint={here.length ? undefined : "These fit this Mac's memory and can use tools."}>{here.length ? "Or download one that fits this Mac" : "Download your first model"}</Ask>
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            {downloads.map((c) => {
-              const got = c.type === "download" ? (partial[c.rec.gguf.name] ?? 0) : 0;
-              return (
-                <ModelCard
-                  key={c.id}
-                  c={c}
-                  on={picked === c.id}
-                  onPick={() => onPick(c.id)}
-                  detail={got > 0 ? `${choiceDetail(c, experience)} ${formatGB(got)} is already here.` : choiceDetail(c, experience)}
-                  badge={offer.pick?.id === c.id ? "Recommended" : undefined}
-                />
-              );
-            })}
+      <Box role="radiogroup" aria-label="Model">
+        {experience === "new" && (
+          <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2.5, lineHeight: 1.5 }}>
+            A model is the part that thinks and writes. It's one big file, and once it's here it works without the internet.
+            Bigger models know more and use more memory. You can switch any time.
+          </Typography>
+        )}
+        {scanning && here.length === 0 && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2.5, fontSize: 15, color: "var(--oh-label-2)" }}>
+            <CircularProgress size={14} /> Looking for models on this Mac…
           </Box>
+        )}
+        {here.length > 0 && (
+          <Box sx={{ mb: 3 }}>
+            <Ask hint="Nothing to download. Outrein uses the file where it is, so it takes no extra space.">Already on this Mac</Ask>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              {shown.map((c) => (
+                <ModelCard key={c.id} c={c} on={picked === c.id} onPick={() => onPick(c.id)} detail={choiceDetail(c, experience)} badge={offer.pick?.id === c.id ? "Good place to start" : undefined} />
+              ))}
+            </Box>
+            {here.length > SHOWN && (
+              <Button size="small" onClick={() => setAll(!all)} sx={{ mt: 0.75 }}>
+                {all ? "Show fewer" : `Show all ${here.length}`}
+              </Button>
+            )}
+          </Box>
+        )}
+        {downloads.length > 0 && (
+          <Box sx={{ mb: 2 }}>
+            <Ask hint={here.length ? undefined : "These fit this Mac's memory and can use tools."}>{here.length ? "Or download one that fits this Mac" : "Download your first model"}</Ask>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              {downloads.map((c) => {
+                const got = c.type === "download" ? (partial[c.rec.gguf.name] ?? 0) : 0;
+                return (
+                  <ModelCard
+                    key={c.id}
+                    c={c}
+                    on={picked === c.id}
+                    onPick={() => onPick(c.id)}
+                    detail={got > 0 ? `${choiceDetail(c, experience)} ${formatGB(got)} is already here.` : choiceDetail(c, experience)}
+                    badge={offer.pick?.id === c.id ? "Recommended" : undefined}
+                  />
+                );
+              })}
+            </Box>
+          </Box>
+        )}
+        {!engine && here.length === 0 && !scanning && (
+          <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
+            This build of Outrein was made without its engine, so it needs a model server.{" "}
+            <Link href="https://ollama.com/download" target="_blank" rel="noreferrer">
+              Install Ollama
+            </Link>{" "}
+            and open it, or{" "}
+            <Link component="button" onClick={onOpenSettings} sx={{ fontSize: "inherit", verticalAlign: "baseline" }}>
+              add another server
+            </Link>
+            .
+          </Typography>
+        )}
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, ml: -1.25 }}>
+          <Button size="small" onClick={onAddFolder}>
+            Look in another folder…
+          </Button>
+          <Button size="small" onClick={onBrowse}>
+            Browse more models
+          </Button>
         </Box>
-      )}
-      {!engine && here.length === 0 && !scanning && (
-        <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2, lineHeight: 1.5 }}>
-          This build of Outrein was made without its engine, so it needs a model server.{" "}
-          <Link href="https://ollama.com/download" target="_blank" rel="noreferrer">
-            Install Ollama
-          </Link>{" "}
-          and open it, or{" "}
-          <Link component="button" onClick={onOpenSettings} sx={{ fontSize: "inherit", verticalAlign: "baseline" }}>
-            add another server
-          </Link>
-          .
-        </Typography>
-      )}
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, ml: -1.25 }}>
-        <Button size="small" onClick={onAddFolder}>
-          Look in another folder…
-        </Button>
-        <Button size="small" onClick={onBrowse}>
-          Browse more models
-        </Button>
+        {cannot.length > 0 && (
+          <Disclosure label={cannot.length === 1 ? "1 more model here can't be used yet" : `${cannot.length} more models here can't be used yet`}>
+            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.6 }}>
+              {cannot.map((c) => (
+                <li key={c.name}>
+                  <Box component="span" sx={{ color: "var(--oh-label)" }}>
+                    {c.name}
+                  </Box>
+                  : {c.why}
+                </li>
+              ))}
+            </Box>
+          </Disclosure>
+        )}
       </Box>
-      {cannot.length > 0 && (
-        <Disclosure label={cannot.length === 1 ? "1 more model here can't be used yet" : `${cannot.length} more models here can't be used yet`}>
-          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.6 }}>
-            {cannot.map((c) => (
-              <li key={c.name}>
-                <Box component="span" sx={{ color: "var(--oh-label)" }}>
-                  {c.name}
-                </Box>
-                : {c.why}
-              </li>
-            ))}
-          </Box>
-        </Disclosure>
-      )}
-    </Box>
+    </>
   );
 }
 
@@ -436,6 +486,7 @@ export function ReadyStep({
   onRetry,
   onChooseModel,
   onStart,
+  calls,
 }: {
   prepared: Prepared;
   download: EngineDownload | null;
@@ -447,6 +498,8 @@ export function ReadyStep({
   onRetry: () => void;
   onChooseModel: () => void;
   onStart: (s: Starter) => void;
+  /** How the models for listening are doing, when they were asked for. */
+  calls?: React.ReactNode;
 }) {
   const key = prepared.state === "ready" ? prepared.key : null;
   const hello = useHello(key, helloPrompt(name, interests), ask, cancelAsk);
@@ -514,6 +567,7 @@ export function ReadyStep({
           )}
         </Box>
       )}
+      {calls}
       {(prepared.state === "ready" || prepared.state === "getting") && (
         <>
           <Ask>{prepared.state === "ready" ? "Start with one of these" : "Some things to try once it's here"}</Ask>
@@ -553,7 +607,7 @@ export function ReadyStep({
 }
 
 /** Progress of the engine's download, with how long is left. */
-export function DownloadBar({ download, label, onStop }: { download: EngineDownload | null; label: string; onStop?: () => void }) {
+export function DownloadBar({ download, label, onStop, size = formatGB }: { download: Pick<EngineDownload, "phase" | "done" | "total" | "bytesPerSec"> | null; label: string; onStop?: () => void; size?: (bytes: number) => string }) {
   const moving = download?.phase === "downloading" && download.done > 0 && download.total > 0;
   const left = download ? timeLeft(download) : null;
   return (
@@ -568,7 +622,7 @@ export function DownloadBar({ download, label, onStop }: { download: EngineDownl
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5, minHeight: 28, fontSize: 13, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
           <Box component="span" sx={{ flex: 1 }}>
             {moving
-              ? [`${formatGB(download.done)} of ${formatGB(download.total)}`, `${(download.bytesPerSec / 1e6).toFixed(0)} MB/s`, left && `${left} left`].filter(Boolean).join(" · ")
+              ? [`${size(download.done)} of ${size(download.total)}`, `${(download.bytesPerSec / 1e6).toFixed(0)} MB/s`, left && `${left} left`].filter(Boolean).join(" · ")
               : ""}
           </Box>
           {onStop && (
@@ -576,6 +630,59 @@ export function DownloadBar({ download, label, onStop }: { download: EngineDownl
               Stop
             </Button>
           )}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** Lines up the bars when two downloads run at once. */
+export const BAR_LABEL_W = 130;
+
+/** The models for listening on their way, as a strip above the buttons. */
+export function CallsBar({ models, onStop }: { models: ListenModels; onStop: () => void }) {
+  return (
+    <Box sx={{ flexShrink: 0, borderTop: "1px solid var(--oh-separator)", bgcolor: "var(--oh-elevated)" }}>
+      <Box sx={{ maxWidth: 720, mx: "auto", px: 4, pt: 1.25, pb: 0.5, display: "flex", gap: 2.5, alignItems: "center" }}>
+        <Typography sx={{ fontSize: 14, fontWeight: 600, flexShrink: 0, minWidth: BAR_LABEL_W }}>Models for calls</Typography>
+        <Box sx={{ flex: 1, minWidth: 0, pt: 1 }}>
+          <DownloadBar download={asDownload(models)} label="the models for calls" onStop={onStop} size={formatBytes} />
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+const asDownload = (m: ListenModels) => ({ phase: "downloading" as const, ...inAll(m), bytesPerSec: m.bytesPerSec });
+
+/** On the last step: the models for listening, until they are here or the person knows why not. */
+export function CallsStatus({ models, problem, alone, onGet, onStop }: { models: ListenModels; problem: string | null; /** No other download is on this step, which would say the same. */ alone: boolean; onGet: () => void; onStop: () => void }) {
+  const error = problem ?? models.error;
+  const { done, total } = inAll(models);
+  const title = { fontSize: 16, fontWeight: 600 } as const;
+  const text = { fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5 } as const;
+  return (
+    <Box component="section" aria-label="Models for calls" sx={{ mb: 3.5 }}>
+      {allHere(models) ? (
+        <>
+          <Typography sx={{ ...title, display: "flex", alignItems: "center", gap: 0.75 }}>
+            <CheckIcon aria-hidden sx={{ fontSize: 20, color: "var(--oh-accent)" }} />I can listen to your calls
+          </Typography>
+          <Typography sx={text}>When you're on one, choose Listen to a call on Home or in the menu bar.</Typography>
+        </>
+      ) : models.running ? (
+        <>
+          <Typography sx={{ ...title, mb: 1 }}>Downloading the models for calls</Typography>
+          <DownloadBar download={asDownload(models)} label="the models for calls" onStop={onStop} size={formatBytes} />
+          {alone && <Typography sx={{ ...text, mt: 0.5 }}>You don't have to wait. The bottom of the sidebar shows how far they are.</Typography>}
+        </>
+      ) : (
+        <Box role={error ? "alert" : undefined}>
+          <Typography sx={title}>The models for calls aren't here yet</Typography>
+          <Typography sx={{ ...text, my: 1, overflowWrap: "anywhere" }}>{error ?? (done > 0 ? `Paused at ${formatBytes(done)} of ${formatBytes(total)}.` : "I need them before I can listen.")}</Typography>
+          <Button size="small" variant="outlined" onClick={onGet}>
+            {error ? "Try again" : done > 0 ? "Resume" : "Download"}
+          </Button>
         </Box>
       )}
     </Box>

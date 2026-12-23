@@ -6,10 +6,11 @@ import { Panorama } from "../art/Panorama";
 import type { Landmark } from "../art/land";
 import { Pip, type PipState } from "../art/pip/Pip";
 import { startEngineDownload, useEngineDownload } from "../ui/engineDownload";
+import { allHere, listenModels, toCome, useListenModels } from "../ui/listenModels";
 import { formatGB } from "../ui/recommend";
 import { offer as makeOffer, sentenceList, toMemory, type Answers, type Choice, type Experience, type Interest } from "./choices";
 import type { Starter } from "./starters";
-import { DownloadBar, HelloStep, ModelStep, ReadyStep, TasteStep, YouStep, foundLine, type Check, type Prepared } from "./steps";
+import { BAR_LABEL_W, CallsBar, CallsStatus, DownloadBar, HelloStep, ModelStep, ReadyStep, TasteStep, YouStep, foundLine, type Check, type Prepared } from "./steps";
 import { Trail } from "./Trail";
 
 export const ONBOARDED_KEY = "outrein.onboarded";
@@ -29,6 +30,9 @@ export type FirstRunApi = Pick<
   | "saveMemorySettings"
   | "quickAsk"
   | "cancelQuickAsk"
+  | "listenSources"
+  | "listenGetModels"
+  | "listenStopModels"
 >;
 
 interface Props {
@@ -92,6 +96,8 @@ export function FirstRun({
   const [interests, setInterests] = useState<Interest[]>([]);
   const [experience, setExperience] = useState<Experience | null>(null);
   const [note, setNote] = useState("");
+  /** Whether Pip should be able to listen to calls. Null until they say. */
+  const [calls, setCalls] = useState<boolean | null>(null);
   const [answers, setAnswers] = useState<Answers | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,6 +106,10 @@ export function FirstRun({
   const [machine, setMachine] = useState<MachineFacts | "failed" | null>(null);
   const [scan, setScan] = useState<LocalScan | "failed" | null>(null);
   const [partial, setPartial] = useState<Record<string, number>>({});
+  // Listening needs macOS 14.4 and two models of its own. Without the first, nobody is asked.
+  const [canListen, setCanListen] = useState(false);
+  const [callsError, setCallsError] = useState<string | null>(null);
+  const callModels = useListenModels();
   const before = useRef<MemorySettings | null>(null);
   useEffect(() => {
     let live = true;
@@ -107,6 +117,13 @@ export function FirstRun({
     void into(io.engineStatus(), setEngine);
     void into(io.machineFacts(), setMachine);
     void into(io.scanLocalModels(), setScan);
+    io.listenSources()
+      .then((s) => {
+        if (!live) return;
+        listenModels.set(s.models);
+        setCanListen(!s.problem);
+      })
+      .catch(() => {});
     io.getMemorySettings()
       .then((m) => {
         if (!live) return;
@@ -124,17 +141,25 @@ export function FirstRun({
   const found = scan === "failed" ? null : scan;
   const facts = machine === "failed" ? null : machine;
   const hasEngine = !!engine && engine !== "failed" && engine.available;
+  const asksCalls = canListen && hasEngine && !!callModels;
+  const wantsCalls = asksCalls && calls === true;
+  const callsHere = !!callModels && allHere(callModels);
+  const callsToCome = wantsCalls && !callsHere ? toCome(callModels) : null;
+  // What the call models still need isn't free for the chat model.
+  const callsNeed = callsToCome ? callsToCome.total - callsToCome.done : 0;
+  // Steady while they come down, so the list doesn't change with every piece.
+  const callsHold = Math.ceil(callsNeed / 1e8) * 1e8;
   const offer = useMemo(
     () =>
       makeOffer({
         scan: found,
         entries: models,
         ramBytes: facts?.memoryBytes ?? null,
-        freeBytes: facts?.freeBytes ?? null,
+        freeBytes: facts && facts.freeBytes !== null ? facts.freeBytes - callsHold : null,
         interests,
         engine: hasEngine,
       }),
-    [found, models, facts, interests, hasEngine],
+    [found, models, facts, interests, hasEngine, callsHold],
   );
   const checks: Check[] = [
     {
@@ -211,6 +236,12 @@ export function FirstRun({
     }
   };
 
+  const getCallModels = () => {
+    setCallsError(null);
+    io.listenGetModels().catch((e: unknown) => setCallsError(plain(e)));
+  };
+  const stopCallModels = () => void io.listenStopModels().catch(() => {});
+
   const save = async () => {
     try {
       const base = before.current ?? (before.current = await io.getMemorySettings());
@@ -236,6 +267,9 @@ export function FirstRun({
 
   const next = async () => {
     if (step === READY) return onStart(null);
+    // A change of mind stops what the first answer began.
+    if (step === YOU && calls === false && callModels?.running) stopCallModels();
+    if (step === MODEL && callsToCome && !callModels!.running) getCallModels();
     if (step === MODEL && picked) {
       // Holds the choice still if the scan or a server finds more later.
       setChosen(picked.id);
@@ -286,7 +320,9 @@ export function FirstRun({
   const nextLabel =
     step === MODEL
       ? !picked
-        ? "Choose later"
+        ? callsToCome && !callModels!.running
+          ? "Download for calls"
+          : "Choose later"
         : picked.type === "download"
           ? using?.id === picked.id && prepared.state === "getting"
             ? "Continue"
@@ -344,7 +380,7 @@ export function FirstRun({
             </Box>
             {step === HELLO && <HelloStep name={name} onName={setName} onNext={() => void next()} checks={checks} scan={found} />}
             {step === YOU && (
-              <YouStep interests={interests} onInterests={setInterests} experience={experience} onExperience={setExperience} note={note} onNote={setNote} />
+              <YouStep interests={interests} onInterests={setInterests} experience={experience} onExperience={setExperience} calls={calls} onCalls={asksCalls ? setCalls : undefined} callModels={callModels} note={note} onNote={setNote} />
             )}
             {step === MODEL && (
               <ModelStep
@@ -358,6 +394,7 @@ export function FirstRun({
                 onBrowse={onBrowse}
                 onOpenSettings={onOpenSettings}
                 engine={hasEngine || engine === null}
+                callModels={wantsCalls ? callModels : null}
               />
             )}
             {step === TASTE && <TasteStep answers={answers} onAnswers={setAnswers} />}
@@ -373,6 +410,7 @@ export function FirstRun({
                 onRetry={() => using && void prepare(using)}
                 onChooseModel={() => go(MODEL)}
                 onStart={onStart}
+                calls={wantsCalls && <CallsStatus models={callModels} problem={callsError} alone={!download} onGet={getCallModels} onStop={stopCallModels} />}
               />
             )}
             {error && (
@@ -386,13 +424,14 @@ export function FirstRun({
       {download && step !== READY && (
         <Box sx={{ flexShrink: 0, borderTop: "1px solid var(--oh-separator)", bgcolor: "var(--oh-elevated)" }}>
           <Box sx={{ maxWidth: 720, mx: "auto", px: 4, pt: 1.25, pb: 0.5, display: "flex", gap: 2.5, alignItems: "center" }}>
-            <Typography sx={{ fontSize: 14, fontWeight: 600, flexShrink: 0 }}>{download.label}</Typography>
+            <Typography sx={{ fontSize: 14, fontWeight: 600, flexShrink: 0, minWidth: BAR_LABEL_W }}>{download.label}</Typography>
             <Box sx={{ flex: 1, minWidth: 0, pt: 1 }}>
               <DownloadBar download={download} label={download.label} onStop={() => void io.engineCancelDownload()} />
             </Box>
           </Box>
         </Box>
       )}
+      {callModels?.running && step !== READY && <CallsBar models={callModels} onStop={stopCallModels} />}
       <Box component="footer" sx={{ flexShrink: 0, borderTop: "1px solid var(--oh-separator)" }}>
         <Box sx={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", px: 3, height: 72 }}>
           <Box sx={{ display: "flex", gap: 1 }}>
@@ -403,7 +442,7 @@ export function FirstRun({
               </Button>
             )}
           </Box>
-          <Trail stops={STEPS.map((s) => s.stop)} at={step} working={!!download} />
+          <Trail stops={STEPS.map((s) => s.stop)} at={step} working={!!download || !!callModels?.running} />
           <Box sx={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}>
             <Button variant="contained" disableElevation onClick={() => void next()} sx={{ maxWidth: "100%", whiteSpace: "nowrap" }}>
               {nextLabel}
