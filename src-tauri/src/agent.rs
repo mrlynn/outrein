@@ -10015,6 +10015,7 @@ mod tests {
             meeting::create(&conn, &conv.id, "Zoom").unwrap();
             let line = Line {
                 who: Who::Them,
+                speaker: None,
                 start: 1166.0,
                 end: 1170.0,
                 text: "January twentieth for the beta.".into(),

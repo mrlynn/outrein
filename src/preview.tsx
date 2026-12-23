@@ -36,7 +36,7 @@ import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_
 import { MessageList } from "./components/MessageList";
 import { CallIntro, TranscriptPane } from "./components/Listening";
 import { ListenDialog } from "./components/ListenDialog";
-import { CALL, LISTENING, NOTES, SOURCES } from "./listen.fixture";
+import { CALL, coming, HERE, LISTENING, MISSING, NAMES, NOTES, SOURCES } from "./listen.fixture";
 import { listening, NOTES_PROMPT } from "./ui/listen";
 import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
@@ -1263,19 +1263,19 @@ const FILES_LIBRARY: LibraryItem[] = [
   { kind: "image", name: "receipt-scan.png", path: "receipt-scan.png", chatId: "other-chat-2", chatTitle: "Scan a receipt", when: null, pinned: false, size: 90000, summary: "", edits: 1 },
 ];
 
-type ListenScreen = "listen-start" | "listen-first" | "listen-live" | "listen-ask" | "listen-denied" | "listen-after" | "listen-notes";
+type ListenScreen = "listen-start" | "listen-first" | "listen-getting" | "listen-one-more" | "listen-live" | "listen-ask" | "listen-denied" | "listen-after" | "listen-notes";
 
-/** A call's chat: `listen-first` downloads the model, `listen-denied` has a microphone macOS keeps shut. */
+/** A call's chat: `listen-first` asks for the models and `listen-getting` has them on their way, `listen-denied` has a microphone macOS keeps shut. */
 function ListenPreview({ screen }: { screen: ListenScreen }) {
-  const over = screen === "listen-after" || screen === "listen-notes" || screen === "listen-start";
-  const first = screen === "listen-first";
+  const models = { "listen-first": MISSING, "listen-getting": coming(431e6), "listen-one-more": { ...HERE, models: [HERE.models[0], MISSING.models[1]] } }[screen as string] ?? HERE;
+  const start = screen === "listen-start" || models !== HERE;
+  const over = screen === "listen-after" || screen === "listen-notes" || start;
   const now = over
     ? null
     : {
         ...LISTENING,
-        phase: first ? ("preparing" as const) : ("listening" as const),
-        since: first ? null : Date.now() - 1_450_000,
-        download: first ? 38 : null,
+        phase: "listening" as const,
+        since: Date.now() - 1_450_000,
         silent: screen === "listen-denied" ? (["you"] as const).slice() : [],
       };
   useEffect(() => {
@@ -1287,7 +1287,8 @@ function ListenPreview({ screen }: { screen: ListenScreen }) {
   const meeting = {
     ...CALL,
     live: !over,
-    lines: first ? [] : screen === "listen-denied" ? CALL.lines.filter((l) => l.who === "them") : CALL.lines,
+    lines: screen === "listen-denied" ? CALL.lines.filter((l) => l.who === "them") : CALL.lines,
+    names: screen === "listen-after" || screen === "listen-notes" ? NAMES : {},
   };
   const chat = (question: string, answer: string) => [
     { ...IMAGE_CHAT[0], id: "lu", content: question, images: null, attachments: null },
@@ -1310,8 +1311,8 @@ function ListenPreview({ screen }: { screen: ListenScreen }) {
         {messages.length === 0 && <CallIntro meeting={meeting} now={now} onNotes={() => {}} canWrite />}
         <MessageList messages={messages} streamingText={null} streamingModel="ollama::gemma3:12b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
       </ScreenFrame>
-      <TranscriptPane meeting={meeting} now={now} onStop={() => {}} onAllow={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
-      <ListenDialog open={screen === "listen-start"} load={async () => SOURCES} projects={PREVIEW_PROJECTS} projectId={null} onClose={() => {}} onStart={async () => {}} />
+      <TranscriptPane meeting={meeting} now={now} onStop={() => {}} onAllow={() => {}} onName={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
+      <ListenDialog open={start} load={async () => ({ ...SOURCES, models })} projects={PREVIEW_PROJECTS} projectId={null} onClose={() => {}} onStart={async () => {}} />
     </Box>
   );
 }
@@ -2058,6 +2059,8 @@ function screenFromHash(): Screen {
     case "files-empty":
     case "listen-start":
     case "listen-first":
+    case "listen-getting":
+    case "listen-one-more":
     case "listen-live":
     case "listen-ask":
     case "listen-denied":
@@ -2249,6 +2252,8 @@ function sectionFor(screen: Screen): Section {
     case "files-empty":
     case "listen-start":
     case "listen-first":
+    case "listen-getting":
+    case "listen-one-more":
     case "listen-live":
     case "listen-ask":
     case "listen-denied":

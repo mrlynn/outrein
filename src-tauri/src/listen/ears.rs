@@ -3,30 +3,17 @@
 //! and the speech model never shows up in the model picker.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use super::models::Kind;
 use super::{Update, sound};
 use crate::llamaengine::{LlamaEngine, locate_binary};
-use crate::llamamodels::{Download, GgufRequest, HUB, is_installed};
 
-const MODEL: &str = "Qwen3-ASR-0.6B";
 /// Plenty for 15 seconds of speech and its words. The chat engine's window
 /// would take 3 GB more.
 const CONTEXT: u32 = 4096;
-
-fn request() -> GgufRequest {
-    GgufRequest {
-        name: MODEL.into(),
-        repo: "ggml-org/Qwen3-ASR-0.6B-GGUF".into(),
-        files: vec![
-            "Qwen3-ASR-0.6B-Q8_0.gguf".into(),
-            "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf".into(),
-        ],
-    }
-}
 
 pub struct Ears {
     engine: LlamaEngine,
@@ -47,38 +34,10 @@ impl Ears {
         })
     }
 
-    /// Gets the model if it isn't here, then loads it, so the first words of
-    /// a call aren't the ones that wait.
-    pub async fn ready(
-        &self,
-        hub: &reqwest::Client,
-        tell: &(dyn Fn(Update) + Sync),
-    ) -> Result<(), String> {
+    /// Loads the model, so the first words of a call aren't the ones that wait.
+    pub async fn ready(&self, tell: &(dyn Fn(Update) + Sync)) -> Result<(), String> {
         if let Some(p) = self.engine.problem() {
             return Err(p);
-        }
-        let models = self.engine.models_dir();
-        std::fs::create_dir_all(&models).map_err(|e| e.to_string())?;
-        let request = request();
-        if !is_installed(&models, &request) {
-            tell(Update::Note("Getting the speech model, about 1 GB, once."));
-            self.engine.cancel.store(false, Ordering::SeqCst);
-            let mut said = 0;
-            Download {
-                http: hub,
-                hub: HUB,
-                models: &models,
-                cancel: &self.engine.cancel,
-                free: crate::imagemodels::free_bytes(&models),
-            }
-            .run(&request, |p| {
-                let part = p.done * 100 / p.total.max(1);
-                if part > said {
-                    said = part;
-                    tell(Update::Download(part));
-                }
-            })
-            .await?;
         }
         tell(Update::Note("Loading the speech model."));
         self.transcribe(&vec![0.0; sound::RATE as usize]).await?;
@@ -110,10 +69,6 @@ impl Ears {
         (kib > 0).then_some(kib * 1024)
     }
 
-    pub fn has_model(&self) -> bool {
-        is_installed(&self.engine.models_dir(), &request())
-    }
-
     pub fn stop_now(&self) {
         self.engine.stop_now();
     }
@@ -134,7 +89,7 @@ async fn transcribe(
         .mime_str("audio/wav")
         .map_err(|e| e.to_string())?;
     let form = reqwest::multipart::Form::new()
-        .text("model", MODEL)
+        .text("model", Kind::Words.name())
         .text("response_format", "json")
         .part("file", file);
     let res = http
@@ -167,11 +122,6 @@ fn clean(text: &str) -> String {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    #[test]
-    fn asks_for_a_model_the_downloader_accepts() {
-        crate::llamamodels::validate(&request()).unwrap();
-    }
 
     #[test]
     fn keeps_only_the_words() {
@@ -220,7 +170,7 @@ mod tests {
         let got = String::from_utf8_lossy(&seen.await.unwrap()).into_owned();
         assert!(got.starts_with("POST /v1/audio/transcriptions "));
         assert!(got.to_lowercase().contains("authorization: bearer k"));
-        assert!(got.contains(MODEL) && got.contains("RIFF"));
+        assert!(got.contains(Kind::Words.name()) && got.contains("RIFF"));
 
         let (url, _seen) = fake("500 Oops", "no audio support").await;
         let err = transcribe(&http, &url, "k", &[0.1; 160]).await.unwrap_err();

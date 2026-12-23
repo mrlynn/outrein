@@ -1,27 +1,32 @@
 //! Listen: turns a call into text, on this Mac, as it happens.
 //!
-//! The first step of `docs/plan-listen.md`: a terminal command to find out
-//! whether the sound and the words are good enough. Nothing is saved unless
-//! asked for, and nothing leaves the Mac.
+//! See `docs/plan-listen.md`. `run` is the whole of it, for the terminal
+//! (`headless.rs`) and for the app (`session.rs`). The sound is only kept
+//! when the terminal is asked to, and nothing leaves the Mac.
 
 mod ears;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod meeting;
+pub mod models;
 pub mod session;
 mod sound;
+mod voices;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::sync::{Notify, mpsc};
 
 use ears::Ears;
+use models::Kind;
 use sound::{Cutter, Piece, RATE, Resampler};
+use voices::{Feed, Voices};
 
 #[cfg(not(target_os = "macos"))]
 mod macos {
@@ -326,6 +331,8 @@ impl CallEnd {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Line {
     pub who: Who,
+    /// Which of the voices on the other side, from 1, when it is known.
+    pub speaker: Option<u8>,
     /// Seconds into the call.
     pub start: f64,
     pub end: f64,
@@ -418,6 +425,35 @@ impl Page {
     }
 }
 
+/// What people are called on a call: by name once the person has said it.
+/// The others are "Speaker 1" and so on, or just "Them" when there is one.
+pub struct Labels<'a> {
+    names: Option<&'a BTreeMap<u8, String>>,
+    several: bool,
+}
+
+impl<'a> Labels<'a> {
+    pub fn new(lines: &[Line], names: Option<&'a BTreeMap<u8, String>>) -> Self {
+        let mut voices = lines.iter().filter_map(|l| l.speaker);
+        let first = voices.next();
+        Self {
+            names,
+            several: voices.any(|s| Some(s) != first),
+        }
+    }
+
+    pub fn of(&self, line: &Line) -> String {
+        let Some(n) = line.speaker.filter(|_| line.who == Who::Them) else {
+            return line.who.name().into();
+        };
+        match self.names.and_then(|names| names.get(&n)) {
+            Some(name) => name.clone(),
+            None if self.several => format!("Speaker {n}"),
+            None => line.who.name().into(),
+        }
+    }
+}
+
 pub fn stamp(seconds: f64) -> String {
     let s = seconds.max(0.0) as u64;
     if s >= 3600 {
@@ -429,17 +465,15 @@ pub fn stamp(seconds: f64) -> String {
 
 fn markdown(title: &str, lines: &[Line]) -> String {
     let mut out = format!("# {title}\n");
+    let labels = Labels::new(lines, None);
     let mut last = None;
     for l in lines {
-        if last == Some(l.who) {
+        let label = labels.of(l);
+        if last.as_ref() == Some(&label) {
             out.push(' ');
         } else {
-            out.push_str(&format!(
-                "\n\n**{}** · {}\n\n",
-                l.who.name(),
-                stamp(l.start)
-            ));
-            last = Some(l.who);
+            out.push_str(&format!("\n\n**{}** · {}\n\n", label, stamp(l.start)));
+            last = Some(label);
         }
         out.push_str(&l.text);
     }
@@ -455,6 +489,8 @@ struct Side {
     rate: u32,
     resampler: Resampler,
     cutter: Cutter,
+    /// Hears the same, to tell the voices apart.
+    voices: Option<Feed>,
     tape: Option<Tape>,
     /// The loudest sample, for telling "quiet" from "blocked".
     peak: f32,
@@ -464,12 +500,13 @@ struct Side {
 const GAP: f64 = 0.5;
 
 impl Side {
-    fn new(who: Who, tape: Option<Tape>) -> Self {
+    fn new(who: Who, tape: Option<Tape>, voices: Option<Feed>) -> Self {
         Self {
             who,
             rate: RATE,
             resampler: Resampler::new(RATE),
             cutter: Cutter::new(0.0),
+            voices,
             tape,
             peak: 0.0,
         }
@@ -491,6 +528,9 @@ impl Side {
         if let Some(tape) = &mut self.tape {
             tape.write(&sound);
         }
+        if let Some(voices) = &mut self.voices {
+            voices.hear(&sound, self.cutter.clock());
+        }
         out.extend(self.cutter.push(&sound));
         out
     }
@@ -503,6 +543,9 @@ impl Side {
         }
         if let Some(tape) = &mut self.tape {
             tape.write(&vec![0.0; (missing * f64::from(RATE)) as usize]);
+        }
+        if let Some(voices) = &mut self.voices {
+            voices.hear(&[], now);
         }
         self.cutter.jump(now)
     }
@@ -552,6 +595,8 @@ pub struct Options {
     pub out: Option<PathBuf>,
     /// A folder for the sound itself, for judging the words afterwards.
     pub keep_audio: Option<PathBuf>,
+    /// Get models that aren't here. The app asks the person first instead.
+    pub fetch: bool,
     /// Ends the run; a second time it doesn't wait for the last lines.
     pub stop: Arc<Notify>,
 }
@@ -570,6 +615,8 @@ pub struct Report {
     pub lines: usize,
     pub your_words: usize,
     pub their_words: usize,
+    /// Voices told apart on the other side. None when that wasn't possible.
+    pub speakers: Option<usize>,
     /// "You" lines dropped because the microphone heard the speakers.
     pub echoes: usize,
     /// Speech sent to the model, and the time the model took over it.
@@ -588,7 +635,7 @@ pub struct Report {
 
 /// What a run tells whoever started it.
 pub enum Update<'a> {
-    /// The speech model is on its way, this many percent.
+    /// A model is on its way, this many percent.
     Download(u64),
     /// The model is ready and listening begins now.
     Started,
@@ -602,9 +649,15 @@ pub enum Update<'a> {
     Line(&'a Line),
 }
 
-struct Done {
+/// A piece on its way to the speech model, with its speaker if known.
+struct Job {
     who: Who,
+    speaker: Option<u8>,
     piece: Piece,
+}
+
+struct Done {
+    job: Job,
     text: Result<String, String>,
     took: Duration,
 }
@@ -638,19 +691,81 @@ pub async fn run(
     *LIVE.lock().unwrap() = Arc::downgrade(&ears);
     // Stopped while the model downloads or loads: the engine goes too.
     let ready = tokio::select! {
-        r = ears.ready(hub, tell) => r,
+        r = prepare(data_dir, hub, &ears, options, tell) => r,
         _ = options.stop.notified() => Err(STOPPED.into()),
     };
     let result = match ready {
-        Ok(()) => listen(&ears, options, tell).await,
+        Ok(voices) => listen(&ears, voices, options, tell).await,
         Err(e) => Err(e),
     };
     ears.stop().await;
     result
 }
 
+/// The voices, or why there are none though the model is here.
+type Told = Result<Option<(Feed, Voices)>, String>;
+
+/// Gets the models if it may, and loads them.
+async fn prepare(
+    data_dir: &Path,
+    hub: &reqwest::Client,
+    ears: &Ears,
+    options: &Options,
+    tell: &(dyn Fn(Update) + Sync),
+) -> Result<Told, String> {
+    let program = voices::program();
+    if options.fetch {
+        get(Kind::Words, data_dir, hub, tell).await?;
+        if program.is_some() {
+            get(Kind::Voices, data_dir, hub, tell).await?;
+        }
+    } else if !Kind::Words.is_here(data_dir) {
+        return Err("the speech model isn't here yet".into());
+    }
+    let (words, voices) = tokio::join!(ears.ready(tell), async {
+        match program.filter(|_| Kind::Voices.is_here(data_dir)) {
+            Some(p) => Voices::start(&p, &Kind::Voices.path(data_dir))
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
+    });
+    words?;
+    Ok(voices)
+}
+
+fn no_voices(why: &str) -> String {
+    format!("Pip can't tell the speakers apart on this call: {why}.")
+}
+
+/// Gets one model in the terminal, if it isn't here.
+async fn get(
+    kind: Kind,
+    data_dir: &Path,
+    hub: &reqwest::Client,
+    tell: &(dyn Fn(Update) + Sync),
+) -> Result<(), String> {
+    if kind.is_here(data_dir) {
+        return Ok(());
+    }
+    tell(Update::Note(match kind {
+        Kind::Words => "Getting the speech model, about 1 GB, once.",
+        Kind::Voices => "Getting the model that tells speakers apart, about 100 MB, once.",
+    }));
+    let mut said = 0;
+    kind.get(data_dir, hub, &AtomicBool::new(false), |p| {
+        let part = p.done * 100 / p.total.max(1);
+        if part > said {
+            said = part;
+            tell(Update::Download(part));
+        }
+    })
+    .await
+}
+
 async fn listen(
     ears: &Arc<Ears>,
+    voices: Told,
     options: &Options,
     tell: &(dyn Fn(Update) + Sync),
 ) -> Result<Report, String> {
@@ -665,12 +780,17 @@ async fn listen(
             .map(|dir| Tape::new(&dir.join(name)))
             .transpose()
     };
+    let (voices, snag) = match voices {
+        Ok(v) => (v, None),
+        Err(e) => (None, Some(no_voices(&e))),
+    };
+    let (feed, mut voices) = voices.unzip();
     let mut sides = Vec::new();
     if options.live() || options.file.is_some() {
-        sides.push(Side::new(Who::Them, tape("them.wav")?));
+        sides.push(Side::new(Who::Them, tape("them.wav")?, feed));
     }
     if (options.live() && options.mic != Mic::Off) || options.you_file.is_some() {
-        sides.push(Side::new(Who::You, tape("you.wav")?));
+        sides.push(Side::new(Who::You, tape("you.wav")?, None));
     }
 
     let (heard_tx, mut heard) = mpsc::unbounded_channel::<Heard>();
@@ -701,23 +821,15 @@ async fn listen(
     }
 
     // One piece at a time: the model has one seat.
-    let (work, mut queue) = mpsc::unbounded_channel::<(Who, Piece)>();
+    let (work, mut queue) = mpsc::unbounded_channel::<Job>();
     let (done_tx, mut done) = mpsc::unbounded_channel::<Done>();
     let model = ears.clone();
     let worker = tokio::spawn(async move {
-        while let Some((who, piece)) = queue.recv().await {
+        while let Some(job) = queue.recv().await {
             let began = Instant::now();
-            let text = model.transcribe(&piece.samples).await;
+            let text = model.transcribe(&job.piece.samples).await;
             let took = began.elapsed();
-            if done_tx
-                .send(Done {
-                    who,
-                    piece,
-                    text,
-                    took,
-                })
-                .is_err()
-            {
+            if done_tx.send(Done { job, text, took }).is_err() {
                 break;
             }
         }
@@ -725,6 +837,9 @@ async fn listen(
 
     let began = Instant::now();
     tell(Update::Started);
+    if let Some(snag) = snag {
+        tell(Update::Note(&snag));
+    }
     let mut levels = (0.0_f32, 0.0_f32);
     let mut told = Instant::now();
     let limit = options
@@ -735,14 +850,20 @@ async fn listen(
     let mut waits: Vec<f64> = Vec::new();
     // Starts of "Them" pieces the model still has.
     let mut pending: VecDeque<f64> = VecDeque::new();
+    // "Them" pieces that wait to hear who is speaking, and since when.
+    let mut held: VecDeque<(Piece, Instant)> = VecDeque::new();
+    // A recording is read faster than it can be told apart.
+    let patience = Duration::from_secs(if options.live() { 3 } else { 30 });
     let mut work = Some(work);
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut stopping = false;
+    // The sound has ended; what is left is writing it down.
+    let mut closing = false;
 
     loop {
         let mut pieces: Vec<(Who, Piece)> = Vec::new();
         tokio::select! {
-            h = heard.recv(), if work.is_some() => match h {
+            h = heard.recv(), if !closing => match h {
                 Some(Heard::Note(n)) => tell(Update::Note(&n)),
                 Some(Heard::Silent(who)) => tell(Update::Silent(who)),
                 Some(Heard::Over) => {
@@ -771,20 +892,22 @@ async fn listen(
             },
             d = done.recv() => match d {
                 Some(d) => {
-                    if d.who == Who::Them {
+                    let Job { who, speaker, piece } = d.job;
+                    if who == Who::Them {
                         pending.pop_front();
                     }
-                    report.speech_seconds += d.piece.end - d.piece.start;
+                    report.speech_seconds += piece.end - piece.start;
                     report.model_seconds += d.took.as_secs_f64();
                     if options.live() {
-                        waits.push((began.elapsed().as_secs_f64() - d.piece.end).max(0.0));
+                        waits.push((began.elapsed().as_secs_f64() - piece.end).max(0.0));
                     }
                     match d.text {
                         Ok(text) if words(&text).is_empty() => {}
                         Ok(text) => page.add(Line {
-                            who: d.who,
-                            start: d.piece.start,
-                            end: d.piece.end,
+                            who,
+                            speaker,
+                            start: piece.start,
+                            end: piece.end,
                             text,
                         }),
                         Err(e) => {
@@ -796,25 +919,33 @@ async fn listen(
                 // The worker is finished, so everything has been answered.
                 None => break,
             },
-            _ = tick.tick(), if work.is_some() && options.live() => {
-                let now = began.elapsed().as_secs_f64();
-                for side in &mut sides {
-                    // Held back a second, so it never runs ahead of real sound.
-                    if let Some(p) = side.skip_to(now - 1.0, 1.0) {
-                        pieces.push((side.who, p));
-                    }
+            gone = heed(&mut voices) => {
+                if gone && !closing {
+                    tell(Update::Note(&no_voices("the program for it stopped")));
                 }
-                stopping = limit.is_some_and(|l| began.elapsed() >= l);
+            }
+            // Also wakes the loop for pieces that have waited long enough.
+            _ = tick.tick() => {
+                if !closing && options.live() {
+                    let now = began.elapsed().as_secs_f64();
+                    for side in &mut sides {
+                        // Held back a second, so it never runs ahead of real sound.
+                        if let Some(p) = side.skip_to(now - 1.0, 1.0) {
+                            pieces.push((side.who, p));
+                        }
+                    }
+                    stopping = limit.is_some_and(|l| began.elapsed() >= l);
+                }
             }
             _ = options.stop.notified() => {
-                if work.is_none() {
+                if closing {
                     break;
                 }
                 stopping = true;
             }
         }
-        if stopping && work.is_some() {
-            stopping = false;
+        if stopping && !closing {
+            closing = true;
             report.seconds = if options.live() {
                 began.elapsed().as_secs_f64()
             } else {
@@ -827,21 +958,56 @@ async fn listen(
             }
             for side in &mut sides {
                 pieces.extend(side.cutter.finish().map(|p| (side.who, p)));
+                side.voices = None;
             }
-            send_on(work.as_ref(), &mut pending, pieces);
+        }
+        let mut jobs = Vec::new();
+        for (who, piece) in pieces {
+            match who {
+                Who::Them => held.push_back((piece, Instant::now())),
+                Who::You => jobs.push(Job {
+                    who,
+                    speaker: None,
+                    piece,
+                }),
+            }
+        }
+        while let Some((piece, since)) = held.pop_front() {
+            let parts = match &voices {
+                Some(v) if !v.knows(&piece, since, patience) => {
+                    held.push_front((piece, since));
+                    break;
+                }
+                Some(v) => v.split(piece),
+                None => vec![(None, piece)],
+            };
+            for (speaker, piece) in parts {
+                pending.push_back(piece.start);
+                jobs.push(Job {
+                    who: Who::Them,
+                    speaker,
+                    piece,
+                });
+            }
+        }
+        if let Some(work) = &work {
+            for job in jobs {
+                let _ = work.send(job);
+            }
+        }
+        if closing && held.is_empty() {
             work = None;
-        } else {
-            send_on(work.as_ref(), &mut pending, pieces);
         }
 
         let settled = sides
             .iter()
-            .find(|s| s.who == Who::Them && work.is_some())
+            .find(|s| s.who == Who::Them && !closing)
             .map_or(f64::INFINITY, |s| s.cutter.settled());
         let known = pending
             .front()
             .copied()
             .unwrap_or(f64::INFINITY)
+            .min(held.front().map_or(f64::INFINITY, |(p, _)| p.start))
             .min(settled);
         let fresh = page.settle(known);
         for line in &fresh {
@@ -868,6 +1034,10 @@ async fn listen(
     report.lines = page.lines.len();
     report.your_words = count(Who::You);
     report.their_words = count(Who::Them);
+    report.speakers = voices.map(|_| {
+        let known: BTreeSet<u8> = page.lines.iter().filter_map(|l| l.speaker).collect();
+        known.len()
+    });
     report.echoes = page.echoes;
     waits.sort_by(f64::total_cmp);
     report.usual_wait = waits.get(waits.len() / 2).copied();
@@ -881,17 +1051,12 @@ async fn listen(
     Ok(report)
 }
 
-fn send_on(
-    work: Option<&mpsc::UnboundedSender<(Who, Piece)>>,
-    pending: &mut VecDeque<f64>,
-    pieces: Vec<(Who, Piece)>,
-) {
-    let Some(work) = work else { return };
-    for (who, piece) in pieces {
-        if who == Who::Them {
-            pending.push_back(piece.start);
-        }
-        let _ = work.send((who, piece));
+/// Waits for news about who is speaking. True once, when there will be no
+/// more; after that, and without voices, it waits forever.
+async fn heed(voices: &mut Option<Voices>) -> bool {
+    match voices {
+        Some(v) if !v.over() => v.next().await,
+        _ => std::future::pending().await,
     }
 }
 
@@ -940,11 +1105,6 @@ pub fn problem() -> Option<String> {
     macos::problem()
 }
 
-/// Whether the speech model still has to be downloaded.
-pub fn model_ready(data_dir: &Path) -> bool {
-    Ears::new(data_dir).is_ok_and(|e| e.has_model())
-}
-
 /// Programs that are using sound, for `--list`.
 pub fn programs() -> Result<Vec<Program>, String> {
     match macos::problem() {
@@ -979,7 +1139,8 @@ pub async fn check(
     }
     let ears = Ears::new(data_dir)?;
     let work = async {
-        ears.ready(hub, tell).await?;
+        get(Kind::Words, data_dir, hub, tell).await?;
+        ears.ready(tell).await?;
         check_sound(&ears, mic, tell).await
     };
     let result = tokio::select! {
@@ -1175,6 +1336,7 @@ mod tests {
     fn line(who: Who, start: f64, end: f64, text: &str) -> Line {
         Line {
             who,
+            speaker: None,
             start,
             end,
             text: text.into(),
@@ -1227,11 +1389,27 @@ mod tests {
     }
 
     #[test]
+    fn people_have_numbers_until_they_have_names() {
+        let by = |speaker| Line {
+            speaker: Some(speaker),
+            ..line(Who::Them, 1.0, 2.0, "Hi")
+        };
+        let one = [by(2), line(Who::You, 3.0, 4.0, "Hello")];
+        assert_eq!(Labels::new(&one, None).of(&one[0]), "Them", "nobody else");
+        let two = [by(1), by(2), line(Who::Them, 5.0, 6.0, "Hm")];
+        assert_eq!(Labels::new(&two, None).of(&two[1]), "Speaker 2");
+        let names = BTreeMap::from([(2, "Dana".to_string())]);
+        let labels = Labels::new(&two, Some(&names));
+        let all: Vec<String> = two.iter().map(|l| labels.of(l)).collect();
+        assert_eq!(all, ["Speaker 1", "Dana", "Them"]);
+    }
+
+    #[test]
     fn a_side_keeps_time_through_gaps_and_a_new_device() {
         let dir = std::env::temp_dir().join(format!("listen-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("them.wav");
-        let mut side = Side::new(Who::Them, Some(Tape::new(&path).unwrap()));
+        let mut side = Side::new(Who::Them, Some(Tape::new(&path).unwrap()), None);
         let loud = |rate: usize| -> Vec<f32> {
             (0..rate)
                 .map(|i| (i as f32 * 1200.0 / rate as f32).sin() * 0.3)

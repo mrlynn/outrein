@@ -822,7 +822,18 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN speaker_id TEXT;
     ALTER TABLE messages ADD COLUMN speaker_name TEXT;
     "#,
-    // v46: how an assistant sounds: a few tone words, and something it would say.
+    // v46: who said what on a call. Voices on the other side have numbers,
+    // and names once the person gives them.
+    r#"
+    ALTER TABLE meeting_lines ADD COLUMN speaker INTEGER;
+    CREATE TABLE meeting_names (
+        conversation_id TEXT NOT NULL REFERENCES meetings(conversation_id) ON DELETE CASCADE,
+        speaker         INTEGER NOT NULL,
+        name            TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, speaker)
+    );
+    "#,
+    // v47: how an assistant sounds: a few tone words, and something it would say.
     r#"
     ALTER TABLE profiles ADD COLUMN tone TEXT;
     ALTER TABLE profiles ADD COLUMN sample TEXT;

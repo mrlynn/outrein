@@ -402,6 +402,8 @@ export type Speaker = "you" | "them";
 /** One thing somebody said on a call. Times are seconds from the start. */
 export interface MeetingLine {
   who: Speaker;
+  /** Which of the voices on the other side, from 1, when it is known. */
+  speaker: number | null;
   start: number;
   end: number;
   text: string;
@@ -416,6 +418,8 @@ export interface Meeting {
   startedAt: string;
   seconds: number;
   lines: MeetingLine[];
+  /** Who the numbered speakers are, as far as the person has said. */
+  names: Record<number, string>;
 }
 
 /** The call Pip is listening to now. */
@@ -425,8 +429,6 @@ export interface Listening {
   phase: "preparing" | "listening" | "finishing";
   /** When listening began, in Unix milliseconds. */
   since: number | null;
-  /** Percent of the speech model that is here, while it downloads. */
-  download: number | null;
   note: string | null;
   /** Sides that give only silence, probably for want of permission. */
   silent: Speaker[];
@@ -437,7 +439,25 @@ export interface ListenSources {
   problem: string | null;
   apps: { key: string; name: string; calling: boolean }[];
   microphones: { name: string; usual: boolean }[];
-  modelReady: boolean;
+  models: ListenModels;
+}
+
+/** A model Pip needs to listen: one for the words, one to tell voices apart. */
+export interface ListenModel {
+  kind: "words" | "voices";
+  name: string;
+  done: number;
+  total: number;
+  ready: boolean;
+}
+
+export interface ListenModels {
+  models: ListenModel[];
+  /** They are downloading now. */
+  running: boolean;
+  bytesPerSec: number;
+  /** Why the last try stopped, when it wasn't on purpose. */
+  error: string | null;
 }
 
 export interface ListenStart {
@@ -3273,6 +3293,11 @@ export const api = {
   listenStop: () => invoke<void>("listen_stop"),
   /** Opens the page of System Settings that lets Outrein hear this side. */
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
+  listenModels: () => invoke<ListenModels>("listen_models"),
+  /** Gets the ones that are missing; how it goes comes as `listen-models`. */
+  listenGetModels: () => invoke<void>("listen_get_models"),
+  listenStopModels: () => invoke<void>("listen_stop_models"),
+  listenNameSpeaker: (conversation: string, speaker: number, name: string) => invoke<void>("listen_name_speaker", { conversation, speaker, name }),
   getMeeting: (conversation: string) => invoke<Meeting | null>("get_meeting", { conversation }),
   createComparison: (models: string[], workspace: string | null, profileId: string | null) =>
     invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),

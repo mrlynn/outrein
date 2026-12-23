@@ -3955,6 +3955,35 @@ fn listen_sources(state: State<'_, AppState>) -> listen::session::Sources {
     listen::session::sources(&state)
 }
 
+/// The models Pip needs to listen: here, on their way or missing.
+#[tauri::command(async)]
+fn listen_models(state: State<'_, AppState>) -> listen::models::Models {
+    listen::models::state(&state.data_dir)
+}
+
+/// Gets the ones that are missing. How it goes comes as `listen-models`.
+#[tauri::command]
+fn listen_get_models(app: tauri::AppHandle) {
+    listen::session::get_models(&app);
+}
+
+/// Stops that. What came down is kept.
+#[tauri::command]
+fn listen_stop_models() {
+    listen::models::stop();
+}
+
+/// Gives a speaker on a call a name; an empty one takes it away.
+#[tauri::command]
+fn listen_name_speaker(
+    state: State<'_, AppState>,
+    conversation: String,
+    speaker: u8,
+    name: String,
+) -> AppResult<()> {
+    listen::meeting::name_speaker(&state.db.lock().unwrap(), &conversation, speaker, &name)
+}
+
 /// Starts writing down a call, in a chat of its own. `target` is a call app's
 /// key or "everything"; `mic` a microphone's name, or "off".
 #[tauri::command(async)]
@@ -6405,6 +6434,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             listen_status,
             listen_sources,
+            listen_models,
+            listen_get_models,
+            listen_stop_models,
+            listen_name_speaker,
             listen_start,
             listen_stop,
             listen_allow,

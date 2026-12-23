@@ -90,7 +90,7 @@ import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { ListenDialog } from "./components/ListenDialog";
 import { CallIntro, TranscriptPane } from "./components/Listening";
-import { listening, NOTES_PROMPT, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
+import { listening, NOTES_PROMPT, nameSpeaker, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
@@ -2453,6 +2453,7 @@ export default function App() {
             dreamExcluded={sleepSettings?.excludedChats}
             onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
             onChatWith={chatWith}
+            onListen={openListen}
             updateLabel={updater.indicator}
             onOpenUpdate={() => updater.setSheetOpen(true)}
             status={status}
@@ -3190,6 +3191,7 @@ export default function App() {
                 now={call?.conversationId === meeting.conversationId ? call : null}
                 onStop={() => void api.listenStop()}
                 onAllow={(who) => void api.listenAllow(who).catch((e: unknown) => setError(String(e)))}
+                onName={(speaker, name) => void nameSpeaker(meeting.conversationId, speaker, name).catch((e: unknown) => setError(String(e)))}
                 onClose={() => setTranscriptOpen(false)}
                 onNotes={run.messages.length > 0 && !busy ? writeNotes : undefined}
               />

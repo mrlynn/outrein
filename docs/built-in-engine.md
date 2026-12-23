@@ -61,6 +61,9 @@ Without a build, `build.rs` puts a small stand-in script there so the crate
 compiles and tests everywhere; the app then says the engine isn't included.
 The release workflow refuses to ship the stand-in.
 
+`npm run voices:build` (`scripts/build-voices.sh`, same modes) does the same for
+`outrein-voices`, the program that tells speakers apart on a call.
+
 To bump llama.cpp, change both lines of `src-tauri/llama/VERSION`, then run
 `scripts/engine-architectures.sh`, which lists the model architectures that
 release loads. The scan of models already on the Mac reads that list, and a test

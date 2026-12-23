@@ -116,7 +116,7 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 
 | Part | Change |
 | --- | --- |
-| `profiles` table | Migration v45 adds tagline, look and greeting. v46 adds the tone words and the example line. The job kit comes with the model menu |
+| `profiles` table | Migration v45 adds tagline, look and greeting. v47 adds the tone words and the example line. The job kit comes with the model menu |
 | `messages` table | The assistant's id and name on each reply, so a handover keeps its history |
 | `HomeView.tsx` | The row of birds beside Pip's spot |
 | `Composer.tsx` | A name button and menu, replacing Tools › Assistant |
