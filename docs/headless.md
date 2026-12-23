@@ -62,6 +62,10 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 
 `probes` and `lab` take `--save-card` to save the result as an experiment card.
 
+## Running commands in the app
+
+While a command works, the app lists it under Running now (⇧⌘A), marked "from Terminal", with its step, progress and model. Most can be stopped there. Both must use the same data folder. Each command keeps a small file in `<data folder>/activity/` while it runs; if it is killed, the app notices and removes the file.
+
 ## Terminal art
 
 `art [logo|banner|compact|dawn|night|dreaming|tree|path|lantern|fields|windmill|dusk|window|harbor|gate]` prints the Outrein mark and wordmark, or an ASCII take on one of the app's engraved plates, empty-state vignettes and home-screen greeting plates. It is the one command that prints no JSON. Without a piece it prints them all. `--ascii` keeps to plain ASCII and `--width N` fits N columns (plates crop from both sides; `logo` picks the big banner, the compact lockup or one line).

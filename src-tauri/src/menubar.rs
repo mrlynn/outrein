@@ -42,6 +42,8 @@ pub struct Signals {
     pub needs: usize,
     pub error_unseen: bool,
     pub working: usize,
+    /// Other work under way: a test, a download, a command in a terminal.
+    pub jobs: usize,
     pub asleep: bool,
     pub done_unseen: bool,
     pub offline: bool,
@@ -54,7 +56,7 @@ pub fn mood(s: &Signals) -> Mood {
         Mood::Needs
     } else if s.error_unseen {
         Mood::Error
-    } else if s.working > 0 {
+    } else if s.working + s.jobs > 0 {
         Mood::Working
     } else if s.asleep {
         Mood::Asleep
@@ -134,7 +136,10 @@ pub fn describe(s: &Signals, driving: Option<&str>) -> String {
             n(s.needs, "thing needs you", "things need you")
         ),
         Mood::Error => "Outrein · A run went wrong".into(),
-        Mood::Working => format!("Outrein · Working on {}", n(s.working, "chat", "chats")),
+        Mood::Working if s.jobs == 0 => {
+            format!("Outrein · Working on {}", n(s.working, "chat", "chats"))
+        }
+        Mood::Working => format!("Outrein · {} running", s.working + s.jobs),
         Mood::Asleep => "Outrein · Asleep".into(),
         Mood::Done => "Outrein · Done".into(),
         Mood::Offline => "Outrein · Ollama isn't answering".into(),
@@ -271,13 +276,36 @@ fn signals<R: Runtime>(app: &AppHandle<R>) -> Signals {
             .lock()
             .unwrap()
             .keys()
-            .filter(|k| k.as_str() != crate::RECALL_KEY)
+            .filter(|k| ![crate::RECALL_KEY, crate::PROVE_KEY].contains(&k.as_str()))
             .count();
     }
     s.working = s
         .working
         .max(crate::quickask::running_chats().lock().unwrap().len());
+    s.jobs = other_jobs().lock().unwrap().len();
     s
+}
+
+/// Work the menu lists besides chats and Ratchet, as last looked up.
+pub fn other_jobs() -> &'static Mutex<Vec<crate::activity::View>> {
+    static JOBS: Mutex<Vec<crate::activity::View>> = Mutex::new(Vec::new());
+    &JOBS
+}
+
+/// Looks up the other jobs. The menu is rebuilt when one comes or goes, not
+/// for every step it takes.
+fn refresh_jobs(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    let mut found = crate::activity::others(&state.data_dir);
+    // Ratchet has its own part of the menu.
+    found.retain(|j| j.kind != crate::activity::Kind::Ratchet);
+    let ids = |v: &[crate::activity::View]| v.iter().map(|j| j.id.clone()).collect::<Vec<_>>();
+    let mut cur = other_jobs().lock().unwrap();
+    let same = ids(&cur) == ids(&found);
+    *cur = found;
+    if !same {
+        changed();
+    }
 }
 
 /// The menu's status line: what Pip is doing, in a few words.
@@ -295,6 +323,9 @@ pub fn summary<R: Runtime>(app: &AppHandle<R>) -> String {
     }
     if s.working > 0 {
         parts.push(format!("{} working", s.working));
+    }
+    if s.jobs > 0 {
+        parts.push(format!("{} running", s.jobs));
     }
     if s.asleep {
         parts.push("Asleep".into());
@@ -323,9 +354,12 @@ pub struct Ask {
 
 /// Everything waiting on the person, oldest call ids first.
 pub fn asks<R: Runtime>(app: &AppHandle<R>) -> Vec<Ask> {
-    let Some(state) = app.try_state::<crate::AppState>() else {
-        return Vec::new();
-    };
+    app.try_state::<crate::AppState>()
+        .map(|state| asks_in(&state))
+        .unwrap_or_default()
+}
+
+pub fn asks_in(state: &crate::AppState) -> Vec<Ask> {
     let mut out: Vec<Ask> = state
         .pending
         .lock()
@@ -537,7 +571,12 @@ fn run(app: AppHandle) {
     let mut built = GENERATION.load(Ordering::Relaxed);
     let mut last_build = Instant::now();
     let mut motion_checked: Option<(Instant, bool)> = None;
+    let mut looked: Option<Instant> = None;
     loop {
+        if looked.is_none_or(|at| at.elapsed() > Duration::from_secs(2)) {
+            looked = Some(Instant::now());
+            refresh_jobs(&app);
+        }
         let s = signals(&app);
         let m = mood(&s);
         if last_mood != Some(m) {

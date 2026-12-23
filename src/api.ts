@@ -423,6 +423,37 @@ export interface Meeting {
 }
 
 /** The call Pip is listening to now. */
+/** One thing Outrein is doing (activity.rs). */
+export interface Job {
+  id: string;
+  kind:
+    | "chat" | "goal" | "ratchet" | "sleep" | "call"
+    | "download" | "imageDownload" | "listenDownload"
+    | "kits" | "probes" | "lab" | "bakeoff" | "recall" | "prove" | "fitness"
+    | "index" | "measure" | "project" | "quickAsk" | "replay";
+  title: string;
+  /** What it is on at the moment. */
+  detail: string;
+  model: string | null;
+  projectId: string | null;
+  chatId: string | null;
+  /** Unix milliseconds. */
+  startedAt: number | null;
+  done: number | null;
+  total: number | null;
+  unit: "steps" | "bytes";
+  state: "running" | "waiting" | "stopping";
+  /** Started by a command in a terminal. */
+  terminal: boolean;
+  canStop: boolean;
+}
+
+export interface ActivityNow {
+  jobs: Job[];
+  /** Models Ollama holds in memory. */
+  loaded: { name: string; bytes: number }[];
+}
+
 export interface Listening {
   conversationId: string;
   app: string;
@@ -3438,6 +3469,8 @@ export const api = {
   deleteNight: (id: string) => invoke<void>("delete_night", { id }),
   getSleepSettings: () => invoke<SleepSettings>("get_sleep_settings"),
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
+  activityNow: () => invoke<ActivityNow>("activity_now"),
+  activityStop: (id: string) => invoke<boolean>("activity_stop", { id }),
   sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   /** Plans the start from the goal and folder: a brief and up to three first steps. */

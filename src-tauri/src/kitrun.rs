@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::AppState;
 use crate::error::{AppError, AppResult};
 use crate::fitness::{Bench, SIGNIFICANT, sign_test};
 use crate::kits::{self, Job, Kit, Miss, TempDir};
+use crate::{AppState, activity};
 use crate::{db, repro, tools};
 
 pub const DEFAULT_REPEATS: u32 = 3;
@@ -241,6 +241,17 @@ pub async fn run(
     let repeats = spec.repeats.clamp(1, 10);
     let mut report = begin(&spec, &picked, repeats);
     let jobs: usize = picked.iter().map(|(_, jobs)| jobs.len()).sum();
+    let names: Vec<&str> = picked.iter().map(|(kit, _)| kit.title.as_str()).collect();
+    let listed = activity::begin(
+        activity::Kind::Kits,
+        match names.as_slice() {
+            [one] => format!("Job kit: {one}"),
+            many => format!("{} job kits", many.len()),
+        },
+    )
+    .stop_flag(cancel.clone());
+    let total = (jobs * models.len()) as u64 * u64::from(repeats);
+    let mut tried = 0;
     on_event(KitEvent::Started {
         models: models.iter().map(|(key, _)| key.clone()).collect(),
         kits: picked.iter().map(|(kit, _)| kit.id.clone()).collect(),
@@ -248,6 +259,7 @@ pub async fn run(
     });
 
     'models: for (model, size) in &models {
+        listed.on_model(model);
         let facts = facts(state, model, *size).await;
         let digest = facts.repro.digest.clone();
         report.models.retain(|m| m.model != *model);
@@ -290,6 +302,9 @@ pub async fn run(
                     if cancel.load(Ordering::SeqCst) {
                         break 'models;
                     }
+                    listed.detail(&job.title);
+                    listed.progress(tried, total);
+                    tried += 1;
                     let done = report.trials.iter().any(|t| {
                         t.model == *model
                             && t.kit == kit.id

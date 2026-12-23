@@ -342,7 +342,7 @@ fn bench_key(level: u8, candidate: bool, model: &str, n: u32) -> String {
 }
 
 /// "run_shell `npm test`" or "read_file src/app.ts".
-fn call_label(call: &Value) -> String {
+pub(crate) fn call_label(call: &Value) -> String {
     let name = call["name"].as_str().unwrap_or("tool");
     let args = &call["arguments"];
     if let Some(cmd) = args["command"].as_str() {

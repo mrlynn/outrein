@@ -597,6 +597,23 @@ pub async fn run(
 
     let per_model = (probes.len() as u32 + if bench.is_some() { 1 } else { 0 }) * repeats * 2;
     let total = per_model * model_keys.len() as u32;
+    let listed = crate::activity::begin(crate::activity::Kind::Prove, "Before and after")
+        .stop_flag(cancel.clone());
+    let mut on_event = |event: ProveEvent| {
+        if let ProveEvent::Progress {
+            done,
+            total,
+            model,
+            task,
+            ..
+        } = &event
+        {
+            listed.on_model(model);
+            listed.detail(task);
+            listed.progress(u64::from(*done), u64::from(*total));
+        }
+        on_event(event);
+    };
     on_event(ProveEvent::Started {
         total,
         models: model_keys.clone(),

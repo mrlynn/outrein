@@ -1223,6 +1223,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         // SAFETY: single-threaded here; the runtime is built below.
         unsafe { std::env::set_var("CARGO_TARGET_DIR", &target) };
     }
+    crate::activity::in_terminal(&dir);
     let state = match AppState::open(dir) {
         Ok(state) => state,
         Err(err) => {
@@ -1811,6 +1812,20 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
         }
     });
     let more = cmd.resume.is_some().then_some(cmd.max_turns);
+    let (chat, title) = {
+        let goal = crate::goal::get(&state.db.lock().unwrap(), &goal_id)?;
+        (
+            goal.conversation_id,
+            crate::goal::short_title(&goal.spec.objective),
+        )
+    };
+    let stop = chat.clone();
+    let _listed = crate::activity::begin(crate::activity::Kind::Goal, title)
+        .chat(&chat)
+        .model(&model)
+        .stop_with(move || {
+            crate::goal::request_stop(&stop);
+        });
     let goal = crate::goal::run(
         state,
         &goal_id,
@@ -2081,6 +2096,21 @@ async fn run_sleep(state: &AppState, cmd: SleepCmd, out: Out) -> AppResult<Outco
                 ));
             }
         };
+        let listed = Arc::new(
+            crate::activity::begin(crate::activity::Kind::Sleep, "Sleep").stop_with(|| {
+                crate::night::wake();
+            }),
+        );
+        let emit = {
+            let listed = listed.clone();
+            move |s: &crate::night::Status| {
+                listed.detail(s.detail.clone().unwrap_or_default());
+                if let (Some(n), Some(of)) = (s.n, s.of) {
+                    listed.progress(n as u64, of as u64);
+                }
+                emit(s);
+            }
+        };
         let night = crate::night::run(state, start, &emit).await?;
         let detail = crate::night::night_detail(&state.db.lock().unwrap(), &night.id)?;
         return Outcome::plain(detail);
@@ -2314,6 +2344,12 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
                 bin: None,
                 bench,
             };
+            let dir = state.data_dir.clone();
+            let _listed = crate::activity::begin(crate::activity::Kind::Ratchet, "Ratchet")
+                .project(&id)
+                .stop_with(move || {
+                    let _ = crate::ratchet::request_stop(&dir);
+                });
             Outcome::plain(crate::ratchet::run(state, &id, opts).await?)
         }
         RatchetCmd::Stop => {
@@ -2646,6 +2682,24 @@ async fn run_fitness(state: &AppState, cmd: FitnessCmd) -> AppResult<Outcome> {
         candidate_overlay: None,
         stop: None,
         progress: None,
+    };
+    let listed = crate::activity::begin(crate::activity::Kind::Fitness, "Comparing two builds");
+    let req = fitness::Request {
+        progress: Some(&|p| {
+            if let fitness::Progress::Start {
+                model,
+                n,
+                total,
+                task,
+                ..
+            } = p
+            {
+                listed.on_model(model);
+                listed.detail(task);
+                listed.progress(u64::from(n.saturating_sub(1)), u64::from(total));
+            }
+        }),
+        ..req
     };
     // The bench runs for minutes; keep the runtime's other workers free.
     let results = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req))?;

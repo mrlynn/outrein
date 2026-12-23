@@ -82,6 +82,9 @@ import { TokenView, divergenceFrom } from "./components/TokenView";
 import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
+import { RunningNow } from "./components/RunningNow";
+import { activity } from "./ui/activity";
+import { RUNNING_JOBS, RUNNING_LOADED } from "./ui/activityFixture";
 import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
 import { ComputerUseSection } from "./components/ComputerUseSection";
@@ -1767,6 +1770,9 @@ type Screen =
   | "find"
   | "search"
   | "palette"
+  | "running"
+  | "running-one"
+  | "running-none"
   | "attach"
   | "modes"
   | "agent-run"
@@ -2011,6 +2017,9 @@ function screenFromHash(): Screen {
     case "find":
     case "search":
     case "palette":
+    case "running":
+    case "running-one":
+    case "running-none":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2204,6 +2213,9 @@ function sectionFor(screen: Screen): Section {
     case "find":
     case "search":
     case "palette":
+    case "running":
+    case "running-one":
+    case "running-none":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2268,6 +2280,9 @@ function sectionFor(screen: Screen): Section {
     case "go-to-sleep":
     case "sleep-settings":
     case "palette":
+    case "running":
+    case "running-one":
+    case "running-none":
       return "chat";
     case "diverge":
       return "compare";
@@ -2355,6 +2370,8 @@ const PROJECT_SIDEBAR_CHATS: Conversation[] = [
   ...SIDEBAR_CHATS.map((c) => (c.id === "pc6" || c.id === "pc7" ? { ...c, projectId: "pp1" } : c.id === "pc3" ? { ...c, projectId: "pp2" } : c)),
   { ...previewChat("pc9", "Tomato spacing in bed 1", 5, "ollama::gemma3:12b"), projectId: "pp1" },
 ];
+
+const PREVIEW_STATUS = { modelCount: 2, reachable: ["Ollama"], unreachable: [], loading: false };
 
 /** `?crowd=1`: a sidebar with months of chats and many projects. */
 const CROWD = new URLSearchParams(window.location.search).get("crowd") === "1";
@@ -2794,6 +2811,11 @@ function PreviewScreens() {
   const longName = screen === "project-long-name" || screen === "project-shorten";
   const projectsScreen = longName || screen === "new-project-long" || screen === "project-empty" || screen === "projects" || screen === "new-project" || screen === "delete-project" || screen === "project-context" || screen === "project-plugins" || screen === "project-planning" || screen === "project-desk" || screen === "project-ratchet" || screen === "project-charter" || screen === "project-backlog" || screen === "project-wiki" || screen === "project-settings" || screen === "project-runs" || screen === "project-measure" || screen === "project-review" || screen === "project-nights";
   const searchRef = useRef<HTMLInputElement>(null);
+  const runningScreen = screen === "running" || screen === "running-one" || screen === "running-none";
+  useEffect(() => {
+    const jobs = screen === "running" ? RUNNING_JOBS : screen === "running-one" ? RUNNING_JOBS.filter((j) => j.kind === "kits") : [];
+    activity.set({ jobs, loaded: screen === "running" ? RUNNING_LOADED : [] });
+  }, [screen]);
   const chrome = useChromeState();
   useEffect(() => {
     if (screen !== "poetry-recovered") return;
@@ -2828,9 +2850,10 @@ function PreviewScreens() {
           onDelete={() => {}}
           onRename={() => {}}
           onOpenSettings={() => {}}
+          onOpenRunning={() => setScreen("running")}
           updateLabel={screen === "update-ready" || screen === "update-sheet" ? "Update ready" : null}
           onOpenUpdate={() => setScreen("update-sheet")}
-          status={{ modelCount: 2, reachable: ["Ollama"], unreachable: [], loading: false }}
+          status={PREVIEW_STATUS}
           onNewChat={() => setScreen("chat")}
           section={sectionFor(screen)}
           onLearn={() => setScreen("lessons")}
@@ -3619,7 +3642,8 @@ function PreviewScreens() {
             initialShorten={screen === "project-shorten"}
           />
         )}
-        {screen === "home" && <HomeScreen />}
+        {(screen === "home" || runningScreen) && <HomeScreen />}
+        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} status={PREVIEW_STATUS} />
         {screen === "plates" && <PlatesScreen />}
         {(screen === "welcome" || screen === "welcome-empty") && <FirstRunPreview empty={screen === "welcome-empty"} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (

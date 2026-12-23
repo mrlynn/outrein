@@ -1017,6 +1017,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         .lock()
         .unwrap()
         .insert(conv.clone(), cancel.clone());
+    let _listed = crate::activity::terminal_turn(state, &conv, &model, &cancel);
     let shell = load_shell_policy(state);
     let mut tool_defs = tools::ollama_tool_defs_for(shell);
     // Do not offer semantic search when its prerequisites are absent. Lexical

@@ -424,7 +424,8 @@ fn tray_menu<R: Runtime>(
         }
         menu.append(&sep()?)?;
     }
-    if !running.is_empty() {
+    let jobs = crate::menubar::other_jobs().lock().unwrap().clone();
+    if !running.is_empty() || !jobs.is_empty() {
         menu.append(&label("tray:working", "Working")?)?;
         for c in running.iter().take(8) {
             let title: String = c.title.chars().take(40).collect();
@@ -434,6 +435,10 @@ fn tray_menu<R: Runtime>(
                 format!("tray:stop:{}", c.id),
                 &format!("{}{title}”", crate::menubar::STOP_PREFIX),
             )?)?;
+        }
+        for (i, j) in jobs.iter().take(5).enumerate() {
+            let title: String = j.title.chars().take(40).collect();
+            menu.append(&item(format!("tray:running:{i}"), &title)?)?;
         }
         menu.append(&sep()?)?;
     }
@@ -732,6 +737,8 @@ pub fn refresh_tray<R: Runtime>(
                         }
                     } else if let Some(key) = id.strip_prefix("tray:model:") {
                         let _ = app.emit_to("main", "tray-model", key);
+                    } else if id.starts_with("tray:running:") {
+                        window_command(app, "whats-running");
                     } else if id == "tray:ratchet:stop" {
                         if let Some(st) = app.try_state::<crate::AppState>() {
                             let _ = crate::ratchet::request_stop(&st.data_dir);

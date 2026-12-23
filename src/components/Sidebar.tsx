@@ -28,6 +28,7 @@ import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
 import { isActivateKey } from "../ui/keys";
+import { useActivityLabel } from "../ui/activity";
 import { wordmarkFont } from "../art/Logo";
 
 const LAB_OPEN_KEY = "outrein.labKeptOpen";
@@ -207,6 +208,8 @@ interface Props {
   onOpenSettings: () => void;
   /** Opens Settings › Models, from the model server status line. */
   onOpenModels?: () => void;
+  /** Opens the list of everything running, from the same line. */
+  onOpenRunning?: () => void;
   status: BackendStatus;
   section: Section;
   onSection: (section: Section) => void;
@@ -451,6 +454,7 @@ export function Sidebar({
   onExport,
   onOpenSettings,
   onOpenModels,
+  onOpenRunning,
   status,
   section,
   onSection,
@@ -570,6 +574,9 @@ export function Sidebar({
       : status.reachable.length
         ? `${status.reachable.join(" and ")} has no models`
         : "No model server found";
+  // Work under way takes the line over, so it costs no extra row.
+  const running = useActivityLabel();
+  const showRunning = !!onOpenRunning && (ok || !!running);
   const statusDetail = [
     ok ? `${status.modelCount} model${status.modelCount === 1 ? "" : "s"}` : "",
     status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : "",
@@ -1018,12 +1025,12 @@ export function Sidebar({
           </Box>
         )}
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, height: 48 }}>
-          <Tooltip title={statusDetail}>
+          <Tooltip title={showRunning ? "Show what's running (⇧⌘A)" : statusDetail}>
             <Box
               component="button"
               type="button"
-              onClick={onOpenModels ?? onOpenSettings}
-              aria-label={`${statusText}. Model settings`}
+              onClick={showRunning ? onOpenRunning : (onOpenModels ?? onOpenSettings)}
+              aria-label={showRunning ? `${running || statusText}. Show what's running` : `${statusText}. Model settings`}
               sx={{
                 flex: 1,
                 minWidth: 0,
@@ -1050,11 +1057,11 @@ export function Sidebar({
                   height: 8,
                   borderRadius: "50%",
                   flexShrink: 0,
-                  bgcolor: status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
+                  bgcolor: running ? "var(--oh-lamp-mark)" : status.loading ? "var(--oh-label-3)" : ok ? "var(--oh-green)" : "var(--oh-orange)",
                 }}
               />
               <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {statusText}
+                {running || statusText}
               </Box>
             </Box>
           </Tooltip>

@@ -96,7 +96,7 @@ import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
+import type { Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
@@ -104,6 +104,9 @@ import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
+import { RunningBadge, RunningNow } from "./components/RunningNow";
+import { useActivityCount, useActivityUpdates } from "./ui/activity";
+import { useListenModelsNews } from "./ui/listenModels";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import {
@@ -181,6 +184,7 @@ type CommandId =
   | "export-chat"
   | "settings"
   | "palette"
+  | "whats-running"
   | "toggle-sidebar"
   | "toggle-files"
   | "stop"
@@ -234,6 +238,7 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (k === "e" && e.shiftKey) return "export-chat";
   if (k === "t" && e.shiftKey) return "toggle-tools";
   if (k === "f" && e.shiftKey) return "search-all";
+  if (k === "a" && e.shiftKey) return "whats-running";
   if (e.shiftKey) return null;
   if (k === "k") return "palette";
   if (k === ",") return "settings";
@@ -459,6 +464,11 @@ export default function App() {
   // A model that lands while any screen is open joins the picker.
   const download = useEngineDownload();
   const downloadEnd = useDownloadEnd();
+  const downloadNews = !!useListenModelsNews() || !!download || !!downloadEnd;
+  // Everything running, wherever it was started.
+  const [runningOpen, setRunningOpen] = useState(false);
+  const runningCount = useActivityCount();
+  useActivityUpdates(runningOpen);
   useEffect(() => engineDownload.onFinish(() => void loadModels()), [loadModels]);
 
   const loadConversations = useCallback(async () => {
@@ -1088,6 +1098,42 @@ export default function App() {
       unlisten.then((f) => f()).catch(() => {});
     };
   }, []);
+
+  /** From the Running Now panel to the page the work is on. */
+  const openJob = (job: Job) => {
+    switch (job.kind) {
+      case "chat":
+      case "goal":
+      case "call":
+        // A chat from a terminal may be newer than the list.
+        void loadConversations().then(() => setOpenRequest(job.chatId));
+        return;
+      case "ratchet":
+      case "measure":
+        openRatchet(job.projectId!);
+        return;
+      case "project":
+        openProject(job.projectId!);
+        return;
+      case "sleep":
+        openJournal();
+        return;
+      case "download":
+        go("explore");
+        return;
+      case "imageDownload":
+        openSettings("images");
+        return;
+      case "replay":
+        go("runs");
+        return;
+      case "lab":
+        openLab();
+        return;
+      default:
+        go("test");
+    }
+  };
 
   const openSleepDialog = async () => {
     const [settings, nights] = await Promise.all([api.getSleepSettings(), api.sleepNights()]).catch((e) => {
@@ -1730,6 +1776,7 @@ export default function App() {
       toggleFiles();
     },
     stop: () => run.stop(),
+    "whats-running": () => setRunningOpen(true),
     "focus-composer": focusComposer,
     "search-all": () => setSearchOpen(true),
     find: () => {
@@ -1851,6 +1898,15 @@ export default function App() {
           setSettingsTab("sleep");
           setSettingsOpen(true);
         },
+      },
+      {
+        id: "whats-running",
+        section: "Go",
+        title: "Running Now",
+        hint: "⇧⌘A",
+        icon: <TimelineIcon />,
+        keywords: "active activity jobs what's running happening progress stop terminal download",
+        run: () => setRunningOpen(true),
       },
       {
         id: "go-journal",
@@ -2446,6 +2502,7 @@ export default function App() {
             onMoveToProject={(chat, project) => void moveToProject(chat, project)}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenModels={() => openSettings("models")}
+            onOpenRunning={() => setRunningOpen(true)}
             onSleep={() => void openSleepDialog()}
             onOpenJournal={() => openJournal()}
             journalActive={section === "chat" && !!journal}
@@ -2487,6 +2544,8 @@ export default function App() {
       </Tooltip>
       {!sidebarOpen && !welcome && <DownloadBadge onOpen={() => setSidebarOpen(true)} sx={{ position: "absolute", left: 116, top: 12, zIndex: 2 }} />}
 
+      {!sidebarOpen && !welcome && !downloadNews && <RunningBadge count={runningCount} onOpen={() => setRunningOpen(true)} />}
+
       <Box inert={welcome} sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
         {/* Unified toolbar */}
         <Box
@@ -2498,7 +2557,7 @@ export default function App() {
             gridTemplateColumns: "1fr auto 1fr",
             alignItems: "center",
             gap: 1,
-            pl: sidebarOpen ? 2 : download || downloadEnd ? 19.5 : 15,
+            pl: sidebarOpen ? 2 : downloadNews || runningCount ? 19.5 : 15,
             pr: 1.5,
             transition: "padding-left 240ms cubic-bezier(0.2, 0.9, 0.3, 1)",
             borderBottom: "1px solid var(--oh-separator)",
@@ -3454,6 +3513,7 @@ export default function App() {
             .catch((e: unknown) => setError(`Couldn't change the project's folder: ${e}`));
         }}
       />
+      <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} status={status} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
       <NewProjectDialog

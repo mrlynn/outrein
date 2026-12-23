@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Sidebar, type Section } from "./Sidebar";
 import { StaticFeatures } from "../features";
+import { activity } from "../ui/activity";
+import { RUNNING_JOBS } from "../ui/activityFixture";
 
 const status = { modelCount: 2, reachable: ["Ollama"], unreachable: [], loading: false };
 
@@ -87,6 +89,39 @@ describe("Sidebar", () => {
     );
     await user.click(screen.getByRole("button", { name: /Ollama connected/ }));
     expect(onOpenModels).toHaveBeenCalled();
+  });
+
+  it("says what is running on the status line, and opens the list from it", async () => {
+    const user = userEvent.setup();
+    const onOpenRunning = vi.fn();
+    const onOpenModels = vi.fn();
+    const at = (modelCount: number) => (
+      <Sidebar
+        conversations={[]}
+        selectedId={null}
+        search=""
+        onSearch={() => {}}
+        onSelect={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onOpenSettings={() => {}}
+        onOpenModels={onOpenModels}
+        onOpenRunning={onOpenRunning}
+        status={{ ...status, modelCount }}
+        section="chat"
+        onSection={() => {}}
+      />
+    );
+    const { rerender } = render(at(2));
+    act(() => activity.set({ jobs: RUNNING_JOBS.filter((j) => j.state !== "waiting"), loaded: [] }));
+    await user.click(screen.getByRole("button", { name: /^\d+ running/ }));
+    act(() => activity.set({ jobs: [], loaded: [] }));
+    await user.click(screen.getByRole("button", { name: /^Ollama connected/ }));
+    expect(onOpenRunning).toHaveBeenCalledTimes(2);
+    // Without a model the line still leads to where that is fixed.
+    rerender(at(0));
+    await user.click(screen.getByRole("button", { name: /no models/ }));
+    expect(onOpenModels).toHaveBeenCalledTimes(1);
   });
 
   it("opens and closes Model Lab", async () => {
