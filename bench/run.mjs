@@ -423,6 +423,7 @@ async function main() {
           failedToolCalls: calls.filter((c) => !c.ok).length,
           stepLimit: res.stepLimit ?? null,
           looping: res.looping ?? false,
+          handoffOffered: res.handoffOffered ?? Boolean(res.handoff),
           timedOut: res.timedOut ?? false,
           tokensPerSecond: res.tokensPerSecond ?? null,
           conversationId: secret ? undefined : res.conversationId,

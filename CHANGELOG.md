@@ -4,6 +4,8 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **Before and after, for the adaptive harness.** `outrein prove` and Lab › Before and after run the same probes and bench tasks twice per model: Baseline, with the adaptive harness off, and Adaptive, with today's defaults. The report leads with a plain sentence and calls a gap inside the noise no clear difference. See [docs/adaptive-harness/proof.md](docs/adaptive-harness/proof.md).
+
 ## [0.5.2] - 2026-12-23
 
 - **A run you can read like a landscape.** Runs draws the selected run above its steps. Width is time, and the ground rises as the model's context window fills. Dark hatching is the model at work, a dotted trail is a wait for you, a curl is a repair or a stop, and a subagent gets its own small land below the wait it caused. Pip walks to the current step, and a click on the land or a label opens that step. Long waits are drawn shorter and marked with a break, so the rest stays readable.

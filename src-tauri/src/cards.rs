@@ -48,6 +48,7 @@ pub enum CardKind {
     Probe,
     Bakeoff,
     Lab,
+    Prove,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -105,6 +106,12 @@ pub enum RerunRecipe {
         probe_ids: Vec<String>,
         variant_a: Value,
         variant_b: Value,
+        repetitions: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Prove {
+        models: Vec<String>,
+        suite: String,
         repetitions: u32,
     },
 }
@@ -718,6 +725,7 @@ fn kind_token(kind: CardKind) -> &'static str {
         CardKind::Probe => "probe",
         CardKind::Bakeoff => "bakeoff",
         CardKind::Lab => "lab",
+        CardKind::Prove => "prove",
     }
 }
 

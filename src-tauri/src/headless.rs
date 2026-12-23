@@ -49,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "wiki",
     "ratchet",
     "fitness",
+    "prove",
     "art",
     "help",
     "--help",
@@ -244,6 +245,38 @@ struct FitnessCmd {
     /// Run both sides again even if their results are cached.
     #[arg(long)]
     no_cache: bool,
+}
+
+/// Before-and-after proof of the adaptive harness.
+#[derive(Args, Debug)]
+struct ProveCmd {
+    /// Models to run, as keys or names. Comma-separated or repeated.
+    /// Default: installed chat models that fit in memory, at most four.
+    #[arg(
+        short = 'm',
+        long = "models",
+        visible_alias = "model",
+        value_delimiter = ','
+    )]
+    models: Vec<String>,
+    /// Runs of each task on each arm. Default 3, so a gap can be judged against noise.
+    #[arg(long, default_value_t = crate::prove::DEFAULT_REPEATS)]
+    repeats: u32,
+    /// `quick` (a short probe set and the smoke bench) or `full`.
+    #[arg(long, default_value = "quick")]
+    suite: String,
+    /// Where to write report.md, evidence.json and progress.json.
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// Start over even if this folder already has a matching progress file.
+    #[arg(long)]
+    fresh: bool,
+    /// Skip the bench tasks. The tiny-model test uses this.
+    #[arg(long, hide = true)]
+    no_bench: bool,
+    /// Save the finished comparison as an experiment card.
+    #[arg(long)]
+    save_card: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -486,6 +519,8 @@ enum Command {
     /// Compare a candidate build with a baseline on the bench, tier by
     /// tier, and say whether to keep it. Exit 3 when it is not kept.
     Fitness(FitnessCmd),
+    /// Compare Baseline and Adaptive on the same probes and bench tasks.
+    Prove(ProveCmd),
     /// Start, show or feed a project's wiki.
     #[command(subcommand)]
     Wiki(WikiCmd),
@@ -1014,6 +1049,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Wiki(_) => "wiki",
         Command::Ratchet(_) => "ratchet",
         Command::Fitness(_) => "fitness",
+        Command::Prove(_) => "prove",
         Command::Art(_) => "art",
     };
     let out = Out {
@@ -1095,6 +1131,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Wiki(cmd) => run_wiki(state, cmd),
         Command::Ratchet(cmd) => Box::pin(run_ratchet(state, cmd)).await,
         Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
+        Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::Art(_) => Err(AppError::Other("art needs no app data".into())),
         Command::Transcript {
@@ -1173,6 +1210,9 @@ struct RunResult {
     /// True when that stop was the loop guard, not the step limit.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     looping: bool,
+    /// True when a bigger model was offered, even if the turn did not switch.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    handoff_offered: bool,
     /// What the guard saw: repeat, similar, circle, failing, malformed or runaway.
     #[serde(skip_serializing_if = "Option::is_none")]
     stuck: Option<String>,
@@ -1517,10 +1557,20 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     });
     let stuck = stuck.lock().unwrap().take();
     let handed = handed.lock().unwrap().take();
+    let switched = handed.as_ref().is_some_and(|next| {
+        db::conversation_title_model(&state.db.lock().unwrap(), &conversation_id)
+            .ok()
+            .flatten()
+            .is_some_and(|(_, current)| current == next.to || current.ends_with(&next.to))
+    });
     let mut outcome = Outcome::plain(RunResult {
         completion,
         conversation_id,
-        model: handed.as_ref().map_or(model, |h| h.to.clone()),
+        model: if switched {
+            handed.as_ref().map_or(model.clone(), |h| h.to.clone())
+        } else {
+            model
+        },
         answer,
         tool_calls,
         trace_id,
@@ -1531,7 +1581,8 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         step_limit: *limit.lock().unwrap(),
         looping: stuck.is_some(),
         stuck,
-        handoff: handed,
+        handoff_offered: handed.is_some(),
+        handoff: if switched { handed } else { None },
     })?;
     outcome.gate = gate;
     Ok(outcome)
@@ -2178,6 +2229,58 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
             Outcome::plain(json!({ "reset": id }))
         }
     }
+}
+
+async fn run_prove(state: &AppState, cmd: ProveCmd, out: Out) -> AppResult<Outcome> {
+    let suite = crate::prove::Suite::parse(&cmd.suite).ok_or_else(|| {
+        AppError::Other(format!("unknown suite {:?}; use quick or full", cmd.suite))
+    })?;
+    let out_dir = cmd.out.clone().unwrap_or_else(|| {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("outrein-prove")
+    });
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = cancel.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    });
+    let spec = crate::prove::ProveSpec {
+        models: cmd.models,
+        repeats: cmd.repeats,
+        suite,
+        out: out_dir.clone(),
+        resume: !cmd.fresh,
+        skip_bench: cmd.no_bench,
+    };
+    let jsonl = out.jsonl;
+    let command = out.command;
+    let report = crate::prove::run(state, spec, cancel, move |event| {
+        if jsonl && let Ok(raw) = serde_json::to_string(&event) {
+            print_line(&event_line(command, &raw));
+        }
+    })
+    .await?;
+    let card = if cmd.save_card {
+        let card = crate::prove::card_from_report(&report);
+        cards::insert_card(&state.db.lock().unwrap(), &card)?;
+        Some(card)
+    } else {
+        None
+    };
+    Outcome::plain(json!({
+        "out": out_dir,
+        "report": out_dir.join("report.md"),
+        "evidence": out_dir.join("evidence.json"),
+        "cancelled": report.cancelled,
+        "models": report.models.iter().map(|model| json!({
+            "model": model.model,
+            "verdict": model.verdict,
+        })).collect::<Vec<_>>(),
+        "card": card,
+    }))
 }
 
 async fn run_fitness(state: &AppState, cmd: FitnessCmd) -> AppResult<Outcome> {
