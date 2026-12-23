@@ -1049,4 +1049,38 @@ mod tests {
                 .contains("leads out")
         );
     }
+
+    /// Good answers from real models that an earlier version marked wrong.
+    #[test]
+    fn right_answers_in_other_shapes_pass() {
+        let kits = all().unwrap();
+        for (kit, job, answer) in [
+            (
+                "writing",
+                "decline-politely",
+                "Hi Theo, thanks for the invitation. Unfortunately I'll be travelling for work on May 9 and won't be able to make it. Grace Lim would be a great speaker. I hope the meetup is a success! Best, Ana",
+            ),
+            (
+                "writing",
+                "headline-and-summary",
+                "Headline: Free Bus Trial Boosts Alder Bay Saturday Passengers by 42%\n\nSummary: Alder Bay tested free Saturday bus travel for 12 weeks, and passengers rose from 3,100 to 4,400 daily. The council will decide in June.",
+            ),
+            (
+                "science",
+                "many-tests",
+                "Corrected threshold: 0.005\n- copper: 0.012 > 0.005, not significant\n- iron: 0.004 < 0.005, significant\n\nSignificant tests: `iron,zinc`",
+            ),
+        ] {
+            let job = kits
+                .iter()
+                .find(|k| k.id == kit)
+                .and_then(|k| k.jobs.iter().find(|j| j.id == job))
+                .unwrap();
+            let ready = job.prepare(1);
+            let dir = TempDir::new("shape").unwrap();
+            ready.write_files(dir.path()).unwrap();
+            let missed = ready.grade(dir.path(), answer);
+            assert!(missed.is_empty(), "{}: {missed:?}", job.id);
+        }
+    }
 }
