@@ -1627,6 +1627,7 @@ type Screen =
   | "modes"
   | "agent-run"
   | "agent-summary"
+  | "agent-stuck"
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
@@ -1854,6 +1855,7 @@ function screenFromHash(): Screen {
     case "modes":
     case "agent-run":
     case "agent-summary":
+    case "agent-stuck":
     case "home":
     case "plates":
     case "welcome":
@@ -2022,6 +2024,7 @@ function sectionFor(screen: Screen): Section {
     case "modes":
     case "agent-run":
     case "agent-summary":
+    case "agent-stuck":
     case "home":
     case "plates":
     case "welcome":
@@ -2392,7 +2395,22 @@ const AGENT_SUMMARY: Message[] = [
   }),
 ];
 
-function AgentRunScreen({ live }: { live: boolean }) {
+const AGENT_STUCK: Message[] = [
+  ...AGENT_RUN,
+  toolOk("ar11", 59, "r6", "search_replace"),
+  runMsg("ar12", "assistant", 92, {
+    content:
+      "**Done**\n\nI fixed the brick setup in `lib/game.js`, so bricks break on the first hit again.\n\n**Left to do**\n\n- Find why the build fails. `npm run build` gave the same error each time I ran it.\n\n**Next**\n\nRead `next.config.js` before running the build again.",
+  }),
+];
+
+/** Bigger models for the stuck note's menu. */
+const STRONGER_PREVIEW = [
+  { key: "ollama::qwen4:32b", name: "qwen4:32b", size: 27.1e9 },
+  { key: "ollama::gpt-oss:120b", name: "gpt-oss:120b", size: 65.4e9 },
+] as ModelEntry[];
+
+function AgentRunScreen({ live, stuck = false }: { live: boolean; stuck?: boolean }) {
   return (
     <ScreenFrame
       title="Breakout game progress"
@@ -2414,12 +2432,14 @@ function AgentRunScreen({ live }: { live: boolean }) {
       }
     >
       <MessageList
-        messages={live ? AGENT_RUN : AGENT_SUMMARY}
+        messages={live ? AGENT_RUN : stuck ? AGENT_STUCK : AGENT_SUMMARY}
         streamingText={live ? "" : null}
         streamingModel="ollama::qwen4:latest"
         awaiting={new Set()}
-        notices={live ? [] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
-        stepLimit={live ? null : 15}
+        notices={live || stuck ? [] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
+        stepLimit={live || stuck ? null : 15}
+        stuck={stuck ? { kind: "repeat", text: "I stopped because the same step kept repeating." } : null}
+        stuckActions={{ stronger: STRONGER_PREVIEW, onHint: () => {}, onStronger: () => {}, onSmallerSteps: () => {}, onKeep: () => {} }}
         onContinue={() => {}}
         maxSteps={15}
         onDecide={() => {}}
@@ -3144,6 +3164,7 @@ function PreviewScreens() {
         {screen === "modes" && <ModesScreen />}
         {screen === "agent-run" && <AgentRunScreen live />}
         {screen === "agent-summary" && <AgentRunScreen live={false} />}
+        {screen === "agent-stuck" && <AgentRunScreen live={false} stuck />}
         {screen === "sleep-settings" && (
           <ScreenFrame title="Settings · Sleep" active width={860}>
             <Box sx={{ p: 2 }}>

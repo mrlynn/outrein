@@ -106,7 +106,13 @@ pub enum ChatEvent {
     /// The turn used its tool-step limit without a final answer. The UI offers
     /// Continue, which sends a short message so the agent picks up from here.
     #[serde(rename_all = "camelCase")]
-    StepLimit { steps: usize },
+    StepLimit {
+        steps: usize,
+        /// Set when the guard stopped a stuck turn, not the limit. The UI then
+        /// offers ways to recover instead of Continue.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stuck: Option<crate::guard::Stuck>,
+    },
     /// File edits are staged. The run waits until the user applies or rejects them.
     #[serde(rename_all = "camelCase")]
     ChangesetReady { review: changeset::ChangesetView },
@@ -1222,7 +1228,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     };
     let mut final_answer: Option<String> = None;
     // No limit in the app by default; unattended runs keep a budget. A turn
-    // stuck repeating itself is stopped by `repeats` instead.
+    // stuck repeating itself is stopped by `guard` instead.
     let max_steps = crate::steplimit::current(&state.db.lock().unwrap(), unattended().is_some())?;
 
     let result: AppResult<()> = async {
@@ -1281,7 +1287,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             }
         }
         // Acceptance repairs share the turn's step/repetition budget.
-        let mut repeats = crate::steplimit::Repeats::default();
+        let mut guard = crate::guard::Guard::default();
         let mut shell_recovery = crate::steplimit::ShellRecovery::default();
         let mut generation_retried = false;
         let mut recovery_ceiling = None;
@@ -1317,10 +1323,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     send(on_event, ChatEvent::Notice { text: "Preparing a final answer for the configured acceptance check. Selected test results do not count as verification.".into() })?;
                     Some(note)
                 } else if looping {
-                    Some(if recipe_stop.is_some() {
-                        crate::steplimit::recipe_loop_nudge()
-                    } else {
-                        crate::steplimit::loop_nudge()
+                    Some(match guard.stuck() {
+                        Some(kind) if recipe_stop.is_none() => kind.nudge(),
+                        _ => crate::steplimit::recipe_loop_nudge(),
                     })
                 } else if let Some(n) = empty_nudge.take() {
                     Some(n)
@@ -1330,6 +1335,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     max_steps.and_then(|m| crate::steplimit::nudge(m - step_no, m))
                 };
                 step_no += 1;
+                guard.begin_step();
                 let attempted = complete_step(&mut StepEnv {
                     state,
                     conv: &conv,
@@ -1374,6 +1380,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         empty_nudge = Some(note);
                         continue;
                     }
+                    // The retry failed the same way. Stop calmly, with one
+                    // short step to say where things stand.
+                    Err(e @ (AppError::OutputLimit(_) | AppError::ToolProtocol(_))) if use_tools && !last
+                        && max_steps.is_none_or(|limit| step_no < limit)
+                        && !cancel.load(Ordering::SeqCst) => {
+                        if matches!(e, AppError::OutputLimit(_)) { guard.runaway(); } else { guard.rejected(); }
+                        recovery_ceiling = Some(crate::steplimit::RECOVERY_OUTPUT_LIMIT);
+                        looping = true;
+                        continue;
+                    }
+                    // Even the summary ran over: the stop note stands alone.
+                    Err(AppError::OutputLimit(_) | AppError::ToolProtocol(_)) if looping
+                        && !cancel.load(Ordering::SeqCst) => break,
                     other => other?,
                 };
                 if handoff_reason.is_some() && !verify::handoff_answer_valid(&step.answer, !step.calls.is_empty()) {
@@ -1515,12 +1534,19 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     }
                     grounding.observe(&call.name, &call.arguments, ok, &output);
                     let images = take_tool_images(state, &call.id);
-                    let times = repeats.record(&call.name, &call.arguments, &output);
-                    handoff.observe(&call.name, ok, ok && router::is_edit(&call.name), times);
-                    let output = if times >= crate::steplimit::REPEAT_WARN {
-                        format!("{output}{}", crate::steplimit::repeat_note(times))
-                    } else {
-                        output
+                    let edited = ok && router::is_edit(&call.name);
+                    let seen = guard.record(&crate::guard::Call {
+                        name: &call.name,
+                        arguments: &call.arguments,
+                        ok,
+                        edited,
+                        malformed: !ok && malformed_call(&call, &tool_defs),
+                        output: &output,
+                    });
+                    handoff.observe(&call.name, ok, edited, seen.times);
+                    let output = match seen.warning {
+                        Some(warning) => format!("{output}{warning}"),
+                        None => output,
                     };
                     let output = if suppressed {
                         format!("[Not re-executed: this identical command already failed on syntax. Previous failure follows.]\n{output}")
@@ -1565,20 +1591,26 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         return Err(AppError::Other("cancelled".into()));
                     }
                 }
-                looping = looping || repeats.stuck() || recipe_turn.stopped;
+                looping = looping || guard.stuck().is_some() || recipe_turn.stopped;
             }
             if !answered {
-                let text = if looping {
-                    if let Some(reason) = recipe_stop {
-                        crate::steplimit::recipe_stop_notice(reason)
-                    } else {
-                        crate::steplimit::loop_notice()
-                    }
+                // Recipes say it their own way, about the work surface.
+                let stuck = guard.stuck().filter(|_| recipe_stop.is_none()).map(|kind| crate::guard::Stuck {
+                    kind,
+                    text: kind.notice().into(),
+                });
+                let text = if let Some(reason) = recipe_stop {
+                    let text = crate::steplimit::recipe_stop_notice(reason);
+                    crate::trace::record_note(state, &conv, "guard", "Stopped: recipe turn at its cap", &text);
+                    text
+                } else if let Some(stuck) = &stuck {
+                    guard.trace(state, &conv);
+                    stuck.text.clone()
                 } else {
                     crate::steplimit::stop_notice(step_no - 1, summary.is_some())
                 };
                 send(on_event, ChatEvent::Notice { text })?;
-                send(on_event, ChatEvent::StepLimit { steps: step_no - 1 })?;
+                send(on_event, ChatEvent::StepLimit { steps: step_no - 1, stuck })?;
                 if !(review_on && !overlay.is_empty()) {
                     break;
                 }
@@ -2689,6 +2721,16 @@ fn insert_feedback(
     )
 }
 
+/// True when the harness could not run a call as written: broken JSON, a tool
+/// that was not offered, or arguments that don't fit its schema.
+fn malformed_call(call: &StoredToolCall, offered: &[Value]) -> bool {
+    call.parse_error.is_some()
+        || !offered
+            .iter()
+            .any(|t| t["function"]["name"] == call.name.as_str())
+        || crate::failures::argument_problem(&call.name, &call.arguments, Some(offered)).is_some()
+}
+
 /// A tool call the harness makes on the user's behalf, so a decision they took
 /// outside the chat (a review, a plan) reaches the model in its history.
 struct Synthetic<'a> {
@@ -2813,11 +2855,13 @@ async fn plan_phase(
     loop {
         round += 1;
         let mut proposed: Option<String> = None;
+        let mut guard = crate::guard::Guard::default();
         // Read steps, then one last step with no tools, so a model that keeps
         // exploring still has to answer with a plan.
         for step_no in 0..=max_steps {
-            let last = step_no == max_steps;
-            let nudge = plan::nudge(max_steps - step_no);
+            let last = step_no == max_steps || guard.stuck().is_some();
+            let nudge = plan::nudge(if last { 0 } else { max_steps - step_no });
+            guard.begin_step();
             let step = complete_step(&mut StepEnv {
                 state: p.state,
                 conv: p.conv,
@@ -2885,6 +2929,18 @@ async fn plan_phase(
                 } else {
                     (false, plan::locked_message(&call.name))
                 };
+                let seen = guard.record(&crate::guard::Call {
+                    name: &call.name,
+                    arguments: &call.arguments,
+                    ok,
+                    edited: false,
+                    malformed: !ok && malformed_call(&call, &defs),
+                    output: &output,
+                });
+                let output = match seen.warning {
+                    Some(warning) => format!("{output}{warning}"),
+                    None => output,
+                };
                 let images = take_tool_images(p.state, &call.id);
                 let message = {
                     let conn = p.state.db.lock().unwrap();
@@ -2924,12 +2980,18 @@ async fn plan_phase(
                 }
             }
         }
+        guard.trace(p.state, p.conv);
         let Some(proposed) = proposed.filter(|s| !s.is_empty()) else {
             send(
                 p.on_event,
                 ChatEvent::Notice {
                     text: format!(
-                        "Plan mode stopped: the model did not write a plan, even after {max_steps} read steps and a last step with no tools. Nothing was changed."
+                        "Plan mode stopped: the model did not write a plan, even after {} and a last step with no tools. Nothing was changed.",
+                        if guard.stuck().is_some() {
+                            "it got stuck reading".to_string()
+                        } else {
+                            format!("{max_steps} read steps")
+                        },
                     ),
                 },
             )?;
@@ -8923,8 +8985,15 @@ mod tests {
 
     #[tokio::test]
     async fn plan_mode_asks_for_the_plan_when_the_read_steps_run_out() {
-        let read = "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}}]},\"done\":true}\n";
-        let mut replies: Vec<String> = (0..5).map(|_| read.to_string()).collect();
+        // Different ranges each time, so this is reading, not a loop.
+        let mut replies: Vec<String> = (1..6)
+            .map(|i| {
+                tool_reply(
+                    "read_file",
+                    serde_json::json!({"path": "a.txt", "offset": i}),
+                )
+            })
+            .collect();
         replies.push(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"1. Fix a.txt\"},\"done\":true}\n"
                 .into(),
@@ -9023,14 +9092,60 @@ mod tests {
         assert!(body.get("tools").is_none(), "the last step offers no tools");
         assert!(reqs[4].contains("repeating the same tool calls"));
         let events = events.lock().unwrap();
-        assert!(events.iter().any(|e| e["event"] == "stepLimit"));
+        let stop = events.iter().find(|e| e["event"] == "stepLimit").unwrap();
+        assert_eq!(stop["data"]["stuck"]["kind"], "repeat");
+        let trace =
+            crate::trace::inspect_conversation(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(
+            trace
+                .steps
+                .iter()
+                .any(|s| s.kind == "guard" && s.body.contains("read_file"))
+        );
         assert!(events.iter().any(|e| {
             e["event"] == "notice"
                 && e["data"]["text"]
                     .as_str()
                     .unwrap()
-                    .contains("kept making the same calls")
+                    .contains("the same step kept repeating")
         }));
+    }
+
+    #[tokio::test]
+    async fn calls_that_cannot_run_stop_the_turn() {
+        let mut replies: Vec<String> = (0..5)
+            .map(|i| tool_reply(&format!("made_up_{i}"), serde_json::json!({"n": i})))
+            .collect();
+        replies.push(text_reply("**Left to do** everything."));
+        let (url, seen) = fake_ollama(replies).await;
+        let state = state_for(&url);
+        let ws = workspace_with("a.txt", "hello");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(ws)).unwrap()
+        };
+        let (ch, events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "fix a.txt".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 6);
+        assert!(!reqs[2].contains("could not be run as written"));
+        assert!(reqs[3].contains("could not be run as written"));
+        let events = events.lock().unwrap();
+        let stop = events.iter().find(|e| e["event"] == "stepLimit").unwrap();
+        assert_eq!(stop["data"]["stuck"]["kind"], "malformed");
     }
 
     #[tokio::test]
@@ -10544,7 +10659,12 @@ mod tests {
             "message":{"role":"assistant","content":"Partial work", "tool_calls":[{"function":{"name":"write_file","arguments":{"path":"proof.txt","content":"should not be written"}}}]},
             "done":true,"done_reason":"length","eval_count":2048
         }).to_string()+"\n";
-        let (url, seen) = fake_ollama(vec![response.clone(), response]).await;
+        let (url, seen) = fake_ollama(vec![
+            response.clone(),
+            response,
+            text_reply("**Done** nothing yet. **Left to do** write proof.txt."),
+        ])
+        .await;
         let state = state_for(&url);
         allow_tools(&state, &["write_file"]);
         let ws = workspace_with("keep.txt", "original");
@@ -10581,7 +10701,13 @@ mod tests {
                 .any(|m| m.content.contains("Output-limit response discarded"))
         );
         let requests = seen.lock().unwrap();
-        assert_eq!(requests.len(), 2);
+        // One retry, then one short step with no tools to say where it got to.
+        assert_eq!(requests.len(), 3);
+        let last: Value = serde_json::from_str(&requests[2]).unwrap();
+        assert!(last.get("tools").is_none());
+        let stop = events.iter().find(|e| e["event"] == "stepLimit").unwrap();
+        assert_eq!(stop["data"]["stuck"]["kind"], "runaway");
+        assert!(messages.iter().any(|m| m.content.contains("Left to do")));
         assert!(!requests[1].contains("Partial work"));
         assert!(requests[1].contains("exactly one tool call"));
         assert!(

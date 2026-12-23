@@ -18,6 +18,7 @@ import {
   type TurnEdit,
   type TurnVersions,
   type Attachment,
+  type Stuck,
 } from "./api";
 
 /**
@@ -114,6 +115,9 @@ export function useAgentRun(conversationId: string | null) {
   const [notices, setNotices] = useState<string[]>([]);
   /** Set when the last turn stopped at its tool-step limit, so the chat can offer Continue. */
   const [stepLimit, setStepLimit] = useState<number | null>(null);
+  const [stuck, setStuck] = useState<Stuck | null>(null);
+  /** Stuck turns by chat, so the way out is still there after a visit elsewhere. */
+  const stuckIn = useRef(new Map<string, Stuck>());
   /** The tool-step limit a run works within, for "step 12 of 50". */
   const [maxSteps, setMaxSteps] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +162,7 @@ export function useAgentRun(conversationId: string | null) {
     shown.current += 1;
     const rec = conversationId ? live.current.get(conversationId) : undefined;
     setStepLimit(null);
+    setStuck((conversationId && stuckIn.current.get(conversationId)) || null);
     setError(null);
     setStats(null);
     setContext(null);
@@ -228,6 +233,8 @@ export function useAgentRun(conversationId: string | null) {
   ) => {
     setNotices([]);
     setStepLimit(null);
+    setStuck(null);
+    stuckIn.current.delete(id);
     setError(null);
     setStats(null);
     setStreamingText("");
@@ -310,6 +317,12 @@ export function useAgentRun(conversationId: string | null) {
         // A run keeps going after the person leaves its chat. Its messages
         // are saved as they come, and the chat reads them again on return;
         // the record above keeps what isn't saved yet.
+        if (ev.event === "stepLimit" && ev.data.stuck && !isGoal) {
+          const why = ev.data.stuck;
+          stuckIn.current.set(id, why);
+          // The note says it, so the plain notice would repeat it.
+          rec.notices = rec.notices.filter((text) => text !== why.text);
+        }
         if (convRef.current !== id) return;
         if (bufferedFor !== shown.current) {
           pendingText = "";
@@ -379,7 +392,14 @@ export function useAgentRun(conversationId: string | null) {
             break;
           case "stepLimit":
             // A goal starts its next turn by itself, so only a plain chat offers Continue.
-            if (!isGoal) setStepLimit(ev.data.steps);
+            if (isGoal) break;
+            if (ev.data.stuck) {
+              const why = ev.data.stuck;
+              setStuck(why);
+              setNotices((n) => n.filter((text) => text !== why.text));
+            } else {
+              setStepLimit(ev.data.steps);
+            }
             break;
           case "changesetReady":
             setReview(ev.data.review);
@@ -571,6 +591,12 @@ export function useAgentRun(conversationId: string | null) {
 
 
 
+  /** Puts the stuck note away and keeps the answer. */
+  const dismissStuck = useCallback(() => {
+    if (convRef.current) stuckIn.current.delete(convRef.current);
+    setStuck(null);
+  }, []);
+
   const dismissSuggestion = useCallback(() => setSuggestion(null), []);
 
   const stop = useCallback(() => {
@@ -672,6 +698,8 @@ export function useAgentRun(conversationId: string | null) {
     approvalHints,
     notices,
     stepLimit,
+    stuck,
+    dismissStuck,
     maxSteps,
     error,
     stats,

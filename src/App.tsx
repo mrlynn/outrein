@@ -124,6 +124,7 @@ import { useAgentRun } from "./useAgentRun";
 import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
+import { SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
 const USE_TOOLS_KEY = "outrein.useTools";
@@ -1490,12 +1491,14 @@ export default function App() {
   };
 
   /** After a turn stops at its tool-step limit: let the agent carry on from there. */
-  const continueRun = () => {
-    if (!model || busy || !selectedId) return;
+  const sendAs = (withModel: string, prompt: string) => {
+    if (!withModel || busy || !selectedId) return;
+    if (withModel !== model) setModel(withModel);
     setError(null);
     scroll.pin();
-    run.send(model, CONTINUE_PROMPT, useTools).catch((e) => setError(String(e))).finally(loadConversations);
+    run.send(withModel, prompt, useTools).catch((e) => setError(String(e))).finally(loadConversations);
   };
+  const continueRun = () => sendAs(model, CONTINUE_PROMPT);
 
   /** Sends a turn again from one of the user's messages, as a new version. */
   const resendTurn = (userMessageId: string, text?: string, withModel?: string) => {
@@ -2885,6 +2888,22 @@ export default function App() {
                     approvalHints={run.approvalHints}
                     notices={run.notices}
                     stepLimit={run.stepLimit}
+                    stuck={run.stuck}
+                    stuckActions={
+                      run.stuck
+                        ? {
+                            stronger: strongerModels(models, model),
+                            onHint: () => {
+                              const hint = hintDraft(run.stuck!.kind);
+                              setDraft((d) => (d.trim() ? `${hint}${d}` : hint));
+                              focusComposer();
+                            },
+                            onStronger: (key) => sendAs(key, STRONGER_PROMPT),
+                            onSmallerSteps: () => sendAs(model, SMALLER_STEPS_PROMPT),
+                            onKeep: run.dismissStuck,
+                          }
+                        : undefined
+                    }
                     maxSteps={run.maxSteps}
                     quiet={!!recipeView}
                     onContinue={continueRun}

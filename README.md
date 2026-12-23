@@ -82,6 +82,9 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
 - **One model picker across servers**: Ollama, OMLX, LM Studio and MLX (`mlx_lm.server`) presets, plus any OpenAI-compatible server you add (llama.cpp, vLLM, …). In Settings → Models, enable OMLX, enter its URL (default `http://localhost:8000/v1`) and API key, test the connection, then save. Testing does not save or enable a server. OMLX discovery excludes known audio-only, embedding and reranking models and uses advertised context limits. Missing capability metadata remains unknown. Existing servers and credentials are preserved; the new OMLX preset starts disabled. Servers that aren't running are reported and skipped
 - Streaming chat with markdown rendering and a Stop button; conversations saved to SQLite
 - **Agent mode** (the Tools switch): the model can call tools in a loop until it has an answer
+  - A turn that gets stuck (repeats itself, goes in circles, or keeps failing the same way) is warned, then stopped with a summary and clear next steps: a hint, a stronger model, smaller steps, or keep the answer. See [docs/adaptive-harness/guard.md](docs/adaptive-harness/guard.md)
+
+    ![A stuck turn, stopped with ways to go on](docs/screenshots/adaptive-harness/stuck-light.png)
   - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`

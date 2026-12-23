@@ -96,7 +96,7 @@ With `--jsonl`, every event the app's UI would receive is printed as a line firs
 
 The `event` field is exactly what the app's own UI receives for that command (chat events for `run`, probe events for `probes`, Lab events for `lab`). On failure the result is `{"type":"result","ok":false,"error":"..."}`.
 
-`run` returns `conversationId`, `model`, `answer` (the last reply), `toolCalls` (`name`, `ok`, `refused`), `traceId`, `tokensPerSecond`, `timedOut`, `usage` (`modelSteps`, `promptTokens` and `replyTokens` over every model step, subagents included), `seconds`, and, when the turn stopped without an answer, `stepLimit` (tool steps used) and `looping` (true when the loop guard stopped it). [The bench](bench.md) is built on these. `probes` returns the probe `session` and the saved `card` if any; `lab` returns the `experiment` and `card`; `card rerun` returns the saved `card`, the `fresh` scores and their `comparison`.
+`run` returns `conversationId`, `model`, `answer` (the last reply), `toolCalls` (`name`, `ok`, `refused`), `traceId`, `tokensPerSecond`, `timedOut`, `usage` (`modelSteps`, `promptTokens` and `replyTokens` over every model step, subagents included), `seconds`, and, when the turn stopped without an answer, `stepLimit` (tool steps used) and `looping` (true when the loop guard stopped it) with `stuck` (why: `repeat`, `similar`, `circle`, `failing`, `malformed` or `runaway`). [The bench](bench.md) is built on these. `probes` returns the probe `session` and the saved `card` if any; `lab` returns the `experiment` and `card`; `card rerun` returns the saved `card`, the `fresh` scores and their `comparison`.
 
 ## Exit codes and gates
 

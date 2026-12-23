@@ -1166,10 +1166,12 @@ struct RunResult {
     /// Set when the turn stopped without a final answer, after this many tool steps.
     #[serde(skip_serializing_if = "Option::is_none")]
     step_limit: Option<usize>,
-    /// True when that stop was the loop guard (the same call and result
-    /// over and over), not the step limit.
+    /// True when that stop was the loop guard, not the step limit.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     looping: bool,
+    /// What the guard saw: repeat, similar, circle, failing, malformed or runaway.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stuck: Option<String>,
 }
 
 async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcome> {
@@ -1292,13 +1294,12 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
     let completion = Arc::new(std::sync::Mutex::new(None::<crate::completion::Completion>));
     let tps = Arc::new(std::sync::Mutex::new(None::<f64>));
     let limit = Arc::new(std::sync::Mutex::new(None::<usize>));
-    let looping = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stuck = Arc::new(std::sync::Mutex::new(None::<String>));
     let channel: Channel<agent::ChatEvent> = {
         let completion = completion.clone();
         let tps = tps.clone();
         let limit = limit.clone();
-        let looping = looping.clone();
-        let loop_text = serde_json::to_string(&crate::steplimit::loop_notice()).unwrap_or_default();
+        let stuck = stuck.clone();
         let jsonl = out.jsonl;
         let command = out.command;
         Channel::new(move |body| {
@@ -1315,8 +1316,8 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
                 if let Some(steps) = step_limit_hit(raw) {
                     *limit.lock().unwrap() = Some(steps);
                 }
-                if raw.contains("\"notice\"") && raw.contains(&loop_text) {
-                    looping.store(true, Ordering::SeqCst);
+                if let Some(kind) = stuck_kind(raw) {
+                    *stuck.lock().unwrap() = Some(kind);
                 }
                 if jsonl {
                     print_line(&event_line(command, raw));
@@ -1473,6 +1474,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             && completion.verification.status == crate::completion::VerificationStatus::Passed,
         reason: completion.notice(),
     });
+    let stuck = stuck.lock().unwrap().take();
     let mut outcome = Outcome::plain(RunResult {
         completion,
         conversation_id,
@@ -1485,7 +1487,8 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         usage,
         seconds: (seconds * 10.0).round() / 10.0,
         step_limit: *limit.lock().unwrap(),
-        looping: looping.load(Ordering::SeqCst),
+        looping: stuck.is_some(),
+        stuck,
     })?;
     outcome.gate = gate;
     Ok(outcome)
@@ -1606,6 +1609,13 @@ fn step_limit_hit(raw: &str) -> Option<usize> {
         .then(|| value["data"]["steps"].as_u64())
         .flatten()
         .map(|n| n as usize)
+}
+
+/// Reads why the guard stopped the turn from a `stepLimit` chat event.
+fn stuck_kind(raw: &str) -> Option<String> {
+    step_limit_hit(raw)?;
+    let value: Value = serde_json::from_str(raw).ok()?;
+    value["data"]["stuck"]["kind"].as_str().map(str::to_string)
 }
 
 /// Reads `tokensPerSecond` from a `finished` chat event, if `raw` is one.
@@ -2863,6 +2873,20 @@ mod tests {
         );
         assert_eq!(
             step_limit_hit(r#"{"event":"delta","data":{"text":"stepLimit"}}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn a_guard_stop_carries_its_kind() {
+        assert_eq!(
+            stuck_kind(
+                r#"{"event":"stepLimit","data":{"steps":4,"stuck":{"kind":"repeat","text":"x"}}}"#
+            ),
+            Some("repeat".into())
+        );
+        assert_eq!(
+            stuck_kind(r#"{"event":"stepLimit","data":{"steps":50}}"#),
             None
         );
     }

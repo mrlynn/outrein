@@ -23,6 +23,7 @@ export function laneOf(kind: string): Lane | null {
     case "tool_result":
       return "result";
     case "repair":
+    case "guard":
       return "repair";
     case "verify":
       return "verify";
