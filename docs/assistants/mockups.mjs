@@ -1,4 +1,4 @@
-// Design mockups for docs/plan-assistants.md. None of this is built yet.
+// Design mockups for docs/plan-assistants.md. Home and the chat are built, so their pictures come from the preview itself.
 // The window, sidebar, colours and birds are the app's own preview; the
 // assistant parts are drawn over it. Run `npm run dev` first, then:
 //   node docs/assistants/mockups.mjs [name…]
@@ -52,8 +52,6 @@ const CSS = `
 .mk .sw::after{content:"";position:absolute;width:16px;height:16px;top:2px;left:2px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
 .mk .sw.on{background:var(--oh-accent)}.mk .sw.on::after{left:16px}
 .mk .bubble{align-self:flex-end;background:var(--oh-elevated);border-radius:16px;box-shadow:var(--oh-shadow-card);padding:8px 14px;max-width:85%}
-.perch{position:absolute;left:18px;bottom:calc(100% - 9px);display:flex;align-items:flex-end;gap:10px;z-index:2}
-.perch>span{display:flex;flex-direction:column;align-items:center;font:500 12.5px/1 Inter;color:var(--oh-label-2);gap:2px}
 `;
 
 const CAST = {
@@ -62,7 +60,6 @@ const CAST = {
   rook: ["Rook", "Reads code and looks for what breaks"],
   scout: ["Scout", "Looks things up and shows the source"],
 };
-const who = (k, o = {}) => `<div class="row" style="padding:6px 10px;border-radius:9px;${o.hot ? "background:var(--oh-accent-soft)" : ""}">${bird(k, 38)}<div style="flex:1;min-width:0;line-height:1.3"><div style="font-weight:600">${CAST[k][0]}</div><div class="sub">${CAST[k][1]}</div></div>${o.on ? svg(check, 17) : `<span class="ph" style="font-size:13px">${o.key ?? ""}</span>`}</div>`;
 const sep = '<div style="height:1px;background:var(--oh-separator);margin:5px 10px"></div>';
 const plain = (t, o = {}) => `<div class="row" style="padding:6px 12px;border-radius:8px;font-size:14px;${o.hot ? "background:var(--oh-accent);color:var(--oh-on-accent)" : ""}">${o.icon ? svg(o.icon, 17) : ""}<span style="flex:1">${t}</span><span style="opacity:.55">${o.key ?? ""}</span></div>`;
 
@@ -123,25 +120,6 @@ async function open(theme, hash, w, h, q = "") {
 }
 const over = (p, html) => p.evaluate((h) => document.body.insertAdjacentHTML("beforeend", h), html);
 const alone = (p, html) => p.evaluate((h) => { Object.assign(document.querySelector("#root").style, { position: "fixed", left: "-9999px" }); document.body.insertAdjacentHTML("beforeend", h); }, html);
-/** Birds on the composer's edge, and a name where Tools › Assistant was. */
-const perch = (p, small, big, name, copy) => p.evaluate(({ small, big, name, copy }) => {
-  const spot = document.querySelector(".home-perch");
-  spot.innerHTML = big;
-  spot.insertAdjacentHTML("beforebegin", `<div class="perch">${small}</div>`);
-  const h1 = document.querySelector("main h1");
-  h1.style.marginBottom = "74px";
-  if (copy) h1.textContent = copy.greeting;
-  const ta = document.querySelector("main textarea");
-  if (copy) ta.placeholder = copy.ph;
-  const model = document.querySelector('main button[aria-label^="Model:"]');
-  const mine = model.cloneNode(true);
-  mine.querySelector("span").textContent = name;
-  mine.style.fontWeight = 600;
-  model.before(mine);
-  if (copy) document.querySelector('nav[aria-label="Quick actions"]').innerHTML = `<span class="mk" style="padding:6px 10px;font-size:14px;color:var(--oh-label-2)">${copy.can}</span>`;
-}, { small, big, name, copy });
-const small = (ks) => ks.map((k) => `<span>${CAST[k][0]}${bird(k, 46)}</span>`).join("") + `<span style="align-self:flex-end;padding-bottom:16px;color:var(--oh-label-3)">${svg(plus, 18)}</span>`;
-
 const shots = {
   "option-sidebar": async (t) => {
     const p = await open(t, "home", 1180, 780, "&crowd=1");
@@ -150,45 +128,6 @@ const shots = {
     return p;
   },
   "option-window": async (t) => { const p = await open(t, "home", 1180, 740); await alone(p, desktop(t === "dark", wins)); return p; },
-  home: async (t) => { const p = await open(t, "home", 1180, 780, "&crowd=1"); await perch(p, small(["wren", "rook", "scout"]), bird("pip", 80), "Pip"); return p; },
-  "home-wren": async (t) => {
-    const p = await open(t, "home", 1180, 780, "&crowd=1");
-    await perch(p, small(["pip", "rook", "scout"]), bird("wren", 80), "Wren", { greeting: "What are we writing?", ph: "Paste a draft, or tell Wren what it's for", can: "Wren can read files. Changing files, going online and running commands are off." });
-    return p;
-  },
-  chat: async (t) => {
-    const p = await open(t, "modes", 1180, 780);
-    await p.evaluate(({ body, birds, pop }) => {
-      const h1 = [...document.querySelectorAll("h1")].at(-1);
-      h1.textContent = "Letter to the board";
-      const tail = [...document.querySelectorAll("p,div,span")].filter((e) => e.children.length === 0 && /upload test fails/.test(e.textContent)).at(-1);
-      // Replace the whole message column, which starts right under the title.
-      let col = tail; while (!col.contains(h1)) { if (col.parentElement.contains(h1)) break; col = col.parentElement; }
-      while (col.nextElementSibling) col.nextElementSibling.remove();
-      col.innerHTML = body;
-      for (const [name, b] of Object.entries(birds)) {
-        const row = [...document.querySelectorAll('[role="button"]')].find((e) => e.textContent.trim() === name);
-        const icon = row.querySelector("svg");
-        icon.outerHTML = b;
-      }
-      const first = [...document.querySelectorAll('[role="button"]')].find((e) => e.textContent.trim() === "What is 17 × 23?");
-      first.querySelector("p").textContent = "Letter to the board";
-      first.style.background = "var(--oh-accent-soft)";
-      const tools = document.querySelector('button[aria-label="Chat options"]');
-      const mine = tools.cloneNode(true);
-      mine.childNodes[0].textContent = "Wren";
-      Object.assign(mine.style, { fontWeight: 600, background: "var(--oh-accent-soft)" });
-      tools.before(mine);
-      document.querySelector("textarea").placeholder = "Message Wren";
-      const r = mine.getBoundingClientRect();
-      document.body.insertAdjacentHTML("beforeend", `<div class="mk pop" style="position:fixed;left:${r.left}px;bottom:${innerHeight - r.top + 8}px;width:350px;padding:6px">${pop}</div>`);
-    }, {
-      body: `<div class="mk" style="display:flex;flex-direction:column;gap:14px;padding-top:12px"><div class="bubble">Can you make this shorter? I don't want to sound annoyed.</div><div><div class="lab">Wren <span style="font-weight:400;color:var(--oh-label-3)">qwen3:8b</span></div><p style="font-size:17px;margin-top:4px">Your first two paragraphs say the same thing, so I kept the second. The only line that sounded annoyed was “as I have said before.” I took it out.</p></div>${bird("wren", 40)}</div>`,
-      birds: { "What is 17 × 23?": bird("wren", 24), "Summarize the Q3 report": bird("scout", 24), "Fix the flaky upload test": bird("rook", 24), "Draft a reply to the landlord": bird("wren", 24) },
-      pop: `${who("pip")}${who("wren", { on: true, hot: true })}${who("rook")}${who("scout")}${sep}${plain("New assistant…", { icon: plus })}${plain("Edit Wren…")}`,
-    });
-    return p;
-  },
   panel: async (t) => { const p = await open(t, "home", 1180, 740); await alone(p, desktop(t === "dark", letter + panel)); return p; },
   make: async (t) => { const p = await open(t, "home", 1180, 780); await over(p, make); return p; },
   menu: async (t) => { const p = await open(t, "home", 1180, 470); await alone(p, desktop(t === "dark", menu, t === "dark" ? "background:rgba(255,255,255,.18)" : "background:rgba(0,0,0,.09)")); return p; },

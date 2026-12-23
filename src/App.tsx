@@ -47,6 +47,9 @@ import {
 } from "./api";
 import type { CliStatus } from "./cli/status";
 import type { CliSheetMode } from "./components/CliSheet";
+import { AssistantButton, AssistantPerch } from "./components/Assistants";
+import { AssistantBird, AssistantInk } from "./art/AssistantBird";
+import { byLastUse, limitsLine, perch, switchSetup, type Borrowed } from "./ui/assistants";
 import { ProfilesDialog } from "./components/ProfilesDialog";
 import { CompareView } from "./components/CompareView";
 import { ExploreView } from "./components/ExploreView";
@@ -251,7 +254,9 @@ export default function App() {
   const [vision, setVision] = useState<Vision | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
-  const [profilesOpen, setProfilesOpen] = useState(false);
+  /** The Assistants sheet: closed, or open on one assistant ("new" for a blank one). */
+  const [profilesOpen, setProfilesOpen] = useState<{ start: string | null } | null>(null);
+  const borrowed = useRef<Borrowed | null>(null);
   const { lab, setLab } = useFeatures();
   // The app opens on a new chat. Lab sections open when asked for.
   const [section, setSection] = useState<Section>("chat");
@@ -381,7 +386,7 @@ export default function App() {
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{
     el: HTMLElement;
-    kind: "workspace" | "scratch" | "folders" | "profile" | "mode" | "review";
+    kind: "workspace" | "scratch" | "folders" | "mode" | "review";
   } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -922,11 +927,22 @@ export default function App() {
     } else {
       setDraftProfileId(id);
     }
-    const p = profiles.find((x) => x.id === id);
-    if (p) {
-      setUseTools(p.useTools);
-      if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
-    }
+    takeSetup(profiles.find((x) => x.id === id) ?? null);
+  };
+
+  /** Uses an assistant's model and tools switch, or puts back what you had before it. */
+  const takeSetup = (p: Profile | null) => {
+    const next = switchSetup({ model, useTools }, borrowed.current, p, (key) => models.some((m) => m.key === key));
+    borrowed.current = next.borrowed;
+    setModel(next.setup.model);
+    setUseTools(next.setup.useTools);
+  };
+
+  /** Starts a new chat with an assistant, wherever you are. */
+  const askAssistant = (p: Profile) => {
+    newChat();
+    setDraftProfileId(p.id);
+    takeSetup(p);
   };
 
   const chooseWorkspace = async () => {
@@ -1262,6 +1278,7 @@ export default function App() {
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
+    takeSetup(null);
     setDraftReview(null);
     setDraftPlan(null);
     setError(null);
@@ -1861,7 +1878,7 @@ export default function App() {
       { id: "a-mode", section: "Actions", title: "Next Mode (Chat, Plan, Goal)", hint: "⇧⌘T", icon: <FlagIcon />, keywords: "plan goal chat mode", run: () => setChatMode(nextMode(chatMode)) },
       { id: "a-goal", section: "Actions", title: "Start a Goal…", icon: <FlagIcon />, keywords: "goal autonomous loop check tests agentic /goal", run: () => openGoal(draft.trim()) },
       { id: "a-ws", section: "Actions", title: "Choose Workspace Folder…", icon: <FolderIcon />, keywords: "directory", run: chooseWorkspace },
-      { id: "a-prof", section: "Actions", title: "Manage Assistants…", icon: <PersonIcon />, keywords: "profiles agent persona", run: () => setProfilesOpen(true) },
+      { id: "a-prof", section: "Actions", title: "Manage Assistants…", icon: <PersonIcon />, keywords: "profiles agent persona", run: () => setProfilesOpen({ start: null }) },
       { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
@@ -1942,10 +1959,11 @@ export default function App() {
       ...profiles.map((p) => ({
         id: `p-${p.id}`,
         section: "Assistants",
-        title: `${p.icon || "🤖"} Use ${p.name}`,
+        title: `Ask ${p.name}`,
+        hint: p.tagline ?? undefined,
         keywords: "assistant profile",
-        icon: <PersonIcon />,
-        run: () => chooseProfile(p.id),
+        icon: <AssistantBird who={p} size={24} />,
+        run: () => askAssistant(p),
       })),
       ...chatOrder(conversations).map((c) => ({
         id: `c-${c.id}`,
@@ -2110,17 +2128,10 @@ export default function App() {
         onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "review" })}
       />
       )}
-      <ComposerChip
-        icon={<PersonIcon />}
-        label={profile ? `${profile.icon || "🤖"} ${profile.name}` : "Assistant"}
-        active={!!profile}
-        disabled={busy}
-        ariaLabel="Assistant"
-        tooltip="Saved instructions, a model and tools to use together"
-        onClick={(e) => setMenuAnchor({ el: e.currentTarget, kind: "profile" })}
-      />
     </>
   );
+
+  const flock = useMemo(() => byLastUse(profiles, conversations), [profiles, conversations]);
 
   const composerEl = (
       <Composer
@@ -2138,13 +2149,26 @@ export default function App() {
               ? "Describe the goal and how to check it's done. Send opens the Goal dialog."
               : empty
                 ? draftProject
-                  ? `Ask about ${draftProject.name}…`
-                  : "Ask anything…"
-                : `Message ${modelName(model)}`
+                  ? `Ask ${profile ? `${profile.name} ` : ""}about ${draftProject.name}…`
+                  : profile
+                    ? `Ask ${profile.name}…`
+                    : "Ask anything…"
+                : `Message ${profile?.name ?? modelName(model)}`
         }
         variant={empty ? "home" : "chat"}
         modelControl={
           <>
+            <AssistantButton
+              profiles={flock}
+              current={profile ?? null}
+              disabled={busy}
+              onPick={(id) => {
+                void chooseProfile(id);
+                focusComposer();
+              }}
+              onNew={() => setProfilesOpen({ start: "new" })}
+              onEdit={(id) => setProfilesOpen({ start: id })}
+            />
             <ComposerModelButton
               name={model ? modelName(model) : "Choose a model"}
               disabled={busy}
@@ -2321,6 +2345,7 @@ export default function App() {
         <Box sx={{ width: SIDEBAR_W, height: "100%" }}>
           <Sidebar
             conversations={conversations}
+            assistants={profiles}
             recipeMarks={Object.fromEntries(
               recipeRuns.map((run) => [
                 run.conversationId,
@@ -2895,7 +2920,20 @@ export default function App() {
               <HomeView desk={{
                 projects, chats: conversations, threads: homeFacts.threads, night: homeFacts.night,
                 project: openProject, chat: selectChat, journal: openJournal,
-              }} greeting={greeting.text} plate={greeting.plate} pip={download && !model ? "working" : draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl} actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
+              }} greeting={profile ? (profile.greeting ?? `What can ${profile.name} help with?`) : greeting.text} plate={greeting.plate} pip={download && !model ? "working" : draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl}
+              standing={profile ? <AssistantBird who={profile} size={80} /> : undefined}
+              flock={
+                <AssistantPerch
+                  birds={perch(flock, profileId)}
+                  onPick={(id) => {
+                    void chooseProfile(id);
+                    focusComposer();
+                  }}
+                  onNew={() => setProfilesOpen({ start: "new" })}
+                />
+              }
+              note={profile ? limitsLine(profile, useTools) : null}
+              actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}
@@ -2960,12 +2998,14 @@ export default function App() {
               )}
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
+                  <AssistantInk who={profile}>
                   <MessageList
                     onOpenChat={selectChat}
                     messages={run.messages}
                     streamingText={run.streamingText}
                     streamingThink={run.streamingThink}
                     streamingModel={run.stepModel ?? model}
+                    streamingSpeaker={profile?.name}
                     streamingRoute={run.stepRoute}
                     showStreamingModel={run.stepLive}
                     awaiting={run.awaiting}
@@ -3037,6 +3077,7 @@ export default function App() {
                         : undefined
                     }
                   />
+                  </AssistantInk>
                 </ArtifactContext.Provider>
               )}
             </ScreenFrame>
@@ -3269,37 +3310,6 @@ export default function App() {
             Write immediately
           </MenuItem>,
         ]}
-        {menuAnchor?.kind === "profile" && [
-          ...[{ id: null as string | null, name: "No assistant", icon: null as string | null | undefined }, ...profiles].map((p) => (
-            <MenuItem
-              key={p.id ?? "none"}
-              onClick={() => {
-                setMenuAnchor(null);
-                chooseProfile(p.id);
-              }}
-              sx={{ gap: 1 }}
-            >
-              <Box sx={{ width: 14, display: "grid" }}>{p.id === profileId && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
-              {p.id && (
-                <Box component="span" aria-hidden sx={{ width: 20 }}>
-                  {p.icon || "🤖"}
-                </Box>
-              )}
-              {p.name}
-            </MenuItem>
-          )),
-          <Box key="sep" sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />,
-          <MenuItem
-            key="manage"
-            onClick={() => {
-              setMenuAnchor(null);
-              setProfilesOpen(true);
-            }}
-            sx={{ pl: 4.25 }}
-          >
-            Manage Assistants…
-          </MenuItem>,
-        ]}
         {menuAnchor?.kind === "mode" &&
           (
             [
@@ -3419,10 +3429,11 @@ export default function App() {
       {sleep.status.state !== "awake" && <SleepScreen status={sleep.status} onWake={sleep.wake} />}
 
       <ProfilesDialog
-        open={profilesOpen}
+        open={!!profilesOpen}
+        start={profilesOpen?.start}
         models={models}
         onClose={(changed) => {
-          setProfilesOpen(false);
+          setProfilesOpen(null);
           if (changed) {
             loadProfiles();
             loadConversations();

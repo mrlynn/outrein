@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **Assistants are one click away.** They stand on the box you type in on Home, beside Pip: click one and it takes Pip's place, with its own greeting and a line on what it can and can't do. The assistant's name is now in every chat's message box instead of under Tools, replies say who wrote them, and Recents shows who a chat was with. "Ask" in ⌘K starts a new chat with an assistant instead of changing the one you have open. Going back to Pip puts back the model and tools you had. Three come with the app: **Wren** edits your writing, **Rook** reviews code, and **Scout** looks things up. Change or delete them as you like; assistants you made are still there.
 - **A model download stays in sight until it's done.** A model downloading into the built-in engine, from the first run, the Model hub or Settings, now shows at the bottom of the sidebar on every screen, with its progress and time left. With the sidebar hidden, a small ring sits beside the sidebar button. When the model is ready, the card says so and offers a chat with it. If the download stops, fails or Outrein quits, the card stays, says why, and picks up where it left off.
 
 ## [0.6.0] - 2026-12-23

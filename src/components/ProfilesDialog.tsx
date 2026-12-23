@@ -19,21 +19,43 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import { AssistantBird, LOOKS } from "../art/AssistantBird";
 import { api, modelName, modelOptionLabel, type ModelEntry, type Profile, type ToolSetting } from "../api";
 
 interface Props {
   open: boolean;
   models: ModelEntry[];
+  /** The assistant to open on: its id, or "new" for a blank one. The first when left out. */
+  start?: string | null;
   onClose: (changed: boolean) => void;
 }
 
 /** Icons offered for an assistant. */
 export const ASSISTANT_ICONS = ["🤖", "🧑‍💻", "🔍", "✍️", "🧪", "📚", "🛠️", "🎨", "📊", "🧭", "🌱", "⚡️"];
 
+const iconSx = (on: boolean) => ({
+  width: 30,
+  height: 30,
+  p: 0,
+  display: "grid",
+  placeItems: "center",
+  fontSize: 19,
+  border: 0,
+  borderRadius: "7px",
+  cursor: "pointer",
+  bgcolor: on ? "var(--oh-accent-soft)" : "transparent",
+  outline: on ? "1.5px solid var(--oh-accent)" : "none",
+  "&:hover": { bgcolor: "var(--oh-fill)" },
+  "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+});
+
 const blank = (): Profile => ({
   id: "",
   name: "New assistant",
   icon: null,
+  tagline: null,
+  look: null,
+  greeting: null,
   systemPrompt: "",
   model: null,
   fastModel: null,
@@ -46,7 +68,7 @@ const blank = (): Profile => ({
   allowedTools: null,
 });
 
-export function ProfilesDialog({ open, models, onClose }: Props) {
+export function ProfilesDialog({ open, models, start, onClose }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [tools, setTools] = useState<ToolSetting[]>([]);
   const [editing, setEditing] = useState<Profile | null>(null);
@@ -59,10 +81,10 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
     setError(null);
     api.listProfiles().then((ps) => {
       setProfiles(ps);
-      setEditing(ps[0] ?? blank());
+      setEditing(start === "new" ? blank() : (ps.find((p) => p.id === start) ?? ps[0] ?? blank()));
     });
     api.listToolSettings().then(setTools);
-  }, [open]);
+  }, [open, start]);
 
   const servers = useMemo(
     () => [...new Set(tools.filter((t) => t.source !== "Built-in").map((t) => t.source))],
@@ -109,8 +131,8 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
           <List dense>
             {profiles.map((p) => (
               <ListItemButton key={p.id} selected={p.id === editing?.id} onClick={() => setEditing(p)}>
-              <Box component="span" aria-hidden sx={{ width: 26, fontSize: 20, flexShrink: 0 }}>
-                {p.icon || "🤖"}
+              <Box component="span" sx={{ width: 34, display: "flex", flexShrink: 0 }}>
+                <AssistantBird who={p} size={26} />
               </Box>
               <ListItemText
                 primary={p.name}
@@ -141,33 +163,43 @@ export function ProfilesDialog({ open, models, onClose }: Props) {
                 sx={{ flex: 1 }}
               />
               <Box role="radiogroup" aria-label="Icon" sx={{ display: "flex", flexWrap: "wrap", gap: 0.25, maxWidth: 260 }}>
+                {Object.entries(LOOKS).map(([look, { label }]) => (
+                  <Box
+                    key={look}
+                    component="button"
+                    type="button"
+                    role="radio"
+                    aria-checked={editing.look === look}
+                    aria-label={label}
+                    onClick={() => setEditing({ ...editing, look })}
+                    sx={iconSx(editing.look === look)}
+                  >
+                    <AssistantBird who={{ name: editing.name, look }} size={30} />
+                  </Box>
+                ))}
                 {ASSISTANT_ICONS.map((icon) => (
                   <Box
                     key={icon}
                     component="button"
                     type="button"
                     role="radio"
-                    aria-checked={(editing.icon || "🤖") === icon}
+                    aria-checked={!editing.look && (editing.icon || "🤖") === icon}
                     aria-label={`Icon ${icon}`}
-                    onClick={() => setEditing({ ...editing, icon })}
-                    sx={{
-                      width: 30,
-                      height: 30,
-                      fontSize: 19,
-                      border: 0,
-                      borderRadius: "7px",
-                      cursor: "pointer",
-                      bgcolor: (editing.icon || "🤖") === icon ? "var(--oh-accent-soft)" : "transparent",
-                      outline: (editing.icon || "🤖") === icon ? "1.5px solid var(--oh-accent)" : "none",
-                      "&:hover": { bgcolor: "var(--oh-fill)" },
-                      "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
-                    }}
+                    onClick={() => setEditing({ ...editing, icon, look: null })}
+                    sx={iconSx(!editing.look && (editing.icon || "🤖") === icon)}
                   >
                     {icon}
                   </Box>
                 ))}
               </Box>
             </Box>
+            <TextField
+              size="small"
+              label="What it's for"
+              placeholder="Edits your writing and keeps your voice"
+              value={editing.tagline ?? ""}
+              onChange={(e) => setEditing({ ...editing, tagline: e.target.value || null })}
+            />
             <TextField
               label="Instructions"
               placeholder="You are a careful code reviewer. Read the files you need before answering…"

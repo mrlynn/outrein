@@ -1,6 +1,6 @@
 # Assistants: Pip's flock
 
-Status: proposal. Nothing here is built. The pictures are mockups drawn over the app's own preview (`docs/assistants/mockups.mjs`).
+Status: phase 1 is built. The rest is a proposal, and the later pictures are mockups drawn over the app's own preview (`docs/assistants/mockups.mjs`).
 
 ## The short version
 
@@ -45,7 +45,7 @@ Not a second full window. The window you'd want already exists, and it's Quick A
 
 Click Wren and Wren steps up. The greeting and the hint in the box change to suit, and one line says what Wren can and can't do. Pip joins the row, one click away.
 
-Up to four fit on the composer: the ones you pin, then the ones you used last. New Chat goes back to Pip.
+Up to four fit on the composer: the ones you used last. New Chat goes back to Pip.
 
 ![Wren has taken Pip's place](assistants/home-wren-light.webp)
 
@@ -81,6 +81,21 @@ A long character description uses up a small model's attention. I'd keep it shor
 
 Personality never changes what an assistant is allowed to do. The switches set the tool allow-list, and that is enforced in code.
 
+## The right model for the job
+
+Each assistant is matched to a [job kit](kits.md), and your models are ranked by how they did on it. Wren uses Writing, Rook uses Engineering and Scout uses Knowledge work. For one you make, Outrein suggests a kit from what you say it's for.
+
+| In the model menu | What it says |
+| --- | --- |
+| **Whichever I'm using** | The default. A model of its own means a wait while the Mac swaps models |
+| **Tested on this Mac** | Jobs passed out of 12, speed and memory. Two models too close to call say so, by the kits' own rule |
+| **Not tested yet** | Whether it fits in memory and can do what the assistant needs, such as use tools, with a Test button |
+| **Nothing suitable** | The Model hub, showing models that fit |
+
+Kits don't score voice. For that, a blind taste test: the assistant answers one of your prompts with two models, and you choose before the names are shown.
+
+Kits run only from the command line today, so this needs their results kept where the app can read them, a run started from the window, and one model tested at a time.
+
 ## Who comes with the app
 
 | | Job | Allowed at first |
@@ -89,7 +104,7 @@ Personality never changes what an assistant is allowed to do. The switches set t
 | **Rook** | Reads code and looks for what breaks | Read files |
 | **Scout** | Looks things up and shows the source | Read files, go online |
 
-You can change or delete any of them. Assistants you've already made stay, keep their emoji, and appear in the same places. The birds are poses we already have in `src/art/pip/scenes.png`, printed in a different ink. In dark mode the inks are too close to each other today and need tuning.
+You can change or delete any of them. Assistants you've already made stay, keep their emoji, and appear in the same places. The birds are poses we already have in `src/art/pip/scenes.png`, printed in a different ink. Each ink has its own dark-mode shade.
 
 ## Assistants, recipes and Listen
 
@@ -101,7 +116,7 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 
 | Part | Change |
 | --- | --- |
-| `profiles` table | New columns: tagline, look, ink, greeting, tone, example lines, pinned. Listen also plans migration v44, so whichever lands second takes the next number |
+| `profiles` table | Migration v44 adds tagline, look and greeting. Tone, example lines and the job kit come with phase 2. Listen also plans v44, so it takes the next number if this lands first |
 | `messages` table | The assistant's id and name on each reply, so a handover keeps its history |
 | `HomeView.tsx` | The row of birds beside Pip's spot |
 | `Composer.tsx` | A name button and menu, replacing Tools › Assistant |
@@ -114,7 +129,7 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 Each is one pull request and useful by itself.
 
 1. **Within reach.** Birds on the composer, the name button, names on replies, birds in Recents, ⌘K starting a new chat, and the three starters.
-2. **Make one.** The new sheet with Try it, voice and looks.
+2. **Make one.** The new sheet with Try it, voice and looks, and the model menu with job kit results.
 3. **Everywhere.** The ⌥Space panel with Tab and pin, and the menu bar row.
 
 Later, if you miss them: `@Scout` for a single reply inside someone else's chat, a memory of its own for each assistant, tools in the panel, and schedules.
@@ -123,4 +138,4 @@ Later, if you miss them: `@Scout` for a single reply inside someone else's chat,
 
 Checked in the code at `1c69d54`: every row in "Why they feel unavailable today". The preview confirms the layout fits at 1180 × 780.
 
-Not checked: how well small models hold a voice, how the panel behaves when pinned over a full-screen app, and whether four birds with long names fit in a narrow window.
+Not checked: how well small models hold a voice, and how the panel behaves when pinned over a full-screen app.

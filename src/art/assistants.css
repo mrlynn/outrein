@@ -1,0 +1,25 @@
+/* Each assistant is Pip's drawing printed in another ink. The inks stay away
+   from amber, which means running, new or waiting for you. */
+.pip-tint { --pip-shadow: var(--ink); --pip-highlight: var(--oh-content); }
+.pip-ink-blue { --ink: #2f4f86; }
+.pip-ink-plum { --ink: #7a3f86; }
+.pip-ink-russet { --ink: #8a4432; }
+.pip-ink-moss { --ink: #55691c; }
+
+@media (prefers-color-scheme: dark) {
+  .pip-tint { --pip-shadow: var(--oh-content); --pip-highlight: var(--ink); }
+  .pip-ink-blue { --ink: #a3c0ff; }
+  .pip-ink-plum { --ink: #e3a8f0; }
+  .pip-ink-russet { --ink: #f2a78f; }
+  .pip-ink-moss { --ink: #cbdc7e; }
+}
+html[data-oh-scheme="light"] .pip-tint { --pip-shadow: var(--ink); --pip-highlight: var(--oh-content); }
+html[data-oh-scheme="light"] .pip-ink-blue { --ink: #2f4f86; }
+html[data-oh-scheme="light"] .pip-ink-plum { --ink: #7a3f86; }
+html[data-oh-scheme="light"] .pip-ink-russet { --ink: #8a4432; }
+html[data-oh-scheme="light"] .pip-ink-moss { --ink: #55691c; }
+html[data-oh-scheme="dark"] .pip-tint { --pip-shadow: var(--oh-content); --pip-highlight: var(--ink); }
+html[data-oh-scheme="dark"] .pip-ink-blue { --ink: #a3c0ff; }
+html[data-oh-scheme="dark"] .pip-ink-plum { --ink: #e3a8f0; }
+html[data-oh-scheme="dark"] .pip-ink-russet { --ink: #f2a78f; }
+html[data-oh-scheme="dark"] .pip-ink-moss { --ink: #cbdc7e; }

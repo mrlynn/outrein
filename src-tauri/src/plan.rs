@@ -191,6 +191,9 @@ mod tests {
             review_edits: false,
             plan_first,
             icon: None,
+            tagline: None,
+            look: None,
+            greeting: None,
             use_tools: true,
             allowed_tools: None,
         }

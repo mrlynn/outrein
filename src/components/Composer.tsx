@@ -577,6 +577,7 @@ export function Composer({
               disabled={!canSend}
               aria-label="Send"
               sx={{
+                flexShrink: 0,
                 width: home ? 40 : 34,
                 height: home ? 40 : 34,
                 borderRadius: "50%",
@@ -755,7 +756,7 @@ export function ComposerChip({ icon, label, active, onClick, tooltip, disabled, 
   );
 }
 
-/** The Tools button: opens the composer options (mode, tools, context, workspace, profile). */
+/** The Tools button: opens the composer options (mode, tools, context, workspace). */
 export function ComposerSummary({
   summary,
   label = "Tools",
@@ -816,13 +817,26 @@ export function ComposerSummary({
   );
 }
 
-/** A compact model button for inside the composer: the model's name and a chevron. */
-export function ComposerModelButton({ name, onClick, disabled }: { name: string; onClick: (el: HTMLElement) => void; disabled?: boolean }) {
+/** A compact button for inside the composer: a name and a chevron. The model's, and the assistant's. */
+export function ComposerModelButton({
+  name,
+  onClick,
+  disabled,
+  label = `Model: ${name}. Choose model`,
+  strong = false,
+}: {
+  name: string;
+  onClick: (el: HTMLElement) => void;
+  disabled?: boolean;
+  label?: string;
+  /** Heavier type, for who you're talking to rather than what it runs on. */
+  strong?: boolean;
+}) {
   return (
     <Box
       component="button"
       type="button"
-      aria-label={`Model: ${name}. Choose model`}
+      aria-label={label}
       disabled={disabled}
       onClick={(e: React.MouseEvent<HTMLElement>) => onClick(e.currentTarget)}
       sx={{
@@ -832,9 +846,14 @@ export function ComposerModelButton({ name, onClick, disabled }: { name: string;
         gap: 0.5,
         height: 34,
         px: 1.25,
-        maxWidth: 260,
+        minWidth: 0,
+        // In a narrow window the model's name gives way first.
+        flexShrink: strong ? 0 : 1,
+        boxSizing: "border-box",
+        maxWidth: strong ? 180 : 260,
         borderRadius: "10px",
         fontSize: 16,
+        fontWeight: strong ? 600 : undefined,
         color: "var(--oh-label)",
         cursor: "pointer",
         "&:hover:not(:disabled)": { bgcolor: "var(--oh-fill)" },
