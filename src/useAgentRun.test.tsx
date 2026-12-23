@@ -217,3 +217,17 @@ it("keeps a stuck turn's note through a visit to another chat, until it is put a
   await act(async () => hook.rerender({ id: "stuck" }));
   expect(hook.result.current.stuck).toBeNull();
 });
+
+it("shows a self-check's corrected answer in place of the draft", async () => {
+  const hook = mount();
+  const pending = startNewChat(hook, "checked");
+  save(msg("u", "checked", "user", "What does a.txt say?"), "started");
+  const draft = msg("a", "checked", "assistant", "It says goodbye.");
+  save(draft, "assistant");
+  const fixed = { ...draft, content: "It says hello." };
+  emit("checked", { event: "revised", data: { message: fixed } });
+  expect(hook.result.current.messages.map((m) => m.content)).toEqual(["What does a.txt say?", "It says hello."]);
+  db.set("checked", [msg("u", "checked", "user", "What does a.txt say?"), fixed]);
+  await act(async () => runs.get("checked")!.done());
+  await act(() => pending);
+});

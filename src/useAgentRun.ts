@@ -370,6 +370,11 @@ export function useAgentRun(conversationId: string | null) {
             setStreamingThink("");
             setStepLive(false);
             break;
+          case "revised": {
+            const fixed = ev.data.message;
+            setMessages((m) => m.map((x) => (x.id === fixed.id ? fixed : x)));
+            break;
+          }
           case "approvalNeeded":
             setAwaiting((s) => new Set(s).add(ev.data.callId));
             {

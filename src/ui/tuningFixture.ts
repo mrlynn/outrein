@@ -24,6 +24,10 @@ const choices: Record<TuningDial["id"], [string, string][]> = {
     ["0.7", "0.7"],
     ["1", "1"],
   ],
+  selfCheck: [
+    ["off", "Off"],
+    ["on", "Checks its answer once before finishing"],
+  ],
 };
 
 const dial = (id: TuningDial["id"], title: string, value: string, reason: string, samples: number, custom = false): TuningDial => {
@@ -56,6 +60,7 @@ export const TUNED: ModelTuning = {
     dial("context", "Long chats", "full", "One recall map isn't enough to change this.", 1),
     dial("toolSet", "Tools on offer", "all", "It called tools well enough in its probes to choose from them all.", 4),
     dial("temperature", "Temperature", "0.7", "You chose this.", 4, true),
+    dial("selfCheck", "Self-check", "on", "It missed some of what was asked in its probes, so it looks over its answer once. Answers take a little longer.", 3),
   ],
 };
 
@@ -69,5 +74,6 @@ export const UNMEASURED: ModelTuning = {
     dial("context", "Long chats", "full", "How much it remembers hasn't been measured. A recall map in Lab measures it.", 0),
     dial("toolSet", "Tools on offer", "all", "Tool calls haven't been measured, so it sees every tool.", 0),
     dial("temperature", "Temperature", "default", "Nothing measured calls for a change.", 0),
+    dial("selfCheck", "Self-check", "off", "Following instructions hasn't been measured, so answers aren't held up for a check.", 0),
   ],
 };

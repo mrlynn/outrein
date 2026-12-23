@@ -1633,6 +1633,7 @@ type Screen =
   | "tuned"
   | "tuned-new"
   | "tuned-chat"
+  | "self-check"
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
@@ -1864,6 +1865,7 @@ function screenFromHash(): Screen {
     case "tuned":
     case "tuned-new":
     case "tuned-chat":
+    case "self-check":
     case "home":
     case "plates":
     case "welcome":
@@ -2036,6 +2038,7 @@ function sectionFor(screen: Screen): Section {
     case "tuned":
     case "tuned-new":
     case "tuned-chat":
+    case "self-check":
     case "home":
     case "plates":
     case "welcome":
@@ -2421,7 +2424,7 @@ const STRONGER_PREVIEW = [
   { key: "ollama::gpt-oss:120b", name: "gpt-oss:120b", size: 65.4e9 },
 ] as ModelEntry[];
 
-function AgentRunScreen({ live, stuck = false, tuned = false }: { live: boolean; stuck?: boolean; tuned?: boolean }) {
+function AgentRunScreen({ live, stuck = false, tuned = false, checked = false }: { live: boolean; stuck?: boolean; tuned?: boolean; checked?: boolean }) {
   return (
     <ScreenFrame
       title="Breakout game progress"
@@ -2453,8 +2456,8 @@ function AgentRunScreen({ live, stuck = false, tuned = false }: { live: boolean;
         streamingText={live ? "" : null}
         streamingModel="ollama::qwen4:latest"
         awaiting={new Set()}
-        notices={live || stuck ? [] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
-        stepLimit={live || stuck ? null : 15}
+        notices={live || stuck ? [] : checked ? ["Checked the answer against your request and fixed a mistake. The first draft is in Runs."] : ["Used all 15 tool steps for this turn, so the agent stopped and summarized where it got to."]}
+        stepLimit={live || stuck || checked ? null : 15}
         stuck={stuck ? { kind: "repeat", text: "I stopped because the same step kept repeating." } : null}
         stuckActions={{ stronger: STRONGER_PREVIEW, onHint: () => {}, onStronger: () => {}, onSmallerSteps: () => {}, onKeep: () => {} }}
         onContinue={() => {}}
@@ -2737,6 +2740,7 @@ function PreviewScreens() {
           />
         )}
         {screen === "tuned-chat" && <AgentRunScreen live={false} tuned />}
+        {screen === "self-check" && <AgentRunScreen live={false} checked />}
         {screen === "lineage" && (
           <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOn="family" />
         )}

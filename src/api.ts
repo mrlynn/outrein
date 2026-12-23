@@ -259,7 +259,7 @@ export type EngineDownloadEvent =
 
 export type ToolMode = "auto" | "native" | "prompt";
 
-export type TuningDialId = "toolMode" | "promptStyle" | "context" | "toolSet" | "temperature";
+export type TuningDialId = "toolMode" | "promptStyle" | "context" | "toolSet" | "temperature" | "selfCheck";
 
 /** One setting in the "Tuned for this model" list. */
 export interface TuningDial {
@@ -1332,6 +1332,8 @@ export type ChatEvent =
   | { event: "context"; data: ContextUsage }
   | { event: "step"; data: { model: string; route: string; reason: string } }
   | { event: "assistant"; data: { message: Message } }
+  /** The self-check fixed the answer: the same message, with its new text. */
+  | { event: "revised"; data: { message: Message } }
   | { event: "approvalNeeded"; data: { callId: string } & ApprovalHint }
   | { event: "toolResult"; data: { message: Message } }
   | { event: "notice"; data: { text: string } }

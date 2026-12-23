@@ -88,6 +88,9 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
   - Settings tuned to each model from how it did on your Mac: how it calls tools, how long its instructions are, when long chats are summarized, which tools it sees, and its temperature. Each has a plain reason, and anything you set yourself stays yours. See [docs/adaptive-harness/tuning.md](docs/adaptive-harness/tuning.md)
 
     ![The settings tuned for a model, with why](docs/screenshots/adaptive-harness/tuned-light.png)
+  - A model that tends to miss parts of a request looks over its answer once before finishing, and fixes clear mistakes. The first draft stays in Runs. See [docs/adaptive-harness/self-check.md](docs/adaptive-harness/self-check.md)
+
+    ![An answer the self-check corrected, with the note that says so](docs/screenshots/adaptive-harness/self-check-light.png)
   - `list_dir`, `glob`, `grep`, `search_code`, and `read_file` (with line `offset` / `limit`) confined to the chat's workspace folder (no `..` or symlink escapes). Listings and searches skip `.git` and paths matched by `.gitignore`. `search_code` embeds a query with Ollama and returns the closest indexed snippets
   - `search_replace` for an exact, unique snippet, and `write_file` to create or replace a whole file
   - `run_shell` in the workspace (login shell, 60s timeout). On macOS it is wrapped in Seatbelt by default, so it can write only inside the workspace, `/tmp`, and `/dev/null`
