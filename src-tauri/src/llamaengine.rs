@@ -29,7 +29,11 @@ pub const BACKEND_ID: &str = "engine";
 pub const BINARY: &str = "llama-server";
 /// First line of the stand-in build.rs writes when the engine wasn't built.
 const STUB_MARK: &str = "outrein-engine-stub";
-const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a start may take. The first launch of a new program can be slow on
+/// macOS (about 35 seconds on GitHub's Mac runners), so the first start after
+/// an install or update needs far longer than the rest. An engine that exits
+/// is noticed at once, whatever this says.
+const START_TIMEOUT: Duration = Duration::from_secs(120);
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 /// A model instance unloads after this long with no request.
 const IDLE_SECONDS: u32 = 600;
@@ -241,6 +245,12 @@ impl LlamaEngine {
 
     pub fn log_path(&self) -> PathBuf {
         self.root.join("logs").join("engine.log")
+    }
+
+    /// What the engine printed, for a test that fails: its folder is deleted.
+    #[cfg(test)]
+    pub fn log_text(&self) -> String {
+        std::fs::read_to_string(self.log_path()).unwrap_or_default()
     }
 
     fn pid_path(&self) -> PathBuf {
@@ -682,7 +692,10 @@ mod tests {
         assert!(engine.problem().is_none());
         let name = engine.add_file(Path::new(&gguf)).unwrap();
         let client = crate::openai::OpenAiCompat::engine();
-        let (models, _) = client.list_models().await.unwrap();
+        let (models, _) = match client.list_models().await {
+            Ok(found) => found,
+            Err(e) => panic!("{e:?}\n{}", engine.log_text()),
+        };
         assert!(models.iter().any(|m| m.name == name && m.size > 0));
         let status = engine.status();
         assert!(status.running && status.port.is_some());
