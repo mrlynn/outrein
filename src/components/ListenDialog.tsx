@@ -130,7 +130,7 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
               {!getting ? "Listen to a call" : models.running ? "Pip is learning to listen" : one ? "Pip needs one more model" : "Pip needs two models first"}
             </Typography>
             <Typography sx={{ fontSize: 15, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.5 }}>
-              {getting ? "It downloads once from Hugging Face and runs on this Mac. Calls never leave it." : "Pip writes down both sides. No one new joins the call."}
+              {getting ? `${one ? "It downloads once from Hugging Face and runs" : "They download once from Hugging Face and run"} on this Mac. Calls never leave it.` : "Pip writes down both sides. No one new joins the call."}
             </Typography>
           </Box>
         </Box>
@@ -141,7 +141,7 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
         ) : getting ? (
           <>
             <ModelList models={models} />
-            <Typography aria-live="polite" sx={{ fontSize: 14, lineHeight: 1.45, color: models.error ? "var(--oh-red)" : "var(--oh-label-2)", mt: 1.5, minHeight: 20, overflowWrap: "anywhere" }}>
+            <Typography aria-live="polite" sx={{ fontSize: 14, lineHeight: 1.45, color: models.error ? "var(--oh-red)" : "var(--oh-label-2)", "&:not(:empty)": { mt: 1.5 }, overflowWrap: "anywhere" }}>
               {models.running
                 ? `${left ? `${left[0].toUpperCase()}${left.slice(1)} left. ` : ""}You can close this and carry on; the sidebar shows how far it is.`
                 : (models.error ?? (rest.done > 0 ? "It stopped partway. What came down is kept." : ""))}

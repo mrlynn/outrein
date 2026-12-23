@@ -20,6 +20,8 @@ const PROGRAM: &str = "outrein-voices";
 const LOADING: Duration = Duration::from_secs(60);
 /// Someone who speaks for less than this isn't a line of their own.
 const SHORTEST: f64 = 0.4;
+/// The model hears a new voice a little late; the real pause is this near.
+const NEAR: f64 = 0.2;
 /// How exactly a change of speaker is placed.
 const STEP: f64 = 0.02;
 
@@ -92,7 +94,7 @@ impl Turns {
         let mut speaker = first.2;
         for pair in floor.windows(2) {
             let (a, b) = (pair[0].1.min(pair[1].0), pair[0].1.max(pair[1].0));
-            let at = quietest(&rest, a, b);
+            let at = quietest(&rest, a - NEAR, b + NEAR);
             let samples = rest.samples.split_off(at);
             let moment = rest.start + at as f64 / f64::from(RATE);
             let next = Piece {
