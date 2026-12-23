@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { RatchetRun } from "./RatchetRun";
 import { RatchetLogbook, byDay } from "./RatchetLogbook";
 import { HomeView } from "./HomeView";
-import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RUN_IDLE, RUN_NIGHTS, RUN_STATUS } from "../ratchet/fixture";
+import { CYCLE_FIX_KEPT, CYCLE_REJECTED, CYCLE_TUNE_KEPT, DIGEST, LOGBOOK, NIGHT_PLAN, OVERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "../ratchet/fixture";
+import { logNow, logText, took } from "../ratchet/log";
 import { changeLine, dayRange, nightNotice, overviewLine, scoreLines } from "../ratchet/cycles";
 
 describe("RatchetRun", () => {
@@ -14,6 +15,27 @@ describe("RatchetRun", () => {
     expect(screen.queryByRole("button", { name: "Run Now" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(screen.getAllByText("Stopping…").length).toBeGreaterThan(0);
+  });
+
+  it("shows the live log of a run, open from the start", () => {
+    render(<RatchetRun projectId="p1" approved fixture={RUN_STATUS} logFixtures={RUN_LOGS} />);
+    expect(screen.getByText("3 of 6 done")).toBeTruthy();
+    expect(screen.getByText(/^Now:/).textContent).toBe("Now: Fix an async total · 48s");
+    const log = screen.getByRole("log", { name: "Log" });
+    expect(within(log).getByText(/step limit in 41s/)).toBeTruthy();
+    expect(within(log).getByLabelText("Failed")).toBeTruthy();
+    expect(within(log).getByLabelText("Running")).toBeTruthy();
+  });
+
+  it("opens the log of a finished cycle, and says when there is none", async () => {
+    render(<RatchetRun projectId="p1" approved fixture={RUN_IDLE} logFixtures={RUN_LOGS} />);
+    expect(screen.queryByRole("log")).toBeNull();
+    const fix = screen.getByRole("article", { name: "Strip code fences around tool calls" });
+    await userEvent.click(within(fix).getByRole("button", { name: "Show Log" }));
+    expect(within(fix).getAllByText("cargo test prompt_tools")).toHaveLength(2);
+    const old = screen.getByRole("article", { name: "Bench task 07 times out on qwen4" });
+    await userEvent.click(within(old).getByRole("button", { name: "Show Log" }));
+    expect(within(old).getByText(/^No log for this one/)).toBeTruthy();
   });
 
   it("merges a kept branch and applies a kept setting", async () => {
@@ -56,6 +78,17 @@ describe("RatchetLogbook", () => {
   it("explains itself when empty", () => {
     render(<RatchetLogbook fixture={[]} />);
     expect(screen.getByText("No cycles yet")).toBeTruthy();
+  });
+});
+
+describe("log text", () => {
+  it("says what is happening now and copies as text", () => {
+    const lines = RUN_LOGS.c4;
+    expect(logNow(lines)).toMatchObject({ stage: "Tier 1 of 2 · with the change · qwen3.5:9b", done: 3, total: 6 });
+    expect(logNow([])).toEqual({ stage: "", step: null, done: 0, total: 0 });
+    expect(logText(lines)).toMatch(/\[4\/6\] Fix an async total {2}…$/);
+    const t = "2026-12-18T03:00:00Z";
+    expect([took(t, "2026-12-18T03:00:09Z"), took(t, "2026-12-18T03:02:05Z"), took(t, "2026-12-18T04:04:00Z")]).toEqual(["9s", "2m 05s", "1h 04m"]);
   });
 });
 

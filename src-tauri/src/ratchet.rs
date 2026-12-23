@@ -24,6 +24,7 @@ use crate::error::{AppError, AppResult};
 use crate::fitness;
 use crate::ollama::ChatMessage;
 use crate::ratchet_backlog::{self as backlog, Item};
+use crate::ratchet_log::{self, CycleLog};
 
 pub const RUNNING: &str = "running";
 /// Better and nothing regressed: waits for the person.
@@ -903,6 +904,7 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
     // A fresh run: an old STOP file would end it at once.
     let _ = std::fs::remove_file(stop_file(&state.data_dir));
     settle_stale(&state.db.lock().unwrap(), project)?;
+    ratchet_log::prune(&state.data_dir);
 
     let hours = opts
         .hours
@@ -1052,6 +1054,18 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
     Ok(report)
 }
 
+/// The last line of a cycle's log: how it ended, and why.
+fn closing(c: &Cycle) -> String {
+    let word = status_word(&c.status);
+    let mut out: String = word.chars().take(1).flat_map(char::to_uppercase).collect();
+    out.extend(word.chars().skip(1));
+    if c.result.is_empty() {
+        out
+    } else {
+        format!("{out}. {}", c.result)
+    }
+}
+
 /// The models a change is measured with: the item's, else the charter's.
 fn subjects(item: &Item, charter: &Charter) -> Vec<String> {
     match &item.model {
@@ -1084,11 +1098,13 @@ async fn cycle(
         started_at: now(),
         ..Cycle::default()
     };
+    let log = CycleLog::open(&state.data_dir, &c.id);
     let finish = |c: &mut Cycle, status: &str, result: String| -> AppResult<()> {
         c.status = status.into();
         c.result = result;
         c.finished_at = Some(now());
         c.seconds = started.elapsed().as_secs();
+        log.note(&closing(c));
         save_cycle(&state.db.lock().unwrap(), c)
     };
     save_cycle(&state.db.lock().unwrap(), &c)?;
@@ -1103,7 +1119,14 @@ async fn cycle(
     }
     let current = current(&state.db.lock().unwrap(), &models)?;
     let tried = tries(all, &item.id);
-    let Some(proposal) = propose(state, worker, item, &models, &current, &tried).await else {
+    log.stage("Choosing a change to try");
+    if let Some(w) = worker {
+        let name = crate::backend::split_key(w).1;
+        log.start("propose", &format!("Asking {name} for a settings change"));
+    }
+    let proposed = propose(state, worker, item, &models, &current, &tried).await;
+    log.end("propose", None, "");
+    let Some(proposal) = proposed else {
         finish(
             &mut c,
             SKIPPED,
@@ -1124,6 +1147,15 @@ async fn cycle(
     c.changes = proposal.changes.clone();
     c.settings = proposal.settings(&models);
     save_cycle(&state.db.lock().unwrap(), &c)?;
+    if c.proposed_by == "rules" && worker.is_some() {
+        log.note(
+            "The model had no new idea that could be used, so a built-in rule proposes this one.",
+        );
+    }
+    log.note(&c.hypothesis);
+    for (k, v) in &c.changes {
+        log.note(&format!("Trying {} → {v}", k.replace('_', " ")));
+    }
 
     let mut candidate = current.clone();
     candidate.extend(c.settings.clone());
@@ -1132,6 +1164,8 @@ async fn cycle(
     let cand_file = write_overlay(&dir, &format!("{}-candidate.json", c.id), &candidate)?;
     let builds = model_builds(state, &models).await;
     let (top, tiers) = tiers_for(bench, opts);
+    let titles = ratchet_log::task_titles(&bench.dir);
+    let progress = |p: fitness::Progress<'_>| log.bench(top, &titles, p);
     let data_dir = state.data_dir.clone();
     let stop = move || stop_requested(&data_dir);
     let req = fitness::Request {
@@ -1146,6 +1180,7 @@ async fn cycle(
         tiers: &tiers,
         metric: fitness::Metric::Pass,
         use_cache: true,
+        progress: Some(&progress),
     };
     let outcome = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req));
     let _ = base_file.map(std::fs::remove_file);
@@ -1388,11 +1423,13 @@ async fn code_cycle(
         started_at: now(),
         ..Cycle::default()
     };
+    let log = CycleLog::open(&state.data_dir, &c.id);
     let finish = |c: &mut Cycle, status: &str, result: String| -> AppResult<()> {
         c.status = status.into();
         c.result = result;
         c.finished_at = Some(now());
         c.seconds = started.elapsed().as_secs();
+        log.note(&closing(c));
         save_cycle(&state.db.lock().unwrap(), c)
     };
     save_cycle(&state.db.lock().unwrap(), &c)?;
@@ -1465,13 +1502,6 @@ async fn code_cycle(
             }
         })
     };
-    let emit: crate::goal::Emit = std::sync::Arc::new(|v: Value| {
-        if v["event"] == "notice"
-            && let Some(t) = v["data"]["text"].as_str()
-        {
-            eprintln!("ratchet: {t}");
-        }
-    });
     let ran = Box::pin(crate::goal::run(
         state,
         &g.id,
@@ -1480,7 +1510,7 @@ async fn code_cycle(
             plan_by_person: false,
             more_turns: None,
         },
-        emit,
+        log.goal(),
     ))
     .await;
     watch.abort();
@@ -1539,9 +1569,15 @@ async fn code_cycle(
         .unwrap_or_else(|| PathBuf::from(&g.workspace));
     let out = state.data_dir.join("ratchet").join("builds").join(&c.id);
     let built = tokio::task::block_in_place(|| {
-        let base_bin = baseline_build(&state.data_dir, &repo, &base_sha, &stop)?;
-        let cand_bin = build(&tree, &target_dir(&state.data_dir), &out, &stop)?;
-        Ok::<_, AppError>((base_bin, cand_bin))
+        log.stage("Building both versions of the app");
+        log.start("build-now", "Building what you have now");
+        let base_bin = baseline_build(&state.data_dir, &repo, &base_sha, &stop);
+        log.end("build-now", Some(base_bin.is_ok()), "");
+        let base_bin = base_bin?;
+        log.start("build-change", "Building the change");
+        let cand_bin = build(&tree, &target_dir(&state.data_dir), &out, &stop);
+        log.end("build-change", Some(cand_bin.is_ok()), "");
+        Ok::<_, AppError>((base_bin, cand_bin?))
     });
     let (base_bin, cand_bin) = match built {
         Ok(b) => b,
@@ -1559,6 +1595,8 @@ async fn code_cycle(
     let overlay = write_overlay(&dir, &format!("{}-settings.json", c.id), &current)?;
     let builds = model_builds(state, &models).await;
     let (top, tiers) = tiers_for(bench, opts);
+    let titles = ratchet_log::task_titles(&bench.dir);
+    let progress = |p: fitness::Progress<'_>| log.bench(top, &titles, p);
     let req = fitness::Request {
         bench,
         baseline: &base_bin,
@@ -1571,6 +1609,7 @@ async fn code_cycle(
         tiers: &tiers,
         metric: fitness::Metric::Pass,
         use_cache: true,
+        progress: Some(&progress),
     };
     let outcome = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req));
     let _ = overlay.map(std::fs::remove_file);
@@ -1629,11 +1668,13 @@ async fn project_cycle(
         started_at: now(),
         ..Cycle::default()
     };
+    let log = CycleLog::open(&state.data_dir, &c.id);
     let finish = |c: &mut Cycle, status: &str, result: String| -> AppResult<()> {
         c.status = status.into();
         c.result = result;
         c.finished_at = Some(now());
         c.seconds = started.elapsed().as_secs();
+        log.note(&closing(c));
         save_cycle(&state.db.lock().unwrap(), c)
     };
     save_cycle(&state.db.lock().unwrap(), &c)?;
@@ -1711,13 +1752,6 @@ async fn project_cycle(
             }
         })
     };
-    let emit: crate::goal::Emit = std::sync::Arc::new(|v: Value| {
-        if v["event"] == "notice"
-            && let Some(t) = v["data"]["text"].as_str()
-        {
-            eprintln!("ratchet: {t}");
-        }
-    });
     let ran = Box::pin(crate::goal::run(
         state,
         &g.id,
@@ -1726,7 +1760,7 @@ async fn project_cycle(
             plan_by_person: false,
             more_turns: None,
         },
-        emit,
+        log.goal(),
     ))
     .await;
     watch.abort();
@@ -1799,6 +1833,7 @@ async fn project_cycle(
     let stop = move || stop_requested(&data_dir);
     let project_id = project.id.clone();
     let measured = tokio::task::block_in_place(|| {
+        log.stage(&format!("Measuring {base_name}, to compare with"));
         let before = rp::baseline_for(
             &state.data_dir,
             &project_id,
@@ -1806,13 +1841,16 @@ async fn project_cycle(
             charter,
             &base_sha,
             &stop,
+            &|k, r| log.command("now", &k.name, &k.run, r),
         )?;
+        log.stage("Measuring the change");
         let after = rp::measure_tree(
             &project_id,
             Path::new(&g.workspace),
             &branch,
             charter,
             &stop,
+            &|k, r| log.command("change", &k.name, &k.run, r),
         )?;
         Ok::<_, AppError>((before, after))
     });
@@ -2650,8 +2688,13 @@ async fn bench_cycle(state: &crate::AppState, worker: &str, item: &Item) -> AppR
         started_at: now(),
         ..Cycle::default()
     };
+    let log = CycleLog::open(&state.data_dir, &c.id);
     save_cycle(&state.db.lock().unwrap(), &c)?;
-    let (draft, by) = match ask_bench(state, worker, item).await {
+    let name = crate::backend::split_key(worker).1;
+    log.start("draft", &format!("Asking {name} to draft a bench task"));
+    let drafted = ask_bench(state, worker, item).await;
+    log.end("draft", None, "");
+    let (draft, by) = match drafted {
         Some(d) => d,
         None => (rule_bench_draft(item), "rules"),
     };
@@ -2674,6 +2717,7 @@ async fn bench_cycle(state: &crate::AppState, worker: &str, item: &Item) -> AppR
     }
     c.finished_at = Some(now());
     c.seconds = started.elapsed().as_secs();
+    log.note(&closing(&c));
     save_cycle(&state.db.lock().unwrap(), &c)?;
     Ok(c)
 }
@@ -3501,9 +3545,14 @@ const good = o ? readFileSync(o, "utf8").includes("temperature") : false;
 const tasks = ["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15","16","17","18","19","20"];
 const only = a.flatMap((x, i) => (x === "-t" ? [a[i + 1]] : []));
 const results = [];
-for (const t of only.length ? only : tasks)
-  for (let i = 0; i < k; i++)
-    results.push({ task: t, model: get("-m"), pass: good || t === "01", seconds: 5 });
+const list = only.length ? only : tasks;
+for (const t of list)
+  for (let i = 0; i < k; i++) {
+    const pass = good || t === "01";
+    results.push({ task: t, model: get("-m"), pass, seconds: 5 });
+    process.stderr.write(`[${results.length}/${list.length * k}] ${t} · ${get("-m")} … `);
+    process.stderr.write(`${pass ? "pass" : "fail"} in 5s, 2 steps\n`);
+  }
 mkdirSync(out, { recursive: true });
 writeFileSync(out + "/results.json", JSON.stringify({ results }));
 "#,
@@ -3554,6 +3603,22 @@ writeFileSync(out + "/results.json", JSON.stringify({ results }));
         assert_eq!(c.status, KEPT, "{}", c.result);
         assert_eq!(c.proposed_by, "rules");
         assert_eq!(c.settings["temperature.nobackend::m"], "0.3");
+        // Its log has every bench run on both sides, all ended, and the verdict.
+        let log = ratchet_log::read(&state.data_dir, &c.id);
+        let steps: Vec<_> = log.iter().filter(|l| l.kind == "step").collect();
+        assert_eq!(steps.len(), 2 * 6 + 2 * 40, "{log:?}");
+        assert!(steps.iter().all(|l| l.ended_at.is_some()));
+        assert_eq!(steps[0].state, "ok");
+        assert_eq!(steps[1].state, "bad");
+        assert_eq!(steps[1].detail, "fail in 5s, 2 steps");
+        let stages = log.iter().filter(|l| l.kind == "stage").count();
+        assert_eq!(stages, 5, "choosing, then two tiers of two sides");
+        assert!(
+            log.last()
+                .unwrap()
+                .text
+                .starts_with("Kept, waiting for you. ")
+        );
         assert!(
             report.ended.contains("Nothing approved"),
             "{}",

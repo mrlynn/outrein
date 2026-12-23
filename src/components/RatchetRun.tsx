@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, CircularProgress, MenuItem, Switch, TextField, Tooltip, Typography } from "@mui/material";
 import PlayIcon from "@mui/icons-material/PlayArrowRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
-import { api, type RatchetCycle, type RatchetDigest, type RatchetNightPlan, type RatchetStatus } from "../api";
+import { api, type RatchetCycle, type RatchetDigest, type RatchetLogLine, type RatchetNightPlan, type RatchetStatus } from "../api";
 import { formatWhen } from "../ui/format";
 import { CARD_SX, CARD_TITLE_SX, EYEBROW_SX } from "../ui/surfaces";
+import { RatchetLog } from "./RatchetLog";
 import { CycleEntry } from "./RatchetLogbook";
 import { isCode, nightLine, useRatchetChanged } from "../ratchet/cycles";
 
@@ -18,6 +19,8 @@ interface Props {
   /** Fixed nights and digest for the preview and tests. */
   nightFixture?: RatchetNightPlan | null;
   digestFixture?: RatchetDigest | null;
+  /** Fixed logs by cycle id for the preview and tests. */
+  logFixtures?: Record<string, RatchetLogLine[]>;
   /** Your own project: changes are measured by its commands, not the bench. */
   ownProject?: boolean;
 }
@@ -32,7 +35,7 @@ export const IDLE: RatchetStatus = { active: false, running: null, stopRequested
  * trying, stop it, and decide on the changes it kept. Nothing is applied
  * until you press Apply (a setting) or Merge (a branch).
  */
-export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightFixture = null, digestFixture = null, ownProject = false }: Props) {
+export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightFixture = null, digestFixture = null, logFixtures, ownProject = false }: Props) {
   const local = fixture !== undefined;
   const [s, setS] = useState<RatchetStatus | null>(fixture ?? null);
   const [plan, setPlan] = useState<RatchetNightPlan | null>(local ? nightFixture : null);
@@ -156,6 +159,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
       </Box>
 
       {s.active ? (
+        <>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 0.5 }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             {running ? (
@@ -175,6 +179,8 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
             {s.stopRequested ? "Stopping…" : "Stop"}
           </Button>
         </Box>
+        {running && <RatchetLog key={running.id} cycleId={running.id} live fixture={local ? (logFixtures?.[running.id] ?? []) : undefined} />}
+        </>
       ) : (
         <>
           <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
@@ -263,6 +269,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
                 key={c.id}
                 c={c}
                 hideStatus
+                logFixture={local ? (logFixtures?.[c.id] ?? []) : undefined}
                 actions={
                   <>
                     <Button size="small" disabled={busy !== null} onClick={() => void decide(c, false)}>
@@ -305,7 +312,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, fixture, nightF
           </Box>
           <Box sx={{ "& > article + article": { borderTop: "0.5px solid var(--oh-separator)" } }}>
             {done.map((c) => (
-              <CycleEntry key={c.id} c={c} compact />
+              <CycleEntry key={c.id} c={c} compact logFixture={local ? (logFixtures?.[c.id] ?? []) : undefined} />
             ))}
           </Box>
         </Box>

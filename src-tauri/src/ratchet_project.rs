@@ -510,6 +510,21 @@ fn shell() -> (String, Vec<String>) {
     }
 }
 
+/// Told when a command starts (`None`) and how it ended.
+pub type OnCommand<'a> = &'a dyn Fn(&ProjectCommand, Option<&CommandResult>);
+
+fn run_told(
+    dir: &Path,
+    c: &ProjectCommand,
+    stop: &dyn Fn() -> bool,
+    on: OnCommand<'_>,
+) -> CommandResult {
+    on(c, None);
+    let r = run_command(dir, c, stop);
+    on(c, Some(&r));
+    r
+}
+
 /// Runs one command in `dir`, with a timeout. Never fails: a command that
 /// can't start is a failed result.
 pub fn run_command(dir: &Path, c: &ProjectCommand, stop: &dyn Fn() -> bool) -> CommandResult {
@@ -633,6 +648,7 @@ pub fn measure(
     root: &Path,
     c: &Charter,
     stop: &dyn Fn() -> bool,
+    on: OnCommand<'_>,
 ) -> AppResult<Measurement> {
     if c.commands.is_empty() {
         return Err(AppError::Other(
@@ -664,7 +680,7 @@ pub fn measure(
         let key = setup_key(&dir, &c.setup);
         let stamp = dir.with_file_name("setup.stamp");
         if std::fs::read_to_string(&stamp).ok().as_deref() != Some(key.as_str()) {
-            let r = run_command(
+            let r = run_told(
                 &dir,
                 &ProjectCommand {
                     id: "setup".into(),
@@ -675,6 +691,7 @@ pub fn measure(
                     timeout_min: 20,
                 },
                 stop,
+                on,
             );
             if r.passed {
                 let _ = std::fs::write(&stamp, &key);
@@ -686,7 +703,7 @@ pub fn measure(
     }
     let mut results = Vec::new();
     if setup.as_ref().is_none_or(|s| s.passed) {
-        results = run_all(&dir, c, stop)?;
+        results = run_all(&dir, c, stop, on)?;
     }
     let m = Measurement {
         project_id: project.to_string(),
@@ -701,13 +718,18 @@ pub fn measure(
     Ok(m)
 }
 
-fn run_all(dir: &Path, c: &Charter, stop: &dyn Fn() -> bool) -> AppResult<Vec<CommandResult>> {
+fn run_all(
+    dir: &Path,
+    c: &Charter,
+    stop: &dyn Fn() -> bool,
+    on: OnCommand<'_>,
+) -> AppResult<Vec<CommandResult>> {
     let mut results = Vec::new();
     for cmd in &c.commands {
         if stop() {
             return Err(AppError::Other(STOPPED.into()));
         }
-        results.push(run_command(dir, cmd, stop));
+        results.push(run_told(dir, cmd, stop, on));
     }
     Ok(results)
 }
@@ -722,9 +744,10 @@ pub fn measure_tree(
     sha: &str,
     c: &Charter,
     stop: &dyn Fn() -> bool,
+    on: OnCommand<'_>,
 ) -> AppResult<Measurement> {
     let started = Instant::now();
-    let results = run_all(tree, c, stop)?;
+    let results = run_all(tree, c, stop, on)?;
     Ok(Measurement {
         project_id: project.to_string(),
         base: "change".into(),
@@ -745,6 +768,7 @@ pub fn baseline_for(
     c: &Charter,
     sha: &str,
     stop: &dyn Fn() -> bool,
+    on: OnCommand<'_>,
 ) -> AppResult<Measurement> {
     if let Some(m) = last(data_dir, project)
         && sha.starts_with(&m.sha)
@@ -757,7 +781,7 @@ pub fn baseline_for(
     {
         return Ok(m);
     }
-    measure(data_dir, project, root, c, stop)
+    measure(data_dir, project, root, c, stop, on)
 }
 
 /// Copies the project's `.env*` files into a worktree, only those git
@@ -1156,7 +1180,7 @@ pub fn measure_saved(state: &crate::AppState, project: &str) -> AppResult<Measur
         ));
     }
     // Each command has its own timeout; nothing else stops a measurement.
-    let m = measure(&state.data_dir, project, &root, &c, &|| false)?;
+    let m = measure(&state.data_dir, project, &root, &c, &|| false, &|_, _| {})?;
     // What fails is the first thing worth fixing.
     let found = candidates(&m, &c);
     if !found.is_empty() {
@@ -1370,7 +1394,7 @@ mod tests {
             ..Default::default()
         };
         let never = || false;
-        let m = measure(&data, "p1", &root, &c, &never).unwrap();
+        let m = measure(&data, "p1", &root, &c, &never, &|_, _| {}).unwrap();
         assert_eq!(m.base, "main");
         assert!(
             m.setup.as_ref().is_some_and(|s| s.passed),
@@ -1390,7 +1414,7 @@ mod tests {
             "nothing ran in the person's folder"
         );
 
-        let again = measure(&data, "p1", &root, &c, &never).unwrap();
+        let again = measure(&data, "p1", &root, &c, &never, &|_, _| {}).unwrap();
         assert!(
             again.setup.is_none(),
             "setup is skipped while the lockfiles are the same"

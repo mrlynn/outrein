@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Box, Button, Chip, Typography } from "@mui/material";
-import { api, type RatchetCycle, type RatchetLogEntry } from "../api";
+import { api, type RatchetCycle, type RatchetLogEntry, type RatchetLogLine } from "../api";
 import { formatWhen } from "../ui/format";
 import { CARD_SX, EYEBROW_SX } from "../ui/surfaces";
+import { RatchetLog } from "./RatchetLog";
 import { STATUS_LABEL, changeLine, dayOf, isCode, minutes, scoreLines, useRatchetChanged } from "../ratchet/cycles";
 
 const TONE: Record<string, string> = {
@@ -19,7 +20,8 @@ const TONE: Record<string, string> = {
  * One cycle as the morning reader wants it: what it tried, the numbers, and
  * why it was kept or not. `actions` go at the bottom (Apply, Discard).
  */
-export function CycleEntry({ c, project, actions, compact = false, hideStatus = false }: { c: RatchetCycle; project?: string; actions?: ReactNode; compact?: boolean; hideStatus?: boolean }) {
+export function CycleEntry({ c, project, actions, compact = false, hideStatus = false, logFixture }: { c: RatchetCycle; project?: string; actions?: ReactNode; compact?: boolean; hideStatus?: boolean; logFixture?: RatchetLogLine[] }) {
+  const [showLog, setShowLog] = useState(false);
   const scores = scoreLines(c);
   const change = changeLine(c);
   const quiet = c.status === "rejected" || c.status === "stopped" || c.status === "discarded" || c.status === "failed";
@@ -76,7 +78,13 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
         </Typography>
       )}
       {c.result.trim() && <Typography sx={{ fontSize: 13.5, mt: 0.5, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{c.result}</Typography>}
-      {actions && <Box sx={{ display: "flex", gap: 1, mt: 1, justifyContent: "flex-end" }}>{actions}</Box>}
+      <Box sx={{ display: "flex", gap: 1, mt: actions ? 1 : 0.25, alignItems: "center" }}>
+        <Button size="small" color="inherit" aria-expanded={showLog} onClick={() => setShowLog(!showLog)} sx={{ ml: -0.75, mr: "auto", color: "var(--oh-label-2)" }}>
+          {showLog ? "Hide Log" : "Show Log"}
+        </Button>
+        {actions}
+      </Box>
+      {showLog && <RatchetLog cycleId={c.id} live={c.status === "running"} fixture={logFixture} />}
     </Box>
   );
 }
@@ -152,7 +160,7 @@ export function RatchetLogbook({ fixture, onOpenProject }: { fixture?: RatchetLo
             </Typography>
             <Box sx={{ ...CARD_SX, py: 0.5, "& > article + article": { borderTop: "0.5px solid var(--oh-separator)" } }}>
               {list.map((e) => (
-                <CycleEntry key={e.id} c={e} project={e.projectName} />
+                <CycleEntry key={e.id} c={e} project={e.projectName} logFixture={fixture && []} />
               ))}
             </Box>
           </Box>

@@ -671,6 +671,7 @@ impl Bench {
         tier: &Tier,
         overlay: Option<&Path>,
         stop: Option<&StopFn>,
+        on: &dyn Fn(BenchEvent<'_>),
     ) -> AppResult<Vec<Row>> {
         let out = std::env::temp_dir().join(format!("outrein-fitness-{}", uuid::Uuid::new_v4()));
         let mut cmd = Command::new(&self.node);
@@ -682,7 +683,8 @@ impl Bench {
             // decides here, so a tier without held-out tasks never gets them.
             .env_remove("OUTREIN_BENCH_HELD_OUT")
             .env_remove(OVERLAY_ENV)
-            .stdout(std::process::Stdio::null());
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
         if let Some(o) = overlay {
             cmd.env(OVERLAY_ENV, o);
         }
@@ -695,7 +697,15 @@ impl Bench {
                     format!("could not start {}: {e}", self.node)
                 })
             })?;
+        let (tx, lines) = std::sync::mpsc::channel();
+        if let Some(err) = child.stderr.take() {
+            std::thread::spawn(move || read_progress(err, &tx));
+        }
+        let say = |raw: &str| bench_line(raw, on);
         let status = loop {
+            for l in lines.try_iter() {
+                say(&l);
+            }
             if let Some(status) = child.try_wait()? {
                 break status;
             }
@@ -707,6 +717,11 @@ impl Bench {
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
         };
+        // What it wrote just before it ended. The wait is bounded in case
+        // something it started still holds the pipe.
+        while let Ok(l) = lines.recv_timeout(std::time::Duration::from_secs(1)) {
+            say(&l);
+        }
         let text = std::fs::read_to_string(out.join("results.json")).map_err(|_| {
             AppError::Other(format!(
                 "the bench wrote no results (exit {}); is {} a working build?",
@@ -717,6 +732,71 @@ impl Bench {
         let rows = parse_results(&text)?;
         let _ = std::fs::remove_dir_all(&out);
         Ok(rows)
+    }
+}
+
+/// What the bench says while it runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BenchEvent<'a> {
+    Start {
+        n: u32,
+        total: u32,
+        task: &'a str,
+    },
+    /// `outcome` reads like "pass in 42s, 6 steps".
+    End {
+        n: u32,
+        task: &'a str,
+        outcome: &'a str,
+    },
+    /// Anything else, such as an error.
+    Output(&'a str),
+}
+
+/// Between a task's name and how it went, in `run.mjs`'s progress lines.
+const PENDING: &str = " … ";
+
+/// Passes the bench's stderr on to ours, and sends it in pieces: a task as
+/// soon as it starts (its line isn't finished yet), and every whole line.
+fn read_progress(mut from: impl std::io::Read, tx: &std::sync::mpsc::Sender<String>) {
+    let mut buf = [0u8; 4096];
+    let mut line: Vec<u8> = Vec::new();
+    while let Ok(n) = from.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), &buf[..n]);
+        for &b in &buf[..n] {
+            if b == b'\n' {
+                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                line.clear();
+                continue;
+            }
+            line.push(b);
+            if line.starts_with(b"[") && line.ends_with(PENDING.as_bytes()) {
+                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+            }
+        }
+    }
+    if !line.is_empty() {
+        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+    }
+}
+
+/// Reads "[3/60] 03-add-command · ollama::m … pass in 42s, 6 steps".
+fn bench_line(raw: &str, on: &dyn Fn(BenchEvent<'_>)) {
+    let parsed = || {
+        let (count, rest) = raw.strip_prefix('[')?.split_once("] ")?;
+        let (n, total) = count.split_once('/')?;
+        let (name, outcome) = rest.split_once(PENDING)?;
+        let task = name.split(" · ").next()?;
+        Some((n.parse().ok()?, total.parse().ok()?, task, outcome.trim()))
+    };
+    match parsed() {
+        Some((n, total, task, "")) => on(BenchEvent::Start { n, total, task }),
+        Some((n, _, task, outcome)) => on(BenchEvent::End { n, task, outcome }),
+        None if raw.trim().is_empty() => {}
+        None => on(BenchEvent::Output(raw.trim())),
     }
 }
 
@@ -809,6 +889,41 @@ pub const STOPPED: &str = "stopped";
 
 pub type StopFn = dyn Fn() -> bool + Sync;
 
+/// How far a fitness run has come, for the Ratchet log.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Progress<'a> {
+    /// One side (the baseline or the candidate) of a tier begins.
+    Side {
+        level: u8,
+        model: &'a str,
+        candidate: bool,
+        cached: bool,
+    },
+    Start {
+        level: u8,
+        candidate: bool,
+        model: &'a str,
+        n: u32,
+        total: u32,
+        task: &'a str,
+    },
+    End {
+        level: u8,
+        candidate: bool,
+        model: &'a str,
+        n: u32,
+        task: &'a str,
+        outcome: &'a str,
+    },
+    /// Anything else the bench wrote. Never sent when held-out tasks run,
+    /// since an error could name one.
+    Output(&'a str),
+    Verdict {
+        level: u8,
+        text: &'a str,
+    },
+}
+
 /// What a fitness run needs to know.
 pub struct Request<'a> {
     pub bench: &'a Bench,
@@ -826,6 +941,8 @@ pub struct Request<'a> {
     pub tiers: &'a [Tier],
     pub metric: Metric,
     pub use_cache: bool,
+    /// Told what is running, as it happens.
+    pub progress: Option<&'a dyn Fn(Progress<'_>)>,
 }
 
 /// Runs each tier in order and stops at the first that doesn't keep the
@@ -844,6 +961,11 @@ pub fn run_tiers(
     let hash_of = |o: Option<&Path>| -> AppResult<Option<String>> { o.map(hash_file).transpose() };
     let base_overlay_hash = hash_of(req.baseline_overlay)?;
     let overlay_hash = hash_of(req.candidate_overlay)?;
+    let say = |p: Progress<'_>| {
+        if let Some(f) = req.progress {
+            f(p);
+        }
+    };
     let mut out = Vec::new();
     for tier in req.tiers {
         let mut base_rows = Vec::new();
@@ -851,8 +973,9 @@ pub fn run_tiers(
         let mut base_sides = Vec::new();
         let mut cand_sides = Vec::new();
         for model in req.models {
-            for (bin, hash, overlay, settings, rows, sides) in [
+            for (candidate, bin, hash, overlay, settings, rows, sides) in [
                 (
+                    false,
                     req.baseline,
                     &base_hash,
                     req.baseline_overlay,
@@ -861,6 +984,7 @@ pub fn run_tiers(
                     &mut base_sides,
                 ),
                 (
+                    true,
                     req.candidate,
                     &cand_hash,
                     req.candidate_overlay,
@@ -889,6 +1013,12 @@ pub fn run_tiers(
                     None
                 };
                 let cached = hit.is_some();
+                say(Progress::Side {
+                    level: tier.level,
+                    model,
+                    candidate,
+                    cached,
+                });
                 let got = match hit {
                     Some(r) => r,
                     None => {
@@ -898,7 +1028,29 @@ pub fn run_tiers(
                             short(model),
                             bin.display()
                         );
-                        let r = req.bench.run(bin, model, tier, overlay, req.stop)?;
+                        let r = req.bench.run(bin, model, tier, overlay, req.stop, &|e| {
+                            let level = tier.level;
+                            match e {
+                                BenchEvent::Start { n, total, task } => say(Progress::Start {
+                                    level,
+                                    candidate,
+                                    model,
+                                    n,
+                                    total,
+                                    task,
+                                }),
+                                BenchEvent::End { n, task, outcome } => say(Progress::End {
+                                    level,
+                                    candidate,
+                                    model,
+                                    n,
+                                    task,
+                                    outcome,
+                                }),
+                                BenchEvent::Output(_) if tier.held_out => {}
+                                BenchEvent::Output(t) => say(Progress::Output(t)),
+                            }
+                        })?;
                         store(&conn.lock().unwrap(), &key, &r)?;
                         r
                     }
@@ -913,6 +1065,10 @@ pub fn run_tiers(
         }
         let comparison = compare(&base_rows, &cand_rows, req.metric);
         let keep = comparison.verdict.keep;
+        say(Progress::Verdict {
+            level: tier.level,
+            text: &comparison.verdict.text,
+        });
         out.push(TierResult {
             tier: tier.clone(),
             comparison,
@@ -1150,6 +1306,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&site);
     }
 
+    #[test]
+    fn a_task_is_reported_when_it_starts_and_when_it_ends() {
+        // The bench writes a task's line in two parts; here a read ends in
+        // the middle of the "…".
+        struct Parts(Vec<&'static [u8]>);
+        impl std::io::Read for Parts {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0.is_empty() {
+                    return Ok(0);
+                }
+                let p = self.0.remove(0);
+                buf[..p.len()].copy_from_slice(p);
+                Ok(p.len())
+            }
+        }
+        let start = "[3/60] 03-add · ollama::m … ".as_bytes();
+        let (tx, rx) = std::sync::mpsc::channel();
+        read_progress(
+            Parts(vec![
+                &start[..start.len() - 3],
+                &start[start.len() - 3..],
+                b"pass in 42s, 6 steps\nError: no",
+                b" disk\n",
+            ]),
+            &tx,
+        );
+        drop(tx);
+        let got = std::cell::RefCell::new(Vec::new());
+        for l in rx {
+            bench_line(&l, &|e| got.borrow_mut().push(format!("{e:?}")));
+        }
+        assert_eq!(
+            got.into_inner(),
+            [
+                "Start { n: 3, total: 60, task: \"03-add\" }",
+                "End { n: 3, task: \"03-add\", outcome: \"pass in 42s, 6 steps\" }",
+                "Output(\"Error: no disk\")",
+            ]
+        );
+    }
+
     /// A stand-in run.mjs: the "good" binary passes every task, the other
     /// passes only task 01. Skipped when node isn't installed.
     #[test]
@@ -1204,6 +1401,7 @@ writeFileSync(out + "/results.json", JSON.stringify({ results }));
             baseline_overlay: None,
             candidate_overlay: None,
             stop: None,
+            progress: None,
         };
         let out = run_tiers(&conn, &req).unwrap();
         assert_eq!(out.len(), 2, "smoke passed, so tier 2 ran");

@@ -190,6 +190,13 @@ enum RatchetCmd {
     Stop,
     /// What is running, what waits for review, and recent cycles.
     Status { project: String },
+    /// Print the log of the latest cycle, or of the one named: what it is
+    /// doing now and every step so far.
+    Log {
+        project: String,
+        #[arg(long, value_name = "CYCLE")]
+        cycle: Option<String>,
+    },
     /// What the loop did lately: cycles, applied, waiting, stuck, and the
     /// bench baseline at the start and end.
     Digest {
@@ -2274,6 +2281,21 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
             let id = project_id(&project)?;
             Outcome::plain(crate::ratchet::status(state, &id)?)
         }
+        RatchetCmd::Log { project, cycle } => {
+            let id = project_id(&project)?;
+            let all = crate::ratchet::cycles(&state.db.lock().unwrap(), &id)?;
+            let c = all
+                .into_iter()
+                .find(|c| cycle.as_ref().is_none_or(|want| *want == c.id))
+                .ok_or_else(|| AppError::Other("No such cycle in that project.".into()))?;
+            let lines = crate::ratchet_log::read(&state.data_dir, &c.id);
+            Outcome::plain(json!({
+                "cycle": c.id,
+                "itemTitle": c.item_title,
+                "status": c.status,
+                "log": lines,
+            }))
+        }
         RatchetCmd::Digest { project, days } => {
             let id = project_id(&project)?;
             Outcome::plain(crate::ratchet::digest(
@@ -2580,6 +2602,7 @@ async fn run_fitness(state: &AppState, cmd: FitnessCmd) -> AppResult<Outcome> {
         baseline_overlay: None,
         candidate_overlay: None,
         stop: None,
+        progress: None,
     };
     // The bench runs for minutes; keep the runtime's other workers free.
     let results = tokio::task::block_in_place(|| fitness::run_tiers(&state.db, &req))?;
