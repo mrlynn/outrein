@@ -27,6 +27,7 @@ export function QuickCheck({
   pullName,
   installed = false,
   yours,
+  onChecked,
   onOpenBoard,
   onCompareInChat,
   fixture,
@@ -36,6 +37,8 @@ export function QuickCheck({
   installed?: boolean;
   /** The model in use, as a key. Left out, the check runs on the new model alone. */
   yours?: string | null;
+  /** Called once the results are saved. */
+  onChecked?: () => void;
   onOpenBoard?: () => void;
   onCompareInChat?: (keys: string[]) => void;
   fixture?: Phase;
@@ -63,6 +66,7 @@ export function QuickCheck({
         if (event.event === "probeStarted") setPhase({ kind: "running", done: event.data.index, total: event.data.total });
       });
       setPhase({ kind: "done", result: verdict(session, newKey, mine, shortKey) });
+      onChecked?.();
     } catch (e) {
       setPhase({ kind: "failed", message: String(e) });
     }

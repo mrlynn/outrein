@@ -478,7 +478,8 @@ fn probe_titles() -> HashMap<String, String> {
         .collect()
 }
 
-fn load_recall(conn: &Connection, model: &str) -> AppResult<Vec<RecallSample>> {
+/// Every recall map saved for `model`, oldest first.
+pub(crate) fn load_recall_runs(conn: &Connection, model: &str) -> AppResult<Vec<RecallRun>> {
     let mut runs = Vec::new();
     if let Ok(mut stmt) =
         conn.prepare("SELECT body FROM recall_runs WHERE model = ?1 ORDER BY created_at")
@@ -499,8 +500,12 @@ fn load_recall(conn: &Connection, model: &str) -> AppResult<Vec<RecallSample>> {
     {
         runs.push(run);
     }
+    Ok(runs)
+}
+
+fn load_recall(conn: &Connection, model: &str) -> AppResult<Vec<RecallSample>> {
     let mut samples = Vec::new();
-    for run in runs {
+    for run in load_recall_runs(conn, model)? {
         for cell in run.cells {
             samples.push(RecallSample {
                 run_id: run.id.clone(),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Box, ListSubheader, Menu, MenuItem, Typography } from "@mui/material";
 import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
@@ -16,6 +16,7 @@ import {
   type VramFit,
 } from "../api";
 import { ComposerChip } from "./Composer";
+import { modelSettingsChanged, useModelSettingsChanged } from "../ui/modelSettings";
 import { fillPercent, promptWasTruncated } from "../ui/contextFill";
 
 function formatTokens(n: number): string {
@@ -294,10 +295,12 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
   const [prefs, setPrefs] = useState<ModelPrefs | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!model) return;
     api.getModelPrefs(model).then(setPrefs).catch(() => {});
   }, [model]);
+  useEffect(load, [load]);
+  useModelSettingsChanged(load);
 
   if (!model) return null;
 
@@ -305,6 +308,7 @@ export function SamplingChip({ model, disabled }: { model: string; disabled?: bo
     setAnchor(null);
     const next = await api.setModelPref(model, pref, value);
     setPrefs(next);
+    modelSettingsChanged();
   };
 
   const saveAdvanced = async (pref: "topP" | "topK" | "seed" | "numPredict", raw: string) => {

@@ -90,6 +90,8 @@ import { SAMPLE_APPROVAL_VIEW, SAMPLE_COPY, SAMPLE_GALLERY_RECIPES, SAMPLE_INTEN
 import { isApprovePhrase } from "./recipes/guide";
 import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_NOTICE } from "./recipes/hang-fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
+import { TuningChip } from "./components/TuningPanel";
+import { TUNED, UNMEASURED } from "./ui/tuningFixture";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
 import CALCULATOR_LOCATE from "./preview-assets/calculator-locate.jpg?inline";
@@ -1628,6 +1630,9 @@ type Screen =
   | "agent-run"
   | "agent-summary"
   | "agent-stuck"
+  | "tuned"
+  | "tuned-new"
+  | "tuned-chat"
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
@@ -1856,6 +1861,9 @@ function screenFromHash(): Screen {
     case "agent-run":
     case "agent-summary":
     case "agent-stuck":
+    case "tuned":
+    case "tuned-new":
+    case "tuned-chat":
     case "home":
     case "plates":
     case "welcome":
@@ -2025,6 +2033,9 @@ function sectionFor(screen: Screen): Section {
     case "agent-run":
     case "agent-summary":
     case "agent-stuck":
+    case "tuned":
+    case "tuned-new":
+    case "tuned-chat":
     case "home":
     case "plates":
     case "welcome":
@@ -2410,7 +2421,7 @@ const STRONGER_PREVIEW = [
   { key: "ollama::gpt-oss:120b", name: "gpt-oss:120b", size: 65.4e9 },
 ] as ModelEntry[];
 
-function AgentRunScreen({ live, stuck = false }: { live: boolean; stuck?: boolean }) {
+function AgentRunScreen({ live, stuck = false, tuned = false }: { live: boolean; stuck?: boolean; tuned?: boolean }) {
   return (
     <ScreenFrame
       title="Breakout game progress"
@@ -2423,7 +2434,13 @@ function AgentRunScreen({ live, stuck = false }: { live: boolean; stuck?: boolea
           onSend={() => {}}
           onStop={() => {}}
           busy={live}
-          placeholder="Message qwen4:latest" modelControl={<ComposerModelButton name="qwen4:latest" onClick={() => {}} />}
+          placeholder="Message qwen4:latest"
+          modelControl={
+            <>
+              <ComposerModelButton name="qwen4:latest" onClick={() => {}} />
+              {tuned && <TuningChip model="ollama::qwen4:latest" fixture={TUNED} startOpen />}
+            </>
+          }
           images={[]}
           onImagesChange={() => {}}
           files={[]}
@@ -2707,6 +2724,19 @@ function PreviewScreens() {
             startOnDetail
           />
         )}
+        {(screen === "tuned" || screen === "tuned-new") && (
+          <ExploreView
+            active
+            onCompare={() => setScreen("compare")}
+            fixturePage={PAGE}
+            fixtureDetail={INSTALLED_DETAIL}
+            fixtureFingerprint={QWEN_PLAN}
+            fixtureTuning={screen === "tuned" ? TUNED : UNMEASURED}
+            fixtureLineage={FAMILY_GRAPH}
+            startOnDetail
+          />
+        )}
+        {screen === "tuned-chat" && <AgentRunScreen live={false} tuned />}
         {screen === "lineage" && (
           <ExploreView active onCompare={() => setScreen("compare")} fixturePage={PAGE} fixtureLibrary={LIBRARY_GRAPH} startOn="family" />
         )}

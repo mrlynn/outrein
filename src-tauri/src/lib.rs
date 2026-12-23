@@ -111,6 +111,7 @@ mod tools;
 mod trace;
 mod transcript;
 pub mod tui;
+mod tuning;
 mod updater;
 mod usage;
 mod verify;
@@ -613,7 +614,7 @@ fn set_conversation_profile(
 
 #[tauri::command]
 fn get_tool_mode(state: State<'_, AppState>, model: String) -> AppResult<agent::ToolMode> {
-    agent::tool_mode(&state, &model)
+    tuning::chosen_tool_mode(&state.db.lock().unwrap(), &model)
 }
 
 /// Whether a model can read images, and where that answer came from.
@@ -642,12 +643,37 @@ fn set_tool_mode(
     model: String,
     mode: agent::ToolMode,
 ) -> AppResult<()> {
-    let value = serde_json::to_value(mode).unwrap();
-    db::set_setting(
-        &state.db.lock().unwrap(),
-        &agent::tool_mode_key(&model),
-        value.as_str().unwrap_or("auto"),
-    )
+    tuning::choose_tool_mode(&state.db.lock().unwrap(), &model, mode)
+}
+
+/// The settings in use for a model, with why, for the "Tuned for this model" panel.
+#[tauri::command]
+fn get_model_tuning(state: State<'_, AppState>, model: String) -> AppResult<tuning::ModelTuning> {
+    tuning::view(&state.db.lock().unwrap(), &model)
+}
+
+/// Sets one dial by hand. `value` null gives it back to tuning.
+#[tauri::command]
+fn set_model_tuning_dial(
+    state: State<'_, AppState>,
+    model: String,
+    dial: tuning::DialId,
+    value: Option<String>,
+) -> AppResult<tuning::ModelTuning> {
+    let conn = state.db.lock().unwrap();
+    tuning::set_dial(&conn, &model, dial, value.as_deref())?;
+    tuning::view(&conn, &model)
+}
+
+#[tauri::command]
+fn set_model_tuning_enabled(
+    state: State<'_, AppState>,
+    model: String,
+    enabled: bool,
+) -> AppResult<tuning::ModelTuning> {
+    let conn = state.db.lock().unwrap();
+    tuning::set_enabled(&conn, &model, enabled)?;
+    tuning::view(&conn, &model)
 }
 
 #[derive(serde::Serialize)]
@@ -4626,6 +4652,7 @@ pub(crate) async fn execute_probes(
         })
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
     let mut results = Vec::new();
+    let mut prompt_results = Vec::new();
     let mut index = 0u32;
     // One model at a time, so a laptop is not asked to load several at once.
     let machine = repro::current_machine();
@@ -4680,7 +4707,22 @@ pub(crate) async fn execute_probes(
             } else {
                 4096
             };
-            let outcome = probes::run_probe(&client, &model_name, model_key, probe, logprobs).await;
+            let outcome =
+                probes::run_probe(&client, &model_name, model_key, probe, logprobs, false).await;
+            // The same tool probe again with the tools described in the
+            // prompt, so tuning can tell which way suits the model. It isn't
+            // part of the session's scores.
+            if probe.category == "tool_calling" && !probe.tools.is_empty() {
+                let other =
+                    probes::run_probe(&client, &model_name, model_key, probe, false, true).await;
+                prompt_results.push(tuning::PromptToolResult {
+                    model: model_key.clone(),
+                    probe_id: probe.id.clone(),
+                    passed: other.score.passed,
+                    detail: other.score.detail,
+                    error: other.error,
+                });
+            }
             let trace_id = {
                 let conn = state.db.lock().unwrap();
                 trace::persist(
@@ -4732,6 +4774,7 @@ pub(crate) async fn execute_probes(
     let title = format!("{} probes · {} models", selected.len(), models.len());
     let session = {
         let conn = state.db.lock().unwrap();
+        tuning::save_prompt_results(&conn, &session_id, &prompt_results)?;
         probes::save_session(&conn, &session_id, &title, &models, &results)?
     };
     on_event
@@ -6492,6 +6535,9 @@ pub fn run() {
             latest_recall_map,
             model_fingerprint,
             fingerprint_plan,
+            get_model_tuning,
+            set_model_tuning_dial,
+            set_model_tuning_enabled,
             lineage_graph,
             list_packs,
             preview_pack,

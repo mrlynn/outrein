@@ -259,6 +259,35 @@ export type EngineDownloadEvent =
 
 export type ToolMode = "auto" | "native" | "prompt";
 
+export type TuningDialId = "toolMode" | "promptStyle" | "context" | "toolSet" | "temperature";
+
+/** One setting in the "Tuned for this model" list. */
+export interface TuningDial {
+  id: TuningDialId;
+  title: string;
+  value: string;
+  label: string;
+  reason: string;
+  /** How much this rests on, such as "Measured twice". Empty when the person chose it. */
+  evidence: string;
+  confidence: "none" | "low" | "solid";
+  samples: number;
+  custom: boolean;
+  /** What Reset goes back to. */
+  autoLabel: string;
+  choices: { value: string; label: string }[];
+}
+
+export interface ModelTuning {
+  model: string;
+  measured: boolean;
+  enabled: boolean;
+  /** Measurements moved at least one setting that is in use. */
+  tuned: boolean;
+  computedAt: string;
+  dials: TuningDial[];
+}
+
 export interface ModelPrefs {
   /** The window in use: the chosen one, or the automatic one when numCtxAuto. */
   numCtx: number;
@@ -3051,6 +3080,12 @@ export const api = {
   modelVision: (model: string) => invoke<Vision>("model_vision", { model }),
   setVisionMode: (model: string, mode: VisionMode) => invoke<void>("set_vision_mode", { model, mode }),
   getToolMode: (model: string) => invoke<ToolMode>("get_tool_mode", { model }),
+  getModelTuning: (model: string) => invoke<ModelTuning>("get_model_tuning", { model }),
+  /** `value` null gives the setting back to tuning. */
+  setModelTuningDial: (model: string, dial: TuningDialId, value: string | null) =>
+    invoke<ModelTuning>("set_model_tuning_dial", { model, dial, value }),
+  setModelTuningEnabled: (model: string, enabled: boolean) =>
+    invoke<ModelTuning>("set_model_tuning_enabled", { model, enabled }),
   setToolMode: (model: string, mode: ToolMode) => invoke<void>("set_tool_mode", { model, mode }),
   getModelPrefs: (model: string) => invoke<ModelPrefs>("get_model_prefs", { model }),
   setModelPref: (

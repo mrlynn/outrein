@@ -977,23 +977,18 @@ pub struct ProbeOutcome {
     pub ttft_ns: Option<u64>,
 }
 
+/// Runs one probe. `prompt_tools` describes the probe's tools in the system
+/// prompt and reads `<tool_call>` blocks, instead of using the server's own
+/// tool calling.
 pub async fn run_probe(
     client: &Client,
     model_name: &str,
     model_key: &str,
     probe: &Probe,
     logprobs: bool,
+    prompt_tools: bool,
 ) -> ProbeOutcome {
     let prompt = render_prompt(probe);
-    let mut messages = Vec::new();
-    if !probe.system.trim().is_empty() {
-        messages.push(ChatMessage::text("system", probe.system.clone()));
-    }
-    let images = probe_images(probe).unwrap_or_default();
-    messages.push(ChatMessage {
-        images: (!images.is_empty()).then_some(images),
-        ..ChatMessage::text("user", prompt)
-    });
     let tools: Vec<Value> = probe
         .tools
         .iter()
@@ -1008,7 +1003,20 @@ pub async fn run_probe(
             })
         })
         .collect();
-    let tool_ref = (!tools.is_empty()).then_some(tools.as_slice());
+    let mut system = probe.system.clone();
+    if prompt_tools && !tools.is_empty() {
+        system.push_str(&crate::prompt_tools::instructions(&tools));
+    }
+    let mut messages = Vec::new();
+    if !system.trim().is_empty() {
+        messages.push(ChatMessage::text("system", system));
+    }
+    let images = probe_images(probe).unwrap_or_default();
+    messages.push(ChatMessage {
+        images: (!images.is_empty()).then_some(images),
+        ..ChatMessage::text("user", prompt)
+    });
+    let tool_ref = (!prompt_tools && !tools.is_empty()).then_some(tools.as_slice());
     let mut builder = trace::Builder::new(model_key);
     let known_tools: Vec<String> = probe.tools.iter().map(|tool| tool.name.clone()).collect();
 
@@ -1027,7 +1035,7 @@ pub async fn run_probe(
     builder.begin_turn(
         &messages,
         tool_ref,
-        false,
+        prompt_tools,
         &params,
         model_name,
         &known_tools,
@@ -1083,6 +1091,9 @@ pub async fn run_probe(
             steps: builder.steps().to_vec(),
             ttft_ns,
         };
+    }
+    if prompt_tools && calls.is_empty() {
+        calls = crate::prompt_tools::parse(&crate::think::strip(&text)).1;
     }
     for call in &mut calls {
         call.normalize();
@@ -1598,11 +1609,30 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "vision.color")
             .unwrap();
-        let outcome = run_probe(&client, "llava", "ollama::llava", &probe, false).await;
+        let outcome = run_probe(&client, "llava", "ollama::llava", &probe, false, false).await;
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
         assert!(outcome.score.passed, "{}", outcome.score.detail);
         let template = outcome.steps.iter().find(|s| s.kind == "template").unwrap();
         assert!(template.body.contains("[image: PNG"), "{}", template.body);
+    }
+
+    #[tokio::test]
+    async fn a_tool_probe_can_run_with_its_tools_described_in_the_prompt() {
+        let reply = serde_json::json!({
+            "message": {"role": "assistant", "content": "<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>"},
+            "done": true
+        });
+        let url = fake_ollama(format!("{reply}\n")).await;
+        let client = Client::Ollama(Ollama::new(url));
+        let probe = bundled()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "tools.weather")
+            .unwrap();
+        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, false, true).await;
+        assert!(outcome.score.passed, "{}", outcome.score.detail);
+        let system = outcome.steps.iter().find(|s| s.kind == "system").unwrap();
+        assert!(system.body.contains("<tool_call>"), "{}", system.body);
     }
 
     #[tokio::test]
@@ -1615,7 +1645,7 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "tools.weather")
             .unwrap();
-        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, true).await;
+        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, true, false).await;
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
         assert!(outcome.score.passed, "{}", outcome.score.detail);
         assert!(outcome.tokens_per_second.unwrap() > 1.0);
@@ -1687,7 +1717,7 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "instruct.exact")
             .unwrap();
-        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, false).await;
+        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, false, false).await;
         let conn = crate::db::open_in_memory().unwrap();
         let result = ProbeResultView {
             id: "r1".into(),

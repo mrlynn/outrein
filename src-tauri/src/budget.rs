@@ -203,10 +203,15 @@ pub fn project_report(
         .as_deref()
         .map(tools_for)
         .unwrap_or((TOOLS_ESTIMATE, false));
-    let harness = crate::agent::system_prompt(
+    let short = match model.as_deref() {
+        Some(m) => crate::tuning::active(conn, m)?.short_prompt,
+        None => false,
+    };
+    let harness = crate::agent::styled_system_prompt(
         project.workspace.as_deref(),
         project.workspace.is_none(),
         window,
+        short,
     );
     let sleep = crate::dreams::prompt_note(conn, true)?;
     let memory_full = crate::memory::prompt_from_within(conn, usize::MAX)?.unwrap_or_default();
