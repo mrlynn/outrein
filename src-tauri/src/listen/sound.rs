@@ -163,7 +163,7 @@ impl Cutter {
         let mut out = Vec::new();
         let whole = self.partial.len() / FRAME * FRAME;
         let frames: Vec<f32> = self.partial.drain(..whole).collect();
-        for frame in frames.chunks_exact(FRAME) {
+        for frame in frames.as_chunks::<FRAME>().0 {
             out.extend(self.frame(frame));
         }
         out
@@ -313,12 +313,16 @@ pub fn read_wav(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
                 let (kind, channels, rate, bits) = format.ok_or_else(bad)?;
                 let samples: Vec<f32> = match (kind, bits) {
                     (1, 16) => body
-                        .chunks_exact(2)
-                        .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
                         .collect(),
                     (3, 32) => body
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b))
                         .collect(),
                     _ => return Err(bad()),
                 };
