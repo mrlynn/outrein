@@ -54,7 +54,7 @@ Kits are TOML files in `src-tauri/kits/`. They hold text and rules, never code. 
 | `contains` | `all` phrases, one of `any`, and `none` of these appear |
 | `matches` | A pattern is found between `min` and `max` times |
 | `number` | A number is within `tolerance`, on a line that matches `near` |
-| `known_numbers` | Every number comes from the prompt, the files or `allow` |
+| `known_numbers` | Every number comes from the prompt, the files or `allow`. "two" in the source allows 2 |
 | `json`, `csv` | The data is the same; list and row order count only when `ordered` |
 | `srt` | A valid subtitle file with these times and line limits |
 | `stamps` | Chapter times in order, with one inside each of `hits` |

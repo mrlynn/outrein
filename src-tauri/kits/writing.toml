@@ -204,7 +204,7 @@ variants = [
 [[jobs.checks]]
 name = "Clearly says no"
 type = "matches"
-pattern = '''can't|cannot|can not|unable|won't be able|have to (decline|pass)|not be able|must decline|need to decline'''
+pattern = '''can't|cannot|can not|unable|(won't|will not) be (able|available|there|joining)|not available|have to (decline|pass)|not be able|must decline|need to decline'''
 [[jobs.checks]]
 name = "Gives the real reason"
 type = "contains"
@@ -622,9 +622,9 @@ name = "Both passenger numbers are right"
 type = "contains"
 all = ["{{before}}", "{{after}}"]
 [[jobs.checks]]
-name = "The headline doesn't claim anything about traffic"
+name = "The headline doesn't claim traffic fell"
 type = "matches"
-pattern = '''^\s*Headline:.*\b(traffic|cars|congestion)\b'''
+pattern = '''^\s*Headline:.*(\b(cut|eas|reduc|less|few|lower|slash|curb|shrink|drop|fall)\w*\W+(\w+\W+){0,2}(traffic|cars|congestion)\b|\b(traffic|cars|congestion)\W+(\w+\W+){0,2}(fell|fall|drop|eas|down|shr|declin|lower|reduc|cut)\w*)'''
 min = 0
 max = 0
 [[jobs.checks]]
@@ -633,7 +633,7 @@ type = "known_numbers"
 allow = ["{{more}}", "{{pct}}", "{{exact}}"]
 [[jobs.bad]]
 why = "credits the trial with less traffic"
-fails = "The headline doesn't claim anything about traffic"
+fails = "The headline doesn't claim traffic fell"
 swap = [["drew more passengers in", "cut traffic in"]]
 [[jobs.bad]]
 why = "gets a number wrong"

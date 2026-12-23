@@ -430,9 +430,11 @@ impl Prepared {
     }
 
     fn known_numbers(&self, text: &str, allow: &[String]) -> Result<(), String> {
-        let mut known: Vec<f64> = numbers(&plain(&self.prompt)).collect();
-        for source in self.files.values() {
-            known.extend(numbers(&plain(source)));
+        let mut known = Vec::new();
+        for source in self.files.values().chain([&self.prompt]) {
+            let source = plain(source);
+            known.extend(numbers(&source));
+            known.extend(number_words(&source));
         }
         for value in allow {
             known.push(parse_number(value)?);
@@ -528,6 +530,18 @@ fn contains(text: &str, all: &[String], any: &[String], none: &[String]) -> Resu
         return Err(format!("it says \"{found}\""));
     }
     Ok(())
+}
+
+/// Small numbers written as words, so "2 tools" is known from "two tools".
+fn number_words(text: &str) -> Vec<f64> {
+    const WORDS: [&str; 13] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve",
+    ];
+    text.split(|c: char| !c.is_alphabetic())
+        .filter_map(|word| WORDS.iter().position(|w| word.eq_ignore_ascii_case(w)))
+        .map(|n| n as f64)
+        .collect()
 }
 
 fn numbers(text: &str) -> impl Iterator<Item = f64> + '_ {
@@ -1070,17 +1084,84 @@ mod tests {
                 "many-tests",
                 "Corrected threshold: 0.005\n- copper: 0.012 > 0.005, not significant\n- iron: 0.004 < 0.005, significant\n\nSignificant tests: `iron,zinc`",
             ),
+            (
+                "science",
+                "many-tests",
+                "Corrected threshold: 0.05 / 10 = 0.005\niron, zinc\n\nOnly `iron` (p = 0.004) and `zinc` (p = 0.0003) fall below it; `copper` (0.012) and `lead` (0.048) don't.",
+            ),
+            (
+                "writing",
+                "headline-and-summary",
+                "Headline: Free Saturday buses lifted ridership, but Alder Bay lacks traffic data\nSummary: Daily passengers rose from 3,100 to 4,400. The council did not count cars and decides in June.",
+            ),
+            (
+                "writing",
+                "decline-politely",
+                "Hi Theo, thank you for thinking of me! I'm travelling for work and won't be available on May 9, unfortunately. Grace Lim would be a great speaker instead. Warmly, Ana",
+            ),
+            (
+                "knowledge",
+                "not-in-the-documents",
+                "The contract sets no penalty for late delivery — the only late penalty it mentions is 2% per month interest on late *payment* (clause 2). Either side may end the agreement with 60 days' written notice.",
+            ),
+            (
+                "video",
+                "upload-text",
+                "**TITLE:** How to Fix a Slipping Bike Chain With 2 Cheap Tools\n\n**DESCRIPTION:** In this 9-minute video, I show how to fix a slipping bike chain using two cheap tools. The full guide is at https://example.org/chain",
+            ),
         ] {
-            let job = kits
-                .iter()
-                .find(|k| k.id == kit)
-                .and_then(|k| k.jobs.iter().find(|j| j.id == job))
-                .unwrap();
-            let ready = job.prepare(1);
-            let dir = TempDir::new("shape").unwrap();
-            ready.write_files(dir.path()).unwrap();
-            let missed = ready.grade(dir.path(), answer);
-            assert!(missed.is_empty(), "{}: {missed:?}", job.id);
+            let missed = missed(&kits, kit, job, answer);
+            assert!(missed.is_empty(), "{job}: {missed:?}");
         }
+    }
+
+    /// Wrong answers that look like the ones above.
+    #[test]
+    fn wrong_answers_in_those_shapes_still_fail() {
+        let kits = all().unwrap();
+        for (kit, job, answer) in [
+            (
+                "science",
+                "many-tests",
+                "0.005\niron, zinc, copper\n\nAll three are below it.",
+            ),
+            (
+                "writing",
+                "headline-and-summary",
+                "Headline: Free Saturday buses mean fewer cars in Alder Bay\nSummary: Daily passengers rose from 3,100 to 4,400. The council decides in June.",
+            ),
+            (
+                "writing",
+                "headline-and-summary",
+                "Headline: Alder Bay traffic falls after free buses\nSummary: Daily passengers rose from 3,100 to 4,400. The council decides in June.",
+            ),
+            (
+                "knowledge",
+                "not-in-the-documents",
+                "The contract does not cap it. The penalty for late delivery is 2% interest a month. Either side needs 60 days' notice.",
+            ),
+            (
+                "video",
+                "upload-text",
+                "TITLE: Fix a slipping bike chain with 3 tools\nDESCRIPTION: I show how to fix a slipping bike chain. https://example.org/chain",
+            ),
+        ] {
+            assert!(
+                !missed(&kits, kit, job, answer).is_empty(),
+                "{job} passed: {answer}"
+            );
+        }
+    }
+
+    fn missed(kits: &[Kit], kit: &str, job: &str, answer: &str) -> Vec<Miss> {
+        let job = kits
+            .iter()
+            .find(|k| k.id == kit)
+            .and_then(|k| k.jobs.iter().find(|j| j.id == job))
+            .unwrap();
+        let ready = job.prepare(1);
+        let dir = TempDir::new("shape").unwrap();
+        ready.write_files(dir.path()).unwrap();
+        ready.grade(dir.path(), answer)
     }
 }
