@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **Pip can listen to a call.** Choose **Listen to a call** on Home, in ⌘K or in the menu bar during a Zoom, Meet or other call, and what is said appears beside a new chat as people speak, with your side and theirs kept apart. Ask about the call while it goes on, and press **Write the notes** afterwards for what was decided, who does what and what is still open. Nothing joins the call, so tell people first; the panel has a line to copy. The transcription runs on your Mac, the sound isn't kept, and Sleep leaves these chats alone. Needs macOS 14.4. `outrein listen --app zoom` does the same in the terminal. See [docs/listen/try-it.md](docs/listen/try-it.md).
 - **A model download stays in sight until it's done.** A model downloading into the built-in engine, from the first run, the Model hub or Settings, now shows at the bottom of the sidebar on every screen, with its progress and time left. With the sidebar hidden, a small ring sits beside the sidebar button. When the model is ready, the card says so and offers a chat with it. If the download stops, fails or Outrein quits, the card stays, says why, and picks up where it left off.
 
 ## [0.6.0] - 2026-12-23

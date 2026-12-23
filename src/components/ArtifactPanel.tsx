@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Box, IconButton, Tooltip, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import PrevIcon from "@mui/icons-material/ChevronLeftRounded";
@@ -16,6 +16,7 @@ import { ArtifactContext, CodeBlock } from "../render/CodeBlock";
 import { Vignette } from "../art/Engraving";
 import { EYEBROW_SX } from "../ui/surfaces";
 import { diffParts, diffStats, lineDiff } from "../ui/diff";
+import { SidePane } from "./SidePane";
 import { MarkdownText } from "./MessageBubble";
 import type { FileActions } from "./ToolCallCard";
 import {
@@ -51,9 +52,6 @@ interface Props {
   scratch?: boolean;
   onClose: () => void;
 }
-
-const WIDTH_KEY = "outrein.artifactWidth";
-const MIN_WIDTH = 320;
 
 const ROW_ICON = { code: CodeIcon, doc: DocIcon, image: ImageIcon, web: WebIcon } as const;
 const GROUP_LABEL: Record<PaneFile["group"], string> = {
@@ -96,11 +94,6 @@ const linkSx = {
   "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
 } as const;
 
-function savedWidth(): number {
-  const n = Number(localStorage.getItem(WIDTH_KEY));
-  return Number.isFinite(n) && n >= MIN_WIDTH ? n : 520;
-}
-
 /**
  * The files pane, on the right of the chat. With no file picked it lists the
  * chat's files (what its tool calls wrote, edited or saved, and what was
@@ -112,78 +105,13 @@ function savedWidth(): number {
  */
 export function FilesPane(props: Props) {
   const { artifact, onClose } = props;
-  const [width, setWidth] = useState(savedWidth);
-  const drag = useRef<{ x: number; w: number } | null>(null);
-  const onPointerDown = (e: PointerEvent) => {
-    drag.current = { x: e.clientX, w: width };
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-  };
-  const onPointerMove = (e: PointerEvent) => {
-    if (!drag.current) return;
-    const max = Math.max(MIN_WIDTH, window.innerWidth - 560);
-    setWidth(Math.min(max, Math.max(MIN_WIDTH, drag.current.w + drag.current.x - e.clientX)));
-  };
-  const onPointerUp = () => {
-    if (!drag.current) return;
-    drag.current = null;
-    localStorage.setItem(WIDTH_KEY, String(Math.round(width)));
-  };
-  const nudge = (by: number) => {
-    const max = Math.max(MIN_WIDTH, window.innerWidth - 560);
-    const next = Math.min(max, Math.max(MIN_WIDTH, width + by));
-    setWidth(next);
-    localStorage.setItem(WIDTH_KEY, String(Math.round(next)));
-  };
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    if (artifact && props.onBack && props.files) props.onBack();
-    else onClose();
-  };
-
   return (
-    <Box
-      component="aside"
-      aria-label={artifact ? `${artifact.title} panel` : "Files"}
-      onKeyDown={onKeyDown}
-      sx={{
-        position: "relative",
-        width,
-        flexShrink: 0,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        borderLeft: "0.5px solid var(--oh-separator)",
-        bgcolor: "var(--oh-content)",
-      }}
+    <SidePane
+      label={artifact ? `${artifact.title} panel` : "Files"}
+      onEscape={() => (artifact && props.onBack && props.files ? props.onBack() : onClose())}
     >
-      <Box
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize the panel"
-        aria-valuenow={Math.round(width)}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") nudge(24);
-          else if (e.key === "ArrowRight") nudge(-24);
-        }}
-        sx={{
-          position: "absolute",
-          left: -3,
-          top: 0,
-          bottom: 0,
-          width: 6,
-          cursor: "col-resize",
-          zIndex: 1,
-          "&:hover, &:focus-visible": { bgcolor: "var(--oh-accent-ring)", outline: "none" },
-        }}
-      />
       {artifact ? <FileView {...props} artifact={artifact} /> : <FileList {...props} />}
-    </Box>
+    </SidePane>
   );
 }
 

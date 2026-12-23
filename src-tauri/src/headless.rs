@@ -51,6 +51,7 @@ const COMMANDS: &[&str] = &[
     "fitness",
     "prove",
     "kits",
+    "listen",
     "install-cli",
     "uninstall-cli",
     "art",
@@ -588,6 +589,9 @@ enum Command {
     /// checks that decide pass or fail. See docs/kits.md.
     #[command(subcommand)]
     Kits(KitsCmd),
+    /// Turn a call into text as it happens, on this Mac: Zoom, Meet in a
+    /// browser, and others. Nothing is saved unless you ask.
+    Listen(ListenCmd),
     /// Put `outrein` on PATH as a link to this app. Prints plain status.
     InstallCli {
         /// Install to ~/.local/bin without administrator rights.
@@ -629,6 +633,43 @@ struct ArtCmd {
     /// Columns to fit, instead of the terminal's width.
     #[arg(long, value_name = "COLUMNS")]
     width: Option<usize>,
+}
+
+#[derive(Args, Debug)]
+struct ListenCmd {
+    /// The app the call is in: zoom, meet, chrome, safari, teams and others,
+    /// a bundle id, or "everything". Without it, the app using the microphone.
+    #[arg(long)]
+    app: Option<String>,
+    /// Play a sentence and check that it can be heard, to settle permissions
+    /// before a real call.
+    #[arg(long, conflicts_with_all = ["app", "list", "file", "you_file"])]
+    check: bool,
+    /// Print the programs that are using sound, and stop.
+    #[arg(long)]
+    list: bool,
+    /// The microphone to use, by part of its name. Without it, the Mac's
+    /// own choice, which may not be the one your call app uses.
+    #[arg(long, value_name = "NAME", conflicts_with = "no_mic")]
+    mic: Option<String>,
+    /// Leave the microphone alone; only write down the others.
+    #[arg(long)]
+    no_mic: bool,
+    /// Stop after this many minutes. Ctrl-C stops any time.
+    #[arg(long, value_name = "N")]
+    minutes: Option<f64>,
+    /// Save the transcript as Markdown.
+    #[arg(long, short = 'o', value_name = "FILE")]
+    out: Option<PathBuf>,
+    /// Keep the sound too, as them.wav and you.wav in this folder.
+    #[arg(long, value_name = "DIR")]
+    keep_audio: Option<PathBuf>,
+    /// Transcribe a WAV recording of the others instead of listening.
+    #[arg(long, value_name = "WAV", conflicts_with = "app")]
+    file: Option<PathBuf>,
+    /// Transcribe a WAV recording of your own side.
+    #[arg(long, value_name = "WAV", conflicts_with = "app")]
+    you_file: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -1139,6 +1180,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Fitness(_) => "fitness",
         Command::Prove(_) => "prove",
         Command::Kits(_) => "kits",
+        Command::Listen(_) => "listen",
         Command::InstallCli { .. } => "install-cli",
         Command::UninstallCli => "uninstall-cli",
         Command::Art(_) => "art",
@@ -1224,6 +1266,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
         Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
         Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
+        Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::InstallCli { .. } | Command::UninstallCli => {
             Err(AppError::Other("install-cli needs no app data".into()))
@@ -3063,6 +3106,83 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
     }
 }
 
+async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Outcome> {
+    use crate::listen::{self, Update};
+    if cmd.list {
+        return Outcome::plain(listen::programs().map_err(AppError::Other)?);
+    }
+    // The words go to stderr as they come, so stdout stays JSON.
+    let tell = move |update: Update| match update {
+        Update::Note(n) => eprintln!("{n}"),
+        Update::Download(percent) if percent % 10 == 0 => eprintln!("  {percent}%"),
+        Update::Silent(listen::Who::You) => eprintln!(
+            "The microphone gives only silence. If it isn't muted, allow this terminal in System Settings › Privacy & Security › Microphone."
+        ),
+        Update::Silent(listen::Who::Them) => eprintln!(
+            "The app is playing but only silence arrives. If somebody is talking, allow this terminal in System Settings › Privacy & Security › Screen & System Audio Recording."
+        ),
+        Update::Download(_) | Update::Started | Update::Level { .. } => {}
+        Update::Line(l) => {
+            if out.jsonl {
+                if let Ok(raw) = serde_json::to_string(l) {
+                    print_line(&event_line(out.command, &raw));
+                }
+            } else {
+                eprintln!(
+                    "{}  {:<4}  {}",
+                    listen::stamp(l.start),
+                    l.who.name(),
+                    l.text
+                );
+            }
+        }
+    };
+    let mic = match cmd.mic {
+        _ if cmd.no_mic => listen::Mic::Off,
+        Some(name) => listen::Mic::Named(name),
+        None => listen::Mic::Default,
+    };
+    if cmd.check {
+        let check = listen::check(&state.data_dir, &state.http, mic, &tell)
+            .await
+            .map_err(AppError::Other)?;
+        let passed = check.call_sound && check.microphone;
+        let reason = match (check.call_sound, check.microphone) {
+            (true, true) => "the call's sound and the microphone both arrive",
+            (true, false) => "the microphone gives only silence",
+            (false, true) => "the call's sound doesn't arrive",
+            (false, false) => "neither the call's sound nor the microphone arrives",
+        };
+        return Ok(Outcome {
+            result: to_value(check)?,
+            gate: Some(Gate {
+                passed,
+                reason: reason.into(),
+            }),
+        });
+    }
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let options = listen::Options {
+        target: listen::Target::parse(cmd.app.as_deref()).map_err(AppError::Other)?,
+        mic,
+        file: cmd.file,
+        you_file: cmd.you_file,
+        minutes: cmd.minutes,
+        out: cmd.out,
+        keep_audio: cmd.keep_audio,
+        stop: stop.clone(),
+    };
+    tokio::spawn(async move {
+        while tokio::signal::ctrl_c().await.is_ok() {
+            stop.notify_one();
+        }
+    });
+    let report = listen::run(&state.data_dir, &state.http, &options, &tell)
+        .await
+        .map_err(AppError::Other)?;
+    Outcome::plain(report)
+}
+
 async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {
     match what {
         ListWhat::Models => Outcome::plain(crate::models_with_runtime(state).await?),
@@ -3118,6 +3238,19 @@ mod tests {
     fn identifier_matches_tauri_config() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["identifier"], crate::rename::IDENTIFIER);
+    }
+
+    #[test]
+    fn listen_parses_and_keeps_its_modes_apart() {
+        assert!(wants_cli(&os(&["outrein", "listen", "--app", "zoom"])));
+        let cli = Cli::try_parse_from(os(&["outrein", "listen", "--app", "zoom", "-o", "c.md"]));
+        let Command::Listen(cmd) = cli.unwrap().command else {
+            panic!("not listen")
+        };
+        assert_eq!(cmd.app.as_deref(), Some("zoom"));
+        assert!(!cmd.no_mic && cmd.keep_audio.is_none());
+        let both = os(&["outrein", "listen", "--app", "zoom", "--file", "a.wav"]);
+        assert!(Cli::try_parse_from(both).is_err());
     }
 
     #[test]

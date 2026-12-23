@@ -387,6 +387,58 @@ export interface ScratchSettings {
   retentionDays: number;
 }
 
+export type Speaker = "you" | "them";
+
+/** One thing somebody said on a call. Times are seconds from the start. */
+export interface MeetingLine {
+  who: Speaker;
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** A call Pip wrote down, kept beside its chat. */
+export interface Meeting {
+  conversationId: string;
+  app: string;
+  /** Pip is still listening. */
+  live: boolean;
+  startedAt: string;
+  seconds: number;
+  lines: MeetingLine[];
+}
+
+/** The call Pip is listening to now. */
+export interface Listening {
+  conversationId: string;
+  app: string;
+  phase: "preparing" | "listening" | "finishing";
+  /** When listening began, in Unix milliseconds. */
+  since: number | null;
+  /** Percent of the speech model that is here, while it downloads. */
+  download: number | null;
+  note: string | null;
+  /** Sides that give only silence, probably for want of permission. */
+  silent: Speaker[];
+}
+
+export interface ListenSources {
+  /** Why this computer can't listen. */
+  problem: string | null;
+  apps: { key: string; name: string; calling: boolean }[];
+  microphones: { name: string; usual: boolean }[];
+  modelReady: boolean;
+}
+
+export interface ListenStart {
+  /** A call app's key, "everything", or null for whichever app starts a call. */
+  target: string | null;
+  /** A microphone's name, "off", or null for the one the Mac uses. */
+  mic: string | null;
+  project: string | null;
+  model: string | null;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -3202,6 +3254,14 @@ export const api = {
   listConversations: () => invoke<Conversation[]>("list_conversations"),
   createConversation: (model: string | null, workspace: string | null) =>
     invoke<Conversation>("create_conversation", { model, workspace }),
+  listenStatus: () => invoke<Listening | null>("listen_status"),
+  listenSources: () => invoke<ListenSources>("listen_sources"),
+  /** Starts writing down a call, and returns the chat it's written into. */
+  listenStart: (how: ListenStart) => invoke<Conversation>("listen_start", { ...how }),
+  listenStop: () => invoke<void>("listen_stop"),
+  /** Opens the page of System Settings that lets Outrein hear this side. */
+  listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
+  getMeeting: (conversation: string) => invoke<Meeting | null>("get_meeting", { conversation }),
   createComparison: (models: string[], workspace: string | null, profileId: string | null) =>
     invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),
   setWorkspace: (id: string, workspace: string | null) =>

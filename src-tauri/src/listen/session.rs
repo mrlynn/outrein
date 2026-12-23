@@ -1,0 +1,293 @@
+//! Listening from the app's window: one call at a time, saved as it goes and
+//! told to every window.
+
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::Notify;
+
+use super::{CallApp, Line, Mic, Microphone, Options, Target, Update, Who, meeting};
+use crate::AppState;
+use crate::db::Conversation;
+use crate::error::{AppError, AppResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Phase {
+    /// The speech model is downloading or loading.
+    Preparing,
+    Listening,
+    /// Stopped, with the last lines on their way.
+    Finishing,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listening {
+    pub conversation_id: String,
+    pub app: String,
+    pub phase: Phase,
+    /// When listening began, in Unix milliseconds.
+    pub since: Option<i64>,
+    /// Percent of the speech model that is here, while it downloads.
+    pub download: Option<u64>,
+    /// The last thing worth saying, such as which microphone it uses.
+    pub note: Option<String>,
+    /// Sides that give only silence, probably for want of permission.
+    pub silent: Vec<Who>,
+}
+
+struct Session {
+    now: Listening,
+    stop: Arc<Notify>,
+}
+
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+
+pub fn current() -> Option<Listening> {
+    SESSION.lock().unwrap().as_ref().map(|s| s.now.clone())
+}
+
+/// "24:10" while listening, for the menu bar.
+pub fn clock() -> Option<String> {
+    let now = current()?;
+    let since = now.since.filter(|_| now.phase == Phase::Listening)?;
+    let ms = chrono::Utc::now().timestamp_millis() - since;
+    Some(super::stamp(ms as f64 / 1000.0))
+}
+
+pub fn stop() {
+    let stop = {
+        let mut slot = SESSION.lock().unwrap();
+        let Some(s) = slot.as_mut() else { return };
+        s.now.phase = Phase::Finishing;
+        s.stop.clone()
+    };
+    stop.notify_one();
+}
+
+/// What the start panel shows.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sources {
+    pub problem: Option<String>,
+    pub apps: Vec<CallApp>,
+    pub microphones: Vec<Microphone>,
+    pub model_ready: bool,
+}
+
+pub fn sources(state: &AppState) -> Sources {
+    Sources {
+        problem: super::problem(),
+        apps: super::call_apps(&super::programs().unwrap_or_default()),
+        microphones: super::microphones(),
+        model_ready: super::model_ready(&state.data_dir),
+    }
+}
+
+/// Changes what windows know, and tells them.
+fn change(app: &AppHandle, f: impl FnOnce(&mut Listening)) {
+    let now = {
+        let mut slot = SESSION.lock().unwrap();
+        let Some(s) = slot.as_mut() else { return };
+        f(&mut s.now);
+        s.now.clone()
+    };
+    let _ = app.emit("listen-state", Some(now));
+    crate::menubar::changed();
+}
+
+/// Starts listening in a new chat and returns it. Everything after that
+/// comes as events.
+pub fn start(
+    app: &AppHandle,
+    target: Option<&str>,
+    mic: Mic,
+    project: Option<&str>,
+    model: Option<String>,
+) -> AppResult<Conversation> {
+    if let Some(p) = super::problem() {
+        return Err(AppError::Other(p));
+    }
+    let target = Target::parse(target).map_err(AppError::Other)?;
+    let name = match &target {
+        Target::App { name, .. } => name.clone(),
+        _ => "call".into(),
+    };
+    let state = app.state::<AppState>();
+    let stop = Arc::new(Notify::new());
+    let mut slot = SESSION.lock().unwrap();
+    if slot.is_some() {
+        return Err(AppError::Other(
+            "Pip is already listening to a call. Stop that one first.".into(),
+        ));
+    }
+    let chat = {
+        let conn = state.db.lock().unwrap();
+        let mut chat = match project {
+            Some(p) => crate::projects::new_chat(&conn, p, model)?,
+            None => crate::db::create_conversation(&conn, model, None)?,
+        };
+        chat.title = title(&name, chrono::Local::now());
+        crate::db::rename_conversation(&conn, &chat.id, &chat.title)?;
+        meeting::create(&conn, &chat.id, &name)?;
+        // Other people's words stay out of Sleep and what it remembers.
+        crate::night::set_chat_excluded(&conn, &chat.id, true)?;
+        chat
+    };
+    let now = Listening {
+        conversation_id: chat.id.clone(),
+        app: name,
+        phase: Phase::Preparing,
+        since: None,
+        download: None,
+        note: None,
+        silent: Vec::new(),
+    };
+    *slot = Some(Session {
+        now: now.clone(),
+        stop: stop.clone(),
+    });
+    drop(slot);
+    let _ = app.emit("listen-state", Some(now));
+    crate::menubar::changed();
+    let options = Options {
+        target,
+        mic,
+        file: None,
+        you_file: None,
+        minutes: None,
+        out: None,
+        keep_audio: None,
+        stop,
+    };
+    tauri::async_runtime::spawn(work(app.clone(), chat.id.clone(), options));
+    Ok(chat)
+}
+
+fn title(app: &str, at: chrono::DateTime<chrono::Local>) -> String {
+    let day = at.format("%a %b %-d, %-I:%M %p");
+    if app == "call" {
+        format!("Call, {day}")
+    } else {
+        format!("{app} call, {day}")
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NewLine<'a> {
+    conversation_id: &'a str,
+    line: &'a Line,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Ended {
+    conversation_id: String,
+    /// Why it ended, when it wasn't on purpose.
+    error: Option<String>,
+    /// Nothing was written down, so the chat was removed again.
+    removed: bool,
+}
+
+async fn work(app: AppHandle, id: String, options: Options) {
+    let state = app.state::<AppState>();
+    let tell = |update: Update| match update {
+        Update::Note(n) => change(&app, |s| s.note = Some(n.to_string())),
+        Update::Download(p) => change(&app, |s| s.download = Some(p)),
+        Update::Started => change(&app, |s| {
+            s.phase = Phase::Listening;
+            s.since = Some(chrono::Utc::now().timestamp_millis());
+            s.download = None;
+            s.note = None;
+        }),
+        Update::Level { you, them } => {
+            let heard = |who, level: f32| level > 0.0 && current_silent(who);
+            if heard(Who::You, you) || heard(Who::Them, them) {
+                change(&app, |s| {
+                    s.silent.retain(|w| match w {
+                        Who::You => you <= 0.0,
+                        Who::Them => them <= 0.0,
+                    });
+                });
+            }
+            let _ = app.emit(
+                "listen-level",
+                serde_json::json!({ "you": you, "them": them }),
+            );
+        }
+        Update::Silent(who) => change(&app, |s| {
+            if !s.silent.contains(&who) {
+                s.silent.push(who);
+            }
+        }),
+        Update::Line(line) => {
+            let saved = meeting::add_line(&state.db.lock().unwrap(), &id, line);
+            if let Err(e) = saved {
+                change(&app, |s| {
+                    s.note = Some(format!("Couldn't save a line: {e}"))
+                });
+            }
+            let _ = app.emit(
+                "listen-line",
+                NewLine {
+                    conversation_id: &id,
+                    line,
+                },
+            );
+        }
+    };
+    let result = super::run(&state.data_dir, &state.http, &options, &tell).await;
+    let (seconds, error) = match result {
+        Ok(report) => (report.seconds, None),
+        Err(e) if e == super::STOPPED => (0.0, None),
+        Err(e) => (0.0, Some(e)),
+    };
+    let removed = {
+        let conn = state.db.lock().unwrap();
+        let _ = meeting::finish(&conn, &id, seconds);
+        // It never got as far as listening, so there is nothing to keep.
+        let empty = seconds == 0.0
+            && meeting::get(&conn, &id).is_ok_and(|m| m.is_none_or(|m| m.lines.is_empty()))
+            && crate::db::list_messages(&conn, &id).is_ok_and(|m| m.is_empty());
+        empty && crate::db::delete_conversation(&conn, &id).is_ok()
+    };
+    *SESSION.lock().unwrap() = None;
+    let _ = app.emit("listen-state", None::<Listening>);
+    let _ = app.emit(
+        "listen-ended",
+        Ended {
+            conversation_id: id,
+            error,
+            removed,
+        },
+    );
+    crate::menubar::changed();
+}
+
+fn current_silent(who: Who) -> bool {
+    current().is_some_and(|s| s.silent.contains(&who))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn titles_say_which_call_and_when() {
+        let at = chrono::Local
+            .with_ymd_and_hms(2026, 12, 23, 14, 2, 0)
+            .unwrap();
+        assert_eq!(title("Zoom", at), "Zoom call, Wed Dec 23, 2:02 PM");
+        assert_eq!(title("call", at), "Call, Wed Dec 23, 2:02 PM");
+    }
+
+    #[test]
+    fn nothing_is_listening_until_something_starts() {
+        assert!(current().is_none() && clock().is_none());
+        stop();
+    }
+}
