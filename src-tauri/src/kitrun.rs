@@ -31,6 +31,9 @@ const MIN_JOBS_TO_STOP: usize = 8;
 /// Tries in a row that can't run at all before a model is given up on.
 const MAX_ERRORS: u32 = 3;
 
+/// Named as a model, Auto picks one for each job, as it would in a new chat.
+pub const AUTO: &str = "auto";
+
 pub struct Spec {
     pub models: Vec<String>,
     /// Kit ids. Empty means all of them.
@@ -80,6 +83,9 @@ impl Ending {
 #[serde(rename_all = "camelCase")]
 pub struct Trial {
     pub model: String,
+    /// The model Auto picked, when it was Auto's job to pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked: Option<String>,
     /// The build of the model, when its server says.
     pub digest: String,
     pub kit: String,
@@ -210,7 +216,7 @@ pub enum KitEvent {
         attempt: u32,
     },
     TryFinished {
-        trial: Trial,
+        trial: Box<Trial>,
     },
     /// A try from an earlier run that still counts.
     TryKept {
@@ -226,6 +232,7 @@ pub enum KitEvent {
 
 /// What one run of the agent gave back.
 struct Ran {
+    picked: Option<String>,
     answer: String,
     ending: Option<Ending>,
     reason: Option<String>,
@@ -291,9 +298,7 @@ pub async fn run(
         let digest = facts.repro.digest.clone();
         report.models.retain(|m| m.model != *model);
         report.models.push(facts);
-        let sees = crate::vision::detect(state, model)
-            .await
-            .is_ok_and(|v| v.supported);
+        let sees = sees(state, model).await;
         let mut errors = 0;
         for (kit, jobs) in &picked {
             let mut runnable = Vec::new();
@@ -365,7 +370,7 @@ pub async fn run(
                     };
                     let why = trial.error.clone();
                     on_event(KitEvent::TryFinished {
-                        trial: trial.clone(),
+                        trial: Box::new(trial.clone()),
                     });
                     // A try that never ran says nothing about the model, so
                     // it is not kept and a later run does it again.
@@ -450,6 +455,12 @@ async fn known_models(state: &AppState, wanted: &[String]) -> AppResult<Vec<(Str
     let listing = crate::models_with_runtime(state).await?;
     let mut out: Vec<(String, u64)> = Vec::new();
     for name in wanted {
+        if name == AUTO {
+            if !out.iter().any(|(key, _)| key == AUTO) {
+                out.push((AUTO.into(), 0));
+            }
+            continue;
+        }
         let entry = listing
             .models
             .iter()
@@ -492,8 +503,35 @@ fn find_bench(root: Option<&Path>) -> Result<Bench, String> {
     }
 }
 
+/// Whether pictures can be tried. For Auto, one model that sees is enough.
+async fn sees(state: &AppState, model: &str) -> bool {
+    let models = match model {
+        AUTO => match crate::models_with_runtime(state).await {
+            Ok(list) => list
+                .models
+                .into_iter()
+                .filter(|m| m.away.is_none())
+                .map(|m| m.key)
+                .collect(),
+            Err(_) => return false,
+        },
+        _ => vec![model.to_string()],
+    };
+    for model in &models {
+        if crate::vision::detect(state, model)
+            .await
+            .is_ok_and(|v| v.supported)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 async fn facts(state: &AppState, model: &str, size: u64) -> ModelFacts {
-    let url = repro::ollama_base(&state.db.lock().unwrap(), model);
+    let url = (model != AUTO)
+        .then(|| repro::ollama_base(&state.db.lock().unwrap(), model))
+        .flatten();
     let ollama = match url {
         Some(url) => repro::gather_ollama(&url, crate::backend::split_key(model).1).await,
         None => repro::OllamaFacts::default(),
@@ -530,6 +568,7 @@ async fn attempt_job(
 ) -> Trial {
     let mut trial = Trial {
         model: model.into(),
+        picked: None,
         digest: String::new(),
         kit: kit.id.clone(),
         kit_hash: kit.hash.clone(),
@@ -560,6 +599,7 @@ async fn attempt_job(
                 None if missed.is_empty() => Ending::Pass,
                 None => Ending::Fail,
             };
+            trial.picked = ran.picked;
             trial.missed = missed;
             trial.reason = ran.reason;
             trial.answer = ran.answer;
@@ -807,6 +847,22 @@ async fn ask(
     timeout: u64,
     cancel: &AtomicBool,
 ) -> AppResult<Ran> {
+    let started = std::time::Instant::now();
+    let picked = if model == AUTO {
+        let ask = crate::auto::Ask {
+            conversation: None,
+            content: prompt,
+            images: usize::from(image.is_some()),
+            files: &[],
+            tools: true,
+            kit: None,
+        };
+        Some(crate::auto::pick(state, &ask, None).await?.model)
+    } else {
+        None
+    };
+    let choosing = started.elapsed().as_secs_f64();
+    let model = picked.as_deref().unwrap_or(model);
     let run = {
         let job = crate::headless::run_job(state, chat, model, prompt, image, max_steps, timeout);
         tokio::pin!(job);
@@ -839,11 +895,12 @@ async fn ask(
         answer: run["answer"].as_str().unwrap_or_default().into(),
         reason: ending.and_then(|_| run["completion"]["reason"].as_str().map(String::from)),
         ending,
-        seconds: run["seconds"].as_f64().unwrap_or(0.0),
+        seconds: run["seconds"].as_f64().unwrap_or(0.0) + choosing,
         model_steps: count("modelSteps"),
         prompt_tokens: count("promptTokens"),
         reply_tokens: count("replyTokens"),
         tokens_per_second: run["tokensPerSecond"].as_f64(),
+        picked,
     })
 }
 
@@ -1191,6 +1248,7 @@ mod tests {
 
     fn trial(model: &str, job: usize, attempt: u32, pass: bool) -> Trial {
         Trial {
+            picked: None,
             model: model.into(),
             digest: "d".into(),
             kit: "writing".into(),

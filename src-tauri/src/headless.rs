@@ -346,6 +346,7 @@ enum KitsCmd {
 #[derive(Args, Debug)]
 struct KitsRunCmd {
     /// Models to run, as keys or names. Comma-separated or repeated.
+    /// "auto" lets Pip pick one for each job.
     #[arg(
         short = 'm',
         long = "models",
