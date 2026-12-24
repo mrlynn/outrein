@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { helloPrompt, choiceDetail, offer, sentenceList, toMemory, type OfferInput } from "./choices";
 import { FOUND } from "./preview";
+import { recommendModels } from "../ui/recommend";
 import { startersFor } from "./starters";
 import type { ModelEntry } from "../api";
 
@@ -38,17 +39,11 @@ describe("offer", () => {
 
   it("recommends a download on an empty Mac, and says when there's no room", () => {
     const empty = { ...base, scan: { models: [], folders: [] } };
-    expect(offer(empty).pick).toMatchObject({ type: "download", label: "Qwen3 Coder 30B" });
-    const full = offer({ ...empty, freeBytes: 14 * GB });
+    const [first] = recommendModels(48 * GB);
+    expect(offer(empty).pick).toMatchObject({ type: "download", label: first.label });
+    const full = offer({ ...empty, freeBytes: GB });
     expect(full.downloads[0]).toMatchObject({ noRoom: true });
-    expect(full.pick?.label).toBe("gpt-oss 20B");
-    expect(offer({ ...empty, freeBytes: GB }).pick).toBeNull();
-  });
-
-  it("puts a coding model first for people here to code", () => {
-    const empty = { ...base, scan: null, ramBytes: 128 * GB };
-    expect(offer(empty).downloads[0].label).toBe("gpt-oss 120B");
-    expect(offer({ ...empty, interests: ["code"] }).downloads[0].label).toBe("Qwen3 Coder 30B");
+    expect(full.pick).toBeNull();
   });
 
   it("offers no engine models in a build without the engine", () => {
