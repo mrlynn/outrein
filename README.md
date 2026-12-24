@@ -43,6 +43,17 @@ The first time Outrein opens, it looks at this Mac and offers one model that fit
 
 Details: [docs/first-run.md](docs/first-run.md).
 
+## Import from ChatGPT or Claude
+
+Coming from ChatGPT or Claude? Export your data there, then choose **File › Import from ChatGPT or Claude…**. Drop the zip, check the preview, and import. Titles, times and the chats you last saw come across. Claude projects become Outrein projects. The same export can be imported again without making copies. Dreaming leaves imported chats alone unless you ask it to learn from them. Everything stays on this Mac. `outrein import PATH` does the same from Terminal.
+
+![Import, light](docs/screenshots/import/import-light.png)
+![Import, dark](docs/screenshots/import/import-dark.png)
+![Import preview, light](docs/screenshots/import/import-preview-light.png)
+![Import preview, dark](docs/screenshots/import/import-preview-dark.png)
+
+See [docs/import.md](docs/import.md) and [docs/switching.md](docs/switching.md).
+
 ## Terminal preview
 
 Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals and staged-diff review in a terminal. See the [terminal guide](docs/tui.md) for development builds, session resume and current limitations.
@@ -336,6 +347,7 @@ src-tauri/src/
   lab.rs             Harness A/B lab: one dial, repetitions, scorecard, saved experiments
   tokens.rs          Token log probabilities, confidence stats, divergence, and the recall-map generator
   db.rs              SQLite schema, migrations and queries
+  import/            ChatGPT and Claude export importers
 ```
 
 The frontend never talks to Ollama or runs tools directly. Model calls, the agent loop, tools and permission checks all live in the Rust core.

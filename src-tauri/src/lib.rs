@@ -51,6 +51,7 @@ mod imagegen;
 mod imagemodels;
 mod imageops;
 mod imagereview;
+mod import;
 mod index;
 mod kitrun;
 mod kits;
@@ -960,6 +961,27 @@ fn validate_model_pref(pref: &str, value: &str) -> AppResult<()> {
 #[tauri::command]
 fn list_conversations(state: State<'_, AppState>) -> AppResult<Vec<Conversation>> {
     db::list_conversations(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+async fn preview_import(app: tauri::AppHandle, path: String) -> AppResult<import::ImportPreview> {
+    on_worker(app, move |_| import::preview(std::path::Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn run_import(
+    app: tauri::AppHandle,
+    path: String,
+    options: import::ImportOptions,
+    on_progress: Channel<import::ImportProgress>,
+) -> AppResult<import::ImportSummary> {
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        import::run(&conn, std::path::Path::new(&path), &options, |p| {
+            let _ = on_progress.send(p);
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -6701,6 +6723,8 @@ pub fn run() {
             delete_profile,
             set_conversation_profile,
             list_conversations,
+            preview_import,
+            run_import,
             create_conversation,
             create_comparison,
             rename_conversation,

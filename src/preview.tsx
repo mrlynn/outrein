@@ -74,6 +74,8 @@ import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { SleepSection } from "./components/SleepSection";
+import { ImportSheet } from "./import/ImportSheet";
+import { PREVIEW_CHATGPT, SUMMARY_CHATGPT } from "./import/fixture";
 import { RunDebugger } from "./components/RunDebugger";
 import { TRAIL_RUN, TRAIL_TRACE } from "./runs/trailFixture";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
@@ -1904,7 +1906,12 @@ type Screen =
   | "update-sheet"
   | "update-settings"
   | "cli-settings"
-  | "cli-installed";
+  | "cli-installed"
+  | "import"
+  | "import-preview"
+  | "import-progress"
+  | "import-done"
+  | "import-error";
 
 /** Built-in image engine status for the preview: set up, or first run. */
 function engineStatusFixture(ready: boolean): ImageEngineStatus {
@@ -2070,6 +2077,11 @@ function screenFromHash(): Screen {
     case "update-settings":
     case "cli-settings":
     case "cli-installed":
+    case "import":
+    case "import-preview":
+    case "import-progress":
+    case "import-done":
+    case "import-error":
     case "versions":
     case "rendering":
     case "find":
@@ -2154,6 +2166,11 @@ function screenFromHash(): Screen {
     case "update-settings":
     case "cli-settings":
     case "cli-installed":
+    case "import":
+    case "import-preview":
+    case "import-progress":
+    case "import-done":
+    case "import-error":
     case "explore":
     case "hub-device":
     case "job-scores":
@@ -2278,6 +2295,11 @@ function sectionFor(screen: Screen): Section {
     case "update-settings":
     case "cli-settings":
     case "cli-installed":
+    case "import":
+    case "import-preview":
+    case "import-progress":
+    case "import-done":
+    case "import-error":
     case "versions":
     case "rendering":
     case "find":
@@ -2357,6 +2379,11 @@ function sectionFor(screen: Screen): Section {
     case "journal-logbook":
     case "go-to-sleep":
     case "sleep-settings":
+    case "import":
+    case "import-preview":
+    case "import-progress":
+    case "import-done":
+    case "import-error":
     case "palette":
     case "running":
     case "running-one":
@@ -4545,6 +4572,27 @@ function PreviewScreens() {
         )}
         {(screen === "settings" || screen === "update-settings" || screen === "cli-settings") && (
           <SettingsDialog open onClose={() => {}} workspace={null} />
+        )}
+        {(screen === "import" || screen === "import-preview" || screen === "import-progress" || screen === "import-done" || screen === "import-error") && (
+          <ImportSheet
+            open
+            onClose={() => {}}
+            start={
+              screen === "import-preview"
+                ? "preview"
+                : screen === "import-progress"
+                  ? "progress"
+                  : screen === "import-done"
+                    ? "done"
+                    : screen === "import-error"
+                      ? "error"
+                      : "pick"
+            }
+            previewData={screen === "import-preview" ? PREVIEW_CHATGPT : undefined}
+            summaryData={screen === "import-done" ? SUMMARY_CHATGPT : undefined}
+            progressData={screen === "import-progress" ? { done: 7, total: 18, title: "Watering the tomato bed" } : undefined}
+            errorText={screen === "import-error" ? "This zip does not look like a ChatGPT or Claude export." : undefined}
+          />
         )}
         {screen === "cli-installed" && (
           <CliSheet

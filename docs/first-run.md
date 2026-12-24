@@ -11,7 +11,7 @@ The recommendation is guidance from model size against this Mac's memory, not a 
 
 If a download fails, the screen names the problem in plain words and one fix: no network, not enough disk, download interrupted, or the engine didn't start.
 
-Optional extras — Listen models, the command line tool, dreaming — wait on Home as a **Set up later** checklist. They are not steps in the first run.
+Optional extras — Listen models, the command line tool, dreaming, and importing chats from ChatGPT or Claude — wait on Home as a **Set up later** checklist. They are not steps in the first run.
 
 The first chat shows four starters: write with me, a simple recipe, Listen, and private by default. A tiny warm-up call runs once the model is ready, so the first real reply can stream sooner.
 

@@ -1,0 +1,17 @@
+[
+  {
+    "uuid": "claude-proj-1",
+    "name": "Kitchen notes",
+    "description": "Recipes and timing.",
+    "prompt_template": "Keep answers short and practical.",
+    "created_at": "2024-02-01T08:00:00Z",
+    "updated_at": "2024-03-01T11:00:00Z",
+    "docs": [
+      {
+        "uuid": "doc-1",
+        "filename": "ratios.md",
+        "content": "Bread is flour, water, salt, and yeast."
+      }
+    ]
+  }
+]

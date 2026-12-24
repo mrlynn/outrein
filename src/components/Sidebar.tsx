@@ -22,6 +22,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
+import { sourceMark } from "../import/types";
 import { ListeningCard } from "./Listening";
 import { DownloadCard, ListenModelsCard } from "./DownloadCard";
 import { ModelTestCard } from "./ModelTestCard";
@@ -270,7 +271,7 @@ function collapseGroups(conversations: Conversation[], recipeMarks: Record<strin
     if (!c.compareGroup) {
       out.push({
         conv: c,
-        secondary: recipeMarks[c.id] ?? (c.model ? modelName(c.model) : undefined),
+        secondary: recipeMarks[c.id] ?? sourceMark(c.importSource) ?? (c.model ? modelName(c.model) : undefined),
         compare: false,
         recipe: !!recipeMarks[c.id],
       });
@@ -411,7 +412,7 @@ function SidebarRow({
             <Snippet snippet={row.snippet} />
           </Typography>
         ) : (
-          (row.compare || row.recipe) &&
+          (row.compare || row.recipe || !!sourceMark(row.conv.importSource)) &&
           row.secondary && (
             <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.3, color: "var(--oh-label-2)" }}>
               {row.secondary}

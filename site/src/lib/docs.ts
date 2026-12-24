@@ -20,6 +20,7 @@ export const DOC_GROUPS: DocGroup[] = [
     title: "Start here",
     pages: [
       { slug: "getting-started", title: "Getting started", description: "Install Outrein, get a model for the built-in engine or connect a server, and send your first message." },
+      { slug: "switching", title: "Coming from ChatGPT or Claude", description: "Import your history, and see how chats, projects, memory and voice map to Outrein." },
       { slug: "model-servers", title: "Model servers", description: "The built-in engine, Ollama, LM Studio, MLX, oMLX and any other OpenAI-compatible server, and how Outrein talks to each." },
     ],
   },

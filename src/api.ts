@@ -2,6 +2,7 @@ import type { SynthesisIdea } from "./sleep/synthesis";
 import type { NewsSettings, NewsFeed } from "./morning/news";
 import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { ImportOptions, ImportPreview, ImportProgress, ImportSummary } from "./import/types";
 import type { TokenLens } from "./tokens/lens";
 import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
@@ -609,6 +610,8 @@ export interface Conversation {
   planFirst: boolean | null;
   /** The project the chat belongs to. */
   projectId?: string | null;
+  /** `chatgpt` or `claude` when the chat came from an export. */
+  importSource?: string | null;
   /** When the chat was pinned to the top of the sidebar, or null. */
   pinnedAt?: string | null;
   /** When the chat was archived out of the sidebar, or null. */
@@ -4006,6 +4009,12 @@ export const api = {
   exportRecipePoem: (runId: string, format: "sms" | "card", title?: string) =>
     invoke<string>("export_recipe_poem", { runId, format, title: title ?? null }),
   analyzeMeterLines: (lines: string[], form?: string) => invoke<MeterReport>("analyze_meter_lines", { lines, form: form ?? null }),
+  previewImport: (path: string) => invoke<ImportPreview>("preview_import", { path }),
+  runImport: (path: string, options: ImportOptions, onProgress: (p: ImportProgress) => void) => {
+    const channel = new Channel<ImportProgress>();
+    channel.onmessage = onProgress;
+    return invoke<ImportSummary>("run_import", { path, options, onProgress: channel });
+  },
 };
 
 export function formatBytes(n: number): string {

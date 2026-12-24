@@ -51,6 +51,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
             "Export Chat as Markdown…",
             Some("CmdOrCtrl+Shift+E"),
         )?,
+        &item("import-history", "Import from ChatGPT or Claude…", None)?,
         &sep()?,
         &PredefinedMenuItem::close_window(app, None)?,
     ])?;

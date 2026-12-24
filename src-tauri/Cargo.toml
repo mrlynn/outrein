@@ -47,6 +47,7 @@ ab_glyph = "0.2"
 pdf-extract = "0.12"
 flate2 = "1"
 tar = "0.4"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 crossterm = "0.29"

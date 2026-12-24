@@ -1,0 +1,47 @@
+[
+  {
+    "uuid": "claude-chat-1",
+    "name": "Sourdough starter",
+    "created_at": "2024-03-01T10:00:00.000000Z",
+    "updated_at": "2024-03-01T11:00:00.000000Z",
+    "project_uuid": "claude-proj-1",
+    "chat_messages": [
+      {
+        "uuid": "cm-1",
+        "sender": "human",
+        "text": "How do I feed a starter?",
+        "content": [{ "type": "text", "text": "How do I feed a starter?" }],
+        "created_at": "2024-03-01T10:00:00.000000Z",
+        "attachments": [
+          {
+            "file_name": "notes.txt",
+            "file_size": 42,
+            "file_type": "text/plain",
+            "extracted_content": "Use equal parts flour and water."
+          }
+        ]
+      },
+      {
+        "uuid": "cm-2",
+        "sender": "assistant",
+        "content": [
+          { "type": "text", "text": "Feed it once a day.\n\n```\nratio 1:1:1\n```" }
+        ],
+        "created_at": "2024-03-01T10:05:00.000000Z"
+      }
+    ]
+  },
+  {
+    "uuid": "claude-chat-2",
+    "name": "A chat with no project",
+    "created_at": "2024-04-02T09:00:00Z",
+    "updated_at": "2024-04-02T09:10:00Z",
+    "chat_messages": [
+      { "sender": "human", "text": "Name three herbs.", "created_at": "2024-04-02T09:00:00Z" },
+      { "sender": "assistant", "text": "Basil, thyme, and chives.", "created_at": "2024-04-02T09:01:00Z" }
+    ]
+  },
+  {
+    "uuid": "claude-bad-1"
+  }
+]
