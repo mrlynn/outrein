@@ -45,7 +45,7 @@ function RunningRow({
   const facts = [job.model && modelName(job.model), howLong(job.startedAt), job.terminal && "from Terminal"].filter(Boolean).join(" · ");
   return (
     <ListRow label={job.title} onOpen={() => onOpen(job)}>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
         <Typography sx={TITLE}>{job.title}</Typography>
         {(job.state === "stopping" || job.detail) && (
           <Typography sx={NOTE}>{job.state === "stopping" ? "Stopping…" : job.detail}</Typography>
@@ -104,7 +104,7 @@ function NeedRow({
 }) {
   return (
     <ListRow label={item.title} onOpen={() => onOpen(item)}>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
         <Typography sx={TITLE}>{item.title}</Typography>
         <Typography sx={{ ...NOTE, color: cssVar.lamp, fontWeight: 600 }}>{item.detail}</Typography>
       </Box>
@@ -158,7 +158,7 @@ function DoneRow({
     .join(" · ");
   return (
     <ListRow label={item.title} onOpen={() => onOpen(item)}>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
           <Typography sx={{ ...TITLE, flex: 1 }}>{item.title}</Typography>
           {failed && <StatusPill tone="danger">{item.outcome === "interrupted" ? "Stopped" : "Failed"}</StatusPill>}

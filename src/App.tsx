@@ -3686,6 +3686,7 @@ export default function App() {
                 )}
               </HomeView>
             ) : (
+            <>
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
@@ -3830,22 +3831,23 @@ export default function App() {
                         : undefined
                     }
                   />
-                  {seenRecord && (
-                    <ContextInspector
-                      record={seenRecord}
-                      conversationId={selectedId}
-                      onClose={() => setSeenRecord(null)}
-                      onOpenMemory={(id) => {
-                        setSeenRecord(null);
-                        openMemory(id);
-                      }}
-                    />
-                  )}
                   </Box>
                   </AssistantInk>
                 </ArtifactContext.Provider>
               )}
             </ScreenFrame>
+            {seenRecord && (
+              <ContextInspector
+                record={seenRecord}
+                conversationId={selectedId}
+                onClose={() => setSeenRecord(null)}
+                onOpenMemory={(id) => {
+                  setSeenRecord(null);
+                  openMemory(id);
+                }}
+              />
+            )}
+            </>
             )}
             </RecipeChatShell>
             {openPanel && (

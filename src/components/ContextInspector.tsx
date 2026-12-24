@@ -260,11 +260,14 @@ export function ContextInspector({
       aria-modal="true"
       aria-labelledby="seen-title"
       sx={{
-        position: "absolute",
-        top: 0,
-        right: 0,
-        bottom: 0,
+        position: { xs: "absolute", md: "relative" },
+        top: { xs: 0, md: "auto" },
+        right: { xs: 0, md: "auto" },
+        bottom: { xs: 0, md: "auto" },
         width: { xs: "100%", md: 380 },
+        height: { md: "100%" },
+        flexShrink: 0,
+        alignSelf: "stretch",
         bgcolor: cssVar.elevated,
         boxShadow: cssVar.shadowPop,
         borderLeft: `0.5px solid ${cssVar.separator}`,

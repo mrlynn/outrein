@@ -100,7 +100,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 ![Quit confirm, light](docs/screenshots/activity/activity-quit-light.png)
 ![Quit confirm, dark](docs/screenshots/activity/activity-quit-dark.png)
 
-**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. Esc closes that panel. **Memory** in the sidebar lists every saved fact so you can search with ⌘F, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
+**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw beside the answer: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. Esc closes that panel. **Memory** in the sidebar lists every saved fact so you can search with ⌘F, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
 
 ![Context chip, light](docs/screenshots/context-chip-light.png)
 ![Context chip, dark](docs/screenshots/context-chip-dark.png)

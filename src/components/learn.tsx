@@ -19,7 +19,7 @@ export function Page({
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
       <Box sx={{ maxWidth: layout.page, mx: "auto", px: { xs: 3, sm: 5 }, pt: 4.5, pb: 8 }}>
-        <Box sx={{ display: "flex", alignItems: "flex-end", gap: 2, mb: subtitle ? 0.75 : 3 }}>
+        <Box sx={{ display: "flex", alignItems: "flex-end", gap: 2, mb: subtitle ? 0.75 : 3, flexWrap: "wrap" }}>
           <Typography
             component="h1"
             sx={{
@@ -28,7 +28,8 @@ export function Page({
               fontWeight: 600,
               letterSpacing: "-0.022em",
               lineHeight: 1.1,
-              flex: 1,
+              flex: "1 1 12rem",
+              minWidth: 0,
             }}
           >
             {title}
