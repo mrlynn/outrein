@@ -639,6 +639,8 @@ export interface Conversation {
   workspace: string | null;
   profileId: string | null;
   compareGroup: string | null;
+  /** Pip picks the model for each message. `model` is then the last one picked. */
+  autoModel?: boolean;
   /** Null inherits the profile. True or false overrides it for this chat. */
   reviewEdits: boolean | null;
   /** Null inherits the profile's plan mode. True or false overrides it for this chat. */
@@ -1598,8 +1600,44 @@ export interface RunCompletion {
   reason: string | null;
 }
 
+/** How much Auto minds a poor answer against waiting for a better model. */
+export type AutoCare = "quick" | "balanced" | "careful";
+
+/** One model as Auto saw it. The numbers are null when it was ruled out. */
+export interface AutoConsidered {
+  key: string;
+  name: string;
+  loaded: boolean;
+  /** Job kits say how good it is. Otherwise its size does, which is a guess. */
+  tested: boolean;
+  /** Why it was ruled out. */
+  out: string | null;
+  waitSeconds: number | null;
+  workSeconds: number | null;
+  /** Chance of a good answer, 0 to 1. */
+  chance: number | null;
+  totalSeconds: number | null;
+}
+
+/** The model Pip picked for a message, and why. */
+export interface AutoPick {
+  messageId: string;
+  model: string;
+  name: string;
+  /** The model the chat was on, when this is another one. */
+  fromName: string | null;
+  reason: "kept" | "loaded" | "sees" | "longer" | "gone" | "better" | "soonest" | "only";
+  text: string;
+  /** About how long it takes to load. Null when it is in memory. */
+  loadSeconds: number | null;
+  care: AutoCare;
+  /** The best first, then those ruled out. */
+  considered: AutoConsidered[];
+}
+
 export type ChatEvent =
   | { event: "started"; data: { userMessage: Message } }
+  | { event: "autoPicked"; data: { pick: AutoPick } }
   | { event: "delta"; data: { text: string } }
   | { event: "thinkDelta"; data: { text: string } }
   | { event: "context"; data: ContextUsage }
@@ -4068,6 +4106,8 @@ export const api = {
     attachments: Attachment[] = [],
     /** Who answers this message instead of the chat's assistant. "" is Pip. */
     guest?: string,
+    /** True lets Pip pick the model, false takes the chat off Auto. Left out, `model` answers this once. */
+    auto?: boolean,
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -4079,9 +4119,13 @@ export const api = {
       images,
       attachments,
       guest,
+      auto,
       onEvent: channel,
     });
   },
+  autoChoices: (conversationId: string) => invoke<AutoPick[]>("auto_choices", { conversationId }),
+  getAutoCare: () => invoke<AutoCare>("get_auto_care"),
+  setAutoCare: (care: AutoCare) => invoke<AutoCare>("set_auto_care", { care }),
   listRecipes: () => invoke<RecipeInfo[]>("list_recipes"),
   validateRecipe: (id: string) => invoke<{ ok: boolean; issues: { level: string; message: string; field?: string; plain?: string }[] }>("validate_recipe", { id }),
   blankRecipeDocument: () => invoke<RecipeDocument>("blank_recipe_document"),

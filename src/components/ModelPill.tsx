@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Box, ListSubheader, Menu, MenuItem, Typography } from "@mui/material";
+import { Box, ListSubheader, Menu, MenuItem, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import TuneIcon from "@mui/icons-material/TuneRounded";
@@ -10,6 +10,7 @@ import {
   modelFitTitle,
   modelName,
   modelStatus,
+  type AutoCare,
   type ContextUsage,
   type ModelEntry,
   type ModelPrefs,
@@ -52,6 +53,8 @@ function EngineBars({ active }: { active: boolean }) {
 
 interface Props {
   model: string;
+  /** Pip picks the model. `model` is the last one picked. */
+  auto?: boolean;
   models: ModelEntry[];
   busy: boolean;
   /** Live rate while streaming, else the last run's measured tokens per second. */
@@ -63,7 +66,7 @@ interface Props {
 }
 
 /** The toolbar's model control: which engine is loaded, and how fast it's going. */
-export function ModelPill({ model, models, busy, rate, live, context, onClick }: Props) {
+export function ModelPill({ model, auto = false, models, busy, rate, live, context, onClick }: Props) {
   const entry = models.find((m) => m.key === model);
   const counted = context?.promptEvalCount ?? context?.used ?? 0;
   const truncated = context
@@ -95,7 +98,7 @@ export function ModelPill({ model, models, busy, rate, live, context, onClick }:
     >
       <EngineBars active={busy} />
       <Typography noWrap sx={{ fontSize: 15, fontWeight: 600, minWidth: 0 }}>
-        {model ? modelName(model) : "No model"}
+        {model ? `${auto ? "Auto · " : ""}${modelName(model)}` : "No model"}
       </Typography>
       {entry?.parameterSize && (
         <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
@@ -187,10 +190,61 @@ interface MenuProps {
   onMore?: () => void;
   /** Opens the list of models on this Mac, to delete some. */
   onManage?: () => void;
+  /** Offers Auto at the top. Left out where a model has to be named. */
+  auto?: { on: boolean; onPick: () => void; /** For previews: the dial before the saved one is read. */ care?: AutoCare };
+}
+
+const CARE: { value: AutoCare; label: string; says: string }[] = [
+  { value: "quick", label: "Quick", says: "Stays with what is loaded, unless another model is much faster." },
+  { value: "balanced", label: "Balanced", says: "Waits for a better model when the wait is worth it." },
+  { value: "careful", label: "Careful", says: "Waits longer for the model most likely to get it right." },
+];
+
+/** How much Auto minds a poor answer against waiting. Applies to every chat on Auto. */
+function CareDial({ fixture = null }: { fixture?: AutoCare | null }) {
+  const [care, setCare] = useState(fixture);
+  useEffect(() => {
+    let live = true;
+    api
+      .getAutoCare()
+      .then((c) => live && setCare(c))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const choose = (next: AutoCare | null) => {
+    if (!next || next === care) return;
+    const was = care;
+    setCare(next);
+    api.setAutoCare(next).catch(() => setCare(was));
+  };
+  return (
+    <Box
+      component="li"
+      role="none"
+      sx={{ pl: 4.25, pr: 2, pt: 0.25, pb: 1, maxWidth: 380 }}
+      // The menu moves between items with these keys; here they move the dial.
+      onKeyDown={(e: React.KeyboardEvent) => {
+        if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation();
+      }}
+    >
+      <ToggleButtonGroup exclusive size="small" value={care} onChange={(_, v: AutoCare | null) => choose(v)} aria-label="How Auto chooses">
+        {CARE.map((c) => (
+          <ToggleButton key={c.value} value={c.value} sx={{ px: 1.5, py: 0.25, fontSize: 13, textTransform: "none" }}>
+            {c.label}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mt: 0.5, minHeight: 34 }}>
+        {CARE.find((c) => c.value === care)?.says}
+      </Typography>
+    </Box>
+  );
 }
 
 /** Models grouped by where they run, with size details, like a native pop-up menu. */
-export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, onMore, onManage }: MenuProps) {
+export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, onMore, onManage, auto }: MenuProps) {
   const backends = [...new Set(models.map((m) => m.backendName))];
   return (
     <Menu
@@ -206,6 +260,23 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
           No models found
         </MenuItem>
       )}
+      {auto && models.length > 0 && (
+        <MenuItem
+          selected={auto.on}
+          onClick={() => {
+            auto.onPick();
+            onClose();
+          }}
+          sx={{ gap: 1, alignItems: "flex-start" }}
+        >
+          <Box sx={{ width: 14, height: 20, display: "grid", placeItems: "center" }}>{auto.on && <CheckIcon sx={{ fontSize: 16 }} />}</Box>
+          <Box>
+            Auto
+            <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>Pip picks from the models you have, and says why.</Typography>
+          </Box>
+        </MenuItem>
+      )}
+      {auto?.on && models.length > 0 && <CareDial fixture={auto.care} />}
       {backends.flatMap((b) => [
         <ListSubheader key={`h-${b}`}>{b}</ListSubheader>,
         ...models
@@ -213,7 +284,7 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
           .map((m) => (
             <MenuItem
               key={m.key}
-              selected={m.key === value}
+              selected={!auto?.on && m.key === value}
               onClick={() => {
                 onPick(m.key);
                 onClose();
@@ -221,7 +292,7 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
               sx={{ gap: 1 }}
             >
               <Box sx={{ width: 14, display: "grid", placeItems: "center" }}>
-                {m.key === value && <CheckIcon sx={{ fontSize: 16 }} />}
+                {!auto?.on && m.key === value && <CheckIcon sx={{ fontSize: 16 }} />}
               </Box>
               <Box sx={{ flex: 1 }}>{m.name}</Box>
               <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>

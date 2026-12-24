@@ -159,6 +159,9 @@ import { rankVisionCandidates } from "./ui/vision";
 import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
+/** Whether new chats start on Auto. */
+const AUTO_KEY = "outrein.autoModel";
+const startsOnAuto = () => localStorage.getItem(AUTO_KEY) === "true";
 const USE_TOOLS_KEY = "outrein.useTools";
 const SIDEBAR_KEY = "outrein.sidebar";
 const FILES_PANE_KEY = "outrein.filesPane";
@@ -298,6 +301,25 @@ export default function App() {
   const [modelsLoading, setModelsLoading] = useState(true);
   const [unreachable, setUnreachable] = useState<string[]>([]);
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
+  /** Pip picks the model for each message. `model` is then the last one picked. */
+  const [auto, setAuto] = useState(startsOnAuto);
+  /** What a person choosing in a menu does. New chats start the same way. */
+  const chooseAuto = useCallback((on: boolean) => {
+    setAuto(on);
+    localStorage.setItem(AUTO_KEY, String(on));
+  }, []);
+  const pickModel = useCallback(
+    (key: string) => {
+      setModel(key);
+      chooseAuto(false);
+    },
+    [chooseAuto],
+  );
+  /** A model that comes with something else, such as a project's. New chats don't follow it. */
+  const useModelHere = (key: string) => {
+    setModel(key);
+    setAuto(false);
+  };
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
   const [draftImages, setDraftImages] = useState<string[]>([]);
   const [draftFiles, setDraftFiles] = useState<Attachment[]>([]);
@@ -364,11 +386,11 @@ export default function App() {
   }, [model, models, releaseFeed.feed]);
   // Choosing a model in the menu bar's menu picks it here.
   useEffect(() => {
-    const unlisten = listen<string>("tray-model", (e) => setModel(e.payload));
+    const unlisten = listen<string>("tray-model", (e) => pickModel(e.payload));
     return () => {
       unlisten.then((f) => f()).catch(() => {});
     };
-  }, []);
+  }, [pickModel]);
   const go = useCallback((next: Section) => {
     setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -1017,9 +1039,15 @@ export default function App() {
     const conv = conversations.find((c) => c.id === selectedId);
     const convModel = conv?.model ? normalizeModelKey(conv.model) : null;
     if (convModel && models.some((m) => m.key === convModel)) setModel(convModel);
+    if (conv) setAuto(!!conv.autoModel);
     // only when switching conversations
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
+
+  // The model Pip just picked is the one on show.
+  useEffect(() => {
+    if (run.justPicked) setModel(run.justPicked.model);
+  }, [run.justPicked]);
 
   /** Who answers the turn under way in a chat, when `@` handed it to someone else. */
   const [guests, setGuests] = useState<Record<string, Profile | null>>({});
@@ -1058,10 +1086,11 @@ export default function App() {
   };
 
   /** Uses an assistant's model and tools switch, or puts back what you had before it. */
-  const takeSetup = (p: Profile | null) => {
-    const next = switchSetup({ model, useTools }, borrowed.current, p, (key) => models.some((m) => m.key === key));
+  const takeSetup = (p: Profile | null, onAuto = auto) => {
+    const next = switchSetup({ model, auto: onAuto, useTools }, borrowed.current, p, (key) => models.some((m) => m.key === key));
     borrowed.current = next.borrowed;
     setModel(next.setup.model);
+    setAuto(next.setup.auto);
     setUseTools(next.setup.useTools);
   };
 
@@ -1069,7 +1098,7 @@ export default function App() {
   const askAssistant = (p: Profile) => {
     newChat();
     setDraftProfileId(p.id);
-    takeSetup(p);
+    takeSetup(p, startsOnAuto());
   };
 
   const chooseWorkspace = async () => {
@@ -1159,10 +1188,13 @@ export default function App() {
   };
 
   /** A new chat: in the project it was started from, or on its own. */
-  const createChat = () =>
-    draftProjectId && projects.some((p) => p.id === draftProjectId)
+  const createChat = async () => {
+    const chat = await (draftProjectId && projects.some((p) => p.id === draftProjectId)
       ? api.newProjectChat(draftProjectId, model)
-      : api.createConversation(model, draftWorkspace);
+      : api.createConversation(model, draftWorkspace));
+    // Sending the first message saves this. Until then the screen goes by it.
+    return { ...chat, autoModel: auto };
+  };
 
   const openProject = (id: string, tab: "overview" | "improve" = "overview") => {
     go("chat");
@@ -1299,13 +1331,14 @@ export default function App() {
    */
   const runThread = async (t: Thread, stay = false) => {
     const p = projects.find((x) => x.id === t.projectId);
-    const useModel = p?.model && models.some((m) => m.key === p.model) ? p.model : model;
+    const own = p?.model && models.some((m) => m.key === p.model) ? p.model : null;
+    const useModel = own ?? model;
     try {
       if (t.state !== "working") await api.resumeThread(t.id);
       await loadConversations();
       if (!stay) selectChat(t.id);
       bumpThreads();
-      await run.send(useModel, t.brief, useTools, t.id);
+      await run.send(useModel, t.brief, useTools, t.id, [], [], undefined, !own && auto);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -1400,7 +1433,7 @@ export default function App() {
     newChat();
     setDraftProjectId(p.id);
     setDraftWorkspace(p.workspace);
-    if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    if (p.model && models.some((m) => m.key === p.model)) useModelHere(p.model);
   };
 
   /** Put the unsent new chat in a project, or take it out, keeping what was typed. */
@@ -1408,7 +1441,7 @@ export default function App() {
     const p = id ? projects.find((x) => x.id === id) : undefined;
     setDraftProjectId(p?.id ?? null);
     setDraftWorkspace(p?.workspace ?? null);
-    if (p?.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    if (p?.model && models.some((m) => m.key === p.model)) useModelHere(p.model);
     focusComposer();
   };
 
@@ -1427,7 +1460,7 @@ export default function App() {
     // The list first: choosing a model it doesn't hold yet would be undone.
     void loadModels().then(() => {
       newChat();
-      setModel(key);
+      useModelHere(key);
     });
   };
 
@@ -1441,7 +1474,7 @@ export default function App() {
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
-    takeSetup(null);
+    takeSetup(null, startsOnAuto());
     setDraftReview(null);
     setDraftPlan(null);
     setError(null);
@@ -1607,7 +1640,7 @@ export default function App() {
     loadConversations();
   };
 
-  const imagesBlocked = draftImages.length > 0 && vision?.supported === false;
+  const imagesBlocked = draftImages.length > 0 && !auto && vision?.supported === false;
 
   // With images attached to a model that can't see, look for an installed one
   // that can, so the warning can offer it. Answers are kept per model.
@@ -1707,11 +1740,13 @@ export default function App() {
    */
   const turnFor = (content: string, hasImages: boolean) => {
     const who = addressed(content, profiles, profileId);
-    if (who === undefined) return { model, useTools, guest: undefined, who };
-    const { setup } = switchSetup({ model, useTools }, borrowed.current, who, (key) => models.some((m) => m.key === key));
+    if (who === undefined) return { model, auto, useTools, guest: undefined, who };
+    const { setup } = switchSetup({ model, auto, useTools }, borrowed.current, who, (key) => models.some((m) => m.key === key));
     return {
       // The chat's model was checked for reading images; theirs wasn't.
       model: hasImages ? model : setup.model,
+      // Their own model answers this once, and the chat stays on Auto.
+      auto: !auto ? false : hasImages || setup.auto ? true : undefined,
       useTools: useTools && setup.useTools,
       guest: who?.id ?? "",
       who,
@@ -1719,11 +1754,11 @@ export default function App() {
   };
   const openChat = useRef(selectedId);
   openChat.current = selectedId;
-  const withGuest = async (chat: string, who: Profile | null | undefined, turn: Promise<void>) => {
+  const withGuest = async <T,>(chat: string, who: Profile | null | undefined, turn: Promise<T>) => {
     if (who === undefined) return turn;
     setGuests((g) => ({ ...g, [chat]: who }));
     try {
-      await turn;
+      return await turn;
     } finally {
       setGuests(({ [chat]: _, ...rest }) => rest);
     }
@@ -1756,6 +1791,14 @@ export default function App() {
     setDraftFiles([]);
     scroll.pin();
     const turn = turnFor(content, images.length > 0);
+    // A message that never got going, such as a picture no model here can
+    // see, goes back in the box unless you have moved on.
+    const orGiveBack = (chat: string, saved: boolean) => {
+      if (saved || openChat.current !== chat) return;
+      setDraft((d) => d || content);
+      setDraftImages((now) => (now.length ? now : images));
+      setDraftFiles((now) => (now.length ? now : files));
+    };
     try {
       const sent = content.includes("@") ? await collectMentions(content, files, mentionSource) : files;
       // Reading takes a moment. A message never follows you into another chat.
@@ -1766,7 +1809,7 @@ export default function App() {
         return;
       }
       if (selectedId) {
-        await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest));
+        orGiveBack(selectedId, await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest, turn.auto)));
       } else {
         const conv = await createChat();
         if (draftProfileId) {
@@ -1783,10 +1826,10 @@ export default function App() {
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
-        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest));
+        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest, turn.auto));
         // The first message gives the chat its title.
         setTimeout(loadConversations, 600);
-        await pending;
+        orGiveBack(conv.id, await pending);
       }
     } catch (e) {
       setError(String(e));
@@ -1817,7 +1860,7 @@ export default function App() {
     if (turn.who === undefined || busy || !selectedId) return sendAs(model, CONTINUE_PROMPT);
     setError(null);
     scroll.pin();
-    withGuest(selectedId, turn.who, run.send(turn.model, CONTINUE_PROMPT, turn.useTools, undefined, [], [], turn.guest))
+    withGuest(selectedId, turn.who, run.send(turn.model, CONTINUE_PROMPT, turn.useTools, undefined, [], [], turn.guest, turn.auto))
       .catch((e) => setError(String(e)))
       .finally(loadConversations);
   };
@@ -1827,7 +1870,7 @@ export default function App() {
     const msg = run.messages.find((m) => m.id === userMessageId);
     const useModel = withModel ?? model;
     if (!msg || !useModel || busy || !selectedId) return;
-    if (withModel && withModel !== model) setModel(withModel);
+    if (withModel) useModelHere(withModel);
     setError(null);
     scroll.pin();
     const content = text ?? msg.content;
@@ -1836,7 +1879,7 @@ export default function App() {
     // A retry sends what was sent. An edit can add a mention or drop one.
     const again = async () => {
       const sent = text === undefined ? files : await collectMentions(content, files, mentionSource, false);
-      await run.resend(userMessageId, withModel ?? turn.model, content, turn.useTools, msg.images ?? [], sent, turn.guest);
+      await run.resend(userMessageId, withModel ?? turn.model, content, turn.useTools, msg.images ?? [], sent, turn.guest, withModel ? false : turn.auto);
     };
     withGuest(selectedId, turn.who, again())
       .catch((e) => setError(String(e)))
@@ -2316,7 +2359,7 @@ export default function App() {
         hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName].filter(Boolean).join(" · "),
         icon: m.key === model ? <CheckIcon /> : <MemoryIcon />,
         keywords: m.backendName,
-        run: () => setModel(m.key),
+        run: () => pickModel(m.key),
       })),
       ...panels.map((p) => ({
         id: `panel-${p.plugin}-${p.id}`,
@@ -2534,7 +2577,7 @@ export default function App() {
                   : profile
                     ? `Ask ${profile.name}…`
                     : "Ask anything, or type @ to bring in a file or an assistant"
-                : `Message ${profile?.name ?? modelName(model)}`
+                : `Message ${profile?.name ?? auto ? "Pip" : modelName(model)}`
         }
         variant={empty ? "home" : "chat"}
         modelControl={
@@ -2552,7 +2595,7 @@ export default function App() {
               onLibrary={(id) => setProfilesOpen({ start: id, tab: "library" })}
             />
             <ComposerModelButton
-              name={model ? modelName(model) : "Choose a model"}
+              name={!model ? "Choose a model" : !auto ? modelName(model) : empty ? "Auto" : `Auto · ${modelName(model)}`}
               disabled={busy}
               onClick={(el) => setModelAnchor(el)}
             />
@@ -2592,7 +2635,7 @@ export default function App() {
                   .catch((e: unknown) => setError(String(e)));
               }}
               alternative={visionAlt ? modelName(visionAlt.key) : null}
-              onSwitch={() => visionAlt && setModel(visionAlt.key)}
+              onSwitch={() => visionAlt && pickModel(visionAlt.key)}
               onFind={
                 visionAlt === null
                   ? () => {
@@ -2696,7 +2739,7 @@ export default function App() {
           loading={modelsLoading}
           reachable={backendNames.filter((name) => !unreachable.includes(name))}
           onRefresh={loadModels}
-          onUseModel={setModel}
+          onUseModel={pickModel}
           onOpenSettings={() => openSettings("models")}
           autoStart={!welcomeAsked}
           data={
@@ -2903,6 +2946,7 @@ export default function App() {
             {section === "chat" && view === "chat" && !pageProject && !empty && (
               <ModelPill
                 model={model}
+                auto={auto}
                 models={models}
                 busy={!!run.streamingText}
                 rate={rate}
@@ -3534,6 +3578,8 @@ export default function App() {
                     handoff={run.handoff}
                     onHandoff={() => run.handoff && sendAs(run.handoff.to, run.stuck ? STRONGER_PROMPT : HANDOFF_PROMPT)}
                     onDeclineHandoff={run.declineHandoff}
+                    autoPicks={run.autoPicks}
+                    onAnswerWith={(id, key) => resendTurn(id, undefined, key)}
                     maxSteps={run.maxSteps}
                     quiet={!!recipeView}
                     onContinue={continueRun}
@@ -3635,7 +3681,8 @@ export default function App() {
         models={models}
         value={model}
         onClose={() => setModelAnchor(null)}
-        onPick={setModel}
+        onPick={pickModel}
+        auto={{ on: auto, onPick: () => chooseAuto(true) }}
         onRefresh={loadModels}
         onMore={() => go("explore")}
         onManage={manageModels}

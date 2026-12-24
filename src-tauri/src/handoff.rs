@@ -156,7 +156,7 @@ pub struct Candidate {
 }
 
 /// Billions of parameters from a server's label, such as "7.6B" or "596.05M".
-fn billions(label: &str) -> Option<f64> {
+pub(crate) fn billions(label: &str) -> Option<f64> {
     let label = label.trim();
     let unit = label.chars().last()?;
     let number: f64 = label[..label.len() - unit.len_utf8()].trim().parse().ok()?;
@@ -273,7 +273,7 @@ fn candidate(
 }
 
 /// Ollama's list doesn't say which models only embed text, but their names do.
-fn can_chat(m: &ModelEntry) -> bool {
+pub(crate) fn can_chat(m: &ModelEntry) -> bool {
     m.capabilities.embeddings != Some(true)
         && m.capabilities.chat != Some(false)
         && !m.name.to_lowercase().contains("embed")

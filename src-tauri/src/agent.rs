@@ -38,6 +38,9 @@ use crate::verify::{self, VerifyAction, VerifyState};
 pub enum ChatEvent {
     #[serde(rename_all = "camelCase")]
     Started { user_message: Message },
+    /// Pip picked the model for this message, and why. Sent before it loads.
+    #[serde(rename_all = "camelCase")]
+    AutoPicked { pick: crate::auto::Pick },
     /// A chunk of the assistant's text for the turn in progress.
     Delta { text: String },
     /// A chunk of reasoning hidden from the answer. The UI folds it.
@@ -8663,6 +8666,78 @@ mod tests {
             .filter(|s| s.kind == "handoff")
             .map(|s| s.title)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn auto_picks_a_model_answers_on_it_and_tells_why() {
+        let (state, conv, seen) =
+            handoff_state(vec![text_reply("It says hello."), text_reply("Again.")]).await;
+        let log = Mutex::new(Vec::new());
+        let on_event = |e: ChatEvent| {
+            log.lock().unwrap().push(serde_json::to_value(e).unwrap());
+            Ok(())
+        };
+        let request = |model: &str| RunArgs {
+            use_tools: false,
+            ..ask(&conv, model)
+        };
+        // The box still named another model. Auto doesn't go by it.
+        crate::auto::run(&state, request("m"), Some(true), &on_event)
+            .await
+            .unwrap();
+        let picked = events_named(&log, "autoPicked");
+        let pick = &picked[0]["data"]["pick"];
+        let model = pick["model"].as_str().unwrap().to_string();
+        assert_ne!(model, "ollama::huge", "it doesn't fit");
+        let considered = pick["considered"].as_array().unwrap();
+        assert_eq!(considered.len(), 3, "the embedding model can't chat");
+        let sent: Value = serde_json::from_str(seen.lock().unwrap().last().unwrap()).unwrap();
+        assert_eq!(
+            format!("ollama::{}", sent["model"].as_str().unwrap()),
+            model
+        );
+        let names: Vec<String> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e["event"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names[..2], ["started", "autoPicked"]);
+        {
+            let conn = state.db.lock().unwrap();
+            let kept = crate::auto::for_chat(&conn, &conv).unwrap();
+            let first = &db::list_messages(&conn, &conv).unwrap()[0];
+            assert_eq!(kept[0].message_id, first.id);
+            let steps = crate::trace::latest_for_conversation(&conn, &conv)
+                .unwrap()
+                .unwrap()
+                .steps;
+            assert!(steps.iter().any(|s| s.kind == "auto"), "Runs says so too");
+        }
+        // A model a person picks is used as it is, with a note beside it.
+        crate::auto::run(&state, request("ollama::m"), Some(false), &on_event)
+            .await
+            .unwrap();
+        let sent: Value = serde_json::from_str(seen.lock().unwrap().last().unwrap()).unwrap();
+        assert_eq!(sent["model"], "m");
+        assert_eq!(events_named(&log, "autoPicked").len(), 1);
+        let conn = state.db.lock().unwrap();
+        assert_eq!(crate::auto::notes(&conn).unwrap().messages, 1);
+        assert_eq!(crate::auto::for_chat(&conn, &conv).unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn auto_without_any_model_says_so_and_saves_nothing() {
+        let (url, _) = fake_ollama_with(vec![], Some(serde_json::json!([]))).await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None)
+            .unwrap()
+            .id;
+        let sink = |_: ChatEvent| Ok(());
+        let failed = crate::auto::run(&state, ask(&conv, "m"), Some(true), &sink).await;
+        assert!(failed.unwrap_err().to_string().contains("Model hub"));
+        let conn = state.db.lock().unwrap();
+        assert!(db::list_messages(&conn, &conv).unwrap().is_empty());
     }
 
     fn stuck_replies() -> Vec<String> {

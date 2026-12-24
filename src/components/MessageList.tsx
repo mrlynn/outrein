@@ -4,7 +4,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import WorkIcon from "@mui/icons-material/HandymanOutlined";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type ApprovalHint, type Decision, type Handoff, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
+import { modelName, type ApprovalHint, type AutoPick, type Decision, type Handoff, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
 import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel, splitThink } from "./MessageBubble";
 import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
@@ -14,6 +14,7 @@ import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { INTERRUPTED_STEP } from "../recipes/types";
+import { AutoNote, worthSaying } from "./AutoNote";
 import { HandoffNote } from "./HandoffNote";
 import { StuckNote, type StuckActions } from "./StuckNote";
 import { ChatPip, type ChatPose } from "../art/PipScene";
@@ -39,6 +40,10 @@ interface Props {
   handoff?: Handoff | null;
   onHandoff?: () => void;
   onDeclineHandoff?: () => void;
+  /** The models Pip picked, on Auto. Each is told under its message when it is news. */
+  autoPicks?: AutoPick[];
+  /** Answers a message again with a model the person names. */
+  onAnswerWith?: (userMessageId: string, model: string) => void;
   /** Sends a short message so the agent picks up where it stopped. */
   onContinue?: () => void;
   error?: string | null;
@@ -353,6 +358,8 @@ export function MessageList({
   handoff,
   onHandoff,
   onDeclineHandoff,
+  autoPicks = [],
+  onAnswerWith,
   onContinue,
   error,
   turnEdits = [],
@@ -383,6 +390,7 @@ export function MessageList({
   const lastUser = messages.reduce((n, m, i) => (m.role === "user" ? i : n), -1);
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
   const ends = turnEnds(messages);
+  const told = worthSaying(autoPicks, messages);
   const versionOf = new Map(versions.map((v) => [v.turnId, v]));
   const lastEnd = Math.max(-1, ...ends.keys());
   const groupAt = new Map<number, { name: string; end: number }>();
@@ -495,6 +503,13 @@ export function MessageList({
                 divergeLabel={divergence?.messageId === m.id ? divergence.label : undefined}
                 onEdit={m.role === "user" && onEdit ? (text) => onEdit(m.id, text) : undefined}
                 editDisabled={busy}
+              />
+            )}
+            {told.has(m.id) && (
+              <AutoNote
+                pick={told.get(m.id)!}
+                loading={busy && i === messages.length - 1 && !streamingText && !streamingThink}
+                onAnswerWith={onAnswerWith && !busy ? (model) => onAnswerWith(m.id, model) : undefined}
               />
             )}
             {groupAt.has(i) && !hideCalls && (

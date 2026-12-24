@@ -22,7 +22,8 @@ pub fn record(
         (p, e) => Some((p.unwrap_or(0) + e.unwrap_or(0)) / 1_000_000),
     };
     conn.execute(
-        "INSERT INTO usage (conversation_id, model, prompt_tokens, output_tokens, model_ms, wall_ms, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO usage (conversation_id, model, prompt_tokens, output_tokens, model_ms, wall_ms, created_at, load_ms, prompt_ms, output_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             conversation,
             model,
@@ -31,9 +32,73 @@ pub fn record(
             model_ms.map(|n| n as i64),
             wall_ms as i64,
             db::now(),
+            stats.load_duration.map(|ns| (ns / 1_000_000) as i64),
+            stats.prompt_eval_duration.map(|ns| (ns / 1_000_000) as i64),
+            stats.eval_duration.map(|ns| (ns / 1_000_000) as i64),
         ],
     )?;
     Ok(())
+}
+
+/// How a model has run on this Mac lately, from real chats.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Pace {
+    /// Steps with a known writing speed.
+    pub steps: u32,
+    /// Seconds to load it, the middle of its last loads.
+    pub load_seconds: Option<f64>,
+    /// Tokens a second, reading and writing.
+    pub reads: Option<f64>,
+    pub writes: Option<f64>,
+}
+
+impl Pace {
+    /// It has run at a usable speed often enough to say it fits this Mac,
+    /// whatever its size suggests.
+    pub fn runs_well(&self) -> bool {
+        self.steps >= 3 && self.writes.is_some_and(|tps| tps >= 8.0)
+    }
+}
+
+fn middle(mut values: Vec<f64>) -> Option<f64> {
+    values.sort_by(f64::total_cmp);
+    values.get(values.len() / 2).copied()
+}
+
+/// Servers report a load of a few milliseconds for a model that was in memory.
+const REAL_LOAD_MS: i64 = 500;
+/// Too short a prompt or reply says little about speed.
+const ENOUGH_TOKENS: i64 = 16;
+/// Steps looked back on.
+const LATELY: i64 = 30;
+
+pub fn pace(conn: &Connection, model: &str) -> AppResult<Pace> {
+    let recent = |sql: &str, least: i64| -> AppResult<Vec<f64>> {
+        let mut st = conn.prepare_cached(sql)?;
+        let rows = st.query_map(params![model, least, LATELY], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    };
+    let loads = recent(
+        "SELECT load_ms / 1000.0 FROM usage WHERE model = ?1 AND load_ms >= ?2 ORDER BY id DESC LIMIT ?3",
+        REAL_LOAD_MS,
+    )?;
+    // Right after a load nothing is remembered, so the whole prompt was read.
+    let reads = recent(
+        "SELECT prompt_tokens * 1000.0 / prompt_ms FROM usage
+         WHERE model = ?1 AND prompt_tokens >= ?2 AND prompt_ms > 0 AND load_ms >= 500 ORDER BY id DESC LIMIT ?3",
+        ENOUGH_TOKENS,
+    )?;
+    let writes = recent(
+        "SELECT output_tokens * 1000.0 / output_ms FROM usage
+         WHERE model = ?1 AND output_tokens >= ?2 AND output_ms > 0 ORDER BY id DESC LIMIT ?3",
+        ENOUGH_TOKENS,
+    )?;
+    Ok(Pace {
+        steps: writes.len() as u32,
+        load_seconds: middle(loads),
+        reads: middle(reads),
+        writes: middle(writes),
+    })
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -193,6 +258,30 @@ pub fn breakdown(conn: &Connection, project: &str) -> AppResult<Breakdown> {
 mod tests {
     use super::*;
     use crate::projects;
+
+    #[test]
+    fn pace_is_the_middle_of_what_was_measured() {
+        let conn = db::open_in_memory().unwrap();
+        assert_eq!(pace(&conn, "m").unwrap(), Pace::default());
+        let step = |load_ms: u64, out_ms: u64| TurnStats {
+            load_duration: Some(load_ms * 1_000_000),
+            prompt_eval_count: Some(1_000),
+            prompt_eval_duration: Some(2_000_000_000),
+            eval_count: Some(100),
+            eval_duration: Some(out_ms * 1_000_000),
+            ..Default::default()
+        };
+        // Loaded once, slowly. After that the server reports next to nothing.
+        for (load, out) in [(12_000, 2_000), (3, 2_000), (4, 50_000)] {
+            record(&conn, "c", "m", &step(load, out), 1).unwrap();
+        }
+        let p = pace(&conn, "m").unwrap();
+        assert_eq!(p.load_seconds, Some(12.0));
+        assert_eq!((p.reads, p.writes, p.steps), (Some(500.0), Some(50.0), 3));
+        assert!(p.runs_well());
+        assert!(!Pace { steps: 2, ..p }.runs_well());
+        assert_eq!(pace(&conn, "other").unwrap().steps, 0);
+    }
 
     #[test]
     fn sums_steps_of_chats_in_the_project() {

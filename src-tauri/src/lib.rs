@@ -2,6 +2,7 @@ mod activity;
 mod agent;
 pub mod art;
 mod attach;
+mod auto;
 mod backend;
 mod backup;
 mod bakeoff;
@@ -108,6 +109,7 @@ mod releases;
 pub mod rename;
 mod repo_map;
 mod repro;
+mod roster;
 mod router;
 mod rules;
 mod runtime;
@@ -257,6 +259,15 @@ async fn list_models(state: State<'_, AppState>) -> AppResult<backend::ModelList
 }
 
 pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::ModelList> {
+    models_within(state, std::time::Duration::from_secs(12)).await
+}
+
+/// The models of every server that answers in time. The others are listed as
+/// unreachable, so one slow server never holds up a message for long.
+pub(crate) async fn models_within(
+    state: &AppState,
+    limit: std::time::Duration,
+) -> AppResult<backend::ModelList> {
     let configs = backend::load(&state.db.lock().unwrap())?;
     let budget = {
         let conn = state.db.lock().unwrap();
@@ -276,19 +287,25 @@ pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::
         .map(|c| c.id.clone())
         .collect();
     let (mut list, groups) = tokio::join!(
-        backend::list_all(configs),
+        backend::list_within(configs.clone(), limit),
         futures_util::future::join_all(ollama.into_iter().map(|cfg| async move {
-            match ollama::Ollama::new(&cfg.base_url).ps().await {
-                Ok(models) => models
+            match tokio::time::timeout(limit, ollama::Ollama::new(&cfg.base_url).ps()).await {
+                Ok(Ok(models)) => models
                     .into_iter()
                     .map(|model| (cfg.id.clone(), model))
                     .collect::<Vec<_>>(),
-                Err(_) => Vec::new(),
+                _ => Vec::new(),
             }
         }))
     );
     let running: Vec<_> = groups.into_iter().flatten().collect();
     backend::annotate_runtime(&mut list, &ollama_ids, &running, budget);
+    let on_this_mac: std::collections::HashSet<String> = configs
+        .iter()
+        .filter(|c| c.is_on_this_mac())
+        .map(|c| c.id.clone())
+        .collect();
+    roster::correct_fit(&state.db.lock().unwrap(), &mut list, &on_this_mac, budget)?;
     let mut windows = state.ctx_windows.lock().unwrap();
     windows.retain(|key, _| {
         !refreshed_ids
@@ -5280,25 +5297,46 @@ async fn send_message(
     attachments: Option<Vec<attach::Attachment>>,
     // Who answers this message instead of the chat's assistant; "" is Pip.
     guest: Option<String>,
+    // True lets Pip pick the model and puts the chat on Auto. False takes it
+    // off. Absent, `model` answers this once and the chat stays as it was.
+    auto: Option<bool>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     let chat = conversation_id.clone();
-    let run = agent::run(
-        &state,
-        agent::RunArgs {
-            conversation_id,
-            model,
-            content,
-            use_tools,
-            images: images.unwrap_or_default(),
-            attachments: attachments.unwrap_or_default(),
-        },
-        &on_event,
-    );
+    let args = agent::RunArgs {
+        conversation_id,
+        model,
+        content,
+        use_tools,
+        images: images.unwrap_or_default(),
+        attachments: attachments.unwrap_or_default(),
+    };
+    let run = Box::pin(async {
+        if let Some(on) = auto {
+            db::set_auto_model(&state.db.lock().unwrap(), &chat, on)?;
+        }
+        auto::run(&state, args, auto, &on_event).await
+    });
     match guest {
         Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,
         None => run.await,
     }
+}
+
+/// The models Pip picked in a chat, and why.
+#[tauri::command]
+fn auto_choices(state: State<AppState>, conversation_id: String) -> AppResult<Vec<auto::Pick>> {
+    auto::for_chat(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[tauri::command]
+fn get_auto_care(state: State<AppState>) -> AppResult<auto::Care> {
+    auto::care(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_auto_care(state: State<AppState>, care: auto::Care) -> AppResult<auto::Care> {
+    auto::set_care(&state.db.lock().unwrap(), care)
 }
 
 fn budget_of(state: &AppState) -> Option<u64> {
@@ -7477,6 +7515,9 @@ pub fn run() {
             revert_turn,
             list_messages,
             send_message,
+            auto_choices,
+            get_auto_care,
+            set_auto_care,
             cancel_generation,
             respond_tool_call,
             respond_plan,
