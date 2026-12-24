@@ -749,6 +749,19 @@ fn pick_root(workspace: &Path, extra: &[PathBuf], path: Option<&str>) -> (PathBu
     (workspace.to_path_buf(), false)
 }
 
+/// Models told their folder's full path sometimes repeat it without the first
+/// slash. Taken as relative, `Users/dana/chat/todo.html` would land folders
+/// deep, while the model says it is done. A short path, or one whose first
+/// folder is really there, is left alone: `/src` may hold a `src`.
+fn missing_first_slash(workspace: &Path, root: &Path, rel: &Path) -> Option<PathBuf> {
+    let first = rel.components().next()?;
+    if workspace.components().count() < 4 || root.join(first).exists() {
+        return None;
+    }
+    let whole = Path::new("/").join(rel);
+    (whole.starts_with(workspace) || whole.starts_with(root)).then_some(whole)
+}
+
 /// Resolves `rel` against `workspace`, refusing anything that would land outside it,
 /// whether through `..`, an absolute path, or a symlink.
 pub fn resolve(workspace: &Path, rel: &str) -> Result<PathBuf, String> {
@@ -758,6 +771,8 @@ pub fn resolve(workspace: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     let joined = if rel_path.is_absolute() {
         rel_path.to_path_buf()
+    } else if let Some(whole) = missing_first_slash(workspace, &root, rel_path) {
+        whole
     } else {
         root.join(rel_path)
     };
@@ -1641,6 +1656,24 @@ mod tests {
         .await;
         assert!(!created.ok);
         assert!(created.content.contains("write_file"));
+    }
+
+    #[test]
+    fn a_folder_path_without_its_first_slash_still_means_the_folder() {
+        let ws = tmp().join("chats").join("one");
+        std::fs::create_dir_all(&ws).unwrap();
+        let root = ws.canonicalize().unwrap();
+        let bare = ws.to_str().unwrap().trim_start_matches('/').to_string();
+        let page = resolve(&ws, &format!("{bare}/todo.html")).unwrap();
+        assert_eq!(page, root.join("todo.html"));
+        // It opens no way out.
+        assert!(resolve(&ws, &format!("{bare}/../../x")).is_err());
+        assert!(resolve(&ws, &format!("{bare}-other/x")).is_ok_and(|p| p.starts_with(&root)));
+        // A folder that is really there wins.
+        let first = bare.split('/').next().unwrap();
+        std::fs::create_dir_all(ws.join(first)).unwrap();
+        let inside = resolve(&ws, &format!("{bare}/todo.html")).unwrap();
+        assert_eq!(inside, root.join(&bare).join("todo.html"));
     }
 
     #[tokio::test]
