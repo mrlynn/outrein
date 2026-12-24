@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest a change to Outrein.
+title: ""
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem first, then the change. Outrein stays local: chats, models, and files stay on this Mac unless a tool you allowed reaches the network.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should Outrein do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried instead?
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Chat and agents
+        - Models and the Model Lab
+        - Recipes
+        - Activity, memory, or context
+        - Import, backup, or first run
+        - Site or docs
+        - Other
+    validations:
+      required: true

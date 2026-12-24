@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/mrlynn/outrein/discussions
+    about: Ask how something works, share a recipe, or report how a model behaved. Discussions need to be enabled on the repository.
+  - name: Documentation
+    url: https://outrein.com/docs
+    about: Install, first run, import, recipes, and the rest of the app.

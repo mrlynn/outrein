@@ -39,6 +39,9 @@ export function Footer({ weatherCredit = true }: { weatherCredit?: boolean } = {
         </Typography>
         <Box sx={{ flex: 1 }} />
         <Link href="/about" underline="hover" sx={{ color: "inherit" }}>About</Link>
+        <Link href="/contribute" underline="hover" sx={{ color: "inherit" }}>
+          Contribute
+        </Link>
         <Link href="/docs" underline="hover" sx={{ color: "inherit" }}>
           Docs
         </Link>

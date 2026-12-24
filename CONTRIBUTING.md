@@ -1,0 +1,108 @@
+# Contributing to Outrein
+
+Thanks for helping. Outrein is a native Mac app for open-weight local models: a chat, an agent harness, and a place to see how a model actually behaves on this machine. Small, well-tested changes are welcome.
+
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Questions belong in [GitHub Discussions](https://github.com/mrlynn/outrein/discussions) once they are enabled; until then, open an issue.
+
+## Dev setup
+
+You need macOS 13 or later, [Node 22+](https://nodejs.org), [Rust](https://rustup.rs) (stable), and Xcode Command Line Tools (`xcode-select --install`). A model server helps for a real chat: the built-in engine, [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), MLX, or another OpenAI-compatible server.
+
+```sh
+git clone https://github.com/mrlynn/outrein.git
+cd outrein
+npm install
+npm run tauri dev
+```
+
+The marketing site lives in `site/`:
+
+```sh
+cd site
+npm install
+npm run dev        # http://localhost:3000
+```
+
+The database for a development build is the same as a release build: `~/Library/Application Support/com.outrein.app/outrein.db`. Use a spare macOS user, or **Start fresh** after a backup, if you need a clean first run. See [docs/backup.md](docs/backup.md).
+
+## Tests
+
+From the repo root:
+
+```sh
+npm run build                                       # type-check + bundle the UI
+npm test                                            # Vitest
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml     # needs python3
+```
+
+Site:
+
+```sh
+cd site
+npm run build
+```
+
+Recipe gallery, if you touched `gallery/`:
+
+```sh
+npm run gallery:check
+```
+
+CI on Linux runs the frontend build, Vitest, the bench self-test, `cargo fmt`, Clippy, `cargo test`, and the gallery check. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+### macOS CI and the `mac-ci` label
+
+Linux CI builds the Rust code with macOS-only modules switched off by `cfg`. Those paths are checked on macOS by [`.github/workflows/macos.yml`](.github/workflows/macos.yml):
+
+- nightly, if `main` changed in the last day
+- by hand from the Actions tab
+- on a pull request that carries the **`mac-ci`** label (and on later pushes while the label stays on)
+
+Add **`mac-ci`** when you change macOS-only code: computer use, the menu bar, the keychain, Seatbelt, Listen, or anything behind `cfg(target_os = "macos")`. Helpers used only by tests still have to compile on Linux.
+
+## Database migrations
+
+Schema changes live in `MIGRATIONS` in [`src-tauri/src/db.rs`](src-tauri/src/db.rs). The current version is `PRAGMA user_version`, which equals the number of applied entries.
+
+- Append a new migration. Do not edit a migration that has already shipped.
+- Number it as the next `vN` in the comment (`v52` is the latest on `main` as of this writing; check the file).
+- Keep older rows readable. Prefer new tables or additive columns.
+- Add a test that opens an old file with `migrate_to` and checks that existing data still reads.
+
+Settings that fit in the `settings` table as JSON often need no migration. Say so in the pull request if you skip one.
+
+## Design system
+
+The app uses one visual language: spacing, type, radii, color, and motion. Read [docs/design/system.md](docs/design/system.md) before changing UI. Tokens are in `src/design/tokens.ts` and `src/styles/native.css`. Shared pieces are in `src/components/design.tsx`. The screen audit is [docs/design/audit.md](docs/design/audit.md).
+
+Match light and dark. Prefer a token when a spacing, type, radius, or width value already exists.
+
+## Gallery recipes
+
+A recipe is JSON and Markdown. It never carries code. To share one:
+
+1. Make it in Outrein, or write the folder by hand.
+2. Give it an id that is not a built-in id. `gallery.your-name` is a good pattern.
+3. Put the folder in `gallery/your-recipe/`.
+4. Set `author` in `recipe.json` to your GitHub handle.
+5. Run `npm run gallery:build`.
+6. Open a pull request with the folder, the packed `.outrein-recipe` file, and `index.json`.
+
+Full notes: [gallery/README.md](gallery/README.md). You can also open a [recipe submission](https://github.com/mrlynn/outrein/issues/new?template=recipe.yml) issue if you want feedback before the pull request.
+
+## Commit style
+
+Recent commits on `main` use a short sentence in the imperative, with no conventional-commit prefix:
+
+- `Add an Activity screen for long-running work`
+- `Keep Auto to models on this Mac`
+
+Say what changed. Do not add `Co-authored-by` trailers. Do not commit personal chats, exports, backups, or API keys.
+
+## Pull requests
+
+Use the pull request template. Include tests, light and dark screenshots for UI, and a README or docs update when the change is user-facing. Keep personal content out of screenshots and fixtures.
+
+Starter tasks, with file paths and acceptance criteria, are in [docs/community/good-first-issues.md](docs/community/good-first-issues.md).

@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in Outrein did not work as documented.
+title: ""
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please leave out personal chats, exports, backups, and API keys.
+        Questions belong in [Discussions](https://github.com/mrlynn/outrein/discussions) once they are enabled.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what Outrein did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: outrein-version
+    attributes:
+      label: Outrein version
+      description: Outrein › About Outrein, or `outrein --version` if the command line tool is installed.
+      placeholder: "0.6.0"
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      placeholder: "15.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Mac chip
+      options:
+        - Apple Silicon
+        - Intel
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: server
+    attributes:
+      label: Model server
+      options:
+        - Built-in engine
+        - Ollama
+        - LM Studio
+        - MLX
+        - oMLX
+        - Other OpenAI-compatible server
+        - Not applicable
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: The model name or `backend::model` key, if a model was involved.
+      placeholder: "ollama::qwen3:8b"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste error text, or attach screenshots. Redact anything personal.
+    validations:
+      required: false
