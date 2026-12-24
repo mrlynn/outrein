@@ -10,6 +10,7 @@ describe("classifyFailure", () => {
 
   it("names a full disk", () => {
     expect(classifyFailure("Needs 5.0 GB free to download x; this Mac has 1.0 GB free.").kind).toBe("disk");
+    expect(classifyFailure("Not enough disk space to finish. macOS was expected to clear some, but didn't free enough.").kind).toBe("disk");
   });
 
   it("names an interrupted download", () => {

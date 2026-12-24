@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::disk;
+
 pub const HUB: &str = "https://huggingface.co";
 const GB: u64 = 1_000_000_000;
 pub const CANCELLED: &str = "cancelled";
@@ -167,7 +169,7 @@ pub struct Download<'a> {
     /// The engine's models folder.
     pub models: &'a Path,
     pub cancel: &'a AtomicBool,
-    /// Free space on the target volume; tests inject it.
+    /// Free space on the target volume (`disk::available`); tests inject it.
     pub free: Option<u64>,
 }
 
@@ -282,6 +284,8 @@ impl Download<'_> {
                     .truncate(have == 0)
                     .open(&part)
                     .map_err(|e| e.to_string())?;
+                disk::make_room(&part, self.cancel).await?;
+                let mut since_look = 0;
                 let mut stream = res.bytes_stream();
                 while let Some(chunk) = stream.next().await {
                     if self.cancel.load(Ordering::Relaxed) {
@@ -290,10 +294,15 @@ impl Download<'_> {
                     let chunk =
                         chunk.map_err(|e| format!("Download of {} broke off: {e}", file.path))?;
                     out.write_all(&chunk)
-                        .map_err(|e| format!("Could not write {}: {e}", file.path))?;
+                        .map_err(|e| disk::write_error(&file.path, &e))?;
                     hasher.update(&chunk);
                     have += chunk.len() as u64;
                     done += chunk.len() as u64;
+                    since_look += chunk.len() as u64;
+                    if since_look >= disk::CHECK_EVERY {
+                        since_look = 0;
+                        disk::make_room(&part, self.cancel).await?;
+                    }
                     if last_report.elapsed() >= Duration::from_millis(250) {
                         last_report = Instant::now();
                         let secs = started.elapsed().as_secs_f64().max(0.001);
