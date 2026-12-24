@@ -88,6 +88,8 @@ import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
 import { MemoryView } from "./components/MemoryView";
+import { ActivityView } from "./components/ActivityView";
+import { QuitConfirm } from "./components/QuitConfirm";
 import { ContextInspector } from "./components/ContextInspector";
 import type { ContextChip, ContextRecord } from "./api";
 import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
@@ -100,7 +102,7 @@ import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
+import type { ActivityNeed, ActivityRecord, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
@@ -115,7 +117,7 @@ import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/set
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
 import type { SettingsTab } from "./components/SettingsDialog";
-import { notify, notificationBody, notifyEnabled } from "./notify";
+import { listenForNoticeOpen, notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
 import { RunningBadge, RunningNow } from "./components/RunningNow";
@@ -575,6 +577,8 @@ export default function App() {
   const [runningOpen, setRunningOpen] = useState(false);
   const runningCount = useActivityCount();
   useActivityUpdates(runningOpen);
+  const [activityBadge, setActivityBadge] = useState(0);
+  const [quitJobs, setQuitJobs] = useState<Job[] | null>(null);
   useEffect(() => engineDownload.onFinish(() => void loadModels()), [loadModels]);
 
   const loadConversations = useCallback(async () => {
@@ -595,16 +599,16 @@ export default function App() {
         if (!notifyEnabled()) return;
         const title = conversationsRef.current.find((c) => c.id === f.conversationId)?.title ?? "Chat";
         if (f.failed) {
-          void notify(title, "The reply stopped with an error.");
+          void notify(title, "The reply stopped with an error.", { chatId: f.conversationId, kind: "chat" });
           return;
         }
         api
           .listMessages(f.conversationId)
           .then((ms) => {
             const last = [...ms].reverse().find((m) => m.role === "assistant" && m.content.trim());
-            void notify(title, last ? notificationBody(last.content) : "The reply is ready.");
+            void notify(title, last ? notificationBody(last.content) : "The reply is ready.", { chatId: f.conversationId, kind: "chat" });
           })
-          .catch(() => void notify(title, "The reply is ready."));
+          .catch(() => void notify(title, "The reply is ready.", { chatId: f.conversationId, kind: "chat" }));
       }),
     [loadConversations],
   );
@@ -633,6 +637,57 @@ export default function App() {
       unlisten.then((f) => f()).catch(() => {});
     };
   }, [loadConversations]);
+
+  // Badge on Activity: unseen finished items, plus anything waiting.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const look = () => {
+      void api
+        .activityFeed()
+        .then((feed) => {
+          if (section === "activity") {
+            return api.activitySeen().then(() => setActivityBadge(feed.needs.length));
+          }
+          setActivityBadge(feed.badge);
+        })
+        .catch(() => {});
+    };
+    look();
+    const t = setInterval(look, 4000);
+    return () => clearInterval(t);
+  }, [section]);
+  useEffect(() => {
+    if (section === "activity" && isTauri()) {
+      void api.activitySeen().then(() => api.activityFeed()).then((feed) => setActivityBadge(feed.needs.length)).catch(() => {});
+    }
+  }, [section]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlistenQuit = listen<Job[]>("quit-confirm", (e) => setQuitJobs(e.payload));
+    const unlistenDone = listen<ActivityRecord[]>("activity-finished", (e) => {
+      if (document.hasFocus()) return;
+      if (!notifyEnabled()) return;
+      for (const item of e.payload) {
+        if (item.kind === "chat" || item.kind === "goal" || item.kind === "recipe") continue;
+        const body = item.outcome === "failed" || item.outcome === "interrupted" ? item.reason || item.summary : item.summary;
+        void notify(item.title, body, { activityId: item.id, chatId: item.chatId, kind: item.kind });
+      }
+    });
+    const stopNotice = listenForNoticeOpen((target) => {
+      void getCurrentWindow().show().catch(() => {});
+      if (target.chatId) {
+        void loadConversations().then(() => setOpenRequest(target.chatId ?? null));
+        return;
+      }
+      go("activity");
+    });
+    return () => {
+      unlistenQuit.then((f) => f()).catch(() => {});
+      unlistenDone.then((f) => f()).catch(() => {});
+      void stopNotice.then((f) => f());
+    };
+  }, [go, loadConversations]);
   // A call that ended on its own, or never got going, says why.
   const onListenEnd = useCallback(
     (end: ListenEnd) => {
@@ -1042,6 +1097,8 @@ export default function App() {
             ? "Runs"
             : section === "recipes"
               ? "Recipes"
+            : section === "activity"
+              ? "Activity"
             : view === "compare"
               ? (current?.title ?? "New Comparison")
               : view === "bakeoff"
@@ -1270,6 +1327,7 @@ export default function App() {
   const openJob = (job: Job) => {
     switch (job.kind) {
       case "chat":
+      case "recipe":
       case "goal":
       case "call":
         // A chat from a terminal may be newer than the list.
@@ -1297,9 +1355,72 @@ export default function App() {
       case "lab":
         openLab();
         return;
-      default:
+      case "import":
+        go("activity");
+        return;
+      case "backup":
+        setSettingsOpen(true);
+        return;
+      case "kits":
+      case "probes":
+      case "bakeoff":
+      case "recall":
+      case "prove":
+      case "fitness":
+      case "index":
+      case "quickAsk":
+      case "listenDownload":
         go("test");
+        return;
+      default: {
+        const _never: never = job.kind;
+        return _never;
+      }
     }
+  };
+
+  const openNeed = (item: ActivityNeed) => {
+    if (item.kind === "sleep") {
+      openJournal();
+      return;
+    }
+    if (item.chatId) {
+      void loadConversations().then(() => setOpenRequest(item.chatId));
+      return;
+    }
+    go("activity");
+  };
+
+  const openDone = (item: ActivityRecord) => {
+    if (item.chatId) {
+      void loadConversations().then(() => setOpenRequest(item.chatId));
+      return;
+    }
+    if (item.kind === "sleep") {
+      openJournal();
+      return;
+    }
+    if (item.kind === "download" || item.kind === "imageDownload") {
+      go("explore");
+      return;
+    }
+    if (item.projectId) {
+      openProject(item.projectId);
+      return;
+    }
+    go("activity");
+  };
+
+  const retryDone = (item: ActivityRecord) => {
+    if (item.kind === "download") {
+      go("explore");
+      return;
+    }
+    if (item.kind === "imageDownload") {
+      openSettings("images");
+      return;
+    }
+    openDone(item);
   };
 
   const openSleepDialog = async () => {
@@ -2273,6 +2394,14 @@ export default function App() {
         },
       },
       {
+        id: "go-activity",
+        section: "Go",
+        title: "Activity",
+        icon: <TimelineIcon />,
+        keywords: "running done needs you history finished download recipe",
+        run: () => go("activity"),
+      },
+      {
         id: "a-welcome",
         section: "Actions",
         title: "Show Welcome…",
@@ -2873,6 +3002,7 @@ export default function App() {
             journalActive={section === "chat" && !!journal}
             onOpenMemory={() => openMemory()}
             memoryActive={section === "chat" && memoryOpen}
+            activityBadge={activityBadge}
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
             onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
@@ -3183,6 +3313,11 @@ export default function App() {
         {seen.includes("runs") && (
           <SectionHost active={!learning && section === "runs"}>
             <InspectorView active={!learning && section === "runs"} focusId={runFocus} focusPair={runPair} onOpenChat={selectChat} />
+          </SectionHost>
+        )}
+        {seen.includes("activity") && (
+          <SectionHost active={!learning && section === "activity"}>
+            <ActivityView onOpenJob={openJob} onOpenNeed={openNeed} onOpenDone={openDone} onRetry={retryDone} />
           </SectionHost>
         )}
         {seen.includes("recipes") && (
@@ -3992,6 +4127,14 @@ export default function App() {
         }}
       />
       <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} status={status} />
+      <QuitConfirm
+        jobs={quitJobs}
+        onStay={() => setQuitJobs(null)}
+        onQuit={() => {
+          setQuitJobs(null);
+          void api.activityAllowQuit();
+        }}
+      />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
       <NewProjectDialog
