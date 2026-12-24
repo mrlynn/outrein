@@ -581,8 +581,6 @@ async fn kit_job(
     cancel: &AtomicBool,
 ) -> AppResult<(Ran, Vec<Miss>)> {
     let ready = job.prepare(attempt);
-    let folder = TempDir::new("job")?;
-    ready.write_files(folder.path())?;
     // Kept out of the workspace, so the job's folder holds only its files.
     let beside = TempDir::new("image")?;
     let image = match &job.image {
@@ -595,19 +593,34 @@ async fn kit_job(
             Some(path)
         }
     };
-    let ran = ask(
-        state,
-        model,
-        &ready.prompt,
-        folder.path(),
-        image.as_deref(),
-        job.max_steps,
-        job.timeout_secs,
-        cancel,
-    )
-    .await?;
-    let missed = ready.grade(folder.path(), &ran.answer);
-    Ok((ran, missed))
+    let folder = if job.no_folder {
+        None
+    } else {
+        Some(TempDir::new("job")?)
+    };
+    let chat = open_chat(state, model, folder.as_ref().map(TempDir::path))?;
+    let result = async {
+        let (place, _) =
+            crate::scratch::effective(&state.db.lock().unwrap(), &state.data_dir, &chat)?;
+        let place = PathBuf::from(place);
+        ready.write_files(&place)?;
+        let ran = ask(
+            state,
+            &chat,
+            model,
+            &ready.prompt,
+            image.as_deref(),
+            job.max_steps,
+            job.timeout_secs,
+            cancel,
+        )
+        .await?;
+        let missed = ready.grade(&place, &ran.answer);
+        Ok((ran, missed))
+    }
+    .await;
+    close_chat(state, &chat);
+    result
 }
 
 #[derive(Deserialize)]
@@ -645,17 +658,20 @@ async fn bench_job(
         .map_err(|e| AppError::Other(format!("bench task {task}: {e}")))?;
     let folder = TempDir::new("job")?;
     copy_dir(&dir.join("fixture"), folder.path())?;
+    let chat = open_chat(state, model, Some(folder.path()))?;
     let ran = ask(
         state,
+        &chat,
         model,
         &spec.prompt,
-        folder.path(),
         None,
         spec.max_steps,
         spec.timeout_secs,
         cancel,
     )
-    .await?;
+    .await;
+    close_chat(state, &chat);
+    let ran = ran?;
     let answers = TempDir::new("answer")?;
     let answer_file = answers.path().join("answer.txt");
     std::fs::write(&answer_file, &ran.answer)?;
@@ -767,39 +783,46 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Sends one prompt through the agent in a chat that is deleted afterwards.
+/// A chat for one job. Without a folder it works in its scratch folder.
+fn open_chat(state: &AppState, model: &str, folder: Option<&Path>) -> AppResult<String> {
+    let folder = folder.map(|f| f.to_string_lossy().into_owned());
+    db::create_job_chat(&state.db.lock().unwrap(), model, folder.as_deref())
+}
+
+fn close_chat(state: &AppState, chat: &str) {
+    let _ = db::delete_conversation(&state.db.lock().unwrap(), chat);
+    crate::scratch::remove(&state.data_dir, chat);
+}
+
+/// Sends one prompt through the agent.
 /// A stop ends the reply too: one job can take ten minutes.
 #[allow(clippy::too_many_arguments)]
 async fn ask(
     state: &AppState,
+    chat: &str,
     model: &str,
     prompt: &str,
-    workspace: &Path,
     image: Option<&Path>,
     max_steps: u32,
     timeout: u64,
     cancel: &AtomicBool,
 ) -> AppResult<Ran> {
-    let folder = workspace.to_string_lossy().into_owned();
-    let chat = db::create_job_chat(&state.db.lock().unwrap(), model, &folder)?;
-    let result = {
-        let job = crate::headless::run_job(state, &chat, model, prompt, image, max_steps, timeout);
+    let run = {
+        let job = crate::headless::run_job(state, chat, model, prompt, image, max_steps, timeout);
         tokio::pin!(job);
         loop {
             tokio::select! {
                 result = &mut job => break result,
                 _ = tokio::time::sleep(Duration::from_millis(250)) => {
                     if cancel.load(Ordering::SeqCst)
-                        && let Some(flag) = state.running.lock().unwrap().get(&chat)
+                        && let Some(flag) = state.running.lock().unwrap().get(chat)
                     {
                         flag.store(true, Ordering::SeqCst);
                     }
                 }
             }
         }
-    };
-    let _ = db::delete_conversation(&state.db.lock().unwrap(), &chat);
-    let run = result?;
+    }?;
     let ending = if run["timedOut"] == true {
         Some(Ending::Timeout)
     } else if run["looping"] == true {

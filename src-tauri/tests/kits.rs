@@ -105,6 +105,32 @@ fn runs_a_job_on_the_tiny_model_and_carries_on() {
     let saved: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["trials"].as_array().unwrap().len(), 1, "{saved}");
 
+    // A first chat has no folder. Its scratch folder goes when the job is done.
+    let first_day = data.join("first-day");
+    let output = outrein(
+        &data,
+        &[
+            "kits",
+            "run",
+            "-m",
+            "engine::tiny",
+            "-k",
+            "starter",
+            "-j",
+            "hello",
+            "--repeats",
+            "1",
+            "--out",
+            first_day.to_str().unwrap(),
+        ],
+    );
+    assert!(output.status.success(), "{}", result(&output));
+    let saved = std::fs::read_to_string(first_day.join("results.json")).unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert!(saved["trials"][0]["error"].is_null(), "{saved}");
+    let left = std::fs::read_dir(data.join("scratch")).map_or(0, |d| d.count());
+    assert_eq!(left, 0);
+
     let report = std::fs::read_to_string(out.join("results.md")).unwrap();
     assert!(report.contains("Writing and communication"), "{report}");
     let chats = result(&outrein(&data, &["list", "chats"]));

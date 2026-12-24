@@ -548,6 +548,17 @@ pub async fn execute_with(
     execute_staged(name, args, workspace, http, shell, None).await
 }
 
+/// Said after a model saves a new text to read. Asked for a recipe or a note,
+/// small models often save it and then only sum it up in the chat, so the
+/// person never sees what they asked for.
+const PROSE_NOTE: &str = ". The user reads your reply, not this file. \
+     If they asked for the text and did not ask for a file, your reply must contain all of it, not a summary.";
+
+fn is_prose(path: &str) -> bool {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str());
+    ext.is_none_or(|e| ["md", "markdown", "txt"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
 pub async fn execute_staged(
     name: &str,
     args: &Value,
@@ -655,14 +666,22 @@ pub async fn execute_in(
             let (Ok(ws), Some(p), Some(content)) = (needs_ws(), str_arg("path"), content) else {
                 return ToolOutput::err("needs a workspace, a `path` and `content`");
             };
+            let mut created = false;
             let res = resolve(ws, p).and_then(|f| {
+                created = !f.exists();
                 if let Some(parent) = f.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
                 std::fs::write(&f, content).map_err(|e| e.to_string())
             });
             match res {
-                Ok(()) => ToolOutput::ok(format!("Wrote {} bytes to {p}", content.len())),
+                Ok(()) => {
+                    let mut said = format!("Wrote {} bytes to {p}", content.len());
+                    if created && is_prose(p) {
+                        said.push_str(PROSE_NOTE);
+                    }
+                    ToolOutput::ok(said)
+                }
                 Err(e) => ToolOutput::err(e),
             }
         }
@@ -1636,6 +1655,14 @@ mod tests {
         )
         .await;
         assert!(w.ok, "{}", w.content);
+        assert!(w.content.contains("not a summary"), "{}", w.content);
+        // Only for a new text to read: not a rewrite, and not code.
+        let other = tmp();
+        for (ws, path) in [(&ws, "notes/hi.md"), (&other, "a.py")] {
+            let args = json!({"path": path, "content": "hello"});
+            let again = execute("write_file", &args, Some(ws), &http).await;
+            assert!(!again.content.contains("not a summary"), "{path}");
+        }
         let r = execute(
             "read_file",
             &json!({"path": "notes/hi.md"}),
