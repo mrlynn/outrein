@@ -111,7 +111,7 @@ const { run, expect, done } = await import(process.env.BENCH_LIB);
 
 Two things in the agent loop came out of the first bench runs:
 
-- **An empty reply gets one more step.** A step that comes back with no text and no tool call (some small models do this, often after thinking) used to end the turn with an empty answer. Now the model gets one more step with a reminder to call a tool or answer. A second empty reply ends the turn as before.
+- **An empty reply gets one more step.** A step that comes back with no text and no tool call (some small models do this, often after thinking) used to end the turn with an empty answer. Now the model gets one more step with a reminder to call a tool or answer. If it had been thinking, it gets that thinking back as notes and answers from them with thinking off, because it has often worked out the whole answer and only failed to write it. A second empty reply with no work in between ends the turn as before.
 - **Every agent step on Ollama has a token cap.** Ollama's default `num_predict` is unlimited, so a model stuck repeating itself could run one step until the whole turn timed out. Agent steps now send `num_predict` 12,288 (room for thinking plus a big file in one call) unless you set your own in the model's settings. Other servers already had a `max_tokens` cap.
 
 ## Adding a task
