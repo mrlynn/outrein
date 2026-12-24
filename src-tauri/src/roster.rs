@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use rusqlite::Connection;
 use serde::Deserialize;
 
-use crate::backend::{ModelEntry, ModelList};
+use crate::backend::{Away, ModelEntry, ModelList};
 use crate::error::AppResult;
 use crate::ollama::VramFit;
 use crate::usage::Pace;
@@ -46,6 +46,8 @@ pub struct Card {
     /// Share of tool calls it got right, measured more than once.
     pub tools: Option<f64>,
     pub pace: Pace,
+    /// Set when using it would send the chat off this Mac.
+    pub away: Option<Away>,
 }
 
 /// Sizes the models on this Mac against its memory. The size alone can be
@@ -106,6 +108,7 @@ pub fn build(conn: &Connection, data_dir: &Path, list: &ModelList) -> AppResult<
                 scores: scores(m, &tested),
                 tools: tools.solid().then(|| tools.rate()),
                 pace: pace_of(conn, &m.key)?,
+                away: m.away,
             })
         })
         .collect()
@@ -243,6 +246,7 @@ mod tests {
             modified_at: None,
             family: None,
             capabilities: Default::default(),
+            away: None,
         }
     }
 

@@ -12160,6 +12160,7 @@ mod tests {
             api_key: None,
             enabled: true,
             builtin: false,
+            auto: false,
         };
         let conv = {
             let conn = state.db.lock().unwrap();
@@ -12248,6 +12249,7 @@ mod tests {
                 api_key: None,
                 enabled: true,
                 builtin: false,
+                auto: false,
             };
             let conv = {
                 let conn = state.db.lock().unwrap();
@@ -12309,6 +12311,7 @@ mod tests {
             api_key: None,
             enabled: true,
             builtin: true,
+            auto: false,
         };
         crate::backend::save(&state.db.lock().unwrap(), &[config]).unwrap();
         crate::context::AUTO_CTX_IN_TESTS

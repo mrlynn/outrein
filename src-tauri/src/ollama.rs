@@ -161,6 +161,12 @@ pub fn is_embedding_capability(capabilities: &[String]) -> bool {
         .any(|c| c.eq_ignore_ascii_case("embedding"))
 }
 
+/// Ollama's own tags for models that run in its cloud: `:cloud`, `:120b-cloud`.
+pub fn named_as_cloud(name: &str) -> bool {
+    name.rsplit_once(':')
+        .is_some_and(|(_, tag)| tag == "cloud" || tag.ends_with("-cloud"))
+}
+
 /// Name heuristic for Ollama builds that omit `capabilities` on `/api/tags`.
 pub fn name_looks_like_embedder(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
@@ -665,7 +671,7 @@ impl RunningModel {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub name: String,
@@ -678,6 +684,9 @@ pub struct ModelInfo {
     pub capabilities: crate::backend::ModelCapabilities,
     #[serde(default)]
     pub loaded: bool,
+    /// Ollama lists it here but runs it on another host.
+    #[serde(default)]
+    pub cloud: bool,
 }
 
 #[derive(Deserialize)]
@@ -694,6 +703,8 @@ struct TagModel {
     details: Option<TagDetails>,
     #[serde(default)]
     modified_at: Option<String>,
+    #[serde(default)]
+    remote_host: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -960,6 +971,7 @@ impl Ollama {
             .models
             .into_iter()
             .map(|m| ModelInfo {
+                cloud: m.remote_host.is_some_and(|h| !h.is_empty()),
                 name: m.name,
                 size: m.size,
                 parameter_size: m.details.as_ref().and_then(|d| d.parameter_size.clone()),

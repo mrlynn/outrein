@@ -1,12 +1,26 @@
 # Auto
 
 On Auto, Pip picks the model for a message from the ones you have. New chats
-start on Auto once you have two or more models that can chat and fit in memory,
-on any server. With one model there is nothing to pick.
+start on Auto once you have two or more models that can chat, fit in memory and
+run on this Mac, on any server. With one model there is nothing to pick.
 
 A model you pick yourself always wins, and new chats keep to it until you
 choose Auto again at the top of the model menu. Chats you already had stay on
 their model, as do projects and assistants with a model of their own.
+
+## Your chats stay on this Mac
+
+Auto only picks models that run on this Mac.
+
+- **A server on another computer**, at home or on the internet, is left alone
+  until you turn on **Let Auto use** it in Settings › Models. Outrein can't tell
+  whose computer an address belongs to, so it asks about them all. Changing the
+  address turns it off again.
+- **Ollama's cloud models** are never picked, even though Ollama lists them
+  beside your own.
+
+You can still pick any of these yourself. If you then turn Auto on in that chat,
+it moves to a model on this Mac.
 
 ## What it knows
 
@@ -49,7 +63,7 @@ for **Balanced**, 180 for **Careful**.
   kit leave a lot to luck, so a kit's score moves a model's overall score only
   part of the way.
 
-No other model is asked, and the message goes nowhere new.
+No other model is asked.
 
 The choice shows under the message when it is news: the first in a chat, a
 change, or a wait for a model to load. **Why this one?** lists what was
@@ -83,6 +97,8 @@ outrein route "Next" --chat CHAT_ID      # as the next message of a chat
 - Memory other apps use isn't counted, and neither is the memory a long chat
   takes.
 - It doesn't learn yet from which answers you kept or asked for again.
+- A server on this Mac that passes messages on to a cloud, such as a proxy, looks
+  like any other server on this Mac.
 - The plain words it looks for are English.
 
 The rules are in `src-tauri/src/auto.rs`, and what is known about each model in

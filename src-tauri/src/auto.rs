@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::agent::ChatEvent;
 use crate::attach::Attachment;
-use crate::backend::ModelList;
+use crate::backend::{Away, ModelList};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::ollama::VramFit;
@@ -238,6 +238,8 @@ fn work(card: &Card, need: &Need) -> f64 {
 /// The rules a model can fail, the first given up last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Bar {
+    /// Privacy, so nothing makes this one give way.
+    Away,
     Sees,
     Length,
     Fit,
@@ -245,6 +247,11 @@ enum Bar {
 }
 
 fn fails(card: &Card, need: &Need, cards: &[Card], budget: Option<u64>) -> Option<(Bar, String)> {
+    match card.away {
+        Some(Away::Server) => return Some((Bar::Away, "It's on another computer".into())),
+        Some(Away::Cloud) => return Some((Bar::Away, "It runs in the cloud".into())),
+        None => {}
+    }
     if need.images && card.sees != Some(true) {
         return Some((Bar::Sees, "Can't see pictures".into()));
     }
@@ -412,6 +419,11 @@ pub fn decide(
                 .and_then(|i| verdicts[i].as_ref())
                 .map(|(bar, _)| *bar);
             match bar {
+                Some(Bar::Away) => (
+                    best,
+                    Reason::Gone,
+                    format!("{name} isn't on this Mac, and Auto keeps your chats here."),
+                ),
                 Some(Bar::Sees) => (
                     best,
                     Reason::Sees,
@@ -677,6 +689,8 @@ fn explain_none(list: &ModelList, need: &Need) -> AppError {
             ),
             None => "Auto found no models. Get one in the Model hub.".into(),
         }
+    } else if list.models.iter().all(|m| m.away.is_some()) {
+        "Auto keeps your chats on this Mac, and none of your models run here. Pick a model yourself, or let Auto use a server in Settings > Models.".into()
     } else if need.images {
         "None of your models can see pictures. Get one that can in the Model hub, or send the message without the picture.".into()
     } else {
@@ -1013,6 +1027,7 @@ mod tests {
             scores: vec![],
             tools: None,
             pace: Pace::default(),
+            away: None,
         }
     }
 
@@ -1053,6 +1068,37 @@ mod tests {
 
     fn choose(cards: &[Card], need: &Need, model: Option<&str>, care: Care) -> Choice {
         decide(cards, need, Underway { model }, care, Some(32 * GB)).unwrap()
+    }
+
+    #[test]
+    fn a_model_off_this_mac_is_never_picked() {
+        for why in [Away::Server, Away::Cloud] {
+            let far = Card {
+                away: Some(why),
+                ..loaded(tested(card("box::far", 0.0), 1.0, 1.0))
+            };
+            let choice = choose(&[far.clone(), small()], &ask(), None, Care::Careful);
+            assert_eq!(choice.name, "small");
+            assert!(choice.considered.iter().any(|c| c.out.is_some()));
+            // Not even to carry on a chat that was there.
+            let choice = choose(
+                &[far.clone(), small()],
+                &ask(),
+                Some("box::far"),
+                Care::Careful,
+            );
+            assert_eq!(
+                (choice.name.as_str(), choice.reason),
+                ("small", Reason::Gone)
+            );
+            assert!(choice.text.contains("isn't on this Mac"));
+            // A model here that is too big is still tried first.
+            let mut huge = card("ollama::huge", 90.0);
+            huge.fit = Some(VramFit::Spill);
+            let choice = choose(&[far.clone(), huge], &ask(), None, Care::Balanced);
+            assert_eq!(choice.name, "huge");
+            assert!(decide(&[far], &ask(), Underway::default(), Care::Balanced, None).is_none());
+        }
     }
 
     #[test]

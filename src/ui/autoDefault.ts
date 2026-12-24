@@ -3,10 +3,10 @@ import type { ModelEntry } from "../api";
 /** What the person last chose for new chats: Auto ("true"), a model ("false"), or nothing yet. */
 const AUTO_KEY = "outrein.autoModel";
 
-/** Installed models Auto could pick for a chat: they hold a conversation and fit this Mac. */
+/** Installed models Auto could pick for a chat: they hold a conversation, fit this Mac and keep the chat on it. */
 export function chatModels(models: ModelEntry[]): ModelEntry[] {
   return models.filter(
-    (m) => m.capabilities?.embeddings !== true && m.capabilities?.chat !== false && !/embed/i.test(m.name) && m.fit !== "spill",
+    (m) => !m.away && m.capabilities?.embeddings !== true && m.capabilities?.chat !== false && !/embed/i.test(m.name) && m.fit !== "spill",
   );
 }
 

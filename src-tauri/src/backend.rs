@@ -41,6 +41,9 @@ pub struct BackendConfig {
     /// Built-in presets can be edited and disabled but not removed.
     #[serde(default)]
     pub builtin: bool,
+    /// The person lets Auto use this server although it isn't on this Mac.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 impl BackendConfig {
@@ -61,6 +64,26 @@ impl BackendConfig {
     }
 }
 
+/// Why Auto leaves a model alone: using it would send the chat off this Mac.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Away {
+    /// Its server is another computer, and nobody has let Auto use it.
+    Server,
+    /// Ollama passes it on to a cloud, whichever computer Ollama is on.
+    Cloud,
+}
+
+fn away(cfg: &BackendConfig, model: &ollama::ModelInfo) -> Option<Away> {
+    if model.cloud || ollama::named_as_cloud(&model.name) {
+        Some(Away::Cloud)
+    } else if cfg.auto || cfg.is_on_this_mac() {
+        None
+    } else {
+        Some(Away::Server)
+    }
+}
+
 fn omlx_preset() -> BackendConfig {
     BackendConfig {
         id: "omlx".into(),
@@ -70,6 +93,7 @@ fn omlx_preset() -> BackendConfig {
         api_key: None,
         enabled: false,
         builtin: true,
+        auto: false,
     }
 }
 
@@ -82,6 +106,7 @@ fn engine_preset() -> BackendConfig {
         api_key: None,
         enabled: true,
         builtin: true,
+        auto: false,
     }
 }
 
@@ -96,6 +121,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             api_key: None,
             enabled: true,
             builtin: true,
+            auto: false,
         },
         BackendConfig {
             id: "lmstudio".into(),
@@ -105,6 +131,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             api_key: None,
             enabled: true,
             builtin: true,
+            auto: false,
         },
         BackendConfig {
             id: "mlx".into(),
@@ -114,6 +141,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             api_key: None,
             enabled: true,
             builtin: true,
+            auto: false,
         },
         omlx_preset(),
     ]
@@ -232,6 +260,8 @@ pub struct ModelEntry {
     /// Model family from the server, used to group the library.
     pub family: Option<String>,
     pub capabilities: ModelCapabilities,
+    /// Set when Auto must not pick it by itself.
+    pub away: Option<Away>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -280,6 +310,7 @@ pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration
                 out.warnings
                     .extend(warnings.into_iter().map(|w| format!("{}: {w}", cfg.name)));
                 out.models.extend(models.into_iter().map(|m| ModelEntry {
+                    away: away(cfg, &m),
                     key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
                     name: m.name,
                     backend_id: cfg.id.clone(),
@@ -385,6 +416,48 @@ mod tests {
         )));
     }
 
+    #[test]
+    fn auto_keeps_to_this_mac_unless_told() {
+        let conn = db::open_in_memory().unwrap();
+        let mut cfg = load(&conn).unwrap().remove(1);
+        let mut model = ollama::ModelInfo {
+            name: "big:70b".into(),
+            ..Default::default()
+        };
+        assert_eq!(away(&cfg, &model), None);
+        for url in [
+            "http://studio.local:11434",
+            "http://192.168.1.20:11434",
+            "http://localhost.example.com/v1",
+            "https://api.example.com/v1",
+            "not an address",
+        ] {
+            cfg.base_url = url.into();
+            cfg.auto = false;
+            assert_eq!(away(&cfg, &model), Some(Away::Server), "{url}");
+            cfg.auto = true;
+            assert_eq!(away(&cfg, &model), None, "{url}");
+        }
+        // Ollama on this Mac hands these on, so allowing a server isn't enough.
+        cfg.base_url = "http://localhost:11434".into();
+        model.cloud = true;
+        assert_eq!(away(&cfg, &model), Some(Away::Cloud));
+        model.cloud = false;
+        for name in ["glm-5:cloud", "gpt-oss:120b-cloud"] {
+            model.name = name.into();
+            assert_eq!(away(&cfg, &model), Some(Away::Cloud), "{name}");
+        }
+        model.name = "cloudy:7b".into();
+        assert_eq!(away(&cfg, &model), None);
+    }
+
+    #[test]
+    fn servers_saved_before_the_auto_switch_start_with_it_off() {
+        let old =
+            r#"{"id":"box","name":"Box","kind":"openai","baseUrl":"http://box/v1","enabled":true}"#;
+        assert!(!serde_json::from_str::<BackendConfig>(old).unwrap().auto);
+    }
+
     #[tokio::test]
     async fn unreachable_backends_are_reported_not_fatal() {
         let list = list_all(vec![BackendConfig {
@@ -395,6 +468,7 @@ mod tests {
             api_key: None,
             enabled: true,
             builtin: false,
+            auto: false,
         }])
         .await;
         assert!(list.models.is_empty());
@@ -417,6 +491,7 @@ mod tests {
             modified_at: None,
             family: None,
             capabilities: ModelCapabilities::default(),
+            away: None,
         }
     }
 
@@ -511,6 +586,7 @@ mod tests {
             api_key: None,
             enabled: true,
             builtin: false,
+            auto: false,
         };
         let list = tokio::time::timeout(std::time::Duration::from_secs(15), list_all(vec![config]))
             .await
