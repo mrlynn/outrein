@@ -18,6 +18,7 @@ import {
   type MachineFacts,
   type ModelEntry,
   type ModelProfile,
+  type LlamaModel,
 } from "../api";
 import { DeviceDetail, DeviceList, pickId, type DevicePick } from "../discover/DeviceList";
 import { HubRows } from "../discover/HubRows";
@@ -57,7 +58,7 @@ interface Props {
   fixtureHub?: HubPage;
   fixtureDevice?: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts };
   /** Models the built-in engine holds, or null without an engine. */
-  fixtureEngine?: string[] | null;
+  fixtureEngine?: LlamaModel[] | null;
   fixtureDetail?: ModelProfile;
   fixtureFingerprint?: FingerprintPlan | null;
   fixtureTuning?: ModelTuning;

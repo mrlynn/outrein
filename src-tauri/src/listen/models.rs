@@ -56,6 +56,7 @@ impl Kind {
             name: self.name().into(),
             repo: repo.into(),
             files: files.iter().map(|f| (*f).to_string()).collect(),
+            for_model: None,
         }
     }
 

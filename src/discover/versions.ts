@@ -1,5 +1,5 @@
 import type { GgufFile, GgufRequest, ModelProfile, VramFit } from "../api";
-import { ggufRequestFor, requestBytes } from "../ui/engineGguf";
+import { ggufRequestFor, lacksTable, requestBytes } from "../ui/engineGguf";
 
 const GB = 1024 ** 3;
 
@@ -14,6 +14,8 @@ export interface Version {
   /** Everything the download fetches: all shards, and the vision file when there is one. */
   bytes: number | null;
   fit: VramFit | null;
+  /** Published without a lookup table it needs. */
+  incomplete: boolean;
   /** What `ollama pull` takes for the same version. */
   pullName: string;
 }
@@ -50,6 +52,7 @@ export function versionsOf(profile: ModelProfile, budgetGb: number | null): Vers
         request,
         bytes,
         fit: versionFit(bytes, budgetGb),
+        incomplete: lacksTable(request.files[0]),
         pullName: `hf.co/${repo}:${file.quant}`,
       });
     }
@@ -61,9 +64,11 @@ const PREFERRED = ["Q4_K_M", "UD-Q4_K_XL", "MXFP4", "Q5_K_M", "Q4_K_S", "UD-Q4_K
 
 /**
  * The version to offer first: a 4-bit one when it fits, else the largest that
- * does. When none fits, the smallest, so the page still says how far off it is.
+ * does. Complete versions come before ones that lack a part. When none fits, the smallest, so the page still says how far off it is.
  */
-export function pickVersion(versions: Version[]): Version | null {
+export function pickVersion(all: Version[]): Version | null {
+  const whole = all.filter((v) => !v.incomplete);
+  const versions = whole.some((v) => v.fit !== "spill") ? whole : all;
   for (const pool of [versions.filter((v) => v.fit === "fits"), versions.filter((v) => v.fit === "tight")]) {
     if (pool.length === 0) continue;
     for (const quant of PREFERRED) {

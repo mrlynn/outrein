@@ -3,9 +3,9 @@ import { Box, Button, LinearProgress, Menu, MenuItem, Typography } from "@mui/ma
 import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import ExpandIcon from "@mui/icons-material/UnfoldMoreRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
-import { api, type ModelProfile } from "../api";
+import { api, type LlamaModel, type ModelProfile } from "../api";
 import { FitPill, formatBytes } from "../components/learn";
-import { startEngineDownload, stopEngineDownload, timeLeft, useEngineDownload } from "../ui/engineDownload";
+import { startTableDownload, startWholeModel, stopEngineDownload, timeLeft, useEngineDownload } from "../ui/engineDownload";
 import { CARD_SX } from "../ui/surfaces";
 import { pickVersion, quantNote, versionsOf } from "./versions";
 
@@ -20,7 +20,7 @@ interface Props {
   /** Ollama's progress line while it pulls. */
   pulling: string | null;
   /** Fixed engine answer for the preview and tests: the models it holds, or null without an engine. */
-  fixtureEngine?: string[] | null;
+  fixtureEngine?: LlamaModel[] | null;
 }
 
 /** Choose a version of a model by size, and download it into the built-in engine. */
@@ -29,7 +29,7 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
   const best = useMemo(() => pickVersion(versions), [versions]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [engine, setEngine] = useState<string[] | null | undefined>(fixtureEngine);
+  const [engine, setEngine] = useState<LlamaModel[] | null | undefined>(fixtureEngine);
   const [error, setError] = useState<string | null>(null);
   const download = useEngineDownload();
   const menuId = useId();
@@ -41,7 +41,7 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
     let live = true;
     api
       .engineStatus()
-      .then((s) => live && setEngine(s.available ? s.models.map((m) => m.name) : null))
+      .then((s) => live && setEngine(s.available ? s.models : null))
       .catch(() => live && setEngine(null));
     return () => {
       live = false;
@@ -51,12 +51,19 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
   const version = versions.find((v) => v.key === chosen) ?? best;
   if (!version || engine === undefined) return null;
 
-  const have = !!engine?.includes(version.request.name);
-  const mine = download?.request.name === version.request.name ? download : null;
+  const local = engine?.find((m) => m.name === version.request.name);
+  const have = !!local;
+  const missing = local?.missingTable ?? null;
+  const mine = download && (download.request.forModel ?? download.request.name) === version.request.name ? download : null;
   const repos = new Set(versions.map((v) => v.repo)).size;
   const get = () => {
     setError(null);
-    startEngineDownload({ ...version.request, sizeBytes: version.bytes ?? 0 }, `${profile.name.split("/").pop()} ${version.quant}`).catch((e: unknown) => setError(String(e)));
+    startWholeModel({ ...version.request, sizeBytes: version.bytes ?? 0 }, `${profile.name.split("/").pop()} ${version.quant}`).catch((e: unknown) => setError(String(e)));
+  };
+
+  const complete = (model: LlamaModel) => {
+    setError(null);
+    startTableDownload(model).catch((e: unknown) => setError(String(e)));
   };
 
   return (
@@ -99,7 +106,11 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
           <Box sx={{ flex: 1 }} />
           <ExpandIcon sx={{ fontSize: 18, color: "var(--oh-label-2)" }} />
         </Box>
-        {have ? (
+        {local && missing && !mine ? (
+          <Button variant="contained" startIcon={<DownloadIcon />} disabled={busy || !missing.request} onClick={() => complete(local)}>
+            Get the missing part
+          </Button>
+        ) : have && !mine ? (
           onChat ? (
             <Button variant="contained" onClick={() => onChat(`engine::${version.request.name}`)}>
               Chat with it
@@ -159,7 +170,7 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
               </Typography>
               <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)" }}>
                 {repos > 1 ? `${v.publisher}. ` : ""}
-                {quantNote(v.quant)}
+                {v.incomplete ? "Leaves out a part it needs" : quantNote(v.quant)}
               </Typography>
             </Box>
             <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: "var(--oh-label-2)" }}>{formatBytes(v.bytes)}</Typography>
@@ -193,12 +204,23 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
           </>
         ) : (
           <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
-            {have
-              ? "On this Mac, in the built-in engine."
-              : version.fit === "spill"
-                ? `Needs more memory than this Mac has for models${budgetGb ? ` (${Math.round(budgetGb)} GB)` : ""}. It would run very slowly, or not at all.`
-                : `${quantNote(version.quant)}${quantNote(version.quant) ? ". " : ""}${engine ? "Runs in Outrein, with nothing else to install." : "Installs with Ollama."}`}
+            {missing
+              ? missing.request
+                ? `Downloaded, but its publisher left out a lookup table it needs to run. Outrein can get it: ${formatBytes(missing.sizeBytes)} more.`
+                : "Downloaded, but its publisher left out a lookup table it needs to run, and Outrein doesn't know where to get it. Choose another version."
+              : have
+                ? "On this Mac, in the built-in engine."
+                : version.fit === "spill"
+                  ? `Needs more memory than this Mac has for models${budgetGb ? ` (${Math.round(budgetGb)} GB)` : ""}. It would run very slowly, or not at all.`
+                  : `${quantNote(version.quant)}${quantNote(version.quant) ? ". " : ""}${engine ? "Runs in Outrein, with nothing else to install." : "Installs with Ollama."}`}
             {download && !mine ? ` Waiting for ${download.label} to finish downloading.` : ""}
+          </Typography>
+        )}
+        {version.incomplete && !have && !mine && (
+          <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: "var(--oh-label)", mt: 0.5 }}>
+            {engine
+              ? "This version leaves out a large lookup table the model needs to run. If Outrein knows the table, it downloads it next, often more than 10 GB on top. A version without \"no-ple\" in its name has everything."
+              : "This version leaves out a large lookup table the model needs to run. Choose one without \"no-ple\" in its name."}
           </Typography>
         )}
         {engine && !have && !mine && (

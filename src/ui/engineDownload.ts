@@ -4,7 +4,7 @@
  * away, so its progress lives here rather than in a component.
  */
 import { useSyncExternalStore } from "react";
-import { api, type EngineDownloadEvent, type GgufRequest } from "../api";
+import { api, type EngineDownloadEvent, type GgufRequest, type LlamaModel, type LlamaStatus } from "../api";
 
 export interface EngineDownload {
   request: GgufRequest;
@@ -120,8 +120,8 @@ export async function startEngineDownload(
   label: string,
   fetch: Fetch = api.engineDownload,
 ): Promise<string> {
-  const { name: id, repo, files, sizeBytes = 0 } = request;
-  const wanted = { name: id, repo, files };
+  const { name: id, repo, files, forModel, sizeBytes = 0 } = request;
+  const wanted: GgufRequest = { name: id, repo, files, ...(forModel ? { forModel } : {}) };
   if (current) {
     if (inflight && sameRequest(current.request, wanted)) return inflight;
     throw new Error(`${current.label} is still downloading. Wait for it, or stop it first.`);
@@ -160,11 +160,31 @@ export async function startEngineDownload(
   return inflight;
 }
 
+/** Fetches the lookup table a model was published without. */
+export function startTableDownload(model: LlamaModel, fetch?: Fetch): Promise<string> {
+  const table = model.missingTable;
+  if (!table?.request) return Promise.reject(new Error(`Outrein doesn't know where to get the part ${model.name} is missing.`));
+  return startEngineDownload({ ...table.request, sizeBytes: table.sizeBytes ?? 0 }, `the lookup table for ${model.name}`, fetch);
+}
+
+/** Downloads a model, then the lookup table it was published without, if any. */
+export async function startWholeModel(
+  request: GgufRequest & { sizeBytes?: number },
+  label: string,
+  io: { fetch?: Fetch; status?: () => Promise<Pick<LlamaStatus, "models">> } = {},
+): Promise<void> {
+  const name = await startEngineDownload(request, label, io.fetch);
+  const { models } = await (io.status ?? api.engineStatus)();
+  const model = models.find((m) => m.name === name);
+  if (model?.missingTable?.request) await startTableDownload(model, io.fetch);
+}
+
 /** Carries on with a download that didn't finish. How it goes shows in the store, so this never rejects. */
 export async function resumeEngineDownload(fetch?: Fetch): Promise<void> {
   if (current || ended?.state !== "unfinished") return;
   const { request, label, total } = ended;
-  await startEngineDownload({ ...request, sizeBytes: total }, label, fetch).catch(() => {});
+  const wanted = { ...request, sizeBytes: total };
+  await (request.forModel ? startEngineDownload(wanted, label, fetch) : startWholeModel(wanted, label, { fetch })).catch(() => {});
 }
 
 /** Stops it. What came down is kept, so starting again resumes. */

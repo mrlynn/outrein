@@ -40,6 +40,17 @@ describe("built-in engine", () => {
     expect(section.getByRole("button", { name: "Restart" })).toBeTruthy();
   });
 
+  it("offers the part a model was published without", () => {
+    const request = { name: "table", repo: "u/q", files: ["t.gguf_file"], forModel: "q-no-ple" };
+    const m = { name: "q-no-ple", size: 25e9, path: "/m/q.gguf" };
+    const { rerender } = render(<LlamaEngineSection fixture={{ ...base, models: [{ ...m, missingTable: { request, sizeBytes: 11_520_258_240 } }] }} />);
+    expect(screen.getByText(/Can't run yet/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get the missing part of q-no-ple" })).toBeTruthy();
+    rerender(<LlamaEngineSection key="b" fixture={{ ...base, models: [{ ...m, missingTable: { request: null, sizeBytes: null } }] }} />);
+    expect(screen.getByText(/doesn't know where to get it/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /missing part/ })).toBeNull();
+  });
+
   it("suggests models that fit this Mac and aren't downloaded yet", () => {
     render(
       <LlamaEngineSection

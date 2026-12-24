@@ -193,6 +193,8 @@ export interface LlamaModel {
   name: string;
   size: number;
   path: string;
+  /** Set when it was published without a lookup table it needs, so it can't load yet. */
+  missingTable?: { /** The download that completes it; null when Outrein knows of none. */ request: GgufRequest | null; sizeBytes: number | null } | null;
 }
 
 /** The built-in llama.cpp engine. */
@@ -288,6 +290,8 @@ export interface GgufRequest {
   name: string;
   repo: string;
   files: string[];
+  /** Set when this is a lookup table for a model the engine has, by the engine's name. */
+  forModel?: string;
 }
 
 export type EngineDownloadEvent =

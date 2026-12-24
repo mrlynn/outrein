@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ggufRequestFor, requestBytes } from "./engineGguf";
+import { ggufRequestFor, isTable, lacksTable, requestBytes } from "./engineGguf";
 
 const f = (filename: string, size: number | null = 100, quant = "Q4_K_M") => ({ filename, size, quant });
 
@@ -36,5 +36,17 @@ describe("ggufRequestFor", () => {
     const req = ggufRequestFor("o/r", all[0], all)!;
     expect(req.name).toBe("odd-name-");
     expect(requestBytes(req, all)).toBeNull();
+  });
+
+  it("knows a lookup table, and a model published without one", () => {
+    expect(isTable("ple/ple-Qwen4-35B-A3B-Q8_0.gguf")).toBe(true);
+    expect(isTable("Qwen4-35B-A3B-PLE-IQ4_NL.gguf")).toBe(true);
+    expect(isTable("Qwen4-35B-A3B-AD-IQ2_XS-PLE-00001-of-00002.gguf")).toBe(false);
+    expect(isTable("sample-7B-Q4_K_M.gguf")).toBe(false);
+    expect(lacksTable("Qwen4-35B-A3B-OBLITERATED-no-ple-Q4_K_XL.gguf")).toBe(true);
+    expect(lacksTable("nople/Qwen4-35B-A3B-Q4_K_M.gguf")).toBe(true);
+    expect(lacksTable("Qwen4-35B-A3B-Q4_K_M.gguf")).toBe(false);
+    const table = f("ple-Qwen4.gguf");
+    expect(ggufRequestFor("o/r", table, [table])).toBeNull();
   });
 });

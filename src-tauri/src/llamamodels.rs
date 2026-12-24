@@ -36,6 +36,9 @@ pub struct GgufRequest {
     pub repo: String,
     /// Paths in the repo, all `.gguf`.
     pub files: Vec<String>,
+    /// Set when this is a lookup table for a model the engine has (`tables.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,7 +74,9 @@ pub fn validate(req: &GgufRequest) -> Result<(), String> {
     }
     let mut seen = std::collections::HashSet::new();
     for f in &req.files {
-        let safe = f.ends_with(".gguf")
+        // Publishers name tables `.gguf_file` so nothing takes them for models.
+        let named = f.ends_with(".gguf") || (req.for_model.is_some() && f.ends_with(".gguf_file"));
+        let safe = named
             && !f.starts_with('/')
             && f.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
             && !f.contains('\\');
@@ -386,6 +391,7 @@ mod tests {
             name: name.into(),
             repo: "org/repo-GGUF".into(),
             files: files.iter().map(|f| f.to_string()).collect(),
+            for_model: None,
         }
     }
 
@@ -499,6 +505,7 @@ mod tests {
             name: name.clone(),
             repo,
             files: vec![file],
+            for_model: None,
         };
         let _ = std::fs::remove_file(final_path(&models, &r));
         discard_partial(&models, &name);

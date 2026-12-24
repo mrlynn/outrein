@@ -528,6 +528,13 @@ impl OpenAiCompat {
                     response_format = None;
                     continue;
                 }
+                if self.engine
+                    && text.contains("failed to load")
+                    && let Some(engine) = crate::llamaengine::get()
+                {
+                    let name = body["model"].as_str().unwrap_or_default();
+                    return Err(AppError::Other(engine.explain_failed_load(name)));
+                }
                 return Err(AppError::Other(format!("server returned {status}: {text}")));
             }
             break res;
