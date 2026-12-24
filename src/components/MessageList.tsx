@@ -15,6 +15,8 @@ import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { INTERRUPTED_STEP } from "../recipes/types";
 import { AutoNote, worthSaying } from "./AutoNote";
+import { ContextChipButton } from "./ContextInspector";
+import type { ContextChip } from "../api";
 import { HandoffNote } from "./HandoffNote";
 import { StuckNote, type StuckActions } from "./StuckNote";
 import { ChatPip, type ChatPose } from "../art/PipScene";
@@ -78,6 +80,9 @@ interface Props {
   foldWork?: boolean;
   /** Recipe chats keep the work line quiet: no duration, tool counts, or token strip. */
   quiet?: boolean;
+  /** How full the window was for each saved answer. */
+  contextChips?: ContextChip[];
+  onOpenSeen?: (messageId: string) => void;
   /** The turn's tool-step limit, for "step 12 of 50" while it runs. */
   maxSteps?: number | null;
 }
@@ -381,6 +386,8 @@ export function MessageList({
   foldWork = true,
   quiet = false,
   maxSteps,
+  contextChips = [],
+  onOpenSeen,
 }: Props) {
   const busy = streamingText !== null;
   const works = workTurns(messages);
@@ -575,6 +582,16 @@ export function MessageList({
                 stats={i === lastEnd ? lastRunStats : null}
               />
             )}
+            {m.role === "assistant" && onOpenSeen && (() => {
+              const chip = contextChips.find((c) => c.messageId === m.id);
+              if (!chip) return null;
+              if (!hasWords(m) && i !== lastEnd) return null;
+              return (
+                <Box sx={{ mt: showActions ? -1.5 : 0, mb: 1.5 }}>
+                  <ContextChipButton used={chip.used} window={chip.window} onClick={() => onOpenSeen(m.id)} />
+                </Box>
+              );
+            })()}
           </Box>
         );
       })}

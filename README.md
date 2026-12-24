@@ -91,6 +91,17 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
+**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. **Memory** in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
+
+![Context chip, light](docs/screenshots/context-chip-light.png)
+![Context chip, dark](docs/screenshots/context-chip-dark.png)
+![What the model saw, light](docs/screenshots/context-inspector-light.png)
+![What the model saw, dark](docs/screenshots/context-inspector-dark.png)
+![Memory, light](docs/screenshots/memory-view-light.png)
+![Memory, dark](docs/screenshots/memory-view-dark.png)
+![Memory scope, light](docs/screenshots/memory-scope-light.png)
+![Memory scope, dark](docs/screenshots/memory-scope-dark.png)
+
 **Recipes.** Guided local projects. A recipe is JSON and Markdown: stages, skills, a tool allow-list, privacy defaults, and optional guide fields (summary, duration, starters, what each stage needs). It never carries code. Built-in starters ship with the app and stay read-only: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. **New recipe** opens a builder that writes the same folder, with a live preview of the card and overview. Duplicate any recipe to make a copy you can edit. **Export recipe…** writes one `.outrein-recipe` file. **Import recipe…** shows a preview, then adds it. If that id is already here, Replace or Keep both. Built-in ids are never overwritten. **Recipes › Shared** lists recipes from the gallery on GitHub, fetched only when you open that tab. **Share to gallery…** exports a file and explains how to submit it. See [docs/recipes.md](docs/recipes.md) and [gallery/README.md](gallery/README.md). Recipes opens a gallery; a card opens an overview, not a chat. A run keeps a stage stepper in the header. The Now card sits with the conversation. Recipes without a work surface keep the chat centered; Poetry Studio splits the window beside the chat. Poetry Assistant still checks meter in Rust from the CMU Pronouncing Dictionary. Common meter accepts a clean 8/6 pair, including a short line scanned on its own. A recipe turn scans at most twice, then keeps the best draft on the Poetry Studio work surface. Repeated tool steps fold into one quiet line such as “Checking the rhythm…”. See [docs/recipes.md](docs/recipes.md).
 
 ![Recipes gallery](docs/screenshots/recipes/gallery-light.png)

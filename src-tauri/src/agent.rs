@@ -789,6 +789,25 @@ fn load_keep_alive(state: &AppState) -> KeepAlive {
 
 /// History for the model: reasoning is removed, and prompt-mode chats are rewritten
 /// into `<tool_call>` / `<tool_result>` text.
+fn strip_omitted_files(history: &[Message], omit: &[String]) -> Vec<Message> {
+    if omit.is_empty() {
+        return history.to_vec();
+    }
+    history
+        .iter()
+        .map(|m| {
+            let mut next = m.clone();
+            if let Some(files) = next.attachments.as_mut() {
+                files.retain(|a| !omit.iter().any(|n| n == &a.name));
+                if files.is_empty() {
+                    next.attachments = None;
+                }
+            }
+            next
+        })
+        .collect()
+}
+
 fn prepare_history(history: &[Message], prompt_mode: bool) -> Vec<ChatMessage> {
     let mut wire = crate::computer::lift_screens(to_wire(history));
     for message in &mut wire {
@@ -1340,12 +1359,61 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     // Each layer gets a share of this model's window (budget.rs).
     let budgets =
         crate::budget::Budgets::for_window(crate::effective_prefs(state, &model).await?.num_ctx);
+    let mut seen_layers: Vec<crate::seen::LayerDraft> = Vec::new();
     let (memory_prompt, sleep_prompt, project_prompt, idea_context) = {
         let conn = state.db.lock().unwrap();
         let sleep = Some(crate::dreams::prompt_note(&conn, dream_tool)?);
+        if let Some(note) = sleep.as_deref().filter(|s| !s.is_empty()) {
+            seen_layers.push(crate::seen::LayerDraft::new("system", "Sleep note", note));
+        }
         let memory = if memory_on() && !crate::recipes::excludes_memory(&conn, &conv) {
-            crate::memory::prompt_from_within(&conn, budgets.memory)?
+            let settings = crate::memory::load(&conn)?;
+            if !settings.about_you.is_empty() {
+                seen_layers.push(crate::seen::LayerDraft::new(
+                    "standing",
+                    "About you",
+                    &settings.about_you,
+                ));
+            }
+            if !settings.style.is_empty() {
+                seen_layers.push(crate::seen::LayerDraft::new(
+                    "standing",
+                    "How you like answers",
+                    &settings.style,
+                ));
+            }
+            let (text, used, dropped) =
+                crate::memory::prompt_for_chat(&conn, &conv, budgets.memory)?;
+            if !used.is_empty() {
+                let mut group = crate::seen::LayerDraft::new("memory", "Memories used", "");
+                for m in &used {
+                    group.children.push(
+                        crate::seen::LayerDraft::new("memory", &m.text, &m.text)
+                            .with_ref("memory", &m.id),
+                    );
+                }
+                group.text = used
+                    .iter()
+                    .map(|m| format!("- {}", m.text))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                seen_layers.push(group);
+            }
+            for m in dropped {
+                seen_layers.push(
+                    crate::seen::LayerDraft::new("memory", &m.text, &m.text)
+                        .with_ref("memory", &m.id)
+                        .dropped("Left out to fit this model's context window."),
+                );
+            }
+            text
         } else {
+            if crate::recipes::excludes_memory(&conn, &conv) {
+                seen_layers.push(
+                    crate::seen::LayerDraft::new("memory", "Memories", "")
+                        .dropped("This recipe keeps global memory out."),
+                );
+            }
             None
         };
         let mut idea_context = None;
@@ -1369,6 +1437,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             })
             .transpose()?;
         let project = project.filter(|p| !p.is_empty());
+        if let Some(text) = project.as_deref() {
+            seen_layers.push(crate::seen::LayerDraft::new(
+                "project",
+                "Project context",
+                text,
+            ));
+        }
         (memory, sleep, project, idea_context)
     };
     let library_prompt = shelf.as_ref().and_then(|s| {
@@ -1386,6 +1461,28 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         .as_deref()
         .filter(|_| use_tools)
         .map(|d| crate::wiki::prompt_note_within(d, budgets.wiki));
+    if let Some(text) = wiki_prompt.as_deref().filter(|s| !s.is_empty()) {
+        seen_layers.push(crate::seen::LayerDraft::new("project", "Wiki", text));
+    }
+    if let Some(text) = profile_prompt.as_deref().filter(|s| !s.is_empty()) {
+        seen_layers.push(crate::seen::LayerDraft::new(
+            "standing",
+            "Assistant instructions",
+            text,
+        ));
+    }
+    if let Some(text) = library_prompt.as_deref().filter(|s| !s.is_empty()) {
+        seen_layers.push(crate::seen::LayerDraft::new(
+            "file",
+            "Assistant library",
+            text,
+        ));
+    }
+    let recipe_prompt =
+        crate::recipes::bind_prompt(&state.db.lock().unwrap(), &state.data_dir, &conv)?;
+    if let Some(text) = recipe_prompt.as_deref().filter(|s| !s.is_empty()) {
+        seen_layers.push(crate::seen::LayerDraft::new("recipe", "Recipe", text));
+    }
     let profile_prompt = [
         memory_prompt,
         sleep_prompt,
@@ -1393,11 +1490,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         wiki_prompt,
         profile_prompt,
         library_prompt,
-        crate::recipes::bind_prompt(&state.db.lock().unwrap(), &state.data_dir, &conv)?,
+        recipe_prompt,
     ]
     .into_iter()
     .flatten()
     .reduce(|a, b| format!("{a}\n\n{b}"));
+    let pending_seen = Mutex::new(None::<crate::seen::Record>);
     let task_check = verify::task_check();
     let verify_note = task_check.as_ref().map(|check| format!("\n\nBefore this task is accepted, Outrein runs the caller-provided check `{}` even if you make no edits. The check can inspect files and your final answer. Give a final answer when your draft is ready so the check can run; repeating selected tests does not replace it. Do not call verify yourself; it is an internal Outrein check. On failure, correct the result using the feedback. At most {} repair attempts are allowed. Do not change the checker to make it pass.", check.command, check.retries)).or_else(|| profile.as_ref().and_then(|p| {
         let cmd = p.verify_command.as_deref()?.trim();
@@ -1454,12 +1552,23 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         // Context from turn-start hooks joins the profile's instructions for this turn.
         let profile_prompt: Option<String> = {
             let mut parts: Vec<String> = profile_prompt.iter().cloned().collect();
-            parts.extend(started.context);
+            parts.extend(started.context.iter().cloned());
             parts.extend(skills_note.clone());
             parts.extend(image_note.clone());
             parts.extend(git_note.clone());
             (!parts.is_empty()).then(|| parts.join("\n\n"))
         };
+        for note in started
+            .context
+            .iter()
+            .chain(skills_note.iter())
+            .chain(image_note.iter())
+            .chain(git_note.iter())
+        {
+            if !note.is_empty() {
+                seen_layers.push(crate::seen::LayerDraft::new("system", "Turn notes", note));
+            }
+        }
         if let Some((name, args)) = skills::parse_slash(&content)
             && let Some(skill) = found_skills.iter().find(|s| s.enabled && s.name == name)
         {
@@ -1481,6 +1590,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     shell,
                     on_event,
                     cancel: &cancel,
+                    layers: &seen_layers,
+                    pending_seen: &pending_seen,
                 },
                 &mut prior,
                 &mut tps,
@@ -1569,6 +1680,8 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     on_event,
                     cancel: &cancel,
                     tps: &mut tps,
+                    layers: &seen_layers,
+                    pending_seen: &pending_seen,
                 })
                 .await;
                 let step = match attempted {
@@ -1670,6 +1783,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     )?
                 };
                 let message_id = message.id.clone();
+                attach_seen(state, &conv, &message_id, &pending_seen);
                 last_model.clone_from(&step.model_key);
                 send(on_event, ChatEvent::Assistant { message })?;
 
@@ -2213,6 +2327,19 @@ struct StepEnv<'a> {
     on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
     tps: &'a mut Option<f64>,
+    layers: &'a [crate::seen::LayerDraft],
+    pending_seen: &'a Mutex<Option<crate::seen::Record>>,
+}
+
+fn attach_seen(
+    state: &AppState,
+    conv: &str,
+    message_id: &str,
+    pending: &Mutex<Option<crate::seen::Record>>,
+) {
+    if let Some(rec) = pending.lock().unwrap().take() {
+        let _ = crate::seen::save(&state.db.lock().unwrap(), conv, message_id, rec);
+    }
 }
 
 struct StepOutput {
@@ -2532,7 +2659,10 @@ async fn stream_once(
             ));
         }
     }
-    wire.extend(prepare_history(&history[start..], prompt_mode));
+    let omit_files =
+        crate::seen::omitted(&env.state.db.lock().unwrap(), env.conv, "file").unwrap_or_default();
+    let kept_history = strip_omitted_files(&history[start..], &omit_files);
+    wire.extend(prepare_history(&kept_history, prompt_mode));
     let mut wire = join_replies(wire);
     if let Some(call) = call {
         put_before_the_ask(&mut wire, &call);
@@ -2552,6 +2682,7 @@ async fn stream_once(
         .is_some_and(|m| m.role == "assistant")
         .then(|| ChatMessage::text("user", REPLY_NOW));
     let reply_tokens = context::estimate_messages(reply_now.as_slice());
+    let before_fit = wire.clone();
     let used_messages = context::fit_messages(&mut wire, budget.saturating_sub(reply_tokens))
         .saturating_add(reply_tokens);
     wire.extend(reply_now);
@@ -2565,6 +2696,43 @@ async fn stream_once(
     let used = used_messages
         .saturating_add(thought_tokens)
         .saturating_add(tool_tokens);
+    let mut layers = env.layers.to_vec();
+    if env.use_tools {
+        let sys = styled_system_prompt(
+            env.workspace,
+            env.scratch,
+            prefs.num_ctx,
+            tuned.short_prompt,
+        );
+        layers.insert(
+            0,
+            crate::seen::LayerDraft::new("system", "System instructions", sys),
+        );
+    }
+    if let Some(tools) = native_tools {
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|d| d["function"]["name"].as_str())
+            .collect();
+        layers.push(crate::seen::LayerDraft::new(
+            "tools",
+            format!("{} tools", names.len()),
+            names.join(", "),
+        ));
+    }
+    let rec = crate::seen::capture(
+        &layers,
+        &history,
+        start,
+        summary.as_deref(),
+        &before_fit,
+        &wire,
+        prefs.num_ctx,
+        used,
+        false,
+        &omit_files,
+    );
+    *env.pending_seen.lock().unwrap() = Some(rec);
     send(
         env.on_event,
         ChatEvent::Context {
@@ -3219,6 +3387,8 @@ struct PlanPhase<'a> {
     shell: tools::ShellPolicy,
     on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
+    layers: &'a [crate::seen::LayerDraft],
+    pending_seen: &'a Mutex<Option<crate::seen::Record>>,
 }
 
 /// Plan mode. The model explores with read-only tools until it replies with a
@@ -3291,6 +3461,8 @@ async fn plan_phase(
                 on_event: p.on_event,
                 cancel: p.cancel,
                 tps,
+                layers: p.layers,
+                pending_seen: p.pending_seen,
             })
             .await?;
             // The last step offers no tools; a call it makes anyway is dropped,
@@ -3325,6 +3497,7 @@ async fn plan_phase(
                     },
                 )?
             };
+            attach_seen(p.state, p.conv, &message.id, p.pending_seen);
             send(p.on_event, ChatEvent::Assistant { message })?;
             if stored.is_empty() {
                 proposed = Some(plan::clean_plan(&step.answer));
@@ -11831,6 +12004,66 @@ mod tests {
         let body = seen.lock().unwrap()[0].clone();
         assert!(!body.contains("Prefers metric units."));
         assert!(!request_tool_names(&body).contains(&"remember".to_string()));
+    }
+
+    #[tokio::test]
+    async fn each_answer_keeps_what_the_model_saw() {
+        let (url, _seen) = fake_ollama(vec![text_reply("Use the metric ones.")]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::memory::save(
+                &conn,
+                crate::memory::MemorySettings {
+                    about_you: "I cook most evenings.".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            crate::memory::add(&conn, "Prefers metric units.", None).unwrap();
+            db::create_conversation(&conn, None, None).unwrap()
+        };
+        let (ch, _events) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "Which measuring cups should I use?".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let conn = state.db.lock().unwrap();
+        let answer = db::list_messages(&conn, &conv.id)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.role == "assistant")
+            .expect("an answer");
+        let rec = crate::seen::get(&conn, &answer.id)
+            .unwrap()
+            .expect("a context record");
+        assert!(rec.window > 0);
+        assert!(rec.used > 0);
+        assert!(
+            rec.parts.iter().any(|p| p.kind == "system"),
+            "{:?}",
+            rec.parts.iter().map(|p| &p.kind).collect::<Vec<_>>()
+        );
+        assert!(rec.parts.iter().any(|p| p.kind == "standing"));
+        assert!(
+            rec.parts
+                .iter()
+                .any(|p| p.kind == "memory" || p.children.iter().any(|c| c.kind == "memory"))
+        );
+        assert!(rec.parts.iter().any(|p| p.kind == "history"));
+        let chips = crate::seen::chips(&conn, &conv.id).unwrap();
+        assert_eq!(chips.len(), 1);
+        assert_eq!(chips[0].message_id, answer.id);
     }
 
     #[tokio::test]
