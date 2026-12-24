@@ -86,6 +86,9 @@ import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { MemoryView } from "./components/MemoryView";
+import { ContextInspector } from "./components/ContextInspector";
+import type { ContextChip, ContextRecord } from "./api";
 import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { ListenDialog } from "./components/ListenDialog";
@@ -225,6 +228,7 @@ type CommandId =
   | "toggle-lab"
   | "retry"
   | "go-journal"
+  | "go-memory"
   | "see-releases"
   | "settings-models"
   | "go-to-sleep"
@@ -530,6 +534,13 @@ export default function App() {
     setJumpTo(null);
   }, [jumpTo, run.messages]);
   const scroll = useStickToBottom<HTMLDivElement>([run.messages, run.streamingText, run.awaiting, run.notices]);
+  useEffect(() => {
+    if (!selectedId || !isTauri()) {
+      setContextChips([]);
+      return;
+    }
+    void api.contextChips(selectedId).then(setContextChips).catch(() => setContextChips([]));
+  }, [selectedId, run.messages.length, busy]);
 
   const loadModels = useCallback(async () => {
     setModelsLoading(true);
@@ -649,6 +660,10 @@ export default function App() {
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
+  const [contextChips, setContextChips] = useState<ContextChip[]>([]);
+  const [seenRecord, setSeenRecord] = useState<ContextRecord | null>(null);
   // Ratchet across projects, for Home and ⌘K.
   const [ratchetOv, setRatchetOv] = useState<RatchetOverview | null>(null);
   const loadRatchet = useCallback(() => {
@@ -1202,6 +1217,7 @@ export default function App() {
     setSelectedId(null);
     setSearch("");
     setJournal(null);
+    setMemoryOpen(false);
     setProjectPage(id);
     setProjectTab(tab);
   };
@@ -1213,7 +1229,17 @@ export default function App() {
     setView("chat");
     setSelectedId(null);
     setProjectPage(null);
+    setMemoryOpen(false);
     setJournal(night);
+  };
+  const openMemory = (id?: string) => {
+    go("chat");
+    setView("chat");
+    setSelectedId(null);
+    setProjectPage(null);
+    setJournal(null);
+    setMemoryFocus(id ?? null);
+    setMemoryOpen(true);
   };
   openJournalRef.current = openJournal;
   // The menu bar's self-improvement rows open the project.
@@ -1471,6 +1497,7 @@ export default function App() {
     setSelectedId(null);
     setProjectPage(null);
     setJournal(null);
+    setMemoryOpen(false);
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
@@ -1507,6 +1534,8 @@ export default function App() {
   const selectChat = (id: string, messageId?: string) => {
     setProjectPage(null);
     setJournal(null);
+    setMemoryOpen(false);
+    setSeenRecord(null);
     runState.seen(id);
     setJumpTo(messageId ?? null);
     setRunPair(null);
@@ -1997,6 +2026,7 @@ export default function App() {
     },
     "toggle-lab": () => setLab(!lab),
     "go-journal": () => openJournal(),
+    "go-memory": () => openMemory(),
     "see-releases": () => {
       setOpenRelease((cur) => ({ token: cur.token + 1 }));
       go("explore");
@@ -2152,6 +2182,14 @@ export default function App() {
         icon: <TimelineIcon />,
         keywords: "active activity jobs what's running happening progress stop terminal download",
         run: () => setRunningOpen(true),
+      },
+      {
+        id: "go-memory",
+        section: "Go",
+        title: "Memory",
+        icon: <PersonIcon />,
+        keywords: "memory remember pin scope forget",
+        run: () => openMemory(),
       },
       {
         id: "go-journal",
@@ -2818,6 +2856,8 @@ export default function App() {
             onSleep={() => void openSleepDialog()}
             onOpenJournal={() => openJournal()}
             journalActive={section === "chat" && !!journal}
+            onOpenMemory={() => openMemory()}
+            memoryActive={section === "chat" && memoryOpen}
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
             onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
@@ -3292,7 +3332,9 @@ export default function App() {
         )}
         {seen.includes("chat") && (
           <SectionHost active={!learning && section === "chat"}>
-            {welcome ? null : journal ? (
+            {welcome ? null : memoryOpen ? (
+              <MemoryView highlightId={memoryFocus} />
+            ) : journal ? (
               <DreamJournal
                 key={`${journal}-${journalTab}`}
                 initialNight={journal === "latest" ? null : journal}
@@ -3541,6 +3583,7 @@ export default function App() {
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
                   <AssistantInk who={answering}>
+                  <Box sx={{ position: "relative", minHeight: "100%" }}>
                   {sourceMark(current?.importSource) && (
                     <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
                       {sourceMark(current?.importSource)}
@@ -3582,6 +3625,11 @@ export default function App() {
                     onAnswerWith={(id, key) => resendTurn(id, undefined, key)}
                     maxSteps={run.maxSteps}
                     quiet={!!recipeView}
+                    contextChips={contextChips}
+                    onOpenSeen={(id) => {
+                      if (!isTauri()) return;
+                      void api.contextRecord(id).then(setSeenRecord);
+                    }}
                     onContinue={continueRun}
                     error={run.error}
                     turnEdits={run.turnEdits}
@@ -3626,6 +3674,18 @@ export default function App() {
                         : undefined
                     }
                   />
+                  {seenRecord && (
+                    <ContextInspector
+                      record={seenRecord}
+                      conversationId={selectedId}
+                      onClose={() => setSeenRecord(null)}
+                      onOpenMemory={(id) => {
+                        setSeenRecord(null);
+                        openMemory(id);
+                      }}
+                    />
+                  )}
+                  </Box>
                   </AssistantInk>
                 </ArtifactContext.Provider>
               )}

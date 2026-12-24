@@ -1,0 +1,78 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { Memory, Project } from "../api";
+import { MemoryView } from "./MemoryView";
+
+const memories: Memory[] = [
+  {
+    id: "m-beds",
+    text: "Water the raised beds on Sundays.",
+    conversationId: "pc6",
+    createdAt: "2026-12-07T08:00:00Z",
+    updatedAt: "",
+    pinned: true,
+    projectId: "pp1",
+    lastUsedAt: "2026-12-11T06:00:00Z",
+    sourceKind: "chat",
+    sourceLabel: "Sowing calendar",
+  },
+  {
+    id: "m-metric",
+    text: "Prefers metric units.",
+    conversationId: null,
+    createdAt: "2026-11-21T08:00:00Z",
+    updatedAt: "",
+    pinned: false,
+    projectId: null,
+    sourceKind: "person",
+    sourceLabel: "Added by you",
+  },
+];
+
+const projects = [{ id: "pp1", name: "Garden" }] as Project[];
+
+describe("Memory", () => {
+  it("lists memories with source, last used, and scope", () => {
+    render(<MemoryView fixture={memories} projects={projects} />);
+    expect(screen.getByRole("heading", { name: "Memory" })).toBeTruthy();
+    expect(screen.getByDisplayValue("Water the raised beds on Sundays.")).toBeTruthy();
+    expect(screen.getByText(/Sowing calendar/)).toBeTruthy();
+    expect(screen.getByText(/last used/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Garden" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Everywhere" })).toBeTruthy();
+  });
+
+  it("searches, edits, pins, forgets, and scopes a memory", async () => {
+    const user = userEvent.setup();
+    render(<MemoryView fixture={memories} projects={projects} />);
+
+    await user.type(screen.getByRole("textbox", { name: "Search memories" }), "metric");
+    expect(screen.queryByDisplayValue("Water the raised beds on Sundays.")).toBeNull();
+    expect(screen.getByDisplayValue("Prefers metric units.")).toBeTruthy();
+
+    await user.clear(screen.getByRole("textbox", { name: "Search memories" }));
+    const metric = screen.getByRole("textbox", { name: "Memory: Prefers metric units." });
+    await user.clear(metric);
+    await user.type(metric, "Prefers metric units in recipes.");
+    await user.tab();
+    expect(screen.getByDisplayValue("Prefers metric units in recipes.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Pin: Prefers metric units in recipes." }));
+    expect(screen.getByRole("button", { name: "Unpin: Prefers metric units in recipes." })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Everywhere" }));
+    await user.click(screen.getByRole("combobox", { name: "Scope" }));
+    await user.click(screen.getByRole("option", { name: "Garden" }));
+    expect(screen.getAllByRole("button", { name: "Garden" }).length).toBeGreaterThan(0);
+
+    const list = screen.getByRole("list", { name: "Memories" });
+    await user.click(within(list).getByRole("button", { name: "Forget: Prefers metric units in recipes." }));
+    expect(screen.queryByDisplayValue("Prefers metric units in recipes.")).toBeNull();
+  });
+
+  it("opens the scope picker when asked", () => {
+    render(<MemoryView fixture={memories} projects={projects} startEditingScope="m-beds" />);
+    expect(screen.getByRole("combobox", { name: "Scope" })).toBeTruthy();
+  });
+});

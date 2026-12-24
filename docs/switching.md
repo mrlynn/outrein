@@ -14,7 +14,7 @@ Export from ChatGPT (Settings › Data controls › Export data) or from Claude,
 | Custom GPTs | [Assistants](../README.md): a name, instructions, a model, and what it may do. Wren, Rook and Scout come with the app. |
 | Claude Projects / ChatGPT projects | [Projects](plan-projects-redesign.md): a folder, instructions, files, a wiki, and chats grouped together. Claude projects in an export become Outrein projects. |
 | GPTs with steps | [Recipes](recipes.md): guided local projects such as meeting notes or a letter. |
-| Memory | [Memory](../README.md) for facts you keep, and [dreaming](prd-sleep-mode.md) which reads chats overnight and proposes memory changes for Morning review. Imported history is left out of dreaming unless you ask. |
+| Memory | [Memory](memory-and-context.md) for facts you keep, edit, and scope, and [dreaming](prd-sleep-mode.md) which reads chats overnight and proposes memory changes for Morning review. Each answer can show what the model saw. Imported history is left out of dreaming unless you ask. |
 | Knowledge / project files | Project files and the [wiki](../README.md). Sleep can file facts from project chats into the wiki. |
 | Voice | [Listen](listen/try-it.md) writes down a call on this Mac. It needs macOS 14.4. |
 | Plugins / tools | [Skills and plugins](skill-packs.md), [MCP servers](../README.md), and the built-in tools with approvals. |

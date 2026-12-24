@@ -234,6 +234,8 @@ interface Props {
   onSleep?: () => void;
   onOpenJournal?: () => void;
   journalActive?: boolean;
+  onOpenMemory?: () => void;
+  memoryActive?: boolean;
   /** Memory changes waiting in Morning review. */
   journalBadge?: number;
   /** Chats that sleep leaves alone. */
@@ -473,6 +475,8 @@ export function Sidebar({
   onSleep,
   onOpenJournal,
   journalActive = false,
+  onOpenMemory,
+  memoryActive = false,
   journalBadge = 0,
   dreamExcluded = [],
   onChatDreams,
@@ -733,6 +737,15 @@ export function Sidebar({
                   </>
                 )}
               </Box>
+            )}
+            {onOpenMemory && (
+              <NavRow
+                label="Memory"
+                ariaLabel="Memory"
+                Icon={PinIcon}
+                active={memoryActive}
+                onClick={onOpenMemory}
+              />
             )}
             {onOpenJournal && (
               <NavRow

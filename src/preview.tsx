@@ -21,7 +21,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { modelName } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
@@ -74,6 +74,8 @@ import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, JOURNAL_NIGHTS, NIGHT_MAP, SLEEP_SETTINGS, journalDetails } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
+import { MemoryView } from "./components/MemoryView";
+import { ContextInspector } from "./components/ContextInspector";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { SleepSection } from "./components/SleepSection";
 import { ImportSheet } from "./import/ImportSheet";
@@ -1503,6 +1505,80 @@ const CHAT: Message[] = [
   },
 ];
 
+const CONTEXT_CHAT: Message[] = [
+  {
+    id: "u-cups",
+    conversationId: "chat-cups",
+    role: "user",
+    content: "Which measuring cups should I use?",
+    model: null,
+    createdAt: "2026-12-11T08:00:00Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  },
+  {
+    id: "a-cups",
+    conversationId: "chat-cups",
+    role: "assistant",
+    content: "Use the metric cups. A 250 ml cup is the one to reach for first.",
+    model: "ollama::qwen2.5:7b",
+    createdAt: "2026-12-11T08:00:04Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  },
+];
+
+const CONTEXT_RECORD: ContextRecord = {
+  id: "rec-cups",
+  conversationId: "chat-cups",
+  messageId: "a-cups",
+  window: 8000,
+  used: 6200,
+  truncated: false,
+  compacted: false,
+  createdAt: "2026-12-11T08:00:04Z",
+  parts: [
+    { kind: "system", label: "System instructions", tokens: 820, hash: "sys", text: "You are Outrein, a careful assistant on this Mac." },
+    { kind: "standing", label: "About you", tokens: 40, hash: "about", text: "I cook most evenings." },
+    {
+      kind: "memory",
+      label: "Memories used",
+      tokens: 28,
+      hash: "mem",
+      children: [
+        { kind: "memory", label: "Prefers metric units.", tokens: 12, hash: "m1", refKind: "memory", refId: "m-metric", text: "Prefers metric units." },
+        { kind: "memory", label: "Has three raised beds and a small greenhouse.", tokens: 16, hash: "m2", refKind: "memory", refId: "m-beds", text: "Has three raised beds and a small greenhouse." },
+      ],
+    },
+    { kind: "project", label: "Project context", tokens: 210, hash: "proj", text: "Garden: answer in metric units and keep plans to weekend work." },
+    {
+      kind: "file",
+      label: "Attached files",
+      tokens: 180,
+      hash: "files",
+      children: [{ kind: "file", label: "recipe.md", tokens: 180, hash: "file1", refKind: "attachment", refId: "u-cups:recipe.md", text: "Tomato soup. 500 ml stock. 2 tbsp oil." }],
+    },
+    {
+      kind: "history",
+      label: "Earlier messages kept",
+      tokens: 48,
+      hash: "hist",
+      children: [{ kind: "history", label: "You: Which measuring cups should I use?", tokens: 18, hash: "h1", refKind: "message", refId: "u-cups", text: "Which measuring cups should I use?" }],
+    },
+    { kind: "memory", label: "Lives in eastern Pennsylvania (zone 7a).", tokens: 0, hash: "drop", dropped: true, reason: "Left out to fit this model's context window.", text: "Lives in eastern Pennsylvania (zone 7a).", refKind: "memory", refId: "m-zone" },
+  ],
+};
+
+const PREVIEW_MEMORIES: Memory[] = [
+  { id: "m-beds", text: "Water the raised beds on Sundays.", conversationId: "pc6", createdAt: "2026-12-07T08:00:00Z", updatedAt: "", pinned: true, projectId: "pp1", lastUsedAt: "2026-12-11T06:00:00Z", sourceKind: "chat", sourceId: "pc6", sourceLabel: "Sowing calendar" },
+  { id: "m-metric", text: "Prefers metric units.", conversationId: null, createdAt: "2026-11-21T08:00:00Z", updatedAt: "", pinned: false, projectId: null, lastUsedAt: "2026-12-11T07:00:00Z", sourceKind: "person", sourceLabel: "Added by you" },
+  { id: "m-zone", text: "Lives in eastern Pennsylvania (zone 7a).", conversationId: "sleep", createdAt: "2026-11-29T08:00:00Z", updatedAt: "", pinned: false, projectId: null, lastUsedAt: null, sourceKind: "dream", sourceLabel: "Dream · 2026-12-12" },
+];
+
 function previewMessage(id: string, role: Message["role"], content: string, model: string | null = null): Message {
   return {
     id,
@@ -1964,6 +2040,10 @@ type Screen =
   | "go-to-sleep"
   | "sleep-settings"
   | "memory"
+  | "memory-view"
+  | "memory-scope"
+  | "context-chip"
+  | "context-inspector"
   | "remember"
   | "library-keep"
   | "artifact"
@@ -2240,6 +2320,10 @@ function screenFromHash(): Screen {
     case "project-settings":
     case "project-empty":
     case "memory":
+    case "memory-view":
+    case "memory-scope":
+    case "context-chip":
+    case "context-inspector":
     case "remember":
     case "library-keep":
     case "artifact":
@@ -2491,6 +2575,10 @@ function sectionFor(screen: Screen): Section {
     case "project-settings":
     case "project-empty":
     case "memory":
+    case "memory-view":
+    case "memory-scope":
+    case "context-chip":
+    case "context-inspector":
     case "remember":
     case "library-keep":
     case "artifact":
@@ -3167,6 +3255,8 @@ function PreviewScreens() {
           onSleep={() => setScreen("go-to-sleep")}
           onOpenJournal={() => setScreen("journal")}
           journalActive={screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
+          onOpenMemory={() => setScreen("memory-view")}
+          memoryActive={screen === "memory-view" || screen === "memory-scope"}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -3917,6 +4007,13 @@ function PreviewScreens() {
               />
             </Box>
           </ScreenFrame>
+        )}
+        {(screen === "memory-view" || screen === "memory-scope") && (
+          <MemoryView
+            fixture={PREVIEW_MEMORIES}
+            projects={PREVIEW_PROJECTS}
+            startEditingScope={screen === "memory-scope" ? "m-beds" : null}
+          />
         )}
         {screen === "memory" && (
           <ScreenFrame title="Settings · Memory" active width={860}>
@@ -4939,6 +5036,46 @@ function PreviewScreens() {
               onComparePrompt={() => setScreen("compare")}
             />
           </ScreenFrame>
+        )}
+        {(screen === "context-chip" || screen === "context-inspector") && (
+          <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+            <ScreenFrame
+              title="Which measuring cups should I use?"
+              active
+              column
+              footer={
+                <Composer
+                  value=""
+                  onChange={() => {}}
+                  onSend={() => {}}
+                  onStop={() => {}}
+                  busy={false}
+                  placeholder="Message qwen2.5:7b"
+                  modelControl={<ComposerModelButton name="qwen2.5:7b" onClick={() => {}} />}
+                  accessories={<ComposerSummary summary="Tools on · 8k context · no workspace">{null}</ComposerSummary>}
+                />
+              }
+            >
+              <MessageList
+                messages={CONTEXT_CHAT}
+                streamingText={null}
+                streamingModel=""
+                awaiting={new Set()}
+                notices={[]}
+                onDecide={() => {}}
+                contextChips={[{ messageId: "a-cups", used: 6200, window: 8000, truncated: false }]}
+                onOpenSeen={() => setScreen("context-inspector")}
+              />
+            </ScreenFrame>
+            {screen === "context-inspector" && (
+              <ContextInspector
+                record={CONTEXT_RECORD}
+                conversationId="chat-cups"
+                onClose={() => setScreen("context-chip")}
+                onOpenMemory={() => setScreen("memory-view")}
+              />
+            )}
+          </Box>
         )}
       </Box>
     </Box>

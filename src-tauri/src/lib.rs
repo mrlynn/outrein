@@ -116,6 +116,7 @@ mod runtime;
 mod scratch;
 mod search;
 mod secrets;
+mod seen;
 mod selfcheck;
 mod shelf;
 mod shortname;
@@ -4603,6 +4604,51 @@ fn clear_memories(state: State<'_, AppState>) -> AppResult<()> {
     memory::clear(&state.db.lock().unwrap())
 }
 
+#[tauri::command]
+fn pin_memory(state: State<'_, AppState>, id: String, pinned: bool) -> AppResult<()> {
+    memory::pin(&state.db.lock().unwrap(), &id, pinned)
+}
+
+#[tauri::command]
+fn scope_memory(
+    state: State<'_, AppState>,
+    id: String,
+    project_id: Option<String>,
+) -> AppResult<()> {
+    memory::set_scope(&state.db.lock().unwrap(), &id, project_id.as_deref())
+}
+
+#[tauri::command]
+fn context_record(
+    state: State<'_, AppState>,
+    message_id: String,
+) -> AppResult<Option<seen::Record>> {
+    seen::get(&state.db.lock().unwrap(), &message_id)
+}
+
+#[tauri::command]
+fn context_chips(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Vec<seen::Chip>> {
+    seen::chips(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[tauri::command]
+fn omit_from_chat(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    kind: String,
+    reference: String,
+) -> AppResult<()> {
+    seen::omit(
+        &state.db.lock().unwrap(),
+        &conversation_id,
+        &kind,
+        &reference,
+    )
+}
+
 fn llama() -> AppResult<&'static llamaengine::LlamaEngine> {
     llamaengine::get().ok_or_else(|| AppError::Other("The built-in engine isn't set up.".into()))
 }
@@ -7412,6 +7458,11 @@ pub fn run() {
             update_memory,
             delete_memory,
             clear_memories,
+            pin_memory,
+            scope_memory,
+            context_record,
+            context_chips,
+            omit_from_chat,
             list_projects,
             create_project,
             update_project,
