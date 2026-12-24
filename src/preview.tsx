@@ -3652,7 +3652,7 @@ function PreviewScreens() {
             }}
           >
             <Box>
-              <QuickAsk embedded modelsFixture={QUICK_MODELS} initial={screen === "quick-ask" ? QUICK_EXCHANGE : []} />
+              <QuickAsk embedded modelsFixture={QUICK_MODELS} assistantsFixture={ASSISTANTS} initialWho={screen === "quick-ask" ? "rook" : null} initial={screen === "quick-ask" ? QUICK_EXCHANGE.map((m) => (m.role === "assistant" ? { ...m, who: "rook" } : m)) : []} />
             </Box>
           </Box>
         )}
