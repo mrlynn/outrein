@@ -38,6 +38,9 @@ use crate::verify::{self, VerifyAction, VerifyState};
 pub enum ChatEvent {
     #[serde(rename_all = "camelCase")]
     Started { user_message: Message },
+    /// Pip picked the model for this message, and why. Sent before it loads.
+    #[serde(rename_all = "camelCase")]
+    AutoPicked { pick: crate::auto::Pick },
     /// A chunk of the assistant's text for the turn in progress.
     Delta { text: String },
     /// A chunk of reasoning hidden from the answer. The UI folds it.
