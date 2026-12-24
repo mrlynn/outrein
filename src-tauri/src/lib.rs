@@ -100,6 +100,7 @@ mod ratchet_log;
 mod ratchet_project;
 mod recipe_builder;
 mod recipe_builtins;
+pub mod recipe_gallery;
 pub mod recipe_share;
 pub mod recipes;
 mod recommended;
@@ -4966,6 +4967,34 @@ fn stash_recipe_file(name: String, bytes: Vec<u8>) -> AppResult<String> {
 }
 
 #[tauri::command]
+fn get_recipe_gallery_hidden(state: State<'_, AppState>) -> AppResult<bool> {
+    recipe_gallery::hide_shared(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_recipe_gallery_hidden(state: State<'_, AppState>, hidden: bool) -> AppResult<()> {
+    recipe_gallery::set_hide_shared(&state.db.lock().unwrap(), hidden)
+}
+
+#[tauri::command]
+async fn fetch_recipe_gallery(
+    state: State<'_, AppState>,
+) -> AppResult<recipe_gallery::GalleryFetch> {
+    let hide = recipe_gallery::hide_shared(&state.db.lock().unwrap())?;
+    recipe_gallery::fetch_index(&state.http, &state.data_dir, hide).await
+}
+
+#[tauri::command]
+async fn download_recipe_gallery_entry(
+    state: State<'_, AppState>,
+    file: String,
+    sha256: String,
+) -> AppResult<String> {
+    let hide = recipe_gallery::hide_shared(&state.db.lock().unwrap())?;
+    recipe_gallery::download_entry(&state.http, &state.data_dir, hide, &file, &sha256).await
+}
+
+#[tauri::command]
 fn take_opened_recipe_files(app: tauri::AppHandle) -> Vec<String> {
     app.try_state::<OpenedRecipeFiles>()
         .map(|state| std::mem::take(&mut *state.0.lock().unwrap()))
@@ -7241,6 +7270,10 @@ pub fn run() {
             preview_recipe_file,
             import_recipe_file,
             stash_recipe_file,
+            get_recipe_gallery_hidden,
+            set_recipe_gallery_hidden,
+            fetch_recipe_gallery,
+            download_recipe_gallery_entry,
             take_opened_recipe_files,
             blank_recipe_document,
             load_recipe_document,

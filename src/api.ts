@@ -8,6 +8,7 @@ import type { TokenLens } from "./tokens/lens";
 import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
 import type { CollisionChoice, RecipeSharePreview } from "./recipes/share";
+import type { GalleryFetch } from "./recipes/gallery";
 import type { RecipeDocument } from "./recipes/document";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
@@ -4099,6 +4100,11 @@ export const api = {
   importRecipeFile: (path: string, choice?: CollisionChoice | null) =>
     invoke<RecipeInfo>("import_recipe_file", { path, choice: choice ?? null }),
   stashRecipeFile: (name: string, bytes: number[]) => invoke<string>("stash_recipe_file", { name, bytes }),
+  getRecipeGalleryHidden: () => invoke<boolean>("get_recipe_gallery_hidden"),
+  setRecipeGalleryHidden: (hidden: boolean) => invoke<void>("set_recipe_gallery_hidden", { hidden }),
+  fetchRecipeGallery: () => invoke<GalleryFetch>("fetch_recipe_gallery"),
+  downloadRecipeGalleryEntry: (file: string, sha256: string) =>
+    invoke<string>("download_recipe_gallery_entry", { file, sha256 }),
   takeOpenedRecipeFiles: () => invoke<string[]>("take_opened_recipe_files"),
   completeRecipeStage: (id: string) => invoke<RecipeRunView>("complete_recipe_stage", { id }),
   startRecipeRun: (recipeId: string, mode: "preview" | "full", params?: Record<string, unknown>, model?: string | null, workspace?: string | null) =>

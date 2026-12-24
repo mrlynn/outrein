@@ -15,6 +15,9 @@ const VIEWS = [
   ["recipe-export-menu", "export-menu", "Export recipe…"],
   ["recipe-import-preview", "import-preview", "Add to my recipes"],
   ["recipe-import-collision", "import-collision", "Keep both"],
+  ["recipe-shared", "shared", "Weekly review"],
+  ["recipe-shared-import", "shared-import", "Add to my recipes"],
+  ["recipe-share-sheet", "share-sheet", "Share to gallery"],
 ];
 
 mkdirSync(here, { recursive: true });
