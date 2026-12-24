@@ -8,7 +8,7 @@ import { startEngineDownload, useEngineDownload } from "../ui/engineDownload";
 import { formatGB, recommendModels } from "../ui/recommend";
 import { offer as makeOffer, type Choice } from "./choices";
 import { classifyFailure, type Failure } from "./failures";
-import { markFirstChat } from "./setupLater";
+import { markFirstChat } from "./setupItems";
 import type { Starter } from "./starters";
 import { DownloadBar, ReadyStep, WelcomeStep, type Prepared } from "./steps";
 import { Trail } from "./Trail";

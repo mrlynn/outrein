@@ -1,5 +1,5 @@
 import { Box, Button, Typography } from "@mui/material";
-import { SETUP_ITEMS, hideSetupLater, type SetupId } from "./setupLater";
+import { SETUP_ITEMS, hideSetupLater, type SetupId } from "./setupItems";
 
 /** Optional extras on Home, after the first chat. */
 export function SetUpLater({

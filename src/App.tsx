@@ -100,7 +100,7 @@ import type { Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } fr
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
-import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupLater";
+import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupItems";
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
 import type { SettingsTab } from "./components/SettingsDialog";
