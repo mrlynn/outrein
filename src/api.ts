@@ -2503,6 +2503,10 @@ export interface QuickAskView extends QuickAskSettings {
 export interface QuickMessage {
   role: "user" | "assistant";
   content: string;
+  /** The assistant that wrote a reply, by id. Null is Pip. */
+  who?: string | null;
+  /** The model that wrote it. */
+  model?: string;
 }
 
 export type QuickEvent = { event: "delta"; data: { text: string } } | { event: "done" } | { event: "error"; data: { message: string } };
@@ -3728,14 +3732,18 @@ export const api = {
   getQuickAsk: () => invoke<QuickAskView>("get_quick_ask"),
   setQuickAsk: (settings: QuickAskSettings) => invoke<QuickAskView>("set_quick_ask", { settings }),
   /** `assistant` answers as that one, saved or not, instead of as the panel. */
-  quickAsk: (id: string, model: string, messages: QuickMessage[], onEvent: (e: QuickEvent) => void, assistant?: Profile) => {
+  quickAsk: (id: string, model: string, messages: QuickMessage[], onEvent: (e: QuickEvent) => void, assistant?: Profile | null, panel = false) => {
     const channel = new Channel<QuickEvent>();
     channel.onmessage = onEvent;
-    return invoke<void>("quick_ask", { id, model, messages, assistant: assistant ?? null, onEvent: channel });
+    return invoke<void>("quick_ask", { id, model, messages, assistant: assistant ?? null, panel, onEvent: channel });
   },
   cancelQuickAsk: (id: string) => invoke<void>("cancel_quick_ask", { id }),
   hideQuickAsk: () => invoke<void>("hide_quick_ask"),
-  quickAskToChat: (model: string, messages: QuickMessage[]) => invoke<string>("quick_ask_to_chat", { model, messages }),
+  /** Keeps the panel open when another app comes forward. */
+  pinQuickAsk: (on: boolean) => invoke<void>("pin_quick_ask", { on }),
+  /** The assistant the menu bar opened the panel with: its id, "pip", or null when it said nobody. */
+  quickAskFor: () => invoke<string | null>("quick_ask_for"),
+  quickAskToChat: (model: string, messages: QuickMessage[], assistant: string | null) => invoke<string>("quick_ask_to_chat", { model, messages, assistant }),
   setRunningChats: (chats: { id: string; title: string }[]) => invoke<void>("set_running_chats", { chats }),
   readAttachment: (name: string, data: string) => invoke<Attachment>("read_attachment", { name, data }),
   searchChats: (query: string) => invoke<SearchHit[]>("search_chats", { query }),

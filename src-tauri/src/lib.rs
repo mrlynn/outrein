@@ -610,15 +610,20 @@ fn list_profiles(state: State<'_, AppState>) -> AppResult<Vec<profiles::Profile>
 
 #[tauri::command]
 fn save_profile(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     profile: profiles::Profile,
 ) -> AppResult<profiles::Profile> {
-    profiles::save(&state.db.lock().unwrap(), profile)
+    let saved = profiles::save(&state.db.lock().unwrap(), profile)?;
+    quickask::rebuild_tray(&app);
+    Ok(saved)
 }
 
 #[tauri::command]
-fn delete_profile(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    profiles::delete(&state.db.lock().unwrap(), &id)
+fn delete_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
+    profiles::delete(&state.db.lock().unwrap(), &id)?;
+    quickask::rebuild_tray(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -3212,7 +3217,8 @@ fn set_quick_ask(
 }
 
 /// Streams one Quick Ask answer: no tools, a short system prompt, the panel's exchange so far.
-/// With an assistant, it answers as that one, by the model's own settings as a chat would.
+/// With an assistant it answers as that one. `panel` is the floating window; without it an
+/// assistant is being tried out, by the model's own settings as a chat would.
 #[tauri::command]
 async fn quick_ask(
     state: State<'_, AppState>,
@@ -3220,6 +3226,7 @@ async fn quick_ask(
     model: String,
     messages: Vec<quickask::QuickMessage>,
     assistant: Option<profiles::Profile>,
+    panel: bool,
     on_event: Channel<quickask::QuickEvent>,
 ) -> AppResult<()> {
     let cancel = quickask::start_stream(&id);
@@ -3236,7 +3243,7 @@ async fn quick_ask(
         let (client, name) = state.client_for(&model)?;
         let personal = memory::prompt_from(&state.db.lock().unwrap())?;
         let (wire, params) = match &assistant {
-            Some(who) => {
+            Some(who) if !panel => {
                 let wire = quickask::wire_try(&messages, personal.as_deref(), who);
                 let input = wire
                     .iter()
@@ -3245,8 +3252,11 @@ async fn quick_ask(
                 let prefs = effective_prefs(&state, &model).await?;
                 (wire, context::GenParams::from_prefs(prefs, input))
             }
-            None => (
-                quickask::wire(&messages, personal.as_deref()),
+            who => (
+                match who {
+                    Some(who) => quickask::wire_as(&messages, personal.as_deref(), who),
+                    None => quickask::wire(&messages, personal.as_deref()),
+                },
                 context::GenParams {
                     temperature: Some(0.4),
                     think: Some(false),
@@ -3287,26 +3297,50 @@ fn hide_quick_ask(app: tauri::AppHandle) {
     quickask::hide(&app);
 }
 
-/// Saves the panel's exchange as a new chat and opens it in the main window.
+/// Keeps the panel open when another app comes forward, or stops doing so.
+#[tauri::command]
+fn pin_quick_ask(on: bool) {
+    quickask::pin(on);
+}
+
+/// The assistant the menu bar opened the panel with, once.
+#[tauri::command]
+fn quick_ask_for() -> Option<String> {
+    quickask::take_asked_for()
+}
+
+/// Saves the panel's exchange as a new chat with the same assistant, and opens it in the main window.
 #[tauri::command]
 fn quick_ask_to_chat(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     model: String,
     messages: Vec<quickask::QuickMessage>,
+    assistant: Option<String>,
 ) -> AppResult<String> {
     let id = {
         let conn = state.db.lock().unwrap();
         let chat = db::create_conversation(&conn, Some(model.clone()), None)?;
+        let assistants = profiles::list(&conn)?;
+        // One deleted since is nobody.
+        let known = |id: Option<&str>| {
+            id.and_then(|id| assistants.iter().find(|p| p.id == id))
+                .map(|p| p.id.as_str())
+        };
         for m in messages.iter().filter(|m| !m.content.trim().is_empty()) {
             match m.role.as_str() {
                 "user" => db::insert_message(&conn, &chat.id, "user", &m.content, None)?,
                 "assistant" => {
-                    db::insert_message(&conn, &chat.id, "assistant", &m.content, Some(&model))?
+                    // A reply is signed by whoever the chat is with when it's saved.
+                    let who = known(m.who.as_deref());
+                    profiles::set_for_conversation(&conn, &chat.id, who)?;
+                    let by = m.model.as_deref().unwrap_or(&model);
+                    db::insert_message(&conn, &chat.id, "assistant", &m.content, Some(by))?
                 }
                 _ => continue,
             };
         }
+        profiles::set_for_conversation(&conn, &chat.id, known(assistant.as_deref()))?;
         db::rename_conversation(&conn, &chat.id, &quickask::title(&messages))?;
         chat.id
     };
@@ -6720,6 +6754,8 @@ pub fn run() {
             quick_ask,
             cancel_quick_ask,
             hide_quick_ask,
+            pin_quick_ask,
+            quick_ask_for,
             quick_ask_to_chat,
             set_running_chats,
             set_menu_context,

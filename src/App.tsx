@@ -210,7 +210,8 @@ type CommandId =
   | "settings-models"
   | "go-to-sleep"
   | "listen"
-  | "show-call";
+  | "show-call"
+  | "new-assistant";
 
 /** Palette entries hidden with Lab and learning. */
 const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
@@ -1814,6 +1815,7 @@ export default function App() {
     "go-to-sleep": () => setSleepDialog(true),
     listen: openListen,
     "show-call": openListen,
+    "new-assistant": () => setProfilesOpen({ start: "new" }),
   };
   const labRef = useRef(lab);
   labRef.current = lab;

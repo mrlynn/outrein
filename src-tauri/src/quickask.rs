@@ -119,6 +119,12 @@ pub fn display_shortcut(s: &str) -> String {
 pub struct QuickMessage {
     pub role: String,
     pub content: String,
+    /// The assistant that wrote a reply, by id. Without one it was Pip.
+    #[serde(default)]
+    pub who: Option<String>,
+    /// The model that wrote it, when it isn't the panel's current one.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// What a Quick Ask stream sends the panel.
@@ -173,6 +179,22 @@ pub fn wire(messages: &[QuickMessage], personal: Option<&str>) -> Vec<crate::oll
     out
 }
 
+/// The exchange with one of the person's assistants. The panel's own rules come
+/// first, so the assistant knows it is in a small window without tools.
+pub fn wire_as(
+    messages: &[QuickMessage],
+    personal: Option<&str>,
+    who: &crate::profiles::Profile,
+) -> Vec<crate::ollama::ChatMessage> {
+    let mut out = wire(messages, personal);
+    let prompt = who.prompt();
+    if !prompt.is_empty() {
+        out[0].content.push_str("\n\n");
+        out[0].content.push_str(&prompt);
+    }
+    out
+}
+
 /// Told to an assistant that is being tried out before it is saved.
 const TRY_NOTE: &str = "This is a short try-out. You can't open files, go online or use tools here, so work with what the person writes.";
 
@@ -208,6 +230,28 @@ pub fn title(messages: &[QuickMessage]) -> String {
 
 // ---- Windows, hotkey and menu bar ----
 
+/// Kept open while the person works in another app.
+static PINNED: AtomicBool = AtomicBool::new(false);
+
+pub fn pin(on: bool) {
+    PINNED.store(on, Ordering::SeqCst);
+}
+
+/// Who the menu bar asked for. The panel picks it up when it shows: on first
+/// use its page isn't there yet to be told.
+static ASKED_FOR: Mutex<Option<String>> = Mutex::new(None);
+/// How the menu and the panel name "no assistant".
+pub const PIP: &str = "pip";
+
+pub fn take_asked_for() -> Option<String> {
+    ASKED_FOR.lock().unwrap().take()
+}
+
+pub fn show_with<R: Runtime>(app: &AppHandle<R>, who: &str) {
+    *ASKED_FOR.lock().unwrap() = Some(who.to_string());
+    show(app);
+}
+
 /// Shows the panel, making it on first use, or hides it when it is in front.
 pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(WINDOW) {
@@ -232,7 +276,10 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
             }
         },
     };
-    let _ = w.center();
+    // A pinned panel is where the person put it.
+    if !(PINNED.load(Ordering::SeqCst) && w.is_visible().unwrap_or(false)) {
+        let _ = w.center();
+    }
     let _ = w.show();
     let _ = w.set_focus();
     let _ = w.emit_to(WINDOW, "quick-ask-shown", ());
@@ -268,9 +315,12 @@ fn build_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewW
     );
     let w = builder.build()?;
     let handle = w.clone();
-    // A panel that stays up behind other windows is clutter: clicking away hides it.
+    // A panel that stays up behind other windows is clutter: clicking away hides it,
+    // unless it is pinned.
     w.on_window_event(move |e| {
-        if let tauri::WindowEvent::Focused(false) = e {
+        if let tauri::WindowEvent::Focused(false) = e
+            && !PINNED.load(Ordering::SeqCst)
+        {
             let _ = handle.hide();
         }
     });
@@ -462,6 +512,9 @@ fn tray_menu<R: Runtime>(
         "Quick Ask".to_string()
     };
     menu.append(&item("tray:quick".into(), &quick)?)?;
+    if let Some(assistants) = assistant_menu(app)? {
+        menu.append(&assistants)?;
+    }
     menu.append(&item("tray:new".into(), "New Chat")?)?;
     if crate::listen::session::current().is_none() && crate::listen::problem().is_none() {
         menu.append(&item("tray:listen".into(), "Listen to a Call…")?)?;
@@ -479,6 +532,27 @@ fn tray_menu<R: Runtime>(
     menu.append(&item("tray:settings".into(), "Settings…")?)?;
     menu.append(&PredefinedMenuItem::quit(app, Some("Quit Outrein"))?)?;
     Ok(menu)
+}
+
+/// "Ask an Assistant ▸": opens the panel with one of them.
+fn assistant_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Submenu<R>>> {
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        return Ok(None);
+    };
+    let assistants = crate::profiles::list(&state.db.lock().unwrap()).unwrap_or_default();
+    if assistants.is_empty() {
+        return Ok(None);
+    }
+    let sub = Submenu::with_id(app, "tray:assistants", "Ask an Assistant", true)?;
+    let item = |id: String, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    sub.append(&item(format!("tray:who:{PIP}"), "Pip")?)?;
+    for a in &assistants {
+        let name: String = a.name.chars().take(40).collect();
+        sub.append(&item(format!("tray:who:{}", a.id), &name)?)?;
+    }
+    sub.append(&PredefinedMenuItem::separator(app)?)?;
+    sub.append(&item("tray:new-assistant".into(), "New Assistant…")?)?;
+    Ok(Some(sub))
 }
 
 /// "Model: qwen4 ▸": the window's models with a check on the one new chats
@@ -717,6 +791,7 @@ pub fn refresh_tray<R: Runtime>(
                 "tray:show-call" => window_command(app, "show-call"),
                 "tray:stop-listening" => crate::listen::session::stop(),
                 "tray:new" => window_command(app, "new-chat"),
+                "tray:new-assistant" => window_command(app, "new-assistant"),
                 "tray:settings" => window_command(app, "settings"),
                 "tray:sleep" => window_command(app, "go-to-sleep"),
                 "tray:go:journal" => window_command(app, "go-journal"),
@@ -735,6 +810,8 @@ pub fn refresh_tray<R: Runtime>(
                         if let Some(state) = app.try_state::<crate::AppState>() {
                             crate::stop_chat(&state, chat);
                         }
+                    } else if let Some(who) = id.strip_prefix("tray:who:") {
+                        show_with(app, who);
                     } else if let Some(key) = id.strip_prefix("tray:model:") {
                         let _ = app.emit_to("main", "tray-model", key);
                     } else if id.starts_with("tray:running:") {
@@ -860,6 +937,8 @@ mod tests {
         let m = |role: &str, content: &str| QuickMessage {
             role: role.into(),
             content: content.into(),
+            who: None,
+            model: None,
         };
         let w = wire(
             &[
@@ -888,7 +967,13 @@ mod tests {
         let ask = QuickMessage {
             role: "user".into(),
             content: "hi".into(),
+            who: None,
+            model: None,
         };
+        let panel = wire_as(std::slice::from_ref(&ask), Some("Likes tea."), &who);
+        assert!(panel[0].content.starts_with(SYSTEM));
+        assert!(panel[0].content.contains("Likes tea."));
+        assert!(panel[0].content.ends_with("You sound plain."));
         let w = wire_try(&[ask], Some("Likes tea."), &who);
         assert_eq!(w.len(), 2);
         assert!(w[0].content.starts_with("Likes tea."));

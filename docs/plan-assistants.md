@@ -1,6 +1,6 @@
 # Assistants: Pip's flock
 
-Status: phase 1 and the sheet from phase 2 are built. Choosing a model by job kit results and phase 3 are proposals, and the panel and menu bar pictures are mockups drawn over the app's own preview (`docs/assistants/mockups.mjs`).
+Status: all three phases are built, except the blind taste test. The panel and menu bar pictures are mockups drawn over the app's own preview (`docs/assistants/mockups.mjs`).
 
 ## The short version
 
@@ -121,7 +121,7 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 | `HomeView.tsx` | The row of birds beside Pip's spot |
 | `Composer.tsx` | A name button and menu, replacing Tools › Assistant |
 | `Sidebar.tsx`, `MessageList.tsx` | The bird and the name |
-| `quickask.rs` | An optional assistant in the request, its instructions after the panel's own, and the assistant kept when moving to a chat |
+| `quickask.rs`, `QuickAsk.tsx` | An optional assistant in the request, its instructions after the panel's own, and the assistant kept when moving to a chat. The birds, Tab, the pin, and Ask an Assistant in the menu bar |
 | `AssistantSheet.tsx`, `TryAssistant.tsx` | The new sheet, with the older fields under More settings, and the try-out. `Profile::prompt` puts the name, job and voice together |
 | `kittest.rs`, `ModelChoice.tsx`, `ModelTestCard.tsx` | Tests a model on a kit from the window, reads the results back and ranks them |
 
