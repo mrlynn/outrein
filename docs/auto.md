@@ -1,8 +1,12 @@
 # Auto
 
-On Auto, Pip picks the model for a message from the ones you have. It is off
-until you choose it at the top of the model menu, and a model you pick yourself
-always wins.
+On Auto, Pip picks the model for a message from the ones you have. New chats
+start on Auto once you have two or more models that can chat and fit in memory,
+on any server. With one model there is nothing to pick.
+
+A model you pick yourself always wins, and new chats keep to it until you
+choose Auto again at the top of the model menu. Chats you already had stay on
+their model, as do projects and assistants with a model of their own.
 
 ## What it knows
 

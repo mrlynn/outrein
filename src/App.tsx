@@ -49,6 +49,7 @@ import type { CliStatus } from "./cli/status";
 import type { CliSheetMode } from "./components/CliSheet";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
+import { rememberAuto, startsOnAuto } from "./ui/autoDefault";
 import { aboutLine, byLastUse, limitsLine, perch, switchSetup, type Borrowed } from "./ui/assistants";
 import { AssistantSheet } from "./components/AssistantSheet";
 import { CompareView } from "./components/CompareView";
@@ -159,9 +160,6 @@ import { rankVisionCandidates } from "./ui/vision";
 import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
-/** Whether new chats start on Auto. */
-const AUTO_KEY = "outrein.autoModel";
-const startsOnAuto = () => localStorage.getItem(AUTO_KEY) === "true";
 const USE_TOOLS_KEY = "outrein.useTools";
 const SIDEBAR_KEY = "outrein.sidebar";
 const FILES_PANE_KEY = "outrein.filesPane";
@@ -302,11 +300,16 @@ export default function App() {
   const [unreachable, setUnreachable] = useState<string[]>([]);
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   /** Pip picks the model for each message. `model` is then the last one picked. */
-  const [auto, setAuto] = useState(startsOnAuto);
+  const [auto, setAuto] = useState(() => startsOnAuto([]));
+  /** The list as last read, for a new chat started before the screen catches up with it. */
+  const installed = useRef<ModelEntry[]>([]);
+  /** The unsent chat was given a model, so Auto doesn't take over when the list changes. */
+  const modelNamed = useRef(false);
   /** What a person choosing in a menu does. New chats start the same way. */
   const chooseAuto = useCallback((on: boolean) => {
     setAuto(on);
-    localStorage.setItem(AUTO_KEY, String(on));
+    rememberAuto(on, installed.current);
+    modelNamed.current = !on;
   }, []);
   const pickModel = useCallback(
     (key: string) => {
@@ -319,6 +322,7 @@ export default function App() {
   const useModelHere = (key: string) => {
     setModel(key);
     setAuto(false);
+    modelNamed.current = true;
   };
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
   const [draftImages, setDraftImages] = useState<string[]>([]);
@@ -540,6 +544,7 @@ export default function App() {
         // The built-in engine always answers, so it isn't a server the welcome found.
         .then((b) => setBackendNames(b.filter((x) => x.enabled && x.kind !== "engine").map((x) => x.name)))
         .catch(() => {});
+      installed.current = list;
       setModels(list);
       setUnreachable(unreachable.map((u) => u.backendName));
       setModel((cur) => (list.some((m) => m.key === cur) ? cur : (list[0]?.key ?? "")));
@@ -1044,6 +1049,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
+  // A second model landing turns Auto on for the chat not yet started, and
+  // losing it turns Auto off, unless that chat was given a model.
+  const autoByDefault = startsOnAuto(models);
+  useEffect(() => {
+    if (!selectedId && !borrowed.current && !modelNamed.current) setAuto(autoByDefault);
+    // only when the default itself changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoByDefault]);
+
   // The model Pip just picked is the one on show.
   useEffect(() => {
     if (run.justPicked) setModel(run.justPicked.model);
@@ -1098,7 +1112,7 @@ export default function App() {
   const askAssistant = (p: Profile) => {
     newChat();
     setDraftProfileId(p.id);
-    takeSetup(p, startsOnAuto());
+    takeSetup(p, startsOnAuto(installed.current));
   };
 
   const chooseWorkspace = async () => {
@@ -1338,7 +1352,7 @@ export default function App() {
       await loadConversations();
       if (!stay) selectChat(t.id);
       bumpThreads();
-      await run.send(useModel, t.brief, useTools, t.id, [], [], undefined, !own && auto);
+      await run.send(useModel, t.brief, useTools, t.id, [], [], undefined, !own && startsOnAuto(installed.current));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -1474,7 +1488,8 @@ export default function App() {
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
-    takeSetup(null, startsOnAuto());
+    modelNamed.current = false;
+    takeSetup(null, startsOnAuto(installed.current));
     setDraftReview(null);
     setDraftPlan(null);
     setError(null);
