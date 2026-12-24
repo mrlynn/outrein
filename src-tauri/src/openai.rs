@@ -138,6 +138,9 @@ struct StreamChoice {
 struct Delta {
     #[serde(default)]
     content: Option<String>,
+    /// The model's thinking, from servers that keep it apart (llama.cpp does).
+    #[serde(default)]
+    reasoning_content: Option<String>,
     #[serde(default)]
     tool_calls: Option<Vec<DeltaToolCall>>,
 }
@@ -598,6 +601,17 @@ impl OpenAiCompat {
                     prompt_tokens = u.prompt_tokens.or(prompt_tokens);
                 }
                 for choice in chunk.choices {
+                    if let Some(thinking) = choice.delta.reasoning_content.filter(|t| !t.is_empty())
+                    {
+                        on_chunk(ChatChunk {
+                            message: Some(ChatMessage {
+                                role: "assistant".into(),
+                                thinking,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        })?;
+                    }
                     let text = choice.delta.content.filter(|t| !t.is_empty());
                     if check_protocol && let Some(text) = &text {
                         response_text.push_str(text);
@@ -766,7 +780,13 @@ fn to_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
                         })
                     })
                     .collect();
-                json!({ "role": "assistant", "content": m.content, "tool_calls": calls })
+                let mut out =
+                    json!({ "role": "assistant", "content": m.content, "tool_calls": calls });
+                // Only set for a server that sent it (see `replay_thoughts`).
+                if !m.thinking.is_empty() {
+                    out["reasoning_content"] = json!(m.thinking);
+                }
+                out
             }
             _ => match m.images.as_ref().filter(|i| !i.is_empty()) {
                 // OpenAI's vision format: text and images as content parts.

@@ -830,6 +830,52 @@ fn join_replies(wire: Vec<ChatMessage>) -> Vec<ChatMessage> {
     out
 }
 
+/// What a model thought before calling tools, kept for the run that made the
+/// calls: the first call's id, then the model and its thinking.
+type Thoughts = std::collections::HashMap<String, (String, String)>;
+
+/// Remembers the thinking behind a reply that called tools.
+fn keep_thought(thoughts: &mut Thoughts, step: &StepOutput, stored: &[StoredToolCall]) {
+    if let Some(call) = stored.first()
+        && !step.thinking.trim().is_empty()
+    {
+        thoughts.insert(
+            call.id.clone(),
+            (step.model_key.clone(), step.thinking.clone()),
+        );
+    }
+}
+
+/// Gives the model back what it was thinking when it called each tool, newest
+/// first and only in `room` tokens left over, so it never pushes out a file or
+/// a message. Without it gpt-oss loses its place after a tool result and starts
+/// writing replies llama.cpp can't read. Returns the tokens it added.
+fn replay_thoughts(
+    wire: &mut [ChatMessage],
+    thoughts: &Thoughts,
+    model_key: &str,
+    room: u32,
+) -> u32 {
+    let mut used = 0;
+    for message in wire.iter_mut().rev() {
+        let thought = message
+            .tool_calls
+            .iter()
+            .flatten()
+            .find_map(|c| thoughts.get(c.id.as_deref()?));
+        let Some((_, thinking)) = thought.filter(|(model, _)| model == model_key) else {
+            continue;
+        };
+        let cost = context::estimate_tokens(thinking);
+        if used + cost > room {
+            break;
+        }
+        used += cost;
+        message.thinking.clone_from(thinking);
+    }
+    used
+}
+
 /// Puts something to read ahead of the person's last message.
 fn put_before_the_ask(wire: &mut [ChatMessage], text: &str) {
     let ask = wire
@@ -1470,6 +1516,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             let mut empty_nudge: Option<String> = None;
             // That step answers from the model's own thinking, when there is any.
             let mut from_notes = false;
+            let mut thoughts = Thoughts::new();
             loop {
                 let last = looping || max_steps.is_some_and(|m| step_no >= m);
                 let output_ceiling = recovery_ceiling.take();
@@ -1515,6 +1562,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     output_ceiling,
                     no_think: std::mem::take(&mut from_notes),
                     prior: &prior,
+                    thoughts: &thoughts,
                     on_event,
                     cancel: &cancel,
                     tps: &mut tps,
@@ -1622,6 +1670,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 last_model.clone_from(&step.model_key);
                 send(on_event, ChatEvent::Assistant { message })?;
 
+                keep_thought(&mut thoughts, &step, &stored);
                 if !stored.is_empty() {
                     // Work went on, so a later empty reply gets its own retry.
                     empty_retried = false;
@@ -2157,6 +2206,7 @@ struct StepEnv<'a> {
     /// Thinking off for this one step, whatever the model's setting.
     no_think: bool,
     prior: &'a [PriorTool],
+    thoughts: &'a Thoughts,
     on_event: &'a dyn EventSink,
     cancel: &'a std::sync::atomic::AtomicBool,
     tps: &'a mut Option<f64>,
@@ -2502,7 +2552,16 @@ async fn stream_once(
     let used_messages = context::fit_messages(&mut wire, budget.saturating_sub(reply_tokens))
         .saturating_add(reply_tokens);
     wire.extend(reply_now);
-    let used = used_messages.saturating_add(tool_tokens);
+    // Ollama's messages leave thinking out, so there is nothing to count.
+    let thought_tokens = if native_tools.is_some() && matches!(client, backend::Client::OpenAi(_)) {
+        let room = budget.saturating_sub(used_messages);
+        replay_thoughts(&mut wire, env.thoughts, model_key, room)
+    } else {
+        0
+    };
+    let used = used_messages
+        .saturating_add(thought_tokens)
+        .saturating_add(tool_tokens);
     send(
         env.on_event,
         ChatEvent::Context {
@@ -3196,6 +3255,7 @@ async fn plan_phase(
         "Read-only tools until the user approves a plan.",
     );
     let mut round = 0u32;
+    let mut thoughts = Thoughts::new();
     loop {
         round += 1;
         let mut proposed: Option<String> = None;
@@ -3224,6 +3284,7 @@ async fn plan_phase(
                 output_ceiling: None,
                 no_think: false,
                 prior,
+                thoughts: &thoughts,
                 on_event: p.on_event,
                 cancel: p.cancel,
                 tps,
@@ -3244,6 +3305,7 @@ async fn plan_phase(
                     note: None,
                 })
                 .collect();
+            keep_thought(&mut thoughts, &step, &stored);
             let message = {
                 let conn = p.state.db.lock().unwrap();
                 db::insert_message_with(
@@ -4285,6 +4347,7 @@ fn run_subagent<'a>(
         let mut tool_calls = 0usize;
         let mut steps = 0usize;
         let mut switched_to_prompt = false;
+        let mut thoughts = Thoughts::new();
 
         let result: AppResult<()> = async {
             while steps < subagent::MAX_SUBAGENT_STEPS {
@@ -4319,7 +4382,12 @@ fn run_subagent<'a>(
                 let budget = context::input_budget_for(prefs)
                     .saturating_sub(tool_tokens)
                     .max(128);
-                let used = context::fit_messages(&mut wire, budget).saturating_add(tool_tokens);
+                let mut used = context::fit_messages(&mut wire, budget);
+                if native.is_some() && matches!(client, backend::Client::OpenAi(_)) {
+                    let room = budget.saturating_sub(used);
+                    used += replay_thoughts(&mut wire, &thoughts, &model_key, room);
+                }
+                let used = used.saturating_add(tool_tokens);
                 let mut params = GenParams::from_prefs(prefs, used);
                 if let Some(seed) = crate::prove::current_seed() {
                     params.seed = Some(seed);
@@ -4353,6 +4421,7 @@ fn run_subagent<'a>(
                 )?;
                 steps += 1;
                 let mut text = String::new();
+                let mut thinking = String::new();
                 let mut calls: Vec<ToolCall> = Vec::new();
                 let mut stats = crate::ollama::TurnStats::default();
                 let mut tps = None;
@@ -4364,6 +4433,7 @@ fn run_subagent<'a>(
                         }
                         stats.observe(&chunk);
                         if let Some(m) = chunk.message {
+                            thinking.push_str(&m.thinking);
                             text.push_str(&m.content);
                             if let Some(more) = m.tool_calls {
                                 calls.extend(more);
@@ -4457,6 +4527,9 @@ fn run_subagent<'a>(
                         }),
                     })
                     .collect();
+                if let Some(c) = stored.first().filter(|_| !thinking.trim().is_empty()) {
+                    thoughts.insert(c.id.clone(), (model_key.clone(), thinking));
+                }
                 history.push(ChatMessage {
                     role: "assistant".into(),
                     content: visible,
@@ -11760,6 +11833,81 @@ mod tests {
     }
     /// llama.cpp ends the stream with an error when it can't read a tool call.
     /// One more try, and a calm stop when that one fails too.
+    #[tokio::test]
+    async fn the_model_gets_its_thinking_back_with_its_tool_calls() {
+        let call = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"I should \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"open a.txt\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"x\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let answer = "data: {\"choices\":[{\"delta\":{\"content\":\"It says hi.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let (url, seen) = fake_ollama(vec![call.into(), answer.into()]).await;
+        let state = state_for("http://127.0.0.1:1");
+        let config = crate::backend::BackendConfig {
+            id: "llama".into(),
+            name: "llama.cpp".into(),
+            kind: crate::backend::Kind::OpenAi,
+            base_url: format!("{url}/v1"),
+            api_key: None,
+            enabled: true,
+            builtin: false,
+        };
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::backend::save(&conn, &[config]).unwrap();
+            db::create_conversation(&conn, None, Some(workspace_with("a.txt", "hi"))).unwrap()
+        };
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "llama::m".into(),
+                content: "what does a.txt say?".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let seen = seen.lock().unwrap();
+        let thought = "\"reasoning_content\":\"I should open a.txt\"";
+        assert!(!seen[0].contains("reasoning_content"));
+        assert!(seen[1].contains(thought), "{}", seen[1]);
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert!(!msgs.iter().any(|m| m.content.contains("I should")));
+    }
+
+    #[test]
+    fn thinking_goes_back_newest_first_in_the_room_left() {
+        let asked = |id: &str| ChatMessage {
+            role: "assistant".into(),
+            tool_calls: Some(vec![ToolCall {
+                id: Some(id.into()),
+                function: ToolCallFunction {
+                    name: "read_file".into(),
+                    arguments: serde_json::json!({}),
+                },
+                parse_error: None,
+                raw: None,
+            }]),
+            ..Default::default()
+        };
+        let thought = "word ".repeat(40);
+        let thoughts: Thoughts = ["old", "new"]
+            .map(|id| (id.to_string(), ("m".to_string(), thought.clone())))
+            .into();
+        let cost = context::estimate_tokens(&thought);
+        let mut wire = vec![asked("old"), asked("new")];
+        assert_eq!(replay_thoughts(&mut wire, &thoughts, "m", cost), cost);
+        assert!(wire[0].thinking.is_empty() && wire[1].thinking == thought);
+        let mut wire = vec![asked("old"), asked("new")];
+        assert_eq!(replay_thoughts(&mut wire, &thoughts, "other", 9999), 0);
+    }
+
     #[tokio::test]
     async fn a_reply_the_engine_cannot_read_gets_one_more_try() {
         let bad = "data: {\"choices\":[{\"delta\":{\"content\":\"Let me\"}}]}\n\ndata: {\"error\":{\"code\":500,\"message\":\"The model produced output that does not match the expected peg-native format\",\"type\":\"server_error\"}}\n\n";
