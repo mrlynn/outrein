@@ -1883,6 +1883,8 @@ mod tests {
             tool_images: Mutex::new(HashMap::new()),
             image_engine: crate::imageengine::ImageEngine::new(&data),
             engine_cancel: Arc::new(AtomicBool::new(false)),
+            backup_cancel: std::sync::atomic::AtomicBool::new(false),
+            _in_use: None,
         }
     }
 

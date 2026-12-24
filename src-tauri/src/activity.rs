@@ -59,6 +59,8 @@ pub enum Kind {
     QuickAsk,
     /// A step in Runs, tried again with changes.
     Replay,
+    /// Making, checking or restoring a backup.
+    Backup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +158,11 @@ pub fn in_terminal(data_dir: &Path) {
     let inside = std::env::var_os(INSIDE_ENV).is_some();
     let _ = TERMINAL.set((!inside).then(|| dir(data_dir)));
     mark_children();
+}
+
+/// Whether this process is a command in a terminal.
+pub fn is_terminal() -> bool {
+    TERMINAL.get().is_some()
 }
 
 /// Tells every process started from here that it is part of a job. Call it

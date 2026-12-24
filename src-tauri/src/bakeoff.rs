@@ -934,6 +934,8 @@ mod tests {
             tool_images: Mutex::new(HashMap::new()),
             image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
             engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            backup_cancel: std::sync::atomic::AtomicBool::new(false),
+            _in_use: None,
         };
         let ws = std::env::temp_dir().join(format!("oh-bake-src-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&ws).unwrap();
