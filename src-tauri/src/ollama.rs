@@ -1168,17 +1168,24 @@ impl Ollama {
         Ok(())
     }
 
-    /// Deletes a model. It is unloaded first, because its space isn't free
-    /// while it is still in memory.
-    pub async fn delete(&self, model: &str) -> AppResult<()> {
+    /// Asks for a model to be taken out of memory. One that is answering
+    /// finishes first.
+    pub async fn unload(&self, model: &str) -> AppResult<()> {
         let body = serde_json::json!({ "model": model, "keep_alive": 0 });
-        let _ = self
-            .http
+        self.http
             .post(format!("{}/api/generate", self.base_url))
             .timeout(std::time::Duration::from_secs(10))
             .json(&body)
             .send()
-            .await;
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
+    /// Deletes a model. It is unloaded first, because its space isn't free
+    /// while it is still in memory.
+    pub async fn delete(&self, model: &str) -> AppResult<()> {
+        let _ = self.unload(model).await;
         let res = self
             .http
             .delete(format!("{}/api/delete", self.base_url))

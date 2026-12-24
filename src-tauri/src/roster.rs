@@ -50,6 +50,8 @@ pub struct Card {
     pub pace: Pace,
     /// Set when using it would send the chat off this Mac.
     pub away: Option<Away>,
+    /// Loaded, idle, and on a server that unloads a model when asked.
+    pub yields: bool,
 }
 
 /// Sizes the models on this Mac against its memory. The size alone can be
@@ -118,6 +120,7 @@ pub fn build(conn: &Connection, data_dir: &Path, list: &ModelList) -> AppResult<
                 tools: tools.solid().then(|| tools.rate()),
                 pace: pace_of(conn, &m.key)?,
                 away: m.away,
+                yields: false,
             })
         })
         .collect()

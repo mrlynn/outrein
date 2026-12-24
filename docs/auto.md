@@ -32,7 +32,7 @@ and a deleted model drops out by itself. For each model it looks up:
 | --- | --- | --- |
 | How good it is | Job kits run on this Mac, then the scores that ship with Outrein for the same weights | A cautious guess from its size |
 | Tool calls | How its tool calls went here, once there are enough | Half the chance if its server says it wasn't made to call tools, else no effect |
-| Speed and load time | Your last steps with it | A guess from its size |
+| Speed and load time | Job kits and your last steps with it | A guess from its size, and from how much models write on average for that kind of job. It leans against a model nobody has timed |
 | Fits in memory | Its size against the memory budget. One that has run well here fits, and so does one Outrein's own runs show working on a Mac with no more memory, unless you set the budget | |
 | Pictures, longest message | The server | Treated as unable to see pictures |
 
@@ -44,9 +44,14 @@ Models that turn text into speech, pictures or numbers are left out.
 ## How it chooses
 
 Models that can't take the message are out: no eyes for a picture, a window too
-short for the message and its files, too big for this Mac, or no room while
-another server holds a model in memory. The memory rules give way when nothing
-else is left, since they rest on estimates.
+short for the message and its files, too big for this Mac, or no room beside a
+model that has to stay in memory. The memory rules give way when nothing else is
+left, since they rest on estimates.
+
+A loaded model has to stay while a chat or another job is using it, or when its
+server can't be told to unload it. An idle one in the built-in engine or in
+Ollama on this Mac leaves memory when Auto picks a model that needs the room, and
+the note under the message says so.
 
 For the rest, it adds up the seconds until a good answer:
 
@@ -98,6 +103,9 @@ outrein route "Next" --chat CHAT_ID      # as the next message of a chat
   haven't been checked against always using your best model.
 - Memory other apps use isn't counted, and neither is the memory a long chat
   takes.
+- Outrein can't see whether another app is using a model in Ollama. Ollama
+  finishes an answer under way before it unloads one, then loads the model again
+  when that app next asks.
 - It doesn't learn yet from which answers you kept or asked for again.
 - A server on this Mac that passes messages on to a cloud, such as a proxy, looks
   like any other server on this Mac.

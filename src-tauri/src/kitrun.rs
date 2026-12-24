@@ -857,7 +857,9 @@ async fn ask(
             tools: true,
             kit: None,
         };
-        Some(crate::auto::pick(state, &ask, None).await?.model)
+        let choice = crate::auto::pick(state, &ask, None).await?;
+        crate::auto::make_room(state, &choice).await;
+        Some(choice.model)
     } else {
         None
     };

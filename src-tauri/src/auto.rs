@@ -19,9 +19,10 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+use crate::activity::View;
 use crate::agent::ChatEvent;
 use crate::attach::Attachment;
-use crate::backend::{Away, ModelList};
+use crate::backend::{Away, BackendConfig, Kind, ModelList};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::ollama::VramFit;
@@ -44,14 +45,26 @@ const OVERALL_WEIGHT: f64 = 24.0;
 /// What is left of a model's chances in a chat with tools when it wasn't made to
 /// call them and hasn't been measured. Outrein can describe tools to it in words.
 const NOT_FOR_TOOLS: f64 = 0.5;
-/// A reply's length when only the writing speed is known.
-const TYPICAL_REPLY: f64 = 600.0;
+/// Tokens written for one job, thinking included, when only the writing speed
+/// is known. These are the averages of the two shipped runs that pass most of
+/// their jobs. The time of a tested model is its middle job, which is shorter, so
+/// this leans against a model nobody has timed: some write three times as much
+/// as others for the same job.
+const WRITTEN: &[(&str, f64)] = &[
+    ("engineering", 2_200.0),
+    ("writing", 500.0),
+    ("knowledge", 650.0),
+    ("science", 400.0),
+    ("video", 750.0),
+];
 /// Tokens the instructions and tools take before the message itself.
 const OVERHEAD: u32 = 3_000;
 const IMAGE_TOKENS: u32 = 1_000;
 
 /// A server that doesn't answer in time is left out of this choice.
 const LIST_TIMEOUT: Duration = Duration::from_secs(4);
+/// How long to wait for a model to leave memory before loading another anyway.
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(10);
 const CARE_KEY: &str = "auto_care";
 
 /// How much a poor answer costs, against waiting.
@@ -145,6 +158,9 @@ pub struct Choice {
     /// About how long it takes to load. Absent when it is in memory.
     pub load_seconds: Option<f64>,
     pub care: Care,
+    /// Loaded models of other servers that have to go first, by key.
+    #[serde(default)]
+    pub makes_room: Vec<String>,
     /// The best first, then those ruled out.
     pub considered: Vec<Considered>,
 }
@@ -217,6 +233,15 @@ fn wait(card: &Card, need: &Need, current: bool) -> f64 {
     load + f64::from(tokens) / card.pace.reads.unwrap_or(400.0).max(20.0)
 }
 
+fn written(need: &Need) -> f64 {
+    let kit = need.kit.as_deref();
+    let same = WRITTEN.iter().find(|(id, _)| Some(*id) == kit);
+    same.map_or_else(
+        || WRITTEN.iter().map(|(_, n)| n).sum::<f64>() / WRITTEN.len() as f64,
+        |(_, n)| *n,
+    )
+}
+
 fn work(card: &Card, need: &Need) -> f64 {
     let timed = |s: &roster::Score| s.seconds;
     let kit = need
@@ -236,7 +261,7 @@ fn work(card: &Card, need: &Need) -> f64 {
         .pace
         .writes
         .unwrap_or_else(|| (150e9 / card.bytes.max(1) as f64).clamp(5.0, 80.0));
-    TYPICAL_REPLY / speed.max(1.0)
+    written(need) / speed.max(1.0)
 }
 
 /// The rules a model can fail, the first given up last.
@@ -248,6 +273,24 @@ enum Bar {
     Length,
     Fit,
     Room,
+}
+
+/// Loaded models of other servers that leave no room for this one. A server
+/// makes room among its own.
+fn crowd<'a>(card: &Card, cards: &'a [Card], budget: Option<u64>) -> Vec<&'a Card> {
+    if card.loaded || card.fit.is_none() {
+        return vec![];
+    }
+    let elsewhere: Vec<&Card> = cards
+        .iter()
+        .filter(|c| c.loaded && c.fit.is_some() && c.server != card.server)
+        .collect();
+    let held: u64 = elsewhere.iter().map(|c| c.bytes).sum();
+    if budget.is_some_and(|b| card.bytes + held > b) {
+        elsewhere
+    } else {
+        vec![]
+    }
 }
 
 fn fails(card: &Card, need: &Need, cards: &[Card], budget: Option<u64>) -> Option<(Bar, String)> {
@@ -269,16 +312,16 @@ fn fails(card: &Card, need: &Need, cards: &[Card], budget: Option<u64>) -> Optio
     if card.fit == Some(VramFit::Spill) {
         return Some((Bar::Fit, "Too big for this Mac's memory".into()));
     }
-    // A server makes room among its own models. It can't unload another's.
-    let elsewhere: Vec<&Card> = cards
-        .iter()
-        .filter(|c| c.loaded && c.fit.is_some() && c.server != card.server)
+    // Those that can be unloaded are, once this one is picked.
+    let staying: Vec<&Card> = crowd(card, cards, budget)
+        .into_iter()
+        .filter(|c| !c.yields)
         .collect();
-    let held: u64 = elsewhere.iter().map(|c| c.bytes).sum();
-    if card.fit.is_some() && held > 0 && budget.is_some_and(|b| card.bytes + held > b) {
+    let held: u64 = staying.iter().map(|c| c.bytes).sum();
+    if held > 0 && budget.is_some_and(|b| card.bytes + held > b) {
         return Some((
             Bar::Room,
-            format!("No room while {} is loaded", elsewhere[0].name),
+            format!("No room while {} is loaded", staying[0].name),
         ));
     }
     None
@@ -473,6 +516,19 @@ pub fn decide(
             " It hasn't been tested on real jobs here, so this is partly a guess from its size.",
         );
     }
+    let leaving: Vec<&Card> = card(&picked.key)
+        .map(|c| crowd(c, cards, budget))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.yields)
+        .collect();
+    if !leaving.is_empty() {
+        let names: Vec<&str> = leaving.iter().map(|c| c.name.as_str()).collect();
+        text.push_str(&format!(
+            " To make room, {} leaves memory first.",
+            names.join(" and ")
+        ));
+    }
     let from_name = underway
         .model
         .filter(|m| !same(m, &picked.key))
@@ -485,6 +541,7 @@ pub fn decide(
         text,
         load_seconds: card(&picked.key).filter(|c| !c.loaded).map(load_seconds),
         care,
+        makes_room: leaving.iter().map(|c| c.key.clone()).collect(),
         considered,
     })
 }
@@ -709,6 +766,11 @@ pub async fn pick(state: &AppState, ask: &Ask<'_>, care: Option<Care>) -> AppRes
     asked.care = care.unwrap_or(asked.care);
     let list = crate::models_within(state, LIST_TIMEOUT).await?;
     let mut cards = roster_of(state, &list)?;
+    let servers = crate::backend::load(&state.db.lock().unwrap())?;
+    let jobs = crate::activity::now(state).jobs;
+    for card in &mut cards {
+        card.yields = yields(card, &servers, &jobs, ask.conversation);
+    }
     if asked.need.images {
         eyes(state, &mut cards).await;
     }
@@ -722,6 +784,70 @@ pub async fn pick(state: &AppState, ask: &Ask<'_>, care: Option<Care>) -> AppRes
         asked.budget,
     )
     .ok_or_else(|| explain_none(&list, &asked.need))
+}
+
+/// Whether a loaded model can leave memory now. The built-in engine stops as a
+/// whole, so work on any of its models holds them all.
+fn yields(card: &Card, servers: &[BackendConfig], jobs: &[View], chat: Option<&str>) -> bool {
+    let Some(server) = servers.iter().find(|s| s.id == card.server) else {
+        return false;
+    };
+    let whole = server.kind == Kind::Engine;
+    let busy = jobs
+        .iter()
+        // The chat being answered isn't in the way of its own next model.
+        .filter(|j| chat.is_none() || j.chat_id.as_deref() != chat)
+        .filter_map(|j| j.model.as_deref())
+        .any(|m| {
+            if whole {
+                crate::backend::split_key(&canonical_key(m)).0 == card.server
+            } else {
+                same(m, &card.key)
+            }
+        });
+    card.loaded
+        && !busy
+        && server.is_on_this_mac()
+        && matches!(server.kind, Kind::Engine | Kind::Ollama)
+}
+
+/// Takes the models a choice named out of memory. When one won't go, the next
+/// load is tried all the same, since the sizes are estimates.
+pub async fn make_room(state: &AppState, choice: &Choice) {
+    if choice.makes_room.is_empty() {
+        return;
+    }
+    let Ok(servers) = crate::backend::load(&state.db.lock().unwrap()) else {
+        return;
+    };
+    for key in &choice.makes_room {
+        let (server, name) = crate::backend::split_key(key);
+        match servers.iter().find(|s| s.id == server) {
+            Some(s) if s.kind == Kind::Engine => {
+                if let Some(engine) = crate::llamaengine::get() {
+                    engine.stop().await;
+                }
+            }
+            Some(s) if s.kind == Kind::Ollama => leave_ollama(&s.base_url, name).await,
+            _ => {}
+        }
+    }
+}
+
+async fn leave_ollama(url: &str, name: &str) {
+    let server = crate::ollama::Ollama::new(url);
+    if server.unload(name).await.is_err() {
+        return;
+    }
+    let gone = async {
+        while let Ok(loaded) = server.ps().await {
+            if !loaded.iter().any(|m| m.name == name) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    };
+    let _ = tokio::time::timeout(LEAVE_TIMEOUT, gone).await;
 }
 
 fn roster_of(state: &AppState, list: &ModelList) -> AppResult<Vec<Card>> {
@@ -858,6 +984,7 @@ pub async fn run(
     }
     let choice = pick(state, &ask, None).await?;
     args.model.clone_from(&choice.model);
+    make_room(state, &choice).await;
     let told = Told::new(state, &chat, choice, on_event);
     crate::agent::run(state, args, &told).await
 }
@@ -1033,6 +1160,7 @@ mod tests {
             tools: None,
             pace: Pace::default(),
             away: None,
+            yields: false,
         }
     }
 
@@ -1224,6 +1352,87 @@ mod tests {
             out(&tight(30 * GB)).as_deref(),
             Some("No room while small is loaded")
         );
+    }
+
+    #[test]
+    fn an_idle_model_makes_room_for_a_better_one() {
+        let mut weak = loaded(tested(card("engine::weak", 7.0), 0.2, 60.0));
+        let pick = |weak: &Card| {
+            decide(
+                &[weak.clone(), big()],
+                &ask(),
+                Underway::default(),
+                Care::Balanced,
+                Some(30 * GB),
+            )
+            .unwrap()
+        };
+        assert_eq!(pick(&weak).name, "weak");
+        weak.yields = true;
+        let choice = pick(&weak);
+        assert_eq!(
+            (choice.name.as_str(), choice.reason),
+            ("big", Reason::Better)
+        );
+        assert_eq!(choice.makes_room, ["engine::weak"]);
+        assert!(choice.text.ends_with("weak leaves memory first."));
+        // Nothing has to leave when both fit.
+        let roomy = choose(
+            &[weak, tested(card("ollama::big", 20.0), 0.85, 18.0)],
+            &ask(),
+            None,
+            Care::Balanced,
+        );
+        assert_eq!((roomy.name.as_str(), roomy.makes_room.len()), ("big", 0));
+    }
+
+    #[test]
+    fn only_an_idle_model_of_ours_or_ollamas_yields() {
+        let conn = db::open_in_memory().unwrap();
+        let server = |id: &str, kind: Kind, url: &str| BackendConfig {
+            id: id.into(),
+            kind,
+            base_url: url.into(),
+            ..crate::backend::load(&conn).unwrap().remove(0)
+        };
+        let servers = [
+            server("engine", Kind::Engine, ""),
+            server("ollama", Kind::Ollama, "http://localhost:11434"),
+            server("box", Kind::Ollama, "http://192.168.1.9:11434"),
+            server("omlx", Kind::OpenAi, "http://localhost:8000/v1"),
+        ];
+        let job = |model: &str| {
+            let mut v = View::new("chat:a", crate::activity::Kind::Chat, "A");
+            v.model = Some(model.into());
+            v.chat_id = Some("a".into());
+            v
+        };
+        let can =
+            |key: &str, jobs: &[View], chat| yields(&loaded(card(key, 5.0)), &servers, jobs, chat);
+        assert!(can("engine::m", &[], None) && can("ollama::m", &[], None));
+        assert!(!can("box::m", &[], None) && !can("omlx::m", &[], None));
+        assert!(!yields(&card("ollama::m", 5.0), &servers, &[], None));
+        assert!(!can("ollama::m", &[job("m")], None));
+        assert!(can("ollama::m", &[job("ollama::other")], None));
+        // The engine stops as a whole.
+        assert!(!can("engine::m", &[job("engine::other")], Some("b")));
+        assert!(can("engine::m", &[job("engine::m")], Some("a")));
+    }
+
+    #[test]
+    fn a_model_nobody_timed_does_not_win_on_a_long_job_by_looking_quick() {
+        // As on a real Mac: the new one had taken 160 seconds a job, not 21.
+        let mut proven = tested(card("ollama::proven", 35.9), 0.85, 32.0);
+        proven.pace.load_seconds = Some(26.0);
+        let mut fresh = card("engine::fresh-12b", 7.0);
+        fresh.params = Some(12.0);
+        let need = Need {
+            kit: Some("engineering".into()),
+            ..ask()
+        };
+        assert!(work(&fresh, &need) > 90.0);
+        let cards = [proven, fresh];
+        assert_eq!(choose(&cards, &need, None, Care::Balanced).name, "proven");
     }
 
     #[test]
