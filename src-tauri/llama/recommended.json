@@ -14,10 +14,10 @@
       "proof": {
         "engine": "b13581",
         "context": 8192,
-        "gate": "2aa82fdf1d1a43d340ed367c33f9147acf5e5562e357925e1a659533e3308af1",
+        "gate": "4bdaecc5e25929a5c92e105daac2a7d2d28509c3f791cb2db61b572e090a4b82",
         "jobs": 12,
-        "tries": 36,
-        "passed": 36,
+        "tries": 60,
+        "passed": 59,
         "weak": [],
         "medianSeconds": 11,
         "mac": "Apple M4 Pro, 48 GB",
