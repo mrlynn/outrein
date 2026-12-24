@@ -114,6 +114,7 @@ mod roster;
 mod router;
 mod rules;
 mod runtime;
+mod savedtext;
 mod scratch;
 mod search;
 mod secrets;

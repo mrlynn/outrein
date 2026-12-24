@@ -551,7 +551,7 @@ pub async fn execute_with(
 /// Said after a model saves a new text to read. Asked for a recipe or a note,
 /// small models often save it and then only sum it up in the chat, so the
 /// person never sees what they asked for.
-const PROSE_NOTE: &str = ". The user reads your reply, not this file. \
+pub(crate) const PROSE_NOTE: &str = ". The user reads your reply, not this file. \
      If they asked for the text and did not ask for a file, your reply must contain all of it, not a summary.";
 
 fn is_prose(path: &str) -> bool {
