@@ -21,6 +21,23 @@ function Editor() {
 }
 beforeEach(() => vi.clearAllMocks());
 
+describe("a server that isn't on this Mac", () => {
+  it("is off limits to Auto until switched on, and again once its address changes", async () => {
+    const user = userEvent.setup();
+    render(<Editor />);
+    const allow = () => screen.queryByRole("switch", { name: /Let Auto use OMLX/ }) as HTMLInputElement | null;
+    expect(allow()).toBeNull();
+    const url = screen.getByLabelText("URL");
+    await user.clear(url);
+    await user.type(url, "http://studio.local:8000/v1");
+    expect(allow()?.checked).toBe(false);
+    await user.click(allow()!);
+    expect(allow()?.checked).toBe(true);
+    await user.type(url, "2");
+    expect(allow()?.checked).toBe(false);
+  });
+});
+
 describe("OMLX backend setup", () => {
   it("tests edited credentials without saving or enabling the server", async () => {
     vi.mocked(api.testBackend).mockResolvedValue(ready);

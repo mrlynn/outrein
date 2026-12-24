@@ -558,6 +558,7 @@ mod tests {
             api_key: None,
             enabled: true,
             builtin: true,
+            auto: false,
         });
         let p = prompt(
             "Disk Space Utility",

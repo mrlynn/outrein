@@ -19,6 +19,11 @@ describe("startsOnAuto", () => {
     expect(startsOnAuto([one, { ...two, fit: "spill" }])).toBe(false);
   });
 
+  it("doesn't count models that would send the chat off this Mac", () => {
+    expect(startsOnAuto([one, { ...two, away: "server" }])).toBe(false);
+    expect(startsOnAuto([one, { ...two, away: "cloud" }])).toBe(false);
+  });
+
   it("follows what the person chose", () => {
     rememberAuto(false, [one, two]);
     expect(startsOnAuto([one, two])).toBe(false);

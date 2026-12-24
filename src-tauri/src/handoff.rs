@@ -379,7 +379,7 @@ pub async fn after_turn(
     let installed = list
         .models
         .iter()
-        .filter(|m| can_chat(m))
+        .filter(|m| can_chat(m) && m.away.is_none())
         .map(|m| candidate(&conn, m, need, budget))
         .collect::<AppResult<Vec<_>>>()?;
     let Some(to) = pick(cause, &from, &installed) else {

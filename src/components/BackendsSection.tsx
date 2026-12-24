@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Chip,
+  FormControlLabel,
   IconButton,
   Stack,
   Switch,
@@ -26,6 +27,15 @@ function slug(name: string, taken: string[]): string {
   let id = base;
   for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
   return id;
+}
+
+/** As `is_on_this_mac` in backend.rs has it. */
+function onThisMac(url: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** Edits the list of model servers. Saved with the dialog's Save button. */
@@ -113,7 +123,7 @@ export function BackendsSection({ backends, onChange }: Props) {
               size="small"
               label="URL"
               value={b.baseUrl}
-              onChange={(e) => update(i, { baseUrl: e.target.value })}
+              onChange={(e) => update(i, { baseUrl: e.target.value, auto: false })}
               sx={{ flex: 1, minWidth: 180 }}
               slotProps={{ input: { sx: mono } }}
             />
@@ -152,6 +162,20 @@ export function BackendsSection({ backends, onChange }: Props) {
               </Typography>
             )}
           </Stack>
+          {!onThisMac(b.baseUrl) && (
+            <FormControlLabel
+              sx={{ ml: 5, mt: 0.5, alignItems: "flex-start" }}
+              control={<Switch size="small" checked={b.auto ?? false} onChange={(e) => update(i, { auto: e.target.checked })} />}
+              label={
+                <>
+                  <Typography variant="body2">Let Auto use {b.name}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    This server isn’t on this Mac. With this on, Auto can send it your chats and files without asking each time.
+                  </Typography>
+                </>
+              }
+            />
+          )}
           {checks[b.id]?.error && <Typography role="alert" variant="caption" color="error" sx={{ display: "block", ml: 5 }}>{checks[b.id].error}</Typography>}
           {checks[b.id]?.result && <ConnectionResult result={checks[b.id].result!} />}
           </Box>

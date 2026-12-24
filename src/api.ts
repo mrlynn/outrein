@@ -42,6 +42,8 @@ export interface ModelEntry {
   /** Family from the model server, when it sent one. */
   family: string | null;
   capabilities?: ModelCapabilities;
+  /** Why Auto leaves it alone: it runs on another computer, or in Ollama's cloud. */
+  away?: "server" | "cloud" | null;
 }
 
 export interface RuntimeSettings {
@@ -189,6 +191,8 @@ export interface BackendConfig {
   apiKey: string | null;
   enabled: boolean;
   builtin: boolean;
+  /** Auto may use this server although it isn't on this Mac. */
+  auto?: boolean;
 }
 
 /** A GGUF model in the built-in engine's folder. */

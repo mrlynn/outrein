@@ -476,6 +476,7 @@ impl OpenAiCompat {
                     modified_at: None,
                     loaded: status.map_or(in_memory, |s| s.loaded),
                     capabilities: caps,
+                    cloud: false,
                 })
             })
             .collect();
@@ -1471,6 +1472,7 @@ mod tests {
             api_key: Some(" test-key ".into()),
             enabled: true,
             builtin: true,
+            auto: false,
         }])
         .await;
         task.await.unwrap();
