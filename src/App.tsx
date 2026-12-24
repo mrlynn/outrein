@@ -134,9 +134,11 @@ import {
 import { LessonsView } from "./components/LessonsView";
 import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
+import { RecipeBuilder } from "./components/RecipeBuilder";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
+import type { RecipeDocument } from "./recipes/document";
 import { addressed, collectMentions, type MentionSource } from "./ui/mentions";
 import { isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
 import { useFeatures } from "./features";
@@ -313,6 +315,7 @@ export default function App() {
   const [recipeApproveHint, setRecipeApproveHint] = useState(false);
   const [recipeEpoch, setRecipeEpoch] = useState(0);
   const [recipeDelete, setRecipeDelete] = useState<RecipeInfo | null>(null);
+  const [recipeEditor, setRecipeEditor] = useState<{ id?: string; document: RecipeDocument } | null>(null);
   const [studioTab, setStudioTab] = useState<"draft" | "map" | "arc" | undefined>(undefined);
   const [studioTabNonce, setStudioTabNonce] = useState(0);
   const [seen, setSeen] = useState<Section[]>(["chat"]);
@@ -2099,6 +2102,7 @@ export default function App() {
         run: () => {
           setRecipeRunsFor(null);
           setRecipeOverview(null);
+          setRecipeEditor(null);
           go("recipes");
         },
       },
@@ -2111,6 +2115,19 @@ export default function App() {
         run: () => {
           newChat();
           setWelcomeAsked(true);
+        },
+      },
+      {
+        id: "a-new-recipe",
+        section: "Actions",
+        title: "New recipe",
+        icon: <BookIcon />,
+        keywords: "recipe builder create edit guided project",
+        run: () => {
+          setRecipeRunsFor(null);
+          setRecipeOverview(null);
+          go("recipes");
+          void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
         },
       },
       { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
@@ -2968,7 +2985,24 @@ export default function App() {
         )}
         {seen.includes("recipes") && (
           <SectionHost active={!learning && section === "recipes"}>
-            {recipeOverview ? (
+            {recipeEditor ? (
+              <RecipeBuilder
+                initial={recipeEditor.document}
+                editing={!!recipeEditor.id}
+                model={model || null}
+                modelReady={!!model && !model.endsWith("::") && models.some((m) => m.key === model)}
+                validate={(document) => api.validateRecipeDocument(document)}
+                save={(document) => api.saveRecipeDocument(document)}
+                draftFromDescription={(description, current) => api.draftRecipeFromDescription(description, current)}
+                onCancel={() => setRecipeEditor(null)}
+                onSaved={(recipe) => {
+                  setRecipeEditor(null);
+                  setRecipeEpoch((n) => n + 1);
+                  setRecipeOverview(recipe);
+                  setRecipeStarterId(null);
+                }}
+              />
+            ) : recipeOverview ? (
               <RecipeOverview
                 recipe={recipeOverview}
                 initialStarterId={recipeStarterId}
@@ -2997,6 +3031,12 @@ export default function App() {
                   void api.userRecipeFolder(recipeOverview.id).then((path) => revealItemInDir(path)).catch((e: unknown) => setError(String(e)));
                 } : undefined}
                 onDelete={recipeOverview.source === "user" ? () => setRecipeDelete(recipeOverview) : undefined}
+                onEdit={recipeOverview.source === "user" ? () => {
+                  void api.loadRecipeDocument(recipeOverview.id).then((document) => {
+                    setRecipeEditor({ id: recipeOverview.id, document });
+                    setRecipeOverview(null);
+                  }).catch((e: unknown) => setError(String(e)));
+                } : undefined}
               />
             ) : recipeRunsFor ? (
               <RecipeRunsView
@@ -3038,6 +3078,15 @@ export default function App() {
                   void api.userRecipeFolder(recipe.id).then((path) => revealItemInDir(path)).catch((e: unknown) => setError(String(e)));
                 }}
                 onDelete={(recipe) => setRecipeDelete(recipe)}
+                onNew={() => {
+                  void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
+                }}
+                onEdit={(recipe) => {
+                  void api.loadRecipeDocument(recipe.id).then((document) => {
+                    setRecipeEditor({ id: recipe.id, document });
+                    setRecipeOverview(null);
+                  }).catch((e: unknown) => setError(String(e)));
+                }}
               />
             )}
             <Dialog open={!!recipeDelete} onClose={() => setRecipeDelete(null)}>

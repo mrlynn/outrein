@@ -48,4 +48,28 @@ describe("RecipesGallery", () => {
     await user.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     expect(onDuplicate).toHaveBeenCalledWith(SAMPLE_RECIPES[0]);
   });
+
+  it("offers New recipe, and Edit on a copy you own", async () => {
+    const user = userEvent.setup();
+    const onNew = vi.fn();
+    const onEdit = vi.fn();
+    render(
+      <RecipesGallery
+        recipes={SAMPLE_GALLERY_RECIPES}
+        runs={[]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        onNew={onNew}
+        onEdit={onEdit}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New recipe" }));
+    expect(onNew).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Actions for Poetry Assistant" }));
+    expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Actions for Meeting notes to action items copy" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(onEdit).toHaveBeenCalled();
+  });
 });

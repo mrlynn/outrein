@@ -37,6 +37,21 @@ describe("RecipeOverview", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
+  it("offers Edit on a recipe you own", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    render(
+      <RecipeOverview
+        recipe={{ ...SAMPLE_RECIPES[0], id: "user.poetry-copy", name: "Poetry Assistant copy", source: "user", starter: false }}
+        onBack={() => {}}
+        onBegin={() => {}}
+        onEdit={onEdit}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
   it("composes the first message from the starter form", async () => {
     const user = userEvent.setup();
     const onBegin = vi.fn();

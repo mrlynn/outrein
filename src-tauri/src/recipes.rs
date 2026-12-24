@@ -255,6 +255,12 @@ pub struct RecipeInfo {
 pub struct ValidationIssue {
     pub level: String,
     pub message: String,
+    /// Form field this issue belongs to, such as `name` or `stages.0.label`.
+    #[serde(default)]
+    pub field: String,
+    /// The same problem in ordinary language, for the builder.
+    #[serde(default)]
+    pub plain: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -358,7 +364,7 @@ fn forbid_code_keys(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn known_tools(manifest: &RecipeManifest) -> HashSet<String> {
+pub(crate) fn known_tools(manifest: &RecipeManifest) -> HashSet<String> {
     let mut set: HashSet<String> = tools::specs()
         .into_iter()
         .map(|s| s.name.to_string())
@@ -386,47 +392,87 @@ pub fn validate_manifest(
     skills: &[(String, String)],
 ) -> ValidationReport {
     let mut issues = Vec::new();
-    let mut push = |level: &str, message: String| {
+    let mut push = |level: &str, field: &str, message: String, plain: String| {
         issues.push(ValidationIssue {
             level: level.into(),
             message,
+            field: field.into(),
+            plain,
         });
     };
     if manifest.schema_version != SCHEMA_VERSION {
         push(
             "error",
+            "",
             format!(
                 "schema_version {} is not supported (need {SCHEMA_VERSION})",
                 manifest.schema_version
             ),
+            "This recipe uses a format this app does not understand.".into(),
         );
     }
     if manifest.id.trim().is_empty() {
-        push("error", "id is empty".into());
+        push(
+            "error",
+            "",
+            "id is empty".into(),
+            "This recipe is missing an id.".into(),
+        );
+    }
+    if manifest.name.trim().is_empty() {
+        push(
+            "error",
+            "name",
+            "name is empty".into(),
+            "Give this recipe a name.".into(),
+        );
     }
     if manifest.stages.is_empty() {
-        push("error", "a recipe needs at least one stage".into());
+        push(
+            "error",
+            "stages",
+            "a recipe needs at least one stage".into(),
+            "Add at least one stage.".into(),
+        );
     }
     let mut ids = HashSet::new();
     let mut artifacts = HashSet::new();
-    for stage in &manifest.stages {
+    for (index, stage) in manifest.stages.iter().enumerate() {
+        let prefix = format!("stages.{index}");
+        if stage.label.trim().is_empty() {
+            push(
+                "error",
+                &format!("{prefix}.label"),
+                format!("stage `{}` has no label", stage.id),
+                "Give this stage a name.".into(),
+            );
+        }
         if !ids.insert(stage.id.clone()) {
-            push("error", format!("duplicate stage id `{}`", stage.id));
+            push(
+                "error",
+                &format!("{prefix}.id"),
+                format!("duplicate stage id `{}`", stage.id),
+                "Two stages share the same id. Give each stage its own.".into(),
+            );
         }
         if stage.output_artifact.trim().is_empty() {
             push(
                 "error",
+                &format!("{prefix}.outputArtifact"),
                 format!("stage `{}` has no output artifact", stage.id),
+                "This stage needs a result name.".into(),
             );
         }
         for need in &stage.input_artifacts {
             if !artifacts.contains(need) {
                 push(
                     "error",
+                    &format!("{prefix}.inputArtifacts"),
                     format!(
                         "stage `{}` needs artifact `{need}` before it is produced",
                         stage.id
                     ),
+                    "This stage asks for a result that comes later. Move the stage, or change the order.".into(),
                 );
             }
         }
@@ -437,42 +483,69 @@ pub fn validate_manifest(
         {
             push(
                 "error",
+                &format!("{prefix}.instructions"),
                 format!("stage `{}` names missing skill `{skill}`", stage.id),
+                "This stage is missing its instructions.".into(),
             );
         }
     }
     let known = known_tools(manifest);
     for t in &manifest.tools.allow {
         if !known.contains(t) && !t.contains("__") {
-            push("error", format!("tool `{t}` is not available"));
+            push(
+                "error",
+                "tools",
+                format!("tool `{t}` is not available"),
+                format!("This recipe names a tool this app does not have: {t}."),
+            );
         }
     }
     for t in &manifest.tools.ask {
         if !manifest.tools.allow.iter().any(|a| a == t) {
             push(
                 "error",
+                "tools",
                 format!("tools.ask names `{t}` which is not in tools.allow"),
+                format!("`{t}` asks first, but it is not on the allow list."),
             );
         }
     }
     let mut starter_ids = HashSet::new();
-    for starter in &manifest.starters {
+    for (index, starter) in manifest.starters.iter().enumerate() {
+        let prefix = format!("starters.{index}");
         if starter.id.trim().is_empty() {
-            push("error", "a starter is missing an id".into());
+            push(
+                "error",
+                &format!("{prefix}.id"),
+                "a starter is missing an id".into(),
+                "Each way to begin needs an id.".into(),
+            );
         } else if !starter_ids.insert(starter.id.clone()) {
-            push("error", format!("duplicate starter id `{}`", starter.id));
+            push(
+                "error",
+                &format!("{prefix}.id"),
+                format!("duplicate starter id `{}`", starter.id),
+                "Two ways to begin share the same id.".into(),
+            );
         }
         if starter.label.trim().is_empty() {
-            push("error", format!("starter `{}` needs a label", starter.id));
+            push(
+                "error",
+                &format!("{prefix}.label"),
+                format!("starter `{}` needs a label", starter.id),
+                "Each way to begin needs a name.".into(),
+            );
         }
-        for field in &starter.fields {
+        for (field_index, field) in starter.fields.iter().enumerate() {
             if field.key.trim().is_empty() || field.label.trim().is_empty() {
                 push(
                     "error",
+                    &format!("{prefix}.fields.{field_index}"),
                     format!(
                         "starter `{}` has a field without a key or label",
                         starter.id
                     ),
+                    "A starter question is missing a name.".into(),
                 );
             }
         }
@@ -480,7 +553,9 @@ pub fn validate_manifest(
     if manifest.privacy.local_only && (manifest.privacy.allow_web || manifest.privacy.allow_shell) {
         push(
             "error",
+            "privacy",
             "local_only recipes cannot allow web or shell".into(),
+            "A recipe that stays on this Mac cannot allow the web or a shell.".into(),
         );
     }
     if let Some(ctx) = manifest.profile.recommended_min_ctx
@@ -489,13 +564,17 @@ pub fn validate_manifest(
     {
         push(
             "warning",
+            "tools",
             "this recipe's tools may use more than 15% of a small context window".into(),
+            "These tools may use more than 15% of a small context window.".into(),
         );
     }
     if manifest.tools.allow.len() > 40 {
         push(
             "warning",
+            "tools",
             "more than 40 tools: small models struggle with a long list".into(),
+            "More than 40 tools: small models struggle with a long list.".into(),
         );
     }
     let ok = !issues.iter().any(|i| i.level == "error");
@@ -506,7 +585,7 @@ fn builtins() -> Vec<LoadedRecipe> {
     crate::recipe_builtins::all()
 }
 
-fn load_folder(dir: &Path, source: &str) -> Result<LoadedRecipe, String> {
+pub(crate) fn load_folder(dir: &Path, source: &str) -> Result<LoadedRecipe, String> {
     let text = fs::read_to_string(dir.join("recipe.json")).map_err(|e| e.to_string())?;
     let manifest = parse_manifest(&text)?;
     let prompt_path = if manifest.profile.system_prompt_file.is_empty() {
@@ -750,7 +829,7 @@ fn default_starters() -> Vec<Starter> {
     }]
 }
 
-fn info_of(loaded: &LoadedRecipe) -> RecipeInfo {
+pub(crate) fn info_of(loaded: &LoadedRecipe) -> RecipeInfo {
     let m = &loaded.manifest;
     let deterministic = m.tools.deterministic.clone();
     let ai_tools: Vec<String> = m
@@ -836,7 +915,9 @@ pub fn validate_id(
             ok: false,
             issues: vec![ValidationIssue {
                 level: "error".into(),
-                message: problem,
+                message: problem.clone(),
+                field: String::new(),
+                plain: problem,
             }],
         });
     }
@@ -1657,7 +1738,7 @@ pub fn complete_stage(
     run_view(conn, data_dir, run_id)
 }
 
-fn slug_of(name: &str) -> String {
+pub(crate) fn slug_of(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         if c.is_ascii_alphanumeric() {
@@ -1674,7 +1755,7 @@ fn slug_of(name: &str) -> String {
     }
 }
 
-fn fresh_user_id(data_dir: &Path, name: &str) -> String {
+pub(crate) fn fresh_user_id(data_dir: &Path, name: &str) -> String {
     let slug = slug_of(name);
     for _ in 0..32 {
         let id = format!("user.{}-{}", slug, &uuid::Uuid::new_v4().to_string()[..8]);

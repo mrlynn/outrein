@@ -44,6 +44,8 @@ export function RecipesGallery({
   onDuplicate,
   onDelete,
   onOpenFolder,
+  onNew,
+  onEdit,
 }: {
   recipes?: RecipeInfo[];
   runs?: RecipeRun[];
@@ -52,6 +54,8 @@ export function RecipesGallery({
   onDuplicate?: (recipe: RecipeInfo) => void;
   onDelete?: (recipe: RecipeInfo) => void;
   onOpenFolder?: (recipe: RecipeInfo) => void;
+  onNew?: () => void;
+  onEdit?: (recipe: RecipeInfo) => void;
 }) {
   const [recipes, setRecipes] = useState<RecipeInfo[]>(recipesProp ?? []);
   const [runs, setRuns] = useState<RecipeRun[]>(runsProp ?? []);
@@ -91,7 +95,17 @@ export function RecipesGallery({
   );
 
   return (
-    <Page title="Recipes" subtitle="Guided projects that stay on this Mac. Open one to see the path, then begin.">
+    <Page
+      title="Recipes"
+      subtitle="Guided projects that stay on this Mac. Open one to see the path, then begin."
+      actions={
+        onNew ? (
+          <Button variant="contained" onClick={onNew} sx={{ textTransform: "none", borderRadius: "10px" }}>
+            New recipe
+          </Button>
+        ) : undefined
+      }
+    >
       {error && <ErrorNote>{error}</ErrorNote>}
       {active.length > 0 && (
         <Box sx={{ mb: 4 }}>
@@ -143,6 +157,7 @@ export function RecipesGallery({
           onDuplicate={onDuplicate}
           onDelete={onDelete}
           onOpenFolder={onOpenFolder}
+          onEdit={onEdit}
         />
       )}
       {showMine && (
@@ -153,7 +168,8 @@ export function RecipesGallery({
           onDuplicate={onDuplicate}
           onDelete={onDelete}
           onOpenFolder={onOpenFolder}
-          empty="Duplicate a recipe to make a copy you can edit."
+          onEdit={onEdit}
+          empty="Make a recipe, or duplicate one to get a copy you can edit."
         />
       )}
     </Page>
@@ -167,6 +183,7 @@ function Shelf({
   onDuplicate,
   onDelete,
   onOpenFolder,
+  onEdit,
   empty,
 }: {
   title: string;
@@ -175,6 +192,7 @@ function Shelf({
   onDuplicate?: (recipe: RecipeInfo) => void;
   onDelete?: (recipe: RecipeInfo) => void;
   onOpenFolder?: (recipe: RecipeInfo) => void;
+  onEdit?: (recipe: RecipeInfo) => void;
   empty?: string;
 }) {
   return (
@@ -192,6 +210,7 @@ function Shelf({
             onDuplicate={onDuplicate}
             onDelete={onDelete}
             onOpenFolder={onOpenFolder}
+            onEdit={onEdit}
           />
         ))}
       </Box>
@@ -205,12 +224,14 @@ function RecipeCard({
   onDuplicate,
   onDelete,
   onOpenFolder,
+  onEdit,
 }: {
   recipe: RecipeInfo;
   onOpen: (recipe: RecipeInfo) => void;
   onDuplicate?: (recipe: RecipeInfo) => void;
   onDelete?: (recipe: RecipeInfo) => void;
   onOpenFolder?: (recipe: RecipeInfo) => void;
+  onEdit?: (recipe: RecipeInfo) => void;
 }) {
   const Icon = recipeIcon(recipe.icon);
   const stages = recipeStages(recipe);
@@ -298,6 +319,16 @@ function RecipeCard({
               }}
             >
               Duplicate
+            </MenuItem>
+          )}
+          {yours && onEdit && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                onEdit(recipe);
+              }}
+            >
+              Edit
             </MenuItem>
           )}
           {yours && onOpenFolder && (
