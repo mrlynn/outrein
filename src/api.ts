@@ -7,6 +7,7 @@ import type { BackupProgress, BackupSummary, DataReport, DataState } from "./bac
 import type { TokenLens } from "./tokens/lens";
 import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
+import type { RecipeDocument } from "./recipes/document";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
 export type VramFit = "fits" | "tight" | "spill";
@@ -4049,7 +4050,14 @@ export const api = {
     });
   },
   listRecipes: () => invoke<RecipeInfo[]>("list_recipes"),
-  validateRecipe: (id: string) => invoke<{ ok: boolean; issues: { level: string; message: string }[] }>("validate_recipe", { id }),
+  validateRecipe: (id: string) => invoke<{ ok: boolean; issues: { level: string; message: string; field?: string; plain?: string }[] }>("validate_recipe", { id }),
+  blankRecipeDocument: () => invoke<RecipeDocument>("blank_recipe_document"),
+  loadRecipeDocument: (id: string) => invoke<RecipeDocument>("load_recipe_document", { id }),
+  validateRecipeDocument: (document: RecipeDocument) =>
+    invoke<{ ok: boolean; issues: { level: string; message: string; field?: string; plain?: string }[] }>("validate_recipe_document", { document }),
+  saveRecipeDocument: (document: RecipeDocument) => invoke<RecipeInfo>("save_recipe_document", { document }),
+  draftRecipeFromDescription: (description: string, model?: string | null) =>
+    invoke<RecipeDocument>("draft_recipe_from_description", { description, model: model ?? null }),
   duplicateRecipe: (id: string) => invoke<RecipeInfo>("duplicate_recipe", { id }),
   deleteUserRecipe: (id: string) => invoke<void>("delete_user_recipe", { id }),
   renameUserRecipe: (id: string, name: string) => invoke<RecipeInfo>("rename_user_recipe", { id, name }),

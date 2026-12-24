@@ -97,6 +97,7 @@ mod ratchet_backlog;
 mod ratchet_learning;
 mod ratchet_log;
 mod ratchet_project;
+mod recipe_builder;
 mod recipe_builtins;
 pub mod recipes;
 mod releases;
@@ -4935,6 +4936,47 @@ fn user_recipe_folder(state: State<'_, AppState>, id: String) -> AppResult<Strin
 }
 
 #[tauri::command]
+fn blank_recipe_document() -> recipe_builder::RecipeDocument {
+    recipe_builder::blank_document()
+}
+
+#[tauri::command]
+fn load_recipe_document(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<recipe_builder::RecipeDocument> {
+    recipe_builder::load_document(&state.data_dir, &id)
+}
+
+#[tauri::command]
+fn validate_recipe_document(document: recipe_builder::RecipeDocument) -> recipes::ValidationReport {
+    recipe_builder::validate_document(&document)
+}
+
+#[tauri::command]
+fn save_recipe_document(
+    state: State<'_, AppState>,
+    document: recipe_builder::RecipeDocument,
+) -> AppResult<recipes::RecipeInfo> {
+    recipe_builder::save_document(&state.data_dir, &document)
+}
+
+#[tauri::command]
+fn list_recipe_builder_tools() -> Vec<String> {
+    recipe_builder::known_tool_names()
+}
+
+#[tauri::command]
+async fn draft_recipe_from_description(
+    state: State<'_, AppState>,
+    description: String,
+    model: Option<String>,
+) -> AppResult<recipe_builder::RecipeDocument> {
+    let model = model.unwrap_or_default();
+    recipe_builder::draft_from_description(&state, &description, &model).await
+}
+
+#[tauri::command]
 async fn complete_recipe_stage(
     app: tauri::AppHandle,
     id: String,
@@ -7154,6 +7196,12 @@ pub fn run() {
             delete_user_recipe,
             rename_user_recipe,
             user_recipe_folder,
+            blank_recipe_document,
+            load_recipe_document,
+            validate_recipe_document,
+            save_recipe_document,
+            list_recipe_builder_tools,
+            draft_recipe_from_description,
             complete_recipe_stage,
             start_recipe_run,
             list_recipe_runs,

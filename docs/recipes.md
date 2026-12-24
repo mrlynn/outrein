@@ -2,7 +2,7 @@
 
 Recipes turn Outrein into a set of guided, local projects. A recipe is a folder of JSON and Markdown: a manifest, a system prompt, and stage skills. It never carries executable code. The same trust rule as probe packs and plugins applies: text is read, nothing from the folder is run.
 
-The app ships five built-in starters: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. Built-ins are read-only and update with the app. Duplicate any recipe to make a copy you own.
+The app ships five built-in starters: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. Built-ins are read-only and update with the app. **New recipe** writes a recipe you own. Duplicate any recipe to make a copy you own.
 
 ## What a recipe bundles
 
@@ -36,7 +36,11 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 **Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Built-in cards say **Built in**. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
 
-Clicking a recipe opens its overview, not a chat. The overview says what you will make, lists the stages as a vertical stepper with one sentence each, notes that Sleep and global memory stay out, and offers two or three ways to begin. **Duplicate** is on the card menu and the overview. A copy opens with a name like `Poetry Assistant copy`; **Rename** is on that overview. User recipes also offer **Open folder** and **Delete**, with a confirmation. Built-ins and project recipes cannot be deleted. If a user recipe fails Validate, it still appears in the gallery with a plain-language problem, and Begin stays off.
+**New recipe** on the gallery, or **New recipe** in ⌘K, opens the builder. The form writes the same folder a recipe already uses: `recipe.json`, `prompts/system.md`, and one `skills/*/SKILL.md` per stage. Name, icon, one-line promise, duration, outcome, ways to begin, and stages sit up front. Standing instructions, tools, privacy, and stage ids wait under **More settings**. The gallery card and overview sit beside the form and update as you type. Validate runs as you type, with a plain-language problem next to the field. **Save** stays off while the recipe cannot run. A draft autosaves on this Mac. Leaving with unsaved changes asks first. Deleting a stage can be undone.
+
+**Start from a description** is optional. Write a sentence and the model on this Mac drafts the form. Nothing is saved until you Save. If no model is running, the builder says so and you can still write the recipe yourself.
+
+Clicking a recipe opens its overview, not a chat. The overview says what you will make, lists the stages as a vertical stepper with one sentence each, notes that Sleep and global memory stay out, and offers two or three ways to begin. **Duplicate** is on the card menu and the overview. A copy opens with a name like `Poetry Assistant copy`; **Rename** is on that overview. User recipes also offer **Edit**, **Open folder**, and **Delete**, with a confirmation. Built-ins and project recipes stay read-only: duplicate one, then edit the copy. If a user recipe fails Validate, it still appears in the gallery with a plain-language problem, and Begin stays off.
 
 A run is a project workspace. The header holds the title (click to rename) and a stage stepper. Done stages can be opened to look back. The **Now** card sits with the conversation, not as a banner over empty space. A recipe with no work surface keeps the chat at a comfortable reading width in the center. Poetry Studio is the work surface beside the chat, and the split can be dragged. The Files pane stays hidden until the chat has files, then docks on the right. Re-opening a run lands on that Now card.
 
@@ -46,7 +50,7 @@ When edits are waiting, the Now card asks you to review them, with **Approve all
 
 ## Validate, Preview, Full Run
 
-**Validate** checks the manifest with no model call: schema, stage order, skill files, known tools, starters, and privacy. Recipes that set `localOnly` cannot allow web or shell.
+**Validate** checks the manifest with no model call: schema, stage order, skill files, known tools, starters, and privacy. Recipes that set `localOnly` cannot allow web or shell. The builder uses the same checker, so a recipe that Saves is one Begin can run. Save writes the folder in one swap, so a failed write leaves the previous folder as it was.
 
 **Preview** opens a short run. Poetry Assistant seeds two sample stanzas and scans them with the meter tools, so you can see the strip before a long draft. **See a sample** on the overview starts that preview.
 
@@ -99,6 +103,9 @@ If a chat is opened after a tool step stopped before its result was saved, Outre
 Preview routes for the guided start:
 
 - Gallery: `?preview=1#recipes`
+- New recipe builder: `?preview=1#recipe-builder`
+- Builder with a filled recipe: `?preview=1#recipe-builder-filled`
+- Builder with an inline problem: `?preview=1#recipe-builder-invalid`
 - Poetry overview: `?preview=1#recipe-overview`
 - Meeting notes overview: `?preview=1#recipe-overview-notes`
 - Duplicate copy: `?preview=1#recipe-duplicate`
@@ -114,6 +121,12 @@ Preview routes for the guided start:
 
 ![Recipes gallery, light](screenshots/recipes/gallery-light.png)
 ![Recipes gallery, dark](screenshots/recipes/gallery-dark.png)
+![New recipe builder, light](screenshots/recipes/builder-empty-light.png)
+![New recipe builder, dark](screenshots/recipes/builder-empty-dark.png)
+![Recipe builder with live preview, light](screenshots/recipes/builder-filled-light.png)
+![Recipe builder with live preview, dark](screenshots/recipes/builder-filled-dark.png)
+![Recipe builder inline validation, light](screenshots/recipes/builder-invalid-light.png)
+![Recipe builder inline validation, dark](screenshots/recipes/builder-invalid-dark.png)
 ![Poetry overview, light](screenshots/recipes/overview-light.png)
 ![Poetry overview, dark](screenshots/recipes/overview-dark.png)
 ![Meeting notes overview, light](screenshots/recipes/overview-notes-light.png)

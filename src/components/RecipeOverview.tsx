@@ -29,6 +29,7 @@ export function RecipeOverview({
   onDelete,
   onOpenFolder,
   onRename,
+  onEdit,
 }: {
   recipe: RecipeInfo;
   initialStarterId?: string | null;
@@ -40,6 +41,7 @@ export function RecipeOverview({
   onDelete?: () => void;
   onOpenFolder?: () => void;
   onRename?: (name: string) => void;
+  onEdit?: () => void;
 }) {
   const starters = recipeStarters(recipe);
   const stages = recipeStages(recipe);
@@ -84,6 +86,11 @@ export function RecipeOverview({
           {onDuplicate && (
             <Button onClick={onDuplicate} sx={{ textTransform: "none" }}>
               Duplicate
+            </Button>
+          )}
+          {yours && onEdit && (
+            <Button onClick={onEdit} sx={{ textTransform: "none" }}>
+              Edit
             </Button>
           )}
           {yours && onOpenFolder && (
