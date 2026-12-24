@@ -278,11 +278,11 @@ pub fn input_budget(window: u32) -> u32 {
     window.saturating_sub(reserve).max(256)
 }
 
-/// Ollama `num_predict` for one agent step when the person set none. (Other
-/// servers already get a `max_tokens` cap from [`completion_budget`].) Ollama's
-/// own default is no limit, so a model stuck repeating itself could run a
-/// single step until the turn timed out. This is room for thinking plus a
-/// large file written in one tool call; a step past it is a runaway.
+/// The most one agent step may write when the person set no limit, thinking
+/// included, on every server: Ollama's `num_predict`, and `max_tokens` elsewhere
+/// (see [`completion_budget`]). Without one, a model stuck repeating itself
+/// could run a single step until the turn timed out. This is room for thinking
+/// plus a large file written in one tool call; a step past it is a runaway.
 pub const STEP_NUM_PREDICT: u32 = 12_288;
 
 /// The `num_predict` for an agent step: the person's setting, or
@@ -293,7 +293,7 @@ pub fn step_num_predict(set: Option<u32>) -> Option<u32> {
 
 /// Completion cap sent as OpenAI `max_tokens`. Shrinks when the prompt is large.
 pub fn completion_budget(window: u32, input_tokens: u32) -> u32 {
-    available_output(window, input_tokens).min(2048)
+    available_output(window, input_tokens).min(STEP_NUM_PREDICT)
 }
 
 /// Leave a small margin for estimation error; even a requested override must fit.
@@ -633,7 +633,8 @@ mod tests {
 
     #[test]
     fn completion_budget_shrinks_with_the_prompt() {
-        assert_eq!(completion_budget(8192, 1000), 2048);
+        assert_eq!(completion_budget(8192, 1000), 7064);
+        assert_eq!(completion_budget(65_536, 1000), STEP_NUM_PREDICT);
         assert_eq!(completion_budget(8192, 8000), 64);
         assert!(input_budget(8192) < 8192);
     }
