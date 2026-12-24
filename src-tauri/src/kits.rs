@@ -1110,7 +1110,7 @@ mod tests {
                 "**TITLE:** How to Fix a Slipping Bike Chain With 2 Cheap Tools\n\n**DESCRIPTION:** In this 9-minute video, I show how to fix a slipping bike chain using two cheap tools. The full guide is at https://example.org/chain",
             ),
         ] {
-            let missed = missed(&kits, kit, job, answer);
+            let missed = missed(kits, kit, job, answer);
             assert!(missed.is_empty(), "{job}: {missed:?}");
         }
     }
@@ -1147,7 +1147,7 @@ mod tests {
             ),
         ] {
             assert!(
-                !missed(&kits, kit, job, answer).is_empty(),
+                !missed(kits, kit, job, answer).is_empty(),
                 "{job} passed: {answer}"
             );
         }
