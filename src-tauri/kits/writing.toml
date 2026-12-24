@@ -1,5 +1,5 @@
 id = "writing"
-version = "1.0.0"
+version = "1.0.1"
 title = "Writing and communication"
 summary = "Shorten, reshape and answer real messages without losing or inventing facts."
 interests = ["writing"]

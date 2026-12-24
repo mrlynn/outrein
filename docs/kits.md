@@ -35,6 +35,19 @@ The model list in the assistant sheet runs the same tests. **Test** is one try a
 
 Results are in `kits/` in the app's data folder, one folder for each model and kit. Any folder there with a `results.json` from this Mac is read, so you can copy a terminal run in. Results from an older Outrein or an older kit are still shown, marked as such, and left out of the comparison.
 
+## In the Model hub
+
+A model's page in the Model hub shows how it does on each kit, before anyone downloads it. The scores come from full runs we did, kept in `src/discover/kitScores.json`, with the Mac, the version and the date beside them. A model on this Mac has **Test it here** on each kit, and its own result then takes the place of ours.
+
+To add a model, do a full run with a clean data folder and hand the results to the script:
+
+```sh
+outrein --data-dir /tmp/clean kits run -m ollama::gemma4:12b --bench bench --out /tmp/run
+node scripts/kit-scores.mjs /tmp/run/results.json
+```
+
+Then add the model's other names, such as its Hugging Face repo, to `names`. Check first that they are the same weights: a finetune or an uncensored copy is another model, and never gets a score it didn't earn.
+
 ## Reading the results
 
 - **Passed every try** and **passed sometimes** are separate, because local models vary from run to run.

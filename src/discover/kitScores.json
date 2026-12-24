@@ -1,0 +1,267 @@
+[
+  {
+    "model": "llama3.2:3b",
+    "names": [
+      "llama3.2:3b",
+      "Llama-3.2-3B-Instruct"
+    ],
+    "quant": "Q4_K_M",
+    "bytes": 2019393189,
+    "mac": "Apple M4 Pro, 48 GB",
+    "date": "2026-12-23",
+    "kits": {
+      "engineering": {
+        "jobs": 12,
+        "always": 0,
+        "sometimes": 0,
+        "tries": 1,
+        "seconds": 9,
+        "missed": [
+          "Fix a failing test",
+          "Fix a bug from a player's report",
+          "Add a command to a small tool",
+          "Write tests for an untested module",
+          "Remove copied code",
+          "Answer a question about a codebase",
+          "Fix a Python module and add tests",
+          "Rename a function across a project",
+          "Add an option without changing the output",
+          "Fix a crash from an error log",
+          "Count the routes that need sign-in",
+          "Build a small module from a spec"
+        ]
+      },
+      "writing": {
+        "jobs": 12,
+        "always": 3,
+        "sometimes": 0,
+        "tries": 1,
+        "seconds": 5,
+        "missed": [
+          "Cut an email to 80 words",
+          "Turn rough notes into a status update",
+          "Turn down an invitation",
+          "Fix the mistakes and nothing else",
+          "Put a policy into plain words",
+          "Build an agenda that fits the time",
+          "Reply to a customer with three questions",
+          "Headline and summary without hype",
+          "Apply a house style guide"
+        ]
+      },
+      "knowledge": {
+        "jobs": 12,
+        "always": 0,
+        "sometimes": 0,
+        "tries": 1,
+        "seconds": 5,
+        "missed": [
+          "List the actions from a meeting",
+          "Find where two lists disagree",
+          "Answer from five documents",
+          "Say when the answer isn't there",
+          "Tidy a messy contact list",
+          "Check expenses against the policy",
+          "Find a time everyone can meet",
+          "Read an invoice into fields",
+          "Pick a supplier by weighted score",
+          "Update records from an email",
+          "Read a contract with an amendment",
+          "Total spending by category"
+        ]
+      },
+      "science": {
+        "jobs": 12,
+        "always": 1,
+        "sometimes": 0,
+        "tries": 1,
+        "seconds": 5,
+        "missed": [
+          "Mean and spread of a measurement",
+          "Convert field notes to SI units",
+          "Find the flaw in a study",
+          "Absolute and relative risk",
+          "Clean a sensor log",
+          "Work out a dilution",
+          "Judge many tests at once",
+          "Fit a line and predict",
+          "Pull the methods out of a paper",
+          "Decay over several half-lives",
+          "Correct a report against its data"
+        ]
+      },
+      "video": {
+        "jobs": 11,
+        "always": 0,
+        "sometimes": 0,
+        "tries": 1,
+        "seconds": 4,
+        "missed": [
+          "Cut a voice-over to 60 seconds",
+          "Break a script into scenes",
+          "Move subtitles in time",
+          "Fit subtitles to the screen",
+          "Write chapters from a transcript",
+          "Write a title and description",
+          "Pick the best takes and add up the time",
+          "Work out clip lengths in timecode",
+          "Make subtitles from a timed transcript",
+          "Find the quotes in an interview",
+          "Order a shooting day"
+        ]
+      }
+    }
+  },
+  {
+    "model": "qwen3.5:9b",
+    "names": [
+      "qwen3.5:9b",
+      "Qwen3.5-9B"
+    ],
+    "quant": "Q4_K_M",
+    "bytes": 6594474711,
+    "mac": "Apple M4 Pro, 48 GB",
+    "date": "2026-12-23",
+    "kits": {
+      "engineering": {
+        "jobs": 12,
+        "always": 8,
+        "sometimes": 3,
+        "tries": 3,
+        "seconds": 47,
+        "missed": [
+          "Write tests for an untested module",
+          "Rename a function across a project",
+          "Count the routes that need sign-in",
+          "Build a small module from a spec"
+        ]
+      },
+      "writing": {
+        "jobs": 12,
+        "always": 8,
+        "sometimes": 3,
+        "tries": 3,
+        "seconds": 20,
+        "missed": [
+          "Turn rough notes into a status update",
+          "Fix the mistakes and nothing else",
+          "Headline and summary without hype",
+          "Apply a house style guide"
+        ]
+      },
+      "knowledge": {
+        "jobs": 12,
+        "always": 9,
+        "sometimes": 3,
+        "tries": 3,
+        "seconds": 25,
+        "missed": [
+          "Tidy a messy contact list",
+          "Find a time everyone can meet",
+          "Total spending by category"
+        ]
+      },
+      "science": {
+        "jobs": 12,
+        "always": 8,
+        "sometimes": 4,
+        "tries": 3,
+        "seconds": 16,
+        "missed": [
+          "Convert field notes to SI units",
+          "Clean a sensor log",
+          "Fit a line and predict",
+          "Pull the methods out of a paper"
+        ]
+      },
+      "video": {
+        "jobs": 12,
+        "always": 4,
+        "sometimes": 5,
+        "tries": 3,
+        "seconds": 29,
+        "missed": [
+          "Break a script into scenes",
+          "Fit subtitles to the screen",
+          "Write chapters from a transcript",
+          "Pick the best takes and add up the time",
+          "Work out clip lengths in timecode",
+          "Make subtitles from a timed transcript",
+          "Find the quotes in an interview",
+          "Order a shooting day"
+        ]
+      }
+    }
+  },
+  {
+    "model": "qwen4:latest",
+    "names": [
+      "qwen4",
+      "Qwen4-35B-A3B"
+    ],
+    "quant": "nvfp4",
+    "bytes": 35891786705,
+    "mac": "Apple M4 Pro, 48 GB",
+    "date": "2026-12-23",
+    "kits": {
+      "engineering": {
+        "jobs": 12,
+        "always": 10,
+        "sometimes": 2,
+        "tries": 3,
+        "seconds": 32,
+        "missed": [
+          "Rename a function across a project",
+          "Count the routes that need sign-in"
+        ]
+      },
+      "writing": {
+        "jobs": 12,
+        "always": 9,
+        "sometimes": 3,
+        "tries": 3,
+        "seconds": 7,
+        "missed": [
+          "Cut an email to 80 words",
+          "Explain an outage to customers",
+          "Write three subject lines"
+        ]
+      },
+      "knowledge": {
+        "jobs": 12,
+        "always": 11,
+        "sometimes": 1,
+        "tries": 3,
+        "seconds": 10,
+        "missed": [
+          "Answer from five documents"
+        ]
+      },
+      "science": {
+        "jobs": 12,
+        "always": 10,
+        "sometimes": 2,
+        "tries": 3,
+        "seconds": 6,
+        "missed": [
+          "Absolute and relative risk",
+          "Pull the methods out of a paper"
+        ]
+      },
+      "video": {
+        "jobs": 12,
+        "always": 7,
+        "sometimes": 5,
+        "tries": 3,
+        "seconds": 11,
+        "missed": [
+          "Cut a voice-over to 60 seconds",
+          "Break a script into scenes",
+          "Write a title and description",
+          "Work out clip lengths in timecode",
+          "Find the quotes in an interview"
+        ]
+      }
+    }
+  }
+]
