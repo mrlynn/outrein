@@ -35,6 +35,8 @@ pub struct Model {
     pub bytes: u64,
     /// What it is good for, in one sentence.
     pub note: String,
+    /// Only the test reads it: a build with a bad one never ships.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub proof: Option<Proof>,
 }
 
