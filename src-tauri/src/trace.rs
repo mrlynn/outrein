@@ -305,6 +305,34 @@ impl Builder {
         self.steps.is_empty()
     }
 
+    pub fn elapsed(&self) -> std::time::Duration {
+        self.started.elapsed()
+    }
+
+    /// What the turn is on right now, in a few words.
+    pub fn doing(&self) -> String {
+        let turns = self.count_kind("model");
+        if self.count_kind("template") > turns || turns == 0 {
+            return "Thinking".into();
+        }
+        // The calls of the last reply run in order; the first one without a
+        // result is under way.
+        let since = self
+            .steps
+            .iter()
+            .rposition(|s| s.kind == "model")
+            .unwrap_or(0);
+        let of = |kind: &'static str| self.steps[since..].iter().filter(move |s| s.kind == kind);
+        let Some(call) = of("tool_call").nth(of("tool_result").count()) else {
+            return "Finishing up".into();
+        };
+        let name = call.title.trim_start_matches("Tool call · ");
+        let args: Value = serde_json::from_str(&call.body).unwrap_or_default();
+        let label =
+            crate::ratchet_log::call_label(&serde_json::json!({ "name": name, "arguments": args }));
+        format!("Using {}", label.replace('`', ""))
+    }
+
     pub fn has_kind(&self, kind: &str) -> bool {
         self.steps.iter().any(|s| s.kind == kind)
     }

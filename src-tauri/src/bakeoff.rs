@@ -357,6 +357,8 @@ pub async fn execute(
         )?;
     }
     let total = spec.models.len() as u32;
+    let listed = crate::activity::begin(crate::activity::Kind::Bakeoff, "Model bake-off");
+    listed.detail(crate::goal::short_title(&prompt));
     send(
         on_event,
         BakeoffEvent::Started {
@@ -365,6 +367,8 @@ pub async fn execute(
         },
     )?;
     for (index, model) in spec.models.iter().enumerate() {
+        listed.on_model(model);
+        listed.progress(index as u64, u64::from(total));
         send(
             on_event,
             BakeoffEvent::RunStarted {

@@ -10,17 +10,18 @@ import { api, type ModelEntry, type ModelTestState, type Profile, type TestedMod
 let now: ModelTestState = { running: null, ended: null };
 const watchers = new Set<() => void>();
 
+const subscribe = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+
 export const modelTests = {
   get: () => now,
+  subscribe,
   set(next: ModelTestState) {
     now = next;
     watchers.forEach((w) => w());
   },
-};
-
-const subscribe = (w: () => void) => {
-  watchers.add(w);
-  return () => void watchers.delete(w);
 };
 
 export const useModelTest = () => useSyncExternalStore(subscribe, () => now);

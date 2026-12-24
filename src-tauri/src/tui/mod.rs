@@ -106,6 +106,7 @@ fn launch(options: Options) -> AppResult<()> {
         .map_err(Into::into);
     }
     let timing_dir = dir.clone();
+    crate::activity::in_terminal(&dir);
     let state = Arc::new(AppState::open(dir).map_err(|e| AppError::Other(e.to_string()))?);
     let session = if options.model.is_none() && options.conversation.is_none() {
         let workspace =

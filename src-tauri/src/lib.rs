@@ -1,3 +1,4 @@
+mod activity;
 mod agent;
 pub mod art;
 mod attach;
@@ -552,6 +553,12 @@ async fn index_workspace(
             .flatten();
         ollama::keep_alive_from_setting(raw.as_deref())
     };
+    let folder = path.file_name().unwrap_or(path.as_os_str());
+    let _listed = activity::begin(
+        activity::Kind::Index,
+        format!("Indexing {}", folder.to_string_lossy()),
+    )
+    .model(&model);
     index::reindex(&state.db, &path, &base, &model, Some(&keep)).await
 }
 
@@ -1836,13 +1843,17 @@ async fn install_image_model(
             )));
         }
     }
+    let listed = activity::begin(activity::Kind::ImageDownload, model.label())
+        .stop_flag(state.engine_cancel.clone());
     if !imageengine::is_installed(&root) {
+        listed.detail("Setting up the image engine");
         imageengine::install(&state.http, &root, &state.engine_cancel, |e| {
             send_setup(&on_event, e)
         })
         .await
         .map_err(AppError::Other)?;
     }
+    listed.detail("");
     let label = format!("Downloading {}", model.label());
     send_setup(
         &on_event,
@@ -1862,6 +1873,7 @@ async fn install_image_model(
     };
     download
         .run(&model, |p| {
+            listed.bytes(p.done, p.total);
             send_setup(
                 &on_event,
                 imageengine::SetupEvent::Step {
@@ -2811,6 +2823,32 @@ fn spawn_night(app: &tauri::AppHandle, options: night::StartOptions) {
     });
 }
 
+/// Everything Outrein is doing right now, for the Running Now panel.
+#[tauri::command]
+fn activity_now(state: State<'_, AppState>) -> activity::Now {
+    activity::now(&state)
+}
+
+/// Stops one of them. False when it was already over.
+#[tauri::command]
+fn activity_stop(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> bool {
+    let stopped = activity::stop(&app, &state, &id);
+    if id == "ratchet" {
+        let _ = app.emit("ratchet-changed", serde_json::json!({ "project": "" }));
+    }
+    menubar::changed();
+    stopped
+}
+
+/// "Measuring Garden", or without a name when the project is gone.
+fn in_project(state: &AppState, doing: &str, id: &str) -> String {
+    let name = projects::get(&state.db.lock().unwrap(), id)
+        .ok()
+        .flatten()
+        .map(|p| p.name);
+    format!("{doing} {}", name.as_deref().unwrap_or("a project"))
+}
+
 /// The person used the app, which resets the idle clock for Sleep.
 #[tauri::command]
 fn sleep_activity() {
@@ -3185,6 +3223,15 @@ async fn quick_ask(
     on_event: Channel<quickask::QuickEvent>,
 ) -> AppResult<()> {
     let cancel = quickask::start_stream(&id);
+    let listed = activity::begin(
+        activity::Kind::QuickAsk,
+        match &assistant {
+            Some(who) => format!("Trying out {}", who.name),
+            None => "Quick Ask".into(),
+        },
+    )
+    .model(&model)
+    .stop_flag(cancel.clone());
     let result = async {
         let (client, name) = state.client_for(&model)?;
         let personal = memory::prompt_from(&state.db.lock().unwrap())?;
@@ -3220,6 +3267,7 @@ async fn quick_ask(
     }
     .await;
     quickask::end_stream(&id);
+    drop(listed);
     let _ = on_event.send(match &result {
         Ok(()) => quickask::QuickEvent::Done,
         Err(e) => quickask::QuickEvent::Error {
@@ -3352,6 +3400,12 @@ async fn kickoff_project(
         .clone()
         .or(model)
         .ok_or_else(|| AppError::Other("Pick a model for the project first.".into()))?;
+    let _listed = activity::begin(
+        activity::Kind::Project,
+        format!("Planning {}", project.name),
+    )
+    .project(&id)
+    .model(&model);
     let k = starters::suggest(&state, &model, &project).await?;
     let conn = state.db.lock().unwrap();
     if !wiki::enabled(&conn, &id)? {
@@ -3414,6 +3468,11 @@ async fn ratchet_draft(
         .await
         .map(|l| l.models.into_iter().map(|m| m.key).collect())
         .unwrap_or_default();
+    let _listed = activity::begin(
+        activity::Kind::Project,
+        in_project(&state, "Drafting Ratchet's charter for", &project),
+    )
+    .project(&project);
     charter::draft_saved(&state, &project, model, &models).await
 }
 
@@ -3553,6 +3612,11 @@ async fn ratchet_measure(
 ) -> AppResult<ratchet_project::Measurement> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        let _listed = activity::begin(
+            activity::Kind::Measure,
+            in_project(&state, "Measuring", &project),
+        )
+        .project(&project);
         ratchet_project::measure_saved(&state, &project)
     })
     .await
@@ -3724,6 +3788,11 @@ async fn desk_send(
     text: String,
     model: Option<String>,
 ) -> AppResult<desk::Turn> {
+    let _listed = activity::begin(
+        activity::Kind::Project,
+        in_project(&state, "Answering in", &project),
+    )
+    .project(&project);
     let turn = desk::turn(&state, &project, &text, model.as_deref()).await?;
     for id in &turn.stop {
         cancel_generation(state.clone(), id.clone());
@@ -4140,8 +4209,11 @@ async fn engine_download(
         cancel: &engine.cancel,
         free: imagemodels::free_bytes(&models),
     };
+    let listed = activity::begin(activity::Kind::Download, &request.name)
+        .stop_with(|| engine.cancel.store(true, Ordering::SeqCst));
     let result = dl
         .run(&request, |p| {
+            listed.bytes(p.done, p.total);
             let _ = on_event.send(EngineDownloadEvent::Progress(p));
         })
         .await;
@@ -4703,8 +4775,13 @@ async fn pull_model(
         .cloned()
         .ok_or_else(|| AppError::Other("no Ollama server is enabled in Settings".into()))?;
     let client = ollama::Ollama::new(&ollama.base_url);
+    let listed = activity::begin(activity::Kind::Download, &name);
     client
         .pull(&name, |progress| {
+            match (progress.completed, progress.total) {
+                (Some(done), Some(total)) => listed.bytes(done, total),
+                _ => listed.detail(&progress.status),
+            }
             on_event
                 .send(PullEvent::Progress {
                     status: progress.status,
@@ -4803,6 +4880,13 @@ pub(crate) async fn execute_probes(
     let runs = |model_key: &String, probe: &probes::Probe| {
         !probe.needs_vision() || sighted.get(model_key).is_some_and(|v| v.supported)
     };
+    let listed = activity::begin(
+        activity::Kind::Probes,
+        match selected.as_slice() {
+            [one] => format!("Test: {}", one.probe.title),
+            many => format!("{} tests", many.len()),
+        },
+    );
     let total = models
         .iter()
         .map(|m| selected.iter().filter(|item| runs(m, &item.probe)).count())
@@ -4848,6 +4932,9 @@ pub(crate) async fn execute_probes(
                     .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
                 continue;
             }
+            listed.on_model(model_key);
+            listed.detail(&origin.probe.title);
+            listed.progress(u64::from(index), u64::from(total));
             on_event
                 .send(probes::ProbeEvent::ProbeStarted {
                     probe_id: origin.probe.id.clone(),
@@ -5124,9 +5211,14 @@ pub(crate) async fn execute_lab(
             total,
         })
         .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))?;
+    let listed = activity::begin(activity::Kind::Lab, &title).model(&spec.model);
+    let mut done = 0;
     for probe in &probes {
         for repetition in 0..repetitions {
             for (label, variant) in [("a", &spec.variant_a), ("b", &spec.variant_b)] {
+                listed.detail(&probe.title);
+                listed.progress(done, u64::from(total));
+                done += 1;
                 let draft = lab::run_trial(lab::TrialInput {
                     client: &client,
                     model_name: &model_name,
@@ -5334,6 +5426,7 @@ async fn fork_trace(
     step_index: usize,
     edits: fork::ForkEdits,
 ) -> AppResult<trace::TraceView> {
+    let _listed = activity::begin(activity::Kind::Replay, "Trying a step again");
     fork::run(&state, &trace_id, step_index, edits).await
 }
 
@@ -5419,6 +5512,9 @@ async fn run_recall_map(
             model: model.clone(),
         },
     )?;
+    let listed = activity::begin(activity::Kind::Recall, "Recall map")
+        .model(&model)
+        .stop_flag(cancel.clone());
     let mut cells = Vec::new();
     let mut cancelled = false;
     for (index, prompt) in plan.iter().enumerate() {
@@ -5426,6 +5522,7 @@ async fn run_recall_map(
             cancelled = true;
             break;
         }
+        listed.progress(index as u64, u64::from(total));
         send_recall(
             &on_event,
             RecallEvent::Progress {
@@ -6341,6 +6438,7 @@ fn write_export(path: String, data: Vec<u8>) -> AppResult<()> {
 }
 
 pub fn run() {
+    activity::mark_children();
     tauri::Builder::default()
         // Bringing the window forward counts as looking, so Pip drops its marks.
         .on_window_event(|window, event| {
@@ -6728,6 +6826,8 @@ pub fn run() {
             get_sleep_settings,
             save_sleep_settings,
             set_chat_dreams,
+            activity_now,
+            activity_stop,
             sleep_activity,
             read_wiki_page,
             save_wiki_page,

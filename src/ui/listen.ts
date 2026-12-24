@@ -19,6 +19,11 @@ let levels: Levels = QUIET;
 const watchers = new Set<() => void>();
 const tell = () => watchers.forEach((w) => w());
 
+const subscribe = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+
 export const listening = {
   get: () => now,
   set(next: Listening | null) {
@@ -30,11 +35,7 @@ export const listening = {
     levels = next;
     tell();
   },
-};
-
-const subscribe = (w: () => void) => {
-  watchers.add(w);
-  return () => void watchers.delete(w);
+  subscribe,
 };
 
 export const useListening = () => useSyncExternalStore(subscribe, () => now);

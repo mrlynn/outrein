@@ -44,6 +44,8 @@ pub struct Running {
     pub seconds_left: Option<u64>,
     pub stopping: bool,
     #[serde(skip)]
+    pub started_at: i64,
+    #[serde(skip)]
     repeats: u32,
     #[serde(skip)]
     pace: Pace,
@@ -170,6 +172,7 @@ pub fn start(
                 passed: 0,
                 seconds_left: None,
                 stopping: false,
+                started_at: chrono::Utc::now().timestamp_millis(),
                 repeats,
                 pace: Pace::default(),
             }),
@@ -620,6 +623,7 @@ mod tests {
             passed: 0,
             seconds_left: None,
             stopping: false,
+            started_at: 0,
             repeats: 1,
             pace: Pace::default(),
         };
@@ -649,6 +653,12 @@ mod tests {
             );
         }
         assert_eq!((run.done, run.passed, run.seconds_left), (3, 2, Some(135)));
+
+        let listed = crate::activity::model_test(run);
+        assert_eq!(listed.title, "Job kit: Writing");
+        assert_eq!(listed.detail, job.title);
+        assert_eq!((listed.done, listed.total), (Some(3), Some(12)));
+        assert!(listed.can_stop);
     }
 
     #[test]
