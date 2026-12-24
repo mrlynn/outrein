@@ -91,6 +91,15 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
+**Activity.** Long work keeps going when you switch chats or screens. **Activity** in the sidebar shows what is running, what needs you, and what finished, including after a restart. A failed run says why in plain words. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
+
+![Activity, light](docs/screenshots/activity/activity-light.png)
+![Activity, dark](docs/screenshots/activity/activity-dark.png)
+![A failed item, light](docs/screenshots/activity/activity-failed-light.png)
+![A failed item, dark](docs/screenshots/activity/activity-failed-dark.png)
+![Quit confirm, light](docs/screenshots/activity/activity-quit-light.png)
+![Quit confirm, dark](docs/screenshots/activity/activity-quit-dark.png)
+
 **Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. **Memory** in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
 
 ![Context chip, light](docs/screenshots/context-chip-light.png)

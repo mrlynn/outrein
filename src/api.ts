@@ -559,10 +559,10 @@ export interface Meeting {
 export interface Job {
   id: string;
   kind:
-    | "chat" | "goal" | "ratchet" | "sleep" | "call"
+    | "chat" | "recipe" | "goal" | "ratchet" | "sleep" | "call"
     | "download" | "imageDownload" | "listenDownload"
     | "kits" | "probes" | "lab" | "bakeoff" | "recall" | "prove" | "fitness"
-    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup";
+    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup" | "import";
   title: string;
   /** What it is on at the moment. */
   detail: string;
@@ -578,6 +578,45 @@ export interface Job {
   /** Started by a command in a terminal. */
   terminal: boolean;
   canStop: boolean;
+  /** The waiting ask, when Allow and Deny can be answered here. */
+  askId?: string | null;
+}
+
+export interface ActivityRecord {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  model: string | null;
+  projectId: string | null;
+  chatId: string | null;
+  startedAt: number;
+  endedAt: number | null;
+  outcome: "done" | "failed" | "stopped" | "interrupted" | string;
+  summary: string;
+  reason: string;
+  canRetry: boolean;
+  seen: boolean;
+  terminal: boolean;
+}
+
+export interface ActivityNeed {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  chatId: string | null;
+  projectId: string | null;
+  recipeRunId: string | null;
+  action: "allow" | "approve" | "resume" | "open" | string;
+  askId: string | null;
+}
+
+export interface ActivityFeed {
+  running: Job[];
+  needs: ActivityNeed[];
+  done: ActivityRecord[];
+  badge: number;
 }
 
 export interface ActivityNow {
@@ -3741,6 +3780,11 @@ export const api = {
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
   activityNow: () => invoke<ActivityNow>("activity_now"),
   activityStop: (id: string) => invoke<boolean>("activity_stop", { id }),
+  activityFeed: () => invoke<ActivityFeed>("activity_feed"),
+  activitySeen: () => invoke<void>("activity_seen"),
+  activityClear: () => invoke<string[]>("activity_clear"),
+  activityUndoClear: (ids: string[]) => invoke<void>("activity_undo_clear", { ids }),
+  activityAllowQuit: () => invoke<void>("activity_allow_quit"),
   sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   /** Plans the start from the goal and folder: a brief and up to three first steps. */

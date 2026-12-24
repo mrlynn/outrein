@@ -21,6 +21,7 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
+import ActivityIcon from "@mui/icons-material/ChecklistRounded";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
 import { sourceMark } from "../import/types";
 import { ListeningCard } from "./Listening";
@@ -65,7 +66,7 @@ function Eyebrow({ children, action }: { children: React.ReactNode; action?: Rea
 }
 
 
-export type Section = "explore" | "compare" | "test" | "runs" | "chat" | "recipes";
+export type Section = "explore" | "compare" | "test" | "runs" | "chat" | "recipes" | "activity";
 
 /** Lab and learning sections, shown when Settings › General › Show Lab and learning is on. */
 const LAB_NAV: { id: Section; label: string; hint: string; Icon: typeof ChatIcon }[] = [
@@ -236,6 +237,8 @@ interface Props {
   journalActive?: boolean;
   onOpenMemory?: () => void;
   memoryActive?: boolean;
+  /** Unseen finished items plus anything waiting, for the Activity row. */
+  activityBadge?: number;
   /** Memory changes waiting in Morning review. */
   journalBadge?: number;
   /** Chats that sleep leaves alone. */
@@ -477,6 +480,7 @@ export function Sidebar({
   journalActive = false,
   onOpenMemory,
   memoryActive = false,
+  activityBadge = 0,
   journalBadge = 0,
   dreamExcluded = [],
   onChatDreams,
@@ -701,6 +705,14 @@ export function Sidebar({
           <Box sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
             <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
             <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
+            <NavRow
+              label="Activity"
+              ariaLabel={activityBadge ? `Activity, ${activityBadge} to look at` : "Activity"}
+              Icon={ActivityIcon}
+              dot={activityBadge > 0}
+              active={section === "activity"}
+              onClick={() => onSection("activity")}
+            />
             {lab && (
               <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
                 <NavRow

@@ -14,6 +14,7 @@ const job = (j: Partial<Job> & Pick<Job, "id" | "kind" | "title">): Job => ({
   state: "running",
   terminal: false,
   canStop: true,
+  askId: null,
   ...j,
 });
 
