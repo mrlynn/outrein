@@ -3,7 +3,7 @@
 export const SETUP_LATER_KEY = "outrein.setupLater";
 export const FIRST_CHAT_KEY = "outrein.firstChat";
 
-export type SetupId = "listen" | "cli" | "dream";
+export type SetupId = "listen" | "cli" | "dream" | "import";
 
 export interface SetupItem {
   id: SetupId;
@@ -15,6 +15,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   { id: "listen", title: "Listen to calls", line: "Write down who says what, on this Mac." },
   { id: "cli", title: "Install the command line tool", line: "Run outrein in Terminal." },
   { id: "dream", title: "Turn on dreaming", line: "Let Outrein look over the day while you sleep." },
+  { id: "import", title: "Import from ChatGPT or Claude", line: "Bring your old chats onto this Mac." },
 ];
 
 export function setupLaterHidden(): boolean {

@@ -192,10 +192,12 @@ export function GeneralSection({
   cliPreview,
   onCliInstalled,
   onShowWelcome,
+  onImport,
 }: {
   cliPreview?: CliStatus;
   onCliInstalled?: (status: CliStatus) => void;
   onShowWelcome?: () => void;
+  onImport?: () => void;
 } = {}) {
   const { lab, setLab } = useFeatures();
   const [autoTitles, setAutoTitles] = useState(true);
@@ -223,6 +225,32 @@ export function GeneralSection({
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <AppearanceSetting />
       <CommandLineSetting previewStatus={cliPreview} onInstalled={onCliInstalled} />
+      {onImport && (
+        <Box>
+          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Import from ChatGPT or Claude</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, mb: 1, maxWidth: 520 }}>
+            Bring chats from an export. Everything stays on this Mac.
+          </Typography>
+          <Box
+            component="button"
+            type="button"
+            onClick={onImport}
+            sx={{
+              height: 32,
+              px: 1.5,
+              border: 0,
+              borderRadius: "10px",
+              bgcolor: "var(--oh-fill)",
+              color: "var(--oh-label)",
+              font: "inherit",
+              fontSize: 14,
+              cursor: "pointer",
+            }}
+          >
+            Import history…
+          </Box>
+        </Box>
+      )}
       {onShowWelcome && (
         <Box>
           <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Show first run again</Typography>

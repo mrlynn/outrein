@@ -1,0 +1,139 @@
+[
+  {
+    "title": "Watering the tomato bed",
+    "create_time": 1710000000.0,
+    "update_time": 1710007200.0,
+    "conversation_id": "chat-garden-1",
+    "current_node": "n-keep",
+    "mapping": {
+      "n-root": { "id": "n-root", "message": null, "parent": null, "children": ["n-sys"] },
+      "n-sys": {
+        "id": "n-sys",
+        "parent": "n-root",
+        "children": ["n-user"],
+        "message": {
+          "id": "m-sys",
+          "author": { "role": "system" },
+          "create_time": 1710000000.0,
+          "content": { "content_type": "text", "parts": ["You are a helpful assistant."] },
+          "metadata": { "is_visually_hidden_from_conversation": true }
+        }
+      },
+      "n-user": {
+        "id": "n-user",
+        "parent": "n-sys",
+        "children": ["n-old", "n-keep"],
+        "message": {
+          "id": "m-user",
+          "author": { "role": "user" },
+          "create_time": 1710000100.0,
+          "content": { "content_type": "text", "parts": ["How often should I water the tomato bed?"] }
+        }
+      },
+      "n-old": {
+        "id": "n-old",
+        "parent": "n-user",
+        "children": [],
+        "message": {
+          "id": "m-old",
+          "author": { "role": "assistant" },
+          "create_time": 1710000200.0,
+          "content": { "content_type": "text", "parts": ["This abandoned branch should not be imported."] }
+        }
+      },
+      "n-keep": {
+        "id": "n-keep",
+        "parent": "n-user",
+        "children": ["n-tool"],
+        "message": {
+          "id": "m-keep",
+          "author": { "role": "assistant" },
+          "create_time": 1710000300.0,
+          "content": {
+            "content_type": "text",
+            "parts": ["Water when the top inch is dry.\n\n```\ncheck: finger in soil\n```"]
+          }
+        }
+      },
+      "n-tool": {
+        "id": "n-tool",
+        "parent": "n-keep",
+        "children": [],
+        "message": {
+          "id": "m-tool",
+          "author": { "role": "tool" },
+          "create_time": 1710000400.0,
+          "content": { "content_type": "text", "parts": ["tool output"] }
+        }
+      }
+    }
+  },
+  {
+    "title": "A photo of the seedlings",
+    "create_time": 1710100000.0,
+    "update_time": 1710100100.0,
+    "conversation_id": "chat-photo-1",
+    "current_node": "p-asst",
+    "mapping": {
+      "p-user": {
+        "id": "p-user",
+        "parent": null,
+        "children": ["p-asst"],
+        "message": {
+          "author": { "role": "user" },
+          "create_time": 1710100000.0,
+          "content": {
+            "content_type": "multimodal_text",
+            "parts": [
+              "Do these seedlings look ready?",
+              {
+                "content_type": "image_asset_pointer",
+                "asset_pointer": "file-service://file-SEEDLING",
+                "size_bytes": 1200
+              }
+            ]
+          }
+        }
+      },
+      "p-asst": {
+        "id": "p-asst",
+        "parent": "p-user",
+        "children": [],
+        "message": {
+          "author": { "role": "assistant" },
+          "create_time": 1710100100.0,
+          "content": { "content_type": "text", "parts": ["They look ready to pot on."] }
+        }
+      }
+    }
+  },
+  {
+    "conversation_id": "chat-missing-1",
+    "mapping": {
+      "a": {
+        "id": "a",
+        "parent": null,
+        "children": ["b"],
+        "message": {
+          "author": { "role": "user" },
+          "content": { "content_type": "text", "parts": ["Hello from a chat with no title."] }
+        }
+      },
+      "b": {
+        "id": "b",
+        "parent": "a",
+        "children": [],
+        "message": {
+          "author": { "role": "assistant" },
+          "content": { "content_type": "text", "parts": ["Hello back."] }
+        }
+      }
+    }
+  },
+  {
+    "title": "Broken mapping",
+    "conversation_id": "chat-bad-1",
+    "mapping": "not a tree"
+  },
+  "this is not a conversation"
+]

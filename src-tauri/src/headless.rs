@@ -52,6 +52,7 @@ const COMMANDS: &[&str] = &[
     "prove",
     "kits",
     "listen",
+    "import",
     "install-cli",
     "uninstall-cli",
     "art",
@@ -596,6 +597,8 @@ enum Command {
     /// Turn a call into text as it happens, on this Mac: Zoom, Meet in a
     /// browser, and others. Nothing is saved unless you ask.
     Listen(ListenCmd),
+    /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
+    Import(ImportCmd),
     /// Put `outrein` on PATH as a link to this app. Prints plain status.
     InstallCli {
         /// Install to ~/.local/bin without administrator rights.
@@ -674,6 +677,15 @@ struct ListenCmd {
     /// Transcribe a WAV recording of your own side.
     #[arg(long, value_name = "WAV", conflicts_with = "app")]
     you_file: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+struct ImportCmd {
+    /// A ChatGPT or Claude export: the zip, the extracted folder, or conversations.json.
+    path: PathBuf,
+    /// Read the export and print the summary; write nothing.
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(Args, Debug)]
@@ -1185,6 +1197,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Prove(_) => "prove",
         Command::Kits(_) => "kits",
         Command::Listen(_) => "listen",
+        Command::Import(_) => "import",
         Command::InstallCli { .. } => "install-cli",
         Command::UninstallCli => "uninstall-cli",
         Command::Art(_) => "art",
@@ -1272,6 +1285,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
         Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
+        Command::Import(cmd) => run_import(state, cmd),
         // Handled in run_cli before the data opens; nothing to do here.
         Command::InstallCli { .. } | Command::UninstallCli => {
             Err(AppError::Other("install-cli needs no app data".into()))
@@ -3171,6 +3185,21 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
             })
         }
     }
+}
+
+fn run_import(state: &AppState, cmd: ImportCmd) -> AppResult<Outcome> {
+    let conn = state.db.lock().unwrap();
+    let summary = crate::import::run(
+        &conn,
+        &cmd.path,
+        &crate::import::ImportOptions {
+            dry_run: cmd.dry_run,
+            make_folder: true,
+            ..crate::import::ImportOptions::default()
+        },
+        |_| {},
+    )?;
+    Outcome::plain(summary)
 }
 
 async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Outcome> {
