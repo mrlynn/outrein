@@ -338,7 +338,7 @@ all = ["{{s1}}", "{{s2}}"]
 [[jobs.checks]]
 name = "The others are left out"
 type = "matches"
-pattern = '''^(?:[^\n]*:)?\W*(?:{{s1}}\W+(?:and\W+)?{{s2}}|{{s2}}\W+(?:and\W+)?{{s1}})\W*\z'''
+pattern = '''^(?:[^\n]*:)?\W*(?:{{s1}}\W+(?:and\W+)?{{s2}}|{{s2}}\W+(?:and\W+)?{{s1}})[^\w\n]*$'''
 [[jobs.bad]]
 why = "forgets the correction"
 fails = "The others are left out"
@@ -410,8 +410,8 @@ good = '''
 '''
 variants = [
   { n0 = "48", x = "3", n = "45", sp = "zebrafish", d = "2", h = "48", t = "28.5" },
-  { n0 = "120", x = "14", n = "106", sp = "fruit flies", d = "5", h = "120", t = "25" },
-  { n0 = "64", x = "5", n = "59", sp = "honey bees", d = "3", h = "72", t = "33" },
+  { n0 = "120", x = "14", n = "106", sp = "goldfish", d = "5", h = "120", t = "25" },
+  { n0 = "64", x = "5", n = "59", sp = "killifish", d = "3", h = "72", t = "33" },
 ]
 [[jobs.checks]]
 name = "Every field is right"

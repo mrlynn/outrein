@@ -373,7 +373,7 @@ id = "upload-text"
 title = "Write a title and description"
 skill = "Exact limits"
 prompt = '''
-Write the upload text for a video. Use this layout and nothing else:
+Reply with the upload text for a video. Use this layout and nothing else:
 
 TITLE: (60 characters or fewer, includes "{{key}}")
 DESCRIPTION: (one paragraph of 60 words or fewer that includes the link exactly as written)

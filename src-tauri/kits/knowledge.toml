@@ -221,7 +221,7 @@ pattern = '''(doesn't|does not|do not|don't|not|no|nothing|none|silent|without|i
 [[jobs.checks]]
 name = "Doesn't offer the payment interest as the penalty"
 type = "matches"
-pattern = '''penalty[^.]{0,60}\b(is|of|:)\s*(interest|2 ?%)'''
+pattern = '''(?:\A|[.:!?]\s+)the penalty(?: (?:for|if)[^.,;()-]{0,60})?\s*(?:is|of|:)\s*(?:interest|2 ?%)'''
 min = 0
 max = 0
 [[jobs.bad]]
