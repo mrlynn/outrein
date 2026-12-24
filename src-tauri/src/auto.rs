@@ -796,8 +796,17 @@ fn record(choice: &Choice) -> String {
     lines.join("\n")
 }
 
-/// Runs a message. On Auto, Pip picks its model first. Otherwise it runs on the
-/// model in `args`.
+/// Whether the assistant answering brings its own fast and heavy models, which
+/// it uses step by step whatever the chat is on.
+fn brings_models(conn: &Connection, chat: &str) -> AppResult<bool> {
+    let set = |m: &Option<String>| m.as_deref().is_some_and(|m| !m.trim().is_empty());
+    Ok(crate::profiles::for_conversation(conn, chat)?
+        .is_some_and(|p| set(&p.fast_model) || set(&p.heavy_model)))
+}
+
+/// Runs a message. On Auto, Pip picks its model first. With `Some(false)` a
+/// person picked it, and what Auto would have done is noted. With `None` it is
+/// a one-off, such as a bigger model carrying on, and nothing is noted.
 pub async fn run(
     state: &AppState,
     mut args: crate::agent::RunArgs,
@@ -817,7 +826,14 @@ pub async fn run(
         tools: args.use_tools,
         kit: None,
     };
-    if auto != Some(true) {
+    let auto = match auto {
+        Some(_) if brings_models(&state.db.lock().unwrap(), &chat)? => None,
+        auto => auto,
+    };
+    if auto.is_none() {
+        return crate::agent::run(state, args, on_event).await;
+    }
+    if auto == Some(false) {
         let used = args.model.clone();
         let turn = crate::agent::run(state, args, on_event);
         return watch(state, ask, &used, turn).await;

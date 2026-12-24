@@ -22,6 +22,7 @@ import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
 import type { Attachment, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import { modelName } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -81,7 +82,7 @@ import { PREVIEW_CHATGPT, SUMMARY_CHATGPT } from "./import/fixture";
 import { RunDebugger } from "./components/RunDebugger";
 import { TRAIL_RUN, TRAIL_TRACE } from "./runs/trailFixture";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
-import { ModelPill } from "./components/ModelPill";
+import { ModelMenu, ModelPill } from "./components/ModelPill";
 import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
 import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
@@ -116,6 +117,7 @@ import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_N
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { TuningChip } from "./components/TuningPanel";
 import { HANDOFF, STUCK_HANDOFF } from "./ui/handoffFixture";
+import { AUTO_FIRST, AUTO_LOADING, AUTO_MESSAGES, AUTO_MODELS, AUTO_SEES } from "./ui/autoFixture";
 import { SUGGESTIONS, TUNED, UNMEASURED } from "./ui/tuningFixture";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
@@ -1875,6 +1877,9 @@ type Screen =
   | "self-check"
   | "handoff"
   | "handoff-stuck"
+  | "auto"
+  | "auto-loading"
+  | "auto-menu"
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
@@ -2173,6 +2178,9 @@ function screenFromHash(): Screen {
     case "self-check":
     case "handoff":
     case "handoff-stuck":
+    case "auto":
+    case "auto-loading":
+    case "auto-menu":
     case "home":
     case "plates":
     case "welcome":
@@ -2418,6 +2426,9 @@ function sectionFor(screen: Screen): Section {
     case "self-check":
     case "handoff":
     case "handoff-stuck":
+    case "auto":
+    case "auto-loading":
+    case "auto-menu":
     case "home":
     case "plates":
     case "welcome":
@@ -2912,6 +2923,63 @@ function AgentRunScreen({ live, stuck = false, tuned = false, suggest = false, c
   );
 }
 
+/** A chat on Auto: the first pick, then a change of model for a picture. */
+function AutoScreen({ loading = false, menu = false }: { loading?: boolean; menu?: boolean }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [on, setOn] = useState(true);
+  const model = loading ? AUTO_LOADING.model : AUTO_SEES.model;
+  return (
+    <>
+      <ScreenFrame
+        title="Garden bed plan"
+        active
+        column
+        footer={
+          <Composer
+            value=""
+            onChange={() => {}}
+            onSend={() => {}}
+            onStop={() => {}}
+            busy={loading}
+            placeholder="Message Pip"
+            modelControl={
+              <Box ref={(el: HTMLElement | null) => {
+                  if (menu) setAnchor(el);
+                }}>
+                <ComposerModelButton name={`Auto · ${modelName(model)}`} onClick={setAnchor} />
+              </Box>
+            }
+            images={[]}
+            onImagesChange={() => {}}
+            files={[]}
+            onFilesChange={() => {}}
+          />
+        }
+      >
+        <MessageList
+          messages={loading ? AUTO_MESSAGES.slice(0, 1) : AUTO_MESSAGES}
+          streamingText={loading ? "" : null}
+          streamingModel={model}
+          autoPicks={loading ? [AUTO_LOADING] : [AUTO_FIRST, AUTO_SEES]}
+          onAnswerWith={() => {}}
+          awaiting={new Set()}
+          notices={[]}
+          onDecide={() => {}}
+        />
+      </ScreenFrame>
+      <ModelMenu
+        anchor={anchor}
+        models={AUTO_MODELS}
+        value={model}
+        auto={{ on, onPick: () => setOn(true), care: "balanced" }}
+        onPick={() => setOn(false)}
+        onClose={() => setAnchor(null)}
+        onRefresh={() => {}}
+      />
+    </>
+  );
+}
+
 /** The new-chat screen: plate, greeting, composer, quick actions and the Dream Journal line. */
 /** Greeting situations for the preview: `#home?greet=working` and so on. */
 const GREET_CASES: Record<string, GreetingContext> = {
@@ -3248,6 +3316,9 @@ function PreviewScreens() {
         {screen === "tuned-chat" && <AgentRunScreen live={false} tuned />}
         {screen === "tuned-suggest-chat" && <AgentRunScreen live={false} tuned suggest />}
         {screen === "handoff" && <AgentRunScreen live={false} handoff={HANDOFF} />}
+        {screen === "auto" && <AutoScreen />}
+        {screen === "auto-loading" && <AutoScreen loading />}
+        {screen === "auto-menu" && <AutoScreen menu />}
         {screen === "handoff-stuck" && <AgentRunScreen live={false} stuck handoff={STUCK_HANDOFF} />}
         {screen === "self-check" && <AgentRunScreen live={false} checked />}
         {screen === "lineage" && (

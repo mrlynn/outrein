@@ -135,6 +135,8 @@ export function perch(ordered: Profile[], currentId: string | null): (Profile | 
 /** The chat's model and tools switch. */
 export interface Setup {
   model: string;
+  /** Pip picks the model. */
+  auto: boolean;
   useTools: boolean;
 }
 
@@ -147,7 +149,8 @@ export interface Borrowed {
 /**
  * The model and tools to use after picking `next` (null for Pip). An assistant
  * without a model of its own, and Pip, go back to what you had before, unless
- * you have changed it yourself since.
+ * you have changed it yourself since. An assistant with a model of its own
+ * runs on it, so Auto rests until you go back.
  */
 export function switchSetup(
   now: Setup,
@@ -158,10 +161,12 @@ export function switchSetup(
   const base: Setup = borrowed
     ? {
         model: now.model === borrowed.applied.model ? borrowed.base.model : now.model,
+        auto: now.auto === borrowed.applied.auto && (now.auto || now.model === borrowed.applied.model) ? borrowed.base.auto : now.auto,
         useTools: now.useTools === borrowed.applied.useTools ? borrowed.base.useTools : now.useTools,
       }
     : now;
   if (!next) return { setup: base, borrowed: null };
-  const setup = { model: next.model && available(next.model) ? next.model : base.model, useTools: next.useTools };
+  const own = next.model && available(next.model) ? next.model : null;
+  const setup = { model: own ?? base.model, auto: !own && base.auto, useTools: next.useTools };
   return { setup, borrowed: { base, applied: setup } };
 }

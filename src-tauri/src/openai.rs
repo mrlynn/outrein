@@ -833,8 +833,7 @@ impl OpenAiCompat {
             done: true,
             eval_count: completion_tokens,
             // Without timings this counts loading and reading as writing.
-            eval_duration: completion_tokens
-                .map(|_| wrote.unwrap_or_else(|| elapsed.as_nanos() as u64)),
+            eval_duration: completion_tokens.map(|_| wrote.unwrap_or(elapsed.as_nanos() as u64)),
             prompt_eval_duration,
             load_duration: load_time(first_word, prompt_eval_duration),
             prompt_eval_count: prompt_tokens,
