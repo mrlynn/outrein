@@ -60,8 +60,13 @@ function recall(): DownloadEnd | null {
 
 let current: EngineDownload | null = null;
 let ended: DownloadEnd | null = recall();
+let inflight: Promise<string> | null = null;
 const listeners = new Set<() => void>();
 const finished = new Set<(name: string, label: string) => void>();
+
+function sameRequest(a: GgufRequest, b: GgufRequest) {
+  return a.name === b.name && a.repo === b.repo && a.files.join("\0") === b.files.join("\0");
+}
 
 function set(next: EngineDownload | null, end: DownloadEnd | null = null) {
   current = next;
@@ -91,6 +96,12 @@ export const engineDownload = {
       finished.delete(listener);
     };
   },
+  /** Clears the in-memory download. Tests use this between cases. */
+  reset() {
+    inflight = null;
+    remember(null);
+    set(null);
+  },
 };
 
 /** The download under way, or null. */
@@ -109,37 +120,44 @@ export async function startEngineDownload(
   label: string,
   fetch: Fetch = api.engineDownload,
 ): Promise<string> {
-  if (current) throw new Error(`${current.label} is still downloading. Wait for it, or stop it first.`);
   const { name: id, repo, files, sizeBytes = 0 } = request;
   const wanted = { name: id, repo, files };
+  if (current) {
+    if (inflight && sameRequest(current.request, wanted)) return inflight;
+    throw new Error(`${current.label} is still downloading. Wait for it, or stop it first.`);
+  }
   set({ request: wanted, label, phase: "downloading", done: 0, total: sizeBytes, bytesPerSec: 0 });
   remember(current);
   let saved = 0;
-  let name: string;
-  try {
-    name = await fetch(wanted, (e) => {
-      if (!current) return;
-      if (e.event === "progress") {
-        const { done, total, bytesPerSec } = e.data;
-        set({ ...current, phase: done >= total ? "starting" : "downloading", done, total, bytesPerSec });
-        // Now and then is enough: the files on disk know the exact number.
-        if (Date.now() - saved > 5000) {
-          saved = Date.now();
-          remember(current);
+  inflight = (async () => {
+    try {
+      const name = await fetch(wanted, (e) => {
+        if (!current) return;
+        if (e.event === "progress") {
+          const { done, total, bytesPerSec } = e.data;
+          set({ ...current, phase: done >= total ? "starting" : "downloading", done, total, bytesPerSec });
+          // Now and then is enough: the files on disk know the exact number.
+          if (Date.now() - saved > 5000) {
+            saved = Date.now();
+            remember(current);
+          }
         }
-      }
-    });
-  } catch (e) {
-    const { done, total } = current ?? { done: 0, total: sizeBytes };
-    remember({ request: wanted, label, done, total });
-    const why = e instanceof Error ? e.message : String(e);
-    set(null, { state: "unfinished", label, request: wanted, done, total, error: why.startsWith("Download stopped") ? null : why });
-    throw e;
-  }
-  remember(null);
-  set(null, { state: "ready", label, name });
-  finished.forEach((l) => l(name, label));
-  return name;
+      });
+      remember(null);
+      set(null, { state: "ready", label, name });
+      finished.forEach((l) => l(name, label));
+      return name;
+    } catch (e) {
+      const { done, total } = current ?? { done: 0, total: sizeBytes };
+      remember({ request: wanted, label, done, total });
+      const why = e instanceof Error ? e.message : String(e);
+      set(null, { state: "unfinished", label, request: wanted, done, total, error: why.startsWith("Download stopped") ? null : why });
+      throw e;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
 }
 
 /** Carries on with a download that didn't finish. How it goes shows in the store, so this never rejects. */

@@ -247,6 +247,40 @@ export interface MachineFacts {
   freeBytes: number | null;
 }
 
+/** One model the first run can offer, from `first_run_plan`. */
+export interface FirstRunPick {
+  name: string;
+  label: string;
+  sizeBytes: number;
+  why: string;
+  gguf: GgufRequest & { sizeBytes: number };
+  noRoom: boolean;
+}
+
+export interface FirstRunPlan {
+  chip: string;
+  memoryBytes: number | null;
+  freeBytes: number | null;
+  unifiedMemory: boolean;
+  pick: FirstRunPick | null;
+  others: FirstRunPick[];
+  reason: string;
+}
+
+export interface FoundServer {
+  id: string;
+  name: string;
+  url: string;
+  models: string[];
+}
+
+export interface FirstRunFailure {
+  kind: "network" | "disk" | "interrupted" | "engine" | "other" | string;
+  title: string;
+  body: string;
+  fix: string;
+}
+
 /** A Hugging Face download for the built-in engine (see ui/recommend.ts). */
 export interface GgufRequest {
   name: string;
@@ -3691,6 +3725,9 @@ export const api = {
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
   systemRam: () => invoke<number | null>("system_ram"),
   machineFacts: () => invoke<MachineFacts>("machine_facts"),
+  firstRunPlan: () => invoke<FirstRunPlan>("first_run_plan"),
+  detectLocalServers: () => invoke<FoundServer[]>("detect_local_servers"),
+  firstRunFailure: (message: string) => invoke<FirstRunFailure>("first_run_failure", { message }),
   scanLocalModels: () => invoke<LocalScan>("scan_local_models"),
   /** Links a scanned GGUF into the built-in engine; returns the engine's name for it. */
   adoptLocalModel: (id: string) => invoke<string>("adopt_local_model", { id }),

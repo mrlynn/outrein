@@ -24,6 +24,13 @@ name: Release
 #   Outrein.app.tar.gz.sig              its Tauri updater signature
 #   latest.json                         updater manifest for darwin-aarch64 and darwin-x86_64
 #   SHA256SUMS.txt
+#   outrein.rb                          Homebrew cask with that disk image's SHA-256
+#
+# After the release is published, .github/workflows/homebrew-tap.yml pushes
+# the cask to mrlynn/homebrew-outrein. That push needs the repository secret
+# HOMEBREW_TAP_TOKEN (fine-grained, Contents: Read and write on that tap only).
+# When the secret is missing, the tap workflow skips the push and says so.
+# See docs/install.md.
 #
 # Signing: without Apple secrets the app is ad-hoc signed (bundle.macOS.signingIdentity "-")
 # and the release notes tell people how to open it past Gatekeeper. To ship
@@ -241,6 +248,8 @@ jobs:
             cat assets/latest.json
           fi
           (cd assets && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          node scripts/update-cask.mjs "$VERSION" --dmg assets/Outrein.dmg
+          cp packaging/homebrew/Casks/outrein.rb assets/outrein.rb
           codesign -dv --verbose=2 "$out/bundle/macos/Outrein.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
           # These ship inside the app, signed like it; never the build.rs stub.
           for name in llama-server outrein-voices; do

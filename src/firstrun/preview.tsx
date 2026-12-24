@@ -1,8 +1,13 @@
-/** The first run with a made-up Mac, for the preview. `?step=2` opens on a step; `#welcome-empty` is a Mac with no models. */
-import { coming, HERE, MISSING, SOURCES } from "../listen.fixture";
+/** The first run with a made-up Mac, for the preview. */
+import { engineDownload } from "../ui/engineDownload";
 import { listenModels } from "../ui/listenModels";
-import type { LocalModel, LocalScan, ModelEntry } from "../api";
+import type { FirstRunPlan, FoundServer, LocalModel, LocalScan, ModelEntry } from "../api";
 import { FirstRun, type FirstRunApi } from "./FirstRun";
+import { classifyFailure, type FailKind } from "./failures";
+import { SetUpLater } from "./SetUpLater";
+import { FirstChat } from "./FirstChat";
+import { Box } from "@mui/material";
+import { HomeView } from "../components/HomeView";
 
 const GB = 1024 ** 3;
 
@@ -47,6 +52,66 @@ export const FOUND: LocalScan = {
   folders: folders({ engine: 0, ollama: 4, lmstudio: 1, omlx: 1 }),
 };
 
+const PLAN_16: FirstRunPlan = {
+  chip: "Apple M2",
+  memoryBytes: 16 * GB,
+  freeBytes: 180 * GB,
+  unifiedMemory: true,
+  pick: {
+    name: "qwen3:8b",
+    label: "Qwen3 8B",
+    sizeBytes: 4.7 * GB,
+    why: "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps.",
+    gguf: { name: "Qwen3-8B-Q4_K_M", repo: "Qwen/Qwen3-8B-GGUF", files: ["Qwen3-8B-Q4_K_M.gguf"], sizeBytes: 4.7 * GB },
+    noRoom: false,
+  },
+  others: [
+    {
+      name: "gemma3:4b",
+      label: "Gemma 3 4B",
+      sizeBytes: 3.2 * GB,
+      why: "Smaller, and it can read images.",
+      gguf: { name: "gemma-3-4b-it-Q4_K_M", repo: "ggml-org/gemma-3-4b-it-GGUF", files: ["gemma-3-4b-it-Q4_K_M.gguf", "mmproj-model-f16.gguf"], sizeBytes: 3.2 * GB },
+      noRoom: false,
+    },
+    {
+      name: "qwen3:4b",
+      label: "Qwen3 4B",
+      sizeBytes: 2.3 * GB,
+      why: "A lighter fit for this Mac.",
+      gguf: { name: "Qwen3-4B-Q4_K_M", repo: "Qwen/Qwen3-4B-GGUF", files: ["Qwen3-4B-Q4_K_M.gguf"], sizeBytes: 2.3 * GB },
+      noRoom: false,
+    },
+  ],
+  reason: "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps.",
+};
+
+const PLAN_48: FirstRunPlan = {
+  ...PLAN_16,
+  chip: "Apple M4 Pro",
+  memoryBytes: 48 * GB,
+  freeBytes: 412 * GB,
+  pick: {
+    name: "qwen3-coder:30b",
+    label: "Qwen3 Coder 30B",
+    sizeBytes: 17.3 * GB,
+    why: "Your Mac has 48 GB of unified memory, so Qwen3 Coder 30B fits well and still leaves room for your other apps.",
+    gguf: { name: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M", repo: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", files: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], sizeBytes: 17.3 * GB },
+    noRoom: false,
+  },
+  others: [
+    {
+      name: "gpt-oss:20b",
+      label: "gpt-oss 20B",
+      sizeBytes: 11.3 * GB,
+      why: "A good all-rounder.",
+      gguf: { name: "gpt-oss-20b-MXFP4", repo: "ggml-org/gpt-oss-20b-GGUF", files: ["gpt-oss-20b-MXFP4.gguf"], sizeBytes: 11.3 * GB },
+      noRoom: false,
+    },
+  ],
+  reason: "Your Mac has 48 GB of unified memory, so Qwen3 Coder 30B fits well and still leaves room for your other apps.",
+};
+
 const entry = (name: string, size: number): ModelEntry => ({
   key: `ollama::${name}`,
   name,
@@ -63,67 +128,120 @@ const entry = (name: string, size: number): ModelEntry => ({
 });
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const HELLO = "Hello, Michael! It's lovely to meet you. I'm all warmed up and ready to help with your code and your writing. What are you working on today?";
-
 const query = new URLSearchParams(window.location.search);
 
-function fakeApi(empty: boolean): FirstRunApi {
+const FAIL: Record<string, string> = {
+  network: "Could not reach Hugging Face: dns error",
+  disk: "Needs 5.0 GB free to download x; this Mac has 1.0 GB free.",
+  interrupted: "Download stopped. Start it again to pick up where it left off.",
+  engine: "The engine failed to start",
+};
+
+function fakeApi(empty: boolean, fail?: string, engineDown?: boolean): FirstRunApi {
   let stop: ((why: Error) => void) | null = null;
+  const plan = empty ? PLAN_16 : PLAN_48;
   return {
     engineStatus: async () => {
-      await pause(250);
+      await pause(120);
+      if (engineDown) return { available: false, problem: "The engine failed to start", running: false, port: null, version: null, modelsDir: "", models: [], context: 32768, lastError: "The engine failed to start", logPath: "" };
       return { available: true, problem: null, running: false, port: null, version: "b13581", modelsDir: "", models: [], context: 32768, lastError: null, logPath: "" };
     },
     machineFacts: async () => {
-      await pause(400);
-      return { chip: "Apple M4 Pro", memoryBytes: 48 * GB, osVersion: "macOS 26.6", freeBytes: 412 * GB };
+      await pause(80);
+      return { chip: plan.chip, memoryBytes: plan.memoryBytes, osVersion: "macOS 26.6", freeBytes: fail === "disk" ? 1 * GB : plan.freeBytes };
+    },
+    firstRunPlan: async () => {
+      await pause(80);
+      if (fail === "disk") return { ...plan, pick: plan.pick ? { ...plan.pick, noRoom: true } : null, freeBytes: 1 * GB };
+      return plan;
+    },
+    detectLocalServers: async () => {
+      await pause(80);
+      if (empty) return [] as FoundServer[];
+      return [{ id: "ollama", name: "Ollama", url: "http://127.0.0.1:11434", models: ["gpt-oss:20b"] }];
     },
     scanLocalModels: async () => {
-      await pause(900);
+      await pause(120);
       return empty ? { models: [], folders: folders({}) } : FOUND;
     },
-    setModelFolder: async () => FOUND,
     adoptLocalModel: async (id) => {
-      await pause(600);
+      await pause(200);
       return id.replace(/^\w+:/, "").replace(":", "-");
     },
-    enginePartialBytes: async () => 0,
-    // Holds at 42%, so a screenshot is the same each time.
+    enginePartialBytes: async () => (fail === "interrupted" ? 1.8 * GB : 0),
     engineDownload: (req, onEvent) =>
       new Promise<string>((_, reject) => {
         stop = reject;
-        const total = 17.3 * GB;
+        if (fail && FAIL[fail]) {
+          reject(new Error(FAIL[fail]));
+          return;
+        }
+        const sizes: Record<string, number> = {
+          "Qwen3-8B-Q4_K_M": 4.7 * GB,
+          "gemma-3-4b-it-Q4_K_M": 3.2 * GB,
+          "Qwen3-4B-Q4_K_M": 2.3 * GB,
+          "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M": 17.3 * GB,
+          "gpt-oss-20b-MXFP4": 11.3 * GB,
+        };
+        const total = sizes[req.name] ?? plan.pick?.sizeBytes ?? 4.7 * GB;
         onEvent({ event: "progress", data: { file: req.files[0], done: total * 0.42, total, bytesPerSec: 48_000_000 } });
       }),
     engineCancelDownload: async () => stop?.(new Error("Download stopped. Start it again to pick up where it left off.")),
-    getMemorySettings: async () => ({ name: "", aboutYou: "", style: "", useMemories: true, suggest: true }),
-    saveMemorySettings: async (s) => s,
+    engineRestart: async () => {},
     quickAsk: async (_id, _model, _messages, onEvent) => {
-      await pause(700);
-      for (const text of HELLO.match(/\S+\s*/g)!) {
-        await pause(24);
-        onEvent({ event: "delta", data: { text } });
-      }
+      onEvent({ event: "delta", data: { text: "Hi" } });
       onEvent({ event: "done" });
     },
     cancelQuickAsk: async () => {},
-    listenSources: async () => ({ ...SOURCES, models: listenModels.get() ?? (query.has("calls-here") ? HERE : MISSING) }),
-    // Holds partway, like the model above.
-    listenGetModels: async () => listenModels.set(coming(431e6)),
-    listenStopModels: async () => listenModels.set({ ...coming(431e6), running: false }),
   };
 }
 
-const APIS = { found: fakeApi(false), empty: fakeApi(true) };
+export type FirstRunScene =
+  | "welcome"
+  | "welcome-empty"
+  | "welcome-choose"
+  | "welcome-download"
+  | "welcome-fail-network"
+  | "welcome-fail-disk"
+  | "welcome-fail-interrupted"
+  | "welcome-fail-engine"
+  | "welcome-setup"
+  | "welcome-chat";
 
-export function FirstRunPreview({ empty }: { empty: boolean }) {
+export function FirstRunPreview({ scene }: { scene: FirstRunScene }) {
+  if (scene === "welcome-setup" || scene === "welcome-chat") {
+    engineDownload.reset();
+    return (
+      <Box sx={{ height: "100vh", display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
+        <HomeView
+          greeting="Where should we pick up?"
+          composer={<Box sx={{ height: 56, borderRadius: "16px", bgcolor: "var(--oh-elevated)", boxShadow: "var(--oh-shadow-card)" }} />}
+          after={
+            <>
+              {scene === "welcome-chat" && <FirstChat onPick={() => {}} />}
+              {scene === "welcome-setup" && <SetUpLater done={{}} onPick={() => {}} />}
+            </>
+          }
+        />
+      </Box>
+    );
+  }
+  const empty = scene !== "welcome";
+  const fail = scene.startsWith("welcome-fail-") ? scene.slice("welcome-fail-".length) : undefined;
+  const failKind = fail as FailKind | undefined;
+  listenModels.set(null);
   return (
     <FirstRun
-      io={empty ? APIS.empty : APIS.found}
-      models={empty ? [] : [entry("gpt-oss:20b", 12.8 * GB)]}
+      io={fakeApi(empty || scene !== "welcome", fail, scene === "welcome-fail-engine")}
+      models={scene === "welcome" ? [entry("gpt-oss:20b", 12.8 * GB)] : []}
       loading={false}
-      reachable={empty ? [] : ["Ollama"]}
-      initialStep={Number(query.get("step") ?? 0)}
+      reachable={scene === "welcome" ? ["Ollama"] : []}
+      initialStep={scene === "welcome-download" || fail ? 1 : Number(query.get("step") ?? 0)}
+      preview={{
+        choose: scene === "welcome-choose",
+        fail: failKind && FAIL[failKind] ? classifyFailure(FAIL[failKind]) : undefined,
+        paused: scene === "welcome-fail-interrupted",
+      }}
       pickFolder={async () => "/Volumes/Models"}
       onRefresh={() => {}}
       onUseModel={() => {}}

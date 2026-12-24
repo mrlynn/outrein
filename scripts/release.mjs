@@ -29,6 +29,8 @@ import {
   tagName,
   unreleasedBody,
 } from "./release-lib.mjs";
+import { shaFromSums, writeCask } from "./update-cask.mjs";
+import { pushCask, skipMessage, TAP_REPO } from "./push-cask.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHECK = "✓";
@@ -480,6 +482,25 @@ function verifyDraft(tag, dryRun) {
   else ok("Draft has the disk image, updater archive, signature, and latest.json");
 }
 
+function updateCaskFromRelease(tag, version, dryRun) {
+  if (dryRun) {
+    ok("Would write packaging/homebrew/Casks/outrein.rb from the published Outrein.dmg checksum");
+    if (process.env.HOMEBREW_TAP_TOKEN) say(`  Would push Casks/outrein.rb to ${TAP_REPO}.`);
+    else say(`  ${skipMessage()}`);
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "outrein-cask-"));
+  const got = run("gh", ["release", "download", tag, "--pattern", "SHA256SUMS.txt", "--dir", dir, "--clobber"]);
+  if (got.status !== 0) {
+    throw new Error((got.stderr || "").trim() || "Could not download SHA256SUMS.txt to update the Homebrew cask.");
+  }
+  writeCask(version, shaFromSums(readFileSync(join(dir, "SHA256SUMS.txt"), "utf8")));
+  ok("Updated packaging/homebrew/Casks/outrein.rb");
+  const pushed = pushCask();
+  if (pushed.skipped) say("  The published release is ready. The tap updates once HOMEBREW_TAP_TOKEN is set.");
+  else ok(`Pushed the cask to ${TAP_REPO}`);
+}
+
 function publishRelease(tag, dryRun) {
   if (dryRun) {
     ok("Would publish the release, not as a prerelease");
@@ -579,6 +600,7 @@ async function main() {
       verifyDraft(tagName(version), args.dryRun);
       const url = publishRelease(tagName(version), args.dryRun);
       if (args.dryRun) say(`  ${url}`);
+      updateCaskFromRelease(tagName(version), version, args.dryRun);
     } else if (!args.dryRun) {
       say("");
       say("  The tag is pushed. When the draft is ready, review it and publish,");

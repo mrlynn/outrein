@@ -16,17 +16,32 @@ Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rus
 
 ## Install
 
-**[Download Outrein for Mac](https://github.com/mrlynn/outrein/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), or browse every version on the [Releases](https://github.com/mrlynn/outrein/releases) page.
+```sh
+brew install --cask mrlynn/outrein/outrein
+```
 
-Open the `.dmg` and drag Outrein to Applications. Outrein carries its own engine (llama.cpp) for GGUF models; see [docs/built-in-engine.md](docs/built-in-engine.md). It also works with a local model server such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
+Or **[download Outrein.dmg](https://github.com/mrlynn/outrein/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), open it, and drag Outrein to Applications. Every version is on the [Releases](https://github.com/mrlynn/outrein/releases) page.
 
-After the first updater-enabled release, Outrein can check for later versions and offer **Restart to Update**. The sheet shows the changelog notes as formatted text. Copies of 0.3.0 do not have the updater, so install that first updater-enabled release by hand once. See [docs/updater.md](docs/updater.md).
+The Homebrew tap is [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein). Seed files, the CI token, the disk image, and the Gatekeeper step for unsigned builds are in [docs/install.md](docs/install.md). Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway**.
 
-Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway** next to Outrein. (Or run `xattr -dr com.apple.quarantine /Applications/Outrein.app` once.)
+Outrein carries its own engine (llama.cpp) for GGUF models; see [docs/built-in-engine.md](docs/built-in-engine.md). It also works with a local model server such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
 
-To run `outrein` in Terminal, choose **Outrein › Install Command Line Tool…**. That links `/usr/local/bin/outrein` to this app. Settings › General shows the same status. If you would rather make the link yourself: `ln -s /Applications/Outrein.app/Contents/MacOS/outrein /usr/local/bin/outrein`. See [docs/headless.md](docs/headless.md).
+After the first updater-enabled release, Outrein can check for later versions and offer **Restart to Update**. See [docs/updater.md](docs/updater.md).
+
+To run `outrein` in Terminal after a disk-image install, choose **Outrein › Install Command Line Tool…**. The Homebrew cask already links the command. See [docs/headless.md](docs/headless.md).
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
+## First run
+
+The first time Outrein opens, it looks at this Mac and offers one model that fits, with a plain reason. If a model server is already running, **Use what you already have** is the other first choice. Two screens, then a chat with a few starters. Listen, the command line tool, and dreaming wait on Home under **Set up later**.
+
+![First run, light](docs/screenshots/first-run/welcome-empty-light.png)
+![First run, dark](docs/screenshots/first-run/welcome-empty-dark.png)
+![Set up later, light](docs/screenshots/first-run/welcome-setup-light.png)
+![Set up later, dark](docs/screenshots/first-run/welcome-setup-dark.png)
+
+Details: [docs/first-run.md](docs/first-run.md).
 
 ## Terminal preview
 

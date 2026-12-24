@@ -27,8 +27,8 @@ OpenAI-compatible servers still work alongside it.
 ## Models
 
 The first run (`docs/first-run.md`) and Settings › Models suggest a model for this Mac's memory (the
-same tiers as the Ollama suggestions in `src/ui/recommend.ts`, each with a
-GGUF build on Hugging Face) and download it with `engine_download`
+same tiers as the Ollama suggestions in `src/ui/recommend.ts` and `src-tauri/src/firstrun.rs`, each with a
+GGUF build on Hugging Face). Those tiers are guidance from size against memory, not measured speeds. The first run downloads it with `engine_download`
 (`src-tauri/src/llamamodels.rs`): the files are pinned to the revision the Hub
 lists, resumed with Range requests, checked against the Hub's SHA-256, and
 staged in `models/.downloads/<name>/` until all are good. One file becomes

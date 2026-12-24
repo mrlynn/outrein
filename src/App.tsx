@@ -98,6 +98,9 @@ import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import type { Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
+import { FirstChat } from "./firstrun/FirstChat";
+import { SetUpLater } from "./firstrun/SetUpLater";
+import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupLater";
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
 import type { SettingsTab } from "./components/SettingsDialog";
@@ -3082,7 +3085,31 @@ export default function App() {
                 />
               }
               note={profile ? limitsLine(profile, useTools) : null}
-              actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}>
+              actions={homeActions} dream={dreamTeaser} ratchet={ratchetTeaser} news={releaseNews}
+              after={
+                <>
+                  {wantsFirstChat() && model && (
+                    <FirstChat
+                      onPick={(s) => {
+                        clearFirstChat();
+                        setChatMode(s.mode);
+                        setDraft(s.prompt);
+                        focusComposer();
+                      }}
+                    />
+                  )}
+                  {onboarded && !setupLaterHidden() && (
+                    <SetUpLater
+                      done={{ cli: cliStatus?.state === "installed" }}
+                      onPick={(id) => {
+                        if (id === "listen") openListen();
+                        else if (id === "cli") setCliSheet("install");
+                        else openSettings("sleep");
+                      }}
+                    />
+                  )}
+                </>
+              }>
                 {error && (
                   <InlineNote tone="error" onClose={() => setError(null)}>
                     {error}
@@ -3625,6 +3652,13 @@ export default function App() {
         open={settingsOpen}
         initialTab={settingsTab}
         workspace={workspace}
+        onShowWelcome={() => {
+          setSettingsOpen(false);
+          localStorage.removeItem(ONBOARDED_KEY);
+          setOnboarded(false);
+          newChat();
+          setWelcomeAsked(true);
+        }}
         onCliInstalled={(status) => {
           setCliStatus(status);
           setCliSheet("confirm");
