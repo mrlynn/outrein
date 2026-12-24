@@ -1,0 +1,30 @@
+A job kit is a set of real jobs for one kind of work, with checks that decide pass or fail. Kits answer: will this model do my work?
+
+| Kit | Jobs such as |
+| --- | --- |
+| Engineering | Fix a bug from a report, write tests, answer a question about code |
+| Writing and communication | Cut an email, explain an outage, apply a style guide |
+| Knowledge work | List the actions from a meeting, reconcile two lists |
+| Science and data | Clean a sensor log, find the flaw in a study |
+| Video work | Cut a script, shift subtitles, write chapters |
+
+Each kit has 12 jobs. No model judges another. The Video kit is about helping people who make videos. Outrein doesn't take video as input.
+
+## In the Model hub
+
+A model's page shows how it does on each kit, before anyone downloads it, when a score is on file. Each kind of work has 12 jobs. Once a model is on your Mac, **Test it here** runs the same jobs, and your result replaces the one on file.
+
+<Figure name="job-scores" alt="A model's page in the Model hub: how it does on real jobs, with a bar for each kit." />
+
+## From an assistant
+
+The assistant sheet lists models by how they did on the kit that matches the assistant's work. **Test** tries a model once at each job. See [Assistants](/docs/assistants).
+
+## Command line
+
+```sh
+outrein kits list
+outrein kits run -m ollama::qwen4:latest -k writing
+```
+
+Models run one after another. Results are saved after every try. Running the same command again carries on where it stopped. See [The command line](/docs/cli).

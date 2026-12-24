@@ -6,7 +6,7 @@ import { DOWNLOAD_URL } from "@/lib/links";
 const LINKS = [
   ["Demo", "/#demo"],
   ["Features", "/#features"],
-  ["Local first", "/#local"],
+  ["Compare", "/#compare"],
   ["Docs", "/docs"],
   ["About", "/about"],
 ] as const;

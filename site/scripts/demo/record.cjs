@@ -42,9 +42,11 @@ const XFADE = 0.5;
     // A scene marked `continues` carries on in the same page, so the plate isn't cut in twice.
     const fresh = !s.continues || only !== null;
     if (fresh) {
-      await page.goto(`${BASE}/?preview=1&scheme=${scheme}&s=${i}#${s.view}`);
+      const extra = s.query ? `&${s.query}` : "";
+      await page.goto(`${BASE}/?preview=1&scheme=${scheme}&s=${i}${extra}#${s.view}`);
       await page.evaluate(() => (window.__t = performance.now()));
-      await page.waitForTimeout(s.view === "home" || s.view === "journal" ? 2500 : 1500);
+      const slow = s.view === "home" || s.view === "journal" || s.view.startsWith("welcome") || s.view.startsWith("listen");
+      await page.waitForTimeout(slow ? 2500 : 1500);
       clock = 0;
     } else clock -= XFADE * 1000;
     await page.evaluate(({ caption }) => {

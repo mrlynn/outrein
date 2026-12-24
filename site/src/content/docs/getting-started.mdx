@@ -1,4 +1,4 @@
-Outrein brings the harness: the agent loop, the tools, the approvals, projects and memory. It also brings a built-in engine that runs models itself, so all you need is a model, and the Welcome screen downloads one. This page gets you from nothing to a first agent run.
+Outrein is a free Mac app for open models. Everything runs on this machine. There is no account. This page gets you from nothing to a first chat. Install details are on [Install](/docs/install). The two-screen setup is on [First run](/docs/first-run).
 
 ## What you need
 
@@ -10,11 +10,15 @@ Outrein brings the harness: the agent loop, the tools, the approvals, projects a
 
 <Steps>
 
-1. **Download the disk image** for your Mac from the Download button on [outrein.com](/), and drag Outrein to Applications.
+1. **Install with Homebrew**, or download the disk image from [outrein.com](/) and drag Outrein to Applications.
 
-2. **Open it.** Releases are signed with an Apple Developer ID and notarized, so macOS opens them like any other app.
+```sh
+brew install --cask mrlynn/outrein/outrein
+```
 
-3. **Later versions.** After this copy is installed, Outrein can check for updates and offer **Restart to Update**. The sheet shows the release notes as formatted text. If you are on 0.3.0, install the first updater-enabled release from the disk image once.
+2. **Open it.** Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway**. See [Install](/docs/install).
+
+3. **Later versions.** After this copy is installed, Outrein can check for updates and offer **Restart to Update**.
 
 </Steps>
 
@@ -24,17 +28,17 @@ Outrein is a Tauri 2 app: a Rust core with a React and Material UI window. With 
 
 ## The first launch
 
-The Welcome screen does the setup with you.
+The first run is two screens, then a chat. See [First run](/docs/first-run).
 
-<Figure name="welcome" alt="Outrein's Welcome screen: an engraved plate, 'Welcome to Outrein', a green check for Found Ollama, and 'Get a model that fits this Mac' with gpt-oss 20B recommended and Qwen3 14B as a lighter choice." caption="Welcome finds your server, then suggests models sized for this Mac's memory." />
+<Figure name="welcome-empty" alt="First run: Let's get you chatting, this Mac's chip and memory, and one recommended model that fits." caption="One model that fits this Mac, with a plain reason." />
 
 <Steps>
 
-1. **Check the engine.** The built-in engine is ready as soon as the app opens. Outrein also looks for Ollama, LM Studio and MLX at their usual addresses and skips any that isn't running. If yours runs somewhere else, add it in **Settings › Models**. See [Model servers](/docs/model-servers).
+1. **One model that fits.** Outrein looks at this Mac's chip, memory and free disk, and offers one model with a plain reason. **Choose another** if you want a different one.
 
-2. **Get a model that fits this Mac.** Outrein reads how much memory the Mac has and offers a few models that fit and handle tools well, with the download size. Download one for the built-in engine right there, or pull it into Ollama. With other servers, download it in that server's app.
+2. **Or use what you already have.** If Ollama, LM Studio, MLX or another server is already running with models, that is the other first choice.
 
-3. **Start a chat.** Pick one of the starter prompts or write your own.
+3. **Start a chat.** Pick one of the starter prompts or write your own. Listen, the command line tool and dreaming wait on Home under **Set up later**.
 
 </Steps>
 
@@ -86,8 +90,8 @@ Every command is also in the menu bar. The window follows your Mac's light or da
 ## Where to go next
 
 <Cards>
+<Card href="/docs/switching" title="Coming from ChatGPT or Claude">Bring your history, and map the names you know.</Card>
+<Card href="/docs/assistants" title="Assistants">A name, a job, a voice and limits.</Card>
 <Card href="/docs/chat-and-agents" title="Chat and agent runs">The tools, plan mode, review, goals and subagents.</Card>
-<Card href="/docs/projects" title="Projects">A brief, threads and a wiki for work that lasts more than a chat.</Card>
-<Card href="/docs/model-lab" title="The Model Lab">See how a model really behaves on this Mac.</Card>
-<Card href="/docs/sleep" title="Sleep">Let Outrein read your day and file what matters.</Card>
+<Card href="/docs/sleep" title="Dreaming">Let Outrein read your day and file what matters.</Card>
 </Cards>

@@ -4,19 +4,30 @@ Outrein is a Mac app for local models. Chats, files and memory stay on this mach
 
 In ChatGPT, open **Settings › Data controls › Export data**. In Claude, export your data from settings. Then in Outrein choose **File › Import from ChatGPT or Claude…**, or the same line in ⌘K, Settings › General, or Set up later on Home.
 
-Drop the zip, check the preview, and import. Everything stays on this Mac. Importing the same export again does not duplicate chats. See the longer notes in the repository's `docs/import.md`.
+Drop the zip, check the preview, and import. Everything stays on this Mac. Importing the same export again does not duplicate chats. See [Import](/docs/import).
+
+<Figure name="import-preview" alt="Import from ChatGPT or Claude, with a preview of the export before anything is written." />
 
 ## Familiar pieces
 
 | You know | In Outrein |
 | --- | --- |
 | A ChatGPT or Claude chat | A chat. Continue it with any model on this Mac. |
-| Custom GPTs | Assistants: a name, instructions, a model, and what it may do. |
-| Claude Projects | [Projects](/docs/projects): a folder, instructions, files, a wiki, and chats grouped together. Claude projects in an export become Outrein projects. |
-| Memory | Memory for facts you keep, and [Sleep](/docs/sleep), which reads chats overnight and proposes memory changes for Morning review. Imported history is left out of dreaming unless you ask. |
-| Voice | Listen writes down a call on this Mac. It needs macOS 14.4. |
+| Custom GPTs | [Assistants](/docs/assistants): a name, a job, a voice, and what it may do. Wren, Rook and Scout come with the app. |
+| Claude Projects / ChatGPT projects | [Projects](/docs/projects): a folder, instructions, files, a wiki, and chats grouped together. Claude projects in an export become Outrein projects. |
+| GPTs with steps | [Recipes](/docs/recipes): guided local projects such as meeting notes or a letter. |
+| Memory | Memory for facts you keep, and [dreaming](/docs/sleep), which reads chats overnight and proposes memory changes for Morning review. Imported history is left out of dreaming unless you ask. |
+| Knowledge / project files | Project files and the wiki. Sleep can file facts from project chats into the wiki. |
+| Voice | [Listen](/docs/listen) writes down a call on this Mac. It needs macOS 14.4. |
 | Plugins and tools | [Skills and plugins](/docs/skills-and-plugins), [MCP servers](/docs/mcp), and the built-in tools with [approvals](/docs/approvals-and-safety). |
+| Code interpreter | Agent mode: the model can read and edit files in the chat's folder, with review. |
 
 ## What is different
 
-Models run on this Mac, or on a server you already run. There is no Outrein cloud model. Approvals sit in front of tools that change files or run commands.
+Models run on this Mac, or on a server you already run (Ollama, LM Studio, MLX, or the built-in engine). There is no Outrein cloud model, no account, and no subscription.
+
+Approvals sit in front of tools that change files or run commands. You can allow, deny, or always allow a pattern.
+
+Dreaming and memory stay on the Mac. Morning review is where you keep or drop what a night proposed.
+
+Cloud assistants are a good fit when you want a hosted model. Outrein is for when you want the work to stay here.

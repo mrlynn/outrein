@@ -29,6 +29,7 @@ A model's page shows:
 - an estimated memory fit for this Mac, with the cache at the current context drawn on top of the weights,
 - the [chat template](/docs/glossary#chat-template) and whether it calls tools,
 - benchmarks copied from the model card, with the source named,
+- how it does on [job kits](/docs/job-kits), when a score is on file,
 - its fingerprint and its branch of the family.
 
 When a repo has only the original weights, the versions come from the repos that package it as GGUF. If nobody has, the page says so and estimates memory from the parameter count or the safetensors size. Hub pages are cached, so the library works offline once you've looked.
@@ -98,6 +99,10 @@ The built-in suite ships as a pack. Add another from a folder or a Git URL: a ma
 ## Runs
 
 Runs is a debugger for every chat, comparison, probe, bake-off, fork and Lab trial. A chat lists every saved turn. Opening one loads that turn alone.
+
+Runs draws the selected run above its steps. Width is time, and the ground rises as the model's context window fills. Dark hatching is the model at work, a dotted trail is a wait for you, a curl is a repair or a stop. Pip walks to the current step, and a click on the land or a label opens that step.
+
+<Figure name="runs-read" alt="Runs: a landscape of one chat, with Pip on the current step, and the reply of the selected model turn." />
 
 <Figure name="runs-fork" alt="Runs: a fork beside the original run, both turns side by side, lanes for setup, model turns and tool calls on a timeline, and a model turn's messages and options." />
 

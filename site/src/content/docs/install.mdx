@@ -1,0 +1,44 @@
+Outrein is a Mac app for macOS 13 or later, on Apple silicon and Intel. There is no account.
+
+## Homebrew
+
+```sh
+brew install --cask mrlynn/outrein/outrein
+```
+
+That copies Outrein to Applications and links the `outrein` command. The tap is [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein).
+
+## Disk image
+
+Download **Outrein.dmg** from the Download button on [outrein.com](/), open it, and drag Outrein to Applications. Every version is on the [Releases](https://github.com/mrlynn/outrein/releases) page.
+
+## First open, until the build is signed
+
+Builds are not yet signed with an Apple Developer ID, so macOS cannot check who made the app. The first time:
+
+<Steps>
+
+1. Open Outrein and click **Done**.
+2. Open **System Settings › Privacy & Security**.
+3. Next to Outrein, click **Open Anyway**.
+
+</Steps>
+
+You only do that once.
+
+## Command line tool
+
+The Homebrew cask already links `outrein`. After a disk-image install, choose **Outrein › Install Command Line Tool…**. Settings › General shows whether it is installed. See [The command line](/docs/cli).
+
+<Figure name="cli-installed" alt="The Command line tool installed card: Type outrein in a new Terminal window, with Copy for outrein --help and outrein prove --suite quick." />
+
+## Updates
+
+After this copy is installed, Outrein can check for later versions and offer **Restart to Update**. The sheet shows the release notes. See [Settings and privacy](/docs/settings-and-privacy).
+
+## Next
+
+<Cards>
+<Card href="/docs/first-run" title="First run">Two screens, then a chat.</Card>
+<Card href="/docs/switching" title="Coming from ChatGPT or Claude">Bring your history across.</Card>
+</Cards>

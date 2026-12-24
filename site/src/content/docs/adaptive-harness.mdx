@@ -1,0 +1,31 @@
+The adaptive harness is how Outrein uses what it measured about a model on this Mac: it stops a stuck turn, tunes settings, checks an answer when the model needs it, offers a bigger model when a small one falls short, and suggests a change when the same failure keeps coming back. Nothing changes until you say so, except the guard stopping a turn that is going in circles.
+
+## Guard
+
+Outrein notices near-identical calls, going in circles, one tool that keeps failing, tool calls that can't be run, and replies that keep hitting the length limit. The model is warned first. If it carries on, it sums up where it got to, and the chat offers: Try again with a hint, Use a stronger model, Break it into smaller steps, or Keep the best answer. Runs records each stop and why.
+
+<Figure name="agent-stuck" alt="A stuck turn, stopped with ways to go on: try again with a hint, a stronger model, smaller steps, or keep the best answer." />
+
+## Tuning
+
+Outrein uses what it measured about a model on this Mac to choose how it calls tools, how long its instructions are, when long chats are summarized, which tools it sees, and its temperature. Each has a plain reason. A setting you chose is never changed, and one measurement is never enough to change anything. You can turn tuning off for a model.
+
+## Self-check
+
+A model that tends to miss parts of a request looks over its answer once before finishing, and fixes clear mistakes. A small note says when it did, and Runs keeps the first draft. It never runs when a verify command already checks the work.
+
+<Figure name="self-check" alt="An answer the self-check corrected, with the note that says so." />
+
+## Handoff
+
+When a turn gets stuck, or needs something the model measured as weak at, the chat can offer to continue with a bigger model you have that fits in memory. It says why. Nothing switches without a yes, and Runs records it.
+
+<Figure name="handoff" alt="A card offering to continue with a bigger installed model." />
+
+## Learning suggestions
+
+When the same failure keeps coming back, or Lab shows one setting beat another, the model's settings list suggests a change with its evidence. Accept makes the change. Dismiss keeps it away until there is much more evidence. Nothing changes on its own.
+
+## See whether it helped
+
+`outrein prove` and Lab › Before and after run the same tasks twice. See [Before and after](/docs/prove).

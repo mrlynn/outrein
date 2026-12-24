@@ -12,6 +12,8 @@
 
 A native Mac app for learning how an agent harness and a local model behave together. Point it at Ollama, OMLX, LM Studio, MLX, or any OpenAI-compatible server such as llama.cpp or vLLM. The probes, the cards, and the leaderboard stay on this machine. Nothing from those tools is uploaded.
 
+The marketing site is [outrein.com](https://outrein.com). Its source is in [`site/`](site/README.md).
+
 Built with [Tauri 2](https://tauri.app), React + TypeScript + Material UI, a Rust core, and SQLite.
 
 ## Install
