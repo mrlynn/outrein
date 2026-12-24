@@ -19,6 +19,9 @@ OpenAI-compatible servers still work alongside it.
   LM Studio or OMLX, so tools, streaming and the token lens behave the same.
 - The context window follows this Mac's memory: 8K up to 16 GB, 16K up to
   32 GB, 32K above.
+- Earlier chats stay in memory so that going back to one is instant, but only
+  up to an eighth of this Mac's memory, and not at all on 8 GB. llama-server's
+  own limit is 8 GB on any Mac.
 - It starts when something first asks for its models, and stops when the app
   (or a headless `outrein` command) quits. A router that a crash left behind
   is stopped on the next start. Two crashes in ten minutes stop automatic

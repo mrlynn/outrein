@@ -24,12 +24,12 @@ Passing says a model is dependable at easy things. It doesn't say it is clever: 
 ## Adding a model, or renewing a proof
 
 1. Add the model to `recommended.json` with `"proof": null`.
-2. On an Apple silicon Mac, put its GGUF in a clean data folder and run the gate with a small Mac's context window. Quit other apps that run models first.
+2. On an Apple silicon Mac, put its GGUF in a clean data folder and run the gate with a small Mac's context window and chat cache (0 for 8 GB, else an eighth of its memory in MiB). Quit other apps that run models first.
 
    ```sh
    mkdir -p /tmp/gate/llm/models
    ln ~/Downloads/Qwen3.5-9B-Q4_K_M.gguf /tmp/gate/llm/models/
-   OUTREIN_ENGINE_CONTEXT=8192 outrein --data-dir /tmp/gate kits run \
+   OUTREIN_ENGINE_CONTEXT=8192 OUTREIN_ENGINE_CACHE=0 outrein --data-dir /tmp/gate kits run \
      -m engine::Qwen3.5-9B-Q4_K_M -k starter --repeats 5 --out /tmp/gate/results
    ```
 

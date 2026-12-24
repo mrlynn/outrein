@@ -46,6 +46,8 @@ pub const SIDE_ENGINE: &str = "OUTREIN_SIDE_ENGINE";
 /// A context window to use instead of this Mac's own. The starter gate runs
 /// with the window a smaller Mac would get (docs/starter-models.md).
 pub const CONTEXT: &str = "OUTREIN_ENGINE_CONTEXT";
+/// The same for the memory kept for old chats, in MiB.
+pub const CHAT_CACHE: &str = "OUTREIN_ENGINE_CACHE";
 const VERSION_FILE: &str = include_str!("../llama/VERSION");
 
 /// The llama.cpp tag in src-tauri/llama/VERSION.
@@ -120,6 +122,19 @@ pub fn context_for_ram(ram: Option<u64>) -> u32 {
     }
 }
 
+/// How much memory, in MiB, llama-server may fill with chats it answered
+/// earlier. Going back to one is then instant, where reading it again takes
+/// seconds. llama-server's own limit is 8 GiB on any Mac: a 7 GB model grew to
+/// 18 GB. A Mac with 8 GB has none to spare.
+pub fn cache_for_ram(ram: Option<u64>) -> u64 {
+    const MIB: u64 = 1024 * 1024;
+    match ram.map(|r| r / MIB) {
+        Some(r) if r <= 8 * 1024 => 0,
+        Some(r) => (r / 8).min(8 * 1024),
+        None => 0,
+    }
+}
+
 /// The router's command line.
 pub fn server_args(
     port: u16,
@@ -127,6 +142,7 @@ pub fn server_args(
     presets: Option<&Path>,
     key: &str,
     ctx: u32,
+    cache: u64,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--host".into(),
@@ -142,6 +158,8 @@ pub fn server_args(
         key.into(),
         "--ctx-size".into(),
         ctx.to_string(),
+        "--cache-ram".into(),
+        cache.to_string(),
         "--parallel".into(),
         "1".into(),
         "--sleep-idle-seconds".into(),
@@ -289,6 +307,13 @@ impl LlamaEngine {
         self.context
             .or_else(|| std::env::var(CONTEXT).ok()?.parse().ok())
             .unwrap_or_else(|| context_for_ram(crate::imageengine::ram_bytes()))
+    }
+
+    fn cache(&self) -> u64 {
+        std::env::var(CHAT_CACHE)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| cache_for_ram(crate::imageengine::ram_bytes()))
     }
 
     pub fn models_dir(&self) -> PathBuf {
@@ -492,11 +517,19 @@ impl LlamaEngine {
         let log = self.open_log()?;
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = tokio::process::Command::new(&bin);
-        cmd.args(server_args(port, &models, presets.as_deref(), &key, ctx))
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log))
-            .stderr(Stdio::from(log2))
-            .kill_on_drop(true);
+        let cache = self.cache();
+        cmd.args(server_args(
+            port,
+            &models,
+            presets.as_deref(),
+            &key,
+            ctx,
+            cache,
+        ))
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(log2))
+        .kill_on_drop(true);
         // Its own process group, so stopping it also stops the model
         // instances the router starts.
         #[cfg(unix)]
@@ -797,12 +830,23 @@ mod tests {
     }
 
     #[test]
+    fn old_chats_take_a_share_of_memory_and_none_on_a_small_mac() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(cache_for_ram(Some(8 * GIB)), 0);
+        assert_eq!(cache_for_ram(Some(16 * GIB)), 2048);
+        assert_eq!(cache_for_ram(Some(48 * GIB)), 6144);
+        assert_eq!(cache_for_ram(Some(128 * GIB)), 8192);
+        assert_eq!(cache_for_ram(None), 0);
+    }
+
+    #[test]
     fn router_args_keep_it_local_and_offline() {
-        let args = server_args(4321, Path::new("/m"), None, "k", 8192).join(" ");
+        let args = server_args(4321, Path::new("/m"), None, "k", 8192, 2048).join(" ");
         assert!(!args.contains("--models-preset"));
         assert!(args.contains("--host 127.0.0.1 --port 4321"));
         assert!(args.contains("--models-dir /m --models-max 1"));
         assert!(args.contains("--api-key k"));
+        assert!(args.contains("--cache-ram 2048"));
         assert!(args.contains("--offline"));
         assert!(args.contains("--no-webui"));
     }
