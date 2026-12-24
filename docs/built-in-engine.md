@@ -46,6 +46,22 @@ own (`<name>/…-00001-of-0000N.gguf`, `<name>/mmproj-*.gguf`). Settings ›
 Models › Built-in engine › Add GGUF file… links a file you already have into
 the folder; Delete removes it.
 
+## Deleting models
+
+Model hub › On this Mac and Settings › Models delete a model by its key
+(`src-tauri/src/modelstore.rs`, `src/discover/DeleteModel.tsx`). Outrein deletes
+the engine's own files, and asks Ollama to delete Ollama's (`DELETE /api/delete`,
+after unloading the model). Other apps' files are left alone.
+
+`model_removal` runs first and changes nothing. It counts the names each file has
+on the disk, so a model linked from Ollama or LM Studio, or a blob two Ollama tags
+share, isn't promised as free space. It also says which assistants and projects
+name the model, and why it can't go now: deleting one of the engine's models
+restarts the engine, so any chat on the engine holds it back.
+
+`downloaded_extras` lists the rest: `.downloads/` leftovers, lookup tables, image
+models and the listening models. A table can't be deleted while a model needs it.
+
 ## Building it
 
 `npm run engine:build` (that is, `scripts/build-llama-server.sh`) fetches the

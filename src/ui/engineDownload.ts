@@ -83,6 +83,10 @@ export const engineDownload = {
     remember(null);
     set(current);
   },
+  /** Puts the note away if it is about this model, which was deleted. */
+  forget(name: string) {
+    if (ended && (ended.state === "ready" ? ended.name : ended.request.name) === name) engineDownload.dismiss();
+  },
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => {

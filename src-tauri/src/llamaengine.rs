@@ -565,10 +565,15 @@ impl LlamaEngine {
     pub async fn stop(&self) {
         let mut slot = self.running.lock().await;
         if let Some(mut r) = slot.take() {
-            kill_group(r.child.id());
+            let group = r.child.id();
+            kill_group(group);
             let waited = tokio::time::timeout(Duration::from_secs(5), r.child.wait()).await;
-            if waited.is_err() {
+            // The model instances can outlast the router, and a deleted
+            // model's space isn't free while one still has it open.
+            if waited.is_err() || !group_gone(group, Duration::from_secs(5)).await {
+                force_kill_group(group);
                 let _ = r.child.kill().await;
+                group_gone(group, Duration::from_secs(1)).await;
             }
         }
         self.clear();
@@ -663,6 +668,37 @@ fn kill_group(pid: Option<u32>) {
     }
     #[cfg(not(unix))]
     let _ = pid;
+}
+
+/// SIGKILL, for a group that didn't take the hint.
+fn force_kill_group(pid: Option<u32>) {
+    #[cfg(unix)]
+    if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
+        // SAFETY: a plain signal send; a gone group returns an error we ignore.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// Waits until no process of the group is left. False when some still are.
+async fn group_gone(pid: Option<u32>, within: Duration) -> bool {
+    #[cfg(unix)]
+    if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
+        let started = Instant::now();
+        // SAFETY: signal 0 only asks whether the group exists.
+        while unsafe { libc::kill(-pid, 0) } == 0 {
+            if started.elapsed() > within {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, within);
+    true
 }
 
 #[cfg(test)]
@@ -777,6 +813,31 @@ mod tests {
         assert_eq!(e.api_key(), k);
     }
 
+    /// A router that quits at once while its model instance takes a second.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_waits_for_the_model_instances_too() {
+        let t = TempDir::new();
+        let e = LlamaEngine::new(t.0.clone(), None);
+        let ready = t.0.join("ready");
+        let child = tokio::process::Command::new("sh")
+            .args([
+                "-c",
+                "(trap 'sleep 1; exit' TERM; touch \"$0\"; while :; do sleep 0.1; done) & wait",
+            ])
+            .arg(&ready)
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let group = child.id();
+        *e.running.lock().await = Some(Running { child, port: 1 });
+        e.stop().await;
+        assert!(group_gone(group, Duration::ZERO).await);
+    }
+
     /// Runs the real router with a real GGUF. Skipped unless both are given:
     /// OUTREIN_LLAMA_SERVER=path/to/llama-server OUTREIN_TEST_GGUF=model.gguf
     #[tokio::test]
@@ -824,7 +885,6 @@ mod tests {
         let pid = *engine.pid.lock().unwrap();
         engine.stop().await;
         assert!(!engine.status().running);
-        tokio::time::sleep(Duration::from_millis(300)).await;
         let alive = std::process::Command::new("pgrep")
             .args(["-g", &pid.unwrap().to_string()])
             .output()

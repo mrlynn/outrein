@@ -75,6 +75,7 @@ mod mentions;
 mod menu;
 mod menubar;
 mod modelhub;
+mod modelstore;
 mod news;
 mod nextstep;
 mod night;
@@ -2326,26 +2327,12 @@ async fn cancel_image_setup(state: State<'_, AppState>) -> AppResult<()> {
     Ok(())
 }
 
-/// Deletes a downloaded model. If it was the default, the next installed one
-/// takes over.
 #[tauri::command]
 async fn delete_image_model(
     state: State<'_, AppState>,
     model_id: String,
 ) -> AppResult<imagegen::ImageGenSettings> {
-    state.image_engine.stop().await;
-    let root = state.image_engine.root();
-    imagemodels::delete(root, &model_id).map_err(AppError::Other)?;
-    let conn = state.db.lock().unwrap();
-    let mut settings = imagegen::load(&conn)?;
-    if settings.engine_model == model_id {
-        settings.engine_model = imagemodels::catalog()
-            .into_iter()
-            .find(|m| imagemodels::is_installed(root, &m.id))
-            .map(|m| m.id)
-            .unwrap_or_default();
-    }
-    imagegen::save(&conn, settings)
+    modelstore::delete_image(&state, &model_id).await
 }
 
 /// Stops the helper now, freeing its memory. It starts again when needed.
@@ -4616,12 +4603,28 @@ async fn engine_add_model(path: String) -> AppResult<String> {
     Ok(name)
 }
 
+/// What deleting a model would free, and who still uses it.
 #[tauri::command]
-async fn engine_remove_model(name: String) -> AppResult<()> {
-    let engine = llama()?;
-    engine.stop().await;
-    engine.remove_model(&name).map_err(AppError::Other)?;
-    engine.restart().await.map_err(AppError::Other)
+async fn model_removal(state: State<'_, AppState>, key: String) -> AppResult<modelstore::Removal> {
+    let places = model_places(&state)?;
+    modelstore::removal(&state, places, &key).await
+}
+
+/// Deletes a model of the built-in engine or of Ollama, by its key.
+#[tauri::command]
+async fn delete_model(state: State<'_, AppState>, key: String) -> AppResult<()> {
+    modelstore::delete(&state, &key).await
+}
+
+/// What else Outrein downloaded: see `modelstore::extras`.
+#[tauri::command(async)]
+fn downloaded_extras(state: State<'_, AppState>) -> Vec<modelstore::Extra> {
+    modelstore::extras(&state)
+}
+
+#[tauri::command]
+async fn delete_downloaded_extra(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    modelstore::delete_extra(&state, &id).await
 }
 
 #[derive(Clone, Serialize)]
@@ -4707,12 +4710,6 @@ fn engine_partial_bytes(request: llamamodels::GgufRequest) -> AppResult<u64> {
         &download_folder(llama()?, &request),
         &request,
     ))
-}
-
-#[tauri::command]
-fn engine_discard_download(name: String) -> AppResult<()> {
-    llamamodels::discard_partial(&llama()?.models_dir(), &name);
-    Ok(())
 }
 
 #[tauri::command]
@@ -7273,12 +7270,14 @@ pub fn run() {
             system_ram,
             engine_status,
             engine_add_model,
-            engine_remove_model,
+            model_removal,
+            delete_model,
+            downloaded_extras,
+            delete_downloaded_extra,
             engine_restart,
             engine_download,
             engine_cancel_download,
             engine_partial_bytes,
-            engine_discard_download,
             scan_local_models,
             adopt_local_model,
             set_model_folder,

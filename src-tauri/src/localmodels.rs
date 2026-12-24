@@ -681,7 +681,7 @@ fn config_facts(dir: &Path) -> (Option<String>, Kind, bool, Option<String>) {
 }
 
 /// Which file on which disk, so links to one file count as one.
-fn file_id(path: &Path) -> Option<(u64, u64)> {
+pub(crate) fn file_id(path: &Path) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -806,7 +806,7 @@ pub fn scan(places: &Places) -> LocalScan {
 }
 
 /// Every model in every place, the engine's first, with repeats.
-fn scan_all(places: &Places) -> LocalScan {
+pub(crate) fn scan_all(places: &Places) -> LocalScan {
     let mut out = LocalScan::default();
     for (source, root) in places.list() {
         let found = root.is_dir();

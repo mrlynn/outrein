@@ -101,6 +101,11 @@ pub fn partial_bytes(engine_root: &Path, id: &str) -> u64 {
     if is_installed(engine_root, id) {
         return 0;
     }
+    bytes_on_disk(engine_root, id)
+}
+
+/// Bytes a model takes, finished or not.
+pub fn bytes_on_disk(engine_root: &Path, id: &str) -> u64 {
     fn walk(dir: &Path) -> u64 {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return 0;

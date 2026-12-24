@@ -4,6 +4,7 @@ import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, formatBytes, type LlamaStatus } from "../api";
+import { DeleteModelDialog, type DeleteTarget } from "../discover/DeleteModel";
 import { startEngineDownload, startTableDownload, stopEngineDownload, useEngineDownload } from "../ui/engineDownload";
 import { formatGB, recommendModels, type Recommendation } from "../ui/recommend";
 
@@ -12,6 +13,8 @@ interface Props {
   fixture?: LlamaStatus;
   /** Called after models change, so the model picker can refresh. */
   onModelsChanged?: () => void;
+  /** Opens the list of every model on this Mac. */
+  onManage?: () => void;
   /** This Mac's memory, for the suggestions; read from the app when left out. */
   ramBytes?: number | null;
 }
@@ -38,10 +41,11 @@ export function engineLine(s: LlamaStatus): string {
  * The built-in llama.cpp engine: runs GGUF models with nothing else installed.
  * Lists its models, adds a GGUF from disk, removes one, and restarts it.
  */
-export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props) {
+export function LlamaEngineSection({ fixture, onModelsChanged, onManage, ramBytes }: Props) {
   const [status, setStatus] = useState<LlamaStatus | null>(fixture ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const [ram, setRam] = useState<number | null | undefined>(ramBytes);
   // The app has one download at a time, whichever screen it was started from.
   const progress = useEngineDownload();
@@ -172,7 +176,7 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
                     size="small"
                     aria-label={`Delete ${m.name}`}
                     disabled={!!busy}
-                    onClick={() => void run("Deleting…", () => api.engineRemoveModel(m.name))}
+                    onClick={() => setDeleting({ kind: "model", key: `engine::${m.name}`, name: m.name, sizeBytes: m.size })}
                   >
                     <DeleteOutlinedIcon fontSize="small" />
                   </IconButton>
@@ -208,6 +212,11 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
       )}
       {status.available && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+          {onManage && (
+            <Button size="small" variant="outlined" onClick={onManage}>
+              Manage all models…
+            </Button>
+          )}
           <Button size="small" variant="outlined" disabled={!!busy} onClick={() => void addFile()}>
             Add GGUF file…
           </Button>
@@ -224,6 +233,14 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
           </Button>
         </Stack>
       )}
+      <DeleteModelDialog
+        target={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          onModelsChanged?.();
+          void refresh();
+        }}
+      />
       {error && (
         <Typography role="alert" variant="caption" color="error" sx={{ display: "block", mt: 0.5 }}>
           {error}

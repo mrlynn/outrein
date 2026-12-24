@@ -1,4 +1,4 @@
-import type { Capability, HubRow, LocalModel, LocalScan, LocalSource, ModelEntry } from "../api";
+import type { Capability, DownloadedExtra, HubRow, LocalModel, LocalScan, LocalSource, ModelEntry } from "../api";
 import { releaseAge } from "./releases";
 
 export interface HubFilters {
@@ -61,15 +61,33 @@ export function deviceOf(models: ModelEntry[], scan: LocalScan | null): Device {
   const rest = (scan?.models ?? []).filter(
     (m) => m.kind === "chat" && !m.inEngine && !(m.source === "ollama" && ollama.has(untagged(m.name))),
   );
+  // The largest first: this is also where people come to free space.
+  const bySize = (a: LocalModel, b: LocalModel) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0);
   return {
-    ready: models,
-    found: rest.filter((m) => !m.problem),
-    blocked: rest.filter((m) => m.problem),
+    ready: [...models].sort((a, b) => (b.size ?? 0) - (a.size ?? 0)),
+    found: rest.filter((m) => !m.problem).sort(bySize),
+    blocked: rest.filter((m) => m.problem).sort(bySize),
   };
 }
 
 /** Bytes on disk, counting a file once when a server and the scan both list it. */
-export function deviceBytes(models: ModelEntry[], scan: LocalScan | null): number {
-  if (scan) return scan.models.reduce((sum, m) => sum + m.sizeBytes, 0);
-  return models.reduce((sum, m) => sum + m.size, 0);
+export function deviceBytes(models: ModelEntry[], scan: LocalScan | null, extras: DownloadedExtra[] = []): number {
+  const others = extras.reduce((sum, e) => sum + e.sizeBytes, 0);
+  if (scan) return scan.models.reduce((sum, m) => sum + m.sizeBytes, others);
+  return models.reduce((sum, m) => sum + m.size, others);
+}
+
+const EXTRA_KINDS: Record<DownloadedExtra["kind"], string> = {
+  unfinished: "Unfinished download",
+  table: "Lookup table",
+  image: "Makes images",
+  listening: "Listens to calls",
+};
+
+export const extraLabel = (e: DownloadedExtra) => EXTRA_KINDS[e.kind];
+
+/** The key to delete a model by, or null when it belongs to another app. */
+export function deleteKey(pick: { kind: "ready"; model: ModelEntry } | { kind: "found"; model: LocalModel }): string | null {
+  if (pick.kind === "ready") return pick.model.backendId === "engine" || pick.model.backendId === "ollama" ? pick.model.key : null;
+  return pick.model.source === "ollama" ? `ollama::${pick.model.name}` : null;
 }

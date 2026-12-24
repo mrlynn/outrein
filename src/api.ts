@@ -244,6 +244,33 @@ export interface LocalScan {
   folders: { path: string; source: LocalSource; found: boolean; count: number }[];
 }
 
+/** What deleting a model would do (see src-tauri/src/modelstore.rs). */
+export interface ModelRemoval {
+  /** Space that comes free; null when its files can't be seen from here. */
+  freedBytes: number | null;
+  /** Part of that: a lookup table no other model needs. */
+  tableBytes: number;
+  /** Files stay on the disk because something else holds them too. */
+  shared: boolean;
+  /** Who that is, as far as a scan can tell. */
+  keepers: { source: LocalSource; name: string }[];
+  /** Assistants and projects set to use it. */
+  usedBy: string[];
+  /** Why it can't be deleted now. */
+  busy: string | null;
+}
+
+/** Something Outrein downloaded beside the chat models. */
+export interface DownloadedExtra {
+  id: string;
+  kind: "unfinished" | "table" | "image" | "listening";
+  name: string;
+  sizeBytes: number;
+  /** For a lookup table: the models that need it. It goes with the last one. */
+  neededBy: string[];
+  busy: boolean;
+}
+
 export interface MachineFacts {
   chip: string;
   memoryBytes: number | null;
@@ -3792,7 +3819,12 @@ export const api = {
   setModelFolder: (path: string, included: boolean) => invoke<LocalScan>("set_model_folder", { path, included }),
   engineStatus: () => invoke<LlamaStatus>("engine_status"),
   engineAddModel: (path: string) => invoke<string>("engine_add_model", { path }),
-  engineRemoveModel: (name: string) => invoke<void>("engine_remove_model", { name }),
+  /** What deleting a model would free. Changes nothing. */
+  modelRemoval: (key: string) => invoke<ModelRemoval>("model_removal", { key }),
+  /** Deletes a model of the built-in engine or of Ollama. */
+  deleteModel: (key: string) => invoke<void>("delete_model", { key }),
+  downloadedExtras: () => invoke<DownloadedExtra[]>("downloaded_extras"),
+  deleteDownloadedExtra: (id: string) => invoke<void>("delete_downloaded_extra", { id }),
   engineRestart: () => invoke<void>("engine_restart"),
   /** Downloads into the built-in engine and restarts it; resolves to the engine's model name. */
   engineDownload: (request: GgufRequest, onEvent: (e: EngineDownloadEvent) => void) => {
@@ -3802,7 +3834,6 @@ export const api = {
   },
   engineCancelDownload: () => invoke<void>("engine_cancel_download"),
   enginePartialBytes: (request: GgufRequest) => invoke<number>("engine_partial_bytes", { request }),
-  engineDiscardDownload: (name: string) => invoke<void>("engine_discard_download", { name }),
   getMemorySettings: () => invoke<MemorySettings>("get_memory_settings"),
   saveMemorySettings: (settings: MemorySettings) => invoke<MemorySettings>("save_memory_settings", { settings }),
   listMemories: () => invoke<Memory[]>("list_memories"),
