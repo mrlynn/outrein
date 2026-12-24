@@ -1,5 +1,5 @@
 id = "video"
-version = "1.0.0"
+version = "1.0.1"
 title = "Video work"
 summary = "Trim scripts, plan shoots, fix subtitles and write chapters for people who make videos."
 interests = []

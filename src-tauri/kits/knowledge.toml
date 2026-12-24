@@ -1,5 +1,5 @@
 id = "knowledge"
-version = "1.0.0"
+version = "1.0.1"
 title = "Knowledge work"
 summary = "Pull facts out of documents, compare lists, tidy tables and say when the answer isn't there."
 interests = ["files", "planning"]

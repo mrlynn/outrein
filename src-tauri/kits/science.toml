@@ -1,5 +1,5 @@
 id = "science"
-version = "1.0.0"
+version = "1.0.1"
 title = "Science and data"
 summary = "Analyse small data sets, check methods and report findings without overstating them."
 interests = ["research"]

@@ -21,7 +21,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -345,6 +345,53 @@ const HUB_DETAIL: ModelProfile = {
       ["BF16", 61.1e9],
     ] as const
   ).map(([quant, size]) => ({ quant, size, filename: `Qwen4-Coder-30B-A3B-Instruct-${quant}.gguf` })),
+};
+
+/** A model with published job scores, before and after it is on this Mac. */
+const SCORED_HUB: HubPage = {
+  ...HUB_PAGE,
+  rows: [
+    hubRow("unsloth/Qwen3.5-9B-GGUF", 290, { downloads: 4_100_000, estimateBytes: 5.6e9, capabilities: ["tools", "vision", "reasoning"] }),
+    hubRow("unsloth/Qwen4-35B-A3B-GGUF", 20, { downloads: 42_000_000, estimateBytes: 32.1e9, fit: "tight", capabilities: ["tools", "vision", "reasoning"] }),
+    ...HUB_PAGE.rows,
+  ],
+};
+const SCORED_DETAIL: ModelProfile = {
+  ...HUB_DETAIL,
+  id: "hf:unsloth/Qwen3.5-9B-GGUF",
+  name: "unsloth/Qwen3.5-9B-GGUF",
+  architecture: "qwen35",
+  parameterCount: 8_953_803_264,
+  parameterLabel: "9B",
+  vramBytes: 5_600_000_000,
+  baseModel: "Qwen/Qwen3.5-9B",
+  downloads: 4_100_000,
+  summary: "Qwen3.5-9B is a 9B model with a 262,144 token window, released under Apache 2.0. The Q4_K_M weights fit this machine.",
+  gguf: [
+    { quant: "Q4_K_M", size: 5.7e9, filename: "Qwen3.5-9B-Q4_K_M.gguf" },
+    { quant: "Q8_0", size: 9.5e9, filename: "Qwen3.5-9B-Q8_0.gguf" },
+  ],
+};
+const SCORED_TESTS: ModelTests = {
+  kits: [],
+  tested: [
+    {
+      model: "ollama::qwen3.5:9b",
+      kit: "writing",
+      always: 9,
+      sometimes: 0,
+      jobs: 12,
+      rounds: 1,
+      stoppedEarly: false,
+      medianSeconds: 21,
+      tokensPerSecond: 36,
+      testedAt: "2026-12-23T18:00:00Z",
+      finished: true,
+      outdated: false,
+      missed: ["Apply a house style guide", "Fix the mistakes and nothing else", "Turn rough notes into a status update"],
+      level: true,
+    },
+  ],
 };
 
 const readyModel = (backendId: string, backendName: string, name: string, size: number, parameterSize: string, quantization: string): ModelEntry => ({
@@ -1685,6 +1732,8 @@ type Screen =
   | "home"
   | "explore"
   | "hub-device"
+  | "job-scores"
+  | "job-scores-here"
   | "detail"
   | "compare"
   | "test"
@@ -2091,6 +2140,8 @@ function screenFromHash(): Screen {
     case "cli-installed":
     case "explore":
     case "hub-device":
+    case "job-scores":
+    case "job-scores-here":
     case "releases":
     case "release-sources":
     case "quick-check":
@@ -2107,6 +2158,8 @@ function sectionFor(screen: Screen): Section {
     case "quick-check":
     case "explore":
     case "hub-device":
+    case "job-scores":
+    case "job-scores-here":
     case "detail":
     case "fingerprint":
     case "lineage":
@@ -2939,6 +2992,21 @@ function PreviewScreens() {
             fixtureDevice={HUB_DEVICE}
             fixtureEngine={["Qwen3-8B-Q4_K_M"]}
             fixtureDetail={HUB_DETAIL}
+          />
+        )}
+        {(screen === "job-scores" || screen === "job-scores-here") && (
+          <ExploreView
+            key={screen}
+            active
+            onCompare={() => setScreen("compare")}
+            onChat={() => setScreen("chat")}
+            fixturePage={PAGE}
+            fixtureHub={SCORED_HUB}
+            fixtureDevice={HUB_DEVICE}
+            fixtureEngine={[]}
+            fixtureDetail={screen === "job-scores" ? SCORED_DETAIL : { ...SCORED_DETAIL, id: "ollama::qwen3.5:9b", name: "qwen3.5:9b", installed: true }}
+            fixtureTests={SCORED_TESTS}
+            startOnDetail={screen === "job-scores-here"}
           />
         )}
         {screen === "quick-check" && (

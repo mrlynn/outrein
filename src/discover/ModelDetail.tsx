@@ -11,6 +11,7 @@ import {
   type FingerprintPlan,
   type LineageGraph as LineageGraphData,
   type BacklogItem,
+  type ModelTests,
   type ModelTuning,
   type ModelProfile,
   type PullEvent,
@@ -23,6 +24,7 @@ import { ScreenFrame, Term, findExplainer } from "../components/frame";
 import { estimateKvBytes, toolLabel } from "../ui/format";
 import { CapabilityTags, Monogram } from "./marks";
 import { TuningPanel } from "../components/TuningPanel";
+import { JobScores } from "./JobScores";
 import { QuickCheck } from "./QuickCheck";
 import { VersionPicker } from "./VersionPicker";
 import { versionsOf } from "./versions";
@@ -107,6 +109,7 @@ export function ModelDetail({
   fixtureLineage,
   fixtureTuning,
   fixtureSuggestions,
+  fixtureTests,
   fixturePullError,
   fixtureErrorOpen = false,
 }: {
@@ -129,6 +132,7 @@ export function ModelDetail({
   fixtureLineage?: LineageGraphData | null;
   fixtureTuning?: ModelTuning;
   fixtureSuggestions?: BacklogItem[];
+  fixtureTests?: ModelTests;
   fixturePullError?: string;
   fixtureErrorOpen?: boolean;
 }) {
@@ -290,6 +294,9 @@ export function ModelDetail({
           <Typography sx={{ fontSize: 17, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 680, mb: 3 }}>
             {profile.summary}
           </Typography>
+
+          {/* Embedding models can't chat, so the jobs aren't for them. */}
+          {!/embed/i.test(`${profile.name} ${profile.pipeline ?? ""}`) && <JobScores name={profile.id} localKey={tuningKey} fixture={fixtureTests} />}
 
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 2, mb: 2.5, maxWidth: 640 }}>
             <HeroStat label="Size" value={formatBytes(profile.vramBytes)} />

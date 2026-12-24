@@ -5,6 +5,7 @@ import { EmptyNote, formatCount } from "../components/learn";
 import { ListRow } from "./controls";
 import { CAPABILITIES, MemoryGauge, Monogram } from "./marks";
 import { rowMeta, rowWarning } from "./hub";
+import { publishedFor, totals } from "./kitScores";
 
 /** Discover's list: GGUF repos, each with what it can do and how much of this Mac it takes. */
 export function HubRows({
@@ -66,6 +67,8 @@ export function HubRows({
 
 function Row({ row, budgetGb, selected, onSelect }: { row: HubRow; budgetGb: number; selected: boolean; onSelect: () => void }) {
   const warning = rowWarning(row);
+  const run = publishedFor(row.repo);
+  const score = run && totals(run);
   const can = CAPABILITIES.filter((c) => row.capabilities.includes(c.id));
   return (
     <ListRow
@@ -78,6 +81,7 @@ function Row({ row, budgetGb, selected, onSelect }: { row: HubRow; budgetGb: num
         row.installed ? "on this Mac" : null,
         row.tooBig ? "too big for this Mac" : null,
         warning,
+        score ? `passed ${score.always} of ${score.jobs} real jobs` : null,
         ...can.map((c) => c.label),
       ]
         .filter(Boolean)
@@ -105,11 +109,16 @@ function Row({ row, budgetGb, selected, onSelect }: { row: HubRow; budgetGb: num
         <Typography noWrap sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
           {rowMeta(row)}
         </Typography>
-        {(can.length > 0 || warning || row.installed || row.downloads != null) && (
+        {(can.length > 0 || warning || row.installed || row.downloads != null || score) && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.35, fontSize: 12, color: "var(--oh-label-2)" }}>
             {can.map(({ id, label, Icon }) => (
               <Icon key={id} titleAccess={label} sx={{ fontSize: 15 }} />
             ))}
+            {score && (
+              <Box component="span" title="Jobs it passed every time, over five kinds of work" sx={{ fontWeight: 600, color: "var(--oh-label)", whiteSpace: "nowrap" }}>
+                {score.always} of {score.jobs} jobs
+              </Box>
+            )}
             {row.downloads != null && <span>{formatCount(row.downloads)} downloads</span>}
             {row.installed && <Box component="span" sx={{ fontWeight: 600, color: "var(--oh-accent)" }}>On this Mac</Box>}
             {warning && <Box component="span" sx={{ color: "var(--oh-orange)", fontWeight: 600 }}>{warning}</Box>}
