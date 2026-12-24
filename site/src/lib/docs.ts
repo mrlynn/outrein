@@ -19,8 +19,11 @@ export const DOC_GROUPS: DocGroup[] = [
   {
     title: "Start here",
     pages: [
-      { slug: "getting-started", title: "Getting started", description: "Install Outrein, get a model for the built-in engine or connect a server, and send your first message." },
+      { slug: "getting-started", title: "Getting started", description: "Install Outrein, get a model that fits this Mac, and send your first message." },
+      { slug: "install", title: "Install", description: "Homebrew, the disk image, the first open, and the command line tool." },
+      { slug: "first-run", title: "First run", description: "Two screens: one model that fits this Mac, or the models a server already has, then a chat." },
       { slug: "switching", title: "Coming from ChatGPT or Claude", description: "Import your history, and see how chats, projects, memory and voice map to Outrein." },
+      { slug: "import", title: "Import from ChatGPT or Claude", description: "Drop an export, check the preview, and bring chats onto this Mac." },
       { slug: "model-servers", title: "Model servers", description: "The built-in engine, Ollama, LM Studio, MLX, oMLX and any other OpenAI-compatible server, and how Outrein talks to each." },
     ],
   },
@@ -28,6 +31,9 @@ export const DOC_GROUPS: DocGroup[] = [
     title: "Working with agents",
     pages: [
       { slug: "chat-and-agents", title: "Chat and agent runs", description: "Chat, the Tools switch, the built-in tools, plan mode, review, goals, subagents and Quick Ask." },
+      { slug: "assistants", title: "Assistants", description: "A name, a job, a voice and limits. On Home, every chat, Quick Ask and the menu bar." },
+      { slug: "listen", title: "Listen", description: "Transcribe a call on this Mac, tell speakers apart, and write the notes afterwards." },
+      { slug: "recipes", title: "Recipes", description: "Guided local projects with starters: meeting notes, a letter, a topic, a code review, a poem." },
       { slug: "approvals-and-safety", title: "Approvals and safety", description: "Allow, Ask and Deny, approval cards, folders, the shell sandbox, command rules and hooks." },
       { slug: "computer-use", title: "Computer use", description: "Let the agent read and press other Mac apps, with pictures, a pointer model and hard limits." },
       { slug: "projects", title: "Projects, threads and the wiki", description: "A project's brief, threads on their own branches, the project chat, the wiki and the library." },
@@ -37,6 +43,9 @@ export const DOC_GROUPS: DocGroup[] = [
     title: "Models",
     pages: [
       { slug: "model-lab", title: "Models and the Model Lab", description: "The model hub, Family, Fingerprint, Compare, Test, Runs, Lessons and the token lens." },
+      { slug: "job-kits", title: "Job kits", description: "Twelve real jobs with automatic checks, and scores in the Model hub." },
+      { slug: "adaptive-harness", title: "The adaptive harness", description: "Guard, tuning, self-check, handoff to a bigger model, and learning suggestions." },
+      { slug: "prove", title: "Before and after", description: "outrein prove and Lab › Before and after: whether the adaptive harness helped on this Mac." },
       { slug: "discovery", title: "New model discovery", description: "The release feed, the Home ticker, what gets featured, and a quick check against your current model." },
     ],
   },
@@ -50,16 +59,16 @@ export const DOC_GROUPS: DocGroup[] = [
   {
     title: "While you're away",
     pages: [
-      { slug: "sleep", title: "Sleep and the Dream Journal", description: "Nights that read your chats, file project facts into wikis and leave memory changes for Morning review." },
+      { slug: "sleep", title: "Sleep and dreaming", description: "Nights that read your chats, file project facts into wikis and leave memory changes for Morning review." },
       { slug: "ratchet", title: "Ratchet self-improvement", description: "A charter you approve, a backlog, and small measured changes that wait for your review." },
     ],
   },
   {
     title: "Around the app",
     pages: [
-      { slug: "menu-bar", title: "The menu bar and Pip", description: "Pip's moods, the menu bar menu, approvals from the menu and Quick Ask." },
+      { slug: "menu-bar", title: "The menu bar and Pip", description: "Pip's moods, the menu bar menu, approvals from the menu, Running now and Quick Ask." },
       { slug: "settings-and-privacy", title: "Settings and privacy", description: "Every Settings tab, memory, what leaves your Mac and where your data lives." },
-      { slug: "cli", title: "The command line", description: "The outrein command: run, goal, probes, lab, cards, sleep, ratchet, skills, plugins and wiki." },
+      { slug: "cli", title: "The command line", description: "The outrein command: run, import, listen, prove, kits, probes, lab, sleep and more." },
     ],
   },
 ];

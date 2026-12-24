@@ -1,16 +1,17 @@
 "use client";
 import { useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, Link, Typography } from "@mui/material";
 import AppleIcon from "@mui/icons-material/Apple";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import { Pip, type PipState } from "@/art/pip/Pip";
 import { PhillyPlate } from "./PhillyPlate";
+import { BrewCopy } from "./BrewCopy";
 import type { Sky } from "@/lib/philly";
 import { DOWNLOAD_URL } from "@/lib/links";
 
 /** The app's own greeting rule, in short: what the clock in Philadelphia says. */
 function greetingFor(sky?: Sky): string {
-  if (!sky) return "Open models, running on your Mac.";
+  if (!sky) return "Private. Free. Gets smarter.";
   return {
     dawn: "Good morning from Philadelphia.",
     day: "Good afternoon from Philadelphia.",
@@ -35,13 +36,12 @@ export function Hero() {
           <Box sx={{ display: { xs: "none", sm: "flex" }, flexShrink: 0, ml: "-6px" }}>
             <Pip state={hover ? "listening" : pipFor(sky)} size={64} />
           </Box>
-          <Typography id="hero-title" variant="h1" sx={{ fontSize: "clamp(38px, 6vw, 68px)", textWrap: "balance", color: "var(--oh-label)", textAlign: { xs: "center", sm: "left" } }}>
-            Your own models, doing real work.
+          <Typography id="hero-title" variant="h1" sx={{ fontSize: "clamp(36px, 5.6vw, 64px)", textWrap: "balance", color: "var(--oh-label)", textAlign: { xs: "center", sm: "left" } }}>
+            Private. Free. Gets smarter.
           </Typography>
         </Box>
         <Typography sx={{ mt: 3, fontSize: { xs: 18, md: 21 }, lineHeight: 1.5, color: "var(--oh-label-2)", textWrap: "pretty", maxWidth: 720, mx: "auto" }}>
-          Outrein is a native Mac app that turns open-weight models into an agent. It runs them itself, with nothing else to install, or uses the ones you already run with Ollama, LM Studio or MLX. It reads and writes files, runs
-          commands, uses your apps, and asks before doing anything you haven&apos;t allowed. Nothing leaves your Mac.
+          Outrein is a native Mac app for open models. Everything runs on this machine. There is no account and no subscription. Overnight it learns from your work, and nothing changes until you keep it.
         </Typography>
         <Box sx={{ display: "flex", gap: 1.5, justifyContent: "center", flexWrap: "wrap", mt: 4 }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
           <Button variant="contained" size="large" href={DOWNLOAD_URL} startIcon={<AppleIcon />} sx={{ minHeight: 50, px: 3, fontSize: 17 }}>
@@ -57,7 +57,15 @@ export function Hero() {
             Watch the demo
           </Button>
         </Box>
-        <Typography sx={{ mt: 2, fontSize: 14, color: "var(--oh-label-3)" }}>macOS 13 or later · Free and MIT licensed</Typography>
+        <Box sx={{ mt: 2.5, display: "flex", justifyContent: "center" }}>
+          <BrewCopy />
+        </Box>
+        <Typography sx={{ mt: 2, fontSize: 15, color: "var(--oh-label-2)" }}>
+          <Link href="/docs/switching" underline="hover" sx={{ color: "var(--oh-accent)" }}>
+            Coming from ChatGPT or Claude?
+          </Link>
+        </Typography>
+        <Typography sx={{ mt: 1.25, fontSize: 14, color: "var(--oh-label-3)" }}>macOS 13 or later · Free and MIT licensed · No account</Typography>
       </Box>
     </Box>
   );

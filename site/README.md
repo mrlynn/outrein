@@ -7,7 +7,7 @@ The marketing site for Outrein, for outrein.com and outrein.ai. Next.js (App Rou
 - **The hero is the app's living plate** (`src/art/land.ts`, `Panorama.tsx`), keeping **Philadelphia's** time of day, season and weather. Time and season come from the clock in `America/New_York`. Dawn, day, dusk and night follow sunrise and sunset. Weather is from [Open-Meteo](https://open-meteo.com) (no key, fetched from the browser and refreshed every 15 minutes). If that fails, the plate uses the app's seeded weather of the day. See `src/lib/philly.ts`. Visitors can try another time or weather under the plate.
 - **One copy of the art.** `scripts/sync-art.mjs` copies the plate, the logo, Pip and the brand files from the app (`../src/art`, `../brand/outrein`) before every `dev`, `build` and `typecheck`. The copies are git-ignored, so edit the app's files. `plates.ts` is swapped for `scripts/plates.web.ts`, which has no Tauri.
 - **The nav mark is the app icon.** The header and footer show the real app icon beside the Outrein wordmark, the way a product page shows an app icon beside an app name. `scripts/generate-site-icons.py` builds the rasters from `../src-tauri/icons/1024x1024.png`. The link is named `Outrein home`; the image `alt` is empty. The large hero Pip is unchanged.
-- **Screenshots** in `public/shots` are taken from the app's preview build, light and dark; the page shows the one that matches the visitor.
+- **Screenshots** in `public/shots` are taken from the app's preview build, light and dark; the page shows the one that matches the visitor. `scripts/docs/shots.cjs` regenerates them.
 - **The demo movie** (`public/demo/outrein-demo.mp4`) is recorded from the preview build too, frame by frame, so it's smooth on any machine:
 
   ```sh
@@ -17,7 +17,7 @@ The marketing site for Outrein, for outrein.com and outrein.ai. Next.js (App Rou
   bash site/scripts/demo/encode.sh /tmp/demo          # needs ffmpeg
   ```
 
-  Keep `CHAPTERS` in `src/components/Demo.tsx` in step with `scenes.mjs` (6 seconds a scene).
+  Keep `CHAPTERS` in `src/components/Demo.tsx` in step with `scenes.mjs` (6 seconds a scene). Short feature clips for the home page come from `node site/scripts/demo/clips.cjs`.
 
 ## Run it
 
@@ -69,3 +69,4 @@ The docs live at `/docs`, with a glossary at `/docs/glossary`.
 - MDX pages can use `Callout`, `Figure`, `Picture`, `Steps`, `Kbd`, `Cards`, `Card` and `Term` (see `src/components/docs/mdx.tsx`).
 - Search reads `/docs/search.json`, built at build time from the MDX and the glossary.
 - `scripts/docs/shots.cjs` takes the app screenshots in `public/shots` (light and dark) from the app's browser preview: run `npx vite --port 5199` in the repo root first.
+- The home page is organised around three promises: private, free, and gets smarter. Feature sections use short clips in `public/demo/clips` that play only when in view.

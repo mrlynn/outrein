@@ -1,0 +1,24 @@
+Before and after tells you whether the [adaptive harness](/docs/adaptive-harness) helps a model on this Mac. The comparison is fair: the same tasks, the same seed for each pair, and two arms.
+
+- **Baseline** turns the adaptive harness off.
+- **Adaptive** uses today's defaults.
+
+A gap that sits inside the noise is always called **no clear difference**. The report leads with a plain sentence.
+
+<Figure name="prove-setup" alt="Lab › Before and after: pick models, start, and watch progress." />
+
+<Figure name="prove-score" alt="Before and after sample verdicts: Baseline and Adaptive bars, with a plain sentence for each kind of task." caption="The preview uses a sample, not a run from this Mac. Your own report is the one that counts." />
+
+## In the app
+
+Open **Test › Lab › Before and after**. Pick models, start, watch progress, and stop if you need to. **Save as a card** keeps the verdict.
+
+## Command line
+
+```sh
+outrein prove --suite quick --repeats 3 --out ~/outrein-prove-quick
+```
+
+A fuller run uses `--suite full`. Name models with `--models`. If you name none, Outrein uses installed chat models that fit in memory. The same folder can be continued after a stop. Ctrl-C stops between trials and still writes the report for what finished.
+
+See [The command line](/docs/cli).

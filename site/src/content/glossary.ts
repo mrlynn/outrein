@@ -142,6 +142,13 @@ export const GLOSSARY: Term[] = [
       "A graph of base models, fine-tunes, quantizations, merges and adapters, from Hugging Face cards and Ollama's model info. A solid edge was named by the source. A dashed edge is inferred. In Models › Family.",
   },
   {
+    id: "first-run",
+    term: "First run",
+    kind: "outrein",
+    definition:
+      "The two screens the first time Outrein opens: one model that fits this Mac, or the models a server already has, then a chat. Listen, the command line tool and dreaming wait under Set up later. See [First run](/docs/first-run).",
+  },
+  {
     id: "fingerprint",
     term: "Fingerprint",
     kind: "outrein",
@@ -168,6 +175,50 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     definition:
       "Re-running a saved model step with one thing changed (the system prompt, a message, a tool result or a sampling setting) on a temporary copy of the workspace, to see what would have happened. From the Runs debugger.",
+  },
+  {
+    id: "guard",
+    term: "Guard",
+    kind: "outrein",
+    aka: ["Loop guard", "Stall guard"],
+    definition:
+      "What stops a stuck turn: the same call repeating, going in circles, one tool that keeps failing, calls that can't be run, or replies that keep hitting the length limit. The model is warned first. See [The adaptive harness](/docs/adaptive-harness#guard).",
+  },
+  {
+    id: "handoff",
+    term: "Handoff",
+    kind: "outrein",
+    definition:
+      "When a turn gets stuck, or needs something the model measured as weak at, the chat can offer to continue with a bigger model you already have. Nothing switches without a yes. See [The adaptive harness](/docs/adaptive-harness#handoff).",
+  },
+  {
+    id: "import",
+    term: "Import",
+    kind: "outrein",
+    definition:
+      "Bringing chats from a ChatGPT or Claude export onto this Mac. File › Import from ChatGPT or Claude…, or `outrein import`. Nothing is uploaded. See [Import](/docs/import).",
+  },
+  {
+    id: "job-kit",
+    term: "Job kit",
+    kind: "outrein",
+    aka: ["Kits"],
+    definition:
+      "A set of real jobs for one kind of work, with automatic checks. Engineering, writing, knowledge work, science and video. Scores show on a model's page in the Model hub. See [Job kits](/docs/job-kits).",
+  },
+  {
+    id: "learning-suggestions",
+    term: "Learning suggestions",
+    kind: "outrein",
+    definition:
+      "When the same failure keeps coming back, or Lab shows one setting beat another, the model's settings list suggests a change with its evidence. Nothing changes until you accept it. See [The adaptive harness](/docs/adaptive-harness#learning-suggestions).",
+  },
+  {
+    id: "listen",
+    term: "Listen",
+    kind: "outrein",
+    definition:
+      "Writing down a call on this Mac. Lines appear as people speak, speakers are numbered until you name them, and Write the notes afterwards. Needs macOS 14.4. The sound isn't kept. See [Listen](/docs/listen).",
   },
   {
     id: "goal",
@@ -286,12 +337,19 @@ export const GLOSSARY: Term[] = [
       "Short tests of one behaviour each: tool calling, instruction following, reasoning, code with a Python check, needle in a haystack, structured output, refusal, verbosity and speed. They feed the [fingerprint](#fingerprint) and the leaderboard.",
   },
   {
+    id: "adaptive-harness",
+    term: "Adaptive harness",
+    kind: "outrein",
+    definition:
+      "How Outrein uses what it measured about a model on this Mac: the [guard](#guard), [tuning](#tuning), [self-check](#self-check), [handoff](#handoff) and [learning suggestions](#learning-suggestions). See [The adaptive harness](/docs/adaptive-harness).",
+  },
+  {
     id: "assistant",
     term: "Assistant",
     kind: "outrein",
     aka: ["Profile", "Agent profile"],
     definition:
-      "A saved setup for a chat: instructions, a default model, fast and heavy models, a verify command and an allow-list of tools. An assistant's tools are the only ones the model sees. See [Assistants](/docs/chat-and-agents#assistants).",
+      "A saved setup for a chat: a name, a job, a voice, limits, a default model and an allow-list of tools. An assistant's tools are the only ones the model sees. Wren, Rook and Scout come with the app. See [Assistants](/docs/assistants).",
   },
   {
     id: "project",
@@ -321,6 +379,42 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     definition:
       "From a new release's page: pull the model, then run eight quick probes on it and on your current model, with a verdict and a table per category. The results land in the leaderboard. See [New model discovery](/docs/discovery#quick-check).",
+  },
+  {
+    id: "prove",
+    term: "Prove",
+    kind: "outrein",
+    aka: ["Before and after"],
+    definition:
+      "A fair comparison of the adaptive harness: the same tasks twice, Baseline with the harness off and Adaptive with today's defaults. A gap inside the noise is no clear difference. `outrein prove`, or Lab › Before and after. See [Before and after](/docs/prove).",
+  },
+  {
+    id: "recipe",
+    term: "Recipe",
+    kind: "outrein",
+    definition:
+      "A guided local project: JSON and Markdown stages, skills, tools and privacy. Five starters ship with the app. A recipe never carries code. See [Recipes](/docs/recipes).",
+  },
+  {
+    id: "running-now",
+    term: "Running now",
+    kind: "outrein",
+    definition:
+      "The list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See [Running now](/docs/menu-bar#running-now).",
+  },
+  {
+    id: "self-check",
+    term: "Self-check",
+    kind: "outrein",
+    definition:
+      "A model that tends to miss parts of a request looks over its answer once before finishing, and fixes clear mistakes. The first draft stays in Runs. See [The adaptive harness](/docs/adaptive-harness#self-check).",
+  },
+  {
+    id: "tuning",
+    term: "Tuning",
+    kind: "outrein",
+    definition:
+      "Settings chosen from how a model did on this Mac: how it calls tools, how long its instructions are, when long chats are summarized, which tools it sees, and its temperature. A setting you chose stays yours. See [The adaptive harness](/docs/adaptive-harness#tuning).",
   },
   {
     id: "ratchet",
@@ -391,9 +485,9 @@ export const GLOSSARY: Term[] = [
     id: "sleep",
     term: "Sleep",
     kind: "outrein",
-    aka: ["Sleep mode", "Dream mode"],
+    aka: ["Sleep mode", "Dream mode", "Dreaming"],
     definition:
-      "Outrein's overnight memory. While it sleeps it reads recent chats, files project facts into wikis you've turned on and leaves memory changes for [Morning review](#morning-review). On command, on a schedule or when you're away. See [Sleep](/docs/sleep).",
+      "Outrein's overnight memory, also called dreaming. While it sleeps it reads recent chats, files project facts into wikis you've turned on and leaves memory changes for [Morning review](#morning-review). On command, on a schedule or when you're away. See [Sleep and dreaming](/docs/sleep).",
   },
   {
     id: "subagent",

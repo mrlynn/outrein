@@ -4,6 +4,7 @@ import { wordmarkFont } from "@/art/Logo";
 import { Pip } from "@/art/pip/Pip";
 import { BrandIcon } from "@/components/BrandIcon";
 import { DOWNLOAD_URL, SOURCE_URL } from "@/lib/links";
+import { BrewCopy } from "@/components/BrewCopy";
 
 export function Closing() {
   return (
@@ -12,10 +13,13 @@ export function Closing() {
       <Typography id="get-title" variant="h2" sx={{ fontSize: "clamp(30px, 4.2vw, 46px)", mt: 2 }}>
         Where should we pick up?
       </Typography>
-      <Typography sx={{ mt: 1.5, fontSize: 19, color: "var(--oh-label-2)" }}>Bring a model. Outrein brings the rest.</Typography>
+      <Typography sx={{ mt: 1.5, fontSize: 19, color: "var(--oh-label-2)" }}>Private, free, and running on this Mac.</Typography>
       <Button variant="contained" size="large" href={DOWNLOAD_URL} startIcon={<AppleIcon />} sx={{ mt: 4, minHeight: 50, px: 3, fontSize: 17 }}>
         Download for Mac
       </Button>
+      <Box sx={{ mt: 2.5, display: "flex", justifyContent: "center" }}>
+        <BrewCopy compact />
+      </Box>
     </Box>
   );
 }

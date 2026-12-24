@@ -8,14 +8,14 @@ import { DOC_GROUPS, GLOSSARY_PAGE, docHref } from "@/lib/docs";
 
 export const metadata: Metadata = {
   title: "Docs · Outrein",
-  description: "How to use Outrein: install it, connect Ollama, LM Studio or MLX, run agents with approvals, work in projects, and let it sleep on your day.",
+  description: "How to use Outrein: install it, bring chats from ChatGPT or Claude, talk to assistants, listen to a call, and let it dream overnight.",
   alternates: { canonical: "/docs" },
 };
 
 const FIRST_STEPS = [
-  { n: 1, title: "Run a model server", body: "Ollama, LM Studio, MLX or oMLX. Outrein finds Ollama on its own.", href: "/docs/model-servers" },
-  { n: 2, title: "Open Outrein", body: "Welcome checks for a server and suggests a model that fits this Mac.", href: "/docs/getting-started" },
-  { n: 3, title: "Give it work", body: "Tools are on from the start. The model works in a loop and asks before anything you haven't allowed.", href: "/docs/chat-and-agents" },
+  { n: 1, title: "Install Outrein", body: "Homebrew or the disk image. No account.", href: "/docs/install" },
+  { n: 2, title: "First run", body: "One model that fits this Mac, or the models a server already has, then a chat.", href: "/docs/first-run" },
+  { n: 3, title: "Coming from elsewhere?", body: "Import chats from ChatGPT or Claude. Everything stays on this Mac.", href: "/docs/switching" },
 ];
 
 export default function DocsHome() {
@@ -29,7 +29,7 @@ export default function DocsHome() {
         Everything Outrein does, and how to make it yours.
       </Typography>
       <Typography sx={{ mt: 2, fontSize: { xs: 18, md: 20 }, lineHeight: 1.55, color: "var(--oh-label-2)", maxWidth: 700 }}>
-        Outrein is a native Mac app that wraps the open-weight models you already run in a full agent harness. These pages cover what's in the app today, screen by screen. New to local models? Start with the{" "}
+        Outrein is a free Mac app for open models. Everything runs on this machine. These pages cover what's in the app today, screen by screen. New to local models? Start with the{" "}
         <LinkBox href={docHref(GLOSSARY_PAGE.slug)} sx={{ color: "var(--oh-accent)" }}>
           glossary
         </LinkBox>

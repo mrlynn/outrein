@@ -4,16 +4,18 @@ import { Box, ButtonBase, Typography } from "@mui/material";
 
 /** Chapters of demo.mp4, in seconds. Keep in step with scripts/demo/scenes.mjs. */
 export const CHAPTERS: { at: number; title: string }[] = [
-  { at: 0, title: "Home, under a living plate" },
-  { at: 6, title: "Ask in plain words" },
-  { at: 12, title: "The agent works, step by step" },
-  { at: 18, title: "It asks before it acts" },
-  { at: 24, title: "It can use your Mac's apps" },
-  { at: 30, title: "Files beside the chat" },
-  { at: 36, title: "Projects with a brief and a wiki" },
-  { at: 42, title: "Compare models by how they behave" },
-  { at: 48, title: "Every step, in the Runs debugger" },
-  { at: 54, title: "It sleeps on your day" },
+  { at: 0, title: "First run picks a model for this Mac" },
+  { at: 6, title: "Then a chat, with a few starters" },
+  { at: 12, title: "Ask in plain words" },
+  { at: 18, title: "A chat that stays on this Mac" },
+  { at: 24, title: "An assistant, with a name and a job" },
+  { at: 30, title: "Bring chats from ChatGPT or Claude" },
+  { at: 36, title: "Listen writes the call down here" },
+  { at: 42, title: "Overnight, dreaming files what it learned" },
+  { at: 48, title: "The harness checks and adapts" },
+  { at: 54, title: "Before and after, in a plain sentence" },
+  { at: 60, title: "Recipes, with starters to begin" },
+  { at: 66, title: "Runs, drawn as a landscape" },
 ];
 
 export function Demo() {
@@ -21,7 +23,7 @@ export function Demo() {
   const [now, setNow] = useState(0);
   const current = CHAPTERS.reduce((i, c, k) => (now >= c.at ? k : i), 0);
   return (
-    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 260px" }, gap: { xs: 3, md: 4 }, alignItems: "start" }}>
+    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 280px" }, gap: { xs: 3, md: 4 }, alignItems: "start" }}>
       <Box sx={{ borderRadius: "14px", overflow: "hidden", boxShadow: "var(--oh-shadow-shot)", bgcolor: "#0f1817", lineHeight: 0 }}>
         <video
           ref={video}
@@ -61,8 +63,8 @@ export function Demo() {
                 "&:hover": { bgcolor: "var(--oh-fill)" },
               }}
             >
-              <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)", fontVariantNumeric: "tabular-nums", minWidth: 30 }}>
-                {`0:${String(c.at).padStart(2, "0")}`}
+              <Typography component="span" sx={{ fontSize: 13, color: "var(--oh-label-3)", fontVariantNumeric: "tabular-nums", minWidth: 36 }}>
+                {`${Math.floor(c.at / 60)}:${String(c.at % 60).padStart(2, "0")}`}
               </Typography>
               <Typography component="span" sx={{ fontSize: 15 }}>
                 {c.title}
