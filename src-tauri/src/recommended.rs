@@ -91,8 +91,8 @@ pub fn tier(ram: u64) -> &'static Tier {
 mod tests {
     use super::*;
 
-    /// Three tries of every job.
-    const TRIES_PER_JOB: u32 = 3;
+    /// Five tries of every job. Three missed a job that fails one time in four.
+    const TRIES_PER_JOB: u32 = 5;
     /// Of a hundred tries, how many have to pass.
     const PASS_PERCENT: u32 = 90;
 
@@ -162,8 +162,8 @@ mod tests {
             gate: crate::kits::starter().unwrap().hash.clone(),
             context: 8192,
             jobs: 12,
-            tries: 36,
-            passed: 33,
+            tries: 60,
+            passed: 54,
             weak: vec![],
         };
         assert_eq!(fault(Some(&good), 8192), None);
@@ -192,18 +192,18 @@ mod tests {
             ),
             (
                 Proof {
-                    tries: 12,
-                    passed: 12,
+                    tries: 36,
+                    passed: 36,
                     ..good.clone()
                 },
-                "only 12",
+                "only 36",
             ),
             (
                 Proof {
-                    passed: 32,
+                    passed: 53,
                     ..good.clone()
                 },
-                "only 32",
+                "only 53",
             ),
             (
                 Proof {

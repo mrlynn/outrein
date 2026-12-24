@@ -1115,7 +1115,11 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
 
 /// The chat one try of a kit job runs in. It is deleted when the try ends and
 /// never listed, so a test going on beside the window doesn't show in Recents.
-pub fn create_job_chat(conn: &Connection, model: &str, workspace: &str) -> AppResult<String> {
+pub fn create_job_chat(
+    conn: &Connection,
+    model: &str,
+    workspace: Option<&str>,
+) -> AppResult<String> {
     let id = format!("kit-{}", uuid::Uuid::new_v4());
     let ts = now();
     conn.execute(

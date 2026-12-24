@@ -68,6 +68,10 @@ pub struct Job {
     pub prompt: String,
     #[serde(default)]
     pub image: Option<String>,
+    /// Runs in a chat with no folder chosen, as a new person's first chat is.
+    /// The chat gets its scratch folder, and the prompt that goes with it.
+    #[serde(default)]
+    pub no_folder: bool,
     #[serde(default = "default_steps")]
     pub max_steps: u32,
     #[serde(default = "default_timeout")]
@@ -986,6 +990,10 @@ mod tests {
         assert!(all().unwrap().iter().all(|kit| kit.id != gate.id));
         assert_eq!(find("starter").unwrap().unwrap().hash, gate.hash);
         assert_eq!(gate.jobs.len(), 12);
+        // A new person's first chat has no folder. A job needs one only for its files.
+        for job in &gate.jobs {
+            assert_eq!(job.no_folder, job.files.is_empty(), "{}", job.id);
+        }
         let wrong: Vec<String> = gate
             .jobs
             .iter()
