@@ -43,6 +43,8 @@ pub struct Card {
     /// The longest prompt it takes, in tokens, when the server says.
     pub window: Option<u32>,
     pub scores: Vec<Score>,
+    /// Whether it was made to call tools, when its server says.
+    pub made_for_tools: Option<bool>,
     /// Share of tool calls it got right, measured more than once.
     pub tools: Option<f64>,
     pub pace: Pace,
@@ -52,12 +54,15 @@ pub struct Card {
 
 /// Sizes the models on this Mac against its memory. The size alone can be
 /// wrong: a model that has run well here fits, though a bigger file than the
-/// budget suggests it wouldn't.
+/// budget suggests it wouldn't. So does one that Outrein's own runs show working
+/// on a Mac with no more `memory` than this. Leave that out when the person set
+/// the budget, since it is their limit.
 pub fn correct_fit(
     conn: &Connection,
     list: &mut ModelList,
     on_this_mac: &HashSet<String>,
     budget: Option<u64>,
+    memory: Option<u64>,
 ) -> AppResult<()> {
     for m in &mut list.models {
         if !on_this_mac.contains(&m.backend_id) {
@@ -69,7 +74,10 @@ pub fn correct_fit(
         {
             m.fit = Some(crate::ollama::classify_fit(m.size, budget));
         }
-        if m.fit == Some(VramFit::Spill) && pace_of(conn, &m.key)?.runs_well() {
+        if m.fit == Some(VramFit::Spill)
+            && (pace_of(conn, &m.key)?.runs_well()
+                || ran_with(&m.name, m.quantization.as_deref(), memory))
+        {
             m.fit = Some(VramFit::Tight);
         }
     }
@@ -106,6 +114,7 @@ pub fn build(conn: &Connection, data_dir: &Path, list: &ModelList) -> AppResult<
                 sees: m.capabilities.vision,
                 window: m.capabilities.context_length,
                 scores: scores(m, &tested),
+                made_for_tools: m.capabilities.tools,
                 tools: tools.solid().then(|| tools.rate()),
                 pace: pace_of(conn, &m.key)?,
                 away: m.away,
@@ -147,9 +156,18 @@ fn share(always: u32, sometimes: u32, jobs: u32) -> f64 {
     (f64::from(always) + f64::from(sometimes) / 2.0) / f64::from(jobs)
 }
 
+fn machine() -> &'static crate::repro::MachineFacts {
+    static MACHINE: OnceLock<crate::repro::MachineFacts> = OnceLock::new();
+    MACHINE.get_or_init(crate::repro::current_machine)
+}
+
 fn chip() -> &'static str {
-    static CHIP: OnceLock<String> = OnceLock::new();
-    CHIP.get_or_init(|| crate::repro::current_machine().chip)
+    &machine().chip
+}
+
+/// This Mac's memory, in bytes.
+pub fn memory() -> Option<u64> {
+    machine().memory_bytes
 }
 
 /// A run in `src/discover/kitScores.json`, which the Model hub shows too.
@@ -189,6 +207,14 @@ fn shipped_for(name: &str, quant: Option<&str>) -> Option<&'static Shipped> {
                 .as_deref()
                 .is_none_or(|q| q.eq_ignore_ascii_case(&run.quant))
     })
+}
+
+/// Whether a shipped run of the same weights was on a Mac with this little memory.
+fn ran_with(name: &str, quant: Option<&str>, memory: Option<u64>) -> bool {
+    let needed = shipped_for(name, quant)
+        .and_then(|run| run.mac.split(',').nth(1)?.trim().strip_suffix(" GB"))
+        .and_then(|gb| gb.parse::<u64>().ok());
+    matches!((needed, memory), (Some(gb), Some(have)) if have >= gb << 30)
 }
 
 fn quant_pattern() -> &'static regex::Regex {
@@ -275,7 +301,7 @@ mod tests {
             warnings: vec![],
         };
         let here = ["ollama", "engine", "omlx"].map(String::from).into();
-        correct_fit(&conn, &mut list, &here, Some(34 * GB)).unwrap();
+        correct_fit(&conn, &mut list, &here, Some(34 * GB), None).unwrap();
         let fits: Vec<_> = list.models.iter().map(|m| m.fit).collect();
         assert_eq!(
             fits,
@@ -287,6 +313,25 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn a_big_model_we_ran_on_a_mac_like_this_fits() {
+        const GB: u64 = 1_000_000_000;
+        let conn = db::open_in_memory().unwrap();
+        let here = ["ollama".to_string()].into();
+        let fit = |memory: Option<u64>| {
+            let mut list = ModelList {
+                models: vec![entry("ollama", "qwen4:latest", 36 * GB, None)],
+                unreachable: vec![],
+                warnings: vec![],
+            };
+            correct_fit(&conn, &mut list, &here, Some(34 * GB), memory).unwrap();
+            list.models[0].fit
+        };
+        assert_eq!(fit(Some(48 << 30)), Some(VramFit::Tight));
+        assert_eq!(fit(Some(36 << 30)), Some(VramFit::Spill));
+        assert_eq!(fit(None), Some(VramFit::Spill));
     }
 
     #[test]

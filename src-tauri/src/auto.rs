@@ -41,6 +41,9 @@ const DOUBT: f64 = 0.85;
 /// overall score is worth against one kit's.
 const GUESS_WEIGHT: f64 = 6.0;
 const OVERALL_WEIGHT: f64 = 24.0;
+/// What is left of a model's chances in a chat with tools when it wasn't made to
+/// call them and hasn't been measured. Outrein can describe tools to it in words.
+const NOT_FOR_TOOLS: f64 = 0.5;
 /// A reply's length when only the writing speed is known.
 const TYPICAL_REPLY: f64 = 600.0;
 /// Tokens the instructions and tools take before the message itself.
@@ -193,6 +196,7 @@ fn chance(card: &Card, need: &Need) -> f64 {
     };
     match card.tools {
         Some(rate) if need.tools && rate < 0.7 => p * rate,
+        None if need.tools && card.made_for_tools == Some(false) => p * NOT_FOR_TOOLS,
         _ => p,
     }
 }
@@ -1025,6 +1029,7 @@ mod tests {
             sees: None,
             window: Some(32_000),
             scores: vec![],
+            made_for_tools: None,
             tools: None,
             pace: Pace::default(),
             away: None,
@@ -1099,6 +1104,19 @@ mod tests {
             assert_eq!(choice.name, "huge");
             assert!(decide(&[far], &ask(), Underway::default(), Care::Balanced, None).is_none());
         }
+    }
+
+    #[test]
+    fn a_model_not_made_for_tools_has_to_be_measured() {
+        let mut old = card("ollama::old", 6.6);
+        old.made_for_tools = Some(false);
+        let plain = Need {
+            tools: false,
+            ..ask()
+        };
+        assert!(chance(&old, &ask()) < chance(&old, &plain));
+        old.tools = Some(0.95);
+        assert_eq!(chance(&old, &ask()), chance(&old, &plain));
     }
 
     #[test]

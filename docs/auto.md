@@ -31,13 +31,15 @@ and a deleted model drops out by itself. For each model it looks up:
 | What | Where it comes from | Until that is known |
 | --- | --- | --- |
 | How good it is | Job kits run on this Mac, then the scores that ship with Outrein for the same weights | A cautious guess from its size |
-| Tool calls | How its tool calls went here, once there are enough | No effect |
+| Tool calls | How its tool calls went here, once there are enough | Half the chance if its server says it wasn't made to call tools, else no effect |
 | Speed and load time | Your last steps with it | A guess from its size |
-| Fits in memory | Its size against the memory budget. One that has run well here fits | |
+| Fits in memory | Its size against the memory budget. One that has run well here fits, and so does one Outrein's own runs show working on a Mac with no more memory, unless you set the budget | |
 | Pictures, longest message | The server | Treated as unable to see pictures |
 
 **Test it here** in the Model hub replaces the guess about quality with a
 measurement. See [kits.md](kits.md).
+
+Models that turn text into speech, pictures or numbers are left out.
 
 ## How it chooses
 
