@@ -235,6 +235,8 @@ export function chatFiles(messages: Message[]): PaneFile[] {
   for (const m of messages) {
     if (m.role !== "user") continue;
     for (const a of m.attachments ?? []) {
+      // A folder's map and a recipe aren't files to look at.
+      if (a.kind === "folder" || a.kind === "recipe") continue;
       if (out.some((f) => f.group === "attached" && f.ref.title === a.name && f.ref.code === a.text)) continue;
       out.push(attachedFile(a));
     }

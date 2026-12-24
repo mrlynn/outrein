@@ -377,6 +377,7 @@ export function MessageList({
 }: Props) {
   const busy = streamingText !== null;
   const works = workTurns(messages);
+  const speakers = [...new Set(messages.flatMap((m) => (m.speaker ? [m.speaker.name] : [])))];
   // Turns the person opened or closed by hand, against the default.
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const lastUser = messages.reduce((n, m, i) => (m.role === "user" ? i : n), -1);
@@ -481,6 +482,7 @@ export function MessageList({
                 content={m.content}
                 model={name}
                 speaker={m.speaker?.name}
+                names={m.role === "user" ? speakers : undefined}
                 route={m.route}
                 onRevert={edit && onRevert ? () => onRevert(m.id) : undefined}
                 reverted={edit?.reverted}

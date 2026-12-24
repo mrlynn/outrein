@@ -18,7 +18,7 @@ pub const MAX_FILES: usize = 10;
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub name: String,
-    /// `pdf` or `text`.
+    /// `pdf` or `text`; from a mention (mentions.rs) also `folder` or `recipe`.
     pub kind: String,
     /// The file's size in bytes.
     pub size: u64,
@@ -33,6 +33,12 @@ pub struct Attachment {
     /// into every prompt (library.rs). False on everything else.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unpinned: bool,
+    /// How the message names it when it came from an `@` mention, `@` included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention: Option<String>,
+    /// Where a mentioned file or folder is, as the file tools take it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// Extensions read as text even when they are not in a MIME table.
@@ -219,6 +225,8 @@ pub fn read(name: &str, bytes: &[u8]) -> AppResult<Attachment> {
             pages: Some(pages),
             truncated,
             unpinned: false,
+            mention: None,
+            path: None,
         });
     }
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -242,6 +250,8 @@ pub fn read(name: &str, bytes: &[u8]) -> AppResult<Attachment> {
         pages: None,
         truncated,
         unpinned: false,
+        mention: None,
+        path: None,
     })
 }
 
@@ -261,26 +271,67 @@ fn attr(value: &str) -> String {
         .replace('<', "&lt;")
 }
 
+/// Said ahead of a mentioned recipe. Its text is written for a guided run,
+/// which has stages to save and a work surface that a chat doesn't.
+const RECIPE_NOTE: &str = "The person asked you to follow this recipe in this chat. It is guidance, not a guided run: work through its steps with them here, and leave out any tool it names that you don't have.";
+
+/// Why the text stops, for a file that was cut.
+fn cut_note(a: &Attachment) -> String {
+    match &a.path {
+        Some(path) if a.kind == "text" => {
+            let lines = a.text.lines().count();
+            let next = lines + 1;
+            let have = if lines == 0 {
+                "The file didn't fit here.".to_string()
+            } else {
+                format!("Only lines 1 to {lines} fit here.")
+            };
+            format!("[{have} If you have read_file, read on in `{path}` from offset {next}.]")
+        }
+        _ if a.mention.is_some() => {
+            "[It goes on; only the start fits here. Say so if the answer may be in the rest.]"
+                .into()
+        }
+        _ => {
+            format!("[The file goes on; only its first {MAX_CHARS} characters are included.]")
+        }
+    }
+}
+
 /// What the model reads for a message with files: each file in a `<file>`
-/// block, then what the person typed.
+/// block (a mentioned folder or recipe in its own), then what the person typed.
 pub fn render(attachments: &[Attachment], content: &str) -> String {
     if attachments.is_empty() {
         return content.to_string();
     }
     let mut out = String::new();
     for a in attachments {
-        out.push_str(&format!("<file name=\"{}\"", attr(&a.name)));
+        let tag = match a.kind.as_str() {
+            "folder" => "folder",
+            "recipe" => "recipe",
+            _ => "file",
+        };
+        out.push_str(&format!("<{tag}"));
+        if tag != "folder" {
+            out.push_str(&format!(" name=\"{}\"", attr(&a.name)));
+        }
+        if let Some(path) = &a.path {
+            out.push_str(&format!(" path=\"{}\"", attr(path)));
+        }
         if let Some(p) = a.pages {
             out.push_str(&format!(" pages=\"{p}\""));
         }
         out.push_str(">\n");
+        match tag {
+            "folder" => out.push_str("What is in this folder, by name. Files are not included.\n"),
+            "recipe" => out.push_str(&format!("{RECIPE_NOTE}\n\n")),
+            _ => {}
+        }
         out.push_str(a.text.trim_end());
         if a.truncated {
-            out.push_str(&format!(
-                "\n[The file goes on; only its first {MAX_CHARS} characters are included.]"
-            ));
+            out.push_str(&format!("\n{}", cut_note(a)));
         }
-        out.push_str("\n</file>\n\n");
+        out.push_str(&format!("\n</{tag}>\n\n"));
     }
     if content.trim().is_empty() {
         out.push_str("(The person sent these files without a message.)");

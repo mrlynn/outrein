@@ -390,6 +390,8 @@ mod tests {
             pages: None,
             truncated: false,
             unpinned: false,
+            mention: None,
+            path: None,
         };
         let p = crate::projects::create(
             &conn,

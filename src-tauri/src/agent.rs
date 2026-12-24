@@ -981,7 +981,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 ..Default::default()
             },
         )?;
-        db::touch_conversation(&conn, &conv, &model)?;
+        // One reply from someone else leaves the chat on the model it had.
+        if crate::profiles::has_guest(&conv) {
+            db::touch_updated(&conn, &conv)?;
+        } else {
+            db::touch_conversation(&conn, &conv, &model)?;
+        }
         // A first turn sent again after an edit or retry keeps the chat's title.
         // A call's chat keeps the call's name.
         if is_first
@@ -8815,6 +8820,55 @@ mod tests {
         assert_eq!(msgs[2].tool_ok, Some(false));
         assert!(msgs[2].content.contains("not enabled"));
         assert!(!msgs[2].content.contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn a_guest_replies_once_and_the_chat_keeps_its_model() {
+        let done = "{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"done\":true}\n";
+        let (url, seen) = fake_ollama(vec![done.into(), done.into()]).await;
+        let state = state_for(&url);
+        let (conv, rook) = {
+            let conn = state.db.lock().unwrap();
+            crate::profiles::install_starters(&conn).unwrap();
+            let rook = crate::profiles::list(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|p| p.name == "Rook")
+                .unwrap();
+            let conv = db::create_conversation(&conn, Some("ollama::own".into()), None).unwrap();
+            (conv, rook)
+        };
+        let args = |model: &str| RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.id.clone(),
+            model: model.into(),
+            content: "@Rook look".into(),
+            use_tools: false,
+            images: Vec::new(),
+        };
+        let (ch, _) = recording_channel();
+        crate::profiles::with_guest(&conv.id, &rook.id, run(&state, args("other"), &ch))
+            .await
+            .unwrap();
+        run(&state, args("ollama::own"), &ch).await.unwrap();
+        let system = |i: usize| -> String {
+            let req: Value = serde_json::from_str(&seen.lock().unwrap()[i]).unwrap();
+            req["messages"][0]["content"].as_str().unwrap().to_string()
+        };
+        assert!(system(0).contains("Your name is Rook."));
+        assert!(!system(1).contains("Your name is Rook."));
+        let conn = state.db.lock().unwrap();
+        let who: Vec<Option<String>> = db::list_messages(&conn, &conv.id)
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.role == "assistant")
+            .map(|m| m.speaker.map(|s| s.name))
+            .collect();
+        assert_eq!(who, [Some("Rook".to_string()), None]);
+        let (_, model) = db::conversation_title_model(&conn, &conv.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(model, "ollama::own");
     }
 
     #[tokio::test]

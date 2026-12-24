@@ -34,7 +34,7 @@ export function formatTokens(n: number): string {
 export function fileDetail(a: Pick<Attachment, "kind" | "pages" | "text" | "truncated">): string {
   const parts: string[] = [];
   if (a.kind === "pdf") parts.push(a.pages === 1 ? "PDF, 1 page" : `PDF, ${a.pages ?? "?"} pages`);
-  else parts.push("Text");
+  else parts.push(a.kind === "folder" ? "Folder" : a.kind === "recipe" ? "Recipe" : "Text");
   parts.push(`~${formatTokens(estimateTokens(a.text))}`);
   if (a.truncated) parts.push("cut short");
   return parts.join(" · ");

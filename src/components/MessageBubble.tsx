@@ -15,6 +15,7 @@ import type { TokenLens } from "../tokens/lens";
 import { TokenToggle, TokenView } from "./TokenView";
 import { useFeatures } from "../features";
 import { toDataUrl } from "../ui/images";
+import { MentionText } from "./MentionMenu";
 import { FileChip } from "./FileChip";
 import type { Attachment } from "../api";
 import { ChatPip, type ChatPose } from "../art/PipScene";
@@ -26,6 +27,8 @@ interface Props {
   model?: string | null;
   /** The assistant that wrote this, named before the model. */
   speaker?: string | null;
+  /** On the person's messages: assistants it may name, to tint `@name`. */
+  names?: string[];
   /** `fast` or `heavy` when this step was routed. */
   route?: string | null;
   streaming?: boolean;
@@ -290,6 +293,7 @@ export function MessageBubble({
   content,
   model,
   speaker,
+  names,
   route,
   streaming,
   status,
@@ -374,6 +378,7 @@ export function MessageBubble({
     );
   }
   if (role === "user") {
+    const mentionTokens = [...(attachments ?? []).flatMap((a) => (a.mention ? [a.mention] : [])), ...(names ?? []).map((n) => `@${n}`)];
     const files = revertFiles?.length ? revertFiles.join(", ") : "files changed after this message";
     return (
       <Box
@@ -435,7 +440,7 @@ export function MessageBubble({
             wordBreak: "break-word",
           }}
         >
-          {content}
+          <MentionText text={content} tokens={mentionTokens} />
         </Box>
         )}
         {onEdit && content && (

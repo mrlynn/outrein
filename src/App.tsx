@@ -132,6 +132,7 @@ import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
+import { addressed, collectMentions, type MentionSource } from "./ui/mentions";
 import { isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
@@ -962,6 +963,32 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
+  /** Who answers the turn under way in a chat, when `@` handed it to someone else. */
+  const [guests, setGuests] = useState<Record<string, Profile | null>>({});
+  const answering = selectedId && selectedId in guests ? guests[selectedId] : (profile ?? null);
+
+  // What typing `@` offers: assistants, this chat's folders and files, recipes.
+  const [recipeList, setRecipeList] = useState<RecipeInfo[]>([]);
+  useEffect(() => {
+    if (section !== "chat") return;
+    api.listRecipes().then(setRecipeList).catch(() => {});
+  }, [section]);
+  const mentionProject = projects.find((p) => p.id === (selectedId ? current?.projectId : draftProjectId));
+  const mentionSource = useMemo<MentionSource>(() => {
+    const chatFiles = new Map<string, Attachment>();
+    for (const m of run.messages) for (const f of m.attachments ?? []) if (!f.mention) chatFiles.set(f.name, f);
+    return {
+      assistants: byLastUse(profiles, conversations),
+      currentId: profileId,
+      recipes: recipeList,
+      projectFiles: mentionProject?.files ?? [],
+      chatFiles: [...chatFiles.values()],
+      search: (query) => api.searchMentions(selectedId, workspace, query),
+      read: (kind, id, used) =>
+        api.readMention({ conversationId: selectedId, workspace, projectId: mentionProject?.id ?? null, model }, kind, id, used),
+    };
+  }, [run.messages, profiles, conversations, profileId, recipeList, mentionProject, selectedId, workspace, model]);
+
   const chooseProfile = async (id: string | null) => {
     if (selectedId) {
       await api.setConversationProfile(selectedId, id);
@@ -1615,6 +1642,35 @@ export default function App() {
     }
   };
 
+  /**
+   * Who answers a message and with what. Naming another assistant (or Pip)
+   * with `@` hands them this one message, on the model they would have if
+   * they were picked. Tools that are off stay off.
+   */
+  const turnFor = (content: string, hasImages: boolean) => {
+    const who = addressed(content, profiles, profileId);
+    if (who === undefined) return { model, useTools, guest: undefined, who };
+    const { setup } = switchSetup({ model, useTools }, borrowed.current, who, (key) => models.some((m) => m.key === key));
+    return {
+      // The chat's model was checked for reading images; theirs wasn't.
+      model: hasImages ? model : setup.model,
+      useTools: useTools && setup.useTools,
+      guest: who?.id ?? "",
+      who,
+    };
+  };
+  const openChat = useRef(selectedId);
+  openChat.current = selectedId;
+  const withGuest = async (chat: string, who: Profile | null | undefined, turn: Promise<void>) => {
+    if (who === undefined) return turn;
+    setGuests((g) => ({ ...g, [chat]: who }));
+    try {
+      await turn;
+    } finally {
+      setGuests(({ [chat]: _, ...rest }) => rest);
+    }
+  };
+
   const send = async () => {
     const content = draft.trim();
     const images = draftImages;
@@ -1641,9 +1697,18 @@ export default function App() {
     setDraftImages([]);
     setDraftFiles([]);
     scroll.pin();
+    const turn = turnFor(content, images.length > 0);
     try {
+      const sent = content.includes("@") ? await collectMentions(content, files, mentionSource) : files;
+      // Reading takes a moment. A message never follows you into another chat.
+      if (openChat.current !== selectedId) {
+        setDraft(content);
+        setDraftImages(images);
+        setDraftFiles(files);
+        return;
+      }
       if (selectedId) {
-        await run.send(model, content, useTools, undefined, images, files);
+        await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest));
       } else {
         const conv = await createChat();
         if (draftProfileId) {
@@ -1660,7 +1725,7 @@ export default function App() {
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
-        const pending = run.send(model, content, useTools, conv.id, images, files);
+        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest));
         // The first message gives the chat its title.
         setTimeout(loadConversations, 600);
         await pending;
@@ -1687,7 +1752,17 @@ export default function App() {
     scroll.pin();
     run.send(model, NOTES_PROMPT, false).catch((e) => setError(String(e))).finally(loadConversations);
   };
-  const continueRun = () => sendAs(model, CONTINUE_PROMPT);
+  const continueRun = () => {
+    // A turn that went to someone else is carried on by them.
+    const asked = [...run.messages].reverse().find((m) => m.role === "user" && m.content !== CONTINUE_PROMPT);
+    const turn = turnFor(asked?.content ?? "", false);
+    if (turn.who === undefined || busy || !selectedId) return sendAs(model, CONTINUE_PROMPT);
+    setError(null);
+    scroll.pin();
+    withGuest(selectedId, turn.who, run.send(turn.model, CONTINUE_PROMPT, turn.useTools, undefined, [], [], turn.guest))
+      .catch((e) => setError(String(e)))
+      .finally(loadConversations);
+  };
 
   /** Sends a turn again from one of the user's messages, as a new version. */
   const resendTurn = (userMessageId: string, text?: string, withModel?: string) => {
@@ -1697,8 +1772,15 @@ export default function App() {
     if (withModel && withModel !== model) setModel(withModel);
     setError(null);
     scroll.pin();
-    run
-      .resend(userMessageId, useModel, text ?? msg.content, useTools, msg.images ?? [], msg.attachments ?? [])
+    const content = text ?? msg.content;
+    const turn = turnFor(content, !!msg.images?.length);
+    const files = msg.attachments ?? [];
+    // A retry sends what was sent. An edit can add a mention or drop one.
+    const again = async () => {
+      const sent = text === undefined ? files : await collectMentions(content, files, mentionSource, false);
+      await run.resend(userMessageId, withModel ?? turn.model, content, turn.useTools, msg.images ?? [], sent, turn.guest);
+    };
+    withGuest(selectedId, turn.who, again())
       .catch((e) => setError(String(e)))
       .finally(loadConversations);
   };
@@ -2288,7 +2370,7 @@ export default function App() {
                   ? `Ask ${profile ? `${profile.name} ` : ""}about ${draftProject.name}…`
                   : profile
                     ? `Ask ${profile.name}…`
-                    : "Ask anything…"
+                    : "Ask anything, or type @ to bring in a file or an assistant"
                 : `Message ${profile?.name ?? modelName(model)}`
         }
         variant={empty ? "home" : "chat"}
@@ -2321,6 +2403,7 @@ export default function App() {
         dropAnywhere
         imagesAllowed={!imagesBlocked}
         commands={slashCommands}
+        mentions={mentionSource}
         suggestion={run.suggestion?.text}
         suggestionNote={run.suggestion?.summary}
         suggesting={run.suggesting}
@@ -3184,7 +3267,7 @@ export default function App() {
               )}
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
-                  <AssistantInk who={profile}>
+                  <AssistantInk who={answering}>
                   {sourceMark(current?.importSource) && (
                     <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
                       {sourceMark(current?.importSource)}
@@ -3196,7 +3279,7 @@ export default function App() {
                     streamingText={run.streamingText}
                     streamingThink={run.streamingThink}
                     streamingModel={run.stepModel ?? model}
-                    streamingSpeaker={profile?.name}
+                    streamingSpeaker={answering?.name}
                     streamingRoute={run.stepRoute}
                     showStreamingModel={run.stepLive}
                     awaiting={run.awaiting}

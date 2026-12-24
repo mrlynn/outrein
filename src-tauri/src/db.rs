@@ -1168,6 +1168,15 @@ pub fn touch_conversation(conn: &Connection, id: &str, model: &str) -> AppResult
     Ok(())
 }
 
+/// Moves a chat to the top of the list without changing its model.
+pub fn touch_updated(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE conversations SET updated_at = ?2 WHERE id = ?1",
+        params![id, now()],
+    )?;
+    Ok(())
+}
+
 /// A chat's title and last model, for naming a branch and crediting a commit.
 pub fn conversation_title_model(
     conn: &Connection,

@@ -530,13 +530,14 @@ export function useAgentRun(conversationId: string | null) {
       newId?: string,
       images: string[] = [],
       attachments: Attachment[] = [],
+      guest?: string,
     ) => {
       const id = newId ?? convRef.current;
       if (!id) return;
       adopt(newId);
       await drive(
         id,
-        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments),
+        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest),
         false,
       );
     },
@@ -556,6 +557,7 @@ export function useAgentRun(conversationId: string | null) {
       useTools: boolean,
       images: string[] = [],
       attachments: Attachment[] = [],
+      guest?: string,
     ) => {
       const id = convRef.current;
       if (!id) return;
@@ -569,7 +571,7 @@ export function useAgentRun(conversationId: string | null) {
       if (convRef.current !== id) return;
       setMessages(rest);
       setSuggestion(null);
-      await send(model, content, useTools, undefined, images, attachments);
+      await send(model, content, useTools, undefined, images, attachments, guest);
     },
     [send],
   );
