@@ -11,6 +11,7 @@ import DownloadIcon from "@mui/icons-material/DownloadRounded";
 import TestIcon from "@mui/icons-material/ScienceOutlined";
 import IndexIcon from "@mui/icons-material/ManageSearchRounded";
 import ProjectIcon from "@mui/icons-material/FolderOutlined";
+import BackupIcon from "@mui/icons-material/SaveAltRounded";
 import ReplayIcon from "@mui/icons-material/ReplayRounded";
 import { api, formatBytes, modelName, type Job } from "../api";
 import { Pip } from "../art/pip/Pip";
@@ -38,6 +39,7 @@ const ICONS: Record<Job["kind"], SvgIconComponent> = {
   project: ProjectIcon,
   quickAsk: ChatIcon,
   replay: ReplayIcon,
+  backup: BackupIcon,
 };
 
 const NOTE = { fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" } as const;

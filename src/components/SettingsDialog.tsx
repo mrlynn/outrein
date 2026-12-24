@@ -1,3 +1,4 @@
+import type { DataFlow } from "../backup/types";
 import { useEffect, useState } from "react";
 import TuneIcon from "@mui/icons-material/TuneRounded";
 import { GeneralSection } from "./GeneralSection";
@@ -61,6 +62,7 @@ interface Props {
   onCliInstalled?: (status: CliStatus) => void;
   onShowWelcome?: () => void;
   onImport?: () => void;
+  onData?: (flow: DataFlow) => void;
 }
 
 const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
@@ -97,7 +99,7 @@ function SectionHeading({ id, children, first }: { id: string; children: string;
   );
 }
 
-export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled, onShowWelcome, onImport }: Props) {
+export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled, onShowWelcome, onImport, onData }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
@@ -283,7 +285,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
         ))}
       </Box>
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
-        {tab === "general" && <GeneralSection onCliInstalled={onCliInstalled} onShowWelcome={onShowWelcome} onImport={onImport} />}
+        {tab === "general" && <GeneralSection onCliInstalled={onCliInstalled} onShowWelcome={onShowWelcome} onImport={onImport} onData={onData} />}
         {tab === "memory" && <MemorySection />}
         {tab === "models" && (
           <>

@@ -18,7 +18,7 @@ use crate::error::{AppError, AppResult};
 pub const WEB_SEARCH_TOOL: &str = "web_search";
 pub const SETTING_WEB_SEARCH: &str = "web_search";
 pub const TAVILY_URL: &str = "https://api.tavily.com/search";
-const TAVILY_ACCOUNT: &str = "web_search.tavily";
+pub const TAVILY_ACCOUNT: &str = "web_search.tavily";
 const BRAVE_URL: &str = "https://api.search.brave.com/res/v1/web/search";
 pub const MAX_RESULTS: u32 = 10;
 const SNIPPET_CHARS: usize = 300;

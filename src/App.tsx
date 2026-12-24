@@ -101,6 +101,11 @@ import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
 import { ImportSheet } from "./import/ImportSheet";
+import { BackupSheet, type BackupApi } from "./backup/BackupSheet";
+import { EarlierData } from "./backup/DataSection";
+import { DataReportDialog } from "./backup/DataReportDialog";
+import { snapshotInterface } from "./backup/interface";
+import { backupName, type DataFlow, type DataReport } from "./backup/types";
 import { sourceMark } from "./import/types";
 import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupItems";
 import { DownloadBar } from "./firstrun/steps";
@@ -218,7 +223,9 @@ type CommandId =
   | "listen"
   | "show-call"
   | "new-assistant"
-  | "import-history";
+  | "import-history"
+  | "back-up"
+  | "restore-backup";
 
 /** Palette entries hidden with Lab and learning. */
 const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
@@ -262,6 +269,23 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (k === "5") return "go-chat";
   return null;
 }
+
+const BACKUP_FILES = [{ name: "Outrein backup", extensions: ["outreinbackup"] }];
+
+const backupApi: BackupApi = {
+  state: api.dataState,
+  pickSave: () => saveDialog({ title: "Save the backup", defaultPath: backupName(), filters: BACKUP_FILES }),
+  pickOpen: async () => {
+    const picked = await openDialog({ multiple: false, title: "Choose an Outrein backup", filters: BACKUP_FILES });
+    return typeof picked === "string" ? picked : null;
+  },
+  save: (path, on) => api.backupSave(path, snapshotInterface(), on),
+  check: api.backupCheck,
+  restore: (path, on) => api.backupRestore(path, snapshotInterface(), on),
+  fresh: (keepModels) => api.startFresh(keepModels, snapshotInterface()),
+  cancel: () => void api.backupCancel(),
+  reveal: (path) => void revealItemInDir(path),
+};
 
 export default function App() {
   const [models, setModels] = useState<ModelEntry[]>([]);
@@ -402,6 +426,15 @@ export default function App() {
   };
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [dataFlow, setDataFlow] = useState<DataFlow | null>(null);
+  const [dataReport, setDataReport] = useState<DataReport | null>(null);
+  useEffect(() => {
+    api.dataReport().then(setDataReport).catch(() => {});
+  }, []);
+  const closeDataReport = () => {
+    setDataReport(null);
+    void api.dataReportSeen().catch(() => {});
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   // A message to scroll to once its chat has loaded, from a search result.
   const [jumpTo, setJumpTo] = useState<string | null>(null);
@@ -1906,6 +1939,8 @@ export default function App() {
     "show-call": openListen,
     "new-assistant": () => setProfilesOpen({ start: "new" }),
     "import-history": () => setImportOpen(true),
+    "back-up": () => setDataFlow("save"),
+    "restore-backup": () => setDataFlow("restore"),
   };
   const labRef = useRef(lab);
   labRef.current = lab;
@@ -2080,6 +2115,9 @@ export default function App() {
       },
       { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
       { id: "a-import", section: "Actions", title: "Import from ChatGPT or Claude…", icon: <DownloadIcon />, keywords: "chatgpt claude export history migrate switch", run: () => setImportOpen(true) },
+      { id: "a-back-up", section: "Actions", title: "Back up Outrein…", icon: <DownloadIcon />, keywords: "backup export save data move mac", run: () => setDataFlow("save") },
+      { id: "a-restore", section: "Actions", title: "Restore from a backup…", icon: <RefreshIcon />, keywords: "backup import data", run: () => setDataFlow("restore") },
+      { id: "a-fresh", section: "Actions", title: "Start fresh…", icon: <RefreshIcon />, keywords: "reset wipe clean new install first run", run: () => setDataFlow("fresh") },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
       { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <EmojiEventsIcon />, keywords: "compare models benchmark", run: newBakeoff },
       {
@@ -2534,6 +2572,14 @@ export default function App() {
           onRefresh={loadModels}
           onUseModel={setModel}
           onOpenSettings={() => openSettings("models")}
+          data={
+            <Box sx={{ mt: 2 }}>
+              <EarlierData quiet />
+              <Button size="small" onClick={() => setDataFlow("restore")} sx={{ color: "var(--oh-label-2)", ml: -0.5 }}>
+                Restore from a backup…
+              </Button>
+            </Box>
+          }
           onBrowse={() => {
             finishWelcome();
             go("explore");
@@ -3762,11 +3808,24 @@ export default function App() {
           setSettingsOpen(false);
           setImportOpen(true);
         }}
+        onData={(flow) => {
+          setSettingsOpen(false);
+          setDataFlow(flow);
+        }}
         onClose={(changed) => {
           setSettingsOpen(false);
           if (changed) loadModels();
           void api.getSleepSettings().then(setSleepSettings).catch(() => {});
           loadCli();
+        }}
+      />
+      <BackupSheet flow={dataFlow} onClose={() => setDataFlow(null)} api={backupApi} />
+      <DataReportDialog
+        report={dataReport}
+        onClose={closeDataReport}
+        onModels={() => {
+          closeDataReport();
+          go("explore");
         }}
       />
       <ImportSheet

@@ -5530,6 +5530,8 @@ mod tests {
             tool_images: std::sync::Mutex::new(HashMap::new()),
             image_engine: crate::imageengine::ImageEngine::new(&std::env::temp_dir()),
             engine_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            backup_cancel: std::sync::atomic::AtomicBool::new(false),
+            _in_use: None,
         }
     }
 

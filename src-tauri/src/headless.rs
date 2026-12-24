@@ -53,6 +53,7 @@ const COMMANDS: &[&str] = &[
     "kits",
     "listen",
     "import",
+    "backup",
     "install-cli",
     "uninstall-cli",
     "art",
@@ -599,6 +600,10 @@ enum Command {
     Listen(ListenCmd),
     /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
     Import(ImportCmd),
+    /// Save everything Outrein keeps to one file, check such a file, or
+    /// restore it. Models and saved keys stay out.
+    #[command(subcommand)]
+    Backup(BackupCmd),
     /// Put `outrein` on PATH as a link to this app. Prints plain status.
     InstallCli {
         /// Install to ~/.local/bin without administrator rights.
@@ -677,6 +682,18 @@ struct ListenCmd {
     /// Transcribe a WAV recording of your own side.
     #[arg(long, value_name = "WAV", conflicts_with = "app")]
     you_file: Option<PathBuf>,
+}
+
+#[derive(Subcommand, Debug)]
+enum BackupCmd {
+    /// Write a backup and check it. What the window keeps for itself, such as
+    /// the appearance, is only in a backup made in the app.
+    Save { path: PathBuf },
+    /// Read a whole backup, compare it with its own list and open its database.
+    Check { path: PathBuf },
+    /// Restore a backup. The data in use is set aside, not deleted: bring it
+    /// back in Settings › General. Quit the app first.
+    Restore { path: PathBuf },
 }
 
 #[derive(Args, Debug)]
@@ -1198,6 +1215,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Kits(_) => "kits",
         Command::Listen(_) => "listen",
         Command::Import(_) => "import",
+        Command::Backup(_) => "backup",
         Command::InstallCli { .. } => "install-cli",
         Command::UninstallCli => "uninstall-cli",
         Command::Art(_) => "art",
@@ -1286,6 +1304,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         Command::Import(cmd) => run_import(state, cmd),
+        Command::Backup(cmd) => run_backup(state, cmd).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::InstallCli { .. } | Command::UninstallCli => {
             Err(AppError::Other("install-cli needs no app data".into()))
@@ -3200,6 +3219,45 @@ fn run_import(state: &AppState, cmd: ImportCmd) -> AppResult<Outcome> {
         |_| {},
     )?;
     Outcome::plain(summary)
+}
+
+async fn run_backup(state: &AppState, cmd: BackupCmd) -> AppResult<Outcome> {
+    use crate::backup::{self, Watch};
+    let mut shown = 0;
+    let mut on = |p: backup::Progress| {
+        let percent = p.done * 100 / p.total.max(1);
+        if percent / 10 != shown {
+            shown = percent / 10;
+            eprintln!("{:?} {percent}%", p.phase);
+        }
+    };
+    let watch = &mut Watch {
+        cancel: &state.backup_cancel,
+        on: &mut on,
+    };
+    let full = |path: PathBuf| std::path::absolute(path);
+    match cmd {
+        BackupCmd::Save { path } => {
+            let models = crate::all_models(state).await;
+            Outcome::plain(backup::save(
+                &state.data_dir,
+                &full(path)?,
+                None,
+                models,
+                watch,
+            )?)
+        }
+        BackupCmd::Check { path } => {
+            Outcome::plain(backup::check(&full(path)?, &state.data_dir, watch)?)
+        }
+        BackupCmd::Restore { path } => {
+            let summary = backup::switch::restore(&state.data_dir, &full(path)?, None, watch)?;
+            eprintln!(
+                "Ready. The next time Outrein or an outrein command starts, it uses this backup."
+            );
+            Outcome::plain(summary)
+        }
+    }
 }
 
 async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Outcome> {

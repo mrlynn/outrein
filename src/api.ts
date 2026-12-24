@@ -3,6 +3,7 @@ import type { NewsSettings, NewsFeed } from "./morning/news";
 import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { ImportOptions, ImportPreview, ImportProgress, ImportSummary } from "./import/types";
+import type { BackupProgress, BackupSummary, DataReport, DataState } from "./backup/types";
 import type { TokenLens } from "./tokens/lens";
 import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
@@ -527,7 +528,7 @@ export interface Job {
     | "chat" | "goal" | "ratchet" | "sleep" | "call"
     | "download" | "imageDownload" | "listenDownload"
     | "kits" | "probes" | "lab" | "bakeoff" | "recall" | "prove" | "fitness"
-    | "index" | "measure" | "project" | "quickAsk" | "replay";
+    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup";
   title: string;
   /** What it is on at the moment. */
   detail: string;
@@ -4039,6 +4040,33 @@ export const api = {
     channel.onmessage = onProgress;
     return invoke<ImportSummary>("run_import", { path, options, onProgress: channel });
   },
+  dataState: () => invoke<DataState>("data_state"),
+  backupSave: (path: string, kept: Record<string, string>, onProgress: (p: BackupProgress) => void) => {
+    const channel = new Channel<BackupProgress>();
+    channel.onmessage = onProgress;
+    return invoke<BackupSummary>("backup_save", { path, interface: kept, onProgress: channel });
+  },
+  backupCheck: (path: string, onProgress: (p: BackupProgress) => void) => {
+    const channel = new Channel<BackupProgress>();
+    channel.onmessage = onProgress;
+    return invoke<BackupSummary>("backup_check", { path, onProgress: channel });
+  },
+  backupCancel: () => invoke<void>("backup_cancel"),
+  /** Closes the app when it is done. */
+  backupRestore: (path: string, kept: Record<string, string>, onProgress: (p: BackupProgress) => void) => {
+    const channel = new Channel<BackupProgress>();
+    channel.onmessage = onProgress;
+    return invoke<void>("backup_restore", { path, interface: kept, onProgress: channel });
+  },
+  /** Closes the app when it is done. */
+  startFresh: (keepModels: boolean, kept: Record<string, string>) => invoke<void>("start_fresh", { keepModels, interface: kept }),
+  /** Closes the app when it is done. */
+  bringBackData: (id: string, kept: Record<string, string>) => invoke<void>("bring_back_data", { id, interface: kept }),
+  forgetData: (id: string) => invoke<void>("forget_data", { id }),
+  dataInterface: () => invoke<Record<string, string> | null>("data_interface"),
+  dataInterfaceDone: () => invoke<void>("data_interface_done"),
+  dataReport: () => invoke<DataReport | null>("data_report"),
+  dataReportSeen: () => invoke<void>("data_report_seen"),
 };
 
 export function formatBytes(n: number): string {

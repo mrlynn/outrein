@@ -76,6 +76,7 @@ import { DreamJournal } from "./components/DreamJournal";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { SleepSection } from "./components/SleepSection";
 import { ImportSheet } from "./import/ImportSheet";
+import { BackupPreview } from "./backup/preview";
 import { PREVIEW_CHATGPT, SUMMARY_CHATGPT } from "./import/fixture";
 import { RunDebugger } from "./components/RunDebugger";
 import { TRAIL_RUN, TRAIL_TRACE } from "./runs/trailFixture";
@@ -1913,6 +1914,14 @@ type Screen =
   | "cli-installed"
   | "import"
   | "import-preview"
+  | "backup"
+  | "backup-progress"
+  | "backup-saved"
+  | "backup-restore"
+  | "backup-fresh"
+  | "backup-fresh-locked"
+  | "backup-report"
+  | "backup-settings"
   | "import-progress"
   | "import-done"
   | "import-error";
@@ -2086,6 +2095,14 @@ function screenFromHash(): Screen {
     case "cli-installed":
     case "import":
     case "import-preview":
+    case "backup":
+    case "backup-progress":
+    case "backup-saved":
+    case "backup-restore":
+    case "backup-fresh":
+    case "backup-fresh-locked":
+    case "backup-report":
+    case "backup-settings":
     case "import-progress":
     case "import-done":
     case "import-error":
@@ -2175,6 +2192,14 @@ function screenFromHash(): Screen {
     case "cli-installed":
     case "import":
     case "import-preview":
+    case "backup":
+    case "backup-progress":
+    case "backup-saved":
+    case "backup-restore":
+    case "backup-fresh":
+    case "backup-fresh-locked":
+    case "backup-report":
+    case "backup-settings":
     case "import-progress":
     case "import-done":
     case "import-error":
@@ -2307,6 +2332,14 @@ function sectionFor(screen: Screen): Section {
     case "cli-installed":
     case "import":
     case "import-preview":
+    case "backup":
+    case "backup-progress":
+    case "backup-saved":
+    case "backup-restore":
+    case "backup-fresh":
+    case "backup-fresh-locked":
+    case "backup-report":
+    case "backup-settings":
     case "import-progress":
     case "import-done":
     case "import-error":
@@ -2391,6 +2424,14 @@ function sectionFor(screen: Screen): Section {
     case "sleep-settings":
     case "import":
     case "import-preview":
+    case "backup":
+    case "backup-progress":
+    case "backup-saved":
+    case "backup-restore":
+    case "backup-fresh":
+    case "backup-fresh-locked":
+    case "backup-report":
+    case "backup-settings":
     case "import-progress":
     case "import-done":
     case "import-error":
@@ -4605,6 +4646,7 @@ function PreviewScreens() {
             errorText={screen === "import-error" ? "This zip does not look like a ChatGPT or Claude export." : undefined}
           />
         )}
+        {screen.startsWith("backup") && <BackupPreview screen={screen} />}
         {screen === "cli-installed" && (
           <CliSheet
             open

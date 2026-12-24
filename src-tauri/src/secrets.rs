@@ -6,8 +6,48 @@
 //! service `com.outrein.app`. Elsewhere (Linux builds for development and
 //! CI) they go to `secrets.json` in the data folder, readable only by the
 //! user. Tests use a map in memory, so they never touch either.
+//!
+//! The Keychain is one for all of a person's data folders. So a folder made by
+//! Start fresh (backup/switch.rs) has a file, [`SCOPE_FILE`], whose text goes
+//! in front of its account names. It starts without keys, and what is saved or
+//! deleted there never reaches the keys of the data that was set aside.
+
+use std::path::Path;
+use std::sync::Mutex;
 
 use crate::error::AppResult;
+
+/// In a data folder: what sets its keys apart. Missing in the first one.
+pub const SCOPE_FILE: &str = "key-scope";
+
+static SCOPE: Mutex<Option<String>> = Mutex::new(None);
+
+/// The scope of a data folder, if it has one.
+pub fn scope_of(data_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(data_dir.join(SCOPE_FILE))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Uses `data_dir`'s keys from here on.
+pub fn open_scope(data_dir: &Path) {
+    // Tests share one process, and with it one scope.
+    if !cfg!(test) {
+        *SCOPE.lock().unwrap() = scope_of(data_dir);
+    }
+}
+
+fn scoped(scope: Option<&str>, account: &str) -> String {
+    match scope {
+        Some(scope) => format!("{scope}/{account}"),
+        None => account.into(),
+    }
+}
+
+fn here(account: &str) -> String {
+    scoped(SCOPE.lock().unwrap().as_deref(), account)
+}
 
 #[cfg_attr(any(test, not(target_os = "macos")), allow(dead_code))]
 pub const SERVICE: &str = "com.outrein.app";
@@ -28,15 +68,20 @@ pub fn mcp_account(server_id: &str) -> String {
 }
 
 pub fn set(account: &str, value: &str) -> AppResult<()> {
-    store::set(account, value)
+    store::set(&here(account), value)
 }
 
 pub fn get(account: &str) -> Option<String> {
-    store::get(account)
+    store::get(&here(account))
+}
+
+/// A key of another data folder.
+pub fn get_in(scope: Option<&str>, account: &str) -> Option<String> {
+    store::get(&scoped(scope, account))
 }
 
 pub fn delete(account: &str) {
-    store::delete(account)
+    store::delete(&here(account))
 }
 
 #[cfg(test)]
