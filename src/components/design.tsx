@@ -6,8 +6,10 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type Ref,
+  type RefObject,
 } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box, InputBase, Typography } from "@mui/material";
 import { PipScene } from "../art/PipScene";
 import { cssVar, icon, layout, radius, space, typeScale } from "../design/tokens";
 
@@ -36,7 +38,7 @@ export function Card({
   );
 }
 
-/** A section label: small caps, quiet ink, optional trailing action. */
+/** A section label: sentence case, quiet ink, optional trailing action. */
 export function SectionHeader({
   children,
   action,
@@ -129,6 +131,171 @@ export function ContentColumn({
   return (
     <Box sx={{ maxWidth: width, width: "100%", mx: "auto", px: { xs: 3, sm: 5 }, ...sx }}>
       {children}
+    </Box>
+  );
+}
+
+/** Quiet search field used on Activity, Memory, and Shared recipes. ⌘F focuses it. */
+export function SearchField({
+  value,
+  onChange,
+  placeholder,
+  label,
+  inputRef,
+  maxWidth = 420,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  label: string;
+  inputRef?: Ref<HTMLInputElement>;
+  maxWidth?: number | string;
+}) {
+  return (
+    <InputBase
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      inputRef={inputRef}
+      inputProps={{ "aria-label": label, "data-page-search": "" }}
+      sx={{
+        width: "100%",
+        maxWidth,
+        mb: 1.5,
+        px: `${space[3]}px`,
+        py: `${space[2]}px`,
+        fontSize: typeScale.body,
+        borderRadius: `${radius.sm}px`,
+        border: `0.5px solid ${cssVar.separator}`,
+        bgcolor: cssVar.elevated,
+        color: cssVar.label,
+        "&:hover": { borderColor: cssVar.label3 },
+        "&:focus-within": { outline: `3px solid ${cssVar.accentRing}` },
+      }}
+    />
+  );
+}
+
+/** Focus the page search field on ⌘F / Ctrl+F. */
+export function usePageSearch(ref: RefObject<HTMLInputElement | null>) {
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      event.stopPropagation();
+      ref.current?.focus();
+      ref.current?.select();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [ref]);
+}
+
+/** Move focus between `[data-row]` items inside the nearest `[data-rows]`. */
+export function moveRowFocus(current: HTMLElement, key: string): boolean {
+  if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return false;
+  const rows = [...(current.closest("[data-rows]")?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+  if (!rows.length) return false;
+  const index = rows.indexOf(current);
+  const next =
+    key === "Home" ? rows[0] : key === "End" ? rows[rows.length - 1] : rows[index + (key === "ArrowDown" ? 1 : -1)];
+  if (!next) return false;
+  next.focus();
+  return true;
+}
+
+/** A list row: hover, pressed, and a keyboard focus ring. */
+export function ListRow({
+  children,
+  onOpen,
+  label,
+}: {
+  children: ReactNode;
+  onOpen?: () => void;
+  label?: string;
+}) {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (moveRowFocus(event.currentTarget, event.key)) {
+      event.preventDefault();
+      return;
+    }
+    if (onOpen && (event.key === "Enter" || event.key === " ")) {
+      if ((event.target as HTMLElement).closest("button, a, input, textarea")) return;
+      event.preventDefault();
+      onOpen();
+    }
+  };
+  return (
+    <Box
+      component="li"
+      data-row
+      tabIndex={0}
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      sx={{
+        display: "flex",
+        alignItems: "flex-start",
+        flexWrap: "wrap",
+        gap: `${space[2]}px ${space[3]}px`,
+        px: `${space[3]}px`,
+        py: `${space[3]}px`,
+        borderRadius: `${radius.sm}px`,
+        "&:hover": { bgcolor: cssVar.fill },
+        "&:active": { bgcolor: cssVar.fill2 },
+        "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}`, outlineOffset: -2 },
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/** Compact status mark: quiet, waiting, failed, or selected. */
+export function StatusPill({
+  children,
+  tone = "quiet",
+}: {
+  children: ReactNode;
+  tone?: "quiet" | "lamp" | "danger" | "accent";
+}) {
+  const color =
+    tone === "lamp" ? cssVar.lamp : tone === "danger" ? cssVar.red : tone === "accent" ? cssVar.accent : cssVar.label2;
+  const wash =
+    tone === "lamp"
+      ? "color-mix(in srgb, var(--oh-lamp) 14%, transparent)"
+      : tone === "danger"
+        ? "color-mix(in srgb, var(--oh-red) 14%, transparent)"
+        : tone === "accent"
+          ? cssVar.accentSoft
+          : cssVar.fill;
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        height: 22,
+        px: `${space[2]}px`,
+        borderRadius: `${radius.xs}px`,
+        fontSize: typeScale.caption,
+        fontWeight: 600,
+        lineHeight: 1,
+        color,
+        bgcolor: wash,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/** Reserved loading block so a list does not jump when data arrives. */
+export function LoadingState({ label }: { label: string }) {
+  return (
+    <Box role="status" aria-live="polite" sx={{ py: 8, px: 2, textAlign: "center", minHeight: 220 }}>
+      <Typography sx={{ fontSize: typeScale.body, color: cssVar.label2 }}>{label}</Typography>
     </Box>
   );
 }

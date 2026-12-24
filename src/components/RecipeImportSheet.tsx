@@ -3,7 +3,8 @@ import { Box, Button, Dialog, Typography } from "@mui/material";
 import LockIcon from "@mui/icons-material/LockOutlined";
 import { recipeIcon } from "./RecipesGallery";
 import { RecipeStageProgress } from "./RecipeStageProgress";
-import { radius, space, typeScale } from "../design/tokens";
+import { ErrorState, LoadingState, SectionHeader } from "./design";
+import { cssVar, icon, radius, space, typeScale } from "../design/tokens";
 import { plainStageLabel, recipeStages, recipeSummary } from "../recipes/guide";
 import type { CollisionChoice, RecipeSharePreview } from "../recipes/share";
 import { privacySummary } from "../recipes/privacy";
@@ -97,35 +98,33 @@ export function RecipeImportSheet({
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="recipe-import-title">
       <Box sx={{ p: `${space[5]}px`, display: "flex", flexDirection: "column", gap: 2 }}>
         <Box>
-          <Typography id="recipe-import-title" component="h2" sx={{ fontSize: typeScale.title2, fontWeight: 700 }}>
+          <Typography id="recipe-import-title" component="h2" sx={{ fontSize: typeScale.title2, fontWeight: 600 }}>
             Import recipe
           </Typography>
-          <Typography sx={{ mt: 0.75, fontSize: typeScale.small, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+          <Typography sx={{ mt: 0.75, fontSize: typeScale.small, color: cssVar.label2, lineHeight: 1.45 }}>
             Check what this recipe will do before you add it. Nothing from the file is run.
           </Typography>
         </Box>
 
-        {error && (
-          <Typography role="alert" sx={{ fontSize: typeScale.small, color: "var(--oh-red)", lineHeight: 1.45 }}>
-            {error}
-          </Typography>
-        )}
+        {error && <ErrorState>{error}</ErrorState>}
 
-        {!preview && !error && (
+        {busy && !preview && <LoadingState label="Reading the recipe…" />}
+
+        {!preview && !error && !busy && (
           <Box
             sx={{
-              border: "1.5px dashed var(--oh-separator)",
+              border: `1.5px dashed ${cssVar.separator}`,
               borderRadius: `${radius.lg}px`,
               p: 3,
               textAlign: "center",
-              bgcolor: "var(--oh-fill)",
+              bgcolor: cssVar.fill,
             }}
           >
             <Typography sx={{ fontSize: typeScale.body, fontWeight: 600, mb: 0.5 }}>Choose a recipe file</Typography>
-            <Typography sx={{ fontSize: typeScale.small, color: "var(--oh-label-2)", mb: 2 }}>
+            <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mb: 2 }}>
               A .outrein-recipe file, or drop one on the window.
             </Typography>
-            <Button variant="contained" onClick={() => void choose()} disabled={busy} sx={{ textTransform: "none" }}>
+            <Button variant="contained" onClick={() => void choose()} disabled={busy}>
               Choose a file…
             </Button>
           </Box>
@@ -139,34 +138,45 @@ export function RecipeImportSheet({
                 sx={{
                   width: 40,
                   height: 40,
-                  borderRadius: "12px",
-                  bgcolor: "var(--oh-accent-soft)",
-                  color: "var(--oh-accent)",
+                  borderRadius: `${radius.sm}px`,
+                  bgcolor: cssVar.accentSoft,
+                  color: cssVar.accent,
                   display: "grid",
                   placeItems: "center",
                   flexShrink: 0,
                 }}
               >
-                <Icon sx={{ fontSize: 22 }} />
+                <Icon sx={{ fontSize: icon.lg }} />
               </Box>
               <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography sx={{ fontSize: 20, fontWeight: 650, letterSpacing: "-0.02em" }}>{recipe.name}</Typography>
-                <Typography sx={{ fontSize: 14.5, color: "var(--oh-label-2)", mt: 0.35, lineHeight: 1.45 }}>
+                <Typography
+                  sx={{
+                    fontSize: typeScale.title2,
+                    fontWeight: 600,
+                    letterSpacing: "-0.02em",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {recipe.name}
+                </Typography>
+                <Typography sx={{ fontSize: typeScale.body, color: cssVar.label2, mt: 0.35, lineHeight: 1.45 }}>
                   {recipeSummary(recipe)}
                 </Typography>
               </Box>
               {recipe.privacy.localOnly && (
-                <LockIcon sx={{ fontSize: 16, color: "var(--oh-label-3)", mt: 0.6 }} titleAccess="Stays on this Mac" />
+                <LockIcon sx={{ fontSize: icon.sm, color: cssVar.label2, mt: 0.6 }} titleAccess="Stays on this Mac" />
               )}
             </Box>
 
             <Box>
-              <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.75 }}>Stages</Typography>
+              <SectionHeader>Stages</SectionHeader>
               <RecipeStageProgress stages={stages} label={`${recipe.name} stages`} />
               <Box component="ol" sx={{ m: 0, mt: 1, pl: 2.25, display: "flex", flexDirection: "column", gap: 0.6 }}>
                 {stages.map((stage) => (
-                  <Box component="li" key={stage.id} sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.4 }}>
-                    <Box component="span" sx={{ color: "var(--oh-label)", fontWeight: 600 }}>
+                  <Box component="li" key={stage.id} sx={{ fontSize: typeScale.small, color: cssVar.label2, lineHeight: 1.4 }}>
+                    <Box component="span" sx={{ color: cssVar.label, fontWeight: 600 }}>
                       {plainStageLabel(stage.label)}
                     </Box>
                     {stage.summary ? ` · ${stage.summary}` : ""}
@@ -176,27 +186,27 @@ export function RecipeImportSheet({
             </Box>
 
             <Box>
-              <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Tools</Typography>
-              <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
+              <SectionHeader>Tools</SectionHeader>
+              <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, lineHeight: 1.45 }}>
                 {toolsLine(tools)}
               </Typography>
             </Box>
 
             <Box>
-              <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Privacy</Typography>
-              <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{privacySummary(recipe.privacy)}</Typography>
+              <SectionHeader>Privacy</SectionHeader>
+              <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, lineHeight: 1.45 }}>{privacySummary(recipe.privacy)}</Typography>
             </Box>
 
             {collision && (
               <Box
                 role="region"
                 aria-label="Recipe already here"
-                sx={{ p: 1.5, borderRadius: `${radius.md}px`, bgcolor: "var(--oh-fill)" }}
+                sx={{ p: 1.5, borderRadius: `${radius.md}px`, bgcolor: cssVar.fill }}
               >
-                <Typography sx={{ fontSize: 14.5, fontWeight: 600 }}>
+                <Typography sx={{ fontSize: typeScale.body, fontWeight: 600 }}>
                   {collision.existingName} is already here.
                 </Typography>
-                <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)", mt: 0.4, lineHeight: 1.45 }}>
+                <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mt: 0.4, lineHeight: 1.45 }}>
                   {collision.canReplace
                     ? "Replace the copy you own, or keep both. Keeping both gives the new recipe a fresh id."
                     : "Built-in recipes stay as they are. Keep both to add a copy you own."}
@@ -207,21 +217,19 @@ export function RecipeImportSheet({
         )}
 
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, flexWrap: "wrap" }}>
-          <Button onClick={onClose} sx={{ textTransform: "none" }}>
-            Cancel
-          </Button>
+          <Button onClick={onClose}>Cancel</Button>
           {recipe && collision && collision.canReplace && (
-            <Button onClick={() => void install("replace")} disabled={busy} sx={{ textTransform: "none" }}>
+            <Button onClick={() => void install("replace")} disabled={busy}>
               Replace
             </Button>
           )}
           {recipe && collision && (
-            <Button variant="contained" onClick={() => void install("keepBoth")} disabled={busy} sx={{ textTransform: "none", borderRadius: "10px" }}>
+            <Button variant="contained" onClick={() => void install("keepBoth")} disabled={busy}>
               Keep both
             </Button>
           )}
           {recipe && !collision && (
-            <Button variant="contained" onClick={() => void install(null)} disabled={busy} sx={{ textTransform: "none", borderRadius: "10px" }}>
+            <Button variant="contained" onClick={() => void install(null)} disabled={busy}>
               Add to my recipes
             </Button>
           )}

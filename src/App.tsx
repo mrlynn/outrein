@@ -2138,6 +2138,12 @@ export default function App() {
     "focus-composer": focusComposer,
     "search-all": () => setSearchOpen(true),
     find: () => {
+      const page = document.querySelector<HTMLInputElement>("[data-page-search]");
+      if (page) {
+        page.focus();
+        page.select();
+        return;
+      }
       setSidebarOpen(true);
       setTimeout(() => searchRef.current?.focus(), 50);
     },

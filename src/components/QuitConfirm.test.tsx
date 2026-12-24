@@ -16,4 +16,11 @@ describe("Quit confirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Quit" }));
     expect(onQuit).toHaveBeenCalled();
   });
+
+  it("keeps working when Escape closes the sheet", async () => {
+    const onStay = vi.fn();
+    render(<QuitConfirm jobs={QUIT_JOBS} onStay={onStay} onQuit={() => {}} />);
+    await userEvent.keyboard("{Escape}");
+    expect(onStay).toHaveBeenCalled();
+  });
 });

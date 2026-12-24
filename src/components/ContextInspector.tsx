@@ -1,9 +1,10 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Box, Button, Collapse, IconButton, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import ExpandIcon from "@mui/icons-material/ChevronRightRounded";
 import { api, type ContextPart, type ContextRecord } from "../api";
-import { cssVar, radius, space, typeScale } from "../design/tokens";
+import { EmptyState } from "./design";
+import { cssVar, icon, motion, radius, space, typeScale } from "../design/tokens";
 import { chipLabel, formatTokens } from "../ui/contextTokens";
 
 const KIND_LABEL: Record<string, string> = {
@@ -63,22 +64,34 @@ function PartRow({
           width: "100%",
           py: 1,
           cursor: "pointer",
+          borderRadius: `${radius.xs}px`,
+          "&:hover": { bgcolor: cssVar.fill },
           "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}`, outlineOffset: 2 },
         }}
       >
         <ExpandIcon
           sx={{
-            fontSize: 18,
-            color: cssVar.label3,
+            fontSize: icon.md,
+            color: cssVar.label2,
+            flexShrink: 0,
             transform: open ? "rotate(90deg)" : "none",
-            transition: "transform 120ms cubic-bezier(0.2, 0.9, 0.3, 1)",
+            transition: `transform ${motion.shortest}ms ${motion.easeOut}`,
+            "@media (prefers-reduced-motion: reduce)": { transition: "none" },
           }}
         />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography sx={{ fontSize: typeScale.small, color: part.dropped ? cssVar.label3 : cssVar.label }}>
+          <Typography
+            sx={{
+              fontSize: typeScale.small,
+              color: part.dropped ? cssVar.label2 : cssVar.label,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
             {part.label}
           </Typography>
-          <Typography sx={{ fontSize: typeScale.caption, color: cssVar.label3 }}>
+          <Typography sx={{ fontSize: typeScale.caption, color: cssVar.label2 }}>
             {KIND_LABEL[part.kind] ?? part.kind}
             {part.reason ? ` · ${part.reason}` : ""}
           </Typography>
@@ -92,8 +105,17 @@ function PartRow({
             />
           </Box>
         </Box>
-        <Typography sx={{ fontSize: typeScale.caption, color: cssVar.label2, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
-          {part.dropped ? "left out" : formatTokens(part.tokens)}
+        <Typography
+          sx={{
+            fontSize: typeScale.caption,
+            color: cssVar.label2,
+            fontVariantNumeric: "tabular-nums",
+            flexShrink: 0,
+            minWidth: 44,
+            textAlign: "right",
+          }}
+        >
+          {part.dropped ? "Left out" : formatTokens(part.tokens)}
         </Typography>
       </Box>
       <Collapse in={open}>
@@ -104,6 +126,7 @@ function PartRow({
               sx={{
                 m: 0,
                 whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
                 fontFamily: "inherit",
                 fontSize: typeScale.small,
                 color: cssVar.label2,
@@ -184,12 +207,13 @@ export function ContextChipButton({
         alignItems: "center",
         height: 26,
         px: 0.75,
-        borderRadius: `${radius.xs}px`,
-        color: cssVar.label3,
+        borderRadius: `${radius.sm}px`,
+        color: cssVar.label2,
         fontSize: typeScale.caption,
         fontVariantNumeric: "tabular-nums",
         cursor: "pointer",
-        "&:hover": { bgcolor: cssVar.fill, color: cssVar.label2 },
+        "&:hover": { bgcolor: cssVar.fill, color: cssVar.label },
+        "&:active": { bgcolor: cssVar.fill2 },
         "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}` },
       }}
     >
@@ -214,24 +238,33 @@ export function ContextInspector({
     record.parts.reduce((n, p) => n + p.tokens, 0),
     1,
   );
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
+    previous.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      previous.current?.focus();
+    };
   }, [onClose]);
 
   return (
     <Box
       role="dialog"
+      aria-modal="true"
       aria-labelledby="seen-title"
       sx={{
         position: "absolute",
         top: 0,
         right: 0,
         bottom: 0,
-        width: { xs: "100%", sm: 380 },
+        width: { xs: "100%", md: 380 },
         bgcolor: cssVar.elevated,
         boxShadow: cssVar.shadowPop,
         borderLeft: `0.5px solid ${cssVar.separator}`,
@@ -241,7 +274,7 @@ export function ContextInspector({
       }}
     >
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, px: `${space[4]}px`, pt: `${space[4]}px`, pb: `${space[3]}px` }}>
-        <Box sx={{ flex: 1 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography id="seen-title" sx={{ fontSize: typeScale.callout, fontWeight: 600 }}>
             What the model saw
           </Typography>
@@ -251,14 +284,18 @@ export function ContextInspector({
             {record.truncated ? " · the server truncated the prompt" : ""}
           </Typography>
         </Box>
-        <IconButton aria-label="Close" onClick={onClose} size="small">
-          <CloseIcon sx={{ fontSize: 18 }} />
+        <IconButton ref={closeRef} aria-label="Close" onClick={onClose} size="small">
+          <CloseIcon sx={{ fontSize: icon.md }} />
         </IconButton>
       </Box>
       <Box sx={{ flex: 1, overflow: "auto", px: `${space[4]}px`, pb: `${space[4]}px` }}>
-        {record.parts.map((part, i) => (
-          <PartRow key={`${part.hash}-${i}`} part={part} total={total} conversationId={conversationId} onOpenMemory={onOpenMemory} />
-        ))}
+        {record.parts.length === 0 ? (
+          <EmptyState title="Nothing recorded" body="This answer has no saved prompt parts to show." />
+        ) : (
+          record.parts.map((part, i) => (
+            <PartRow key={`${part.hash}-${i}`} part={part} total={total} conversationId={conversationId} onOpenMemory={onOpenMemory} />
+          ))
+        )}
       </Box>
     </Box>
   );

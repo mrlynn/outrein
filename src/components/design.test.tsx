@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { Card, EmptyState, ErrorState, FilterChip, SectionHeader, SplitPane, Toolbar } from "./design";
+import { Card, EmptyState, ErrorState, FilterChip, ListRow, LoadingState, SearchField, SectionHeader, SplitPane, StatusPill, Toolbar } from "./design";
 
 describe("design primitives", () => {
   it("renders a card, a section header, and an empty state", () => {
@@ -44,6 +44,26 @@ describe("design primitives", () => {
       </div>,
     );
     expect(screen.getByRole("separator", { name: "Resize list" }).getAttribute("aria-valuenow")).toBe("400");
+  });
+
+  it("renders search, a row, a status pill, and a loading state", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <>
+        <SearchField value="" onChange={onChange} placeholder="Search activity" label="Search activity" />
+        <ul>
+          <ListRow label="A running job">Running</ListRow>
+        </ul>
+        <StatusPill tone="danger">Failed</StatusPill>
+        <LoadingState label="Loading activity…" />
+      </>,
+    );
+    await user.type(screen.getByRole("textbox", { name: "Search activity" }), "q");
+    expect(onChange).toHaveBeenCalled();
+    expect(screen.getByRole("listitem", { name: "A running job" })).toBeTruthy();
+    expect(screen.getByText("Failed")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Loading activity");
   });
 
   it("resizes the list pane from the keyboard", async () => {

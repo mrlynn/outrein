@@ -111,6 +111,14 @@ describe("What the model saw", () => {
     expect(onOpenMemory).toHaveBeenCalledWith("m-metric");
   });
 
+  it("closes with Escape", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<ContextInspector record={record} conversationId="c1" onClose={onClose} />);
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it("puts the chip under an assistant answer", async () => {
     const user = userEvent.setup();
     const onOpenSeen = vi.fn();

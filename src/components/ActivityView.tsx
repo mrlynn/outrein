@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Box, Button, IconButton, InputBase, LinearProgress, Tooltip, Typography } from "@mui/material";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Box, Button, IconButton, LinearProgress, Tooltip, Typography } from "@mui/material";
 import StopIcon from "@mui/icons-material/StopRounded";
 import { api, modelName, type ActivityFeed, type ActivityNeed, type ActivityRecord, type Job } from "../api";
-import { EmptyState, FilterChip, SectionHeader, Toolbar } from "./design";
+import { EmptyState, ErrorState, FilterChip, ListRow, LoadingState, SearchField, SectionHeader, StatusPill, Toolbar, usePageSearch } from "./design";
 import { Page } from "./learn";
-import { cssVar, typeScale } from "../design/tokens";
+import { cssVar, icon, typeScale } from "../design/tokens";
 import { howFar, howLong } from "../ui/activity";
 import { duration, EMPTY_FEED, filterFeed, groupByDay, outcomeLabel, type KindFilter } from "../ui/activityFeed";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
+const TITLE = {
+  fontSize: typeScale.body,
+  lineHeight: 1.35,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+} as const;
 
 const FILTERS: { id: KindFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -19,22 +26,9 @@ const FILTERS: { id: KindFilter; label: string }[] = [
   { id: "other", label: "Other" },
 ];
 
-function RowShell({ children }: { children: ReactNode }) {
+function RowActions({ children }: { children: ReactNode }) {
   return (
-    <Box
-      component="li"
-      sx={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 1.25,
-        px: 1.5,
-        py: 1.25,
-        borderRadius: "12px",
-        "&:hover": { bgcolor: "var(--oh-fill)" },
-      }}
-    >
-      {children}
-    </Box>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0, ml: "auto" }}>{children}</Box>
   );
 }
 
@@ -50,9 +44,9 @@ function RunningRow({
   const far = howFar(job);
   const facts = [job.model && modelName(job.model), howLong(job.startedAt), job.terminal && "from Terminal"].filter(Boolean).join(" · ");
   return (
-    <RowShell>
+    <ListRow label={job.title} onOpen={() => onOpen(job)}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 15, lineHeight: 1.35 }}>{job.title}</Typography>
+        <Typography sx={TITLE}>{job.title}</Typography>
         {(job.state === "stopping" || job.detail) && (
           <Typography sx={NOTE}>{job.state === "stopping" ? "Stopping…" : job.detail}</Typography>
         )}
@@ -62,26 +56,34 @@ function RunningRow({
               variant="determinate"
               value={Math.min(100, (job.done! / job.total!) * 100)}
               aria-label={`${job.title}: ${far}`}
-              sx={{ flex: 1, height: 4, borderRadius: 2 }}
+              sx={{
+                flex: 1,
+                height: 4,
+                borderRadius: 2,
+                bgcolor: cssVar.fill2,
+                "& .MuiLinearProgress-bar": { bgcolor: cssVar.accent },
+              }}
             />
             <Typography sx={{ ...NOTE, fontVariantNumeric: "tabular-nums" }}>{far}</Typography>
           </Box>
         )}
         {facts && <Typography sx={NOTE}>{facts}</Typography>}
       </Box>
-      <Button size="small" onClick={() => onOpen(job)}>
-        Open
-      </Button>
-      {job.canStop && (
-        <Tooltip title="Stop">
-          <span>
-            <IconButton size="small" aria-label={`Stop ${job.title}`} disabled={job.state === "stopping"} onClick={() => onStop(job)}>
-              <StopIcon sx={{ fontSize: 20 }} />
-            </IconButton>
-          </span>
-        </Tooltip>
-      )}
-    </RowShell>
+      <RowActions>
+        <Button size="small" onClick={() => onOpen(job)}>
+          Open
+        </Button>
+        {job.canStop && (
+          <Tooltip title="Stop">
+            <span>
+              <IconButton size="small" aria-label={`Stop ${job.title}`} disabled={job.state === "stopping"} onClick={() => onStop(job)}>
+                <StopIcon sx={{ fontSize: icon.md }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+        )}
+      </RowActions>
+    </ListRow>
   );
 }
 
@@ -101,35 +103,37 @@ function NeedRow({
   onResume: (item: ActivityNeed) => void;
 }) {
   return (
-    <RowShell>
+    <ListRow label={item.title} onOpen={() => onOpen(item)}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 15, lineHeight: 1.35 }}>{item.title}</Typography>
-        <Typography sx={{ ...NOTE, color: "var(--oh-lamp)", fontWeight: 600 }}>{item.detail}</Typography>
+        <Typography sx={TITLE}>{item.title}</Typography>
+        <Typography sx={{ ...NOTE, color: cssVar.lamp, fontWeight: 600 }}>{item.detail}</Typography>
       </Box>
-      {item.action === "allow" && item.askId && (
-        <>
-          <Button size="small" variant="contained" onClick={() => onAllow(item)}>
-            Allow
+      <RowActions>
+        {item.action === "allow" && item.askId && (
+          <>
+            <Button size="small" variant="contained" onClick={() => onAllow(item)}>
+              Allow
+            </Button>
+            <Button size="small" onClick={() => onDeny(item)}>
+              Deny
+            </Button>
+          </>
+        )}
+        {item.action === "approve" && (
+          <Button size="small" variant="contained" onClick={() => onApprove(item)}>
+            Approve
           </Button>
-          <Button size="small" onClick={() => onDeny(item)}>
-            Deny
+        )}
+        {item.action === "resume" && (
+          <Button size="small" variant="contained" onClick={() => onResume(item)}>
+            Resume
           </Button>
-        </>
-      )}
-      {item.action === "approve" && (
-        <Button size="small" variant="contained" onClick={() => onApprove(item)}>
-          Approve
+        )}
+        <Button size="small" onClick={() => onOpen(item)}>
+          Open
         </Button>
-      )}
-      {item.action === "resume" && (
-        <Button size="small" variant="contained" onClick={() => onResume(item)}>
-          Resume
-        </Button>
-      )}
-      <Button size="small" onClick={() => onOpen(item)}>
-        Open
-      </Button>
-    </RowShell>
+      </RowActions>
+    </ListRow>
   );
 }
 
@@ -143,25 +147,38 @@ function DoneRow({
   onRetry: (item: ActivityRecord) => void;
 }) {
   const failed = item.outcome === "failed" || item.outcome === "interrupted";
-  const facts = [outcomeLabel(item), duration(item.startedAt, item.endedAt), item.model && modelName(item.model)].filter(Boolean).join(" · ");
+  const outcome = outcomeLabel(item);
+  const detail = failed ? item.reason || item.summary : item.summary;
+  const facts = [
+    item.outcome === "interrupted" ? "Stopped" : outcome,
+    duration(item.startedAt, item.endedAt),
+    item.model && modelName(item.model),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <RowShell>
+    <ListRow label={item.title} onOpen={() => onOpen(item)}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 15, lineHeight: 1.35 }}>{item.title}</Typography>
-        <Typography sx={{ ...NOTE, ...(failed && { color: "var(--oh-red)" }) }}>
-          {failed ? item.reason || item.summary : item.summary}
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+          <Typography sx={{ ...TITLE, flex: 1 }}>{item.title}</Typography>
+          {failed && <StatusPill tone="danger">{item.outcome === "interrupted" ? "Stopped" : "Failed"}</StatusPill>}
+        </Box>
+        {detail && (
+          <Typography sx={{ ...NOTE, ...(failed && { color: cssVar.red }) }}>{detail}</Typography>
+        )}
         <Typography sx={NOTE}>{facts}</Typography>
       </Box>
-      {item.canRetry && (
-        <Button size="small" onClick={() => onRetry(item)}>
-          Retry
+      <RowActions>
+        {item.canRetry && (
+          <Button size="small" onClick={() => onRetry(item)}>
+            Retry
+          </Button>
+        )}
+        <Button size="small" onClick={() => onOpen(item)}>
+          Open
         </Button>
-      )}
-      <Button size="small" onClick={() => onOpen(item)}>
-        Open
-      </Button>
-    </RowShell>
+      </RowActions>
+    </ListRow>
   );
 }
 
@@ -179,22 +196,32 @@ export function ActivityView({
   onRetry?: (item: ActivityRecord) => void;
 }) {
   const [feed, setFeed] = useState<ActivityFeed>(fixture ?? EMPTY_FEED);
+  const [ready, setReady] = useState(!!fixture);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<KindFilter>("all");
   const [error, setError] = useState<string | null>(null);
   const [undo, setUndo] = useState<string[] | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  usePageSearch(searchRef);
 
   const reload = () => {
     if (fixture) return;
     api
       .activityFeed()
-      .then(setFeed)
-      .catch((e) => setError(String(e)));
+      .then((next) => {
+        setFeed(next);
+        setReady(true);
+      })
+      .catch((e) => {
+        setError(String(e).replace(/^Error: /, ""));
+        setReady(true);
+      });
   };
 
   useEffect(() => {
     if (fixture) {
       setFeed(fixture);
+      setReady(true);
       return;
     }
     reload();
@@ -256,6 +283,7 @@ export function ActivityView({
   };
 
   const empty = !shown.running.length && !shown.needs.length && !shown.done.length;
+  const filtered = !!query.trim() || kind !== "all";
 
   return (
     <Page
@@ -275,47 +303,56 @@ export function ActivityView({
         ) : undefined
       }
     >
-      <InputBase
+      <SearchField
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder="Search activity"
-        inputProps={{ "aria-label": "Search activity" }}
-        sx={{
-          width: "100%",
-          maxWidth: 420,
-          mb: 1.5,
-          px: 1.25,
-          py: 0.75,
-          fontSize: typeScale.body,
-          borderRadius: "10px",
-          border: `0.5px solid ${cssVar.separator}`,
-          bgcolor: cssVar.content,
-        }}
+        label="Search activity"
+        inputRef={searchRef}
       />
       <Toolbar label="Filter activity">
         {FILTERS.map((f) => (
           <FilterChip key={f.id} label={f.label} on={kind === f.id} onClick={() => setKind(f.id)} />
         ))}
       </Toolbar>
-      {error && (
-        <Typography role="alert" sx={{ ...NOTE, color: "var(--oh-red)", mb: 1.5 }}>
-          {error}
-        </Typography>
-      )}
+      {error && <ErrorState>{error}</ErrorState>}
       {undo && (
         <Typography role="status" sx={{ ...NOTE, mb: 1.5 }}>
           Finished items cleared.{" "}
-          <Box component="button" type="button" onClick={() => void undoClear()} sx={{ border: 0, bgcolor: "transparent", color: "var(--oh-accent)", font: "inherit", cursor: "pointer", p: 0 }}>
+          <Box
+            component="button"
+            type="button"
+            onClick={() => void undoClear()}
+            sx={{
+              border: 0,
+              bgcolor: "transparent",
+              color: cssVar.accent,
+              font: "inherit",
+              cursor: "pointer",
+              p: 0,
+              "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}` },
+            }}
+          >
             Undo
           </Box>
         </Typography>
       )}
-      {empty ? (
-        <EmptyState title={query || kind !== "all" ? "Nothing matches" : "Nothing here yet"} body="Start a chat, a recipe, a download or a dream, then come back. Finished work stays here after you quit." />
+      {!ready ? (
+        <LoadingState label="Loading activity…" />
+      ) : empty ? (
+        <EmptyState
+          title={filtered ? "Nothing matches" : "Nothing here yet"}
+          body={
+            filtered
+              ? "Try another word, or clear the filter."
+              : "Start a chat, a recipe, a download or a dream, then come back. Finished work stays here after you quit."
+          }
+          scene={filtered ? "search" : "empty"}
+        />
       ) : (
         <>
           {shown.running.length > 0 && (
-            <Box component="section" aria-label="Running" sx={{ mb: 3 }}>
+            <Box component="section" aria-label="Running" data-rows sx={{ mb: 3 }}>
               <SectionHeader>Running</SectionHeader>
               <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
                 {shown.running.map((job) => (
@@ -325,7 +362,7 @@ export function ActivityView({
             </Box>
           )}
           {shown.needs.length > 0 && (
-            <Box component="section" aria-label="Needs you" sx={{ mb: 3 }}>
+            <Box component="section" aria-label="Needs you" data-rows sx={{ mb: 3 }}>
               <SectionHeader>Needs you</SectionHeader>
               <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
                 {shown.needs.map((item) => (
@@ -343,7 +380,7 @@ export function ActivityView({
             </Box>
           )}
           {days.length > 0 && (
-            <Box component="section" aria-label="Done">
+            <Box component="section" aria-label="Done" data-rows>
               <SectionHeader>Done</SectionHeader>
               {days.map((g) => (
                 <Box key={g.label} sx={{ mb: 2 }}>

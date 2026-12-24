@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { Box, InputBase, Typography } from "@mui/material";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Box, Typography } from "@mui/material";
 import LockIcon from "@mui/icons-material/LockOutlined";
+import { EmptyState, ErrorState, LoadingState, SearchField, StatusPill, usePageSearch } from "./design";
+import { cssVar, icon, radius, typeScale } from "../design/tokens";
 import { CARD_SX } from "../ui/surfaces";
 import { recipeIcon } from "../recipes/icons";
 import { alreadyAdded, galleryMatches, type GalleryEntry, type GalleryFetch } from "../recipes/gallery";
@@ -9,6 +11,10 @@ import { toolLabels } from "../recipes/tools";
 export interface RecipeGalleryApi {
   fetch: () => Promise<GalleryFetch>;
   download: (entry: GalleryEntry) => Promise<string>;
+}
+
+function stageCountLabel(n: number): string {
+  return n === 1 ? "1 stage" : `${n} stages`;
 }
 
 export function RecipeShared({
@@ -27,6 +33,8 @@ export function RecipeShared({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(!fixture);
   const [opening, setOpening] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  usePageSearch(searchRef);
 
   useEffect(() => {
     if (fixture) {
@@ -78,39 +86,34 @@ export function RecipeShared({
 
   return (
     <Box>
-      <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)", mb: 1.5, lineHeight: 1.45, maxWidth: 640 }}>
+      <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mb: 1.5, lineHeight: 1.45, maxWidth: 640 }}>
         Shared recipes are fetched from GitHub when you open this tab. Nothing is sent except that request for the list, and later the recipe file you choose.
       </Typography>
-      <InputBase
+      <SearchField
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder="Search shared recipes"
-        inputProps={{ "aria-label": "Search shared recipes" }}
-        sx={{
-          width: "100%",
-          mb: 2,
-          px: 1.25,
-          py: 0.85,
-          borderRadius: "10px",
-          bgcolor: "var(--oh-fill)",
-          fontSize: 15,
-        }}
+        label="Search shared recipes"
+        inputRef={searchRef}
+        maxWidth="100%"
       />
       {data?.note && (
-        <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)", mb: 1.5, lineHeight: 1.45 }}>{data.note}</Typography>
+        <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mb: 1.5, lineHeight: 1.45 }}>{data.note}</Typography>
       )}
-      {error && (
-        <Typography role="alert" sx={{ fontSize: 13.5, color: "var(--oh-red)", mb: 1.5, lineHeight: 1.45 }}>
-          {error}
-        </Typography>
-      )}
-      {busy && <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>Loading shared recipes…</Typography>}
+      {error && <ErrorState>{error}</ErrorState>}
+      {busy && <LoadingState label="Loading shared recipes…" />}
       {!busy && !error && recipes.length === 0 && (
-        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)" }}>
-          {query.trim() ? "No shared recipe matches that search." : "No shared recipes are listed yet."}
-        </Typography>
+        <EmptyState
+          title={query.trim() ? "No shared recipe matches" : "No shared recipes yet"}
+          body={
+            query.trim()
+              ? "Try another word, or clear the search."
+              : "When a recipe is listed in the gallery, it will show up here."
+          }
+          scene={query.trim() ? "search" : "empty"}
+        />
       )}
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1.5 }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 1.5 }}>
         {recipes.map((entry) => {
           const Icon = recipeIcon(entry.icon);
           const added = alreadyAdded(entry, ownedIds);
@@ -133,7 +136,9 @@ export function RecipeShared({
                 cursor: "pointer",
                 color: "inherit",
                 font: "inherit",
-                "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                "&:hover": { bgcolor: cssVar.fill },
+                "&:active": { bgcolor: cssVar.fill2 },
+                "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}` },
               }}
             >
               <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
@@ -142,30 +147,55 @@ export function RecipeShared({
                   sx={{
                     width: 36,
                     height: 36,
-                    borderRadius: "10px",
-                    bgcolor: "var(--oh-accent-soft)",
-                    color: "var(--oh-accent)",
+                    borderRadius: `${radius.sm}px`,
+                    bgcolor: cssVar.accentSoft,
+                    color: cssVar.accent,
                     display: "grid",
                     placeItems: "center",
                     flexShrink: 0,
                   }}
                 >
-                  <Icon sx={{ fontSize: 20 }} />
+                  <Icon sx={{ fontSize: icon.lg }} />
                 </Box>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography sx={{ fontSize: 18, fontWeight: 650, letterSpacing: "-0.02em" }}>{entry.name}</Typography>
-                  <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>
-                    {added ? "Already added" : `Shared · ${entry.author}`}
+                  <Typography
+                    sx={{
+                      fontSize: typeScale.callout,
+                      fontWeight: 600,
+                      letterSpacing: "-0.02em",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {entry.name}
                   </Typography>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.25, minWidth: 0 }}>
+                    {added ? (
+                      <StatusPill tone="accent">Already added</StatusPill>
+                    ) : (
+                      <Typography
+                        sx={{
+                          fontSize: typeScale.caption,
+                          color: cssVar.label2,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        Shared · {entry.author}
+                      </Typography>
+                    )}
+                  </Box>
                 </Box>
                 {entry.privacy.startsWith("Stays on this Mac") && (
-                  <LockIcon sx={{ fontSize: 16, color: "var(--oh-label-3)", mt: 0.6 }} titleAccess="Stays on this Mac" />
+                  <LockIcon sx={{ fontSize: icon.sm, color: cssVar.label2, mt: 0.6 }} titleAccess="Stays on this Mac" />
                 )}
               </Box>
-              <Typography sx={{ fontSize: 14.5, color: "var(--oh-label-2)", lineHeight: 1.45, flex: 1 }}>{entry.promise}</Typography>
-              <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)" }}>{entry.duration}</Typography>
-              <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>
-                {entry.stageCount} stages
+              <Typography sx={{ fontSize: typeScale.body, color: cssVar.label2, lineHeight: 1.45, flex: 1 }}>{entry.promise}</Typography>
+              <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2 }}>{entry.duration}</Typography>
+              <Typography sx={{ fontSize: typeScale.caption, color: cssVar.label2 }}>
+                {stageCountLabel(entry.stageCount)}
                 {entry.tools.length ? ` · ${toolLabels(entry.tools).slice(0, 2).join(", ")}` : ""}
               </Typography>
             </Box>
