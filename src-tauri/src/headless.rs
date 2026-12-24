@@ -341,6 +341,10 @@ struct KitsRunCmd {
     /// else the copy in the app).
     #[arg(long, value_name = "DIR")]
     bench: Option<PathBuf>,
+    /// Stop when standard input closes. The app starts its tests this way, so
+    /// one never outlives it.
+    #[arg(long, hide = true)]
+    attended: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -2551,10 +2555,19 @@ async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome
             let flag = cancel.clone();
             tokio::spawn(async move {
                 if tokio::signal::ctrl_c().await.is_ok() {
-                    eprintln!("outrein: stopping after this try");
+                    eprintln!("outrein: stopping");
                     flag.store(true, Ordering::SeqCst);
                 }
             });
+            if cmd.attended {
+                let flag = cancel.clone();
+                // Its own thread: a read of standard input can't be cancelled,
+                // and the runtime would wait for it on the way out.
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                    flag.store(true, Ordering::SeqCst);
+                });
+            }
             let spec = crate::kitrun::Spec {
                 models: cmd.models,
                 kits: cmd.kits,

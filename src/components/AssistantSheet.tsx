@@ -3,8 +3,9 @@ import { Box, Button, ButtonBase, Checkbox, Collapse, Dialog, FormControlLabel, 
 import AddIcon from "@mui/icons-material/AddRounded";
 import ChevronIcon from "@mui/icons-material/ExpandMoreRounded";
 import { AssistantBird, LOOKS } from "../art/AssistantBird";
-import { api, modelName, modelOptionLabel, type ModelEntry, type Profile, type QuickMessage, type ToolSetting } from "../api";
+import { api, modelName, modelOptionLabel, type ModelEntry, type ModelTests, type Profile, type QuickMessage, type ToolSetting } from "../api";
 import { ABILITIES, TONES, allows, blankAssistant, isAble, setAble, type Ability } from "../ui/assistants";
+import { ModelChoice } from "./ModelChoice";
 import { TryAssistant } from "./TryAssistant";
 
 interface Props {
@@ -16,8 +17,10 @@ interface Props {
   start?: string | null;
   /** `made` is an assistant that was just made. */
   onClose: (changed: boolean, made?: Profile) => void;
+  /** Opens the Model hub, once the sheet is out of the way. */
+  onFindModel?: () => void;
   /** For previews: what to show instead of asking the app. */
-  fixture?: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[] };
+  fixture?: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests?: ModelTests };
 }
 
 /** Icons offered for an assistant that isn't a bird. */
@@ -65,7 +68,7 @@ function abilityNote(a: Ability, p: Profile): string {
 }
 
 /** Make an assistant, or change one: name, job, voice and limits, with a place to try it. */
-export function AssistantSheet({ open, models, currentModel, start, onClose, fixture }: Props) {
+export function AssistantSheet({ open, models, currentModel, start, onClose, onFindModel, fixture }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [tools, setTools] = useState<ToolSetting[]>([]);
   const [saved, setSaved] = useState<Profile | null>(null);
@@ -76,7 +79,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, fix
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Where you were going when unsaved changes stopped you: another assistant, "new", or out. */
+  /** Where you were going when unsaved changes stopped you: another assistant, "new", out, or on to the Model hub. */
   const [leaving, setLeaving] = useState<string | null>(null);
 
   const show = (p: Profile) => {
@@ -132,8 +135,10 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, fix
   const name = draft?.name.trim() || "your assistant";
 
   const go = (to: string) => {
-    if (to === "out") onClose(changed);
-    else show(profiles.find((p) => p.id === to) ?? blankAssistant());
+    if (to === "out" || to === "hub") {
+      onClose(changed);
+      if (to === "hub") onFindModel?.();
+    } else show(profiles.find((p) => p.id === to) ?? blankAssistant());
   };
   const leave = (to: string) => (dirty ? setLeaving(to) : go(to));
 
@@ -142,12 +147,15 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, fix
     setBusy(true);
     try {
       const done = await api.saveProfile(draft);
-      if (leaving && leaving !== "out") {
+      if (leaving && leaving !== "out" && leaving !== "hub") {
         const list = await api.listProfiles();
         setProfiles(list);
         setChanged(true);
         show(list.find((p) => p.id === leaving) ?? blankAssistant());
-      } else onClose(true, draft.id ? undefined : done);
+      } else {
+        onClose(true, draft.id ? undefined : done);
+        if (leaving === "hub") onFindModel?.();
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -177,7 +185,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, fix
   };
 
   const usable = (key: string | null) => (key && models.some((m) => m.key === key) ? key : null);
-  const modelSelect = (label: string, field: "model" | "fastModel" | "heavyModel", none: string, help: string) => (
+  const modelSelect = (label: string, field: "fastModel" | "heavyModel", none: string, help: string) => (
     <TextField
       select
       size="small"
@@ -339,7 +347,10 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, fix
                 })}
               </Box>
 
-              {modelSelect("Model", "model", "Whichever I'm using", "One of its own can mean a wait while your Mac swaps models.")}
+              <Box>
+                <Question>Which model should {name} use?</Question>
+                <ModelChoice who={draft} models={models} onPick={(model) => set({ model })} onKit={(kit) => set({ kit })} onFindModel={onFindModel && (() => leave("hub"))} fixture={fixture?.tests} />
+              </Box>
 
               <Box>
                 <ButtonBase aria-expanded={more} onClick={() => setMore(!more)} sx={{ gap: 0.25, fontSize: 14, fontWeight: 600, color: "var(--oh-label-2)", borderRadius: "6px", ...focusRing }}>

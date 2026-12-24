@@ -723,6 +723,9 @@ pub struct ChatMessage {
     /// `openai.rs` turns it into `image_url` content parts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images: Option<Vec<String>>,
+    /// The model's thinking, which Ollama sends beside the reply. Read only.
+    #[serde(default, skip_serializing)]
+    pub thinking: String,
 }
 
 impl ChatMessage {

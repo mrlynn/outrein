@@ -358,6 +358,68 @@ export interface Profile {
   tone?: string[];
   /** Something it would really say. */
   sample?: string | null;
+  /** The job kit its models are tested on. Without one, `kitFor` suggests it. */
+  kit?: string | null;
+}
+
+/** A test of one model on one job kit, while it goes. */
+export interface ModelTestRunning {
+  model: string;
+  kit: string;
+  kitTitle: string;
+  /** The job it is on, by title. */
+  job: string | null;
+  done: number;
+  total: number;
+  passed: number;
+  secondsLeft: number | null;
+  stopping: boolean;
+}
+
+export interface ModelTestEnded {
+  model: string;
+  kit: string;
+  kitTitle: string;
+  done: number;
+  total: number;
+  passed: number;
+  stopped: boolean;
+  error: string | null;
+}
+
+export interface ModelTestState {
+  running: ModelTestRunning | null;
+  ended: ModelTestEnded | null;
+}
+
+/** How one model did on one kit on this Mac. */
+export interface TestedModel {
+  model: string;
+  kit: string;
+  /** Jobs passed on every try, on some, and tried. */
+  always: number;
+  sometimes: number;
+  jobs: number;
+  /** Times it went through the jobs. */
+  rounds: number;
+  /** So few passed the first time round that it isn't worth going on. */
+  stoppedEarly: boolean;
+  medianSeconds: number;
+  tokensPerSecond: number | null;
+  testedAt: string;
+  finished: boolean;
+  /** The jobs or Outrein have changed since. */
+  outdated: boolean;
+  /** Jobs it didn't always pass, by title. */
+  missed: string[];
+  /** Nothing tested here is clearly better. */
+  level: boolean;
+}
+
+export interface ModelTests {
+  kits: { id: string; title: string; summary: string; jobs: number }[];
+  /** Best first within a kit. */
+  tested: TestedModel[];
 }
 
 /** Keys saved before multiple backends existed are plain Ollama model names. */
@@ -3314,6 +3376,12 @@ export const api = {
     pref: "numCtx" | "temperature" | "think" | "topP" | "topK" | "seed" | "numPredict",
     value: string | null,
   ) => invoke<ModelPrefs>("set_model_pref", { model, pref, value }),
+  modelTests: () => invoke<ModelTests>("model_tests"),
+  modelTestState: () => invoke<ModelTestState>("model_test_state"),
+  /** Tests one model on one job kit; how it goes comes as `model-test`. */
+  startModelTest: (model: string, kit: string, repeats: number) => invoke<void>("start_model_test", { model, kit, repeats }),
+  stopModelTest: () => invoke<void>("stop_model_test"),
+  dismissModelTest: () => invoke<void>("dismiss_model_test"),
   listConversations: () => invoke<Conversation[]>("list_conversations"),
   createConversation: (model: string | null, workspace: string | null) =>
     invoke<Conversation>("create_conversation", { model, workspace }),

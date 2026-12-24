@@ -17,6 +17,7 @@ vi.mock("../api", async (importOriginal) => {
       ...real.api,
       listProfiles: async () => ASSISTANTS,
       listToolSettings: async () => SHEET_FIXTURE.tools,
+      modelTests: async () => SHEET_FIXTURE.tests,
       saveProfile: (p: Profile) => saveProfile(p),
       deleteProfile: (id: string) => deleteProfile(id),
       quickAsk: (...args: unknown[]) => quickAsk(...args),
@@ -46,9 +47,11 @@ describe("AssistantSheet", () => {
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     await userEvent.type(screen.getByLabelText("Name"), "Finch");
-    await userEvent.type(screen.getByLabelText("What should Finch help with?"), "Plan my week.");
+    await userEvent.click(screen.getByLabelText("What should Finch help with?"));
+    await userEvent.paste("Plan my week.");
     await userEvent.click(screen.getByRole("button", { name: "Brief" }));
-    await userEvent.type(screen.getByLabelText("Something Finch would say"), "Three things, then stop.");
+    await userEvent.click(screen.getByLabelText("Something Finch would say"));
+    await userEvent.paste("Three things, then stop.");
     await userEvent.click(screen.getByRole("switch", { name: "Change files" }));
     await userEvent.click(screen.getByRole("button", { name: "Save Finch" }));
     const sent: Profile = saveProfile.mock.calls[0][0];
@@ -94,6 +97,18 @@ describe("AssistantSheet", () => {
     await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Rook"));
     expect(saveProfile.mock.calls[0][0].name).toBe("Wrens");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("asks about unsaved changes on the way to the Model hub", async () => {
+    const onClose = vi.fn();
+    const onFindModel = vi.fn();
+    render(<AssistantSheet open start="wren" models={[]} currentModel="ollama::qwen3:8b" onClose={onClose} onFindModel={onFindModel} />);
+    await userEvent.type(await screen.findByLabelText("Name"), "s");
+    await userEvent.click(screen.getByRole("button", { name: "Find another model" }));
+    expect(onFindModel).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save Wrens" }));
+    await waitFor(() => expect(onFindModel).toHaveBeenCalled());
+    expect(onClose).toHaveBeenCalledWith(true, undefined);
   });
 
   it("asks before deleting", async () => {

@@ -258,6 +258,24 @@ pub fn empty_nudge() -> String {
         .into()
 }
 
+/// The most characters of its own thinking a model gets back, from the end.
+const NOTES_CHARS: usize = 8000;
+
+/// The order after an empty reply from a model that did think. It gets its
+/// own notes back and answers from them, because it often worked out the
+/// whole answer there and then stopped.
+pub fn notes_nudge(thinking: &str) -> String {
+    let thinking = thinking.trim();
+    let skip = thinking.chars().count().saturating_sub(NOTES_CHARS);
+    let notes: String = thinking.chars().skip(skip).collect();
+    format!(
+        "\n\nYour last reply was empty: you stopped after thinking, and the user can't see your thinking. \
+         These are your own notes from that step:\n<notes>\n{notes}\n</notes>\n\
+         If the notes say a tool is still needed, call it. If the work is done, write the final reply now, \
+         using what the notes worked out, in exactly the form the user asked for."
+    )
+}
+
 /// True when a step's reply, with any thinking removed, says nothing.
 pub fn is_empty_reply(answer: &str) -> bool {
     crate::think::strip(answer).trim().is_empty()

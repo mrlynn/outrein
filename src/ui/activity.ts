@@ -7,6 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, formatBytes, type ActivityNow, type Job } from "../api";
 import { listening } from "./listen";
 import { engineDownload } from "./engineDownload";
+import { modelTests } from "./modelTests";
 import { runState } from "../runState";
 
 /** While the panel is open, and while it isn't. */
@@ -62,13 +63,13 @@ export function useActivityUpdates(open: boolean) {
     let soon: ReturnType<typeof setTimeout> | undefined;
     let last = "";
     const started = () => {
-      const key = [[...runState.get().running].join(), !!engineDownload.get(), listening.get()?.phase].join("|");
+      const key = [[...runState.get().running].join(), !!engineDownload.get(), listening.get()?.phase, modelTests.get().running?.stopping].join("|");
       if (key === last) return;
       last = key;
       clearTimeout(soon);
       soon = setTimeout(look, 150);
     };
-    const offs = [runState.subscribe(started), engineDownload.subscribe(started), listening.subscribe(started)];
+    const offs = [runState.subscribe(started), engineDownload.subscribe(started), listening.subscribe(started), modelTests.subscribe(started)];
     return () => {
       clearInterval(timer);
       clearTimeout(soon);

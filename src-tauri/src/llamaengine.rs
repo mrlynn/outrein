@@ -39,6 +39,8 @@ const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 const IDLE_SECONDS: u32 = 600;
 
 static ENGINE: OnceLock<LlamaEngine> = OnceLock::new();
+/// Set for a helper the app starts, which runs an engine beside the app's own.
+pub const SIDE_ENGINE: &str = "OUTREIN_SIDE_ENGINE";
 const VERSION_FILE: &str = include_str!("../llama/VERSION");
 
 /// The llama.cpp tag in src-tauri/llama/VERSION.
@@ -280,7 +282,13 @@ impl LlamaEngine {
     }
 
     fn pid_path(&self) -> PathBuf {
-        self.root.join("engine.pid")
+        // A second Outrein on the same folder must not take the first one's
+        // engine for a leftover and stop it.
+        self.root.join(if std::env::var_os(SIDE_ENGINE).is_some() {
+            "engine-side.pid"
+        } else {
+            "engine.pid"
+        })
     }
 
     pub fn problem(&self) -> Option<String> {

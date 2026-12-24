@@ -200,6 +200,10 @@ pub enum KitEvent {
     TryFinished {
         trial: Trial,
     },
+    /// A try from an earlier run that still counts.
+    TryKept {
+        passed: bool,
+    },
     KitSkipped {
         skipped: Skipped,
     },
@@ -226,6 +230,7 @@ pub async fn run(
     cancel: Arc<AtomicBool>,
     mut on_event: impl FnMut(KitEvent),
 ) -> AppResult<Report> {
+    db::clear_job_chats(&state.db.lock().unwrap())?;
     let picked = pick(kits::all().map_err(AppError::Other)?, &spec)?;
     let models = known_models(state, &spec.models).await?;
     std::fs::create_dir_all(&spec.out)
@@ -305,14 +310,17 @@ pub async fn run(
                     listed.detail(&job.title);
                     listed.progress(tried, total);
                     tried += 1;
-                    let done = report.trials.iter().any(|t| {
+                    let kept = report.trials.iter().find(|t| {
                         t.model == *model
                             && t.kit == kit.id
                             && t.job == job.id
                             && t.attempt == attempt
                             && t.digest == digest
                     });
-                    if done {
+                    if let Some(kept) = kept {
+                        on_event(KitEvent::TryKept {
+                            passed: kept.ending == Ending::Pass,
+                        });
                         continue;
                     }
                     on_event(KitEvent::TryStarted {
@@ -322,7 +330,12 @@ pub async fn run(
                         attempt,
                     });
                     let bench = bench.as_ref().and_then(|b| b.as_ref().ok());
-                    let mut trial = attempt_job(state, model, kit, job, attempt, bench).await;
+                    let mut trial =
+                        attempt_job(state, model, kit, job, attempt, bench, &cancel).await;
+                    // Cut off by the stop, so it says nothing about the model.
+                    if cancel.load(Ordering::SeqCst) && trial.ending != Ending::Pass {
+                        break 'models;
+                    }
                     trial.digest = digest.clone();
                     errors = match trial.ending {
                         Ending::Error => errors + 1,
@@ -484,6 +497,7 @@ async fn attempt_job(
     job: &Job,
     attempt: u32,
     bench: Option<&Bench>,
+    cancel: &AtomicBool,
 ) -> Trial {
     let mut trial = Trial {
         model: model.into(),
@@ -505,9 +519,9 @@ async fn attempt_job(
         tokens_per_second: None,
     };
     let result = match (&job.bench, bench) {
-        (Some(task), Some(bench)) => bench_job(state, model, bench, task).await,
+        (Some(task), Some(bench)) => bench_job(state, model, bench, task, cancel).await,
         (Some(_), None) => Err(AppError::Other("the bench wasn't found".into())),
-        (None, _) => kit_job(state, model, job, attempt).await,
+        (None, _) => kit_job(state, model, job, attempt, cancel).await,
     };
     match result {
         Err(e) => trial.error = Some(e.to_string()),
@@ -535,6 +549,7 @@ async fn kit_job(
     model: &str,
     job: &Job,
     attempt: u32,
+    cancel: &AtomicBool,
 ) -> AppResult<(Ran, Vec<Miss>)> {
     let ready = job.prepare(attempt);
     let folder = TempDir::new("job")?;
@@ -559,6 +574,7 @@ async fn kit_job(
         image.as_deref(),
         job.max_steps,
         job.timeout_secs,
+        cancel,
     )
     .await?;
     let missed = ready.grade(folder.path(), &ran.answer);
@@ -589,6 +605,7 @@ async fn bench_job(
     model: &str,
     bench: &Bench,
     task: &str,
+    cancel: &AtomicBool,
 ) -> AppResult<(Ran, Vec<Miss>)> {
     let dir = bench.dir.join("tasks").join(task);
     let check = dir.join("check.mjs");
@@ -607,6 +624,7 @@ async fn bench_job(
         None,
         spec.max_steps,
         spec.timeout_secs,
+        cancel,
     )
     .await?;
     let answers = TempDir::new("answer")?;
@@ -721,6 +739,8 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Sends one prompt through the agent in a chat that is deleted afterwards.
+/// A stop ends the reply too: one job can take ten minutes.
+#[allow(clippy::too_many_arguments)]
 async fn ask(
     state: &AppState,
     model: &str,
@@ -729,12 +749,26 @@ async fn ask(
     image: Option<&Path>,
     max_steps: u32,
     timeout: u64,
+    cancel: &AtomicBool,
 ) -> AppResult<Ran> {
     let folder = workspace.to_string_lossy().into_owned();
-    let chat =
-        db::create_conversation(&state.db.lock().unwrap(), Some(model.into()), Some(folder))?.id;
-    let result =
-        crate::headless::run_job(state, &chat, model, prompt, image, max_steps, timeout).await;
+    let chat = db::create_job_chat(&state.db.lock().unwrap(), model, &folder)?;
+    let result = {
+        let job = crate::headless::run_job(state, &chat, model, prompt, image, max_steps, timeout);
+        tokio::pin!(job);
+        loop {
+            tokio::select! {
+                result = &mut job => break result,
+                _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                    if cancel.load(Ordering::SeqCst)
+                        && let Some(flag) = state.running.lock().unwrap().get(&chat)
+                    {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+        }
+    };
     let _ = db::delete_conversation(&state.db.lock().unwrap(), &chat);
     let run = result?;
     let ending = if run["timedOut"] == true {
@@ -881,7 +915,7 @@ fn score(trials: &[Trial], model: &str, kit: &str, repeats: u32) -> Option<Score
 }
 
 /// Compares two models job by job, on the tries both of them had.
-fn versus(trials: &[Trial], kit: &str, a: &str, b: &str) -> Option<Versus> {
+pub(crate) fn versus(trials: &[Trial], kit: &str, a: &str, b: &str) -> Option<Versus> {
     let has = |model: &str, t: &Trial| {
         trials
             .iter()
@@ -942,7 +976,7 @@ fn save(out: &Path, report: &mut Report) -> AppResult<()> {
     Ok(())
 }
 
-fn job_title(kit: &str, job: &str) -> String {
+pub(crate) fn job_title(kit: &str, job: &str) -> String {
     kits::all()
         .ok()
         .and_then(|kits| kits.iter().find(|k| k.id == kit))

@@ -11,7 +11,7 @@ import { formatGB } from "../ui/recommend";
 const percent = (d: { done: number; total: number }) => (d.total > 0 ? Math.min(100, Math.floor((d.done / d.total) * 100)) : 0);
 const moving = (d: EngineDownload) => d.phase === "downloading" && d.done > 0 && d.total > 0;
 
-const CARD = {
+export const CARD = {
   mx: 1.25,
   mb: 1,
   p: 1.25,
@@ -20,7 +20,7 @@ const CARD = {
   bgcolor: "var(--oh-elevated)",
   boxShadow: "var(--oh-shadow-card)",
 } as const;
-const NOTE = { fontSize: 12.5, lineHeight: 1.4, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" } as const;
+export const NOTE = { fontSize: 12.5, lineHeight: 1.4, color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" } as const;
 
 /**
  * The model on its way, at the foot of the sidebar on every screen. It stays
@@ -35,7 +35,7 @@ export function DownloadCard({ onChat }: { onChat?: (key: string) => void }) {
   return null;
 }
 
-function Name({ children }: { children: string }) {
+export function Name({ children }: { children: string }) {
   return (
     <Typography noWrap title={children} sx={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>
       {children}

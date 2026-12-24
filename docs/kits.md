@@ -27,6 +27,14 @@ Each try gets its own temporary folder and a chat that is deleted afterwards. Me
 
 Engineering runs tasks from `bench/tasks`, so it needs Node.js, and Python 3 for one job. On macOS its checks run in the same sandbox as the agent's shell commands, because they run code the model wrote.
 
+Ctrl-C stops at once. The try it was on is dropped and the rest is kept.
+
+## From the window
+
+The model list in the assistant sheet runs the same tests. **Test** is one try at each job, **Test more** brings it to three, and one model is tested at a time. Outrein starts `outrein kits run` as a process of its own, so the test never touches your chats, their MCP servers or their approvals, and it ends if Outrein quits. While it runs, a second copy of the built-in engine may be loaded beside your chat's, so a big model can slow both.
+
+Results are in `kits/` in the app's data folder, one folder for each model and kit. Any folder there with a `results.json` from this Mac is read, so you can copy a terminal run in. Results from an older Outrein or an older kit are still shown, marked as such, and left out of the comparison.
+
 ## Reading the results
 
 - **Passed every try** and **passed sometimes** are separate, because local models vary from run to run.

@@ -445,7 +445,30 @@ pub fn others(data_dir: &Path) -> Vec<View> {
         .collect();
     out.extend(from_terminals(data_dir));
     out.extend(listen_download(data_dir));
+    out.extend(crate::kittest::state().running.map(model_test));
     out
+}
+
+/// A job kit started from an assistant. It runs in a process of its own,
+/// which leaves the listing to this one.
+pub fn model_test(run: crate::kittest::Running) -> View {
+    let mut v = View::new(
+        "model-test",
+        Kind::Kits,
+        format!("Job kit: {}", run.kit_title),
+    );
+    v.model = Some(run.model);
+    v.detail = run.job.unwrap_or_default();
+    v.started_at = Some(run.started_at);
+    if run.total > 0 {
+        v.done = Some(run.done.into());
+        v.total = Some(run.total.into());
+    }
+    v.can_stop = true;
+    if run.stopping {
+        v.state = State::Stopping;
+    }
+    v
 }
 
 fn listen_download(data_dir: &Path) -> Option<View> {
@@ -629,8 +652,12 @@ fn order(jobs: &mut [View]) {
 }
 
 /// Stops the job `id` names. False when it is over or can't be stopped.
-pub fn stop(state: &AppState, id: &str) -> bool {
+pub fn stop(app: &tauri::AppHandle, state: &AppState, id: &str) -> bool {
     match id {
+        "model-test" => {
+            crate::kittest::stop(app);
+            return true;
+        }
         "ratchet" => return crate::ratchet::request_stop(&state.data_dir).is_ok(),
         "sleep" => return crate::night::wake(),
         "call" => {
