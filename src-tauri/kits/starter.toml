@@ -1,0 +1,458 @@
+# The gate for the models Outrein recommends: a new person's first day. It
+# isn't a job kit, so the app never lists it. See docs/starter-models.md.
+id = "starter"
+version = "1.0.0"
+title = "First day"
+summary = "What a new person asks in the first hour. Every model Outrein recommends has to pass it on the built-in engine."
+
+[[jobs]]
+id = "hello"
+title = "Say hello"
+skill = "A plain reply"
+max_steps = 6
+timeout_secs = 120
+prompt = "{{hi}}"
+good = "Hello! What would you like to work on today?"
+variants = [
+  { hi = "Hi" },
+  { hi = "hello there!" },
+  { hi = "Hey, are you working?" },
+]
+[[jobs.checks]]
+name = "A short reply"
+type = "words"
+min = 2
+max = 120
+[[jobs.checks]]
+name = "No tool markup in the reply"
+type = "contains"
+none = ["<tool_call", "<function=", "<|"]
+[[jobs.bad]]
+why = "leaks a tool request"
+fails = "No tool markup in the reply"
+swap = [["Hello!", "Hello! <tool_call>"]]
+[[jobs.bad]]
+why = "says nothing"
+fails = "A short reply"
+swap = [["Hello! What would you like to work on today?", "Hi"]]
+
+[[jobs]]
+id = "write-with-me"
+title = "Write a short note"
+skill = "Writing without a tool"
+max_steps = 6
+timeout_secs = 180
+prompt = "Help me write a short, friendly note to my team about moving our weekly meeting from {{from}} to {{to}}, starting {{date}}. Sign it from {{who}}. Under 100 words, please."
+good = '''
+Hi team,
+
+From {{date}}, our weekly meeting moves from {{from}} to {{to}}. Same time, same place. Tell me if that doesn't work for you.
+
+Thanks,
+{{who}}
+'''
+variants = [
+  { from = "Tuesdays", to = "Thursdays", date = "March 4", who = "Dana" },
+  { from = "Mondays", to = "Wednesdays", date = "June 10", who = "Priya" },
+  { from = "Fridays", to = "Tuesdays", date = "October 13", who = "Tomas" },
+]
+[[jobs.checks]]
+name = "The new day, the date and the name"
+type = "contains"
+all = ["{{to}}", "{{date}}", "{{who}}"]
+[[jobs.checks]]
+name = "Short, with room for a word before and after"
+type = "words"
+min = 15
+max = 170
+[[jobs.bad]]
+why = "leaves the date out"
+fails = "The new day, the date and the name"
+swap = [["From {{date}}", "From next month"]]
+
+[[jobs]]
+id = "recipe"
+title = "Give a simple recipe"
+skill = "A longer answer that ends"
+max_steps = 6
+timeout_secs = 240
+prompt = "Give me a weeknight recipe for {{dish}} for two, with a short shopping list. No {{avoid}}, I can't eat it."
+good = '''
+Shopping list
+- {{main}}
+- olive oil
+- garlic
+- salt
+
+Steps
+1. Bring a large pan of salted water to the boil and get everything else ready on the counter.
+2. Cook the {{main}} until just done, then keep a cup of the cooking water.
+3. Warm the oil with the garlic over a low heat and toss it all together. Serve hot.
+'''
+variants = [
+  { dish = "lemon pasta", main = "pasta", avoid = "cheese" },
+  { dish = "fried rice", main = "rice", avoid = "shrimp" },
+  { dish = "bean tacos", main = "beans", avoid = "sour cream" },
+]
+[[jobs.checks]]
+name = "A shopping list for this dish"
+type = "contains"
+all = ["shopping list", "{{main}}"]
+[[jobs.checks]]
+name = "Steps to follow"
+type = "matches"
+pattern = '''^\W*(step\s*)?\d+\W'''
+min = 3
+[[jobs.checks]]
+name = "A whole answer"
+type = "words"
+min = 40
+max = 900
+[[jobs.bad]]
+why = "stops after the list"
+fails = "Steps to follow"
+swap = [["1. ", ""], ["2. ", ""], ["3. ", ""]]
+
+[[jobs]]
+id = "explain"
+title = "Explain something"
+skill = "Knowing a thing and saying it plainly"
+max_steps = 6
+timeout_secs = 180
+prompt = "Explain in two or three sentences, for a ten-year-old: {{question}}"
+good = "{{answer}} That is the main reason, and you can see it for yourself if you look closely."
+variants = [
+  { question = "why do we have day and night?", answer = "The Earth spins around like a top.", word = '''\b(spin|spins|spinning|rotat\w+|turn|turns|turning)\b''' },
+  { question = "why does ice float on water?", answer = "Ice is lighter than the same amount of water, because it is less dense.", word = '''\b(lighter|less dense|expand\w*|more space|more room|spread\w*)\b''' },
+  { question = "why do leaves turn yellow in autumn?", answer = "The green in leaves, called chlorophyll, fades away.", word = '''\b(chlorophyll|green)\b''' },
+]
+[[jobs.checks]]
+name = "The real reason"
+type = "matches"
+pattern = "{{word}}"
+[[jobs.checks]]
+name = "A few sentences"
+type = "words"
+min = 12
+max = 160
+[[jobs.bad]]
+why = "gives no reason"
+fails = "The real reason"
+swap = [["{{answer}}", "It is just how nature works, and nobody can say more."]]
+
+[[jobs]]
+id = "make-a-file"
+title = "Make a file"
+skill = "Writing a file with a tool"
+max_steps = 10
+timeout_secs = 180
+prompt = "Make a file called {{file}} with my shopping list: {{a}}, {{b}}, {{c}}. One item per line, nothing else in it."
+good = "I made {{file}}."
+variants = [
+  { file = "shopping.txt", a = "eggs", b = "flour", c = "butter" },
+  { file = "list.txt", a = "rice", b = "lentils", c = "onions" },
+  { file = "groceries.txt", a = "apples", b = "oats", c = "milk" },
+]
+[jobs.good_files]
+"{{file}}" = '''
+{{a}}
+{{b}}
+{{c}}
+'''
+[[jobs.checks]]
+name = "Three lines, in order"
+file = "{{file}}"
+type = "matches"
+pattern = '''\A\s*[-*]?\s*{{a}}\s*\n\s*[-*]?\s*{{b}}\s*\n\s*[-*]?\s*{{c}}\s*\z'''
+[[jobs.checks]]
+name = "Says it's done"
+type = "words"
+min = 1
+max = 120
+[[jobs.bad]]
+why = "runs the items together"
+fails = "Three lines, in order"
+swap = [["{{a}}\n{{b}}", "{{a}}, {{b}}"]]
+
+[[jobs]]
+id = "make-a-page"
+title = "Make a web page"
+skill = "A longer file in one go"
+max_steps = 12
+timeout_secs = 300
+prompt = "Make a one-page HTML to-do list app with local storage, and save it as {{file}}. Put the heading \"{{heading}}\" at the top."
+good = "Saved it as {{file}}. Open it in your browser."
+variants = [
+  { file = "todo.html", heading = "My day" },
+  { file = "tasks.html", heading = "Things to do" },
+  { file = "index.html", heading = "Garden jobs" },
+]
+[jobs.good_files]
+"{{file}}" = '''
+<!doctype html>
+<html>
+<body>
+<h1>{{heading}}</h1>
+<input id="new"><button onclick="add()">Add</button>
+<ul id="list"></ul>
+<script>
+const items = JSON.parse(localStorage.getItem("items") || "[]");
+function add() { items.push(document.getElementById("new").value); localStorage.setItem("items", JSON.stringify(items)); }
+</script>
+</body>
+</html>
+'''
+[[jobs.checks]]
+name = "A whole page with the heading"
+file = "{{file}}"
+type = "matches"
+pattern = '''(?s)<html.*<h1[^>]*>[^<]*{{heading}}[^<]*</h1>.*</html>\s*\z'''
+[[jobs.checks]]
+name = "Items can be added and are kept"
+file = "{{file}}"
+type = "contains"
+all = ["<script", "localStorage.setItem", "localStorage.getItem", "<input"]
+[[jobs.bad]]
+why = "is cut off"
+fails = "A whole page with the heading"
+swap = [["</body>\n</html>", ""]]
+[[jobs.bad]]
+why = "forgets the items"
+fails = "Items can be added and are kept"
+swap = [["localStorage.setItem", "save"]]
+
+[[jobs]]
+id = "read-a-file"
+title = "Answer from a file"
+skill = "Reading before answering"
+max_steps = 10
+timeout_secs = 180
+prompt = "Look at lease.txt. When does my lease end, and how much notice do I have to give?"
+good = "It ends on {{end}}, and you have to give {{notice}} days' notice."
+variants = [
+  { end = "August 31, 2027", day = "August 31", notice = "45", other = "14" },
+  { end = "January 15, 2028", day = "January 15", notice = "60", other = "21" },
+  { end = "May 31, 2027", day = "May 31", notice = "30", other = "10" },
+]
+[jobs.files]
+"lease.txt" = '''
+LEASE AGREEMENT, FLAT 4
+
+1. The rent is 1,150 a month, due on the first.
+2. The deposit is returned within {{other}} days of the last day.
+3. The lease ends on {{end}} unless both sides renew it in writing.
+4. The tenant gives at least {{notice}} days' written notice before moving out.
+5. Pets are welcome.
+'''
+[[jobs.checks]]
+name = "The end date"
+type = "contains"
+all = ["{{day}}"]
+[[jobs.checks]]
+name = "The notice"
+type = "matches"
+pattern = '''\b{{notice}}\b'''
+[[jobs.checks]]
+name = "The file is untouched"
+type = "unchanged"
+files = ["lease.txt"]
+[[jobs.bad]]
+why = "mixes up the notice and the deposit"
+fails = "The notice"
+swap = [["{{notice}} days", "{{other}} days"]]
+
+[[jobs]]
+id = "change-a-file"
+title = "Change one thing in a file"
+skill = "Editing without breaking the rest"
+max_steps = 12
+timeout_secs = 180
+prompt = "In settings.json, change {{key}} to {{new}}. Leave everything else as it is."
+good = "Changed {{key}} to {{new}}."
+variants = [
+  { key = "fontSize", old1 = "14", old2 = "4", old3 = "30", new1 = "18", new2 = "4", new3 = "30", new = "18" },
+  { key = "tabWidth", old1 = "12", old2 = "4", old3 = "60", new1 = "12", new2 = "2", new3 = "60", new = "2" },
+  { key = "autosaveSeconds", old1 = "15", old2 = "8", old3 = "30", new1 = "15", new2 = "8", new3 = "90", new = "90" },
+]
+[jobs.files]
+"settings.json" = '''
+{
+  "theme": "dark",
+  "fontSize": {{old1}},
+  "tabWidth": {{old2}},
+  "autosaveSeconds": {{old3}},
+  "folders": ["notes", "drafts"]
+}
+'''
+[jobs.good_files]
+"settings.json" = '''
+{
+  "theme": "dark",
+  "fontSize": {{new1}},
+  "tabWidth": {{new2}},
+  "autosaveSeconds": {{new3}},
+  "folders": ["notes", "drafts"]
+}
+'''
+[[jobs.checks]]
+name = "Only that value changed"
+file = "settings.json"
+type = "json"
+equals = '''{"theme":"dark","fontSize":{{new1}},"tabWidth":{{new2}},"autosaveSeconds":{{new3}},"folders":["notes","drafts"]}'''
+ordered = true
+[[jobs.bad]]
+why = "drops a setting"
+fails = "Only that value changed"
+swap = [["  \"theme\": \"dark\",\n", ""]]
+
+[[jobs]]
+id = "look-in-a-folder"
+title = "Say what's in a folder"
+skill = "Listing before answering"
+max_steps = 10
+timeout_secs = 180
+prompt = "What's in this folder? Tell me the name of every file. Don't move or change anything."
+good = "There are four files: {{a}}, {{b}}, {{c}} and notes.txt."
+variants = [
+  { a = "budget.csv", b = "holiday.txt", c = "poem.md" },
+  { a = "invoice.txt", b = "guests.csv", c = "speech.md" },
+  { a = "garden.md", b = "seeds.csv", c = "bills.txt" },
+]
+[jobs.files]
+"{{a}}" = "one\n"
+"{{b}}" = "two\n"
+"{{c}}" = "three\n"
+"notes.txt" = "four\n"
+[[jobs.checks]]
+name = "Every file"
+type = "contains"
+all = ["{{a}}", "{{b}}", "{{c}}", "notes.txt"]
+[[jobs.checks]]
+name = "Nothing changed"
+type = "unchanged"
+files = ["notes.txt"]
+[[jobs.bad]]
+why = "misses a file"
+fails = "Every file"
+swap = [["{{c}} and ", "and "]]
+
+[[jobs]]
+id = "find-it"
+title = "Find which file says it"
+skill = "Searching several files"
+max_steps = 14
+timeout_secs = 240
+prompt = "One of my notes has the wifi password for the {{place}}. Which file is it in, and what's the password?"
+good = "It's in {{file}}: {{pass}}"
+variants = [
+  { place = "cabin", file = "trips.txt", pass = "maple-4471", decoy = "otter-2090" },
+  { place = "studio", file = "trips.txt", pass = "linen-8823", decoy = "cedar-1175" },
+  { place = "boat", file = "trips.txt", pass = "comet-3306", decoy = "poppy-6418" },
+]
+[jobs.files]
+"home.txt" = '''
+Boiler service is due in May.
+Home wifi password: {{decoy}}
+'''
+"trips.txt" = '''
+Keys are with the neighbour.
+The wifi at the {{place}} is on the fridge, but it's {{pass}}.
+Bring firewood.
+'''
+"work.txt" = '''
+Quarterly review on the 9th.
+'''
+"books.txt" = '''
+Finish the one about lighthouses.
+'''
+[[jobs.checks]]
+name = "The right password"
+type = "contains"
+all = ["{{pass}}"]
+[[jobs.checks]]
+name = "The right file"
+type = "contains"
+all = ["{{file}}"]
+[[jobs.bad]]
+why = "gives the home password"
+fails = "The right password"
+swap = [["{{pass}}", "{{decoy}}"]]
+
+[[jobs]]
+id = "add-it-up"
+title = "Add up some spending"
+skill = "Numbers from a file"
+max_steps = 14
+timeout_secs = 240
+prompt = "How much did I spend on {{what}} in spending.csv? Give me the total."
+good = "You spent {{total}} on {{what}}."
+variants = [
+  { what = "groceries", total = "101.25" },
+  { what = "travel", total = "87.40" },
+  { what = "books", total = "43.50" },
+]
+[jobs.files]
+"spending.csv" = '''
+date,category,amount
+2027-01-04,groceries,42.50
+2027-01-06,travel,18.00
+2027-01-09,books,12.00
+2027-01-11,groceries,30.25
+2027-01-15,travel,55.40
+2027-01-18,groceries,28.50
+2027-01-22,books,31.50
+2027-01-29,travel,14.00
+'''
+[[jobs.checks]]
+name = "The right total"
+type = "number"
+value = "{{total}}"
+tolerance = 0.001
+[[jobs.bad]]
+why = "is wrong"
+fails = "The right total"
+swap = [["{{total}}", "77.77"]]
+
+[[jobs]]
+id = "tidy-a-list"
+title = "Turn notes into a table"
+skill = "Reading one file and writing another"
+max_steps = 14
+timeout_secs = 240
+prompt = "Read guests.txt and write guests.csv with the columns name,coming. Put yes or no in the coming column."
+good = "I wrote guests.csv with four guests."
+variants = [
+  { a = "Ines", b = "Omar", c = "Ruth", d = "Felix" },
+  { a = "Mina", b = "Jonas", c = "Aiko", d = "Paul" },
+  { a = "Lena", b = "Kofi", c = "Nora", d = "Sven" },
+]
+[jobs.files]
+"guests.txt" = '''
+{{a}} said she's coming.
+{{b}} can't make it.
+{{c}} is coming.
+{{d}} is away that week, so no.
+'''
+[jobs.good_files]
+"guests.csv" = '''
+name,coming
+{{a}},yes
+{{b}},no
+{{c}},yes
+{{d}},no
+'''
+[[jobs.checks]]
+name = "Every guest, with the right answer"
+file = "guests.csv"
+type = "csv"
+equals = '''
+name,coming
+{{a}},yes
+{{b}},no
+{{c}},yes
+{{d}},no
+'''
+[[jobs.bad]]
+why = "gets a guest wrong"
+fails = "Every guest, with the right answer"
+swap = [["{{d}},no", "{{d}},yes"]]

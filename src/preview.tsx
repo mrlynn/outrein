@@ -1908,6 +1908,7 @@ type Screen =
   | "welcome-fail-engine"
   | "welcome-setup"
   | "welcome-chat"
+  | "welcome-auto"
   | "quick-ask"
   | "quick-ask-empty"
   | "projects"
@@ -2184,6 +2185,7 @@ function screenFromHash(): Screen {
     case "welcome-fail-engine":
     case "welcome-setup":
     case "welcome-chat":
+    case "welcome-auto":
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
@@ -2428,6 +2430,7 @@ function sectionFor(screen: Screen): Section {
     case "welcome-fail-engine":
     case "welcome-setup":
     case "welcome-chat":
+    case "welcome-auto":
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
@@ -3932,6 +3935,7 @@ function PreviewScreens() {
           screen === "welcome-fail-interrupted" ||
           screen === "welcome-fail-engine" ||
           screen === "welcome-setup" ||
+          screen === "welcome-auto" ||
           screen === "welcome-chat") && <FirstRunPreview scene={screen} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (
           <Box

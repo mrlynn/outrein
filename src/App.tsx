@@ -2687,6 +2687,7 @@ export default function App() {
           onRefresh={loadModels}
           onUseModel={setModel}
           onOpenSettings={() => openSettings("models")}
+          autoStart={!welcomeAsked}
           data={
             <Box sx={{ mt: 2 }}>
               <EarlierData quiet />

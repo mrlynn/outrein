@@ -108,6 +108,18 @@ pub struct ModelFacts {
     pub model: String,
     pub size_bytes: u64,
     pub repro: repro::Repro,
+    /// Set for a model that ran on the built-in engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineFacts>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineFacts {
+    /// The llama.cpp release.
+    pub version: String,
+    /// The context window it gave the model.
+    pub context: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -231,7 +243,17 @@ pub async fn run(
     mut on_event: impl FnMut(KitEvent),
 ) -> AppResult<Report> {
     db::clear_job_chats(&state.db.lock().unwrap())?;
-    let picked = pick(kits::all().map_err(AppError::Other)?, &spec)?;
+    let picked = if spec.kits.iter().any(|id| id == "starter") {
+        if spec.kits.len() > 1 {
+            return Err(AppError::Other(
+                "run the starter gate on its own, without other kits".into(),
+            ));
+        }
+        let gate = kits::starter().map_err(AppError::Other)?;
+        pick(std::slice::from_ref(gate), &spec)?
+    } else {
+        pick(kits::all().map_err(AppError::Other)?, &spec)?
+    };
     let models = known_models(state, &spec.models).await?;
     std::fs::create_dir_all(&spec.out)
         .map_err(|e| AppError::Other(format!("{}: {e}", spec.out.display())))?;
@@ -487,6 +509,13 @@ async fn facts(state: &AppState, model: &str, size: u64) -> ModelFacts {
         model: model.into(),
         size_bytes: size,
         repro: repro::assemble(&ollama, &repro::current_machine(), stamp),
+        engine: crate::llamaengine::get()
+            .filter(|_| crate::backend::split_key(model).0 == crate::llamaengine::BACKEND_ID)
+            .map(|engine| engine.status())
+            .map(|status| EngineFacts {
+                version: status.version.unwrap_or_default(),
+                context: status.context,
+            }),
     }
 }
 
@@ -977,9 +1006,9 @@ fn save(out: &Path, report: &mut Report) -> AppResult<()> {
 }
 
 pub(crate) fn job_title(kit: &str, job: &str) -> String {
-    kits::all()
+    kits::find(kit)
         .ok()
-        .and_then(|kits| kits.iter().find(|k| k.id == kit))
+        .flatten()
         .and_then(|k| k.jobs.iter().find(|j| j.id == job))
         .map_or_else(|| job.to_string(), |j| j.title.clone())
 }

@@ -191,6 +191,11 @@ export async function resumeEngineDownload(fetch?: Fetch): Promise<void> {
   await (request.forModel ? startEngineDownload(wanted, label, fetch) : startWholeModel(wanted, label, { fetch })).catch(() => {});
 }
 
+/** Resolves once no download is under way, however the last one ended. */
+export async function downloadSettled(): Promise<void> {
+  await inflight?.catch(() => {});
+}
+
 /** Stops it. What came down is kept, so starting again resumes. */
 export const stopEngineDownload = () => api.engineCancelDownload();
 

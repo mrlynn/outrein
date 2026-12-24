@@ -4,13 +4,13 @@ import { api, formatBytes, type FirstRunPlan, type FoundServer, type LlamaStatus
 import { Panorama } from "../art/Panorama";
 import type { Landmark } from "../art/land";
 import { Pip, type PipState } from "../art/pip/Pip";
-import { startEngineDownload, useEngineDownload } from "../ui/engineDownload";
+import { downloadSettled, engineDownload, startEngineDownload, useEngineDownload } from "../ui/engineDownload";
 import { formatGB, recommendModels } from "../ui/recommend";
 import { offer as makeOffer, type Choice } from "./choices";
 import { classifyFailure, type Failure } from "./failures";
 import { markFirstChat } from "./setupItems";
 import type { Starter } from "./starters";
-import { DownloadBar, ReadyStep, WelcomeStep, type Prepared } from "./steps";
+import { ReadyStep, WelcomeStep, type Prepared } from "./steps";
 import { Trail } from "./Trail";
 
 export const ONBOARDED_KEY = "outrein.onboarded";
@@ -45,6 +45,8 @@ interface Props {
   data?: ReactNode;
   io?: FirstRunApi;
   pickFolder?: () => Promise<string | null>;
+  /** Start on the recommended model without being asked, when this Mac has none. */
+  autoStart?: boolean;
   /** For the preview: 0 welcome, 1 download or ready. */
   initialStep?: number;
   /** Preview: open Choose another, or hold a failure on screen. */
@@ -91,7 +93,8 @@ function fallbackPlan(facts: MachineFacts | null): FirstRunPlan {
 
 /**
  * The first run. Two screens: pick a model (or use one already here), then
- * download if needed. Optional extras wait on Home.
+ * download if needed. A Mac with no model starts on the recommended one while
+ * the person reads the first screen. Optional extras wait on Home.
  */
 export function FirstRun({
   models,
@@ -104,6 +107,7 @@ export function FirstRun({
   onOpenSettings,
   data,
   io = api,
+  autoStart = false,
   initialStep = WELCOME,
   preview,
 }: Props) {
@@ -114,15 +118,16 @@ export function FirstRun({
   const [plan, setPlan] = useState<FirstRunPlan | null>(null);
   const [servers, setServers] = useState<FoundServer[] | null>(null);
   const [scan, setScan] = useState<LocalScan | "failed" | null>(null);
-  const [partial, setPartial] = useState(0);
+  /** Bytes of the pick already here; null until that is known. */
+  const [partial, setPartial] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(preview?.fail ?? null);
   const [paused, setPaused] = useState(!!preview?.paused);
   const pauseAsked = useRef(false);
   const [prepared, setPrepared] = useState<Prepared>(
     preview?.fail
-      ? { state: "failed", label: "Qwen3 8B", error: preview.fail.body }
+      ? { state: "failed", label: "Qwen3.5 9B", error: preview.fail.body }
       : initialStep === READY
-        ? { state: "getting", label: "Qwen3 8B", download: true }
+        ? { state: "getting", label: "Qwen3.5 9B", download: true }
         : { state: "none" },
   );
   const [usingExisting, setUsingExisting] = useState(false);
@@ -172,8 +177,8 @@ export function FirstRun({
   useEffect(() => {
     if (!pick) return;
     io.enginePartialBytes({ name: pick.gguf.name, repo: pick.gguf.repo, files: pick.gguf.files })
-      .then((n) => n > 0 && setPartial(n))
-      .catch(() => {});
+      .then(setPartial)
+      .catch(() => setPartial(0));
   }, [pick, io]);
 
   useEffect(() => {
@@ -201,20 +206,26 @@ export function FirstRun({
     onStart(starter);
   };
 
-  const prepareDownload = async (choice: { label: string; gguf: { name: string; repo: string; files: string[]; sizeBytes?: number } }) => {
+  const prepareDownload = async (choice: { label: string; gguf: { name: string; repo: string; files: string[]; sizeBytes?: number } }, stay = false) => {
     const mine = ++turn.current;
     pauseAsked.current = false;
     setPaused(false);
     setFailure(null);
     setPrepared({ state: "getting", label: choice.label, download: true });
-    setStep(READY);
+    if (!stay) setStep(READY);
     try {
-      if (download) await io.engineCancelDownload();
+      const under = engineDownload.get();
+      if (under && under.request.name !== choice.gguf.name) {
+        await io.engineCancelDownload();
+        await downloadSettled();
+        if (turn.current !== mine) return;
+      }
       const name = await startEngineDownload(choice.gguf, choice.label, io.engineDownload);
       if (turn.current !== mine) return;
       await onRefresh();
       const key = `engine::${name}`;
       onUseModel(key);
+      setStep(READY);
       setPrepared({ state: "ready", key, label: choice.label });
       await warm(key);
       if (turn.current === mine) land(null);
@@ -258,6 +269,11 @@ export function FirstRun({
     }
   };
 
+  const pause = () => {
+    pauseAsked.current = true;
+    void io.engineCancelDownload();
+  };
+
   const useWhatYouHave = () => {
     const c = existing[0];
     if (c) void prepareExisting(c);
@@ -276,6 +292,20 @@ export function FirstRun({
     }
     void prepareDownload(p);
   };
+
+  // Nothing here to chat with, and everything about this Mac is known: start
+  // on the model it would be offered anyway. Never after an earlier try, which
+  // the person may have stopped on purpose.
+  const autoStarted = useRef(false);
+  const known = plan !== null && servers !== null && scan !== null && scan !== "failed" && engine !== null && partial !== null && !loading;
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !known || step !== WELCOME) return;
+    autoStarted.current = true;
+    if (canUseExisting || !hasEngine || !pick || pick.noRoom || partial || engineDownload.get() || engineDownload.ended()) return;
+    void prepareDownload(pick, true);
+    // Once, when the last fact arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, known, step]);
 
   const heading = useRef<HTMLHeadingElement>(null);
   const whoMac = facts
@@ -352,7 +382,10 @@ export function FirstRun({
               servers={liveServers}
               existingLabel={existing[0]?.label}
               loading={scan === null || loading || servers === null}
-              partial={partial}
+              partial={partial ?? 0}
+              download={download}
+              paused={paused}
+              onPause={pause}
               engineReady={hasEngine || engine === null}
               engineProblem={!!engineProblem}
               onUseExisting={useWhatYouHave}
@@ -375,10 +408,7 @@ export function FirstRun({
               download={download}
               paused={paused}
               failure={failure}
-              onStop={() => {
-                pauseAsked.current = true;
-                void io.engineCancelDownload();
-              }}
+              onStop={pause}
               onRetry={() => (usingExisting && existing[0] ? void prepareExisting(existing[0]) : downloadPick())}
               onChoose={() => {
                 setStep(WELCOME);
@@ -409,8 +439,8 @@ export function FirstRun({
           <Trail stops={STEPS.map((s) => s.stop)} at={step} working={!!download} />
           <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
             {step === WELCOME ? (
-              <Button variant="contained" disableElevation disabled={!!download} onClick={() => (canUseExisting && !pick ? useWhatYouHave() : downloadPick())}>
-                {download ? `Downloading ${download.label}` : canUseExisting && pick ? "Download this model" : canUseExisting ? "Use what you already have" : pick ? `Download ${pick.label}` : "Continue"}
+              <Button variant="contained" disableElevation onClick={() => (download ? setStep(READY) : canUseExisting && !pick ? useWhatYouHave() : downloadPick())}>
+                {download ? "Continue" : paused && pick ? `Resume ${pick.label}` : canUseExisting && pick ? "Download this model" : canUseExisting ? "Use what you already have" : pick ? `Download ${pick.label}` : "Continue"}
               </Button>
             ) : (
               <Button variant="contained" disableElevation onClick={() => land(null)}>
@@ -420,11 +450,6 @@ export function FirstRun({
           </Box>
         </Box>
       </Box>
-      {download && step === WELCOME && (
-        <Box sx={{ flexShrink: 0, borderTop: "1px solid var(--oh-separator)", bgcolor: "var(--oh-elevated)", px: 4, py: 1 }}>
-          <DownloadBar download={download} label={download.label} onStop={() => void io.engineCancelDownload()} />
-        </Box>
-      )}
     </Box>
   );
 }

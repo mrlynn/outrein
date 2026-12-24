@@ -58,11 +58,11 @@ const PLAN_16: FirstRunPlan = {
   freeBytes: 180 * GB,
   unifiedMemory: true,
   pick: {
-    name: "qwen3:8b",
-    label: "Qwen3 8B",
-    sizeBytes: 4.7 * GB,
+    name: "qwen3.5:9b",
+    label: "Qwen3.5 9B",
+    sizeBytes: 5.3 * GB,
     why: "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps.",
-    gguf: { name: "Qwen3-8B-Q4_K_M", repo: "Qwen/Qwen3-8B-GGUF", files: ["Qwen3-8B-Q4_K_M.gguf"], sizeBytes: 4.7 * GB },
+    gguf: { name: "Qwen3.5-9B-Q4_K_M", repo: "unsloth/Qwen3.5-9B-GGUF", files: ["Qwen3.5-9B-Q4_K_M.gguf"], sizeBytes: 5.3 * GB },
     noRoom: false,
   },
   others: [
@@ -75,11 +75,11 @@ const PLAN_16: FirstRunPlan = {
       noRoom: false,
     },
     {
-      name: "qwen3:4b",
-      label: "Qwen3 4B",
-      sizeBytes: 2.3 * GB,
+      name: "qwen3.5:4b",
+      label: "Qwen3.5 4B",
+      sizeBytes: 2.6 * GB,
       why: "A lighter fit for this Mac.",
-      gguf: { name: "Qwen3-4B-Q4_K_M", repo: "Qwen/Qwen3-4B-GGUF", files: ["Qwen3-4B-Q4_K_M.gguf"], sizeBytes: 2.3 * GB },
+      gguf: { name: "Qwen3.5-4B-Q4_K_M", repo: "unsloth/Qwen3.5-4B-GGUF", files: ["Qwen3.5-4B-Q4_K_M.gguf"], sizeBytes: 2.6 * GB },
       noRoom: false,
     },
   ],
@@ -177,13 +177,13 @@ function fakeApi(empty: boolean, fail?: string, engineDown?: boolean): FirstRunA
           return;
         }
         const sizes: Record<string, number> = {
-          "Qwen3-8B-Q4_K_M": 4.7 * GB,
+          "Qwen3.5-9B-Q4_K_M": 5.3 * GB,
           "gemma-3-4b-it-Q4_K_M": 3.2 * GB,
-          "Qwen3-4B-Q4_K_M": 2.3 * GB,
+          "Qwen3.5-4B-Q4_K_M": 2.6 * GB,
           "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M": 17.3 * GB,
           "gpt-oss-20b-MXFP4": 11.3 * GB,
         };
-        const total = sizes[req.name] ?? plan.pick?.sizeBytes ?? 4.7 * GB;
+        const total = sizes[req.name] ?? plan.pick?.sizeBytes ?? 5.3 * GB;
         onEvent({ event: "progress", data: { file: req.files[0], done: total * 0.42, total, bytesPerSec: 48_000_000 } });
       }),
     engineCancelDownload: async () => stop?.(new Error("Download stopped. Start it again to pick up where it left off.")),
@@ -199,6 +199,7 @@ function fakeApi(empty: boolean, fail?: string, engineDown?: boolean): FirstRunA
 export type FirstRunScene =
   | "welcome"
   | "welcome-empty"
+  | "welcome-auto"
   | "welcome-choose"
   | "welcome-download"
   | "welcome-fail-network"
@@ -236,6 +237,7 @@ export function FirstRunPreview({ scene }: { scene: FirstRunScene }) {
       models={scene === "welcome" ? [entry("gpt-oss:20b", 12.8 * GB)] : []}
       loading={false}
       reachable={scene === "welcome" ? ["Ollama"] : []}
+      autoStart={scene === "welcome-auto"}
       initialStep={scene === "welcome-download" || fail ? 1 : Number(query.get("step") ?? 0)}
       preview={{
         choose: scene === "welcome-choose",

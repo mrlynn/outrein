@@ -23,12 +23,14 @@ OpenAI-compatible servers still work alongside it.
   (or a headless `outrein` command) quits. A router that a crash left behind
   is stopped on the next start. Two crashes in ten minutes stop automatic
   restarts; Settings › Models has Restart and Show log.
+- When graphics memory runs out, llama.cpp answers "Compute error." to every
+  request until the model is loaded again. Outrein stops the router, starts a
+  fresh one and sends the request once more if none of the reply had arrived.
 
 ## Models
 
-The first run (`docs/first-run.md`) and Settings › Models suggest a model for this Mac's memory (the
-same tiers as the Ollama suggestions in `src/ui/recommend.ts` and `src-tauri/src/firstrun.rs`, each with a
-GGUF build on Hugging Face). Those tiers are guidance from size against memory, not measured speeds. The first run downloads it with `engine_download`
+The first run (`docs/first-run.md`) and Settings › Models suggest a model for this Mac's memory (from `src-tauri/llama/recommended.json`, where every model has passed a test on this engine; see
+[starter-models.md](starter-models.md)). The first run downloads it with `engine_download`
 (`src-tauri/src/llamamodels.rs`): the files are pinned to the revision the Hub
 lists, resumed with Range requests, checked against the Hub's SHA-256, and
 staged in `models/.downloads/<name>/` until all are good. One file becomes

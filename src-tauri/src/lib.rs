@@ -102,6 +102,7 @@ mod recipe_builder;
 mod recipe_builtins;
 pub mod recipe_share;
 pub mod recipes;
+mod recommended;
 mod releases;
 pub mod rename;
 mod repo_map;

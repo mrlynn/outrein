@@ -7,7 +7,9 @@ What a person sees the first time Outrein opens, in `src/firstrun/`. Two screens
 | Welcome | This Mac's chip, memory and free disk; one recommended model and why; Choose another; or Use what you already have | `first_run_plan` in Rust, a scan of models already here, and a probe of Ollama, LM Studio, MLX, OMLX and other OpenAI-compatible servers |
 | Ready | Download progress with size, speed and time left; Pause; Keep exploring | The built-in engine download (`engine_download`), which resumes from the bytes already here |
 
-The recommendation is guidance from model size against this Mac's memory, not a measured speed. A 16 GB Mac is offered Qwen3 8B, with a sentence such as "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps."
+On a Mac with no model, the recommended one starts downloading by itself while the person reads the first screen. They can pause it or choose another. It waits for a click when a model or a server with models is already here, the disk is short, an earlier download was left unfinished, or the first run was opened again from the app.
+
+Every model offered has passed the starter gate on the built-in engine; see [starter-models.md](starter-models.md). Which one a Mac gets is guidance from model size against its memory, not a measured speed. A 16 GB Mac is offered Qwen3.5 9B, with a sentence such as "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps."
 
 If a download fails, the screen names the problem in plain words and one fix: no network, not enough disk, download interrupted, or the engine didn't start.
 
@@ -26,6 +28,7 @@ The first chat shows four starters: write with me, a simple recipe, Listen, and 
 | Hash | Screen |
 | --- | --- |
 | `/?preview=1#welcome-empty` | A new Mac, one recommended model |
+| `/?preview=1#welcome-auto` | A new Mac, its download already started |
 | `/?preview=1#welcome` | A Mac that already has Ollama models |
 | `/?preview=1#welcome-choose` | Choose another |
 | `/?preview=1#welcome-download` | Download in progress |

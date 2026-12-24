@@ -25,6 +25,10 @@ const SOURCES: [&str; 5] = [
     include_str!("../kits/video.toml"),
 ];
 
+/// The gate for the models Outrein recommends (see `recommended.rs`). Not a
+/// job kit: it runs only when asked for by name.
+const STARTER: &str = include_str!("../kits/starter.toml");
+
 /// Images a job can attach, by file name.
 const IMAGES: &[(&str, &[u8])] = &[(
     "harbor-still.png",
@@ -75,7 +79,7 @@ pub struct Job {
     pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub good_files: BTreeMap<String, String>,
-    /// Values for `{{name}}` in every text above and in the checks. Each try
+    /// Values for `{{name}}` in every text and file name, and in the checks. Each try
     /// uses the next one, so a job never repeats word for word.
     #[serde(default)]
     pub variants: Vec<BTreeMap<String, String>>,
@@ -228,6 +232,20 @@ pub fn all() -> Result<&'static [Kit], String> {
         .map_err(Clone::clone)
 }
 
+/// The gate that a recommended model has to pass.
+pub fn starter() -> Result<&'static Kit, String> {
+    static KIT: OnceLock<Result<Kit, String>> = OnceLock::new();
+    KIT.get_or_init(|| parse(STARTER))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// A kit by its id, the gate included.
+pub fn find(id: &str) -> Result<Option<&'static Kit>, String> {
+    let starter = starter()?;
+    Ok(all()?.iter().chain([starter]).find(|kit| kit.id == id))
+}
+
 pub fn parse(text: &str) -> Result<Kit, String> {
     let mut kit: Kit = toml::from_str(text).map_err(|e| format!("kit: {e}"))?;
     let hash = Sha256::digest(text.as_bytes());
@@ -257,6 +275,7 @@ impl Job {
                 .checks
                 .iter()
                 .map(|check| Check {
+                    file: check.file.as_deref().map(|f| self.fill(variant, f)),
                     rule: check.rule.map_text(&|text| self.fill(variant, text)),
                     ..check.clone()
                 })
@@ -281,7 +300,7 @@ impl Job {
     ) -> BTreeMap<String, String> {
         files
             .iter()
-            .map(|(path, text)| (path.clone(), self.fill(variant, text)))
+            .map(|(path, text)| (self.fill(variant, path), self.fill(variant, text)))
             .collect()
     }
 }
@@ -958,6 +977,20 @@ mod tests {
                 }
             }
         }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_starter_gate_is_sound_and_stays_out_of_the_kits() {
+        let gate = starter().unwrap();
+        assert!(all().unwrap().iter().all(|kit| kit.id != gate.id));
+        assert_eq!(find("starter").unwrap().unwrap().hash, gate.hash);
+        assert_eq!(gate.jobs.len(), 12);
+        let wrong: Vec<String> = gate
+            .jobs
+            .iter()
+            .flat_map(|job| faults(job).into_iter().map(|f| format!("{}: {f}", job.id)))
+            .collect();
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
