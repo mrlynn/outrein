@@ -91,7 +91,7 @@ impl Kind {
             hub: HUB,
             models: &folder,
             cancel,
-            free: crate::imagemodels::free_bytes(&folder),
+            free: crate::disk::available(&folder),
         }
         .run(&self.request(), progress)
         .await

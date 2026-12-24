@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::disk;
+
 pub const HUB: &str = "https://huggingface.co";
 const CATALOG: &str = include_str!("../imagemodels/catalog.json");
 const COMPLETE: &str = "complete.json";
@@ -168,26 +170,6 @@ pub fn parse_listing(value: &Value) -> Result<(String, Vec<HubFile>), String> {
     Ok((revision, files))
 }
 
-/// Free bytes on the volume holding `dir`, from `df -Pk`.
-pub fn free_bytes(dir: &Path) -> Option<u64> {
-    let mut probe = dir.to_path_buf();
-    while !probe.exists() {
-        probe = probe.parent()?.to_path_buf();
-    }
-    let out = std::process::Command::new("df")
-        .arg("-Pk")
-        .arg(&probe)
-        .output()
-        .ok()?;
-    parse_df(&String::from_utf8_lossy(&out.stdout))
-}
-
-pub fn parse_df(text: &str) -> Option<u64> {
-    let line = text.lines().nth(1)?;
-    let kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
-    Some(kb * 1024)
-}
-
 /// Whether `free` is enough to fetch `remaining` more bytes, with headroom.
 pub fn space_needed(remaining: u64) -> u64 {
     remaining + remaining / 10 + GB
@@ -219,7 +201,7 @@ pub struct Download<'a> {
     pub hub: &'a str,
     pub engine_root: &'a Path,
     pub cancel: &'a AtomicBool,
-    /// Free space on the target volume; tests inject it.
+    /// Free space on the target volume (`disk::available`); tests inject it.
     pub free: Option<u64>,
 }
 
@@ -356,6 +338,8 @@ impl Download<'_> {
                     .truncate(have == 0)
                     .open(&part)
                     .map_err(|e| e.to_string())?;
+                disk::make_room(&part, self.cancel).await?;
+                let mut since_look = 0;
                 let mut stream = res.bytes_stream();
                 while let Some(chunk) = stream.next().await {
                     if self.cancel.load(Ordering::Relaxed) {
@@ -364,10 +348,15 @@ impl Download<'_> {
                     let chunk =
                         chunk.map_err(|e| format!("download of {} broke off: {e}", file.path))?;
                     out.write_all(&chunk)
-                        .map_err(|e| format!("could not write {}: {e}", file.path))?;
+                        .map_err(|e| disk::write_error(&file.path, &e))?;
                     hasher.update(&chunk);
                     have += chunk.len() as u64;
                     done += chunk.len() as u64;
+                    since_look += chunk.len() as u64;
+                    if since_look >= disk::CHECK_EVERY {
+                        since_look = 0;
+                        disk::make_room(&part, self.cancel).await?;
+                    }
                     if last_report.elapsed() >= Duration::from_millis(250) {
                         last_report = Instant::now();
                         let secs = started.elapsed().as_secs_f64().max(0.001);
@@ -506,14 +495,6 @@ mod tests {
         assert!(parse_listing(&bad).unwrap_err().contains("unsafe"));
         let no_rev = json!({ "siblings": [] });
         assert!(parse_listing(&no_rev).is_err());
-    }
-
-    #[test]
-    fn reads_df() {
-        let out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 971350180 600000000 300000000 67% /System/Volumes/Data\n";
-        assert_eq!(parse_df(out), Some(300_000_000 * 1024));
-        assert_eq!(parse_df("junk"), None);
-        assert!(free_bytes(&std::env::temp_dir()).is_some_and(|b| b > 0));
     }
 
     /// A fake Hub: serves a listing and two files, honouring Range. Returns

@@ -23,6 +23,7 @@ mod cost;
 mod db;
 mod desk;
 mod diff;
+mod disk;
 mod dreammap;
 mod dreams;
 mod error;
@@ -1789,7 +1790,7 @@ fn image_engine_status(state: State<'_, AppState>) -> ImageEngineStatus {
         unsupported: imageengine::this_mac_unsupported(),
         installed: imageengine::is_installed(root),
         ram_bytes: ram,
-        free_bytes: imagemodels::free_bytes(root),
+        free_bytes: disk::available(root),
         side_cap: imagemodels::side_cap(ram),
         models: imagemodels::catalog()
             .into_iter()
@@ -1833,7 +1834,7 @@ async fn install_image_model(
     let root = state.image_engine.root().to_path_buf();
     // Check the disk before downloading anything, engine included.
     if !imagemodels::is_installed(&root, &model.id)
-        && let Some(free) = imagemodels::free_bytes(&root)
+        && let Some(free) = disk::available(&root)
     {
         let need = imagemodels::setup_need(
             imageengine::is_installed(&root),
@@ -1875,7 +1876,7 @@ async fn install_image_model(
         hub: imagemodels::HUB,
         engine_root: &root,
         cancel: &state.engine_cancel,
-        free: imagemodels::free_bytes(&root),
+        free: disk::available(&root),
     };
     download
         .run(&model, |p| {
@@ -4242,7 +4243,7 @@ async fn engine_download(
         hub: llamamodels::HUB,
         models: &models,
         cancel: &engine.cancel,
-        free: imagemodels::free_bytes(&models),
+        free: disk::available(&models),
     };
     let listed = activity::begin(activity::Kind::Download, &request.name)
         .stop_with(|| engine.cancel.store(true, Ordering::SeqCst));
@@ -4364,7 +4365,7 @@ async fn machine_facts() -> MachineView {
         chip: facts.chip,
         memory_bytes: facts.memory_bytes,
         os_version: facts.os_version,
-        free_bytes: llamaengine::get().and_then(|e| imagemodels::free_bytes(&e.models_dir())),
+        free_bytes: llamaengine::get().and_then(|e| disk::available(&e.models_dir())),
     }
 }
 
@@ -4372,7 +4373,7 @@ async fn machine_facts() -> MachineView {
 #[tauri::command]
 async fn first_run_plan() -> firstrun::Plan {
     let facts = repro::current_machine();
-    let free = llamaengine::get().and_then(|e| imagemodels::free_bytes(&e.models_dir()));
+    let free = llamaengine::get().and_then(|e| disk::available(&e.models_dir()));
     firstrun::plan(&facts.chip, facts.memory_bytes, free)
 }
 

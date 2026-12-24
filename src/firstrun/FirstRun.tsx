@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import { api, type FirstRunPlan, type FoundServer, type LlamaStatus, type LocalScan, type MachineFacts, type ModelEntry } from "../api";
+import { api, formatBytes, type FirstRunPlan, type FoundServer, type LlamaStatus, type LocalScan, type MachineFacts, type ModelEntry } from "../api";
 import { Panorama } from "../art/Panorama";
 import type { Landmark } from "../art/land";
 import { Pip, type PipState } from "../art/pip/Pip";
@@ -276,7 +276,7 @@ export function FirstRun({
 
   const heading = useRef<HTMLHeadingElement>(null);
   const whoMac = facts
-    ? [facts.chip, facts.memoryBytes && `${formatGB(facts.memoryBytes)} of memory`, facts.freeBytes !== null && `${formatGB(facts.freeBytes)} free`].filter(Boolean).join(" · ")
+    ? [facts.chip, facts.memoryBytes && `${formatGB(facts.memoryBytes)} of memory`, facts.freeBytes !== null && `${formatBytes(facts.freeBytes)} free`].filter(Boolean).join(" · ")
     : machine === null
       ? "Checking this Mac…"
       : "Couldn't read this Mac's details";
