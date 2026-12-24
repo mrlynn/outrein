@@ -70,6 +70,7 @@ export function HomeView({
   flock,
   note,
   now,
+  after,
   children,
 }: {
   /** The assistant picked for this chat, standing where Pip does. */
@@ -95,6 +96,8 @@ export function HomeView({
   now?: Date;
   /** Notes shown above the greeting, such as an error. */
   children?: ReactNode;
+  /** Shown under the composer: first-chat starters, or Set up later. */
+  after?: ReactNode;
 }) {
   const live = !!desk && !now;
   const [clock, setClock] = useState(() => new Date());
@@ -202,6 +205,7 @@ export function HomeView({
             ))}
           </Box>
         )}
+        {after}
         {news}
         {dream && <Teaser eyebrow="Dream Journal" icon={<MoonIcon />} t={dream} />}
         {ratchet && <Teaser eyebrow="Ratchet" icon={<RatchetIcon />} t={ratchet} />}

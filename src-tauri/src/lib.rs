@@ -29,6 +29,7 @@ mod error;
 mod facts;
 mod failures;
 mod fingerprint;
+mod firstrun;
 mod fitness;
 mod folders;
 mod fork;
@@ -4367,6 +4368,36 @@ async fn machine_facts() -> MachineView {
     }
 }
 
+/// One model that fits this Mac, with a short list of others.
+#[tauri::command]
+async fn first_run_plan() -> firstrun::Plan {
+    let facts = repro::current_machine();
+    let free = llamaengine::get().and_then(|e| imagemodels::free_bytes(&e.models_dir()));
+    firstrun::plan(&facts.chip, facts.memory_bytes, free)
+}
+
+/// Local servers that are already running and have at least one chat model.
+#[tauri::command]
+async fn detect_local_servers(state: State<'_, AppState>) -> AppResult<Vec<firstrun::FoundServer>> {
+    let extra = {
+        let conn = state.db.lock().unwrap();
+        backend::load(&conn)?
+            .into_iter()
+            .filter(|b| {
+                b.enabled && b.kind != backend::Kind::Engine && b.kind != backend::Kind::Ollama
+            })
+            .map(|b| (b.id, b.name, b.base_url))
+            .collect::<Vec<_>>()
+    };
+    Ok(firstrun::detect_servers(&state.http, &extra).await)
+}
+
+/// A download or engine error as one plain message and one fix.
+#[tauri::command]
+fn first_run_failure(message: String) -> firstrun::Failure {
+    firstrun::classify_failure(&message)
+}
+
 #[tauri::command]
 fn system_ram() -> Option<u64> {
     imageengine::ram_bytes()
@@ -6687,6 +6718,9 @@ pub fn run() {
             adopt_local_model,
             set_model_folder,
             machine_facts,
+            first_run_plan,
+            detect_local_servers,
+            first_run_failure,
             get_memory_settings,
             save_memory_settings,
             list_memories,

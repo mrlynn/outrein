@@ -1,0 +1,45 @@
+name: Homebrew tap
+
+# After a GitHub release is published, write the cask from that disk image's
+# SHA-256 and push it to the public tap mrlynn/homebrew-outrein.
+#
+# Pushing needs a fine-grained token stored as the repository secret
+# HOMEBREW_TAP_TOKEN, with Contents: Read and write on mrlynn/homebrew-outrein
+# only. When the secret is missing, the push step prints a skip message and
+# exits 0 so the rest of the release still succeeds. See docs/install.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag, for example v0.6.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    name: Update mrlynn/homebrew-outrein
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the cask from the published disk image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          mkdir -p "$RUNNER_TEMP/sums"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/sums" --clobber
+          node scripts/update-cask.mjs "$VERSION" --sums "$RUNNER_TEMP/sums/SHA256SUMS.txt"
+      - name: Push the cask to mrlynn/homebrew-outrein
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: node scripts/push-cask.mjs

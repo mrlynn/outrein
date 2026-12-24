@@ -59,6 +59,7 @@ interface Props {
   /** The page to open on. General when left out. */
   initialTab?: SettingsTab;
   onCliInstalled?: (status: CliStatus) => void;
+  onShowWelcome?: () => void;
 }
 
 const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
@@ -95,7 +96,7 @@ function SectionHeading({ id, children, first }: { id: string; children: string;
   );
 }
 
-export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled }: Props) {
+export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled, onShowWelcome }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
@@ -281,7 +282,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
         ))}
       </Box>
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
-        {tab === "general" && <GeneralSection onCliInstalled={onCliInstalled} />}
+        {tab === "general" && <GeneralSection onCliInstalled={onCliInstalled} onShowWelcome={onShowWelcome} />}
         {tab === "memory" && <MemorySection />}
         {tab === "models" && (
           <>

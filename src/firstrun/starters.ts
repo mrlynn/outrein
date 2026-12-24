@@ -8,8 +8,36 @@ export interface Starter {
   for: Interest[];
 }
 
+/** Four prompts that show what Outrein is for, on the first chat. */
+export const FIRST_CHAT: Starter[] = [
+  {
+    title: "Write with me",
+    prompt: "Help me write a short, friendly note to my team about moving our weekly meeting to Thursdays.",
+    mode: "chat",
+    for: ["writing"],
+  },
+  {
+    title: "A simple recipe",
+    prompt: "Give me a weeknight recipe for lemon pasta for two, with a short shopping list.",
+    mode: "chat",
+    for: ["planning"],
+  },
+  {
+    title: "Listen to a call",
+    prompt: "How do I listen to a call with Outrein, and what stays on this Mac?",
+    mode: "chat",
+    for: ["looking"],
+  },
+  {
+    title: "Private by default",
+    prompt: "What stays on this Mac when I chat, and what never leaves it?",
+    mode: "chat",
+    for: ["looking"],
+  },
+];
+
 export const STARTERS: Starter[] = [
-  { title: "Write with me", prompt: "Help me write a short, friendly note to my team about moving our weekly meeting to Thursdays.", mode: "chat", for: ["writing", "planning"] },
+  ...FIRST_CHAT,
   { title: "Make a file", prompt: "Make a one-page HTML to-do list app with local storage, and save it as todo.html.", mode: "chat", for: ["code", "files"] },
   { title: "Explain something", prompt: "Explain how a hash map works, with a small example in Python.", mode: "chat", for: ["research", "code"] },
   { title: "Plan a change", prompt: "Look at the project in my workspace folder and propose a plan to add a README with setup steps.", mode: "plan", for: ["code", "files"] },
@@ -21,6 +49,7 @@ export const STARTERS: Starter[] = [
 
 /** Four starters, the ones that match what the person came for first. */
 export function startersFor(interests: Interest[]): Starter[] {
+  if (interests.length === 0) return FIRST_CHAT;
   const hits = (s: Starter) => s.for.filter((i) => interests.includes(i)).length;
   return [...STARTERS].sort((a, b) => hits(b) - hits(a)).slice(0, 4);
 }

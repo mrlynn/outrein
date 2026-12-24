@@ -1855,6 +1855,14 @@ type Screen =
   | "letter-run"
   | "welcome"
   | "welcome-empty"
+  | "welcome-choose"
+  | "welcome-download"
+  | "welcome-fail-network"
+  | "welcome-fail-disk"
+  | "welcome-fail-interrupted"
+  | "welcome-fail-engine"
+  | "welcome-setup"
+  | "welcome-chat"
   | "quick-ask"
   | "quick-ask-empty"
   | "projects"
@@ -2087,6 +2095,14 @@ function screenFromHash(): Screen {
     case "plates":
     case "welcome":
     case "welcome-empty":
+    case "welcome-choose":
+    case "welcome-download":
+    case "welcome-fail-network":
+    case "welcome-fail-disk":
+    case "welcome-fail-interrupted":
+    case "welcome-fail-engine":
+    case "welcome-setup":
+    case "welcome-chat":
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
@@ -2287,6 +2303,14 @@ function sectionFor(screen: Screen): Section {
     case "plates":
     case "welcome":
     case "welcome-empty":
+    case "welcome-choose":
+    case "welcome-download":
+    case "welcome-fail-network":
+    case "welcome-fail-disk":
+    case "welcome-fail-interrupted":
+    case "welcome-fail-engine":
+    case "welcome-setup":
+    case "welcome-chat":
     case "quick-ask":
     case "quick-ask-empty":
     case "projects":
@@ -2891,6 +2915,11 @@ function PreviewScreens() {
     if (screen !== "poetry-recovered") return;
     document.querySelector("[data-message-id='a-apply']")?.scrollIntoView({ block: "center" });
   }, [screen]);
+  useEffect(() => {
+    const onHash = () => setScreen(screenFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   return (
     <Box sx={{ display: "flex", height: "100vh", bgcolor: "var(--oh-content)" }}>
       <Box sx={{ width: "var(--oh-sidebar-w)", flexShrink: 0, borderRight: "1px solid var(--oh-separator)" }}>
@@ -3730,7 +3759,16 @@ function PreviewScreens() {
         {(screen === "home" || runningScreen) && <HomeScreen />}
         <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} status={PREVIEW_STATUS} />
         {screen === "plates" && <PlatesScreen />}
-        {(screen === "welcome" || screen === "welcome-empty") && <FirstRunPreview empty={screen === "welcome-empty"} />}
+        {(screen === "welcome" ||
+          screen === "welcome-empty" ||
+          screen === "welcome-choose" ||
+          screen === "welcome-download" ||
+          screen === "welcome-fail-network" ||
+          screen === "welcome-fail-disk" ||
+          screen === "welcome-fail-interrupted" ||
+          screen === "welcome-fail-engine" ||
+          screen === "welcome-setup" ||
+          screen === "welcome-chat") && <FirstRunPreview scene={screen} />}
         {(screen === "quick-ask" || screen === "quick-ask-empty") && (
           <Box
             sx={{
