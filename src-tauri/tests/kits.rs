@@ -80,6 +80,28 @@ fn runs_a_job_on_the_tiny_model_and_carries_on() {
     assert_eq!(second["trials"].as_array().unwrap().len(), 2, "{second}");
     assert_eq!(second["trials"][0], first["trials"][0]);
 
+    let auto = data.join("auto");
+    let output = outrein(
+        &data,
+        &[
+            "kits",
+            "run",
+            "-m",
+            "auto",
+            "-j",
+            "subject-lines",
+            "--repeats",
+            "1",
+            "--out",
+            auto.to_str().unwrap(),
+        ],
+    );
+    assert!(output.status.success(), "{}", result(&output));
+    let saved = std::fs::read_to_string(auto.join("results.json")).unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["trials"][0]["model"], "auto", "{saved}");
+    assert_eq!(saved["trials"][0]["picked"], "engine::tiny", "{saved}");
+
     // A relative bench path has to survive the move to the job's folder.
     let coding = data.join("coding");
     let output = outrein(

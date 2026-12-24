@@ -21,6 +21,8 @@ outrein kits run -m ollama::qwen4:latest -k writing # one kit, three tries per j
 outrein kits run -m qwen4:latest,qwen3.5:9b --out ~/kits
 ```
 
+`-m auto` lets [Auto](auto.md) pick the model for each job, as it would for a new chat, so Auto can be compared with always using one model. Each try in `results.json` names the model it picked, and its time includes the choice.
+
 Models run one after another, so only one is in memory at a time. `results.json` and `results.md` are saved after every try. Running the same command again carries on where it stopped; `--fresh` starts over. Tries from another version of Outrein, another version of a kit, another build of the model or another Mac are not mixed in.
 
 Each try gets its own temporary folder and a chat that is deleted afterwards. Memory, skills, subagents, web search, image generation, git and MCP servers are off, and tools set to Ask are allowed, as in the [bench](bench.md). Other settings are yours. For results to compare with someone else's, use a fresh `--data-dir`.

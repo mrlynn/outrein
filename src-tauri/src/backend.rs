@@ -309,23 +309,33 @@ pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration
             Ok((models, warnings)) => {
                 out.warnings
                     .extend(warnings.into_iter().map(|w| format!("{}: {w}", cfg.name)));
-                out.models.extend(models.into_iter().map(|m| ModelEntry {
-                    away: away(cfg, &m),
-                    key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
-                    name: m.name,
-                    backend_id: cfg.id.clone(),
-                    backend_name: cfg.name.clone(),
-                    size: m.size,
-                    parameter_size: m.parameter_size,
-                    quantization: m.quantization,
-                    loaded: m.loaded,
-                    size_vram: None,
-                    expires_at: None,
-                    fit: None,
-                    modified_at: m.modified_at,
-                    family: m.family,
-                    capabilities: m.capabilities,
-                }));
+                out.models.extend(
+                    models
+                        .into_iter()
+                        .map(|mut m| {
+                            if ollama::never_chats(&m.name, m.family.as_deref()) {
+                                m.capabilities.chat = Some(false);
+                            }
+                            m
+                        })
+                        .map(|m| ModelEntry {
+                            away: away(cfg, &m),
+                            key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
+                            name: m.name,
+                            backend_id: cfg.id.clone(),
+                            backend_name: cfg.name.clone(),
+                            size: m.size,
+                            parameter_size: m.parameter_size,
+                            quantization: m.quantization,
+                            loaded: m.loaded,
+                            size_vram: None,
+                            expires_at: None,
+                            fit: None,
+                            modified_at: m.modified_at,
+                            family: m.family,
+                            capabilities: m.capabilities,
+                        }),
+                );
             }
             Err(e) => out.unreachable.push(Unreachable {
                 backend_name: cfg.name.clone(),

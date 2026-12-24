@@ -313,7 +313,11 @@ pub(crate) async fn models_within(
         .filter(|c| c.is_on_this_mac())
         .map(|c| c.id.clone())
         .collect();
-    roster::correct_fit(&state.db.lock().unwrap(), &mut list, &on_this_mac, budget)?;
+    let conn = state.db.lock().unwrap();
+    let memory = roster::memory()
+        .filter(|_| db::runtime_prefs(&conn).is_ok_and(|p| ollama::is_auto_budget(&p.vram_budget)));
+    roster::correct_fit(&conn, &mut list, &on_this_mac, budget, memory)?;
+    drop(conn);
     let mut windows = state.ctx_windows.lock().unwrap();
     windows.retain(|key, _| {
         !refreshed_ids

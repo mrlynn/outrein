@@ -129,6 +129,12 @@ pub fn budget_bytes(setting: &str, detected: Option<u64>) -> Option<u64> {
     Some((gb * 1024.0 * 1024.0 * 1024.0).round() as u64)
 }
 
+/// Whether the budget is worked out from this Mac, not set by the person.
+pub fn is_auto_budget(setting: &str) -> bool {
+    let setting = setting.trim();
+    setting.is_empty() || setting.eq_ignore_ascii_case("auto")
+}
+
 pub fn effective_budget_bytes(setting: &str) -> Option<u64> {
     budget_bytes(setting, detect_vram_bytes())
 }
@@ -165,6 +171,32 @@ pub fn is_embedding_capability(capabilities: &[String]) -> bool {
 pub fn named_as_cloud(name: &str) -> bool {
     name.rsplit_once(':')
         .is_some_and(|(_, tag)| tag == "cloud" || tag.ends_with("-cloud"))
+}
+
+/// What Ollama says a model can do. Older versions say nothing in their list,
+/// and then neither does this. An image generator has no `completion`.
+fn advertised(capabilities: &[String]) -> crate::backend::ModelCapabilities {
+    let has =
+        |name: &str| (!capabilities.is_empty()).then(|| capabilities.iter().any(|c| c == name));
+    crate::backend::ModelCapabilities {
+        chat: has("completion"),
+        vision: has("vision"),
+        tools: has("tools"),
+        embeddings: has("embedding"),
+        ..Default::default()
+    }
+}
+
+/// Models that never hold a conversation, whatever their server says: they turn
+/// text into numbers or into speech.
+pub fn never_chats(name: &str, family: Option<&str>) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let speech = |s: &str| {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.ends_with("tts"))
+    };
+    name_looks_like_embedder(base) || speech(base) || family.is_some_and(speech)
 }
 
 /// Name heuristic for Ollama builds that omit `capabilities` on `/api/tags`.
@@ -705,6 +737,8 @@ struct TagModel {
     modified_at: Option<String>,
     #[serde(default)]
     remote_host: Option<String>,
+    #[serde(default)]
+    capabilities: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -978,10 +1012,11 @@ impl Ollama {
                 quantization: m
                     .details
                     .as_ref()
-                    .and_then(|d| d.quantization_level.clone()),
+                    .and_then(|d| d.quantization_level.clone())
+                    .filter(|q| !q.is_empty()),
                 family: m.details.and_then(|d| d.family),
                 modified_at: m.modified_at,
-                capabilities: crate::backend::ModelCapabilities::default(),
+                capabilities: advertised(&m.capabilities),
                 loaded: false,
             })
             .collect())
@@ -1435,6 +1470,27 @@ fn parse_line(line: &[u8]) -> AppResult<ChatChunk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_model_does_comes_from_ollama_when_it_says() {
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let image = advertised(&list(&["image"]));
+        assert_eq!((image.chat, image.tools), (Some(false), Some(false)));
+        let chat = advertised(&list(&["completion", "vision"]));
+        assert_eq!(
+            (chat.chat, chat.vision, chat.tools),
+            (Some(true), Some(true), Some(false))
+        );
+        assert_eq!(advertised(&[]).chat, None);
+        for name in [
+            "unsloth/bge-small-en-v1.5-GGUF:F16",
+            "someone/Qwen3-TTS:latest",
+        ] {
+            assert!(never_chats(name, None), "{name}");
+        }
+        assert!(never_chats("voice", Some("qwen3tts")));
+        assert!(!never_chats("qwen4:latest", Some("qwen4_moe")));
+    }
 
     #[test]
     fn transient_errors_are_retried_and_others_are_not() {
