@@ -9,6 +9,8 @@
 //!
 //! Layout under `<app data>/llm/`:
 //! - `models/`: `<name>.gguf`, or `<name>/` for split and vision models
+//! - `tables/`: lookup tables some models are published without (`tables.rs`)
+//! - `presets.ini`: which model gets which table, written at each start
 //! - `api-key`: a random key, so other local programs can't use the engine
 //! - `engine.pid`: the router's pid, to stop one a crash left behind
 //! - `logs/engine.log`
@@ -116,7 +118,13 @@ pub fn context_for_ram(ram: Option<u64>) -> u32 {
 }
 
 /// The router's command line.
-pub fn server_args(port: u16, models: &Path, key: &str, ctx: u32) -> Vec<String> {
+pub fn server_args(
+    port: u16,
+    models: &Path,
+    presets: Option<&Path>,
+    key: &str,
+    ctx: u32,
+) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--host".into(),
         "127.0.0.1".into(),
@@ -136,6 +144,10 @@ pub fn server_args(port: u16, models: &Path, key: &str, ctx: u32) -> Vec<String>
         "--sleep-idle-seconds".into(),
         IDLE_SECONDS.to_string(),
     ];
+    if let Some(p) = presets {
+        args.push("--models-preset".into());
+        args.push(p.to_string_lossy().into_owned());
+    }
     for flag in ["--jinja", "--no-webui", "--offline"] {
         args.push(flag.into());
     }
@@ -149,6 +161,13 @@ pub struct LocalModel {
     pub name: String,
     pub size: u64,
     pub path: String,
+    /// Set by `status` when the model can't load without another download.
+    pub missing_table: Option<crate::tables::MissingTable>,
+}
+
+/// A vision projector or a draft model, which the router won't load alone.
+pub(crate) fn is_companion(file: &str) -> bool {
+    file.starts_with("mmproj") || file.contains("-draft")
 }
 
 /// GGUF models in the folder, the way the router names them. Half-downloaded
@@ -158,7 +177,6 @@ pub fn scan_models(dir: &Path) -> Vec<LocalModel> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return out;
     };
-    let companion = |n: &str| n.starts_with("mmproj") || n.contains("-draft");
     for entry in entries.flatten() {
         let path = entry.path();
         let file_name = entry.file_name().to_string_lossy().into_owned();
@@ -177,7 +195,7 @@ pub fn scan_models(dir: &Path) -> Vec<LocalModel> {
                             continue;
                         };
                         size += meta.len();
-                        has_model |= !companion(&n);
+                        has_model |= !is_companion(&n);
                     }
                 }
             }
@@ -186,16 +204,18 @@ pub fn scan_models(dir: &Path) -> Vec<LocalModel> {
                     name: file_name,
                     size,
                     path: path.to_string_lossy().into_owned(),
+                    missing_table: None,
                 });
             }
         } else if let Some(stem) = file_name.strip_suffix(".gguf")
-            && !companion(&file_name)
+            && !is_companion(&file_name)
             && let Ok(meta) = std::fs::metadata(&path)
         {
             out.push(LocalModel {
                 name: stem.to_string(),
                 size: meta.len(),
                 path: path.to_string_lossy().into_owned(),
+                missing_table: None,
             });
         }
     }
@@ -271,6 +291,10 @@ impl LlamaEngine {
         self.root.join("models")
     }
 
+    pub fn tables_dir(&self) -> PathBuf {
+        self.root.join("tables")
+    }
+
     pub fn log_path(&self) -> PathBuf {
         self.root.join("logs").join("engine.log")
     }
@@ -341,7 +365,14 @@ impl LlamaEngine {
             port: *self.port.lock().unwrap(),
             version: llama_tag(),
             models_dir: self.models_dir().to_string_lossy().into_owned(),
-            models: self.models(),
+            models: self
+                .models()
+                .into_iter()
+                .map(|m| LocalModel {
+                    missing_table: crate::tables::missing(&m, &self.tables_dir()),
+                    ..m
+                })
+                .collect(),
             context: self.context(),
             last_error: self.last_error.lock().unwrap().clone(),
             log_path: self.log_path().to_string_lossy().into_owned(),
@@ -400,6 +431,33 @@ impl LlamaEngine {
         let _ = std::fs::remove_file(self.pid_path());
     }
 
+    /// Why the router couldn't load a model, in words that say what to do.
+    pub fn explain_failed_load(&self, name: &str) -> String {
+        use std::io::{Read, Seek, SeekFrom};
+        let missing = self
+            .models()
+            .iter()
+            .find(|m| m.name == name)
+            .and_then(|m| crate::tables::missing(m, &self.tables_dir()));
+        let mut tail = Vec::new();
+        if let Ok(mut f) = std::fs::File::open(self.log_path()) {
+            let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+            let _ = f.seek(SeekFrom::Start(len.saturating_sub(256 * 1024)));
+            let _ = f.read_to_end(&mut tail);
+        }
+        crate::tables::explain(name, missing.as_ref(), &String::from_utf8_lossy(&tail))
+    }
+
+    /// Writes which model gets which table; None when no model needs one.
+    fn write_presets(&self) -> Result<Option<PathBuf>, String> {
+        let Some(text) = crate::tables::presets(&self.models(), &self.tables_dir()) else {
+            return Ok(None);
+        };
+        let path = self.root.join("presets.ini");
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        Ok(Some(path))
+    }
+
     fn open_log(&self) -> Result<std::fs::File, String> {
         let path = self.log_path();
         if let Some(dir) = path.parent() {
@@ -426,10 +484,11 @@ impl LlamaEngine {
         let port = free_port().ok_or("could not find a free port for the engine")?;
         let key = self.api_key();
         let ctx = self.context();
+        let presets = self.write_presets()?;
         let log = self.open_log()?;
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = tokio::process::Command::new(&bin);
-        cmd.args(server_args(port, &models, &key, ctx))
+        cmd.args(server_args(port, &models, presets.as_deref(), &key, ctx))
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(log2))
@@ -575,10 +634,12 @@ impl LlamaEngine {
             return Err("refusing to delete outside the models folder".into());
         }
         if path.is_dir() {
-            std::fs::remove_dir_all(&path).map_err(|e| e.to_string())
+            std::fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
         } else {
-            std::fs::remove_file(&path).map_err(|e| e.to_string())
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
         }
+        crate::tables::remove_unused(&self.models(), &self.tables_dir());
+        Ok(())
     }
 }
 
@@ -682,7 +743,8 @@ mod tests {
 
     #[test]
     fn router_args_keep_it_local_and_offline() {
-        let args = server_args(4321, Path::new("/m"), "k", 8192).join(" ");
+        let args = server_args(4321, Path::new("/m"), None, "k", 8192).join(" ");
+        assert!(!args.contains("--models-preset"));
         assert!(args.contains("--host 127.0.0.1 --port 4321"));
         assert!(args.contains("--models-dir /m --models-max 1"));
         assert!(args.contains("--api-key k"));

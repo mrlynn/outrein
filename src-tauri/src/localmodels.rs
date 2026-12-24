@@ -765,6 +765,8 @@ fn describe(f: Found) -> LocalModel {
                 Some("The built-in engine doesn't know this kind of model yet.")
             } else if !h.has("tokenizer.chat_template") {
                 Some("It has no chat template, so it can finish text but not hold a chat.")
+            } else if crate::tables::lacks_unknown_table(&f.files) {
+                Some("It was published without a lookup table it needs, so it can't run by itself.")
             } else {
                 None
             };

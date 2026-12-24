@@ -15,6 +15,7 @@ import {
   type ModelTuning,
   type ModelProfile,
   type PullEvent,
+  type LlamaModel,
 } from "../api";
 import { explainPullError } from "../ui/pullError";
 import { ErrorNote, FitPill, formatBytes, formatCount, openLink } from "../components/learn";
@@ -116,7 +117,7 @@ export function ModelDetail({
   pane?: boolean;
   /** Starts a chat with a model on this Mac, by its key. */
   onChat?: (key: string) => void;
-  fixtureEngine?: string[] | null;
+  fixtureEngine?: LlamaModel[] | null;
   id: string;
   active: boolean;
   fixture?: ModelProfile;

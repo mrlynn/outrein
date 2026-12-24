@@ -120,6 +120,7 @@ mod starters;
 mod steplimit;
 mod subagent;
 mod synthesis;
+mod tables;
 mod tauri_events;
 mod think;
 mod threads;
@@ -4646,7 +4647,7 @@ async fn engine_download(
         ));
     }
     engine.cancel.store(false, Ordering::SeqCst);
-    let models = engine.models_dir();
+    let models = download_folder(engine, &request);
     let _ = std::fs::create_dir_all(&models);
     let dl = llamamodels::Download {
         http: &state.http,
@@ -4671,9 +4672,23 @@ async fn engine_download(
             AppError::Other(e)
         }
     })?;
+    // A table isn't a model of its own: what is ready now is the model it completes.
+    let name = request.for_model.unwrap_or(name);
     engine.restart().await.map_err(AppError::Other)?;
     let _ = on_event.send(EngineDownloadEvent::Finished { name: name.clone() });
     Ok(name)
+}
+
+/// Lookup tables stay out of the models folder, where the router would list them.
+fn download_folder(
+    engine: &llamaengine::LlamaEngine,
+    request: &llamamodels::GgufRequest,
+) -> std::path::PathBuf {
+    if request.for_model.is_some() {
+        engine.tables_dir()
+    } else {
+        engine.models_dir()
+    }
 }
 
 #[tauri::command]
@@ -4687,7 +4702,10 @@ fn engine_cancel_download() -> AppResult<()> {
 /// Bytes an unfinished download of `name` left, to say "resume".
 #[tauri::command]
 fn engine_partial_bytes(request: llamamodels::GgufRequest) -> AppResult<u64> {
-    Ok(llamamodels::partial_bytes(&llama()?.models_dir(), &request))
+    Ok(llamamodels::partial_bytes(
+        &download_folder(llama()?, &request),
+        &request,
+    ))
 }
 
 #[tauri::command]

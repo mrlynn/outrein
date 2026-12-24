@@ -4,7 +4,7 @@ import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, formatBytes, type LlamaStatus } from "../api";
-import { startEngineDownload, stopEngineDownload, useEngineDownload } from "../ui/engineDownload";
+import { startEngineDownload, startTableDownload, stopEngineDownload, useEngineDownload } from "../ui/engineDownload";
 import { formatGB, recommendModels, type Recommendation } from "../ui/recommend";
 
 interface Props {
@@ -144,7 +144,25 @@ export function LlamaEngineSection({ fixture, onModelsChanged, ramBytes }: Props
             >
               <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                 {m.name}
+                {m.missingTable && (
+                  <Typography component="span" variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {m.missingTable.request
+                      ? "Can't run yet: its publisher left out a lookup table it needs."
+                      : "Can't run: its publisher left out a lookup table it needs, and Outrein doesn't know where to get it."}
+                  </Typography>
+                )}
               </Typography>
+              {m.missingTable?.request && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!!busy || !!progress}
+                  aria-label={`Get the missing part of ${m.name}`}
+                  onClick={() => void run("Downloading…", () => startTableDownload(m))}
+                >
+                  Get it · {formatBytes(m.missingTable.sizeBytes ?? 0)}
+                </Button>
+              )}
               <Typography variant="caption" color="text.secondary">
                 {formatBytes(m.size)}
               </Typography>

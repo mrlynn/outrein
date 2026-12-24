@@ -69,3 +69,10 @@ it("puts quants in words", () => {
   expect(quantNote("IQ2_XXS")).toMatch(/^2-bit/);
   expect(quantNote("BF16")).toMatch(/original/);
 });
+
+it("offers a complete version before one published without its lookup table", () => {
+  const mixed = [file("no-ple/m-Q4_K_M-no-ple.gguf", 10, "Q4_K_M"), file("m-Q3_K_M.gguf", 12, "Q3_K_M")];
+  const pick = (files: GgufFile[]) => pickVersion(versionsOf(profile(files), 32))?.quant;
+  expect(pick(mixed)).toBe("Q3_K_M");
+  expect(pick(mixed.slice(0, 1))).toBe("Q4_K_M");
+});

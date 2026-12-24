@@ -1967,7 +1967,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let _ = send(
         on_event,
         ChatEvent::Notice {
-            text: completion_notice,
+            text: completion.chat_notice(),
         },
     );
     crate::trace::finish(state, &conv, &crate::title_from(&content));

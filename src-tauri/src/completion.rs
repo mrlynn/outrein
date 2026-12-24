@@ -60,6 +60,20 @@ impl Completion {
         }
         text
     }
+
+    /// The notice for the chat. A failed run's reason follows as an error of
+    /// its own, so it isn't said twice.
+    pub fn chat_notice(&self) -> String {
+        let reason = match self.execution {
+            Execution::Failed => None,
+            _ => self.reason.clone(),
+        };
+        Self {
+            reason,
+            ..self.clone()
+        }
+        .notice()
+    }
 }
 
 #[derive(Default)]

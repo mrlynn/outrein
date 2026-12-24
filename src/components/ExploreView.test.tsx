@@ -203,7 +203,7 @@ describe("model hub", () => {
   it("offers a chat with a version the engine already has", async () => {
     const user = userEvent.setup();
     const onChat = vi.fn();
-    renderHub({ fixtureEngine: ["Small-8B-Q4_K_M"], onChat });
+    renderHub({ fixtureEngine: [{ name: "Small-8B-Q4_K_M", size: 5e9, path: "/m/s.gguf" }], onChat });
     await user.click(screen.getByRole("button", { name: "Chat with it" }));
     expect(onChat).toHaveBeenCalledWith("engine::Small-8B-Q4_K_M");
   });

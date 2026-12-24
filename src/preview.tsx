@@ -3126,7 +3126,7 @@ function PreviewScreens() {
             fixturePage={PAGE}
             fixtureHub={HUB_PAGE}
             fixtureDevice={HUB_DEVICE}
-            fixtureEngine={["Qwen3-8B-Q4_K_M"]}
+            fixtureEngine={[{ name: "Qwen3-8B-Q4_K_M", size: 5e9, path: "/m/q.gguf" }]}
             fixtureDetail={HUB_DETAIL}
           />
         )}
@@ -4288,6 +4288,12 @@ function PreviewScreens() {
                   models: [
                     { name: "Qwen3-8B-Q4_K_M", size: 5_027_784_000, path: "" },
                     { name: "gemma-3-4b-it-Q4_K_M", size: 3_340_000_000, path: "" },
+                    {
+                      name: "Qwen4-35B-A3B-no-ple-Q4_K_XL",
+                      size: 25_404_833_888,
+                      path: "",
+                      missingTable: { request: { name: "table", repo: "o/q", files: ["t.gguf"] }, sizeBytes: 11_520_258_240 },
+                    },
                   ],
                   context: 16384,
                   lastError: null,
