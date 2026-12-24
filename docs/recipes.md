@@ -36,6 +36,10 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 **Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Built-in cards say **Built in**. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
 
+**Export recipe…** is on a recipe's menu in the gallery, in the builder, and in ⌘K. It writes one `.outrein-recipe` file: a zip of the recipe folder with a small manifest (format version, recipe id, name, app version, created date). Built-in recipes can be exported too. The save dialog uses the recipe name as the default file name.
+
+**Import recipe…** is on the gallery and in ⌘K. You can also drop a `.outrein-recipe` file on the window, or double-click one in Finder. Before anything is added, a preview shows the icon, name, promise, stages, tools, and privacy. **Add to my recipes** or **Cancel**. If that id is already here, choose **Replace** or **Keep both**. Built-in ids are never overwritten. A file made by a newer Outrein asks you to update.
+
 **New recipe** on the gallery, or **New recipe** in ⌘K, opens the builder. The form writes the same folder a recipe already uses: `recipe.json`, `prompts/system.md`, and one `skills/*/SKILL.md` per stage. Name, icon, one-line promise, duration, outcome, ways to begin, and stages sit up front. Standing instructions, tools, privacy, and stage ids wait under **More settings**. The gallery card and overview sit beside the form and update as you type. Validate runs as you type, with a plain-language problem next to the field. **Save** stays off while the recipe cannot run. A draft autosaves on this Mac. Leaving with unsaved changes asks first. Deleting a stage can be undone.
 
 **Start from a description** is optional. Write a sentence and the model on this Mac drafts the form. Nothing is saved until you Save. If no model is running, the builder says so and you can still write the recipe yourself.
@@ -106,6 +110,9 @@ Preview routes for the guided start:
 - New recipe builder: `?preview=1#recipe-builder`
 - Builder with a filled recipe: `?preview=1#recipe-builder-filled`
 - Builder with an inline problem: `?preview=1#recipe-builder-invalid`
+- Export menu: `?preview=1#recipe-export-menu`
+- Import preview: `?preview=1#recipe-import-preview`
+- Import collision: `?preview=1#recipe-import-collision`
 - Poetry overview: `?preview=1#recipe-overview`
 - Meeting notes overview: `?preview=1#recipe-overview-notes`
 - Duplicate copy: `?preview=1#recipe-duplicate`
@@ -127,6 +134,12 @@ Preview routes for the guided start:
 ![Recipe builder with live preview, dark](screenshots/recipes/builder-filled-dark.png)
 ![Recipe builder inline validation, light](screenshots/recipes/builder-invalid-light.png)
 ![Recipe builder inline validation, dark](screenshots/recipes/builder-invalid-dark.png)
+![Export recipe menu, light](screenshots/recipes/export-menu-light.png)
+![Export recipe menu, dark](screenshots/recipes/export-menu-dark.png)
+![Import recipe preview, light](screenshots/recipes/import-preview-light.png)
+![Import recipe preview, dark](screenshots/recipes/import-preview-dark.png)
+![Import recipe collision, light](screenshots/recipes/import-collision-light.png)
+![Import recipe collision, dark](screenshots/recipes/import-collision-dark.png)
 ![Poetry overview, light](screenshots/recipes/overview-light.png)
 ![Poetry overview, dark](screenshots/recipes/overview-dark.png)
 ![Meeting notes overview, light](screenshots/recipes/overview-notes-light.png)

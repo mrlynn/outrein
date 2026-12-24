@@ -100,6 +100,7 @@ mod ratchet_log;
 mod ratchet_project;
 mod recipe_builder;
 mod recipe_builtins;
+pub mod recipe_share;
 pub mod recipes;
 mod releases;
 pub mod rename;
@@ -4933,6 +4934,47 @@ fn user_recipe_folder(state: State<'_, AppState>, id: String) -> AppResult<Strin
 }
 
 #[tauri::command]
+fn export_recipe(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> AppResult<recipe_share::ShareManifest> {
+    recipe_share::export_recipe(&state.data_dir, None, &id, Path::new(&path))
+}
+
+#[tauri::command]
+fn preview_recipe_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<recipe_share::RecipeSharePreview> {
+    recipe_share::preview_file(&state.data_dir, Path::new(&path))
+}
+
+#[tauri::command]
+fn import_recipe_file(
+    state: State<'_, AppState>,
+    path: String,
+    choice: Option<recipe_share::CollisionChoice>,
+) -> AppResult<recipes::RecipeInfo> {
+    recipe_share::import_file(&state.data_dir, Path::new(&path), choice)
+}
+
+#[tauri::command]
+fn stash_recipe_file(name: String, bytes: Vec<u8>) -> AppResult<String> {
+    recipe_share::stash_bytes(&name, &bytes).map(|path| path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn take_opened_recipe_files(app: tauri::AppHandle) -> Vec<String> {
+    app.try_state::<OpenedRecipeFiles>()
+        .map(|state| std::mem::take(&mut *state.0.lock().unwrap()))
+        .unwrap_or_default()
+}
+
+/// Paths of `.outrein-recipe` files opened from Finder before the window was ready.
+struct OpenedRecipeFiles(Mutex<Vec<String>>);
+
+#[tauri::command]
 fn blank_recipe_document() -> recipe_builder::RecipeDocument {
     recipe_builder::blank_document()
 }
@@ -7066,6 +7108,7 @@ pub fn run() {
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
+            app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
             computer::init(app.handle().clone());
@@ -7193,6 +7236,11 @@ pub fn run() {
             delete_user_recipe,
             rename_user_recipe,
             user_recipe_folder,
+            export_recipe,
+            preview_recipe_file,
+            import_recipe_file,
+            stash_recipe_file,
+            take_opened_recipe_files,
             blank_recipe_document,
             load_recipe_document,
             validate_recipe_document,
@@ -7634,6 +7682,23 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => quickask::show_main(app),
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            tauri::RunEvent::Opened { urls } => {
+                let files: Vec<String> = urls
+                    .into_iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .filter(|path| recipe_share::is_share_path(path))
+                    .map(|path| path.to_string_lossy().to_string())
+                    .collect();
+                if files.is_empty() {
+                    return;
+                }
+                if let Some(state) = app.try_state::<OpenedRecipeFiles>() {
+                    state.0.lock().unwrap().extend(files.clone());
+                }
+                let _ = app.emit("recipe-file-opened", files);
+                quickask::show_main(app);
+            }
             _ => {}
         });
 }

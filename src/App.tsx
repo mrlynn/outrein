@@ -135,6 +135,8 @@ import { LessonsView } from "./components/LessonsView";
 import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder } from "./components/RecipeBuilder";
+import { RecipeImportSheet } from "./components/RecipeImportSheet";
+import { exportRecipeFile, isRecipeSharePath, pathForDroppedRecipe, pickRecipeFile } from "./recipes/share";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
@@ -226,6 +228,7 @@ type CommandId =
   | "show-call"
   | "new-assistant"
   | "import-history"
+  | "import-recipe"
   | "back-up"
   | "restore-backup";
 
@@ -434,6 +437,9 @@ export default function App() {
   };
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [recipeImportOpen, setRecipeImportOpen] = useState(false);
+  const [recipeImportPath, setRecipeImportPath] = useState<string | null>(null);
+  const recipeExportRef = useRef<{ id: string; name: string } | null>(null);
   const [dataFlow, setDataFlow] = useState<DataFlow | null>(null);
   const [dataReport, setDataReport] = useState<DataReport | null>(null);
   useEffect(() => {
@@ -1947,6 +1953,10 @@ export default function App() {
     "show-call": openListen,
     "new-assistant": () => setProfilesOpen({ start: "new" }),
     "import-history": () => setImportOpen(true),
+    "import-recipe": () => {
+      setRecipeImportPath(null);
+      setRecipeImportOpen(true);
+    },
     "back-up": () => setDataFlow("save"),
     "restore-backup": () => setDataFlow("restore"),
   };
@@ -1979,6 +1989,50 @@ export default function App() {
       unlisten.then((f) => f()).catch(() => {});
     };
   }, [fire]);
+
+  recipeExportRef.current = recipeOverview
+    ? { id: recipeOverview.id, name: recipeOverview.name }
+    : recipeEditor?.id
+      ? { id: recipeEditor.id, name: recipeEditor.document.name }
+      : null;
+
+  useEffect(() => {
+    const openPath = (path: string) => {
+      if (!isRecipeSharePath(path)) return;
+      setRecipeImportPath(path);
+      setRecipeImportOpen(true);
+    };
+    const onDrop = (e: DragEvent) => {
+      const file = e.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
+      if (!file) return;
+      const label = file.path || file.name;
+      if (!isRecipeSharePath(label)) return;
+      e.preventDefault();
+      void pathForDroppedRecipe(file).then((path) => {
+        if (path) openPath(path);
+      }).catch((err: unknown) => setError(String(err)));
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("dragover", onDragOver);
+    const unlisten = listen<string[]>("recipe-file-opened", (e) => {
+      const path = e.payload.find((item) => isRecipeSharePath(item));
+      if (path) openPath(path);
+    });
+    if (isTauri()) {
+      void api.takeOpenedRecipeFiles().then((paths) => {
+        const path = paths.find((item) => isRecipeSharePath(item));
+        if (path) openPath(path);
+      }).catch(() => {});
+    }
+    return () => {
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragover", onDragOver);
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, []);
 
   const status: BackendStatus = {
     modelCount: models.length,
@@ -2133,6 +2187,35 @@ export default function App() {
           setRecipeOverview(null);
           go("recipes");
           void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
+        },
+      },
+      {
+        id: "a-import-recipe",
+        section: "Actions",
+        title: "Import recipe…",
+        icon: <BookIcon />,
+        keywords: "recipe import share file outrein-recipe",
+        run: () => {
+          setRecipeImportPath(null);
+          setRecipeImportOpen(true);
+        },
+      },
+      {
+        id: "a-export-recipe",
+        section: "Actions",
+        title: "Export recipe…",
+        icon: <BookIcon />,
+        keywords: "recipe export share file outrein-recipe",
+        run: () => {
+          const current = recipeExportRef.current;
+          if (!current) {
+            setRecipeRunsFor(null);
+            setRecipeOverview(null);
+            setRecipeEditor(null);
+            go("recipes");
+            return;
+          }
+          void exportRecipeFile(current.id, current.name).catch((e: unknown) => setError(String(e)));
         },
       },
       { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
@@ -3009,6 +3092,9 @@ export default function App() {
                   setRecipeOverview(recipe);
                   setRecipeStarterId(null);
                 }}
+                onExport={recipeEditor.id ? () => {
+                  void exportRecipeFile(recipeEditor.id!, recipeEditor.document.name).catch((e: unknown) => setError(String(e)));
+                } : undefined}
               />
             ) : recipeOverview ? (
               <RecipeOverview
@@ -3088,6 +3174,13 @@ export default function App() {
                 onDelete={(recipe) => setRecipeDelete(recipe)}
                 onNew={() => {
                   void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
+                }}
+                onImport={() => {
+                  setRecipeImportPath(null);
+                  setRecipeImportOpen(true);
+                }}
+                onExport={(recipe) => {
+                  void exportRecipeFile(recipe.id, recipe.name).catch((e: unknown) => setError(String(e)));
                 }}
                 onEdit={(recipe) => {
                   void api.loadRecipeDocument(recipe.id).then((document) => {
@@ -3899,6 +3992,29 @@ export default function App() {
         onModels={() => {
           closeDataReport();
           go("explore");
+        }}
+      />
+      <RecipeImportSheet
+        open={recipeImportOpen}
+        path={recipeImportPath}
+        onClose={() => {
+          setRecipeImportOpen(false);
+          setRecipeImportPath(null);
+        }}
+        onImported={(recipe) => {
+          setRecipeEpoch((n) => n + 1);
+          setRecipeRunsFor(null);
+          setRecipeEditor(null);
+          go("recipes");
+          void api.listRecipes().then((list) => {
+            const found = list.find((item) => item.id === recipe.id);
+            if (found) setRecipeOverview(found);
+          }).catch(() => {});
+        }}
+        api={{
+          pickFile: pickRecipeFile,
+          preview: (path) => api.previewRecipeFile(path),
+          install: (path, choice) => api.importRecipeFile(path, choice),
         }}
       />
       <ImportSheet

@@ -71,6 +71,7 @@ export function RecipeBuilder({
   restoreDraft = true,
   onSaved,
   onCancel,
+  onExport,
 }: {
   initial?: RecipeDocument;
   editing?: boolean;
@@ -82,6 +83,7 @@ export function RecipeBuilder({
   restoreDraft?: boolean;
   onSaved: (recipe: RecipeInfo) => void;
   onCancel: () => void;
+  onExport?: () => void;
 }) {
   const seed = initial ?? blankDocument();
   const restored = restoreDraft ? readDraft(seed.id) : null;
@@ -261,6 +263,11 @@ export function RecipeBuilder({
           <Button onClick={requestLeave} sx={{ textTransform: "none" }}>
             Cancel
           </Button>
+          {onExport && (
+            <Button onClick={onExport} sx={{ textTransform: "none" }}>
+              Export recipe…
+            </Button>
+          )}
           <Button variant="contained" disabled={!ok || busy} onClick={() => void commit()} sx={{ textTransform: "none", borderRadius: "10px" }}>
             Save
           </Button>

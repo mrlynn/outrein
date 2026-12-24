@@ -106,6 +106,7 @@ import { LessonsView } from "./components/LessonsView";
 import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder, filledPreviewDocument } from "./components/RecipeBuilder";
+import { RecipeImportSheet } from "./components/RecipeImportSheet";
 import { blankDocument, previewValidate } from "./recipes/document";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeRunWorkspace } from "./components/RecipeRunWorkspace";
@@ -1883,6 +1884,9 @@ type Screen =
   | "recipe-builder"
   | "recipe-builder-filled"
   | "recipe-builder-invalid"
+  | "recipe-export-menu"
+  | "recipe-import-preview"
+  | "recipe-import-collision"
   | "poetry-run"
   | "poetry-map"
   | "poetry-intent"
@@ -2049,6 +2053,9 @@ function screenFromHash(): Screen {
     case "recipe-builder":
     case "recipe-builder-filled":
     case "recipe-builder-invalid":
+    case "recipe-export-menu":
+    case "recipe-import-preview":
+    case "recipe-import-collision":
     case "poetry-run":
     case "poetry-map":
     case "poetry-intent":
@@ -2300,6 +2307,9 @@ function sectionFor(screen: Screen): Section {
     case "recipe-builder":
     case "recipe-builder-filled":
     case "recipe-builder-invalid":
+    case "recipe-export-menu":
+    case "recipe-import-preview":
+    case "recipe-import-collision":
       return "recipes";
     case "poetry-run":
     case "poetry-map":
@@ -3395,7 +3405,28 @@ function PreviewScreens() {
           />
         )}
         {screen === "recipes" && (
-          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} />
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => setScreen("recipe-import-preview")} />
+        )}
+        {screen === "recipe-export-menu" && (
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} openMenuFor="builtin.poetry-assistant" />
+        )}
+        {(screen === "recipe-import-preview" || screen === "recipe-import-collision") && (
+          <>
+            <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => {}} onResume={() => {}} onDuplicate={() => {}} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => {}} onEdit={() => {}} onExport={() => {}} onImport={() => {}} />
+            <RecipeImportSheet
+              open
+              previewData={{
+                recipe: { ...SAMPLE_MEETING, aiTools: ["load_skill", "save_stage_result", "skip_stage"] },
+                collision: screen === "recipe-import-collision"
+                  ? { existingId: SAMPLE_MEETING.id, existingName: SAMPLE_MEETING.name, existingSource: "user", canReplace: true }
+                  : null,
+                formatVersion: 1,
+                appVersion: "0.6.0",
+                createdAt: "2026-12-24T00:00:00Z",
+              }}
+              onClose={() => setScreen("recipes")}
+            />
+          </>
         )}
         {screen === "recipe-overview-notes" && (
           <RecipeOverview
@@ -3431,7 +3462,7 @@ function PreviewScreens() {
           <RecipeBuilder initial={blankDocument()} modelReady={false} restoreDraft={false} validate={async (doc) => previewValidate(doc)} onSaved={() => setScreen("recipes")} onCancel={() => setScreen("recipes")} />
         )}
         {screen === "recipe-builder-filled" && (
-          <RecipeBuilder initial={filledPreviewDocument()} editing modelReady restoreDraft={false} validate={async (doc) => previewValidate(doc)} onSaved={() => setScreen("recipes")} onCancel={() => setScreen("recipes")} />
+          <RecipeBuilder initial={filledPreviewDocument()} editing modelReady restoreDraft={false} validate={async (doc) => previewValidate(doc)} onSaved={() => setScreen("recipes")} onCancel={() => setScreen("recipes")} onExport={() => {}} />
         )}
         {screen === "recipe-builder-invalid" && (
           <RecipeBuilder initial={{ ...filledPreviewDocument(), name: "" }} editing modelReady restoreDraft={false} validate={async (doc) => previewValidate(doc)} onSaved={() => setScreen("recipes")} onCancel={() => setScreen("recipes")} />
