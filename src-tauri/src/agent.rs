@@ -1537,7 +1537,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         && !cancel.load(Ordering::SeqCst) => {
                         generation_retried = true;
                         recovery_ceiling = Some(crate::steplimit::RECOVERY_OUTPUT_LIMIT);
-                        let note = format!("The previous response was rejected before execution: {reason} Return exactly one complete native tool call using an advertised function and its required arguments. Include the opening and closing tool_call, function, and parameter tags. Do not repeat the rejected response or claim that a tool ran.");
+                        // Each model family has its own tool-call format, so only
+                        // a server we know the tags of gets them spelled out.
+                        let note = if reason == crate::openai::UNREADABLE_REPLY {
+                            "Your previous reply could not be read, so nothing in it was run. If you need a tool, make one complete call to an available function with its required arguments, in your usual format and with no other text inside it. If you don't need a tool, answer in plain text. Do not claim that a tool ran.".to_string()
+                        } else {
+                            format!("The previous response was rejected before execution: {reason} Return exactly one complete native tool call using an advertised function and its required arguments. Include the opening and closing tool_call, function, and parameter tags. Do not repeat the rejected response or claim that a tool ran.")
+                        };
                         crate::trace::record_note(state, &conv, "repair", "Native tool protocol recovery", &note);
                         send(on_event, ChatEvent::Notice { text: "The model returned a malformed native tool call. No pending calls were executed. Trying one corrected call within the remaining run budget.".into() })?;
                         empty_nudge = Some(note);
@@ -11752,6 +11758,75 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert!(seen.lock().unwrap()[0].contains("/nothing here"));
     }
+    /// llama.cpp ends the stream with an error when it can't read a tool call.
+    /// One more try, and a calm stop when that one fails too.
+    #[tokio::test]
+    async fn a_reply_the_engine_cannot_read_gets_one_more_try() {
+        let bad = "data: {\"choices\":[{\"delta\":{\"content\":\"Let me\"}}]}\n\ndata: {\"error\":{\"code\":500,\"message\":\"The model produced output that does not match the expected peg-native format\",\"type\":\"server_error\"}}\n\n";
+        let good = |text: &str| {
+            format!(
+                "data: {}\n\ndata: [DONE]\n\n",
+                serde_json::json!({"choices":[{"delta":{"content":text},"finish_reason":"stop"}]})
+            )
+        };
+        for (replies, last, stops) in [
+            (
+                vec![bad.to_string(), good("Here it is.")],
+                "Here it is.",
+                false,
+            ),
+            (
+                vec![bad.to_string(), bad.to_string(), good("Nothing done yet.")],
+                "Nothing done yet.",
+                true,
+            ),
+        ] {
+            let requests = replies.len();
+            let (url, seen) = fake_ollama(replies).await;
+            let state = state_for("http://127.0.0.1:1");
+            let config = crate::backend::BackendConfig {
+                id: "llama".into(),
+                name: "llama.cpp".into(),
+                kind: crate::backend::Kind::OpenAi,
+                base_url: format!("{url}/v1"),
+                api_key: None,
+                enabled: true,
+                builtin: false,
+            };
+            let conv = {
+                let conn = state.db.lock().unwrap();
+                crate::backend::save(&conn, &[config]).unwrap();
+                db::create_conversation(&conn, None, Some(workspace_with("a.txt", "hi"))).unwrap()
+            };
+            let (ch, events) = recording_channel();
+            run(
+                &state,
+                RunArgs {
+                    attachments: Vec::new(),
+                    conversation_id: conv.id.clone(),
+                    model: "llama::m".into(),
+                    content: "look it up".into(),
+                    use_tools: true,
+                    images: Vec::new(),
+                },
+                &ch,
+            )
+            .await
+            .unwrap();
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), requests);
+            assert!(seen[1].contains("could not be read"), "{}", seen[1]);
+            let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+            assert_eq!(msgs.last().unwrap().content, last);
+            let events = events.lock().unwrap();
+            assert_eq!(events.iter().any(|e| e["event"] == "stepLimit"), stops);
+            assert!(
+                !events.iter().any(|e| e.to_string().contains("peg-native")),
+                "the engine's own words stay out of the chat"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn omlx_context_limits_reach_execution_and_refresh_without_overwriting_preferences() {
         let catalog = |limit| {

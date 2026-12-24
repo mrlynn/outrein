@@ -100,6 +100,19 @@ fn capabilities(
     }
 }
 
+/// What the person reads when llama.cpp can't parse what a model wrote.
+pub const UNREADABLE_REPLY: &str = "The engine couldn't read the model's reply, most likely a garbled tool request. Nothing in it was run. Send the message again, or try another model.";
+
+/// llama.cpp reads tool calls out of the model's text with a grammar, and ends
+/// the request when the text doesn't fit it ("...does not match the expected
+/// peg-native format"). That is the model's slip, not the server's, so a run
+/// can ask again. The error reaches us from any server built on llama.cpp.
+fn unreadable_reply(error: &str) -> Option<AppError> {
+    error
+        .contains("The model produced output that does not match the expected")
+        .then(|| AppError::ToolProtocol(UNREADABLE_REPLY.into()))
+}
+
 #[derive(Deserialize, Debug)]
 struct StreamChunk {
     #[serde(default)]
@@ -535,6 +548,9 @@ impl OpenAiCompat {
                     let name = body["model"].as_str().unwrap_or_default();
                     return Err(AppError::Other(engine.explain_failed_load(name)));
                 }
+                if let Some(e) = unreadable_reply(&text) {
+                    return Err(e);
+                }
                 return Err(AppError::Other(format!("server returned {status}: {text}")));
             }
             break res;
@@ -574,7 +590,8 @@ impl OpenAiCompat {
                         .get("message")
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    return Err(AppError::Other(msg.unwrap_or_else(|| err.to_string())));
+                    let msg = msg.unwrap_or_else(|| err.to_string());
+                    return Err(unreadable_reply(&msg).unwrap_or(AppError::Other(msg)));
                 }
                 if let Some(u) = chunk.usage {
                     completion_tokens = u.completion_tokens.or(completion_tokens);
