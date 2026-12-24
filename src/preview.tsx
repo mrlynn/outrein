@@ -4,6 +4,7 @@ import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land"
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
 import { AssistantSheet } from "./components/AssistantSheet";
+import { modelTests } from "./ui/modelTests";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
 import { byLastUse, limitsLine, perch } from "./ui/assistants";
@@ -2697,6 +2698,22 @@ const GREET_CASES: Record<string, GreetingContext> = {
   morning: { now: new Date(2026, 11, 16, 9, 0) },
 };
 
+/** Models for the assistant sheet: two tested, two not. */
+const SHEET_MODELS: ModelEntry[] = [
+  ...MODELS,
+  { ...MODELS[0], key: "ollama::qwen3:8b", name: "qwen3:8b", size: 5_200_000_000 },
+  { ...MODELS[0], key: "ollama::gemma4:12b", name: "gemma4:12b", size: 8_100_000_000 },
+  { ...MODELS[0], key: "ollama::qwen4:27b", name: "qwen4:27b", size: 17_000_000_000, fit: "spill" },
+  { ...MODELS[0], key: "ollama::phi5:4b", name: "phi5:4b", size: 2_600_000_000 },
+];
+// `?testing=1#home` has a model test going.
+if (new URLSearchParams(window.location.search).get("testing") === "1") {
+  modelTests.set({
+    running: { model: "ollama::gemma4:12b", kit: "writing", kitTitle: "Writing and communication", job: "Cut an email to 80 words", done: 4, total: 12, passed: 3, secondsLeft: 260, stopping: false },
+    ended: null,
+  });
+}
+
 function HomeScreen() {
   const [who, setWho] = useState<string | null>(null);
   const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
@@ -2706,7 +2723,7 @@ function HomeScreen() {
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   return (
     <>
-    <AssistantSheet open={!!sheet} start={sheet?.start} models={MODELS} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
+    <AssistantSheet open={!!sheet} start={sheet?.start} models={SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
     <HomeView
       desk={{
         projects: PREVIEW_PROJECTS, chats: PROJECT_SIDEBAR_CHATS,

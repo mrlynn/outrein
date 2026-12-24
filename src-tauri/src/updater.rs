@@ -242,7 +242,8 @@ impl Default for PendingUpdate {
 }
 
 pub fn current_busy(state: &AppState) -> Busy {
-    let agent = !state.running.lock().unwrap().is_empty();
+    let agent =
+        !state.running.lock().unwrap().is_empty() || crate::kittest::state().running.is_some();
     let download = crate::llamaengine::get()
         .map(|engine| engine.downloading.load(std::sync::atomic::Ordering::SeqCst))
         .unwrap_or(false);

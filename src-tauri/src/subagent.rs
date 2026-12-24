@@ -445,6 +445,7 @@ mod tests {
             greeting: None,
             tone: Vec::new(),
             sample: None,
+            kit: None,
         };
         assert_eq!(
             resolve_model(&agent, Some(&profile), "ollama::chat"),

@@ -51,6 +51,7 @@ mod imagereview;
 mod index;
 mod kitrun;
 mod kits;
+mod kittest;
 mod knowledge;
 mod lab;
 mod lessons;
@@ -5551,6 +5552,46 @@ fn cancel_prove(state: State<'_, AppState>) {
     }
 }
 
+/// A chat or another run is using the models.
+pub(crate) fn busy(app: &tauri::AppHandle) -> bool {
+    app.try_state::<AppState>()
+        .is_some_and(|s| !s.running.lock().unwrap().is_empty())
+}
+
+/// How the models here did on the job kits.
+#[tauri::command(async)]
+fn model_tests(state: State<'_, AppState>) -> AppResult<kittest::Results> {
+    kittest::results(&state.data_dir)
+}
+
+#[tauri::command]
+fn model_test_state() -> kittest::TestState {
+    kittest::state()
+}
+
+/// Tests one model on one kit. How it goes comes as `model-test`.
+#[tauri::command]
+fn start_model_test(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    model: String,
+    kit: String,
+    repeats: u32,
+) -> AppResult<()> {
+    kittest::start(app, state.data_dir.clone(), model, kit, repeats)
+}
+
+/// What the test found so far is kept, and the next one carries on from it.
+#[tauri::command]
+fn stop_model_test(app: tauri::AppHandle) {
+    kittest::stop(&app);
+}
+
+#[tauri::command]
+fn dismiss_model_test(app: tauri::AppHandle) {
+    kittest::dismiss(&app);
+}
+
 #[tauri::command]
 fn latest_prove(state: State<'_, AppState>) -> AppResult<Option<prove::ProveReport>> {
     let path = state.data_dir.join("prove");
@@ -6788,6 +6829,11 @@ pub fn run() {
             run_prove,
             cancel_prove,
             latest_prove,
+            model_tests,
+            model_test_state,
+            start_model_test,
+            stop_model_test,
+            dismiss_model_test,
             save_prove_card,
             model_fingerprint,
             fingerprint_plan,

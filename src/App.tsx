@@ -104,6 +104,7 @@ import type { SettingsTab } from "./components/SettingsDialog";
 import { notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
+import { useModelTestEvents } from "./ui/modelTests";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import {
@@ -527,6 +528,7 @@ export default function App() {
     [loadConversations],
   );
   useListenEvents(onListenEnd);
+  useModelTestEvents();
   // Coming back to the app clears the mark on the chat that is open.
   useEffect(() => {
     const onFocus = () => {
@@ -3542,6 +3544,7 @@ export default function App() {
         start={profilesOpen?.start}
         models={models}
         currentModel={model}
+        onFindModel={() => go("explore")}
         onClose={(changed, made) => {
           setProfilesOpen(null);
           // One you just made on Home steps up, ready to talk to.

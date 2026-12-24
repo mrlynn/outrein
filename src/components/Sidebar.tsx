@@ -24,6 +24,7 @@ import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
 import { ListeningCard } from "./Listening";
 import { DownloadCard, ListenModelsCard } from "./DownloadCard";
+import { ModelTestCard } from "./ModelTestCard";
 import { Snippet } from "./Snippet";
 import { useRunMarks } from "../runState";
 import { useFeatures } from "../features";
@@ -980,6 +981,7 @@ export function Sidebar({
 
       <ListeningCard onOpen={onSelect} onStop={() => void api.listenStop()} />
       <DownloadCard onChat={onChatWith} />
+      <ModelTestCard />
       <ListenModelsCard onListen={onListen} />
       <Box
         sx={{
