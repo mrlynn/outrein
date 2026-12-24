@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery.design-change",
+  "name": "Design a change",
+  "version": "1.0.0",
+  "author": "mrlynn",
+  "category": "code",
+  "starter": false,
+  "icon": "review",
+  "summary": "Scope a change, weigh a few options, and leave with a short design.",
+  "duration": "About an hour",
+  "outcome": "A short design: the problem, the chosen approach, what is out of scope, and the first steps.",
+  "description": "Name the change. Optionally point at a folder so the assistant can read files. It cannot edit, run a shell, or leave this Mac.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.3,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": [
+        "idea",
+        "folder",
+        "ticket"
+      ],
+      "default": "idea"
+    }
+  ],
+  "starters": [
+    {
+      "id": "idea",
+      "label": "I have a change in mind",
+      "promise": "Say what should be different, and why now.",
+      "params": {
+        "entry_mode": "idea"
+      },
+      "fields": [
+        {
+          "key": "change",
+          "label": "What should change?",
+          "type": "textarea",
+          "placeholder": "A feature, a fix, a cleanup"
+        },
+        {
+          "key": "why",
+          "label": "Why now?",
+          "type": "text",
+          "placeholder": "A bug, a request, a limit you hit"
+        }
+      ],
+      "message": "I would like to design a change."
+    },
+    {
+      "id": "folder",
+      "label": "Start from a folder",
+      "promise": "Choose a folder. We will read it, then design the change.",
+      "params": {
+        "entry_mode": "folder"
+      },
+      "fields": [
+        {
+          "key": "change",
+          "label": "What should change?",
+          "type": "textarea",
+          "placeholder": "The behaviour you want"
+        }
+      ],
+      "message": "I would like to design a change in the folder I chose."
+    },
+    {
+      "id": "ticket",
+      "label": "Start from a ticket or note",
+      "promise": "Paste the ticket. We will turn it into a design, not a guess.",
+      "params": {
+        "entry_mode": "ticket"
+      },
+      "fields": [
+        {
+          "key": "ticket",
+          "label": "Ticket or note",
+          "type": "textarea",
+          "placeholder": "Paste the request"
+        }
+      ],
+      "message": "I would like to design a change from this ticket."
+    }
+  ],
+  "tools": {
+    "allow": [
+      "list_dir",
+      "glob",
+      "grep",
+      "search_code",
+      "read_file"
+    ],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "label": "Scope",
+      "summary": "Agree the problem, who it is for, and what done looks like.",
+      "needs": "Say what should be different, and what this change must not do.",
+      "action": {
+        "label": "Set the scope",
+        "kind": "focus"
+      },
+      "chips": [
+        "Keep it small",
+        "This is a bug fix",
+        "Name what is out of scope"
+      ],
+      "skill": "scope",
+      "outputArtifact": "ChangeScope",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "options",
+      "label": "Options",
+      "summary": "Sketch two or three ways to do it, with the cost of each.",
+      "needs": "Read the options. Pick one, or ask for another.",
+      "action": {
+        "label": "Compare the options",
+        "kind": "focus"
+      },
+      "chips": [
+        "Prefer the smallest change",
+        "Prefer the clearer design",
+        "Show another option"
+      ],
+      "skill": "options",
+      "inputArtifacts": [
+        "ChangeScope"
+      ],
+      "outputArtifact": "ChangeOptions",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "design",
+      "label": "Design",
+      "summary": "Write the chosen approach in plain language.",
+      "needs": "Read the design. Mark any step that would surprise you.",
+      "action": {
+        "label": "Read the design",
+        "kind": "focus"
+      },
+      "chips": [
+        "This is the right size",
+        "Call out a risk",
+        "Name the first step"
+      ],
+      "skill": "design",
+      "inputArtifacts": [
+        "ChangeOptions"
+      ],
+      "outputArtifact": "ChangeDesign",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "review",
+      "label": "Review",
+      "summary": "Read the design once more, then keep it when you could start from it.",
+      "needs": "Read the design once more. Approve this stage when you could start from it.",
+      "action": {
+        "label": "Read the design",
+        "kind": "focus"
+      },
+      "skill": "review",
+      "inputArtifacts": [
+        "ChangeDesign"
+      ],
+      "outputArtifact": "FinalDesign",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

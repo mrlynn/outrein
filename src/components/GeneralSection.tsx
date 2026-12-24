@@ -212,6 +212,7 @@ export function GeneralSection({
   const [releaseNoticeOn, setReleaseNoticeOn] = useState(noticeEnabled);
   const [checkUpdates, setCheckUpdates] = useState(true);
   const [downloadUpdates, setDownloadUpdates] = useState(true);
+  const [hideGallery, setHideGallery] = useState(false);
   useEffect(() => {
     api
       .getAutoTitles()
@@ -223,6 +224,10 @@ export function GeneralSection({
         setCheckUpdates(s.checkAutomatically);
         setDownloadUpdates(s.downloadAutomatically);
       })
+      .catch(() => {});
+    api
+      .getRecipeGalleryHidden()
+      .then(setHideGallery)
       .catch(() => {});
   }, []);
   return (
@@ -343,8 +348,8 @@ export function GeneralSection({
         }}
         title="Notify me when a reply finishes in the background"
       >
-        Sends a macOS notification when a reply or agent run finishes while you are in another chat or another app.
-        The chat also gets a dot in the sidebar.
+        Sends a macOS notification when a reply, agent run, download, recipe, dream or other long task finishes
+        while the window is not focused. Clicking it opens the result. Outrein never brings itself forward on its own.
       </Setting>
       <Setting
         id="accent-switch-help"
@@ -380,6 +385,18 @@ export function GeneralSection({
       >
         When a new version is found, Outrein downloads it in the background. It never restarts until you choose Restart to
         Update.
+      </Setting>
+      <Setting
+        id="recipe-gallery-help"
+        checked={!hideGallery}
+        onChange={(on) => {
+          setHideGallery(!on);
+          api.setRecipeGalleryHidden(!on).catch(() => setHideGallery(on));
+        }}
+        title="Show the shared recipe gallery"
+      >
+        Recipes › Shared fetches a list from GitHub when you open that tab. Turn this off to hide Shared and make no
+        gallery network calls.
       </Setting>
       <QuickAskSettingsBlock />
     </Box>

@@ -51,6 +51,7 @@ const COMMANDS: &[&str] = &[
     "fitness",
     "prove",
     "kits",
+    "route",
     "listen",
     "import",
     "recipe",
@@ -291,6 +292,35 @@ struct ProveCmd {
     /// Save the finished comparison as an experiment card.
     #[arg(long)]
     save_card: bool,
+}
+
+/// Which model Auto would pick.
+#[derive(Args, Debug)]
+struct RouteCmd {
+    /// The message.
+    #[arg(required_unless_present = "notes")]
+    message: Option<String>,
+    /// The message comes with a picture.
+    #[arg(long)]
+    image: bool,
+    /// Attach a file, for its length and kind. Repeatable.
+    #[arg(long = "file", value_name = "PATH")]
+    files: Vec<PathBuf>,
+    /// The kind of work, as a job kit's id. Default: judged from the message.
+    #[arg(long)]
+    kit: Option<String>,
+    /// How much to mind a poor answer against waiting (default: as in the app).
+    #[arg(long, value_enum)]
+    care: Option<crate::auto::Care>,
+    /// Pick as if this were the next message of a chat.
+    #[arg(long, value_name = "CHAT")]
+    chat: Option<String>,
+    /// Without tools.
+    #[arg(long)]
+    no_tools: bool,
+    /// Instead, print how Auto compares with the models you chose yourself.
+    #[arg(long, conflicts_with_all = ["message", "image", "files", "kit", "care", "chat", "no_tools"])]
+    notes: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -597,6 +627,9 @@ enum Command {
     /// checks that decide pass or fail. See docs/kits.md.
     #[command(subcommand)]
     Kits(KitsCmd),
+    /// Say which model Auto would pick for a message, and why, without running
+    /// anything. See docs/auto.md.
+    Route(RouteCmd),
     /// Turn a call into text as it happens, on this Mac: Zoom, Meet in a
     /// browser, and others. Nothing is saved unless you ask.
     Listen(ListenCmd),
@@ -726,6 +759,18 @@ enum RecipeCmd {
         /// Keep the recipe already here and add this one with a new id.
         #[arg(long)]
         keep_both: bool,
+    },
+    /// Pack gallery recipe folders and rewrite gallery/index.json.
+    GalleryBuild {
+        /// Gallery folder. Defaults to ./gallery.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Fail if a gallery entry is invalid or index.json is stale.
+    GalleryCheck {
+        /// Gallery folder. Defaults to ./gallery.
+        #[arg(long)]
+        dir: Option<PathBuf>,
     },
 }
 
@@ -1197,6 +1242,28 @@ fn print_cli_report(report: crate::cli_install::CliReport) -> i32 {
     if report.ok { 0 } else { EXIT_ERROR }
 }
 
+fn gallery_dir(dir: Option<&std::path::Path>) -> PathBuf {
+    dir.map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("gallery"))
+}
+
+fn finish_gallery(result: AppResult<crate::recipe_gallery::GalleryIndex>) -> i32 {
+    match result {
+        Ok(index) => {
+            print_line(&format!(
+                "Gallery is valid: {} recipe{}.",
+                index.recipes.len(),
+                if index.recipes.len() == 1 { "" } else { "s" }
+            ));
+            0
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            EXIT_ERROR
+        }
+    }
+}
+
 fn run_cli(args: Vec<OsString>) -> i32 {
     let args_for_help = args.clone();
     let cli = match Cli::try_parse_from(args) {
@@ -1221,6 +1288,12 @@ fn run_cli(args: Vec<OsString>) -> i32 {
     if matches!(cli.command, Command::UninstallCli) {
         return print_cli_report(crate::cli_install::headless_uninstall());
     }
+    if let Command::Recipe(RecipeCmd::GalleryBuild { dir }) = &cli.command {
+        return finish_gallery(crate::recipe_gallery::build(&gallery_dir(dir.as_deref())));
+    }
+    if let Command::Recipe(RecipeCmd::GalleryCheck { dir }) = &cli.command {
+        return finish_gallery(crate::recipe_gallery::check(&gallery_dir(dir.as_deref())));
+    }
     let command = match &cli.command {
         Command::Run(_) => "run",
         Command::Goal(_) => "goal",
@@ -1237,6 +1310,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Fitness(_) => "fitness",
         Command::Prove(_) => "prove",
         Command::Kits(_) => "kits",
+        Command::Route(_) => "route",
         Command::Listen(_) => "listen",
         Command::Import(_) => "import",
         Command::Recipe(_) => "recipe",
@@ -1310,6 +1384,39 @@ fn default_data_dir() -> Option<PathBuf> {
     crate::runtime::default_data_dir()
 }
 
+fn read_files(paths: &[PathBuf]) -> AppResult<Vec<crate::attach::Attachment>> {
+    let files = paths
+        .iter()
+        .map(|path| {
+            let bytes = std::fs::read(path)
+                .map_err(|e| AppError::Other(format!("couldn't read {}: {e}", path.display())))?;
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            crate::attach::read(&name, &bytes)
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    crate::attach::check(&files)?;
+    Ok(files)
+}
+
+async fn run_route(state: &AppState, cmd: RouteCmd) -> AppResult<Outcome> {
+    if cmd.notes {
+        return Outcome::plain(crate::auto::notes(&state.db.lock().unwrap())?);
+    }
+    let files = read_files(&cmd.files)?;
+    let ask = crate::auto::Ask {
+        conversation: cmd.chat.as_deref(),
+        content: cmd.message.as_deref().unwrap_or_default(),
+        images: usize::from(cmd.image),
+        files: &files,
+        tools: !cmd.no_tools,
+        kit: cmd.kit.as_deref(),
+    };
+    Outcome::plain(crate::auto::pick(state, &ask, cmd.care).await?)
+}
+
 async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
     match command {
         // Boxed, so the biggest command's future doesn't sit inline here.
@@ -1327,6 +1434,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
         Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
         Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
+        Command::Route(cmd) => Box::pin(run_route(state, cmd)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         Command::Import(cmd) => run_import(state, cmd),
         Command::Recipe(cmd) => run_recipe(state, cmd),
@@ -1477,20 +1585,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
             crate::vision::MAX_IMAGES
         )));
     }
-    let attachments = cmd
-        .files
-        .iter()
-        .map(|path| {
-            let bytes = std::fs::read(path)
-                .map_err(|e| AppError::Other(format!("couldn't read {}: {e}", path.display())))?;
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
-            crate::attach::read(&name, &bytes)
-        })
-        .collect::<AppResult<Vec<_>>>()?;
-    crate::attach::check(&attachments)?;
+    let attachments = read_files(&cmd.files)?;
     let (conversation_id, model, before) = {
         let conn = state.db.lock().unwrap();
         let profile = cmd
@@ -3264,6 +3359,9 @@ fn run_recipe(state: &AppState, cmd: RecipeCmd) -> AppResult<Outcome> {
             let recipe = crate::recipe_share::import_file(&state.data_dir, &path, choice)?;
             Outcome::plain(recipe)
         }
+        RecipeCmd::GalleryBuild { .. } | RecipeCmd::GalleryCheck { .. } => Err(AppError::Other(
+            "Gallery commands run before the app data folder opens.".into(),
+        )),
     }
 }
 

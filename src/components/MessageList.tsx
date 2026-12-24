@@ -4,7 +4,7 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import WorkIcon from "@mui/icons-material/HandymanOutlined";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { modelName, type ApprovalHint, type Decision, type Handoff, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
+import { modelName, type ApprovalHint, type AutoPick, type Decision, type Handoff, type Message, type Stuck, type TurnEdit, type TurnVersions } from "../api";
 import { TurnActions, type RetryModel } from "./TurnActions";
 import { MessageBubble, ModelLabel, splitThink } from "./MessageBubble";
 import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCallCard";
@@ -14,6 +14,9 @@ import { baseName, isPanelFile, samePath } from "../ui/artifacts";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { INTERRUPTED_STEP } from "../recipes/types";
+import { AutoNote, worthSaying } from "./AutoNote";
+import { ContextChipButton } from "./ContextInspector";
+import type { ContextChip } from "../api";
 import { HandoffNote } from "./HandoffNote";
 import { StuckNote, type StuckActions } from "./StuckNote";
 import { ChatPip, type ChatPose } from "../art/PipScene";
@@ -39,6 +42,10 @@ interface Props {
   handoff?: Handoff | null;
   onHandoff?: () => void;
   onDeclineHandoff?: () => void;
+  /** The models Pip picked, on Auto. Each is told under its message when it is news. */
+  autoPicks?: AutoPick[];
+  /** Answers a message again with a model the person names. */
+  onAnswerWith?: (userMessageId: string, model: string) => void;
   /** Sends a short message so the agent picks up where it stopped. */
   onContinue?: () => void;
   error?: string | null;
@@ -73,6 +80,9 @@ interface Props {
   foldWork?: boolean;
   /** Recipe chats keep the work line quiet: no duration, tool counts, or token strip. */
   quiet?: boolean;
+  /** How full the window was for each saved answer. */
+  contextChips?: ContextChip[];
+  onOpenSeen?: (messageId: string) => void;
   /** The turn's tool-step limit, for "step 12 of 50" while it runs. */
   maxSteps?: number | null;
 }
@@ -353,6 +363,8 @@ export function MessageList({
   handoff,
   onHandoff,
   onDeclineHandoff,
+  autoPicks = [],
+  onAnswerWith,
   onContinue,
   error,
   turnEdits = [],
@@ -374,6 +386,8 @@ export function MessageList({
   foldWork = true,
   quiet = false,
   maxSteps,
+  contextChips = [],
+  onOpenSeen,
 }: Props) {
   const busy = streamingText !== null;
   const works = workTurns(messages);
@@ -383,6 +397,7 @@ export function MessageList({
   const lastUser = messages.reduce((n, m, i) => (m.role === "user" ? i : n), -1);
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
   const ends = turnEnds(messages);
+  const told = worthSaying(autoPicks, messages);
   const versionOf = new Map(versions.map((v) => [v.turnId, v]));
   const lastEnd = Math.max(-1, ...ends.keys());
   const groupAt = new Map<number, { name: string; end: number }>();
@@ -497,6 +512,13 @@ export function MessageList({
                 editDisabled={busy}
               />
             )}
+            {told.has(m.id) && (
+              <AutoNote
+                pick={told.get(m.id)!}
+                loading={busy && i === messages.length - 1 && !streamingText && !streamingThink}
+                onAnswerWith={onAnswerWith && !busy ? (model) => onAnswerWith(m.id, model) : undefined}
+              />
+            )}
             {groupAt.has(i) && !hideCalls && (
               <ToolCallGroup
                 name={groupAt.get(i)!.name}
@@ -560,6 +582,16 @@ export function MessageList({
                 stats={i === lastEnd ? lastRunStats : null}
               />
             )}
+            {m.role === "assistant" && onOpenSeen && (() => {
+              const chip = contextChips.find((c) => c.messageId === m.id);
+              if (!chip) return null;
+              if (!hasWords(m) && i !== lastEnd) return null;
+              return (
+                <Box sx={{ mt: showActions ? -1.5 : 0, mb: 1.5 }}>
+                  <ContextChipButton used={chip.used} window={chip.window} onClick={() => onOpenSeen(m.id)} />
+                </Box>
+              );
+            })()}
           </Box>
         );
       })}

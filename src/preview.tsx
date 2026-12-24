@@ -21,7 +21,8 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import { modelName } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -73,6 +74,8 @@ import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, JOURNAL_NIGHTS, NIGHT_MAP, SLEEP_SETTINGS, journalDetails } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
 import { DreamJournal } from "./components/DreamJournal";
+import { MemoryView } from "./components/MemoryView";
+import { ContextInspector } from "./components/ContextInspector";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { SleepSection } from "./components/SleepSection";
 import { ImportSheet } from "./import/ImportSheet";
@@ -81,13 +84,16 @@ import { PREVIEW_CHATGPT, SUMMARY_CHATGPT } from "./import/fixture";
 import { RunDebugger } from "./components/RunDebugger";
 import { TRAIL_RUN, TRAIL_TRACE } from "./runs/trailFixture";
 import { SUBAGENT_ASK, SUBAGENT_ASK_ID, SUBAGENT_CHAT, SUBAGENT_SETTINGS, SUBAGENT_STEP_INDEX, SUBAGENT_TRACE_STEPS } from "./subagent/fixture";
-import { ModelPill } from "./components/ModelPill";
+import { ModelMenu, ModelPill } from "./components/ModelPill";
 import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
 import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
+import { ActivityView } from "./components/ActivityView";
+import { QuitConfirm } from "./components/QuitConfirm";
+import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
 import { activity } from "./ui/activity";
 import { RUNNING_JOBS, RUNNING_LOADED } from "./ui/activityFixture";
 import { StaticFeatures } from "./features";
@@ -107,6 +113,8 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder, filledPreviewDocument } from "./components/RecipeBuilder";
 import { RecipeImportSheet } from "./components/RecipeImportSheet";
+import { RecipeShareSheet } from "./components/RecipeShareSheet";
+import type { GalleryFetch } from "./recipes/gallery";
 import { blankDocument, previewValidate } from "./recipes/document";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeRunWorkspace } from "./components/RecipeRunWorkspace";
@@ -116,11 +124,27 @@ import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_N
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { TuningChip } from "./components/TuningPanel";
 import { HANDOFF, STUCK_HANDOFF } from "./ui/handoffFixture";
+import { AUTO_FIRST, AUTO_LOADING, AUTO_MESSAGES, AUTO_MODELS, AUTO_SEES } from "./ui/autoFixture";
 import { SUGGESTIONS, TUNED, UNMEASURED } from "./ui/tuningFixture";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
 import CALCULATOR_LOCATE from "./preview-assets/calculator-locate.jpg?inline";
 import { FAMILY_GRAPH, LIBRARY_GRAPH } from "./lineage/fixture";
+
+const SAMPLE_SHARED_GALLERY: GalleryFetch = {
+  fromCache: false,
+  offline: false,
+  index: {
+    version: 1,
+    updated: "2026-12-24",
+    recipes: [
+      { id: "gallery.weekly-review", name: "Weekly review", icon: "notes", promise: "Close the week, name what moved, and pick a few things for next week.", duration: "A short sitting", stageCount: 4, tools: [], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "weekly-review.outrein-recipe" },
+      { id: "gallery.design-change", name: "Design a change", icon: "review", promise: "Scope a change, weigh a few options, and leave with a short design.", duration: "About an hour", stageCount: 4, tools: ["list_dir", "read_file"], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "design-change.outrein-recipe" },
+      { id: "gallery.notes-brief", name: "Notes into a brief", icon: "letter", promise: "Turn scattered notes into a one-page brief someone else can read.", duration: "A short sitting", stageCount: 4, tools: [], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "notes-to-brief.outrein-recipe" },
+      { id: "gallery.read-document", name: "Read a long document", icon: "learn", promise: "Read a paper, spec, or long note, and leave with claims, questions, and what to keep.", duration: "A sitting or two", stageCount: 4, tools: ["read_file"], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "read-a-document.outrein-recipe" },
+    ],
+  },
+};
 
 const EXPLAINERS = [
   {
@@ -1484,6 +1508,80 @@ const CHAT: Message[] = [
   },
 ];
 
+const CONTEXT_CHAT: Message[] = [
+  {
+    id: "u-cups",
+    conversationId: "chat-cups",
+    role: "user",
+    content: "Which measuring cups should I use?",
+    model: null,
+    createdAt: "2026-12-11T08:00:00Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  },
+  {
+    id: "a-cups",
+    conversationId: "chat-cups",
+    role: "assistant",
+    content: "Use the metric cups. A 250 ml cup is the one to reach for first.",
+    model: "ollama::qwen2.5:7b",
+    createdAt: "2026-12-11T08:00:04Z",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
+    toolOk: null,
+  },
+];
+
+const CONTEXT_RECORD: ContextRecord = {
+  id: "rec-cups",
+  conversationId: "chat-cups",
+  messageId: "a-cups",
+  window: 8000,
+  used: 6200,
+  truncated: false,
+  compacted: false,
+  createdAt: "2026-12-11T08:00:04Z",
+  parts: [
+    { kind: "system", label: "System instructions", tokens: 820, hash: "sys", text: "You are Outrein, a careful assistant on this Mac." },
+    { kind: "standing", label: "About you", tokens: 40, hash: "about", text: "I cook most evenings." },
+    {
+      kind: "memory",
+      label: "Memories used",
+      tokens: 28,
+      hash: "mem",
+      children: [
+        { kind: "memory", label: "Prefers metric units.", tokens: 12, hash: "m1", refKind: "memory", refId: "m-metric", text: "Prefers metric units." },
+        { kind: "memory", label: "Has three raised beds and a small greenhouse.", tokens: 16, hash: "m2", refKind: "memory", refId: "m-beds", text: "Has three raised beds and a small greenhouse." },
+      ],
+    },
+    { kind: "project", label: "Project context", tokens: 210, hash: "proj", text: "Garden: answer in metric units and keep plans to weekend work." },
+    {
+      kind: "file",
+      label: "Attached files",
+      tokens: 180,
+      hash: "files",
+      children: [{ kind: "file", label: "recipe.md", tokens: 180, hash: "file1", refKind: "attachment", refId: "u-cups:recipe.md", text: "Tomato soup. 500 ml stock. 2 tbsp oil." }],
+    },
+    {
+      kind: "history",
+      label: "Earlier messages kept",
+      tokens: 48,
+      hash: "hist",
+      children: [{ kind: "history", label: "You: Which measuring cups should I use?", tokens: 18, hash: "h1", refKind: "message", refId: "u-cups", text: "Which measuring cups should I use?" }],
+    },
+    { kind: "memory", label: "Lives in eastern Pennsylvania (zone 7a).", tokens: 0, hash: "drop", dropped: true, reason: "Left out to fit this model's context window.", text: "Lives in eastern Pennsylvania (zone 7a).", refKind: "memory", refId: "m-zone" },
+  ],
+};
+
+const PREVIEW_MEMORIES: Memory[] = [
+  { id: "m-beds", text: "Water the raised beds on Sundays.", conversationId: "pc6", createdAt: "2026-12-07T08:00:00Z", updatedAt: "", pinned: true, projectId: "pp1", lastUsedAt: "2026-12-11T06:00:00Z", sourceKind: "chat", sourceId: "pc6", sourceLabel: "Sowing calendar" },
+  { id: "m-metric", text: "Prefers metric units.", conversationId: null, createdAt: "2026-11-21T08:00:00Z", updatedAt: "", pinned: false, projectId: null, lastUsedAt: "2026-12-11T07:00:00Z", sourceKind: "person", sourceLabel: "Added by you" },
+  { id: "m-zone", text: "Lives in eastern Pennsylvania (zone 7a).", conversationId: "sleep", createdAt: "2026-11-29T08:00:00Z", updatedAt: "", pinned: false, projectId: null, lastUsedAt: null, sourceKind: "dream", sourceLabel: "Dream · 2026-12-12" },
+];
+
 function previewMessage(id: string, role: Message["role"], content: string, model: string | null = null): Message {
   return {
     id,
@@ -1862,6 +1960,9 @@ type Screen =
   | "running"
   | "running-one"
   | "running-none"
+  | "activity"
+  | "activity-failed"
+  | "activity-quit"
   | "attach"
   | "modes"
   | "agent-run"
@@ -1875,6 +1976,9 @@ type Screen =
   | "self-check"
   | "handoff"
   | "handoff-stuck"
+  | "auto"
+  | "auto-loading"
+  | "auto-menu"
   | "recipes"
   | "recipe-runs"
   | "recipe-overview"
@@ -1887,6 +1991,9 @@ type Screen =
   | "recipe-export-menu"
   | "recipe-import-preview"
   | "recipe-import-collision"
+  | "recipe-shared"
+  | "recipe-shared-import"
+  | "recipe-share-sheet"
   | "poetry-run"
   | "poetry-map"
   | "poetry-intent"
@@ -1939,6 +2046,10 @@ type Screen =
   | "go-to-sleep"
   | "sleep-settings"
   | "memory"
+  | "memory-view"
+  | "memory-scope"
+  | "context-chip"
+  | "context-inspector"
   | "remember"
   | "library-keep"
   | "artifact"
@@ -2057,6 +2168,9 @@ function screenFromHash(): Screen {
     case "recipe-export-menu":
     case "recipe-import-preview":
     case "recipe-import-collision":
+    case "recipe-shared":
+    case "recipe-shared-import":
+    case "recipe-share-sheet":
     case "poetry-run":
     case "poetry-map":
     case "poetry-intent":
@@ -2160,6 +2274,9 @@ function screenFromHash(): Screen {
     case "running":
     case "running-one":
     case "running-none":
+    case "activity":
+    case "activity-failed":
+    case "activity-quit":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2173,6 +2290,9 @@ function screenFromHash(): Screen {
     case "self-check":
     case "handoff":
     case "handoff-stuck":
+    case "auto":
+    case "auto-loading":
+    case "auto-menu":
     case "home":
     case "plates":
     case "welcome":
@@ -2209,6 +2329,10 @@ function screenFromHash(): Screen {
     case "project-settings":
     case "project-empty":
     case "memory":
+    case "memory-view":
+    case "memory-scope":
+    case "context-chip":
+    case "context-inspector":
     case "remember":
     case "library-keep":
     case "artifact":
@@ -2312,6 +2436,9 @@ function sectionFor(screen: Screen): Section {
     case "recipe-export-menu":
     case "recipe-import-preview":
     case "recipe-import-collision":
+    case "recipe-shared":
+    case "recipe-shared-import":
+    case "recipe-share-sheet":
       return "recipes";
     case "poetry-run":
     case "poetry-map":
@@ -2405,6 +2532,9 @@ function sectionFor(screen: Screen): Section {
     case "running":
     case "running-one":
     case "running-none":
+    case "activity":
+    case "activity-failed":
+    case "activity-quit":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2418,6 +2548,9 @@ function sectionFor(screen: Screen): Section {
     case "self-check":
     case "handoff":
     case "handoff-stuck":
+    case "auto":
+    case "auto-loading":
+    case "auto-menu":
     case "home":
     case "plates":
     case "welcome":
@@ -2454,6 +2587,10 @@ function sectionFor(screen: Screen): Section {
     case "project-settings":
     case "project-empty":
     case "memory":
+    case "memory-view":
+    case "memory-scope":
+    case "context-chip":
+    case "context-inspector":
     case "remember":
     case "library-keep":
     case "artifact":
@@ -2492,6 +2629,10 @@ function sectionFor(screen: Screen): Section {
     case "import-done":
     case "import-error":
     case "palette":
+    case "activity":
+    case "activity-failed":
+    case "activity-quit":
+      return "activity";
     case "running":
     case "running-one":
     case "running-none":
@@ -2912,6 +3053,63 @@ function AgentRunScreen({ live, stuck = false, tuned = false, suggest = false, c
   );
 }
 
+/** A chat on Auto: the first pick, then a change of model for a picture. */
+function AutoScreen({ loading = false, menu = false }: { loading?: boolean; menu?: boolean }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [on, setOn] = useState(true);
+  const model = loading ? AUTO_LOADING.model : AUTO_SEES.model;
+  return (
+    <>
+      <ScreenFrame
+        title="Garden bed plan"
+        active
+        column
+        footer={
+          <Composer
+            value=""
+            onChange={() => {}}
+            onSend={() => {}}
+            onStop={() => {}}
+            busy={loading}
+            placeholder="Message Pip"
+            modelControl={
+              <Box ref={(el: HTMLElement | null) => {
+                  if (menu) setAnchor(el);
+                }}>
+                <ComposerModelButton name={`Auto · ${modelName(model)}`} onClick={setAnchor} />
+              </Box>
+            }
+            images={[]}
+            onImagesChange={() => {}}
+            files={[]}
+            onFilesChange={() => {}}
+          />
+        }
+      >
+        <MessageList
+          messages={loading ? AUTO_MESSAGES.slice(0, 1) : AUTO_MESSAGES}
+          streamingText={loading ? "" : null}
+          streamingModel={model}
+          autoPicks={loading ? [AUTO_LOADING] : [AUTO_FIRST, AUTO_SEES]}
+          onAnswerWith={() => {}}
+          awaiting={new Set()}
+          notices={[]}
+          onDecide={() => {}}
+        />
+      </ScreenFrame>
+      <ModelMenu
+        anchor={anchor}
+        models={AUTO_MODELS}
+        value={model}
+        auto={{ on, onPick: () => setOn(true), care: "balanced" }}
+        onPick={() => setOn(false)}
+        onClose={() => setAnchor(null)}
+        onRefresh={() => {}}
+      />
+    </>
+  );
+}
+
 /** The new-chat screen: plate, greeting, composer, quick actions and the Dream Journal line. */
 /** Greeting situations for the preview: `#home?greet=working` and so on. */
 const GREET_CASES: Record<string, GreetingContext> = {
@@ -3073,6 +3271,9 @@ function PreviewScreens() {
           onSleep={() => setScreen("go-to-sleep")}
           onOpenJournal={() => setScreen("journal")}
           journalActive={screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
+          onOpenMemory={() => setScreen("memory-view")}
+          memoryActive={screen === "memory-view" || screen === "memory-scope"}
+          activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -3095,7 +3296,7 @@ function PreviewScreens() {
           onLearn={() => setScreen("lessons")}
           learnActive={screen === "lessons" || screen === "lesson"}
           learnProgress={screen === "lessons" ? "1 of 6" : screen === "lesson" ? "0 of 6" : "1 of 6"}
-          onSection={(next) => setScreen(next === "explore" ? "explore" : next)}
+          onSection={(next) => setScreen(next === "explore" ? "explore" : next === "activity" ? "activity" : next)}
         />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -3248,6 +3449,9 @@ function PreviewScreens() {
         {screen === "tuned-chat" && <AgentRunScreen live={false} tuned />}
         {screen === "tuned-suggest-chat" && <AgentRunScreen live={false} tuned suggest />}
         {screen === "handoff" && <AgentRunScreen live={false} handoff={HANDOFF} />}
+        {screen === "auto" && <AutoScreen />}
+        {screen === "auto-loading" && <AutoScreen loading />}
+        {screen === "auto-menu" && <AutoScreen menu />}
         {screen === "handoff-stuck" && <AgentRunScreen live={false} stuck handoff={STUCK_HANDOFF} />}
         {screen === "self-check" && <AgentRunScreen live={false} checked />}
         {screen === "lineage" && (
@@ -3407,11 +3611,68 @@ function PreviewScreens() {
             onChooseWorkspace={() => {}}
           />
         )}
+        {(screen === "activity" || screen === "activity-failed") && (
+          <ActivityView
+            fixture={screen === "activity-failed" ? { ...ACTIVITY_FEED, running: [], needs: [], done: ACTIVITY_FEED.done.filter((d) => d.outcome === "failed" || d.outcome === "interrupted") } : ACTIVITY_FEED}
+            onOpenJob={() => setScreen("chat")}
+            onOpenNeed={() => setScreen("chat")}
+            onOpenDone={() => setScreen("chat")}
+          />
+        )}
+        {screen === "activity-quit" && (
+          <>
+            <ActivityView fixture={ACTIVITY_FEED} onOpenJob={() => {}} onOpenNeed={() => {}} onOpenDone={() => {}} />
+            <QuitConfirm jobs={QUIT_JOBS} onStay={() => setScreen("activity")} onQuit={() => setScreen("activity")} />
+          </>
+        )}
         {screen === "recipes" && (
           <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => setScreen("recipe-import-preview")} />
         )}
         {screen === "recipe-export-menu" && (
           <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} openMenuFor="builtin.poetry-assistant" />
+        )}
+        {screen === "recipe-shared" && (
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} onShare={() => setScreen("recipe-share-sheet")} sharedTab galleryFixture={SAMPLE_SHARED_GALLERY} onOpenShared={() => setScreen("recipe-shared-import")} />
+        )}
+        {screen === "recipe-share-sheet" && (
+          <>
+            <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => {}} onResume={() => {}} onDuplicate={() => {}} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => {}} onEdit={() => {}} onExport={() => {}} onImport={() => {}} onShare={() => {}} />
+            <RecipeShareSheet open recipeName="Meeting notes to action items copy" path="/tmp/Meeting notes to action items copy.outrein-recipe" onClose={() => setScreen("recipes")} onReveal={() => {}} onOpenGithub={() => {}} />
+          </>
+        )}
+        {screen === "recipe-shared-import" && (
+          <>
+            <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => {}} onResume={() => {}} onDuplicate={() => {}} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => {}} onEdit={() => {}} onExport={() => {}} onImport={() => {}} sharedTab galleryFixture={SAMPLE_SHARED_GALLERY} />
+            <RecipeImportSheet
+              open
+              previewData={{
+                recipe: {
+                  ...SAMPLE_MEETING,
+                  id: "gallery.weekly-review",
+                  name: "Weekly review",
+                  summary: "Close the week, name what moved, and pick a few things for next week.",
+                  description: "Close the week, name what moved, and pick a few things for next week.",
+                  icon: "notes",
+                  duration: "A short sitting",
+                  source: "user",
+                  starter: false,
+                  stageCount: 4,
+                  stages: [
+                    { id: "gather", label: "Gather", summary: "Collect the week as it was, without ranking it yet.", needs: "Share notes, or talk through the week.", action: { label: "Share the week", kind: "focus" }, chips: [], skill: "gather", inputArtifacts: [], outputArtifact: "WeekGathered", approvalGate: false, previewSupported: false },
+                    { id: "sort", label: "Sort", summary: "Separate what moved, what slipped, and what can wait.", needs: "Check the sort.", action: { label: "Adjust the sort", kind: "focus" }, chips: [], skill: "sort", inputArtifacts: ["WeekGathered"], outputArtifact: "WeekSorted", approvalGate: false, previewSupported: false },
+                    { id: "choose", label: "Choose", summary: "Pick a few priorities for next week, not a long wish list.", needs: "Name the few things that matter next week.", action: { label: "Name next week's few", kind: "focus" }, chips: [], skill: "choose", inputArtifacts: ["WeekSorted"], outputArtifact: "WeekPriorities", approvalGate: false, previewSupported: false },
+                    { id: "keep", label: "Keep", summary: "Write the review in a note you can reopen next week.", needs: "Read the review.", action: { label: "Read the review", kind: "focus" }, chips: [], skill: "keep", inputArtifacts: ["WeekPriorities"], outputArtifact: "WeeklyReview", approvalGate: true, previewSupported: false },
+                  ],
+                  aiTools: ["load_skill", "save_stage_result", "skip_stage"],
+                },
+                collision: null,
+                formatVersion: 1,
+                appVersion: "0.6.0",
+                createdAt: "2026-12-24T00:00:00Z",
+              }}
+              onClose={() => setScreen("recipe-shared")}
+            />
+          </>
         )}
         {(screen === "recipe-import-preview" || screen === "recipe-import-collision") && (
           <>
@@ -3777,6 +4038,13 @@ function PreviewScreens() {
               />
             </Box>
           </ScreenFrame>
+        )}
+        {(screen === "memory-view" || screen === "memory-scope") && (
+          <MemoryView
+            fixture={PREVIEW_MEMORIES}
+            projects={PREVIEW_PROJECTS}
+            startEditingScope={screen === "memory-scope" ? "m-beds" : null}
+          />
         )}
         {screen === "memory" && (
           <ScreenFrame title="Settings · Memory" active width={860}>
@@ -4799,6 +5067,46 @@ function PreviewScreens() {
               onComparePrompt={() => setScreen("compare")}
             />
           </ScreenFrame>
+        )}
+        {(screen === "context-chip" || screen === "context-inspector") && (
+          <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+            <ScreenFrame
+              title="Which measuring cups should I use?"
+              active
+              column
+              footer={
+                <Composer
+                  value=""
+                  onChange={() => {}}
+                  onSend={() => {}}
+                  onStop={() => {}}
+                  busy={false}
+                  placeholder="Message qwen2.5:7b"
+                  modelControl={<ComposerModelButton name="qwen2.5:7b" onClick={() => {}} />}
+                  accessories={<ComposerSummary summary="Tools on · 8k context · no workspace">{null}</ComposerSummary>}
+                />
+              }
+            >
+              <MessageList
+                messages={CONTEXT_CHAT}
+                streamingText={null}
+                streamingModel=""
+                awaiting={new Set()}
+                notices={[]}
+                onDecide={() => {}}
+                contextChips={[{ messageId: "a-cups", used: 6200, window: 8000, truncated: false }]}
+                onOpenSeen={() => setScreen("context-inspector")}
+              />
+            </ScreenFrame>
+            {screen === "context-inspector" && (
+              <ContextInspector
+                record={CONTEXT_RECORD}
+                conversationId="chat-cups"
+                onClose={() => setScreen("context-chip")}
+                onOpenMemory={() => setScreen("memory-view")}
+              />
+            )}
+          </Box>
         )}
       </Box>
     </Box>

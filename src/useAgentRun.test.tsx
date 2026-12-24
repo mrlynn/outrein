@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type ChatEvent, type Message } from "./api";
+import { api, type AutoPick, type ChatEvent, type Message } from "./api";
+import { AUTO_FIRST } from "./ui/autoFixture";
 import { HANDOFF } from "./ui/handoffFixture";
 import { mergeMessages, useAgentRun } from "./useAgentRun";
 import { runState } from "./runState";
@@ -17,6 +18,7 @@ vi.mock("./api", async (importOriginal) => {
     api: {
       listMessages: vi.fn(async (id: string) => [...(db.get(id) ?? [])]),
       goalForConversation: vi.fn(async () => null),
+      autoChoices: vi.fn(async (): Promise<AutoPick[]> => []),
       listTurnEdits: vi.fn(async () => []),
       pendingChangeset: vi.fn(async () => null),
       turnVersions: vi.fn(async () => []),
@@ -83,7 +85,7 @@ function mount() {
 /** Sends the first message of a new chat, as App does: select it, then send with its id. */
 function startNewChat(hook: ReturnType<typeof mount>, id: string) {
   db.set(id, []);
-  let pending!: Promise<void>;
+  let pending!: Promise<boolean>;
   act(() => {
     pending = hook.result.current.send("ollama::qwen3:8b", "Build the game", true, id);
     hook.rerender({ id });
@@ -249,4 +251,28 @@ it("shows a self-check's corrected answer in place of the draft", async () => {
   db.set("checked", [msg("u", "checked", "user", "What does a.txt say?"), fixed]);
   await act(async () => runs.get("checked")!.done());
   await act(() => pending);
+});
+
+it("keeps Pip's picks with their messages, and tells the newest", async () => {
+  const hook = mount();
+  const pending = startNewChat(hook, "auto");
+  save(msg("u1", "auto", "user", "Plan the bed"), "started");
+  emit("auto", { event: "autoPicked", data: { pick: AUTO_FIRST } });
+  expect(hook.result.current.justPicked?.model).toBe(AUTO_FIRST.model);
+  await finish("auto");
+  await act(async () => expect(await pending).toBe(true));
+
+  await act(async () => hook.rerender({ id: "other" }));
+  expect(hook.result.current.autoPicks).toEqual([]);
+  expect(hook.result.current.justPicked).toBeNull();
+  vi.mocked(api.autoChoices).mockResolvedValueOnce([AUTO_FIRST]);
+  await act(async () => hook.rerender({ id: "auto" }));
+  expect(hook.result.current.autoPicks).toEqual([AUTO_FIRST]);
+});
+
+it("says when a message was never saved", async () => {
+  const hook = mount();
+  const pending = startNewChat(hook, "blind");
+  await act(async () => runs.get("blind")!.done());
+  await act(async () => expect(await pending).toBe(false));
 });

@@ -14,7 +14,9 @@
     "release": "node scripts/release.mjs",
     "engine:build": "scripts/build-llama-server.sh",
     "voices:build": "scripts/build-voices.sh",
-    "icons": "python3 scripts/generate-icons.py"
+    "icons": "python3 scripts/generate-icons.py",
+    "gallery:build": "node scripts/gallery-build.mjs",
+    "gallery:check": "node scripts/gallery-build.mjs --check"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

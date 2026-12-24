@@ -1,7 +1,9 @@
 mod activity;
+mod activity_log;
 mod agent;
 pub mod art;
 mod attach;
+mod auto;
 mod backend;
 mod backup;
 mod bakeoff;
@@ -100,6 +102,7 @@ mod ratchet_log;
 mod ratchet_project;
 mod recipe_builder;
 mod recipe_builtins;
+pub mod recipe_gallery;
 pub mod recipe_share;
 pub mod recipes;
 mod recommended;
@@ -107,12 +110,14 @@ mod releases;
 pub mod rename;
 mod repo_map;
 mod repro;
+mod roster;
 mod router;
 mod rules;
 mod runtime;
 mod scratch;
 mod search;
 mod secrets;
+mod seen;
 mod selfcheck;
 mod shelf;
 mod shortname;
@@ -214,6 +219,12 @@ impl AppState {
         let conn = db::open(&dir.join(rename::DB_FILE))?;
         let _ = recipes::install_builtins(&conn);
         let _ = profiles::install_starters(&conn);
+        // A command in a terminal shares this store with the app. Recovering
+        // there would mark the app's live jobs as stopped by a quit.
+        if !activity::is_terminal() {
+            let data = dir.clone();
+            let _ = activity_log::recover(&conn, |id| activity::terminal_held(&data, id));
+        }
         let _ = std::fs::create_dir_all(dir.join("probes"));
         let _ = std::fs::create_dir_all(dir.join("recipes"));
         Ok(AppState {
@@ -256,6 +267,15 @@ async fn list_models(state: State<'_, AppState>) -> AppResult<backend::ModelList
 }
 
 pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::ModelList> {
+    models_within(state, std::time::Duration::from_secs(12)).await
+}
+
+/// The models of every server that answers in time. The others are listed as
+/// unreachable, so one slow server never holds up a message for long.
+pub(crate) async fn models_within(
+    state: &AppState,
+    limit: std::time::Duration,
+) -> AppResult<backend::ModelList> {
     let configs = backend::load(&state.db.lock().unwrap())?;
     let budget = {
         let conn = state.db.lock().unwrap();
@@ -275,19 +295,25 @@ pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::
         .map(|c| c.id.clone())
         .collect();
     let (mut list, groups) = tokio::join!(
-        backend::list_all(configs),
+        backend::list_within(configs.clone(), limit),
         futures_util::future::join_all(ollama.into_iter().map(|cfg| async move {
-            match ollama::Ollama::new(&cfg.base_url).ps().await {
-                Ok(models) => models
+            match tokio::time::timeout(limit, ollama::Ollama::new(&cfg.base_url).ps()).await {
+                Ok(Ok(models)) => models
                     .into_iter()
                     .map(|model| (cfg.id.clone(), model))
                     .collect::<Vec<_>>(),
-                Err(_) => Vec::new(),
+                _ => Vec::new(),
             }
         }))
     );
     let running: Vec<_> = groups.into_iter().flatten().collect();
     backend::annotate_runtime(&mut list, &ollama_ids, &running, budget);
+    let on_this_mac: std::collections::HashSet<String> = configs
+        .iter()
+        .filter(|c| c.is_on_this_mac())
+        .map(|c| c.id.clone())
+        .collect();
+    roster::correct_fit(&state.db.lock().unwrap(), &mut list, &on_this_mac, budget)?;
     let mut windows = state.ctx_windows.lock().unwrap();
     windows.retain(|key, _| {
         !refreshed_ids
@@ -1103,10 +1129,25 @@ async fn run_import(
     on_progress: Channel<import::ImportProgress>,
 ) -> AppResult<import::ImportSummary> {
     on_worker(app, move |state| {
-        let conn = state.db.lock().unwrap();
-        import::run(&conn, std::path::Path::new(&path), &options, |p| {
-            let _ = on_progress.send(p);
-        })
+        let listed = activity::begin(activity::Kind::Import, "Importing chats");
+        let id = listed.id();
+        let result = {
+            let conn = state.db.lock().unwrap();
+            import::run(&conn, std::path::Path::new(&path), &options, |p| {
+                listed.detail(if p.title.is_empty() {
+                    format!("{} of {}", p.done, p.total)
+                } else {
+                    p.title.clone()
+                });
+                listed.progress(p.done as u64, p.total as u64);
+                let _ = on_progress.send(p);
+            })
+        };
+        if let Err(e) = &result {
+            drop(listed);
+            record_job_failure(state, &id, &e.to_string());
+        }
+        result
     })
     .await
 }
@@ -2261,64 +2302,77 @@ async fn install_image_model(
     }
     let listed = activity::begin(activity::Kind::ImageDownload, model.label())
         .stop_flag(state.engine_cancel.clone());
-    if !imageengine::is_installed(&root) {
-        listed.detail("Setting up the image engine");
-        imageengine::install(&state.http, &root, &state.engine_cancel, |e| {
-            send_setup(&on_event, e)
-        })
-        .await
-        .map_err(AppError::Other)?;
+    let id = listed.id();
+    let outcome: AppResult<imagegen::ImageGenSettings> = async {
+        if !imageengine::is_installed(&root) {
+            listed.detail("Setting up the image engine");
+            imageengine::install(&state.http, &root, &state.engine_cancel, |e| {
+                send_setup(&on_event, e)
+            })
+            .await
+            .map_err(AppError::Other)?;
+        }
+        listed.detail("");
+        let label = format!("Downloading {}", model.label());
+        send_setup(
+            &on_event,
+            imageengine::SetupEvent::Step {
+                label: label.clone(),
+                done: None,
+                total: None,
+                bytes_per_sec: None,
+            },
+        );
+        let download = imagemodels::Download {
+            http: &state.http,
+            hub: imagemodels::HUB,
+            engine_root: &root,
+            cancel: &state.engine_cancel,
+            free: disk::available(&root),
+        };
+        download
+            .run(&model, |p| {
+                listed.bytes(p.done, p.total);
+                send_setup(
+                    &on_event,
+                    imageengine::SetupEvent::Step {
+                        label: label.clone(),
+                        done: Some(p.done),
+                        total: Some(p.total),
+                        bytes_per_sec: Some(p.bytes_per_sec),
+                    },
+                )
+            })
+            .await
+            .map_err(|e| {
+                if imagemodels::is_cancelled(&e) {
+                    AppError::Other("Stopped. Press Resume to carry on where it left off.".into())
+                } else {
+                    AppError::Other(e)
+                }
+            })?;
+        let conn = state.db.lock().unwrap();
+        let mut settings = imagegen::load(&conn)?;
+        if make_default || settings.engine_model.is_empty() {
+            settings.engine_model = model.id.clone();
+        }
+        if make_default {
+            settings.provider = "builtin".into();
+        }
+        let saved = imagegen::save(&conn, settings)?;
+        send_setup(&on_event, imageengine::SetupEvent::Finished);
+        Ok(saved)
     }
-    listed.detail("");
-    let label = format!("Downloading {}", model.label());
-    send_setup(
-        &on_event,
-        imageengine::SetupEvent::Step {
-            label: label.clone(),
-            done: None,
-            total: None,
-            bytes_per_sec: None,
-        },
-    );
-    let download = imagemodels::Download {
-        http: &state.http,
-        hub: imagemodels::HUB,
-        engine_root: &root,
-        cancel: &state.engine_cancel,
-        free: disk::available(&root),
-    };
-    download
-        .run(&model, |p| {
-            listed.bytes(p.done, p.total);
-            send_setup(
-                &on_event,
-                imageengine::SetupEvent::Step {
-                    label: label.clone(),
-                    done: Some(p.done),
-                    total: Some(p.total),
-                    bytes_per_sec: Some(p.bytes_per_sec),
-                },
-            )
-        })
-        .await
-        .map_err(|e| {
-            if imagemodels::is_cancelled(&e) {
-                AppError::Other("Stopped. Press Resume to carry on where it left off.".into())
-            } else {
-                AppError::Other(e)
-            }
-        })?;
-    let conn = state.db.lock().unwrap();
-    let mut settings = imagegen::load(&conn)?;
-    if make_default || settings.engine_model.is_empty() {
-        settings.engine_model = model.id.clone();
+    .await;
+    if let Err(e) = &outcome {
+        let stopped =
+            state.engine_cancel.load(Ordering::Relaxed) || e.to_string().contains("Stopped.");
+        drop(listed);
+        if !stopped {
+            record_job_failure(&state, &id, &e.to_string());
+        }
     }
-    if make_default {
-        settings.provider = "builtin".into();
-    }
-    let saved = imagegen::save(&conn, settings)?;
-    send_setup(&on_event, imageengine::SetupEvent::Finished);
-    Ok(saved)
+    outcome
 }
 
 /// Stops a setup, a download or a test image.
@@ -3228,7 +3282,84 @@ fn spawn_night(app: &tauri::AppHandle, options: night::StartOptions) {
 /// Everything Outrein is doing right now, for the Running Now panel.
 #[tauri::command]
 fn activity_now(state: State<'_, AppState>) -> activity::Now {
-    activity::now(&state)
+    let now = activity::now(&state);
+    let _ = activity_log::sync(&state.db.lock().unwrap(), &now.jobs);
+    now
+}
+
+/// Running, Needs you, and Done, for the Activity screen.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivityFeed {
+    running: Vec<activity::View>,
+    needs: Vec<activity_log::Need>,
+    done: Vec<activity_log::Record>,
+    badge: usize,
+}
+
+#[tauri::command]
+fn activity_feed(state: State<'_, AppState>) -> AppResult<ActivityFeed> {
+    let now = activity::now(&state);
+    let conn = state.db.lock().unwrap();
+    activity_log::sync(&conn, &now.jobs)?;
+    let mut needs = activity_log::needs_from_live(&now.jobs);
+    needs.extend(activity_log::extra_needs(&conn, &now.jobs)?);
+    let done = activity_log::list_done(&conn)?;
+    let waiting = needs.len();
+    let unseen = activity_log::unseen_finished(&conn)?;
+    Ok(ActivityFeed {
+        running: now
+            .jobs
+            .into_iter()
+            .filter(|j| j.state != activity::State::Waiting)
+            .collect(),
+        needs,
+        done,
+        badge: waiting + unseen,
+    })
+}
+
+#[tauri::command]
+fn activity_seen(state: State<'_, AppState>) -> AppResult<()> {
+    activity_log::mark_seen(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn activity_clear(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    activity_log::clear_finished(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn activity_undo_clear(state: State<'_, AppState>, ids: Vec<String>) -> AppResult<()> {
+    activity_log::undo_clear(&state.db.lock().unwrap(), &ids)
+}
+
+/// Lets the next quit go through, after the person confirmed.
+static ALLOW_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn activity_allow_quit(app: tauri::AppHandle) {
+    ALLOW_QUIT.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.exit(0);
+}
+
+fn record_job_failure(state: &AppState, id: &str, reason: &str) {
+    let live = activity::now(state);
+    let conn = state.db.lock().unwrap();
+    let _ = activity_log::sync(&conn, &live.jobs);
+    let plain = reason
+        .trim()
+        .trim_start_matches("database error: ")
+        .to_string();
+    let _ = activity_log::note_failure(
+        &conn,
+        id,
+        if plain.is_empty() {
+            "It didn't finish."
+        } else {
+            &plain
+        },
+    );
 }
 
 /// Stops one of them. False when it was already over.
@@ -4585,6 +4716,51 @@ fn clear_memories(state: State<'_, AppState>) -> AppResult<()> {
     memory::clear(&state.db.lock().unwrap())
 }
 
+#[tauri::command]
+fn pin_memory(state: State<'_, AppState>, id: String, pinned: bool) -> AppResult<()> {
+    memory::pin(&state.db.lock().unwrap(), &id, pinned)
+}
+
+#[tauri::command]
+fn scope_memory(
+    state: State<'_, AppState>,
+    id: String,
+    project_id: Option<String>,
+) -> AppResult<()> {
+    memory::set_scope(&state.db.lock().unwrap(), &id, project_id.as_deref())
+}
+
+#[tauri::command]
+fn context_record(
+    state: State<'_, AppState>,
+    message_id: String,
+) -> AppResult<Option<seen::Record>> {
+    seen::get(&state.db.lock().unwrap(), &message_id)
+}
+
+#[tauri::command]
+fn context_chips(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> AppResult<Vec<seen::Chip>> {
+    seen::chips(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[tauri::command]
+fn omit_from_chat(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    kind: String,
+    reference: String,
+) -> AppResult<()> {
+    seen::omit(
+        &state.db.lock().unwrap(),
+        &conversation_id,
+        &kind,
+        &reference,
+    )
+}
+
 fn llama() -> AppResult<&'static llamaengine::LlamaEngine> {
     llamaengine::get().ok_or_else(|| AppError::Other("The built-in engine isn't set up.".into()))
 }
@@ -4671,13 +4847,23 @@ async fn engine_download(
         })
         .await;
     engine.downloading.store(false, Ordering::SeqCst);
-    let name = result.map_err(|e| {
-        if e == llamamodels::CANCELLED {
-            AppError::Other("Download stopped. Start it again to pick up where it left off.".into())
-        } else {
-            AppError::Other(e)
+    let name = match result {
+        Ok(name) => name,
+        Err(e) => {
+            let id = listed.id();
+            drop(listed);
+            if e != llamamodels::CANCELLED {
+                record_job_failure(&state, &id, &e);
+            }
+            return Err(if e == llamamodels::CANCELLED {
+                AppError::Other(
+                    "Download stopped. Start it again to pick up where it left off.".into(),
+                )
+            } else {
+                AppError::Other(e)
+            });
         }
-    })?;
+    };
     // A table isn't a model of its own: what is ready now is the model it completes.
     let name = request.for_model.unwrap_or(name);
     engine.restart().await.map_err(AppError::Other)?;
@@ -4966,6 +5152,34 @@ fn stash_recipe_file(name: String, bytes: Vec<u8>) -> AppResult<String> {
 }
 
 #[tauri::command]
+fn get_recipe_gallery_hidden(state: State<'_, AppState>) -> AppResult<bool> {
+    recipe_gallery::hide_shared(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_recipe_gallery_hidden(state: State<'_, AppState>, hidden: bool) -> AppResult<()> {
+    recipe_gallery::set_hide_shared(&state.db.lock().unwrap(), hidden)
+}
+
+#[tauri::command]
+async fn fetch_recipe_gallery(
+    state: State<'_, AppState>,
+) -> AppResult<recipe_gallery::GalleryFetch> {
+    let hide = recipe_gallery::hide_shared(&state.db.lock().unwrap())?;
+    recipe_gallery::fetch_index(&state.http, &state.data_dir, hide).await
+}
+
+#[tauri::command]
+async fn download_recipe_gallery_entry(
+    state: State<'_, AppState>,
+    file: String,
+    sha256: String,
+) -> AppResult<String> {
+    let hide = recipe_gallery::hide_shared(&state.db.lock().unwrap())?;
+    recipe_gallery::download_entry(&state.http, &state.data_dir, hide, &file, &sha256).await
+}
+
+#[tauri::command]
 fn take_opened_recipe_files(app: tauri::AppHandle) -> Vec<String> {
     app.try_state::<OpenedRecipeFiles>()
         .map(|state| std::mem::take(&mut *state.0.lock().unwrap()))
@@ -5251,25 +5465,46 @@ async fn send_message(
     attachments: Option<Vec<attach::Attachment>>,
     // Who answers this message instead of the chat's assistant; "" is Pip.
     guest: Option<String>,
+    // True lets Pip pick the model and puts the chat on Auto. False takes it
+    // off. Absent, `model` answers this once and the chat stays as it was.
+    auto: Option<bool>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     let chat = conversation_id.clone();
-    let run = agent::run(
-        &state,
-        agent::RunArgs {
-            conversation_id,
-            model,
-            content,
-            use_tools,
-            images: images.unwrap_or_default(),
-            attachments: attachments.unwrap_or_default(),
-        },
-        &on_event,
-    );
+    let args = agent::RunArgs {
+        conversation_id,
+        model,
+        content,
+        use_tools,
+        images: images.unwrap_or_default(),
+        attachments: attachments.unwrap_or_default(),
+    };
+    let run = Box::pin(async {
+        if let Some(on) = auto {
+            db::set_auto_model(&state.db.lock().unwrap(), &chat, on)?;
+        }
+        auto::run(&state, args, auto, &on_event).await
+    });
     match guest {
         Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,
         None => run.await,
     }
+}
+
+/// The models Pip picked in a chat, and why.
+#[tauri::command]
+fn auto_choices(state: State<AppState>, conversation_id: String) -> AppResult<Vec<auto::Pick>> {
+    auto::for_chat(&state.db.lock().unwrap(), &conversation_id)
+}
+
+#[tauri::command]
+fn get_auto_care(state: State<AppState>) -> AppResult<auto::Care> {
+    auto::care(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn set_auto_care(state: State<AppState>, care: auto::Care) -> AppResult<auto::Care> {
+    auto::set_care(&state.db.lock().unwrap(), care)
 }
 
 fn budget_of(state: &AppState) -> Option<u64> {
@@ -5417,7 +5652,7 @@ async fn pull_model(
         .ok_or_else(|| AppError::Other("no Ollama server is enabled in Settings".into()))?;
     let client = ollama::Ollama::new(&ollama.base_url);
     let listed = activity::begin(activity::Kind::Download, &name);
-    client
+    if let Err(e) = client
         .pull(&name, |progress| {
             match (progress.completed, progress.total) {
                 (Some(done), Some(total)) => listed.bytes(done, total),
@@ -5431,7 +5666,13 @@ async fn pull_model(
                 })
                 .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))
         })
-        .await?;
+        .await
+    {
+        let id = listed.id();
+        drop(listed);
+        record_job_failure(&state, &id, &e.to_string());
+        return Err(e);
+    }
     on_event
         .send(PullEvent::Finished { name: name.clone() })
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
@@ -7105,6 +7346,20 @@ pub fn run() {
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;
             listen::meeting::close_leftovers(&state.db.lock().unwrap())?;
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    let Some(state) = handle.try_state::<AppState>() else {
+                        continue;
+                    };
+                    let now = activity::now(&state);
+                    let finished = activity_log::sync(&state.db.lock().unwrap(), &now.jobs).unwrap_or_default();
+                    if !finished.is_empty() {
+                        let _ = handle.emit("activity-finished", &finished);
+                    }
+                });
+            }
             std::thread::spawn(prosody::warm);
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
@@ -7241,6 +7496,10 @@ pub fn run() {
             preview_recipe_file,
             import_recipe_file,
             stash_recipe_file,
+            get_recipe_gallery_hidden,
+            set_recipe_gallery_hidden,
+            fetch_recipe_gallery,
+            download_recipe_gallery_entry,
             take_opened_recipe_files,
             blank_recipe_document,
             load_recipe_document,
@@ -7341,6 +7600,11 @@ pub fn run() {
             update_memory,
             delete_memory,
             clear_memories,
+            pin_memory,
+            scope_memory,
+            context_record,
+            context_chips,
+            omit_from_chat,
             list_projects,
             create_project,
             update_project,
@@ -7444,6 +7708,9 @@ pub fn run() {
             revert_turn,
             list_messages,
             send_message,
+            auto_choices,
+            get_auto_care,
+            set_auto_care,
             cancel_generation,
             respond_tool_call,
             respond_plan,
@@ -7511,6 +7778,11 @@ pub fn run() {
             set_chat_dreams,
             activity_now,
             activity_stop,
+            activity_feed,
+            activity_seen,
+            activity_clear,
+            activity_undo_clear,
+            activity_allow_quit,
             sleep_activity,
             read_wiki_page,
             save_wiki_page,
@@ -7659,6 +7931,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| match event {
+            // Quitting stops running work. Ask first, and list what is going.
+            tauri::RunEvent::ExitRequested { api, .. } => {
+                if ALLOW_QUIT.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                let Some(state) = app.try_state::<AppState>() else {
+                    return;
+                };
+                let jobs = activity::now(&state).jobs;
+                if jobs.is_empty() {
+                    return;
+                }
+                api.prevent_exit();
+                let _ = app.emit("quit-confirm", &jobs);
+                quickask::show_main(app);
+            }
             // Never leave the image engine running after the app quits.
             tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<AppState>() {

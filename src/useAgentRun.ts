@@ -18,6 +18,7 @@ import {
   type TurnEdit,
   type TurnVersions,
   type Attachment,
+  type AutoPick,
   type Handoff,
   type Stuck,
 } from "./api";
@@ -122,6 +123,10 @@ export function useAgentRun(conversationId: string | null) {
   /** A bigger model the last turn could go on with. Kept by chat, like a stuck turn. */
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const handoffIn = useRef(new Map<string, Handoff>());
+  /** The models Pip picked in this chat, oldest first. */
+  const [autoPicks, setAutoPicks] = useState<AutoPick[]>([]);
+  /** The pick for the message being answered, as it happens. */
+  const [justPicked, setJustPicked] = useState<AutoPick | null>(null);
   /** The tool-step limit a run works within, for "step 12 of 50". */
   const [maxSteps, setMaxSteps] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +182,8 @@ export function useAgentRun(conversationId: string | null) {
     setGoal(null);
     setSuggestion(null);
     setSuggesting(false);
+    setAutoPicks([]);
+    setJustPicked(null);
     // A run that is still going in this chat picks up where it is now; any
     // other chat shows no reply in progress.
     setStreamingText(rec ? rec.text : null);
@@ -198,6 +205,14 @@ export function useAgentRun(conversationId: string | null) {
         .goalForConversation(conversationId)
         .then((g) => {
           if (convRef.current === conversationId) setGoal(g);
+        })
+        .catch(() => {});
+      api
+        .autoChoices(id)
+        .then((stored) => {
+          if (convRef.current !== id) return;
+          // One that arrived meanwhile is kept, once.
+          setAutoPicks((now) => [...stored, ...now.filter((p) => !stored.some((s) => s.messageId === p.messageId))]);
         })
         .catch(() => {});
       api.listTurnEdits(conversationId).then(setTurnEdits);
@@ -230,6 +245,7 @@ export function useAgentRun(conversationId: string | null) {
   /**
    * Streams one run's events into state. A goal runs many turns in one go, so
    * a turn's `finished` keeps the chat busy until the goal itself returns.
+   * Resolves to whether the message was saved before the run ended.
    */
   const drive = useCallback(async (
     id: string,
@@ -276,6 +292,7 @@ export function useAgentRun(conversationId: string | null) {
     runState.start(id);
     let cancelled = false;
     let failedRun = false;
+    let saved = false;
     let chunks = 0;
     let firstChunk = 0;
     let lastPaint = 0;
@@ -321,6 +338,7 @@ export function useAgentRun(conversationId: string | null) {
     try {
       await start((ev) => {
         track(rec, ev, isGoal);
+        if (ev.event === "started") saved = true;
         // A run keeps going after the person leaves its chat. Its messages
         // are saved as they come, and the chat reads them again on return;
         // the record above keeps what isn't saved yet.
@@ -343,6 +361,10 @@ export function useAgentRun(conversationId: string | null) {
             break;
           case "started":
             setMessages((m) => [...m, ev.data.userMessage]);
+            break;
+          case "autoPicked":
+            setAutoPicks((p) => [...p, ev.data.pick]);
+            setJustPicked(ev.data.pick);
             break;
           case "thinkDelta":
             pendingThink += ev.data.text;
@@ -493,6 +515,7 @@ export function useAgentRun(conversationId: string | null) {
         setLiveRate(null);
       }
     }
+    return saved;
   }, []);
 
   // A goal started before the person left this chat and came back: it is
@@ -520,6 +543,7 @@ export function useAgentRun(conversationId: string | null) {
     adopted.current = newId;
     convRef.current = newId;
     setMessages([]);
+    setAutoPicks([]);
   };
 
   const send = useCallback(
@@ -531,13 +555,14 @@ export function useAgentRun(conversationId: string | null) {
       images: string[] = [],
       attachments: Attachment[] = [],
       guest?: string,
+      auto?: boolean,
     ) => {
       const id = newId ?? convRef.current;
-      if (!id) return;
+      if (!id) return false;
       adopt(newId);
-      await drive(
+      return drive(
         id,
-        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest),
+        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest, auto),
         false,
       );
     },
@@ -558,6 +583,7 @@ export function useAgentRun(conversationId: string | null) {
       images: string[] = [],
       attachments: Attachment[] = [],
       guest?: string,
+      auto?: boolean,
     ) => {
       const id = convRef.current;
       if (!id) return;
@@ -571,7 +597,7 @@ export function useAgentRun(conversationId: string | null) {
       if (convRef.current !== id) return;
       setMessages(rest);
       setSuggestion(null);
-      await send(model, content, useTools, undefined, images, attachments, guest);
+      await send(model, content, useTools, undefined, images, attachments, guest, auto);
     },
     [send],
   );
@@ -733,6 +759,8 @@ export function useAgentRun(conversationId: string | null) {
     dismissStuck,
     handoff,
     declineHandoff,
+    autoPicks,
+    justPicked,
     maxSteps,
     error,
     stats,

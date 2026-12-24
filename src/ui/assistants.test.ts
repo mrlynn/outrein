@@ -31,13 +31,13 @@ describe("the perch", () => {
 });
 
 describe("switchSetup", () => {
-  const mine = { model: "a", useTools: true };
+  const mine = { model: "a", auto: false, useTools: true };
   const own = { model: "b", useTools: false };
   const has = (m: string) => ["a", "b", "c"].includes(m);
 
   it("uses the assistant's model and tools, then puts yours back", () => {
     const on = switchSetup(mine, null, own, has);
-    expect(on.setup).toEqual(own);
+    expect(on.setup).toEqual({ ...own, auto: false });
     // The next assistant has no model of its own, so it gets yours, not the last one's.
     const next = switchSetup(on.setup, on.borrowed, { model: null, useTools: true }, has);
     expect(next.setup).toEqual(mine);
@@ -45,7 +45,17 @@ describe("switchSetup", () => {
   });
   it("keeps a model you chose after picking the assistant", () => {
     const on = switchSetup(mine, null, own, has);
-    expect(switchSetup({ ...on.setup, model: "c" }, on.borrowed, null, has).setup).toEqual({ model: "c", useTools: true });
+    expect(switchSetup({ ...on.setup, model: "c" }, on.borrowed, null, has).setup).toEqual({ model: "c", auto: false, useTools: true });
+  });
+  it("rests Auto while an assistant has its own model, and brings it back", () => {
+    const auto = { ...mine, auto: true };
+    const on = switchSetup(auto, null, own, has);
+    expect(on.setup.auto).toBe(false);
+    expect(switchSetup(on.setup, on.borrowed, null, has).setup).toEqual(auto);
+    // A model picked by hand since then wins.
+    expect(switchSetup({ ...on.setup, model: "c" }, on.borrowed, null, has).setup).toEqual({ ...mine, model: "c" });
+    // One without a model of its own leaves Auto on.
+    expect(switchSetup(auto, null, { model: null, useTools: true }, has).setup.auto).toBe(true);
   });
   it("skips a model that isn't here", () => {
     expect(switchSetup(mine, null, { model: "gone", useTools: true }, has).setup.model).toBe("a");

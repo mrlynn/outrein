@@ -6,6 +6,8 @@ import { RecipeStageProgress } from "./RecipeStageProgress";
 import { radius, space, typeScale } from "../design/tokens";
 import { plainStageLabel, recipeStages, recipeSummary } from "../recipes/guide";
 import type { CollisionChoice, RecipeSharePreview } from "../recipes/share";
+import { privacySummary } from "../recipes/privacy";
+import { toolsLine } from "../recipes/tools";
 
 export interface RecipeImportApi {
   preview: (path: string) => Promise<RecipeSharePreview>;
@@ -176,13 +178,13 @@ export function RecipeImportSheet({
             <Box>
               <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Tools</Typography>
               <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>
-                {tools.length ? tools.join(", ") : "This recipe uses no extra tools."}
+                {toolsLine(tools)}
               </Typography>
             </Box>
 
             <Box>
               <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.5 }}>Privacy</Typography>
-              <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{privacyLine(recipe.privacy)}</Typography>
+              <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{privacySummary(recipe.privacy)}</Typography>
             </Box>
 
             {collision && (
@@ -227,14 +229,4 @@ export function RecipeImportSheet({
       </Box>
     </Dialog>
   );
-}
-
-function privacyLine(privacy: RecipeSharePreview["recipe"]["privacy"]): string {
-  const bits: string[] = [];
-  bits.push(privacy.localOnly ? "Stays on this Mac" : "May leave this Mac");
-  bits.push(privacy.allowWeb ? "May use the web" : "No web");
-  bits.push(privacy.allowShell ? "May use the shell" : "No shell");
-  if (privacy.excludeSleep) bits.push("Sleep stays out");
-  if (privacy.excludeGlobalMemory) bits.push("global memory stays out");
-  return `${bits.join(". ")}.`;
 }

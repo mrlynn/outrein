@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
@@ -49,6 +49,7 @@ import type { CliStatus } from "./cli/status";
 import type { CliSheetMode } from "./components/CliSheet";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
+import { rememberAuto, startsOnAuto } from "./ui/autoDefault";
 import { aboutLine, byLastUse, limitsLine, perch, switchSetup, type Borrowed } from "./ui/assistants";
 import { AssistantSheet } from "./components/AssistantSheet";
 import { CompareView } from "./components/CompareView";
@@ -86,6 +87,11 @@ import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { MemoryView } from "./components/MemoryView";
+import { ActivityView } from "./components/ActivityView";
+import { QuitConfirm } from "./components/QuitConfirm";
+import { ContextInspector } from "./components/ContextInspector";
+import type { ContextChip, ContextRecord } from "./api";
 import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { ListenDialog } from "./components/ListenDialog";
@@ -96,7 +102,7 @@ import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
+import type { ActivityNeed, ActivityRecord, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
@@ -111,7 +117,7 @@ import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/set
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
 import type { SettingsTab } from "./components/SettingsDialog";
-import { notify, notificationBody, notifyEnabled } from "./notify";
+import { listenForNoticeOpen, notify, notificationBody, notifyEnabled } from "./notify";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
 import { RunningBadge, RunningNow } from "./components/RunningNow";
@@ -136,6 +142,7 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder } from "./components/RecipeBuilder";
 import { RecipeImportSheet } from "./components/RecipeImportSheet";
+import { RecipeShareSheet } from "./components/RecipeShareSheet";
 import { exportRecipeFile, isRecipeSharePath, pathForDroppedRecipe, pickRecipeFile } from "./recipes/share";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
@@ -221,6 +228,7 @@ type CommandId =
   | "toggle-lab"
   | "retry"
   | "go-journal"
+  | "go-memory"
   | "see-releases"
   | "settings-models"
   | "go-to-sleep"
@@ -297,6 +305,31 @@ export default function App() {
   const [modelsLoading, setModelsLoading] = useState(true);
   const [unreachable, setUnreachable] = useState<string[]>([]);
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
+  /** Pip picks the model for each message. `model` is then the last one picked. */
+  const [auto, setAuto] = useState(() => startsOnAuto([]));
+  /** The list as last read, for a new chat started before the screen catches up with it. */
+  const installed = useRef<ModelEntry[]>([]);
+  /** The unsent chat was given a model, so Auto doesn't take over when the list changes. */
+  const modelNamed = useRef(false);
+  /** What a person choosing in a menu does. New chats start the same way. */
+  const chooseAuto = useCallback((on: boolean) => {
+    setAuto(on);
+    rememberAuto(on, installed.current);
+    modelNamed.current = !on;
+  }, []);
+  const pickModel = useCallback(
+    (key: string) => {
+      setModel(key);
+      chooseAuto(false);
+    },
+    [chooseAuto],
+  );
+  /** A model that comes with something else, such as a project's. New chats don't follow it. */
+  const useModelHere = (key: string) => {
+    setModel(key);
+    setAuto(false);
+    modelNamed.current = true;
+  };
   const [toolMode, setToolMode] = useState<ToolMode>("auto");
   const [draftImages, setDraftImages] = useState<string[]>([]);
   const [draftFiles, setDraftFiles] = useState<Attachment[]>([]);
@@ -363,11 +396,11 @@ export default function App() {
   }, [model, models, releaseFeed.feed]);
   // Choosing a model in the menu bar's menu picks it here.
   useEffect(() => {
-    const unlisten = listen<string>("tray-model", (e) => setModel(e.payload));
+    const unlisten = listen<string>("tray-model", (e) => pickModel(e.payload));
     return () => {
       unlisten.then((f) => f()).catch(() => {});
     };
-  }, []);
+  }, [pickModel]);
   const go = useCallback((next: Section) => {
     setLearning(false);
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
@@ -439,11 +472,21 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [recipeImportOpen, setRecipeImportOpen] = useState(false);
   const [recipeImportPath, setRecipeImportPath] = useState<string | null>(null);
+  const [recipeShare, setRecipeShare] = useState<{ name: string; path: string } | null>(null);
+  const [hideRecipeGallery, setHideRecipeGallery] = useState(false);
+  const recipeGalleryApi = useMemo(
+    () => ({
+      fetch: () => api.fetchRecipeGallery(),
+      download: (entry: { file: string; sha256: string }) => api.downloadRecipeGalleryEntry(entry.file, entry.sha256),
+    }),
+    [],
+  );
   const recipeExportRef = useRef<{ id: string; name: string } | null>(null);
   const [dataFlow, setDataFlow] = useState<DataFlow | null>(null);
   const [dataReport, setDataReport] = useState<DataReport | null>(null);
   useEffect(() => {
     api.dataReport().then(setDataReport).catch(() => {});
+    api.getRecipeGalleryHidden().then(setHideRecipeGallery).catch(() => {});
   }, []);
   const closeDataReport = () => {
     setDataReport(null);
@@ -497,6 +540,13 @@ export default function App() {
     setJumpTo(null);
   }, [jumpTo, run.messages]);
   const scroll = useStickToBottom<HTMLDivElement>([run.messages, run.streamingText, run.awaiting, run.notices]);
+  useEffect(() => {
+    if (!selectedId || !isTauri()) {
+      setContextChips([]);
+      return;
+    }
+    void api.contextChips(selectedId).then(setContextChips).catch(() => setContextChips([]));
+  }, [selectedId, run.messages.length, busy]);
 
   const loadModels = useCallback(async () => {
     setModelsLoading(true);
@@ -507,6 +557,7 @@ export default function App() {
         // The built-in engine always answers, so it isn't a server the welcome found.
         .then((b) => setBackendNames(b.filter((x) => x.enabled && x.kind !== "engine").map((x) => x.name)))
         .catch(() => {});
+      installed.current = list;
       setModels(list);
       setUnreachable(unreachable.map((u) => u.backendName));
       setModel((cur) => (list.some((m) => m.key === cur) ? cur : (list[0]?.key ?? "")));
@@ -526,6 +577,8 @@ export default function App() {
   const [runningOpen, setRunningOpen] = useState(false);
   const runningCount = useActivityCount();
   useActivityUpdates(runningOpen);
+  const [activityBadge, setActivityBadge] = useState(0);
+  const [quitJobs, setQuitJobs] = useState<Job[] | null>(null);
   useEffect(() => engineDownload.onFinish(() => void loadModels()), [loadModels]);
 
   const loadConversations = useCallback(async () => {
@@ -546,16 +599,16 @@ export default function App() {
         if (!notifyEnabled()) return;
         const title = conversationsRef.current.find((c) => c.id === f.conversationId)?.title ?? "Chat";
         if (f.failed) {
-          void notify(title, "The reply stopped with an error.");
+          void notify(title, "The reply stopped with an error.", { chatId: f.conversationId, kind: "chat" });
           return;
         }
         api
           .listMessages(f.conversationId)
           .then((ms) => {
             const last = [...ms].reverse().find((m) => m.role === "assistant" && m.content.trim());
-            void notify(title, last ? notificationBody(last.content) : "The reply is ready.");
+            void notify(title, last ? notificationBody(last.content) : "The reply is ready.", { chatId: f.conversationId, kind: "chat" });
           })
-          .catch(() => void notify(title, "The reply is ready."));
+          .catch(() => void notify(title, "The reply is ready.", { chatId: f.conversationId, kind: "chat" }));
       }),
     [loadConversations],
   );
@@ -584,6 +637,57 @@ export default function App() {
       unlisten.then((f) => f()).catch(() => {});
     };
   }, [loadConversations]);
+
+  // Badge on Activity: unseen finished items, plus anything waiting.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const look = () => {
+      void api
+        .activityFeed()
+        .then((feed) => {
+          if (section === "activity") {
+            return api.activitySeen().then(() => setActivityBadge(feed.needs.length));
+          }
+          setActivityBadge(feed.badge);
+        })
+        .catch(() => {});
+    };
+    look();
+    const t = setInterval(look, 4000);
+    return () => clearInterval(t);
+  }, [section]);
+  useEffect(() => {
+    if (section === "activity" && isTauri()) {
+      void api.activitySeen().then(() => api.activityFeed()).then((feed) => setActivityBadge(feed.needs.length)).catch(() => {});
+    }
+  }, [section]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlistenQuit = listen<Job[]>("quit-confirm", (e) => setQuitJobs(e.payload));
+    const unlistenDone = listen<ActivityRecord[]>("activity-finished", (e) => {
+      if (document.hasFocus()) return;
+      if (!notifyEnabled()) return;
+      for (const item of e.payload) {
+        if (item.kind === "chat" || item.kind === "goal" || item.kind === "recipe") continue;
+        const body = item.outcome === "failed" || item.outcome === "interrupted" ? item.reason || item.summary : item.summary;
+        void notify(item.title, body, { activityId: item.id, chatId: item.chatId, kind: item.kind });
+      }
+    });
+    const stopNotice = listenForNoticeOpen((target) => {
+      void getCurrentWindow().show().catch(() => {});
+      if (target.chatId) {
+        void loadConversations().then(() => setOpenRequest(target.chatId ?? null));
+        return;
+      }
+      go("activity");
+    });
+    return () => {
+      unlistenQuit.then((f) => f()).catch(() => {});
+      unlistenDone.then((f) => f()).catch(() => {});
+      void stopNotice.then((f) => f());
+    };
+  }, [go, loadConversations]);
   // A call that ended on its own, or never got going, says why.
   const onListenEnd = useCallback(
     (end: ListenEnd) => {
@@ -616,6 +720,10 @@ export default function App() {
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
+  const [contextChips, setContextChips] = useState<ContextChip[]>([]);
+  const [seenRecord, setSeenRecord] = useState<ContextRecord | null>(null);
   // Ratchet across projects, for Home and ⌘K.
   const [ratchetOv, setRatchetOv] = useState<RatchetOverview | null>(null);
   const loadRatchet = useCallback(() => {
@@ -989,6 +1097,8 @@ export default function App() {
             ? "Runs"
             : section === "recipes"
               ? "Recipes"
+            : section === "activity"
+              ? "Activity"
             : view === "compare"
               ? (current?.title ?? "New Comparison")
               : view === "bakeoff"
@@ -1006,9 +1116,24 @@ export default function App() {
     const conv = conversations.find((c) => c.id === selectedId);
     const convModel = conv?.model ? normalizeModelKey(conv.model) : null;
     if (convModel && models.some((m) => m.key === convModel)) setModel(convModel);
+    if (conv) setAuto(!!conv.autoModel);
     // only when switching conversations
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
+
+  // A second model landing turns Auto on for the chat not yet started, and
+  // losing it turns Auto off, unless that chat was given a model.
+  const autoByDefault = startsOnAuto(models);
+  useEffect(() => {
+    if (!selectedId && !borrowed.current && !modelNamed.current) setAuto(autoByDefault);
+    // only when the default itself changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoByDefault]);
+
+  // The model Pip just picked is the one on show.
+  useEffect(() => {
+    if (run.justPicked) setModel(run.justPicked.model);
+  }, [run.justPicked]);
 
   /** Who answers the turn under way in a chat, when `@` handed it to someone else. */
   const [guests, setGuests] = useState<Record<string, Profile | null>>({});
@@ -1047,10 +1172,11 @@ export default function App() {
   };
 
   /** Uses an assistant's model and tools switch, or puts back what you had before it. */
-  const takeSetup = (p: Profile | null) => {
-    const next = switchSetup({ model, useTools }, borrowed.current, p, (key) => models.some((m) => m.key === key));
+  const takeSetup = (p: Profile | null, onAuto = auto) => {
+    const next = switchSetup({ model, auto: onAuto, useTools }, borrowed.current, p, (key) => models.some((m) => m.key === key));
     borrowed.current = next.borrowed;
     setModel(next.setup.model);
+    setAuto(next.setup.auto);
     setUseTools(next.setup.useTools);
   };
 
@@ -1058,7 +1184,7 @@ export default function App() {
   const askAssistant = (p: Profile) => {
     newChat();
     setDraftProfileId(p.id);
-    takeSetup(p);
+    takeSetup(p, startsOnAuto(installed.current));
   };
 
   const chooseWorkspace = async () => {
@@ -1148,10 +1274,13 @@ export default function App() {
   };
 
   /** A new chat: in the project it was started from, or on its own. */
-  const createChat = () =>
-    draftProjectId && projects.some((p) => p.id === draftProjectId)
+  const createChat = async () => {
+    const chat = await (draftProjectId && projects.some((p) => p.id === draftProjectId)
       ? api.newProjectChat(draftProjectId, model)
-      : api.createConversation(model, draftWorkspace);
+      : api.createConversation(model, draftWorkspace));
+    // Sending the first message saves this. Until then the screen goes by it.
+    return { ...chat, autoModel: auto };
+  };
 
   const openProject = (id: string, tab: "overview" | "improve" = "overview") => {
     go("chat");
@@ -1159,6 +1288,7 @@ export default function App() {
     setSelectedId(null);
     setSearch("");
     setJournal(null);
+    setMemoryOpen(false);
     setProjectPage(id);
     setProjectTab(tab);
   };
@@ -1170,7 +1300,17 @@ export default function App() {
     setView("chat");
     setSelectedId(null);
     setProjectPage(null);
+    setMemoryOpen(false);
     setJournal(night);
+  };
+  const openMemory = (id?: string) => {
+    go("chat");
+    setView("chat");
+    setSelectedId(null);
+    setProjectPage(null);
+    setJournal(null);
+    setMemoryFocus(id ?? null);
+    setMemoryOpen(true);
   };
   openJournalRef.current = openJournal;
   // The menu bar's self-improvement rows open the project.
@@ -1187,6 +1327,7 @@ export default function App() {
   const openJob = (job: Job) => {
     switch (job.kind) {
       case "chat":
+      case "recipe":
       case "goal":
       case "call":
         // A chat from a terminal may be newer than the list.
@@ -1214,9 +1355,72 @@ export default function App() {
       case "lab":
         openLab();
         return;
-      default:
+      case "import":
+        go("activity");
+        return;
+      case "backup":
+        setSettingsOpen(true);
+        return;
+      case "kits":
+      case "probes":
+      case "bakeoff":
+      case "recall":
+      case "prove":
+      case "fitness":
+      case "index":
+      case "quickAsk":
+      case "listenDownload":
         go("test");
+        return;
+      default: {
+        const _never: never = job.kind;
+        return _never;
+      }
     }
+  };
+
+  const openNeed = (item: ActivityNeed) => {
+    if (item.kind === "sleep") {
+      openJournal();
+      return;
+    }
+    if (item.chatId) {
+      void loadConversations().then(() => setOpenRequest(item.chatId));
+      return;
+    }
+    go("activity");
+  };
+
+  const openDone = (item: ActivityRecord) => {
+    if (item.chatId) {
+      void loadConversations().then(() => setOpenRequest(item.chatId));
+      return;
+    }
+    if (item.kind === "sleep") {
+      openJournal();
+      return;
+    }
+    if (item.kind === "download" || item.kind === "imageDownload") {
+      go("explore");
+      return;
+    }
+    if (item.projectId) {
+      openProject(item.projectId);
+      return;
+    }
+    go("activity");
+  };
+
+  const retryDone = (item: ActivityRecord) => {
+    if (item.kind === "download") {
+      go("explore");
+      return;
+    }
+    if (item.kind === "imageDownload") {
+      openSettings("images");
+      return;
+    }
+    openDone(item);
   };
 
   const openSleepDialog = async () => {
@@ -1288,13 +1492,14 @@ export default function App() {
    */
   const runThread = async (t: Thread, stay = false) => {
     const p = projects.find((x) => x.id === t.projectId);
-    const useModel = p?.model && models.some((m) => m.key === p.model) ? p.model : model;
+    const own = p?.model && models.some((m) => m.key === p.model) ? p.model : null;
+    const useModel = own ?? model;
     try {
       if (t.state !== "working") await api.resumeThread(t.id);
       await loadConversations();
       if (!stay) selectChat(t.id);
       bumpThreads();
-      await run.send(useModel, t.brief, useTools, t.id);
+      await run.send(useModel, t.brief, useTools, t.id, [], [], undefined, !own && startsOnAuto(installed.current));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -1389,7 +1594,7 @@ export default function App() {
     newChat();
     setDraftProjectId(p.id);
     setDraftWorkspace(p.workspace);
-    if (p.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    if (p.model && models.some((m) => m.key === p.model)) useModelHere(p.model);
   };
 
   /** Put the unsent new chat in a project, or take it out, keeping what was typed. */
@@ -1397,7 +1602,7 @@ export default function App() {
     const p = id ? projects.find((x) => x.id === id) : undefined;
     setDraftProjectId(p?.id ?? null);
     setDraftWorkspace(p?.workspace ?? null);
-    if (p?.model && models.some((m) => m.key === p.model)) setModel(p.model);
+    if (p?.model && models.some((m) => m.key === p.model)) useModelHere(p.model);
     focusComposer();
   };
 
@@ -1416,7 +1621,7 @@ export default function App() {
     // The list first: choosing a model it doesn't hold yet would be undone.
     void loadModels().then(() => {
       newChat();
-      setModel(key);
+      useModelHere(key);
     });
   };
 
@@ -1427,10 +1632,12 @@ export default function App() {
     setSelectedId(null);
     setProjectPage(null);
     setJournal(null);
+    setMemoryOpen(false);
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
-    takeSetup(null);
+    modelNamed.current = false;
+    takeSetup(null, startsOnAuto(installed.current));
     setDraftReview(null);
     setDraftPlan(null);
     setError(null);
@@ -1463,6 +1670,8 @@ export default function App() {
   const selectChat = (id: string, messageId?: string) => {
     setProjectPage(null);
     setJournal(null);
+    setMemoryOpen(false);
+    setSeenRecord(null);
     runState.seen(id);
     setJumpTo(messageId ?? null);
     setRunPair(null);
@@ -1596,7 +1805,7 @@ export default function App() {
     loadConversations();
   };
 
-  const imagesBlocked = draftImages.length > 0 && vision?.supported === false;
+  const imagesBlocked = draftImages.length > 0 && !auto && vision?.supported === false;
 
   // With images attached to a model that can't see, look for an installed one
   // that can, so the warning can offer it. Answers are kept per model.
@@ -1696,11 +1905,13 @@ export default function App() {
    */
   const turnFor = (content: string, hasImages: boolean) => {
     const who = addressed(content, profiles, profileId);
-    if (who === undefined) return { model, useTools, guest: undefined, who };
-    const { setup } = switchSetup({ model, useTools }, borrowed.current, who, (key) => models.some((m) => m.key === key));
+    if (who === undefined) return { model, auto, useTools, guest: undefined, who };
+    const { setup } = switchSetup({ model, auto, useTools }, borrowed.current, who, (key) => models.some((m) => m.key === key));
     return {
       // The chat's model was checked for reading images; theirs wasn't.
       model: hasImages ? model : setup.model,
+      // Their own model answers this once, and the chat stays on Auto.
+      auto: !auto ? false : hasImages || setup.auto ? true : undefined,
       useTools: useTools && setup.useTools,
       guest: who?.id ?? "",
       who,
@@ -1708,11 +1919,11 @@ export default function App() {
   };
   const openChat = useRef(selectedId);
   openChat.current = selectedId;
-  const withGuest = async (chat: string, who: Profile | null | undefined, turn: Promise<void>) => {
+  const withGuest = async <T,>(chat: string, who: Profile | null | undefined, turn: Promise<T>) => {
     if (who === undefined) return turn;
     setGuests((g) => ({ ...g, [chat]: who }));
     try {
-      await turn;
+      return await turn;
     } finally {
       setGuests(({ [chat]: _, ...rest }) => rest);
     }
@@ -1745,6 +1956,14 @@ export default function App() {
     setDraftFiles([]);
     scroll.pin();
     const turn = turnFor(content, images.length > 0);
+    // A message that never got going, such as a picture no model here can
+    // see, goes back in the box unless you have moved on.
+    const orGiveBack = (chat: string, saved: boolean) => {
+      if (saved || openChat.current !== chat) return;
+      setDraft((d) => d || content);
+      setDraftImages((now) => (now.length ? now : images));
+      setDraftFiles((now) => (now.length ? now : files));
+    };
     try {
       const sent = content.includes("@") ? await collectMentions(content, files, mentionSource) : files;
       // Reading takes a moment. A message never follows you into another chat.
@@ -1755,7 +1974,7 @@ export default function App() {
         return;
       }
       if (selectedId) {
-        await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest));
+        orGiveBack(selectedId, await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest, turn.auto)));
       } else {
         const conv = await createChat();
         if (draftProfileId) {
@@ -1772,10 +1991,10 @@ export default function App() {
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
-        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest));
+        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest, turn.auto));
         // The first message gives the chat its title.
         setTimeout(loadConversations, 600);
-        await pending;
+        orGiveBack(conv.id, await pending);
       }
     } catch (e) {
       setError(String(e));
@@ -1806,7 +2025,7 @@ export default function App() {
     if (turn.who === undefined || busy || !selectedId) return sendAs(model, CONTINUE_PROMPT);
     setError(null);
     scroll.pin();
-    withGuest(selectedId, turn.who, run.send(turn.model, CONTINUE_PROMPT, turn.useTools, undefined, [], [], turn.guest))
+    withGuest(selectedId, turn.who, run.send(turn.model, CONTINUE_PROMPT, turn.useTools, undefined, [], [], turn.guest, turn.auto))
       .catch((e) => setError(String(e)))
       .finally(loadConversations);
   };
@@ -1816,7 +2035,7 @@ export default function App() {
     const msg = run.messages.find((m) => m.id === userMessageId);
     const useModel = withModel ?? model;
     if (!msg || !useModel || busy || !selectedId) return;
-    if (withModel && withModel !== model) setModel(withModel);
+    if (withModel) useModelHere(withModel);
     setError(null);
     scroll.pin();
     const content = text ?? msg.content;
@@ -1825,7 +2044,7 @@ export default function App() {
     // A retry sends what was sent. An edit can add a mention or drop one.
     const again = async () => {
       const sent = text === undefined ? files : await collectMentions(content, files, mentionSource, false);
-      await run.resend(userMessageId, withModel ?? turn.model, content, turn.useTools, msg.images ?? [], sent, turn.guest);
+      await run.resend(userMessageId, withModel ?? turn.model, content, turn.useTools, msg.images ?? [], sent, turn.guest, withModel ? false : turn.auto);
     };
     withGuest(selectedId, turn.who, again())
       .catch((e) => setError(String(e)))
@@ -1943,6 +2162,7 @@ export default function App() {
     },
     "toggle-lab": () => setLab(!lab),
     "go-journal": () => openJournal(),
+    "go-memory": () => openMemory(),
     "see-releases": () => {
       setOpenRelease((cur) => ({ token: cur.token + 1 }));
       go("explore");
@@ -2100,6 +2320,14 @@ export default function App() {
         run: () => setRunningOpen(true),
       },
       {
+        id: "go-memory",
+        section: "Go",
+        title: "Memory",
+        icon: <PersonIcon />,
+        keywords: "memory remember pin scope forget",
+        run: () => openMemory(),
+      },
+      {
         id: "go-journal",
         section: "Go",
         title: "Dream Journal",
@@ -2164,6 +2392,14 @@ export default function App() {
           setRecipeEditor(null);
           go("recipes");
         },
+      },
+      {
+        id: "go-activity",
+        section: "Go",
+        title: "Activity",
+        icon: <TimelineIcon />,
+        keywords: "running done needs you history finished download recipe",
+        run: () => go("activity"),
       },
       {
         id: "a-welcome",
@@ -2305,7 +2541,7 @@ export default function App() {
         hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName].filter(Boolean).join(" · "),
         icon: m.key === model ? <CheckIcon /> : <MemoryIcon />,
         keywords: m.backendName,
-        run: () => setModel(m.key),
+        run: () => pickModel(m.key),
       })),
       ...panels.map((p) => ({
         id: `panel-${p.plugin}-${p.id}`,
@@ -2523,7 +2759,7 @@ export default function App() {
                   : profile
                     ? `Ask ${profile.name}…`
                     : "Ask anything, or type @ to bring in a file or an assistant"
-                : `Message ${profile?.name ?? modelName(model)}`
+                : `Message ${profile?.name ?? auto ? "Pip" : modelName(model)}`
         }
         variant={empty ? "home" : "chat"}
         modelControl={
@@ -2541,7 +2777,7 @@ export default function App() {
               onLibrary={(id) => setProfilesOpen({ start: id, tab: "library" })}
             />
             <ComposerModelButton
-              name={model ? modelName(model) : "Choose a model"}
+              name={!model ? "Choose a model" : !auto ? modelName(model) : empty ? "Auto" : `Auto · ${modelName(model)}`}
               disabled={busy}
               onClick={(el) => setModelAnchor(el)}
             />
@@ -2581,7 +2817,7 @@ export default function App() {
                   .catch((e: unknown) => setError(String(e)));
               }}
               alternative={visionAlt ? modelName(visionAlt.key) : null}
-              onSwitch={() => visionAlt && setModel(visionAlt.key)}
+              onSwitch={() => visionAlt && pickModel(visionAlt.key)}
               onFind={
                 visionAlt === null
                   ? () => {
@@ -2685,7 +2921,7 @@ export default function App() {
           loading={modelsLoading}
           reachable={backendNames.filter((name) => !unreachable.includes(name))}
           onRefresh={loadModels}
-          onUseModel={setModel}
+          onUseModel={pickModel}
           onOpenSettings={() => openSettings("models")}
           autoStart={!welcomeAsked}
           data={
@@ -2764,6 +3000,9 @@ export default function App() {
             onSleep={() => void openSleepDialog()}
             onOpenJournal={() => openJournal()}
             journalActive={section === "chat" && !!journal}
+            onOpenMemory={() => openMemory()}
+            memoryActive={section === "chat" && memoryOpen}
+            activityBadge={activityBadge}
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
             onChatDreams={(chat, dream) => void setChatDreams(chat, dream)}
@@ -2892,6 +3131,7 @@ export default function App() {
             {section === "chat" && view === "chat" && !pageProject && !empty && (
               <ModelPill
                 model={model}
+                auto={auto}
                 models={models}
                 busy={!!run.streamingText}
                 rate={rate}
@@ -3075,6 +3315,11 @@ export default function App() {
             <InspectorView active={!learning && section === "runs"} focusId={runFocus} focusPair={runPair} onOpenChat={selectChat} />
           </SectionHost>
         )}
+        {seen.includes("activity") && (
+          <SectionHost active={!learning && section === "activity"}>
+            <ActivityView onOpenJob={openJob} onOpenNeed={openNeed} onOpenDone={openDone} onRetry={retryDone} />
+          </SectionHost>
+        )}
         {seen.includes("recipes") && (
           <SectionHost active={!learning && section === "recipes"}>
             {recipeEditor ? (
@@ -3183,6 +3428,18 @@ export default function App() {
                 onExport={(recipe) => {
                   void exportRecipeFile(recipe.id, recipe.name).catch((e: unknown) => setError(String(e)));
                 }}
+                onShare={(recipe) => {
+                  void exportRecipeFile(recipe.id, recipe.name).then((path) => {
+                    if (path) setRecipeShare({ name: recipe.name, path });
+                  }).catch((e: unknown) => setError(String(e)));
+                }}
+                hideShared={hideRecipeGallery}
+                galleryApi={recipeGalleryApi}
+                onOpenShared={(_entry, path) => {
+                  if (!path) return;
+                  setRecipeImportPath(path);
+                  setRecipeImportOpen(true);
+                }}
                 onEdit={(recipe) => {
                   void api.loadRecipeDocument(recipe.id).then((document) => {
                     setRecipeEditor({ id: recipe.id, document });
@@ -3225,7 +3482,9 @@ export default function App() {
         )}
         {seen.includes("chat") && (
           <SectionHost active={!learning && section === "chat"}>
-            {welcome ? null : journal ? (
+            {welcome ? null : memoryOpen ? (
+              <MemoryView highlightId={memoryFocus} />
+            ) : journal ? (
               <DreamJournal
                 key={`${journal}-${journalTab}`}
                 initialNight={journal === "latest" ? null : journal}
@@ -3474,6 +3733,7 @@ export default function App() {
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
                   <AssistantInk who={answering}>
+                  <Box sx={{ position: "relative", minHeight: "100%" }}>
                   {sourceMark(current?.importSource) && (
                     <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
                       {sourceMark(current?.importSource)}
@@ -3511,8 +3771,15 @@ export default function App() {
                     handoff={run.handoff}
                     onHandoff={() => run.handoff && sendAs(run.handoff.to, run.stuck ? STRONGER_PROMPT : HANDOFF_PROMPT)}
                     onDeclineHandoff={run.declineHandoff}
+                    autoPicks={run.autoPicks}
+                    onAnswerWith={(id, key) => resendTurn(id, undefined, key)}
                     maxSteps={run.maxSteps}
                     quiet={!!recipeView}
+                    contextChips={contextChips}
+                    onOpenSeen={(id) => {
+                      if (!isTauri()) return;
+                      void api.contextRecord(id).then(setSeenRecord);
+                    }}
                     onContinue={continueRun}
                     error={run.error}
                     turnEdits={run.turnEdits}
@@ -3557,6 +3824,18 @@ export default function App() {
                         : undefined
                     }
                   />
+                  {seenRecord && (
+                    <ContextInspector
+                      record={seenRecord}
+                      conversationId={selectedId}
+                      onClose={() => setSeenRecord(null)}
+                      onOpenMemory={(id) => {
+                        setSeenRecord(null);
+                        openMemory(id);
+                      }}
+                    />
+                  )}
+                  </Box>
                   </AssistantInk>
                 </ArtifactContext.Provider>
               )}
@@ -3612,7 +3891,8 @@ export default function App() {
         models={models}
         value={model}
         onClose={() => setModelAnchor(null)}
-        onPick={setModel}
+        onPick={pickModel}
+        auto={{ on: auto, onPick: () => chooseAuto(true) }}
         onRefresh={loadModels}
         onMore={() => go("explore")}
         onManage={manageModels}
@@ -3847,6 +4127,14 @@ export default function App() {
         }}
       />
       <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} status={status} />
+      <QuitConfirm
+        jobs={quitJobs}
+        onStay={() => setQuitJobs(null)}
+        onQuit={() => {
+          setQuitJobs(null);
+          void api.activityAllowQuit();
+        }}
+      />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
       <NewProjectDialog
@@ -3983,6 +4271,7 @@ export default function App() {
           setSettingsOpen(false);
           if (changed) loadModels();
           void api.getSleepSettings().then(setSleepSettings).catch(() => {});
+          void api.getRecipeGalleryHidden().then(setHideRecipeGallery).catch(() => {});
           loadCli();
         }}
       />
@@ -3993,6 +4282,18 @@ export default function App() {
         onModels={() => {
           closeDataReport();
           go("explore");
+        }}
+      />
+      <RecipeShareSheet
+        open={!!recipeShare}
+        recipeName={recipeShare?.name ?? ""}
+        path={recipeShare?.path ?? null}
+        onClose={() => setRecipeShare(null)}
+        onReveal={(path) => {
+          void revealItemInDir(path).catch((e: unknown) => setError(String(e)));
+        }}
+        onOpenGithub={(url) => {
+          void openUrl(url).catch((e: unknown) => setError(String(e)));
         }}
       />
       <RecipeImportSheet

@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery.notes-brief",
+  "name": "Notes into a brief",
+  "version": "1.0.0",
+  "author": "mrlynn",
+  "category": "writing",
+  "starter": false,
+  "icon": "letter",
+  "summary": "Turn scattered notes into a one-page brief someone else can read.",
+  "duration": "A short sitting",
+  "outcome": "A one-page brief: purpose, facts, open questions, and a suggested next step.",
+  "description": "Paste notes, a thread, or a pile of bullets. The brief uses only what is there. Gaps stay marked as gaps.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.4,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": [
+        "paste",
+        "thread",
+        "talk"
+      ],
+      "default": "paste"
+    }
+  ],
+  "starters": [
+    {
+      "id": "paste",
+      "label": "I have notes to condense",
+      "promise": "Paste the notes. We will keep the facts and drop the noise.",
+      "params": {
+        "entry_mode": "paste"
+      },
+      "fields": [
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "textarea",
+          "placeholder": "Paste bullets, a doc, or a dump"
+        },
+        {
+          "key": "reader",
+          "label": "Who is the brief for?",
+          "type": "text",
+          "placeholder": "A colleague, a client, yourself next month"
+        }
+      ],
+      "message": "I would like to turn these notes into a brief."
+    },
+    {
+      "id": "thread",
+      "label": "Start from a thread or transcript",
+      "promise": "Paste the thread. We will pull out what was actually decided.",
+      "params": {
+        "entry_mode": "thread"
+      },
+      "fields": [
+        {
+          "key": "thread",
+          "label": "Thread or transcript",
+          "type": "textarea",
+          "placeholder": "Paste the conversation"
+        }
+      ],
+      "message": "I would like to turn this thread into a brief."
+    },
+    {
+      "id": "talk",
+      "label": "I'll talk it through",
+      "promise": "No notes needed. We will gather the facts in conversation.",
+      "params": {
+        "entry_mode": "talk"
+      },
+      "fields": [
+        {
+          "key": "topic",
+          "label": "What is the brief about?",
+          "type": "text",
+          "placeholder": "A project, a decision, a handoff"
+        }
+      ],
+      "message": "I would like to make a brief by talking it through."
+    }
+  ],
+  "tools": {
+    "allow": [],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "gather",
+      "label": "Gather",
+      "summary": "Collect the facts as they were, without shaping the brief yet.",
+      "needs": "Paste the notes, or talk through the facts. Leave blanks where you are unsure.",
+      "action": {
+        "label": "Share the notes",
+        "kind": "focus"
+      },
+      "chips": [
+        "Here are the notes",
+        "I'll talk it through",
+        "This is a handoff"
+      ],
+      "skill": "gather",
+      "outputArtifact": "BriefFacts",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "shape",
+      "label": "Shape",
+      "summary": "Agree the reader, the purpose, and the order of the brief.",
+      "needs": "Say who will read this, and the one thing they should leave with.",
+      "action": {
+        "label": "Set the shape",
+        "kind": "focus"
+      },
+      "chips": [
+        "Keep it to one page",
+        "Lead with the decision",
+        "List the open questions"
+      ],
+      "skill": "shape",
+      "inputArtifacts": [
+        "BriefFacts"
+      ],
+      "outputArtifact": "BriefShape",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "draft",
+      "label": "Draft",
+      "summary": "Write the brief in plain language, then take edits.",
+      "needs": "Read the draft. Mark any line that overclaims.",
+      "action": {
+        "label": "React to the draft",
+        "kind": "focus"
+      },
+      "chips": [
+        "This is clear",
+        "This overclaims",
+        "Cut the opening"
+      ],
+      "skill": "draft",
+      "inputArtifacts": [
+        "BriefShape"
+      ],
+      "outputArtifact": "BriefDraft",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "keep",
+      "label": "Keep",
+      "summary": "Read it once more, then keep it when someone else could use it.",
+      "needs": "Read the brief once more. Approve this stage when someone else could use it.",
+      "action": {
+        "label": "Read the brief",
+        "kind": "focus"
+      },
+      "skill": "keep",
+      "inputArtifacts": [
+        "BriefDraft"
+      ],
+      "outputArtifact": "FinalBrief",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

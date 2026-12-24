@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery.weekly-review",
+  "name": "Weekly review",
+  "version": "1.0.0",
+  "author": "mrlynn",
+  "category": "planning",
+  "starter": false,
+  "icon": "notes",
+  "summary": "Close the week, name what moved, and pick a few things for next week.",
+  "duration": "A short sitting",
+  "outcome": "A short review: what moved, what slipped, and three priorities for next week.",
+  "description": "Paste notes, a calendar dump, or a rough list. Sort what actually happened, then choose next week's few priorities. Nothing is invented to fill a gap.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.4,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": [
+        "notes",
+        "memory",
+        "last_review"
+      ],
+      "default": "notes"
+    }
+  ],
+  "starters": [
+    {
+      "id": "notes",
+      "label": "I have notes from the week",
+      "promise": "Paste what you have. We will sort it without filling gaps.",
+      "params": {
+        "entry_mode": "notes"
+      },
+      "fields": [
+        {
+          "key": "notes",
+          "label": "Notes, calendar, or a rough list",
+          "type": "textarea",
+          "placeholder": "Meetings, finished work, leftover tasks"
+        }
+      ],
+      "message": "I would like to review this week from my notes."
+    },
+    {
+      "id": "memory",
+      "label": "I'll talk it through",
+      "promise": "No notes needed. We will gather the week in conversation.",
+      "params": {
+        "entry_mode": "memory"
+      },
+      "fields": [
+        {
+          "key": "focus",
+          "label": "Anything this review is for?",
+          "type": "text",
+          "placeholder": "Work, a project, the household"
+        }
+      ],
+      "message": "I would like to review this week by talking it through."
+    },
+    {
+      "id": "again",
+      "label": "Continue from last week's review",
+      "promise": "Paste last week's priorities. We will see what moved.",
+      "params": {
+        "entry_mode": "last_review"
+      },
+      "fields": [
+        {
+          "key": "last",
+          "label": "Last week's priorities or review",
+          "type": "textarea",
+          "placeholder": "Paste last week's note"
+        }
+      ],
+      "message": "I would like to review this week against last week's priorities."
+    }
+  ],
+  "tools": {
+    "allow": [],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "gather",
+      "label": "Gather",
+      "summary": "Collect the week as it was, without ranking it yet.",
+      "needs": "Share notes, or talk through the week. Leave blanks where you are unsure.",
+      "action": {
+        "label": "Share the week",
+        "kind": "focus"
+      },
+      "chips": [
+        "Here are my notes",
+        "I'll talk it through",
+        "Start from last week's list"
+      ],
+      "skill": "gather",
+      "outputArtifact": "WeekGathered",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "sort",
+      "label": "Sort",
+      "summary": "Separate what moved, what slipped, and what can wait.",
+      "needs": "Check the sort. Move anything that landed in the wrong pile.",
+      "action": {
+        "label": "Adjust the sort",
+        "kind": "focus"
+      },
+      "chips": [
+        "This moved",
+        "This slipped",
+        "This can wait"
+      ],
+      "skill": "sort",
+      "inputArtifacts": [
+        "WeekGathered"
+      ],
+      "outputArtifact": "WeekSorted",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "choose",
+      "label": "Choose",
+      "summary": "Pick a few priorities for next week, not a long wish list.",
+      "needs": "Name the few things that matter next week. Three is plenty.",
+      "action": {
+        "label": "Name next week's few",
+        "kind": "focus"
+      },
+      "chips": [
+        "Keep it to three",
+        "This one can wait",
+        "Add a small personal item"
+      ],
+      "skill": "choose",
+      "inputArtifacts": [
+        "WeekSorted"
+      ],
+      "outputArtifact": "WeekPriorities",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "keep",
+      "label": "Keep",
+      "summary": "Write the review in a note you can reopen next week.",
+      "needs": "Read the review. Approve this stage when it matches the week you actually had.",
+      "action": {
+        "label": "Read the review",
+        "kind": "focus"
+      },
+      "skill": "keep",
+      "inputArtifacts": [
+        "WeekPriorities"
+      ],
+      "outputArtifact": "WeeklyReview",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

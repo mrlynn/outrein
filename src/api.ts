@@ -8,6 +8,7 @@ import type { TokenLens } from "./tokens/lens";
 import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
 import type { CollisionChoice, RecipeSharePreview } from "./recipes/share";
+import type { GalleryFetch } from "./recipes/gallery";
 import type { RecipeDocument } from "./recipes/document";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
@@ -558,10 +559,10 @@ export interface Meeting {
 export interface Job {
   id: string;
   kind:
-    | "chat" | "goal" | "ratchet" | "sleep" | "call"
+    | "chat" | "recipe" | "goal" | "ratchet" | "sleep" | "call"
     | "download" | "imageDownload" | "listenDownload"
     | "kits" | "probes" | "lab" | "bakeoff" | "recall" | "prove" | "fitness"
-    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup";
+    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup" | "import";
   title: string;
   /** What it is on at the moment. */
   detail: string;
@@ -577,6 +578,45 @@ export interface Job {
   /** Started by a command in a terminal. */
   terminal: boolean;
   canStop: boolean;
+  /** The waiting ask, when Allow and Deny can be answered here. */
+  askId?: string | null;
+}
+
+export interface ActivityRecord {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  model: string | null;
+  projectId: string | null;
+  chatId: string | null;
+  startedAt: number;
+  endedAt: number | null;
+  outcome: "done" | "failed" | "stopped" | "interrupted" | string;
+  summary: string;
+  reason: string;
+  canRetry: boolean;
+  seen: boolean;
+  terminal: boolean;
+}
+
+export interface ActivityNeed {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  chatId: string | null;
+  projectId: string | null;
+  recipeRunId: string | null;
+  action: "allow" | "approve" | "resume" | "open" | string;
+  askId: string | null;
+}
+
+export interface ActivityFeed {
+  running: Job[];
+  needs: ActivityNeed[];
+  done: ActivityRecord[];
+  badge: number;
 }
 
 export interface ActivityNow {
@@ -638,6 +678,8 @@ export interface Conversation {
   workspace: string | null;
   profileId: string | null;
   compareGroup: string | null;
+  /** Pip picks the model for each message. `model` is then the last one picked. */
+  autoModel?: boolean;
   /** Null inherits the profile. True or false overrides it for this chat. */
   reviewEdits: boolean | null;
   /** Null inherits the profile's plan mode. True or false overrides it for this chat. */
@@ -1597,8 +1639,44 @@ export interface RunCompletion {
   reason: string | null;
 }
 
+/** How much Auto minds a poor answer against waiting for a better model. */
+export type AutoCare = "quick" | "balanced" | "careful";
+
+/** One model as Auto saw it. The numbers are null when it was ruled out. */
+export interface AutoConsidered {
+  key: string;
+  name: string;
+  loaded: boolean;
+  /** Job kits say how good it is. Otherwise its size does, which is a guess. */
+  tested: boolean;
+  /** Why it was ruled out. */
+  out: string | null;
+  waitSeconds: number | null;
+  workSeconds: number | null;
+  /** Chance of a good answer, 0 to 1. */
+  chance: number | null;
+  totalSeconds: number | null;
+}
+
+/** The model Pip picked for a message, and why. */
+export interface AutoPick {
+  messageId: string;
+  model: string;
+  name: string;
+  /** The model the chat was on, when this is another one. */
+  fromName: string | null;
+  reason: "kept" | "loaded" | "sees" | "longer" | "gone" | "better" | "soonest" | "only";
+  text: string;
+  /** About how long it takes to load. Null when it is in memory. */
+  loadSeconds: number | null;
+  care: AutoCare;
+  /** The best first, then those ruled out. */
+  considered: AutoConsidered[];
+}
+
 export type ChatEvent =
   | { event: "started"; data: { userMessage: Message } }
+  | { event: "autoPicked"; data: { pick: AutoPick } }
   | { event: "delta"; data: { text: string } }
   | { event: "thinkDelta"; data: { text: string } }
   | { event: "context"; data: ContextUsage }
@@ -2584,6 +2662,46 @@ export interface Memory {
   conversationId: string | null;
   createdAt: string;
   updatedAt: string;
+  pinned?: boolean;
+  /** Null or absent means Everywhere. */
+  projectId?: string | null;
+  lastUsedAt?: string | null;
+  sourceKind?: "person" | "chat" | "dream" | string;
+  sourceId?: string | null;
+  sourceLabel?: string | null;
+}
+
+export interface ContextPart {
+  kind: string;
+  label: string;
+  tokens: number;
+  fullTokens?: number | null;
+  hash: string;
+  refKind?: string | null;
+  refId?: string | null;
+  text?: string | null;
+  dropped?: boolean;
+  reason?: string | null;
+  children?: ContextPart[];
+}
+
+export interface ContextRecord {
+  id: string;
+  conversationId: string;
+  messageId: string;
+  window: number;
+  used: number;
+  truncated: boolean;
+  compacted: boolean;
+  parts: ContextPart[];
+  createdAt: string;
+}
+
+export interface ContextChip {
+  messageId: string;
+  used: number;
+  window: number;
+  truncated: boolean;
 }
 
 export interface QuickAskSettings {
@@ -3662,6 +3780,11 @@ export const api = {
   saveSleepSettings: (settings: SleepSettings) => invoke<SleepSettings>("save_sleep_settings", { settings }),
   activityNow: () => invoke<ActivityNow>("activity_now"),
   activityStop: (id: string) => invoke<boolean>("activity_stop", { id }),
+  activityFeed: () => invoke<ActivityFeed>("activity_feed"),
+  activitySeen: () => invoke<void>("activity_seen"),
+  activityClear: () => invoke<string[]>("activity_clear"),
+  activityUndoClear: (ids: string[]) => invoke<void>("activity_undo_clear", { ids }),
+  activityAllowQuit: () => invoke<void>("activity_allow_quit"),
   sleepActivity: () => invoke<void>("sleep_activity"),
   setChatDreams: (chat: string, dream: boolean) => invoke<SleepSettings>("set_chat_dreams", { chat, dream }),
   /** Plans the start from the goal and folder: a brief and up to three first steps. */
@@ -3842,6 +3965,12 @@ export const api = {
   updateMemory: (id: string, text: string) => invoke<void>("update_memory", { id, text }),
   deleteMemory: (id: string) => invoke<void>("delete_memory", { id }),
   clearMemories: () => invoke<void>("clear_memories"),
+  pinMemory: (id: string, pinned: boolean) => invoke<void>("pin_memory", { id, pinned }),
+  scopeMemory: (id: string, projectId: string | null) => invoke<void>("scope_memory", { id, projectId }),
+  contextRecord: (messageId: string) => invoke<ContextRecord | null>("context_record", { messageId }),
+  contextChips: (conversationId: string) => invoke<ContextChip[]>("context_chips", { conversationId }),
+  omitFromChat: (conversationId: string, kind: string, reference: string) =>
+    invoke<void>("omit_from_chat", { conversationId, kind, reference }),
   listProjects: () => invoke<Project[]>("list_projects"),
   /** With `wiki`, also starts the project's wiki, its overview page taken from the instructions. */
   /** Creates a project with its wiki on and a seed brief. */
@@ -4067,6 +4196,8 @@ export const api = {
     attachments: Attachment[] = [],
     /** Who answers this message instead of the chat's assistant. "" is Pip. */
     guest?: string,
+    /** True lets Pip pick the model, false takes the chat off Auto. Left out, `model` answers this once. */
+    auto?: boolean,
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -4078,9 +4209,13 @@ export const api = {
       images,
       attachments,
       guest,
+      auto,
       onEvent: channel,
     });
   },
+  autoChoices: (conversationId: string) => invoke<AutoPick[]>("auto_choices", { conversationId }),
+  getAutoCare: () => invoke<AutoCare>("get_auto_care"),
+  setAutoCare: (care: AutoCare) => invoke<AutoCare>("set_auto_care", { care }),
   listRecipes: () => invoke<RecipeInfo[]>("list_recipes"),
   validateRecipe: (id: string) => invoke<{ ok: boolean; issues: { level: string; message: string; field?: string; plain?: string }[] }>("validate_recipe", { id }),
   blankRecipeDocument: () => invoke<RecipeDocument>("blank_recipe_document"),
@@ -4099,6 +4234,11 @@ export const api = {
   importRecipeFile: (path: string, choice?: CollisionChoice | null) =>
     invoke<RecipeInfo>("import_recipe_file", { path, choice: choice ?? null }),
   stashRecipeFile: (name: string, bytes: number[]) => invoke<string>("stash_recipe_file", { name, bytes }),
+  getRecipeGalleryHidden: () => invoke<boolean>("get_recipe_gallery_hidden"),
+  setRecipeGalleryHidden: (hidden: boolean) => invoke<void>("set_recipe_gallery_hidden", { hidden }),
+  fetchRecipeGallery: () => invoke<GalleryFetch>("fetch_recipe_gallery"),
+  downloadRecipeGalleryEntry: (file: string, sha256: string) =>
+    invoke<string>("download_recipe_gallery_entry", { file, sha256 }),
   takeOpenedRecipeFiles: () => invoke<string[]>("take_opened_recipe_files"),
   completeRecipeStage: (id: string) => invoke<RecipeRunView>("complete_recipe_stage", { id }),
   startRecipeRun: (recipeId: string, mode: "preview" | "full", params?: Record<string, unknown>, model?: string | null, workspace?: string | null) =>

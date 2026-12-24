@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
@@ -89,6 +90,42 @@ pub fn suggested_filename(name: &str) -> String {
         trimmed
     };
     format!("{base}.{EXTENSION}")
+}
+
+/// SHA-256 of `bytes`, as lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Pack a recipe folder into a `.outrein-recipe` file with a stable timestamp,
+/// so the same folder always yields the same bytes.
+pub fn pack_folder(folder: &Path, dest: &Path, created_at: &str) -> AppResult<ShareManifest> {
+    let loaded = recipes::load_folder(folder, "user").map_err(AppError::Other)?;
+    if loaded.problem.is_some() {
+        return Err(AppError::Other(loaded.problem.unwrap_or_else(|| {
+            "This recipe cannot be packed until it passes Validate.".into()
+        })));
+    }
+    let mut files = Vec::new();
+    collect_allowed(folder, folder, &mut files)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    if !files.iter().any(|(rel, _)| rel == "recipe.json") {
+        return Err(AppError::Other(
+            "This recipe folder is missing recipe.json.".into(),
+        ));
+    }
+    let manifest = ShareManifest {
+        format_version: FORMAT_VERSION,
+        recipe_id: loaded.manifest.id.clone(),
+        name: loaded.manifest.name.clone(),
+        app_version: loaded.manifest.version.clone(),
+        created_at: created_at.into(),
+    };
+    write_archive_with(dest, &manifest, &files, true)?;
+    Ok(manifest)
 }
 
 /// Write one recipe to `dest` as a `.outrein-recipe` file.
@@ -357,12 +394,27 @@ fn write_archive(
     manifest: &ShareManifest,
     files: &[(String, Vec<u8>)],
 ) -> AppResult<()> {
+    write_archive_with(dest, manifest, files, false)
+}
+
+fn write_archive_with(
+    dest: &Path,
+    manifest: &ShareManifest,
+    files: &[(String, Vec<u8>)],
+    stable: bool,
+) -> AppResult<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| AppError::Other(e.to_string()))?;
     }
     let file = File::create(dest).map_err(|e| AppError::Other(e.to_string()))?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut opts =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    if stable {
+        let stamp = zip::DateTime::from_date_and_time(2026, 12, 24, 0, 0, 0)
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        opts = opts.last_modified_time(stamp);
+    }
     let manifest_json =
         serde_json::to_vec_pretty(manifest).map_err(|e| AppError::Other(e.to_string()))?;
     zip.start_file(SHARE_MANIFEST, opts)
