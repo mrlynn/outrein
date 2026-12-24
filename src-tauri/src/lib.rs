@@ -3,6 +3,7 @@ mod agent;
 pub mod art;
 mod attach;
 mod backend;
+mod backup;
 mod bakeoff;
 mod board;
 mod branches;
@@ -180,13 +181,26 @@ pub struct AppState {
     image_engine: imageengine::ImageEngine,
     /// Stops a running engine setup or model download.
     engine_cancel: Arc<AtomicBool>,
+    /// Stops a backup, a check or a restore.
+    backup_cancel: AtomicBool,
+    /// Tells other processes that this one uses the data folder.
+    _in_use: Option<std::fs::File>,
 }
 
 impl AppState {
     /// Opens the database and folders under the app data directory. The window
     /// and the headless runner both start here, so they share one store.
     pub(crate) fn open(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        // A restore or a fresh start waits for this moment, before anything is
+        // open. A command in a terminal leaves it to the app when it's busy.
+        if activity::is_terminal() {
+            backup::switch::settle(&dir, std::time::Duration::ZERO, false);
+        } else {
+            backup::switch::settle(&dir, backup::switch::PATIENCE, true);
+        }
         std::fs::create_dir_all(&dir)?;
+        let in_use = backup::switch::hold(&dir);
+        secrets::open_scope(&dir);
         folders::set_app_data_dir(&dir);
         llamaengine::init(&dir);
         rename::rename_db(&dir)?;
@@ -207,6 +221,8 @@ impl AppState {
             mcp: mcp::McpManager::default(),
             image_engine: imageengine::ImageEngine::new(&dir),
             engine_cancel: Arc::new(AtomicBool::new(false)),
+            backup_cancel: AtomicBool::new(false),
+            _in_use: in_use,
             data_dir: dir,
             trace_logs: Mutex::new(HashMap::new()),
             vision_caps: Mutex::new(HashMap::new()),
@@ -982,6 +998,236 @@ async fn run_import(
         })
     })
     .await
+}
+
+/// What Settings › General and the first run show about the person's data.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DataState {
+    /// The app opens again by itself. A development build can't.
+    reopens: bool,
+    backup: Option<backup::switch::Unlock>,
+    asides: Vec<backup::switch::Aside>,
+}
+
+#[tauri::command]
+async fn data_state(app: tauri::AppHandle) -> AppResult<DataState> {
+    on_worker(app, |state| {
+        let backup = backup::switch::unlock(&state.data_dir, &state.db.lock().unwrap())?;
+        Ok(DataState {
+            reopens: !tauri::is_dev(),
+            backup,
+            asides: backup::switch::asides(&state.data_dir),
+        })
+    })
+    .await
+}
+
+/// Every model this Mac has, for a backup's list of what to download again.
+pub(crate) async fn all_models(state: &AppState) -> Vec<backup::ModelNote> {
+    let mut out: Vec<backup::ModelNote> = models_with_runtime(state)
+        .await
+        .map(|list| list.models)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| backup::ModelNote {
+            key: m.key,
+            name: m.name,
+            source: m.backend_name,
+            bytes: m.size,
+        })
+        .collect();
+    out.extend(backup::other_models(&state.data_dir));
+    out
+}
+
+/// Runs a long backup step off the main thread, listed under Running Now.
+async fn backup_step<T: Send + 'static>(
+    app: tauri::AppHandle,
+    title: &'static str,
+    on_progress: Channel<backup::Progress>,
+    work: impl FnOnce(&AppState, &mut backup::Watch) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    on_worker(app.clone(), move |state| {
+        state.backup_cancel.store(false, Ordering::SeqCst);
+        let job = activity::begin(activity::Kind::Backup, title).stop_with(move || {
+            app.state::<AppState>()
+                .backup_cancel
+                .store(true, Ordering::SeqCst);
+        });
+        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let mut on = |p: backup::Progress| {
+            if p.done >= p.total || last.elapsed() > std::time::Duration::from_millis(100) {
+                last = std::time::Instant::now();
+                job.bytes(p.done, p.total);
+                let _ = on_progress.send(p);
+            }
+        };
+        work(
+            state,
+            &mut backup::Watch {
+                cancel: &state.backup_cancel,
+                on: &mut on,
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_save(
+    app: tauri::AppHandle,
+    path: String,
+    interface: serde_json::Value,
+    on_progress: Channel<backup::Progress>,
+) -> AppResult<backup::Summary> {
+    let models = all_models(&app.state::<AppState>()).await;
+    backup_step(app, "Making a backup", on_progress, move |state, watch| {
+        backup::save(
+            &state.data_dir,
+            std::path::Path::new(&path),
+            Some(&interface),
+            models,
+            watch,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_check(
+    app: tauri::AppHandle,
+    path: String,
+    on_progress: Channel<backup::Progress>,
+) -> AppResult<backup::Summary> {
+    backup_step(
+        app,
+        "Checking a backup",
+        on_progress,
+        move |state, watch| backup::check(std::path::Path::new(&path), &state.data_dir, watch),
+    )
+    .await
+}
+
+#[tauri::command]
+fn backup_cancel(state: State<'_, AppState>) {
+    state.backup_cancel.store(true, Ordering::SeqCst);
+}
+
+/// Refuses while something runs that a restart would cut off.
+fn nothing_running(state: &AppState) -> AppResult<()> {
+    match activity::now(state).jobs.first() {
+        Some(job) => Err(AppError::Other(format!(
+            "Outrein is still working on “{}”. Stop it or let it finish, then try again.",
+            job.title
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Starts the app again, which is when a change of data happens. Under
+/// `tauri dev` the page's server ends with the app, so there it only quits.
+fn reopen(app: &tauri::AppHandle) {
+    if tauri::is_dev() {
+        app.exit(0);
+    } else {
+        app.restart();
+    }
+}
+
+#[tauri::command]
+async fn backup_restore(
+    app: tauri::AppHandle,
+    path: String,
+    interface: serde_json::Value,
+    on_progress: Channel<backup::Progress>,
+) -> AppResult<()> {
+    nothing_running(&app.state::<AppState>())?;
+    backup_step(app.clone(), "Restoring a backup", on_progress, {
+        move |state, watch| {
+            backup::switch::restore(
+                &state.data_dir,
+                std::path::Path::new(&path),
+                Some(&interface),
+                watch,
+            )
+        }
+    })
+    .await?;
+    reopen(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn start_fresh(
+    app: tauri::AppHandle,
+    keep_models: bool,
+    interface: serde_json::Value,
+) -> AppResult<()> {
+    on_worker(app.clone(), move |state| {
+        nothing_running(state)?;
+        let conn = state.db.lock().unwrap();
+        backup::switch::fresh(&state.data_dir, &conn, keep_models, Some(&interface))
+    })
+    .await?;
+    reopen(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn bring_back_data(
+    app: tauri::AppHandle,
+    id: String,
+    interface: serde_json::Value,
+) -> AppResult<()> {
+    on_worker(app.clone(), move |state| {
+        nothing_running(state)?;
+        backup::switch::bring_back(&state.data_dir, &id, Some(&interface))
+    })
+    .await?;
+    reopen(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn forget_data(app: tauri::AppHandle, id: String) -> AppResult<()> {
+    on_worker(app, move |state| {
+        backup::switch::forget(&state.data_dir, &id)
+    })
+    .await
+}
+
+/// What the window should keep from now on, when the data has just changed.
+#[tauri::command]
+fn data_interface(state: State<'_, AppState>) -> Option<serde_json::Value> {
+    backup::switch::interface(&state.data_dir)
+}
+
+/// The window has taken [`data_interface`] over.
+#[tauri::command]
+fn data_interface_done(state: State<'_, AppState>) {
+    let _ = std::fs::remove_file(state.data_dir.join(backup::INTERFACE));
+}
+
+/// What to say after a change of data, with only the models that are missing.
+#[tauri::command]
+async fn data_report(app: tauri::AppHandle) -> AppResult<Option<backup::switch::Report>> {
+    let state = app.state::<AppState>();
+    let Some(mut report) = backup::switch::report(&state.data_dir) else {
+        return Ok(None);
+    };
+    if !report.models.is_empty() {
+        let here = all_models(&state).await;
+        report
+            .models
+            .retain(|m| !here.iter().any(|h| h.key == m.key));
+    }
+    Ok(Some(report))
+}
+
+#[tauri::command]
+fn data_report_seen(state: State<'_, AppState>) {
+    let _ = std::fs::remove_file(state.data_dir.join(backup::switch::REPORT));
 }
 
 #[tauri::command]
@@ -6578,6 +6824,7 @@ pub fn run() {
             }
             menubar::start(app.handle().clone());
             std::thread::spawn(move || {
+                backup::switch::tidy(&data_dir);
                 if let Ok(conn) = db::open(&db_path) {
                     let _ = scratch::prune(&conn, &data_dir, std::time::SystemTime::now());
                     let _ = cost::refresh_power(&conn);
@@ -6725,6 +6972,18 @@ pub fn run() {
             list_conversations,
             preview_import,
             run_import,
+            data_state,
+            backup_save,
+            backup_check,
+            backup_cancel,
+            backup_restore,
+            start_fresh,
+            bring_back_data,
+            forget_data,
+            data_interface,
+            data_interface_done,
+            data_report,
+            data_report_seen,
             create_conversation,
             create_comparison,
             rename_conversation,

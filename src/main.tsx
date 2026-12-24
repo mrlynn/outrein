@@ -31,6 +31,7 @@ import "@fontsource-variable/source-serif-4/opsz.css";
 import "./styles/native.css";
 import { installExternalLinks } from "./ui/externalLinks";
 import { preloadLand } from "./art/landCache";
+import { takeInterface } from "./backup/interface";
 
 if (isTauri()) {
   document.documentElement.classList.add("native");
@@ -123,7 +124,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: bool
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+const start = () => ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <Themed>
       <AppErrorBoundary>
@@ -150,3 +151,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     </Themed>
   </React.StrictMode>,
 );
+
+// After a restore or a fresh start, the window's own choices change with the data.
+if (isTauri() && !quickPanel && !drivingOverlay) void takeInterface().then((changed) => (changed ? window.location.reload() : start()));
+else start();

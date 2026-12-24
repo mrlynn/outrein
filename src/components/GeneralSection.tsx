@@ -1,3 +1,5 @@
+import { DataSection } from "../backup/DataSection";
+import type { DataFlow } from "../backup/types";
 import { PipGallery } from "./PipGallery";
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
@@ -193,11 +195,13 @@ export function GeneralSection({
   onCliInstalled,
   onShowWelcome,
   onImport,
+  onData,
 }: {
   cliPreview?: CliStatus;
   onCliInstalled?: (status: CliStatus) => void;
   onShowWelcome?: () => void;
   onImport?: () => void;
+  onData?: (flow: DataFlow) => void;
 } = {}) {
   const { lab, setLab } = useFeatures();
   const [autoTitles, setAutoTitles] = useState(true);
@@ -251,6 +255,7 @@ export function GeneralSection({
           </Box>
         </Box>
       )}
+      {onData && <DataSection onFlow={onData} />}
       {onShowWelcome && (
         <Box>
           <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Show first run again</Typography>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { api, formatBytes, type FirstRunPlan, type FoundServer, type LlamaStatus, type LocalScan, type MachineFacts, type ModelEntry } from "../api";
 import { Panorama } from "../art/Panorama";
@@ -41,6 +41,8 @@ interface Props {
   onStart: (starter: Starter | null) => void;
   onBrowse: () => void;
   onOpenSettings: () => void;
+  /** Under the first screen: a backup to restore, or earlier data to go back to. */
+  data?: ReactNode;
   io?: FirstRunApi;
   pickFolder?: () => Promise<string | null>;
   /** For the preview: 0 welcome, 1 download or ready. */
@@ -100,6 +102,7 @@ export function FirstRun({
   onStart,
   onBrowse,
   onOpenSettings,
+  data,
   io = api,
   initialStep = WELCOME,
   preview,
@@ -365,6 +368,7 @@ export function FirstRun({
               }}
             />
           )}
+          {step === WELCOME && data}
           {step === READY && (
             <ReadyStep
               prepared={prepared}
