@@ -58,6 +58,9 @@ export function WelcomeStep({
   existingLabel,
   loading,
   partial,
+  download,
+  paused,
+  onPause,
   engineReady,
   engineProblem,
   onUseExisting,
@@ -79,6 +82,10 @@ export function WelcomeStep({
   existingLabel?: string;
   loading: boolean;
   partial: number;
+  /** Under way while this screen is up. */
+  download: EngineDownload | null;
+  paused: boolean;
+  onPause: () => void;
   engineReady: boolean;
   engineProblem: boolean;
   onUseExisting: () => void;
@@ -129,11 +136,20 @@ export function WelcomeStep({
       {!canUseExisting && pick && (
         <Box sx={{ mb: 2 }}>
           <ModelCard pick={pick} on onPick={onDownload} badge="Recommended" />
-          {partial > 0 && (
+          {download || paused ? null : partial > 0 && (
             <Typography sx={{ mt: 1, fontSize: 13, color: "var(--oh-label-2)" }}>{formatGB(partial)} is already here. Resume picks up where it left off.</Typography>
           )}
         </Box>
       )}
+      {download && (
+        <Box sx={{ mb: 2.5 }}>
+          <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.5 }}>
+            {download.label} is already on its way, so you can start sooner. Pause it whenever you like.
+          </Typography>
+          <DownloadBar download={download} label={download.label} onStop={onPause} pause />
+        </Box>
+      )}
+      {paused && !download && <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 2.5, lineHeight: 1.5 }}>Paused. What already came down is kept.</Typography>}
       {others.length > 0 && (
         <Box sx={{ mb: 2 }}>
           {!choose ? (

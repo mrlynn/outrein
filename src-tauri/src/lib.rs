@@ -100,6 +100,7 @@ mod ratchet_project;
 mod recipe_builder;
 mod recipe_builtins;
 pub mod recipes;
+mod recommended;
 mod releases;
 pub mod rename;
 mod repo_map;

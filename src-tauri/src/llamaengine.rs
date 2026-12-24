@@ -43,6 +43,9 @@ const IDLE_SECONDS: u32 = 600;
 static ENGINE: OnceLock<LlamaEngine> = OnceLock::new();
 /// Set for a helper the app starts, which runs an engine beside the app's own.
 pub const SIDE_ENGINE: &str = "OUTREIN_SIDE_ENGINE";
+/// A context window to use instead of this Mac's own. The starter gate runs
+/// with the window a smaller Mac would get (docs/starter-models.md).
+pub const CONTEXT: &str = "OUTREIN_ENGINE_CONTEXT";
 const VERSION_FILE: &str = include_str!("../llama/VERSION");
 
 /// The llama.cpp tag in src-tauri/llama/VERSION.
@@ -284,6 +287,7 @@ impl LlamaEngine {
 
     fn context(&self) -> u32 {
         self.context
+            .or_else(|| std::env::var(CONTEXT).ok()?.parse().ok())
             .unwrap_or_else(|| context_for_ram(crate::imageengine::ram_bytes()))
     }
 
@@ -563,7 +567,22 @@ impl LlamaEngine {
 
     /// Stops the router and any model it loaded.
     pub async fn stop(&self) {
+        self.stop_when(|_| true).await;
+    }
+
+    /// Stops the router if it is still the one at `base_url`. Several requests
+    /// can fail together, and only the first may stop it: by the time the
+    /// others get here a fresh one may be running. The next request starts it.
+    pub async fn stop_if_at(&self, base_url: &str) {
+        self.stop_when(|r| base_url == format!("http://127.0.0.1:{}/v1", r.port))
+            .await;
+    }
+
+    async fn stop_when(&self, wanted: impl Fn(&Running) -> bool) {
         let mut slot = self.running.lock().await;
+        if slot.as_ref().is_some_and(|r| !wanted(r)) {
+            return;
+        }
         if let Some(mut r) = slot.take() {
             kill_group(r.child.id());
             let waited = tokio::time::timeout(Duration::from_secs(5), r.child.wait()).await;

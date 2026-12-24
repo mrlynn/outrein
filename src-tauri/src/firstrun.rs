@@ -1,10 +1,13 @@
 //! First-run guidance: one model that fits this Mac, a short list of others,
-//! and which local servers already have models. The sizes are download sizes.
-//! The memory tiers are guidance from model size against unified memory, not
-//! measured speeds.
+//! and which local servers already have models. The models come from
+//! `recommended.rs`, where each has passed the starter gate. The sizes are
+//! download sizes. The memory tiers are guidance from model size against
+//! unified memory, not measured speeds.
 
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::recommended::{self, Model};
 
 const GB: u64 = 1024 * 1024 * 1024;
 
@@ -53,98 +56,6 @@ pub struct FoundServer {
     pub models: Vec<String>,
 }
 
-struct Catalog {
-    name: &'static str,
-    label: &'static str,
-    size_bytes: u64,
-    gguf_name: &'static str,
-    repo: &'static str,
-    files: &'static [&'static str],
-}
-
-const CATALOG: &[Catalog] = &[
-    Catalog {
-        name: "gpt-oss:120b",
-        label: "gpt-oss 120B",
-        size_bytes: 59 * GB,
-        gguf_name: "gpt-oss-120b-MXFP4",
-        repo: "ggml-org/gpt-oss-120b-GGUF",
-        files: &["gpt-oss-120b-MXFP4.gguf"],
-    },
-    Catalog {
-        name: "qwen3-coder:30b",
-        label: "Qwen3 Coder 30B",
-        size_bytes: 17 * GB + GB / 3,
-        gguf_name: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M",
-        repo: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
-        files: &["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"],
-    },
-    Catalog {
-        name: "gpt-oss:20b",
-        label: "gpt-oss 20B",
-        size_bytes: 11 * GB + GB / 3,
-        gguf_name: "gpt-oss-20b-MXFP4",
-        repo: "ggml-org/gpt-oss-20b-GGUF",
-        files: &["gpt-oss-20b-MXFP4.gguf"],
-    },
-    Catalog {
-        name: "qwen3:14b",
-        label: "Qwen3 14B",
-        size_bytes: 8 * GB + GB * 4 / 10,
-        gguf_name: "Qwen3-14B-Q4_K_M",
-        repo: "Qwen/Qwen3-14B-GGUF",
-        files: &["Qwen3-14B-Q4_K_M.gguf"],
-    },
-    Catalog {
-        name: "qwen3:8b",
-        label: "Qwen3 8B",
-        size_bytes: 4 * GB + GB * 7 / 10,
-        gguf_name: "Qwen3-8B-Q4_K_M",
-        repo: "Qwen/Qwen3-8B-GGUF",
-        files: &["Qwen3-8B-Q4_K_M.gguf"],
-    },
-    Catalog {
-        name: "gemma3:4b",
-        label: "Gemma 3 4B",
-        size_bytes: 3 * GB + GB / 5,
-        gguf_name: "gemma-3-4b-it-Q4_K_M",
-        repo: "ggml-org/gemma-3-4b-it-GGUF",
-        files: &["gemma-3-4b-it-Q4_K_M.gguf", "mmproj-model-f16.gguf"],
-    },
-    Catalog {
-        name: "qwen3:4b",
-        label: "Qwen3 4B",
-        size_bytes: 2 * GB + GB * 3 / 10,
-        gguf_name: "Qwen3-4B-Q4_K_M",
-        repo: "Qwen/Qwen3-4B-GGUF",
-        files: &["Qwen3-4B-Q4_K_M.gguf"],
-    },
-    Catalog {
-        name: "gemma3:1b",
-        label: "Gemma 3 1B",
-        size_bytes: GB * 8 / 10,
-        gguf_name: "gemma-3-1b-it-Q4_K_M",
-        repo: "ggml-org/gemma-3-1b-it-GGUF",
-        files: &["gemma-3-1b-it-Q4_K_M.gguf"],
-    },
-];
-
-/// Memory tiers, largest first. Guidance from download size against RAM.
-const TIERS: &[(u64, &str, &[&str])] = &[
-    (96 * GB, "gpt-oss:120b", &["qwen3-coder:30b", "gpt-oss:20b"]),
-    (40 * GB, "qwen3-coder:30b", &["gpt-oss:20b", "qwen3:14b"]),
-    (20 * GB, "gpt-oss:20b", &["qwen3:14b", "qwen3:8b"]),
-    (12 * GB, "qwen3:8b", &["gemma3:4b", "qwen3:4b"]),
-    (0, "qwen3:4b", &["gemma3:1b"]),
-];
-
-fn catalog(name: &str) -> &'static Catalog {
-    CATALOG
-        .iter()
-        .find(|c| c.name == name)
-        .expect("catalog name")
-}
-
 fn fits_disk(size: u64, free: Option<u64>) -> bool {
     match free {
         Some(free) => free >= size + size / 20 + GB,
@@ -171,7 +82,7 @@ fn gb_label(bytes: u64) -> String {
 }
 
 /// Why this model, in one sentence. Guidance from memory, not a speed claim.
-fn reason_for(chip: &str, memory_bytes: Option<u64>, pick: &Catalog) -> String {
+fn reason_for(chip: &str, memory_bytes: Option<u64>, pick: &Model) -> String {
     let ram = memory_bytes.unwrap_or(16 * GB);
     let mem = gb_label(ram);
     let kind = if apple_silicon(chip) {
@@ -196,68 +107,51 @@ fn reason_for(chip: &str, memory_bytes: Option<u64>, pick: &Catalog) -> String {
     }
 }
 
-fn to_pick(c: &Catalog, why: String, free: Option<u64>) -> ModelPick {
+fn to_pick(c: &Model, why: String, free: Option<u64>) -> ModelPick {
     ModelPick {
-        name: c.name.into(),
-        label: c.label.into(),
-        size_bytes: c.size_bytes,
+        name: c.name.clone(),
+        label: c.label.clone(),
+        size_bytes: c.bytes,
         why,
         gguf: GgufPick {
-            name: c.gguf_name.into(),
-            repo: c.repo.into(),
-            files: c.files.iter().map(|f| (*f).to_string()).collect(),
-            size_bytes: c.size_bytes,
+            name: c.gguf.clone(),
+            repo: c.repo.clone(),
+            files: c.files.clone(),
+            size_bytes: c.bytes,
         },
-        no_room: !fits_disk(c.size_bytes, free),
+        no_room: !fits_disk(c.bytes, free),
     }
 }
 
 /// One default model for this Mac, plus a short list sized to its memory.
 pub fn plan(chip: &str, memory_bytes: Option<u64>, free_bytes: Option<u64>) -> Plan {
     let ram = memory_bytes.unwrap_or(16 * GB);
-    let tier = TIERS
-        .iter()
-        .find(|(min, _, _)| ram >= *min)
-        .unwrap_or(&TIERS[TIERS.len() - 1]);
-    let mut names: Vec<&str> = std::iter::once(tier.1)
-        .chain(tier.2.iter().copied())
+    let tier = recommended::tier(ram);
+    let names: Vec<&str> = std::iter::once(&tier.pick)
+        .chain(&tier.also)
+        .map(String::as_str)
         .collect();
-    // Drop anything that cannot fit in memory with room for the rest of the Mac.
-    names.retain(|n| catalog(n).size_bytes * 115 / 100 <= ram * 7 / 10 || ram < 12 * GB);
-    if names.is_empty() {
-        names.push("qwen3:4b");
-    }
-    let mut pick_name = names
+    let fits = |m: &Model| fits_disk(m.bytes, free_bytes);
+    // When none of the models for this memory fit the free disk, offer the
+    // largest listed one that does and that this Mac has the memory for.
+    let chosen = names
         .iter()
-        .copied()
-        .find(|n| fits_disk(catalog(n).size_bytes, free_bytes));
-    // When the usual models for this memory do not fit the free disk, offer
-    // the largest catalog model that still fits both memory and disk.
-    if pick_name.is_none() {
-        pick_name = CATALOG
-            .iter()
-            .find(|c| {
-                (c.size_bytes * 115 / 100 <= ram * 7 / 10 || ram < 12 * GB)
-                    && fits_disk(c.size_bytes, free_bytes)
-            })
-            .map(|c| c.name);
-    }
-    let pick = pick_name.map(|n| {
-        let c = catalog(n);
-        to_pick(c, reason_for(chip, memory_bytes, c), free_bytes)
-    });
+        .map(|n| recommended::model(n))
+        .find(|m| fits(m))
+        .or_else(|| {
+            recommended::list()
+                .models
+                .iter()
+                .filter(|m| m.bytes * 115 / 100 <= ram * 7 / 10 && fits(m))
+                .max_by_key(|m| m.bytes)
+        });
+    let pick = chosen.map(|m| to_pick(m, reason_for(chip, memory_bytes, m), free_bytes));
     let others = names
         .iter()
-        .copied()
-        .chain(pick_name.filter(|n| !names.contains(n)))
-        .filter(|n| Some(*n) != pick_name)
+        .filter(|n| chosen.is_none_or(|m| m.name != **n))
         .map(|n| {
-            let c = catalog(n);
-            to_pick(
-                c,
-                format!("{} is a lighter or different fit for this Mac.", c.label),
-                free_bytes,
-            )
+            let m = recommended::model(n);
+            to_pick(m, m.note.clone(), free_bytes)
         })
         .collect();
     let reason = pick
@@ -490,21 +384,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn sixteen_gb_gets_qwen3_8b_with_a_plain_reason() {
+    fn sixteen_gb_gets_the_9b_with_a_plain_reason() {
         let p = plan("Apple M2", Some(16 * GB), Some(200 * GB));
         let pick = p.pick.expect("pick");
-        assert_eq!(pick.name, "qwen3:8b");
+        assert_eq!(pick.name, "qwen3.5:9b");
         assert!(p.reason.contains("16 GB"));
         assert!(p.reason.contains("unified memory"));
         assert!(p.reason.contains("leaves room"));
         assert!(!p.others.is_empty());
-        assert!(p.others.iter().all(|o| o.name != "qwen3:8b"));
+        assert!(p.others.iter().all(|o| o.name != "qwen3.5:9b"));
     }
 
     #[test]
     fn eight_gb_gets_a_small_model() {
         let p = plan("Apple M1", Some(8 * GB), Some(80 * GB));
-        assert_eq!(p.pick.unwrap().name, "qwen3:4b");
+        assert_eq!(p.pick.unwrap().name, "qwen3.5:4b");
         assert!(p.reason.contains("8 GB"));
     }
 
@@ -518,16 +412,15 @@ mod tests {
     #[test]
     fn unknown_memory_uses_the_sixteen_gb_guidance() {
         let p = plan("Unknown", None, None);
-        assert_eq!(p.pick.unwrap().name, "qwen3:8b");
+        assert_eq!(p.pick.unwrap().name, "qwen3.5:9b");
     }
 
     #[test]
     fn a_full_disk_falls_back_to_a_smaller_model() {
-        let p = plan("Apple M2", Some(16 * GB), Some(3 * GB));
-        let pick = p.pick.expect("pick");
-        assert_ne!(pick.name, "qwen3:8b");
-        assert!(pick.size_bytes < catalog("qwen3:8b").size_bytes);
-        assert_eq!(pick.name, "gemma3:1b");
+        let p = plan("Apple M2", Some(16 * GB), Some(5 * GB));
+        assert_eq!(p.pick.expect("pick").name, "qwen3.5:4b");
+        assert!(p.others.iter().any(|o| o.name == "qwen3.5:9b" && o.no_room));
+        assert!(plan("Apple M2", Some(16 * GB), Some(GB)).pick.is_none());
     }
 
     #[test]

@@ -113,6 +113,15 @@ fn unreadable_reply(error: &str) -> Option<AppError> {
         .then(|| AppError::ToolProtocol(UNREADABLE_REPLY.into()))
 }
 
+/// What the person reads when the model ran out of graphics memory.
+pub const OUT_OF_GRAPHICS_MEMORY: &str = "This Mac ran out of graphics memory while the model was working, so Outrein restarted its engine. Close other apps that run models or heavy graphics, or choose a smaller model, then send the message again.";
+
+/// llama.cpp's answer once the graphics chip has refused a step. From then on
+/// that model answers every request this way until it is loaded again.
+fn is_compute_error(e: &AppError) -> bool {
+    matches!(e, AppError::Other(m) if m.contains("Compute error"))
+}
+
 #[derive(Deserialize, Debug)]
 struct StreamChunk {
     #[serde(default)]
@@ -309,7 +318,8 @@ impl OpenAiCompat {
 
     /// Where requests go. For the built-in engine that starts it if needed.
     async fn base(&self) -> AppResult<String> {
-        if !self.engine {
+        // Only tests give the built-in engine an address.
+        if !self.engine || !self.base_url.is_empty() {
             return Ok(self.base_url.clone());
         }
         let engine = crate::llamaengine::get()
@@ -420,7 +430,47 @@ impl OpenAiCompat {
 
     /// Streams a completion, translating it into the same chunk shape the
     /// Ollama client produces so the agent loop doesn't care which it talks to.
+    ///
+    /// When the built-in engine runs out of graphics memory it is restarted,
+    /// and the request is sent once more if none of the reply had arrived.
     pub async fn chat_stream<F>(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        tools: Option<&[Value]>,
+        params: &GenParams,
+        cancel: &AtomicBool,
+        mut on_chunk: F,
+    ) -> AppResult<()>
+    where
+        F: FnMut(ChatChunk) -> AppResult<()>,
+    {
+        let mut may_retry = self.engine;
+        loop {
+            let address = crate::llamaengine::get().and_then(|e| e.base_url());
+            let mut heard = false;
+            let result = self
+                .stream_once(model, messages, tools, params, cancel, |chunk| {
+                    heard = true;
+                    on_chunk(chunk)
+                })
+                .await;
+            match result {
+                Err(e) if self.engine && is_compute_error(&e) => {
+                    if let (Some(engine), Some(address)) = (crate::llamaengine::get(), address) {
+                        engine.stop_if_at(&address).await;
+                    }
+                    if heard || !may_retry || cancel.load(Ordering::SeqCst) {
+                        return Err(AppError::Other(OUT_OF_GRAPHICS_MEMORY.into()));
+                    }
+                    may_retry = false;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn stream_once<F>(
         &self,
         model: &str,
         messages: &[ChatMessage],
@@ -940,6 +990,88 @@ mod tests {
             sock.write_all(resp.as_bytes()).await.unwrap();
         });
         format!("http://{addr}/v1")
+    }
+
+    /// Answers each connection with the next reply, and counts them.
+    async fn serve_each(
+        replies: Vec<(u16, &'static str)>,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let served = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = served.clone();
+        tokio::spawn(async move {
+            for (status, body) in replies {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                let mut req = [0u8; 16384];
+                let _ = sock.read(&mut req).await.unwrap();
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{addr}/v1"), served)
+    }
+
+    #[tokio::test]
+    async fn out_of_graphics_memory_gets_one_fresh_start() {
+        const REFUSED: (u16, &str) = (
+            500,
+            r#"{"error":{"code":500,"message":"Compute error.","type":"server_error"}}"#,
+        );
+        const GOOD: (u16, &str) = (
+            200,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        );
+        const HALFWAY: (u16, &str) = (
+            200,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: {\"error\":{\"message\":\"Compute error.\"}}\n\n",
+        );
+        // (the built-in engine, replies, requests made, how it ends)
+        for (builtin, replies, requests, ends) in [
+            (true, vec![REFUSED, GOOD], 2, None),
+            (
+                true,
+                vec![REFUSED, REFUSED, GOOD],
+                2,
+                Some(OUT_OF_GRAPHICS_MEMORY),
+            ),
+            // Sending it again would show the start of the reply twice.
+            (true, vec![HALFWAY, GOOD], 1, Some(OUT_OF_GRAPHICS_MEMORY)),
+            // Someone else's server isn't ours to restart.
+            (false, vec![REFUSED, GOOD], 1, Some("Compute error")),
+        ] {
+            let (url, served) = serve_each(replies).await;
+            let client = OpenAiCompat {
+                engine: builtin,
+                ..OpenAiCompat::new(url, None)
+            };
+            let mut text = String::new();
+            let result = client
+                .chat_stream(
+                    "m",
+                    &[ChatMessage::text("user", "hi")],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |ch| {
+                        text.push_str(&ch.message.map(|m| m.content).unwrap_or_default());
+                        Ok(())
+                    },
+                )
+                .await;
+            assert_eq!(served.load(Ordering::SeqCst), requests);
+            match ends {
+                None => {
+                    result.unwrap();
+                    assert_eq!(text, "Hi");
+                }
+                Some(why) => assert!(result.unwrap_err().to_string().contains(why)),
+            }
+        }
     }
 
     #[tokio::test]

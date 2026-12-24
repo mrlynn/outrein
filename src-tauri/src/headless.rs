@@ -324,6 +324,7 @@ struct KitsRunCmd {
     )]
     models: Vec<String>,
     /// Kits to run (default: all five). Comma-separated or repeated.
+    /// "starter" is the gate for recommended models, and runs on its own.
     #[arg(short = 'k', long = "kit", value_delimiter = ',')]
     kits: Vec<String>,
     /// Only these jobs. Comma-separated or repeated.
@@ -2542,9 +2543,8 @@ async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome
                 .collect::<Vec<_>>()
         )),
         KitsCmd::Show { kit, job, attempt } => {
-            let found = all
-                .iter()
-                .find(|k| k.id == kit)
+            let found = crate::kits::find(&kit)
+                .map_err(AppError::Other)?
                 .and_then(|k| k.jobs.iter().find(|j| j.id == job))
                 .ok_or_else(|| {
                     AppError::Other(format!("no job {job:?} in a kit called {kit:?}"))
@@ -2561,8 +2561,10 @@ async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome
             }))
         }
         KitsCmd::Check => {
+            let gate = crate::kits::starter().map_err(AppError::Other)?;
             let faults: Vec<Value> = all
                 .iter()
+                .chain([gate])
                 .flat_map(|kit| kit.jobs.iter().map(move |job| (kit, job)))
                 .flat_map(|(kit, job)| {
                     crate::kits::faults(job)

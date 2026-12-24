@@ -15,20 +15,20 @@ const PLAN: FirstRunPlan = {
   freeBytes: 180 * GB,
   unifiedMemory: true,
   pick: {
-    name: "qwen3:8b",
-    label: "Qwen3 8B",
-    sizeBytes: 4.7 * GB,
+    name: "qwen3.5:9b",
+    label: "Qwen3.5 9B",
+    sizeBytes: 5.3 * GB,
     why: "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps.",
-    gguf: { name: "Qwen3-8B-Q4_K_M", repo: "Qwen/Qwen3-8B-GGUF", files: ["Qwen3-8B-Q4_K_M.gguf"], sizeBytes: 4.7 * GB },
+    gguf: { name: "Qwen3.5-9B-Q4_K_M", repo: "unsloth/Qwen3.5-9B-GGUF", files: ["Qwen3.5-9B-Q4_K_M.gguf"], sizeBytes: 5.3 * GB },
     noRoom: false,
   },
   others: [
     {
-      name: "qwen3:4b",
-      label: "Qwen3 4B",
-      sizeBytes: 2.3 * GB,
+      name: "qwen3.5:4b",
+      label: "Qwen3.5 4B",
+      sizeBytes: 2.6 * GB,
       why: "A lighter fit.",
-      gguf: { name: "Qwen3-4B-Q4_K_M", repo: "Qwen/Qwen3-4B-GGUF", files: ["Qwen3-4B-Q4_K_M.gguf"], sizeBytes: 2.3 * GB },
+      gguf: { name: "Qwen3.5-4B-Q4_K_M", repo: "unsloth/Qwen3.5-4B-GGUF", files: ["Qwen3.5-4B-Q4_K_M.gguf"], sizeBytes: 2.6 * GB },
       noRoom: false,
     },
   ],
@@ -43,7 +43,7 @@ function setup(over: Partial<FirstRunApi> = {}, props: Partial<React.ComponentPr
     detectLocalServers: vi.fn(async () => [] as FoundServer[]),
     scanLocalModels: vi.fn(async () => ({ models: [], folders: FOUND.folders })),
     adoptLocalModel: vi.fn(async () => "qwen3-8b"),
-    engineDownload: vi.fn(async () => "Qwen3-8B-Q4_K_M"),
+    engineDownload: vi.fn(async () => "Qwen3.5-9B-Q4_K_M"),
     engineCancelDownload: vi.fn(async () => {}),
     enginePartialBytes: vi.fn(async () => 0),
     engineRestart: vi.fn(async () => {}),
@@ -82,10 +82,10 @@ afterEach(() => {
 describe("FirstRun", () => {
   it("recommends one model with a plain reason, and can choose another", async () => {
     setup();
-    expect(await screen.findByRole("radio", { name: /Qwen3 8B/ })).toBeTruthy();
+    expect(await screen.findByRole("radio", { name: /Qwen3.5 9B/ })).toBeTruthy();
     expect(screen.getAllByText(/16 GB of unified memory/).length).toBeGreaterThan(0);
     await click("Choose another");
-    expect(await screen.findByText("Qwen3 4B")).toBeTruthy();
+    expect(await screen.findByText("Qwen3.5 4B")).toBeTruthy();
   });
 
   it("offers what you already have as an equal first choice", async () => {
@@ -94,29 +94,29 @@ describe("FirstRun", () => {
       scanLocalModels: vi.fn(async () => FOUND),
     });
     expect(await screen.findByRole("radio", { name: /Use what you already have/ })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: /Download Qwen3 8B/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Download Qwen3.5 9B/ })).toBeTruthy();
   });
 
   it("downloads the recommended model, shows honest progress, and can keep exploring", async () => {
     const { held, engineDownload: fetch } = heldDownload();
     const t = setup({ engineDownload: fetch });
-    await screen.findByRole("radio", { name: /Qwen3 8B/ });
-    await click("Download Qwen3 8B");
+    await screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+    await click("Download Qwen3.5 9B");
     held.send({ event: "progress", data: { file: "f", done: 2 * GB, total: 4 * GB, bytesPerSec: 100_000_000 } });
-    expect((await screen.findByRole("progressbar", { name: "Getting Qwen3 8B" })).getAttribute("aria-valuenow")).toBe("50");
+    expect((await screen.findByRole("progressbar", { name: "Getting Qwen3.5 9B" })).getAttribute("aria-valuenow")).toBe("50");
     expect(screen.getByText(/2\.0 GB of 4\.0 GB · 100 MB\/s · about 1 min left|under a minute left/)).toBeTruthy();
     await click("Keep exploring");
     expect(t.onStart).toHaveBeenCalledWith(null);
     expect(t.io.engineCancelDownload).not.toHaveBeenCalled();
-    held.finish("Qwen3-8B-Q4_K_M");
-    await waitFor(() => expect(t.onUseModel).toHaveBeenCalledWith("engine::Qwen3-8B-Q4_K_M"));
+    held.finish("Qwen3.5-9B-Q4_K_M");
+    await waitFor(() => expect(t.onUseModel).toHaveBeenCalledWith("engine::Qwen3.5-9B-Q4_K_M"));
   });
 
   it("pauses and resumes a download", async () => {
     const { held, engineDownload: fetch } = heldDownload();
     const t = setup({ engineDownload: fetch });
-    await screen.findByRole("radio", { name: /Qwen3 8B/ });
-    await click("Download Qwen3 8B");
+    await screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+    await click("Download Qwen3.5 9B");
     expect(await screen.findByRole("button", { name: "Pause" })).toBeTruthy();
     t.io.engineCancelDownload.mockImplementation(async () => held.fail("Download stopped. Start it again to pick up where it left off."));
     await click("Pause");
@@ -127,8 +127,8 @@ describe("FirstRun", () => {
 
   it("shows a kind message when there is no network", async () => {
     setup({ engineDownload: vi.fn(() => Promise.reject("Could not reach Hugging Face: dns error")) });
-    await screen.findByRole("radio", { name: /Qwen3 8B/ });
-    await click("Download Qwen3 8B");
+    await screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+    await click("Download Qwen3.5 9B");
     expect(await screen.findByRole("heading", { name: "No network" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Connect to the internet/ })).toBeTruthy();
   });
@@ -138,8 +138,8 @@ describe("FirstRun", () => {
       firstRunPlan: vi.fn(async () => ({ ...PLAN, pick: { ...PLAN.pick!, noRoom: true }, freeBytes: GB })),
       machineFacts: vi.fn(async () => ({ chip: "Apple M2", memoryBytes: 16 * GB, osVersion: "macOS 26", freeBytes: GB })),
     });
-    await screen.findByRole("radio", { name: /Qwen3 8B/ });
-    await click("Download Qwen3 8B");
+    await screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+    await click("Download Qwen3.5 9B");
     expect(await screen.findByText("Not enough free disk")).toBeTruthy();
   });
 
@@ -148,7 +148,7 @@ describe("FirstRun", () => {
       engineStatus: vi.fn(async () => ({ available: false, problem: "The engine failed to start" }) as Awaited<ReturnType<FirstRunApi["engineStatus"]>>),
     });
     await screen.findByText(/The built-in engine didn't start/);
-    await click("Download Qwen3 8B");
+    await click("Download Qwen3.5 9B");
     expect(await screen.findByRole("heading", { name: "The built-in engine didn't start" })).toBeTruthy();
   });
 
@@ -161,6 +161,62 @@ describe("FirstRun", () => {
     await userEvent.click(screen.getByRole("radio", { name: /Use what you already have/ }));
     await waitFor(() => expect(t.io.adoptLocalModel).toHaveBeenCalled());
     await waitFor(() => expect(t.onStart).toHaveBeenCalled());
+  });
+});
+
+describe("starting by itself", () => {
+  const ready = () => screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+
+  it("gets the recommended model on a Mac with none, without leaving the first screen", async () => {
+    const { held, engineDownload: fetch } = heldDownload();
+    const t = setup({ engineDownload: fetch }, { autoStart: true });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(fetch.mock.calls[0][0]).toMatchObject({ name: "Qwen3.5-9B-Q4_K_M" });
+    expect(screen.getByRole("heading", { name: "Let's get you chatting." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose another" })).toBeTruthy();
+    held.finish("Qwen3.5-9B-Q4_K_M");
+    await waitFor(() => expect(t.onUseModel).toHaveBeenCalledWith("engine::Qwen3.5-9B-Q4_K_M"));
+    await waitFor(() => expect(t.onStart).toHaveBeenCalledWith(null));
+  });
+
+  it("can be paused, and picked up again", async () => {
+    const { held, engineDownload: fetch } = heldDownload();
+    const t = setup({ engineDownload: fetch }, { autoStart: true });
+    t.io.engineCancelDownload.mockImplementation(async () => held.fail("Download stopped. Start it again to pick up where it left off."));
+    await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Resume Qwen3.5 9B" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  });
+
+  it("changes to another model once the first download has let go", async () => {
+    const { held, engineDownload: fetch } = heldDownload();
+    const t = setup({ engineDownload: fetch }, { autoStart: true });
+    t.io.engineCancelDownload.mockImplementation(async () => {
+      const stop = held.fail;
+      setTimeout(() => stop("Download stopped. Start it again to pick up where it left off."), 20);
+    });
+    await screen.findByRole("button", { name: "Pause" });
+    await click("Choose another");
+    await userEvent.click(screen.getByRole("radio", { name: /Qwen3.5 4B/ }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls[1][0]).toMatchObject({ name: "Qwen3.5-4B-Q4_K_M" });
+    expect(await screen.findByRole("progressbar", { name: "Getting Qwen3.5 4B" })).toBeTruthy();
+  });
+
+  it.each<[string, Partial<FirstRunApi>, Partial<React.ComponentProps<typeof FirstRun>>]>([
+    ["when it wasn't asked to", {}, { autoStart: false }],
+    ["when this Mac already has a model", { scanLocalModels: vi.fn(async () => FOUND) }, {}],
+    ["when a server has one", { detectLocalServers: vi.fn(async () => [{ id: "ollama", name: "Ollama", url: "", models: ["llama3.2:3b"] }]) }, {}],
+    ["when looking around this Mac failed", { scanLocalModels: vi.fn(() => Promise.reject("no")) }, {}],
+    ["when the disk is too full", { firstRunPlan: vi.fn(async () => ({ ...PLAN, pick: { ...PLAN.pick!, noRoom: true } })) }, {}],
+    ["when an earlier try left something", { enginePartialBytes: vi.fn(async () => GB) }, {}],
+    ["without the engine", { engineStatus: vi.fn(async () => ({ available: false, problem: "no" }) as Awaited<ReturnType<FirstRunApi["engineStatus"]>>) }, {}],
+  ])("waits %s", async (_why, over, props) => {
+    const t = setup(over, { autoStart: true, ...props });
+    await ready();
+    await waitFor(() => expect(t.io.enginePartialBytes).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(t.io.engineDownload).not.toHaveBeenCalled();
   });
 });
 
