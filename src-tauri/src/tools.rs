@@ -458,7 +458,7 @@ pub fn default_permission(name: &str) -> Permission {
     if crate::wiki::TOOLS.contains(&name) {
         return Permission::Allow;
     }
-    // The project library is read only: files the person gave the project.
+    // Reading a library: files the person gave the project or the assistant.
     if crate::library::TOOLS.contains(&name) {
         return Permission::Allow;
     }

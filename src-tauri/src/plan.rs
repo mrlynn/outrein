@@ -64,7 +64,7 @@ pub fn enabled(profile: Option<&Profile>, chat_override: Option<bool>) -> bool {
 
 /// Tools the model may call while it plans.
 pub fn allowed_while_planning(name: &str) -> bool {
-    router::is_explore(name)
+    router::is_explore(name) || crate::library::TOOLS.contains(&name)
 }
 
 /// Keeps only the read-only tool definitions.

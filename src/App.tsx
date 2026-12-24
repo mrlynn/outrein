@@ -299,7 +299,7 @@ export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null);
   /** The Assistants sheet: closed, or open on one assistant ("new" for a blank one). */
-  const [profilesOpen, setProfilesOpen] = useState<{ start: string | null } | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState<{ start: string | null; tab?: "library" } | null>(null);
   const borrowed = useRef<Borrowed | null>(null);
   const { lab, setLab } = useFeatures();
   // The app opens on a new chat. Lab sections open when asked for.
@@ -2219,6 +2219,14 @@ export default function App() {
         icon: <AssistantBird who={p} size={24} />,
         run: () => askAssistant(p),
       })),
+      ...profiles.map((p) => ({
+        id: `pl-${p.id}`,
+        section: "Assistants",
+        title: `${p.name}'s Library`,
+        keywords: "assistant files assets train teach knowledge documents",
+        icon: <AssistantBird who={p} size={24} />,
+        run: () => setProfilesOpen({ start: p.id, tab: "library" }),
+      })),
       ...chatOrder(conversations).map((c) => ({
         id: `c-${c.id}`,
         section: "Chats",
@@ -2424,6 +2432,7 @@ export default function App() {
               }}
               onNew={() => setProfilesOpen({ start: "new" })}
               onEdit={(id) => setProfilesOpen({ start: id })}
+              onLibrary={(id) => setProfilesOpen({ start: id, tab: "library" })}
             />
             <ComposerModelButton
               name={model ? modelName(model) : "Choose a model"}
@@ -3772,6 +3781,7 @@ export default function App() {
       <AssistantSheet
         open={!!profilesOpen}
         start={profilesOpen?.start}
+        startTab={profilesOpen?.tab}
         models={models}
         currentModel={model}
         onFindModel={() => go("explore")}

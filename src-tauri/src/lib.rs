@@ -110,6 +110,7 @@ mod scratch;
 mod search;
 mod secrets;
 mod selfcheck;
+mod shelf;
 mod shortname;
 mod skillpacks;
 mod skills;
@@ -642,8 +643,112 @@ fn save_profile(
 #[tauri::command]
 fn delete_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
     profiles::delete(&state.db.lock().unwrap(), &id)?;
+    shelf::forget(&state.data_dir, &id)?;
     quickask::rebuild_tray(&app);
     Ok(())
+}
+
+/// An assistant's library, and how much of it a model reads with every message.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShelfView {
+    items: Vec<shelf::Item>,
+    /// Characters the model has room for.
+    room: usize,
+    /// The "always" files that fit in it.
+    whole: Vec<String>,
+}
+
+#[tauri::command]
+async fn assistant_library(
+    state: State<'_, AppState>,
+    id: String,
+    model: Option<String>,
+) -> AppResult<ShelfView> {
+    let window = match model.as_deref().filter(|m| !m.is_empty()) {
+        Some(m) => effective_prefs(&state, m).await?.num_ctx,
+        None => context::DEFAULT_NUM_CTX,
+    };
+    let room = budget::Budgets::for_window(window).library;
+    let items = shelf::Shelf::of(&state.data_dir, &id)?.list()?;
+    let whole = shelf::fitting(&items, room).into_iter().collect();
+    Ok(ShelfView { items, room, whole })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShelfAdded {
+    item: shelf::Item,
+    /// It took the place of a file you gave it before.
+    replaced: bool,
+}
+
+/// Gives an assistant a file to work from, sent as base64.
+#[tauri::command]
+async fn add_assistant_file(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    data: String,
+) -> AppResult<ShelfAdded> {
+    if profiles::get(&state.db.lock().unwrap(), &id)?.is_none() {
+        return Err(AppError::Other("That assistant no longer exists.".into()));
+    }
+    let shelf = shelf::Shelf::of(&state.data_dir, &id)?;
+    // Reading a long PDF takes a while.
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = attach::decode(&name, &data)?;
+        let (item, replaced) = shelf.add(&name, &bytes, shelf::By::Person, "")?;
+        Ok(ShelfAdded { item, replaced })
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))?
+}
+
+#[tauri::command]
+fn set_assistant_file(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    note: String,
+    always: bool,
+) -> AppResult<()> {
+    shelf::Shelf::of(&state.data_dir, &id)?.set(&name, &note, always)
+}
+
+#[tauri::command]
+fn remove_assistant_file(state: State<'_, AppState>, id: String, name: String) -> AppResult<()> {
+    shelf::Shelf::of(&state.data_dir, &id)?.remove(&name)
+}
+
+/// The text an assistant reads from one of its files.
+#[tauri::command]
+fn read_assistant_file(state: State<'_, AppState>, id: String, name: String) -> AppResult<String> {
+    let shelf = shelf::Shelf::of(&state.data_dir, &id)?;
+    let items = shelf.list()?;
+    let item = items.iter().find(|i| i.name == name);
+    Ok(item.map(|i| shelf.text(i)).unwrap_or_default())
+}
+
+/// Shows one of an assistant's files in Finder, or the folder they are in.
+#[tauri::command]
+fn show_assistant_files(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: Option<String>,
+) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let shelf = shelf::Shelf::of(&state.data_dir, &id)?;
+    let shown = match name {
+        Some(name) => app.opener().reveal_item_in_dir(shelf.path_of(&name)?),
+        None => {
+            let dir = shelf.files_dir();
+            std::fs::create_dir_all(&dir)?;
+            app.opener().open_path(dir.to_string_lossy(), None::<&str>)
+        }
+    };
+    shown.map_err(|e| AppError::Other(e.to_string()))
 }
 
 #[tauri::command]
@@ -1714,6 +1819,36 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
             wiki::WRITE_TOOL,
             "Create or update a wiki page, keeping its index and log. Offered in projects whose wiki is on.",
             "Writes Markdown in the project's wiki folder, in the app's data. Never touches your files.",
+        ),
+    ] {
+        out.push(ToolSetting {
+            name: name.into(),
+            description: description.into(),
+            risk: risk.into(),
+            source: "Built-in".into(),
+            permission: agent::permission_for(&state, name)?,
+        });
+    }
+    for (name, description, risk) in [
+        (
+            library::SEARCH_TOOL,
+            "Search the project's library, or an assistant's own. Offered when there is something to find.",
+            "Reads files you added and files chats made. Changes nothing.",
+        ),
+        (
+            library::READ_TOOL,
+            "Read a file from the project's library, or an assistant's own.",
+            "Reads files you added and files chats made. Changes nothing.",
+        ),
+        (
+            shelf::SAVE_TOOL,
+            "Keep a file in the assistant's own library, for later chats. Offered to assistants.",
+            "Saves a copy in the app's data, which that assistant can read in every later chat.",
+        ),
+        (
+            shelf::COPY_TOOL,
+            "Copy a file from the assistant's own library into the chat's folder. Offered to assistants.",
+            "Adds a file to the chat's folder. Never replaces one.",
         ),
     ] {
         out.push(ToolSetting {
@@ -3515,17 +3650,23 @@ async fn quick_ask(
         let personal = memory::prompt_from(&state.db.lock().unwrap())?;
         let (wire, params) = match &assistant {
             Some(who) if !panel => {
-                let wire = quickask::wire_try(&messages, personal.as_deref(), who);
+                let prefs = effective_prefs(&state, &model).await?;
+                let library = quickask::library(&state.data_dir, who, &messages, prefs.num_ctx);
+                let wire =
+                    quickask::wire_try(&messages, personal.as_deref(), who, library.as_deref());
                 let input = wire
                     .iter()
                     .map(|m| context::estimate_tokens(&m.content))
                     .sum();
-                let prefs = effective_prefs(&state, &model).await?;
                 (wire, context::GenParams::from_prefs(prefs, input))
             }
             who => (
                 match who {
-                    Some(who) => quickask::wire_as(&messages, personal.as_deref(), who),
+                    Some(who) => {
+                        let room = context::GenParams::default().num_ctx;
+                        let library = quickask::library(&state.data_dir, who, &messages, room);
+                        quickask::wire_as(&messages, personal.as_deref(), who, library.as_deref())
+                    }
                     None => quickask::wire(&messages, personal.as_deref()),
                 },
                 context::GenParams {
@@ -7034,6 +7175,12 @@ pub fn run() {
             list_profiles,
             save_profile,
             delete_profile,
+            assistant_library,
+            add_assistant_file,
+            set_assistant_file,
+            remove_assistant_file,
+            read_assistant_file,
+            show_assistant_files,
             set_conversation_profile,
             list_conversations,
             preview_import,

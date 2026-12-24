@@ -34,7 +34,7 @@ export const ABILITIES: Ability[] = [
     id: "change",
     label: "Change files",
     tools: ["write_file", "search_replace"],
-    also: ["git_commit", "wiki_write", "transform_image", "image_generate", "image_edit"],
+    also: ["git_commit", "wiki_write", "library_copy", "transform_image", "image_generate", "image_edit"],
     can: "change files",
     off: "changing files",
   },
@@ -62,6 +62,9 @@ export function setAble(p: Profile, a: Ability, on: boolean, known: string[]): P
   const now = p.allowedTools ?? [...new Set([...ABILITIES.flatMap((x) => [...x.tools, ...x.also]), ...known])];
   return { ...p, allowedTools: now.filter((t) => !group.includes(t)) };
 }
+
+/** What an assistant needs to keep files in its own library. */
+export const KEEP_TOOL = "library_save";
 
 /** The voices offered, in the order shown. */
 export const TONES = ["warm", "plain", "brief", "calm", "exact", "curious", "playful", "blunt"];
@@ -94,7 +97,7 @@ export const blankAssistant = (): Profile => ({
   reviewEdits: false,
   planFirst: false,
   useTools: true,
-  allowedTools: [...ABILITIES[0].tools, ...ABILITIES[0].also],
+  allowedTools: [...ABILITIES[0].tools, ...ABILITIES[0].also, KEEP_TOOL],
 });
 
 function join(words: string[]): string {

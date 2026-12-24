@@ -3,10 +3,14 @@ import { Box, Button, ButtonBase, Checkbox, Collapse, Dialog, FormControlLabel, 
 import AddIcon from "@mui/icons-material/AddRounded";
 import ChevronIcon from "@mui/icons-material/ExpandMoreRounded";
 import { AssistantBird, LOOKS } from "../art/AssistantBird";
-import { api, modelName, modelOptionLabel, type ModelEntry, type ModelTests, type Profile, type QuickMessage, type ToolSetting } from "../api";
-import { ABILITIES, TONES, allows, blankAssistant, isAble, setAble, type Ability } from "../ui/assistants";
+import { api, modelName, modelOptionLabel, type AssistantShelf, type ModelEntry, type ModelTests, type Profile, type QuickMessage, type ToolSetting } from "../api";
+import { ABILITIES, KEEP_TOOL, TONES, allows, blankAssistant, isAble, setAble, type Ability } from "../ui/assistants";
+import { AssistantLibrary } from "./AssistantLibrary";
+import { TabBar, TabPanel } from "./frame";
 import { ModelChoice } from "./ModelChoice";
 import { TryAssistant } from "./TryAssistant";
+
+export type Tab = "about" | "library";
 
 interface Props {
   open: boolean;
@@ -15,12 +19,14 @@ interface Props {
   currentModel: string;
   /** The assistant to open on: its id, or "new" for a blank one. The first when left out. */
   start?: string | null;
+  /** Opens on the assistant's own files instead of its settings. */
+  startTab?: Tab;
   /** `made` is an assistant that was just made. */
   onClose: (changed: boolean, made?: Profile) => void;
   /** Opens the Model hub, once the sheet is out of the way. */
   onFindModel?: () => void;
   /** For previews: what to show instead of asking the app. */
-  fixture?: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests?: ModelTests };
+  fixture?: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests?: ModelTests; library?: AssistantShelf & { open?: string; text?: string } };
 }
 
 /** Icons offered for an assistant that isn't a bird. */
@@ -68,7 +74,7 @@ function abilityNote(a: Ability, p: Profile): string {
 }
 
 /** Make an assistant, or change one: name, job, voice and limits, with a place to try it. */
-export function AssistantSheet({ open, models, currentModel, start, onClose, onFindModel, fixture }: Props) {
+export function AssistantSheet({ open, models, currentModel, start, startTab, onClose, onFindModel, fixture }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [tools, setTools] = useState<ToolSetting[]>([]);
   const [saved, setSaved] = useState<Profile | null>(null);
@@ -81,6 +87,12 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
   const [error, setError] = useState<string | null>(null);
   /** Where you were going when unsaved changes stopped you: another assistant, "new", out, or on to the Model hub. */
   const [leaving, setLeaving] = useState<string | null>(null);
+
+  const [tab, setTab] = useState<Tab>("about");
+  /** How many files the assistant shown has; null until known. */
+  const [files, setFiles] = useState<number | null>(null);
+  /** One made here and kept open, to hand over on the way out. */
+  const [made, setMade] = useState<Profile | undefined>();
 
   const show = (p: Profile) => {
     setSaved(p);
@@ -95,6 +107,8 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
     if (!open) return;
     let live = true;
     setChanged(false);
+    setMade(undefined);
+    setTab(startTab ?? "about");
     setMore(false);
     setBusy(false);
     setDraft(null);
@@ -115,7 +129,21 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
     return () => {
       live = false;
     };
-  }, [open, start, fixture]);
+  }, [open, start, startTab, fixture]);
+
+  const shownId = open ? saved?.id : undefined;
+  useEffect(() => {
+    setFiles(fixture?.library && shownId ? fixture.library.items.length : null);
+    if (fixture || !shownId) return;
+    let live = true;
+    api
+      .assistantLibrary(shownId, null)
+      .then((s) => live && setFiles(s.items.length))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [shownId, fixture]);
 
   const builtIn = useMemo(() => tools.filter((t) => t.source === "Built-in").map((t) => t.name), [tools]);
   const servers = useMemo(
@@ -136,7 +164,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
 
   const go = (to: string) => {
     if (to === "out" || to === "hub") {
-      onClose(changed);
+      onClose(changed, made);
       if (to === "hub") onFindModel?.();
     } else show(profiles.find((p) => p.id === to) ?? blankAssistant());
   };
@@ -153,9 +181,26 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
         setChanged(true);
         show(list.find((p) => p.id === leaving) ?? blankAssistant());
       } else {
-        onClose(true, draft.id ? undefined : done);
+        onClose(true, draft.id ? made : done);
         if (leaving === "hub") onFindModel?.();
       }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Saves a new assistant and stays, so it can be given files. */
+  const saveAndStay = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try {
+      const done = await api.saveProfile(draft);
+      setProfiles(await api.listProfiles());
+      setChanged(true);
+      setMade(done);
+      show(done);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -168,6 +213,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
     setBusy(true);
     try {
       await api.deleteProfile(draft.id);
+      if (made?.id === draft.id) setMade(undefined);
       const list = await api.listProfiles();
       setProfiles(list);
       setChanged(true);
@@ -248,7 +294,56 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
                 </ButtonBase>
               </Box>
             )}
-            <Stack key={saved?.id} spacing={2.5} sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 3, py: 2.5, "& > *": { flexShrink: 0 } }}>
+            <Box sx={{ px: 3, pt: 1.75, flexShrink: 0 }}>
+              <TabBar
+                label={`${name}'s settings and files`}
+                panelId="assistant-panel"
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { id: "about", label: "About" },
+                  { id: "library", label: files ? `Library · ${files}` : "Library" },
+                ]}
+              />
+            </Box>
+            {tab === "library" ? (
+              <TabPanel id="assistant-panel" labelledBy="assistant-panel-tab-library">
+                <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 3, py: 2.5 }}>
+                  {draft.id ? (
+                    <AssistantLibrary
+                      key={draft.id}
+                      id={draft.id}
+                      name={name}
+                      model={usable(draft.model) ?? currentModel}
+                      mayKeep={draft.useTools && allows(draft, KEEP_TOOL)}
+                      onMayKeep={(on) => {
+                        // Everything is allowed until something is taken away.
+                        const now = draft.useTools ? (draft.allowedTools ?? [...builtIn, ...servers.map((s) => s.pattern)]) : [];
+                        if (on && draft.useTools && draft.allowedTools === null) return;
+                        set({ useTools: draft.useTools || on, allowedTools: on ? [...new Set([...now, KEEP_TOOL])] : now.filter((t) => t !== KEEP_TOOL) });
+                      }}
+                      onCount={setFiles}
+                      fixture={fixture?.library}
+                    />
+                  ) : (
+                    <Box sx={{ py: 6, textAlign: "center" }}>
+                      <AssistantBird who={draft} size={72} />
+                      <Typography sx={{ mt: 1.5, mb: 2, fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
+                        {draft.name.trim() ? `Save ${name} first, then give it files to work from.` : "Give your assistant a name first, then files to work from."}
+                      </Typography>
+                      {draft.name.trim() ? (
+                        <Button variant="contained" disableElevation disabled={busy} onClick={() => void saveAndStay()}>
+                          Save and add files
+                        </Button>
+                      ) : (
+                        <Button onClick={() => setTab("about")}>Name it</Button>
+                      )}
+                    </Box>
+                  )}
+                </Box>
+              </TabPanel>
+            ) : (
+            <Stack role="tabpanel" id="assistant-panel" aria-labelledby="assistant-panel-tab-about" key={saved?.id} spacing={2.5} sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 3, py: 2.5, "& > *": { flexShrink: 0 } }}>
               <Box>
                 <Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
                   <AssistantBird who={draft} size={72} />
@@ -432,7 +527,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1, pt: 1.5, borderTop: "0.5px solid var(--oh-separator)" }}>
                         {deleting ? (
                           <>
-                            <Typography sx={{ ...quiet, flex: 1 }}>Delete {saved?.name}? Its chats stay.</Typography>
+                            <Typography sx={{ ...quiet, flex: 1 }}>{`Delete ${saved?.name}${files ? ` and ${files === 1 ? "the file" : `the ${files} files`} in its library` : ""}? Its chats stay.`}</Typography>
                             <Button onClick={() => setDeleting(false)}>Keep</Button>
                             <Button color="error" disabled={busy} onClick={() => void remove()}>
                               Delete
@@ -449,6 +544,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
                 </Collapse>
               </Box>
             </Stack>
+            )}
           </Box>
 
           <Box sx={{ flex: 2, minWidth: 0, display: "flex", flexDirection: "column", p: 2.5, bgcolor: "var(--oh-sidebar-fallback)", borderLeft: "0.5px solid var(--oh-separator)" }}>
@@ -465,7 +561,7 @@ export function AssistantSheet({ open, models, currentModel, start, onClose, onF
                 </Typography>
               )}
               <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
-                {leaving ? <Button onClick={() => go(leaving)}>Don't save</Button> : <Button onClick={() => go("out")}>Cancel</Button>}
+                {leaving ? <Button onClick={() => go(leaving)}>Don't save</Button> : <Button onClick={() => go("out")}>{dirty || !draft.id ? "Cancel" : "Done"}</Button>}
                 <Button variant="contained" disableElevation disabled={busy || !draft.name.trim() || (!dirty && !!draft.id)} onClick={() => void save()} sx={{ minWidth: 0 }}>
                   <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     Save {draft.name.trim()}

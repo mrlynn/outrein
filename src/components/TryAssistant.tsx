@@ -95,7 +95,7 @@ export function TryAssistant({ who, model, initial = [] }: Props) {
             Try {name}
           </Typography>
           <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: "var(--oh-label-2)" }}>
-            {model ? `On ${modelName(model)}. Just talk for now, no files or web. Nothing here is saved.` : "Choose a model first."}
+            {model ? `On ${modelName(model)}. Just talk and its library for now, no other files or web. Nothing here is saved.` : "Choose a model first."}
           </Typography>
         </Box>
         {!empty && (

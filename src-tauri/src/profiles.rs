@@ -241,7 +241,8 @@ pub fn save(conn: &Connection, mut p: Profile) -> AppResult<Profile> {
 /// Set once the starters have been added, so one you delete stays deleted.
 const STARTERS_KEY: &str = "assistant_starters";
 
-/// Tools that only read what is already on this Mac.
+/// Tools that only read what is already on this Mac, and keeping a file in
+/// its own library.
 const READS: &[&str] = &[
     "list_dir",
     "glob",
@@ -250,6 +251,8 @@ const READS: &[&str] = &[
     "read_file",
     "library_search",
     "library_read",
+    // Its own library (shelf.rs). Each file it wants to keep is asked about.
+    "library_save",
     "wiki_search",
     "wiki_read",
     "load_skill",
@@ -335,7 +338,8 @@ fn starters() -> Vec<Profile> {
 /// in use is left alone.
 pub fn install_starters(conn: &Connection) -> AppResult<()> {
     let taken = list(conn)?;
-    match crate::db::get_setting(conn, STARTERS_KEY)?.as_deref() {
+    let step = crate::db::get_setting(conn, STARTERS_KEY)?;
+    match step.as_deref() {
         // The first starters had their name and voice inside the instructions.
         // Move them to the fields they have now, unless they were edited.
         Some("1") => {
@@ -356,17 +360,38 @@ pub fn install_starters(conn: &Connection) -> AppResult<()> {
                     }
                 }
             }
-            return crate::db::set_setting(conn, STARTERS_KEY, "2");
         }
+        Some("2") => {}
         Some(_) => return Ok(()),
-        None => {}
+        None => {
+            for p in starters() {
+                if !taken.iter().any(|t| t.name.eq_ignore_ascii_case(&p.name)) {
+                    save(conn, p)?;
+                }
+            }
+        }
     }
-    for p in starters() {
-        if !taken.iter().any(|t| t.name.eq_ignore_ascii_case(&p.name)) {
+    // Assistants made before they had a library of their own get its tools:
+    // keeping files with looking things up, copying them out with writing files.
+    let gained = [
+        (crate::library::READ_TOOL, crate::shelf::SAVE_TOOL),
+        ("write_file", crate::shelf::COPY_TOOL),
+    ];
+    for mut p in list(conn)? {
+        let Some(tools) = &mut p.allowed_tools else {
+            continue;
+        };
+        let before = tools.len();
+        for (has, gets) in gained {
+            if tools.iter().any(|t| t == has) && !tools.iter().any(|t| t == gets) {
+                tools.push(gets.into());
+            }
+        }
+        if tools.len() > before {
             save(conn, p)?;
         }
     }
-    crate::db::set_setting(conn, STARTERS_KEY, "2")
+    crate::db::set_setting(conn, STARTERS_KEY, "3")
 }
 
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
@@ -564,6 +589,33 @@ mod tests {
         let now = list(&conn).unwrap();
         assert!(now[0].system_prompt.ends_with("And rhyme.") && now[0].tone.is_empty());
         assert_eq!(now[1..], new[1..]);
+    }
+
+    #[test]
+    fn older_assistants_may_keep_files_too() {
+        let conn = db::open_in_memory().unwrap();
+        let with = |name: &str, tools: &[&str]| Profile {
+            name: name.into(),
+            allowed_tools: Some(tools.iter().map(|t| t.to_string()).collect()),
+            ..sample()
+        };
+        let looks = save(&conn, with("Looks", &["library_read", "write_file"])).unwrap();
+        let talks = save(&conn, with("Talks", &[])).unwrap();
+        db::set_setting(&conn, STARTERS_KEY, "2").unwrap();
+        install_starters(&conn).unwrap();
+        let can = |id: &str| get(&conn, id).unwrap().unwrap().allows("library_save");
+        assert!(can(&looks.id) && !can(&talks.id));
+        assert!(
+            get(&conn, &looks.id)
+                .unwrap()
+                .unwrap()
+                .allows("library_copy")
+        );
+        // Once: taking it away again sticks.
+        save(&conn, looks.clone()).unwrap();
+        install_starters(&conn).unwrap();
+        assert!(!can(&looks.id));
+        assert_eq!(list(&conn).unwrap().len(), 2);
     }
 
     #[test]
