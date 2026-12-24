@@ -2493,6 +2493,31 @@ export interface UsageBreakdown {
 }
 
 /** Something in a project's library (library.rs). */
+/** A file in an assistant's own library (`shelf.rs`). */
+export interface AssistantFile {
+  name: string;
+  by: "person" | "assistant";
+  note: string;
+  /** Read with every message, instead of looked up when needed. */
+  always: boolean;
+  kind: "text" | "pdf" | "image" | "other";
+  size: number;
+  /** Characters of text it can read; 0 when it can't read it. */
+  chars: number;
+  truncated: boolean;
+  /** The first line of its text. */
+  summary: string;
+  addedAt: string;
+}
+
+export interface AssistantShelf {
+  items: AssistantFile[];
+  /** Characters the model has room for with every message. */
+  room: number;
+  /** Names of the "always" files that fit in it. */
+  whole: string[];
+}
+
 export interface LibraryItem {
   kind: "file" | "made" | "image" | "source";
   name: string;
@@ -3407,7 +3432,18 @@ export const api = {
   testBackend: (backend: BackendConfig) => invoke<ModelList>("test_backend", { backend }),
   listProfiles: () => invoke<Profile[]>("list_profiles"),
   saveProfile: (profile: Profile) => invoke<Profile>("save_profile", { profile }),
+  /** Deletes an assistant and its library. Its chats stay. */
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
+  assistantLibrary: (id: string, model: string | null) => invoke<AssistantShelf>("assistant_library", { id, model }),
+  /** `data` is base64 or a data URL. */
+  addAssistantFile: (id: string, name: string, data: string) =>
+    invoke<{ item: AssistantFile; replaced: boolean }>("add_assistant_file", { id, name, data }),
+  setAssistantFile: (id: string, name: string, note: string, always: boolean) =>
+    invoke<void>("set_assistant_file", { id, name, note, always }),
+  removeAssistantFile: (id: string, name: string) => invoke<void>("remove_assistant_file", { id, name }),
+  readAssistantFile: (id: string, name: string) => invoke<string>("read_assistant_file", { id, name }),
+  /** Shows a file in Finder, or the folder without a name. */
+  showAssistantFiles: (id: string, name: string | null) => invoke<void>("show_assistant_files", { id, name }),
   setConversationProfile: (id: string, profileId: string | null) =>
     invoke<void>("set_conversation_profile", { id, profileId }),
   modelVision: (model: string) => invoke<Vision>("model_vision", { model }),

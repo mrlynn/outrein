@@ -185,30 +185,50 @@ pub fn wire_as(
     messages: &[QuickMessage],
     personal: Option<&str>,
     who: &crate::profiles::Profile,
+    library: Option<&str>,
 ) -> Vec<crate::ollama::ChatMessage> {
     let mut out = wire(messages, personal);
     let prompt = who.prompt();
-    if !prompt.is_empty() {
-        out[0].content.push_str("\n\n");
-        out[0].content.push_str(&prompt);
+    for part in [Some(prompt.as_str()), library].into_iter().flatten() {
+        if !part.is_empty() {
+            out[0].content.push_str("\n\n");
+            out[0].content.push_str(part);
+        }
     }
     out
 }
 
+/// What an assistant reads from its library here, where it has no tools:
+/// its short files, and what matches the last question.
+pub fn library(
+    data_dir: &std::path::Path,
+    who: &crate::profiles::Profile,
+    messages: &[QuickMessage],
+    num_ctx: u32,
+) -> Option<String> {
+    let ask = messages.iter().rfind(|m| m.role == "user")?;
+    let room = crate::budget::Budgets::for_window(num_ctx).library;
+    crate::shelf::Shelf::of(data_dir, &who.id)
+        .ok()?
+        .prompt(crate::shelf::Reach::Ask(&ask.content), room)
+}
+
 /// Told to an assistant that is being tried out before it is saved.
-const TRY_NOTE: &str = "This is a short try-out. You can't open files, go online or use tools here, so work with what the person writes.";
+const TRY_NOTE: &str = "This is a short try-out. You can't open files, go online or use tools here, so work with what the person writes and what is written below.";
 
 /// The exchange with an assistant that may not be saved yet.
 pub fn wire_try(
     messages: &[QuickMessage],
     personal: Option<&str>,
     who: &crate::profiles::Profile,
+    library: Option<&str>,
 ) -> Vec<crate::ollama::ChatMessage> {
     let mut out = wire(messages, None);
     let system: Vec<String> = [
         personal.map(str::to_string),
         Some(TRY_NOTE.to_string()),
         Some(who.prompt()),
+        library.map(str::to_string),
     ]
     .into_iter()
     .flatten()
@@ -970,16 +990,16 @@ mod tests {
             who: None,
             model: None,
         };
-        let panel = wire_as(std::slice::from_ref(&ask), Some("Likes tea."), &who);
+        let panel = wire_as(std::slice::from_ref(&ask), Some("Likes tea."), &who, None);
         assert!(panel[0].content.starts_with(SYSTEM));
         assert!(panel[0].content.contains("Likes tea."));
         assert!(panel[0].content.ends_with("You sound plain."));
-        let w = wire_try(&[ask], Some("Likes tea."), &who);
+        let w = wire_try(&[ask], Some("Likes tea."), &who, Some("Be plain."));
         assert_eq!(w.len(), 2);
         assert!(w[0].content.starts_with("Likes tea."));
         assert!(
             w[0].content
-                .ends_with("Your name is Wren. Edit what I write.\nYou sound plain.")
+                .ends_with("Your name is Wren. Edit what I write.\nYou sound plain.\n\nBe plain.")
         );
         assert!(!w[0].content.contains("floating window"));
     }

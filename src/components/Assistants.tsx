@@ -78,6 +78,7 @@ export function AssistantButton({
   onPick,
   onNew,
   onEdit,
+  onLibrary,
 }: {
   profiles: Profile[];
   current: Profile | null;
@@ -85,6 +86,8 @@ export function AssistantButton({
   onPick: (id: string | null) => void;
   onNew: () => void;
   onEdit: (id: string | null) => void;
+  /** Opens an assistant's own files. */
+  onLibrary?: (id: string) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = (then: () => void) => () => {
@@ -125,6 +128,7 @@ export function AssistantButton({
         })}
         <Box key="sep" role="separator" sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />
         <MenuItem onClick={close(onNew)}>New assistant…</MenuItem>
+        {current && onLibrary && <MenuItem onClick={close(() => onLibrary(current.id))}>{current.name}'s library…</MenuItem>}
         <MenuItem onClick={close(() => onEdit(current?.id ?? null))}>{current ? `Edit ${current.name}…` : "Manage assistants…"}</MenuItem>
       </Menu>
     </>

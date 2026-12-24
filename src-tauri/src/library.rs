@@ -55,7 +55,7 @@ pub struct Item {
     pub edits: u32,
 }
 
-fn summary_of(text: &str) -> String {
+pub(crate) fn summary_of(text: &str) -> String {
     let line = text
         .lines()
         .map(|l| l.trim().trim_start_matches('#').trim())
@@ -280,19 +280,47 @@ fn pieces(text: &str) -> Vec<String> {
     out
 }
 
-/// Finds pieces of library text that match the words of `query`.
-pub fn search_texts(texts: &[(String, String)], query: &str) -> String {
-    let words: Vec<String> = query
+/// The words of a search, without punctuation.
+fn words_of(query: &str) -> Vec<String> {
+    query
         .split_whitespace()
         .map(|w| {
             w.trim_matches(|c: char| !c.is_alphanumeric())
                 .to_lowercase()
         })
         .filter(|w| w.len() > 1)
-        .collect();
+        .collect()
+}
+
+/// Pieces of library text that match a message someone wrote, best first.
+/// Short words are left out: "is" and "the" are in every piece.
+pub fn passages(texts: &[(String, String)], message: &str) -> Vec<String> {
+    let mut words = words_of(message);
+    words.retain(|w| w.chars().count() > 3);
+    matches(texts, &words)
+}
+
+/// Finds pieces of library text that match the words of `query`.
+pub fn search_texts(texts: &[(String, String)], query: &str) -> String {
+    let words = words_of(query);
     if words.is_empty() {
         return "Error: give some words to search for.".into();
     }
+    let hits = matches(texts, &words);
+    if hits.is_empty() {
+        return format!("Nothing in the library matches `{query}`. Try other words.");
+    }
+    let total = hits.len();
+    let mut out: Vec<String> = hits.into_iter().take(MAX_HITS).collect();
+    if total > MAX_HITS {
+        out.push(format!("…and {} more matches.", total - MAX_HITS));
+    }
+    out.push("Read more with library_read and the name.".into());
+    out.join("\n\n")
+}
+
+/// Every piece with one of `words` in it, best first, under its file's name.
+fn matches(texts: &[(String, String)], words: &[String]) -> Vec<String> {
     let mut hits: Vec<(usize, String)> = Vec::new();
     for (label, text) in texts {
         let name_score = words
@@ -317,16 +345,7 @@ pub fn search_texts(texts: &[(String, String)], query: &str) -> String {
         }
     }
     hits.sort_by_key(|h| std::cmp::Reverse(h.0));
-    if hits.is_empty() {
-        return format!("Nothing in the library matches `{query}`. Try other words.");
-    }
-    let total = hits.len();
-    let mut out: Vec<String> = hits.into_iter().take(MAX_HITS).map(|(_, s)| s).collect();
-    if total > MAX_HITS {
-        out.push(format!("…and {} more matches.", total - MAX_HITS));
-    }
-    out.push("Read more with library_read and the name.".into());
-    out.join("\n\n")
+    hits.into_iter().map(|(_, s)| s).collect()
 }
 
 /// One part of a library text.
@@ -369,13 +388,30 @@ pub fn read_text(texts: &[(String, String)], name: &str, part: usize) -> String 
     format!("{label}:\n{body}{more}")
 }
 
-pub fn tool_defs() -> Vec<Value> {
+/// Search and read, for the project's library, the assistant's own (shelf.rs)
+/// or both: they share the tools, so a small model has fewer to choose from.
+pub fn tool_defs(project: bool, own: bool) -> Vec<Value> {
+    let project_has = "files the person added, files chats in this project wrote, and wiki sources";
+    let (search, read) = match (project, own) {
+        (true, true) => (
+            format!("Search your own library and the project's: {project_has}."),
+            "Read a file from your own library or the project's",
+        ),
+        (false, true) => (
+            "Search your own library: files the person gave you and files you kept.".to_string(),
+            "Read a file from your own library",
+        ),
+        _ => (
+            format!("Search the project's library: {project_has}."),
+            "Read a file from the project's library",
+        ),
+    };
     vec![
         json!({
             "type": "function",
             "function": {
                 "name": SEARCH_TOOL,
-                "description": "Search the project's library: files the person added, files chats in this project wrote, and wiki sources. Returns matching passages with their file name.",
+                "description": format!("{search} Returns matching passages with their file name."),
                 "parameters": {
                     "type": "object",
                     "properties": { "query": { "type": "string", "description": "Words to look for." } },
@@ -387,7 +423,7 @@ pub fn tool_defs() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": READ_TOOL,
-                "description": "Read a file from the project's library by name, in parts of about 6,000 characters.",
+                "description": format!("{read} by name, in parts of about 6,000 characters."),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -401,15 +437,30 @@ pub fn tool_defs() -> Vec<Value> {
     ]
 }
 
-/// Runs a library tool for the chat's project.
+/// Runs a library tool over the assistant's own files (`own`) and the chat's
+/// project. A project file named like one of the assistant's is told apart.
 pub fn run(
     conn: &Connection,
     data_dir: &Path,
-    p: &Project,
+    p: Option<&Project>,
+    own: Vec<(String, String)>,
     name: &str,
     args: &Value,
 ) -> (bool, String) {
-    let texts = texts(conn, data_dir, p);
+    let mut texts = own;
+    let mine = texts.len();
+    for (label, text) in p
+        .map(|p| self::texts(conn, data_dir, p))
+        .unwrap_or_default()
+    {
+        let taken = texts[..mine].iter().any(|(l, _)| *l == label);
+        let label = if taken {
+            format!("project/{label}")
+        } else {
+            label
+        };
+        texts.push((label, text));
+    }
     match name {
         SEARCH_TOOL => {
             let q = args.get("query").and_then(Value::as_str).unwrap_or("");
@@ -575,11 +626,13 @@ mod tests {
         let out = run(
             &conn,
             &data,
-            &p,
+            Some(&p),
+            vec![("beds.md".into(), "Tomatoes like sun.".into())],
             SEARCH_TOOL,
             &json!({ "query": "tomatoes" }),
         );
         assert!(out.0 && out.1.contains("[beds.md"), "{out:?}");
+        assert!(out.1.contains("[project/beds.md"), "{out:?}");
         assert!(worth_offering(&conn, &data, &p));
     }
 }

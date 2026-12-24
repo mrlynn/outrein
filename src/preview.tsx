@@ -1200,6 +1200,29 @@ const REMEMBER_CHAT: Message[] = [
   },
 ];
 
+const KEEP_ID = "kp1";
+const KEEP_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "ku1", images: null, content: "That order works well. Keep it in your library for the next newsletter." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "ka1",
+    model: "ollama::qwen3:8b",
+    speaker: { id: "wren", name: "Wren" },
+    content: "",
+    toolCalls: [
+      {
+        id: KEEP_ID,
+        name: "library_save",
+        arguments: {
+          name: "newsletter-template.md",
+          note: "The order you settled on in December",
+          content: "1. What's in bloom\n2. Jobs for the month, five at most\n3. One member's plot, with a photo\n4. Dates\n5. Who to ask",
+        },
+      },
+    ],
+  },
+];
+
 const ARTIFACT_HTML = `<!DOCTYPE html>
 <html>
 <head>
@@ -1901,6 +1924,7 @@ type Screen =
   | "sleep-settings"
   | "memory"
   | "remember"
+  | "library-keep"
   | "artifact"
   | "files"
   | "files-changes"
@@ -2163,6 +2187,7 @@ function screenFromHash(): Screen {
     case "project-empty":
     case "memory":
     case "remember":
+    case "library-keep":
     case "artifact":
     case "files":
     case "files-changes":
@@ -2400,6 +2425,7 @@ function sectionFor(screen: Screen): Section {
     case "project-empty":
     case "memory":
     case "remember":
+    case "library-keep":
     case "artifact":
     case "files":
     case "files-changes":
@@ -2890,12 +2916,15 @@ function HomeScreen() {
   const [who, setWho] = useState<string | null>(null);
   const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
   const [draft, setDraft] = useState("");
-  const [sheet, setSheet] = useState<{ start: string | null } | null>(null);
+  const params = new URLSearchParams(window.location.search);
+  const [sheet, setSheet] = useState<{ start: string | null; tab?: "library" } | null>(
+    params.has("sheet") ? { start: params.get("sheet"), tab: params.get("tab") === "library" ? "library" : undefined } : null,
+  );
   const which = new URLSearchParams(window.location.search).get("greet");
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   return (
     <>
-    <AssistantSheet open={!!sheet} start={sheet?.start} models={SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
+    <AssistantSheet open={!!sheet} start={sheet?.start} startTab={sheet?.tab} models={SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
     <HomeView
       desk={{
         projects: PREVIEW_PROJECTS, chats: PROJECT_SIDEBAR_CHATS,
@@ -2928,7 +2957,7 @@ function HomeScreen() {
           onFilesChange={() => {}}
           modelControl={
             <>
-              <AssistantButton profiles={ASSISTANTS} current={assistant} onPick={setWho} onNew={() => setSheet({ start: "new" })} onEdit={(id) => setSheet({ start: id })} />
+              <AssistantButton profiles={ASSISTANTS} current={assistant} onPick={setWho} onNew={() => setSheet({ start: "new" })} onEdit={(id) => setSheet({ start: id })} onLibrary={(id) => setSheet({ start: id, tab: "library" })} />
               <ComposerModelButton name="qwen3:8b" onClick={() => {}} />
             </>
           }
@@ -4227,18 +4256,18 @@ function PreviewScreens() {
           <FilesPreview screen={screen as "files" | "files-changes" | "files-image" | "files-empty"} />
         )}
         {screen.startsWith("listen-") && <ListenPreview screen={screen as ListenScreen} />}
-        {screen === "remember" && (
+        {(screen === "remember" || screen === "library-keep") && (
           <ScreenFrame
-            title="Planting plan"
+            title={screen === "remember" ? "Planting plan" : "December newsletter"}
             active
             column
             footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy placeholder="Message qwen3:8b" modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />} />}
           >
             <MessageList
-              messages={REMEMBER_CHAT}
+              messages={screen === "remember" ? REMEMBER_CHAT : KEEP_CHAT}
               streamingText=""
               streamingModel="ollama::qwen3:8b"
-              awaiting={new Set([REMEMBER_ID])}
+              awaiting={new Set([REMEMBER_ID, KEEP_ID])}
               notices={[]}
               onDecide={() => {}}
             />

@@ -32,6 +32,7 @@ const WIKI: (u32, u32) = (5, 3_000);
 const BRIEF: (u32, u32) = (5, 1_500);
 const IDEAS: (u32, u32) = (8, 2_000);
 const FILES: (u32, u32) = (10, 15_000);
+const LIBRARY: (u32, u32) = (10, 8_000);
 
 /// What each layer of the system prompt may use, in characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +43,8 @@ pub struct Budgets {
     pub files: usize,
     pub brief: usize,
     pub ideas: usize,
+    /// Files an assistant reads with every message (shelf.rs).
+    pub library: usize,
 }
 
 impl Budgets {
@@ -57,6 +60,7 @@ impl Budgets {
             files: chars(FILES),
             brief: chars(BRIEF),
             ideas: chars(IDEAS),
+            library: chars(LIBRARY),
         }
     }
 }

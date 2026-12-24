@@ -85,7 +85,7 @@ describe("AssistantSheet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Don't save" }));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Rook");
     await userEvent.keyboard("{Escape}");
-    expect(onClose).toHaveBeenCalledWith(false);
+    expect(onClose).toHaveBeenCalledWith(false, undefined);
     expect(saveProfile).not.toHaveBeenCalled();
   });
 

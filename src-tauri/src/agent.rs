@@ -1105,13 +1105,32 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     if use_tools && wiki_dir.is_some() {
         tool_defs.extend(crate::wiki::tool_defs());
     }
-    // A project's library: offered when it holds more than the pinned files.
+    // The assistant's own library is always its to read. A project's joins it
+    // when it holds more than the pinned files and the assistant may read those.
+    let shelf = profile
+        .as_ref()
+        .map(|p| crate::shelf::Shelf::of(&state.data_dir, &p.id))
+        .transpose()?;
+    let kept = shelf
+        .as_ref()
+        .map(crate::shelf::Shelf::list)
+        .transpose()?
+        .unwrap_or_default();
+    let own_library = kept.iter().any(crate::shelf::Item::readable);
     if use_tools {
-        let conn = state.db.lock().unwrap();
-        if let Some(p) = crate::projects::for_chat(&conn, &conv)?
-            && crate::library::worth_offering(&conn, &state.data_dir, &p)
-        {
-            tool_defs.extend(crate::library::tool_defs());
+        let project = {
+            let conn = state.db.lock().unwrap();
+            profile
+                .as_ref()
+                .is_none_or(|p| p.allows(crate::library::SEARCH_TOOL))
+                && crate::projects::for_chat(&conn, &conv)?
+                    .is_some_and(|p| crate::library::worth_offering(&conn, &state.data_dir, &p))
+        };
+        if project || own_library {
+            tool_defs.extend(crate::library::tool_defs(project, own_library));
+        }
+        if shelf.is_some() {
+            tool_defs.extend(crate::shelf::tool_defs(kept.is_empty()));
         }
     }
     // Git: tools and a short note when the chat's folder is a repository.
@@ -1132,7 +1151,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         ));
     }
     if let Some(p) = &profile {
-        tool_defs.retain(|d| d["function"]["name"].as_str().is_some_and(|n| p.allows(n)));
+        tool_defs.retain(|d| {
+            d["function"]["name"]
+                .as_str()
+                .is_some_and(|n| p.allows(n) || (own_library && crate::library::TOOLS.contains(&n)))
+        });
     }
     tool_defs.retain(|d| {
         d["function"]["name"]
@@ -1299,6 +1322,17 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         let project = project.filter(|p| !p.is_empty());
         (memory, sleep, project, idea_context)
     };
+    let library_prompt = shelf.as_ref().and_then(|s| {
+        let copy = tool_defs
+            .iter()
+            .any(|d| d["function"]["name"] == crate::shelf::COPY_TOOL);
+        let reach = if use_tools {
+            crate::shelf::Reach::Tools { copy }
+        } else {
+            crate::shelf::Reach::Ask(&content)
+        };
+        s.prompt(reach, budgets.library)
+    });
     let wiki_prompt = wiki_dir
         .as_deref()
         .filter(|_| use_tools)
@@ -1309,6 +1343,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         project_prompt,
         wiki_prompt,
         profile_prompt,
+        library_prompt,
         crate::recipes::bind_prompt(&state.db.lock().unwrap(), &state.data_dir, &conv)?,
     ]
     .into_iter()
@@ -3511,6 +3546,11 @@ async fn run_one(
     if let Some(err) = &call.parse_error {
         return Ok((false, crate::failures::invalid_json_sent_back(err)));
     }
+    let own_library = || -> AppResult<Option<crate::shelf::Shelf>> {
+        ctx.profile
+            .map(|p| crate::shelf::Shelf::of(&state.data_dir, &p.id))
+            .transpose()
+    };
     let verify = call.name == "verify";
     if verify && !verify::app_check() {
         return Ok((false, "verify is an internal Outrein check, not a model tool. Correct the files or answer using available tools, then finish; Outrein will run the configured command automatically.".into()));
@@ -3518,6 +3558,9 @@ async fn run_one(
     if !verify
         && let Some(p) = ctx.profile
         && !p.allows(&call.name)
+        // Its own library is always its to read.
+        && !(crate::library::TOOLS.contains(&call.name.as_str())
+            && own_library()?.is_some_and(|s| !s.texts().is_empty()))
     {
         return Ok((
             false,
@@ -3559,6 +3602,7 @@ async fn run_one(
     let recipe_stage_call =
         call.name == crate::recipes::SAVE_STAGE_RESULT || call.name == crate::recipes::SKIP_STAGE;
     let library_call = crate::library::TOOLS.contains(&call.name.as_str());
+    let shelf_call = crate::shelf::TOOLS.contains(&call.name.as_str());
     let transform_call = call.name == crate::imageops::TRANSFORM_TOOL;
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let git_call = crate::gitops::TOOLS.contains(&call.name.as_str());
@@ -3575,6 +3619,7 @@ async fn run_one(
         || poetry_call
         || recipe_stage_call
         || library_call
+        || shelf_call
         || image_call
         || tools::specs().iter().any(|s| s.name == call.name);
     let mcp_tool =
@@ -3695,7 +3740,7 @@ async fn run_one(
         }
     }
     // A self-improvement goal may not edit how it is judged.
-    if GOAL_EDIT_TOOLS.contains(&perm_name)
+    if (GOAL_EDIT_TOOLS.contains(&perm_name) || perm_name == crate::shelf::COPY_TOOL)
         && let Some(guard) = goal_guard()
         && let Some(path) = call.arguments.get("path").and_then(Value::as_str)
         && let Some(pattern) = guard.protected_hit(ctx.workspace, path)
@@ -3997,11 +4042,27 @@ async fn run_one(
         crate::dreams::run(&state.db.lock().unwrap(), &call.arguments)
     } else if library_call {
         let conn = state.db.lock().unwrap();
-        match crate::projects::for_chat(&conn, ctx.conv)? {
-            Some(p) => crate::library::run(&conn, &state.data_dir, &p, &call.name, &call.arguments),
+        let own = own_library()?.map(|s| s.texts()).unwrap_or_default();
+        let project = crate::projects::for_chat(&conn, ctx.conv)?
+            .filter(|_| ctx.profile.is_none_or(|p| p.allows(&call.name)));
+        if project.is_none() && own.is_empty() {
+            (false, "Error: there is no library in this chat.".into())
+        } else {
+            crate::library::run(
+                &conn,
+                &state.data_dir,
+                project.as_ref(),
+                own,
+                &call.name,
+                &call.arguments,
+            )
+        }
+    } else if shelf_call {
+        match own_library()? {
+            Some(shelf) => crate::shelf::run(&shelf, ctx.workspace, &call.name, &call.arguments),
             None => (
                 false,
-                "Error: this chat isn't in a project, so it has no library.".into(),
+                "Error: only an assistant the person made has a library to keep files in.".into(),
             ),
         }
     } else if recipe_stage_call {
@@ -11434,6 +11495,97 @@ mod tests {
             !answers[1]
                 .content
                 .contains("Kept idea context · added by Outrein")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_assistant_works_from_its_own_library() {
+        use crate::shelf::{By, Shelf};
+        let args = |id: &str, content: &str, use_tools: bool| RunArgs {
+            attachments: Vec::new(),
+            conversation_id: id.into(),
+            model: "m".into(),
+            content: content.into(),
+            use_tools,
+            images: Vec::new(),
+        };
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("library_search", serde_json::json!({"query": "quince"})),
+            tool_reply(
+                "library_save",
+                serde_json::json!({"name": "note.md", "note": "The price", "content": "4 euros"}),
+            ),
+            text_reply("Four euros."),
+            text_reply("ok"),
+            text_reply("ok"),
+        ])
+        .await;
+        let mut state = state_for(&url);
+        state.data_dir = std::env::temp_dir().join(format!("oh-own-{}", uuid::Uuid::new_v4()));
+        let (wren, conv) = {
+            let conn = state.db.lock().unwrap();
+            // It may keep files, and read none of the person's.
+            let wren = crate::profiles::save(
+                &conn,
+                serde_json::from_value(serde_json::json!({
+                    "id": "", "name": "Wren", "systemPrompt": "Edit.", "model": null,
+                    "useTools": true, "allowedTools": ["library_save"]
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            db::set_setting(&conn, &permission_key("library_save"), "allow").unwrap();
+            let c = db::create_conversation(&conn, None, None).unwrap();
+            crate::profiles::set_for_conversation(&conn, &c.id, Some(&wren.id)).unwrap();
+            (wren, c)
+        };
+        let shelf = Shelf::of(&state.data_dir, &wren.id).unwrap();
+        shelf
+            .add("style.md", b"No exclamation marks.", By::Person, "")
+            .unwrap();
+        let long = format!("{}\n\nA quince costs 4 euros.", "Filler. ".repeat(2_000));
+        shelf
+            .add("prices.txt", long.as_bytes(), By::Person, "What we charge")
+            .unwrap();
+        let (ch, _events) = recording_channel();
+        run(&state, args(&conv.id, "What is a quince?", true), &ch)
+            .await
+            .unwrap();
+        let reqs = seen.lock().unwrap().clone();
+        let mut names = request_tool_names(&reqs[0]);
+        names.sort();
+        assert_eq!(names, ["library_read", "library_save", "library_search"]);
+        assert!(reqs[0].contains("No exclamation marks."));
+        assert!(reqs[0].contains("prices.txt (from the person): What we charge"));
+        assert!(!reqs[0].contains("A quince costs 4 euros."));
+        assert!(
+            reqs[1].contains("A quince costs 4 euros."),
+            "search found it"
+        );
+        let kept = shelf.list().unwrap();
+        assert_eq!(
+            (kept[2].name.as_str(), kept[2].by),
+            ("note.md", By::Assistant)
+        );
+
+        // With tools off, what matches the question comes along by itself.
+        run(&state, args(&conv.id, "And a quince?", false), &ch)
+            .await
+            .unwrap();
+        let last = seen.lock().unwrap().last().unwrap().clone();
+        assert!(last.contains("Passages from other files in your library"));
+
+        // Pip has no library, and sees nothing of Wren's.
+        let pip = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        run(&state, args(&pip.id, "A quince?", true), &ch)
+            .await
+            .unwrap();
+        let last = seen.lock().unwrap().last().unwrap().clone();
+        assert!(!last.contains("No exclamation marks."));
+        assert!(
+            !request_tool_names(&last)
+                .iter()
+                .any(|n| n.starts_with("library_"))
         );
     }
 

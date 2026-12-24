@@ -155,6 +155,14 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Search the web", object: a.query ?? "", Icon: PublicIcon };
     case "remember":
       return { verb: "Remember", object: a.memory ?? "", Icon: MemoryIcon };
+    case "library_search":
+      return { verb: "Search library", object: a.query ?? "", Icon: SearchIcon };
+    case "library_read":
+      return { verb: "Read from library", object: a.name ?? "", Icon: DescriptionIcon };
+    case "library_save":
+      return { verb: "Keep in library", object: a.name ?? a.path ?? "", Icon: MemoryIcon };
+    case "library_copy":
+      return { verb: "Copy from library", object: [a.name, a.path !== a.name && a.path].filter(Boolean).join(" → "), Icon: FolderIcon };
     case "image_generate":
       return { verb: "Make image", object: a.prompt ?? "", Icon: ImageIcon };
     case "image_edit":
@@ -272,6 +280,10 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to fetch a web page`;
     case "remember":
       return `${who} wants to remember this for later chats (Settings › Memory lists what it keeps)`;
+    case "library_save":
+      return `${who} wants to keep this in its library, to have it in later chats`;
+    case "library_copy":
+      return `${who} wants to put a file from its library in this chat's folder`;
     case "ui_click":
       return `${who} wants to press ${typeof call.arguments.ref === "string" ? call.arguments.ref : "a control"} in another app`;
     case "ui_read":
@@ -341,6 +353,10 @@ function callBody(call: ToolCall): string {
     const max = call.arguments.maxAttempts;
     const which = typeof attempt === "number" && typeof max === "number" ? `  (attempt ${attempt} of ${max})` : "";
     return `$ ${call.arguments.command}${which}`;
+  }
+  if (call.name === "library_save") {
+    const { name, note, path, content } = call.arguments as Arg;
+    return [name ?? path, note, content ?? (path && `A copy of ${path}`)].filter(Boolean).join("\n\n");
   }
   if (call.name === "remember" && typeof call.arguments.memory === "string") return `“${call.arguments.memory}”`;
   return JSON.stringify(call.arguments, null, 2);

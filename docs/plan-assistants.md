@@ -133,7 +133,9 @@ Each is one pull request and useful by itself.
 2. **Make one.** The new sheet with Try it, voice and looks. Then, separately, the model menu with job kit results.
 3. **Everywhere.** The ⌥Space panel with Tab and pin, and the menu bar row.
 
-Later, if you miss them: `@Scout` for a single reply inside someone else's chat, a memory of its own for each assistant, tools in the panel, and schedules.
+Each assistant now has a library of its own: [assistant-library.md](assistant-library.md).
+
+Later, if you miss them: `@Scout` for a single reply inside someone else's chat, tools in the panel, and schedules.
 
 ## What I checked, and what I didn't
 

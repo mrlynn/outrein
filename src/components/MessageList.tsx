@@ -528,7 +528,7 @@ export function MessageList({
                   <ToolCallCard
                     key={call.id}
                     call={call}
-                    model={m.model ? modelName(m.model) : null}
+                    model={m.speaker?.name ?? (m.model ? modelName(m.model) : null)}
                     result={messages.find((r) => r.role === "tool" && r.toolCallId === call.id)}
                     awaitingApproval={awaiting.has(call.id)}
                     approvalHint={approvalHints?.[call.id]}

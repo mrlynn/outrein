@@ -257,11 +257,15 @@ pub fn read(name: &str, bytes: &[u8]) -> AppResult<Attachment> {
 
 /// Reads a file sent from the interface as base64.
 pub fn read_base64(name: &str, data: &str) -> AppResult<Attachment> {
+    read(name, &decode(name, data)?)
+}
+
+/// The bytes of a file sent as base64 or a data URL.
+pub fn decode(name: &str, data: &str) -> AppResult<Vec<u8>> {
     let data = data.split_once("base64,").map(|(_, d)| d).unwrap_or(data);
-    let bytes = base64::engine::general_purpose::STANDARD
+    base64::engine::general_purpose::STANDARD
         .decode(data.trim())
-        .map_err(|e| AppError::Other(format!("{name} arrived damaged: {e}")))?;
-    read(name, &bytes)
+        .map_err(|e| AppError::Other(format!("{name} arrived damaged: {e}")))
 }
 
 fn attr(value: &str) -> String {

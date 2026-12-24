@@ -1,4 +1,4 @@
-import type { Message, ModelTests, Profile, TestedModel, QuickMessage, ToolSetting } from "./api";
+import type { AssistantFile, AssistantShelf, Message, ModelTests, Profile, TestedModel, QuickMessage, ToolSetting } from "./api";
 
 const READS = ["list_dir", "glob", "grep", "search_code", "read_file"];
 const made = (id: string, name: string, look: string, tagline: string, greeting: string, job: string, tone: string[], sample: string, more: string[] = []): Profile => ({
@@ -19,7 +19,7 @@ const made = (id: string, name: string, look: string, tagline: string, greeting:
   reviewEdits: false,
   planFirst: false,
   useTools: true,
-  allowedTools: [...READS, ...more],
+  allowedTools: [...READS, "library_save", ...more],
 });
 
 /** The starters in `profiles.rs`, for previews and tests. */
@@ -62,11 +62,41 @@ export const TESTS: ModelTests = {
   ],
 };
 
+const file = (name: string, chars: number, more: Partial<AssistantFile> = {}): AssistantFile => ({
+  name,
+  by: "person",
+  note: "",
+  always: false,
+  kind: "text",
+  size: chars,
+  chars,
+  truncated: false,
+  summary: "",
+  addedAt: "2026-12-24T14:00:00Z",
+  ...more,
+});
+
+/** Wren's library, for previews. */
+export const WREN_SHELF: AssistantShelf & { open?: string; text?: string } = {
+  room: 13_107,
+  whole: ["house-style.md", "How we sign off.md"],
+  items: [
+    file("house-style.md", 2_900, { always: true, note: "How the garden club writes" }),
+    file("How we sign off.md", 180, { always: true, summary: "First name only, no \"Best regards\"." }),
+    file("newsletters-2026.pdf", 48_000, { kind: "pdf", note: "Past issues that read well" }),
+    file("club-logo.png", 0, { kind: "image", size: 84_000, note: "Our logo, dark green on white" }),
+    file("newsletter-template.md", 1_450, { by: "assistant", note: "The order you settled on in December" }),
+  ],
+  open: "house-style.md",
+  text: "# House style\n\nWrite the way we talk at the gate. Short sentences.\n\n- Say \"we\", never \"the committee\".\n- Plant names in English first, Latin in brackets.\n- Dates as 14 March. No exclamation marks.\n- If something went wrong, say so in the first line.",
+};
+
 /** What the assistant sheet asks the app for, and a try-out. */
-export const SHEET_FIXTURE: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests: ModelTests } = {
+export const SHEET_FIXTURE: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests: ModelTests; library: typeof WREN_SHELF } = {
+  library: WREN_SHELF,
   profiles: ASSISTANTS,
   tests: TESTS,
-  tools: [...READS, "write_file", "search_replace", "run_shell", "web_search", "fetch_url", "remember"].map((name) => ({
+  tools: [...READS, "write_file", "search_replace", "run_shell", "web_search", "fetch_url", "remember", "library_save"].map((name) => ({
     name,
     description: "",
     risk: "",

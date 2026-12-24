@@ -21,6 +21,7 @@ impl Home {
         chat(&conn, "Tomatoes");
         db::set_setting(&conn, "auto_titles", "off").unwrap();
         home.write("wikis/p1/pages/soil.md", "Loam.");
+        home.write("assistants/wren/files/style.md", "Plain.");
         home.write("scratch/c1/run.sh", "#!/bin/sh");
         home.write("llm/models/big.gguf", "weights");
         home.write("worktrees/thread/a.txt", "work");
@@ -181,6 +182,10 @@ fn a_backup_restores_on_another_mac() {
 
     assert_eq!(two.titles(), ["Inside", "Tomatoes"]);
     assert_eq!(two.text("wikis/p1/pages/soil.md").unwrap(), "Loam.");
+    assert_eq!(
+        two.text("assistants/wren/files/style.md").unwrap(),
+        "Plain."
+    );
     assert!(two.data().join("scratch/c1/.git/refs/heads").is_dir());
     let setting = db::get_setting(&two.db(), "auto_titles").unwrap();
     assert_eq!(setting.as_deref(), Some("off"));
