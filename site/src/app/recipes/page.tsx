@@ -79,7 +79,11 @@ export default function RecipesPage() {
             <Box component="a" href={`${SOURCE_URL}/blob/main/gallery/README.md`} sx={{ color: "var(--oh-accent)" }}>
               gallery/README.md
             </Box>
-            .
+            . More ways to help are on the{" "}
+            <Box component="a" href="/contribute" sx={{ color: "var(--oh-accent)" }}>
+              Contribute
+            </Box>{" "}
+            page.
           </Typography>
         </Box>
       </Box>

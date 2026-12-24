@@ -387,6 +387,21 @@ cargo test --manifest-path src-tauri/Cargo.toml     # Rust tests, incl. agent ru
                                                     # Changeset review, bake-off, Hub fixtures, the probe runner, traces, and forks use no network
 ```
 
+## Community
+
+Outrein is free and MIT licensed. Docs, recipes, and small, well-tested changes are welcome.
+
+- [Contributing](CONTRIBUTING.md): setup, tests, the `mac-ci` label, migrations, and pull requests
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Good first issues](docs/community/good-first-issues.md)
+- [Discussions](docs/community/discussions.md): how to enable them, and the suggested categories
+- [Shared recipe gallery](gallery/README.md)
+- [Launch drafts](docs/launch/README.md): Show HN, Reddit, Product Hunt, social posts, and a demo script. Nothing there has been posted.
+- Site: [outrein.com/contribute](https://outrein.com/contribute)
+
+Questions belong in GitHub Discussions once they are enabled. Bug reports should name the model, the server, and the macOS version.
+
 ## License
 
 MIT
+

@@ -1,0 +1,61 @@
+name: Recipe submission
+description: Propose a recipe for the shared gallery.
+title: "Recipe: "
+labels: ["recipe"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A recipe is JSON and Markdown. It never carries code. Prefer a pull request that follows [gallery/README.md](https://github.com/mrlynn/outrein/blob/main/gallery/README.md). Use this issue if you want feedback first.
+  - type: input
+    id: name
+    attributes:
+      label: Recipe name
+    validations:
+      required: true
+  - type: input
+    id: recipe-id
+    attributes:
+      label: Recipe id
+      description: Must not be a built-in id. `gallery.your-name` is a good pattern.
+      placeholder: "gallery.weekly-review"
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Author
+      description: Your GitHub handle. Do not invent a community author.
+    validations:
+      required: true
+  - type: textarea
+    id: promise
+    attributes:
+      label: What does a person make with it?
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Privacy
+      description: Does it stay local? Does it need the web or the shell? `localOnly` recipes must not use those tools.
+    validations:
+      required: true
+  - type: textarea
+    id: folder
+    attributes:
+      label: Recipe folder or file
+      description: Link a branch, or paste `recipe.json`. Do not attach personal chats.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The recipe has no executable code.
+          required: true
+        - label: I ran `npm run gallery:build`, or I will before the pull request.
+          required: false
+        - label: The author field is my GitHub handle.
+          required: true
