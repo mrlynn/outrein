@@ -236,6 +236,8 @@ pub fn copy_to_new_chat(
                     | "pinned_at"
                     | "archived_at"
                     | "title_source"
+                    | "import_source"
+                    | "import_id"
             )
         })
         .collect();

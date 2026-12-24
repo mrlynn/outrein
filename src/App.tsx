@@ -100,6 +100,8 @@ import type { Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } fr
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
+import { ImportSheet } from "./import/ImportSheet";
+import { sourceMark } from "./import/types";
 import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupItems";
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
@@ -214,7 +216,8 @@ type CommandId =
   | "go-to-sleep"
   | "listen"
   | "show-call"
-  | "new-assistant";
+  | "new-assistant"
+  | "import-history";
 
 /** Palette entries hidden with Lab and learning. */
 const PALETTE_LAB_ONLY: ReadonlySet<string> = new Set(["go-compare", "go-test", "go-lab", "go-runs", "go-learn", "a-cmp", "a-bake"]);
@@ -397,6 +400,7 @@ export default function App() {
     setWelcomeAsked(false);
   };
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   // A message to scroll to once its chat has loaded, from a search result.
   const [jumpTo, setJumpTo] = useState<string | null>(null);
@@ -1819,6 +1823,7 @@ export default function App() {
     listen: openListen,
     "show-call": openListen,
     "new-assistant": () => setProfilesOpen({ start: "new" }),
+    "import-history": () => setImportOpen(true),
   };
   const labRef = useRef(lab);
   labRef.current = lab;
@@ -1992,6 +1997,7 @@ export default function App() {
         },
       },
       { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
+      { id: "a-import", section: "Actions", title: "Import from ChatGPT or Claude…", icon: <DownloadIcon />, keywords: "chatgpt claude export history migrate switch", run: () => setImportOpen(true) },
       { id: "a-cmp", section: "Actions", title: "Compare Two Models", hint: "⇧⌘N", icon: <CompareArrowsIcon />, keywords: "side by side", run: newComparison },
       { id: "a-bake", section: "Actions", title: "Model Bake-off", icon: <EmojiEventsIcon />, keywords: "compare models benchmark", run: newBakeoff },
       {
@@ -3104,6 +3110,7 @@ export default function App() {
                       onPick={(id) => {
                         if (id === "listen") openListen();
                         else if (id === "cli") setCliSheet("install");
+                        else if (id === "import") setImportOpen(true);
                         else openSettings("sleep");
                       }}
                     />
@@ -3178,6 +3185,11 @@ export default function App() {
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
                   <AssistantInk who={profile}>
+                  {sourceMark(current?.importSource) && (
+                    <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", mb: 1 }}>
+                      {sourceMark(current?.importSource)}
+                    </Typography>
+                  )}
                   <MessageList
                     onOpenChat={selectChat}
                     messages={run.messages}
@@ -3663,11 +3675,38 @@ export default function App() {
           setCliStatus(status);
           setCliSheet("confirm");
         }}
+        onImport={() => {
+          setSettingsOpen(false);
+          setImportOpen(true);
+        }}
         onClose={(changed) => {
           setSettingsOpen(false);
           if (changed) loadModels();
           void api.getSleepSettings().then(setSleepSettings).catch(() => {});
           loadCli();
+        }}
+      />
+      <ImportSheet
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        api={{
+          pickFile: async () => {
+            const picked = await openDialog({
+              multiple: false,
+              title: "Choose a ChatGPT or Claude export",
+              filters: [{ name: "Export", extensions: ["zip", "json"] }],
+            });
+            return typeof picked === "string" ? picked : null;
+          },
+          preview: (path) => api.previewImport(path),
+          run: (path, options, onProgress) => api.runImport(path, options, onProgress),
+        }}
+        onOpenChats={(ids) => {
+          void api.listConversations().then((list) => {
+            setConversations(list);
+            const first = ids[0] ?? list.find((c) => c.importSource)?.id;
+            if (first) selectChat(first);
+          });
         }}
       />
     </Box>

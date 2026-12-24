@@ -842,6 +842,21 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE profiles ADD COLUMN kit TEXT;
     "#,
+    // v49: chats and projects brought in from a ChatGPT or Claude export.
+    // import_id is the id from that export, so importing the same file twice
+    // leaves one copy.
+    r#"
+    ALTER TABLE conversations ADD COLUMN import_source TEXT;
+    ALTER TABLE conversations ADD COLUMN import_id TEXT;
+    CREATE UNIQUE INDEX idx_conversations_import
+        ON conversations(import_source, import_id)
+        WHERE import_id IS NOT NULL AND import_source IS NOT NULL;
+    ALTER TABLE projects ADD COLUMN import_source TEXT;
+    ALTER TABLE projects ADD COLUMN import_id TEXT;
+    CREATE UNIQUE INDEX idx_projects_import
+        ON projects(import_source, import_id)
+        WHERE import_id IS NOT NULL AND import_source IS NOT NULL;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -910,6 +925,9 @@ pub struct Conversation {
     /// The project the chat belongs to, if any.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// `chatgpt` or `claude` when the chat came from an export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -985,7 +1003,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id, import_source FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
@@ -1004,6 +1022,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             review_edits: review.map(|n| n != 0),
             plan_first: plan.map(|n| n != 0),
             project_id: r.get(12)?,
+            import_source: r.get(13)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -1053,6 +1072,7 @@ pub fn create_conversation(
         review_edits: None,
         plan_first: None,
         project_id: None,
+        import_source: None,
         created_at: ts.clone(),
         updated_at: ts,
     };
