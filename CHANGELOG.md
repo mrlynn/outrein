@@ -4,6 +4,9 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **The first model is one that has proved itself.** Outrein used to suggest a model by size. Now a model is only suggested once it has passed 12 things a new person asks, three times each, on the engine that ships with the app. On a Mac with no model, the download starts by itself while you read the first screen; pause it or choose another whenever you like. See [docs/starter-models.md](docs/starter-models.md).
+- **Running out of graphics memory no longer jams the engine.** It used to answer "Compute error." to every message until it was restarted. Outrein now restarts it and tries again, and says what happened if that isn't enough.
+- **Choosing another model during a download works.** It could fail with "still downloading".
 - **A garbled tool request no longer ends the run.** When a model wrote a tool request that the engine couldn't read, the run stopped with "output that does not match the expected peg-native format". Outrein now gives the model one more try. If that fails too, it stops and says why in plain words.
 - **Models keep their train of thought between tools.** Outrein now gives a model its own thinking back after each tool it uses, when the engine reports it. gpt-oss is trained to work this way, and leaving it out is a known cause of replies the engine can't read.
 - **Make a recipe in the app.** **New recipe** on the gallery, or in ⌘K, opens a builder that writes the same folder a recipe already uses. The card and overview sit beside the form and update as you type. Validate runs as you type, Save stays off while the recipe cannot run, and a draft autosaves. **Edit** is on recipes you own. Duplicate a built-in, then edit the copy. Optionally start from a sentence and let the model on this Mac draft the form. See [docs/recipes.md](docs/recipes.md).

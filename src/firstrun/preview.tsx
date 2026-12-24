@@ -199,6 +199,7 @@ function fakeApi(empty: boolean, fail?: string, engineDown?: boolean): FirstRunA
 export type FirstRunScene =
   | "welcome"
   | "welcome-empty"
+  | "welcome-auto"
   | "welcome-choose"
   | "welcome-download"
   | "welcome-fail-network"
@@ -236,6 +237,7 @@ export function FirstRunPreview({ scene }: { scene: FirstRunScene }) {
       models={scene === "welcome" ? [entry("gpt-oss:20b", 12.8 * GB)] : []}
       loading={false}
       reachable={scene === "welcome" ? ["Ollama"] : []}
+      autoStart={scene === "welcome-auto"}
       initialStep={scene === "welcome-download" || fail ? 1 : Number(query.get("step") ?? 0)}
       preview={{
         choose: scene === "welcome-choose",

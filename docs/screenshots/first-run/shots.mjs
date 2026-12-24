@@ -12,10 +12,11 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const here = dirname(fileURLToPath(import.meta.url));
 const BASE = process.env.PREVIEW_URL ?? "http://localhost:5199";
 const VIEWS = [
-  ["welcome-empty", "Qwen3 8B"],
+  ["welcome-empty", "Qwen3.5 9B"],
+  ["welcome-auto", "already on its way"],
   ["welcome", "Use what you already have"],
   ["welcome-choose", "Sized for this Mac"],
-  ["welcome-download", "Downloading Qwen3 8B"],
+  ["welcome-download", "Downloading Qwen3.5 9B"],
   ["welcome-fail-network", "No network"],
   ["welcome-fail-disk", "Not enough free disk"],
   ["welcome-fail-interrupted", "Download interrupted"],
