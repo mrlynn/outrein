@@ -1,30 +1,36 @@
 {
   "models": [
     {
-      "name": "qwen3.5:9b",
-      "label": "Qwen3.5 9B",
-      "repo": "unsloth/Qwen3.5-9B-GGUF",
-      "gguf": "Qwen3.5-9B-Q4_K_M",
-      "files": ["Qwen3.5-9B-Q4_K_M.gguf"],
-      "bytes": 5680000000,
-      "ollamaBytes": 6600000000,
-      "note": "A good all-rounder.",
-      "proof": null
-    },
-    {
       "name": "qwen3.5:4b",
       "label": "Qwen3.5 4B",
       "repo": "unsloth/Qwen3.5-4B-GGUF",
       "gguf": "Qwen3.5-4B-Q4_K_M",
-      "files": ["Qwen3.5-4B-Q4_K_M.gguf"],
-      "bytes": 2740000000,
+      "files": [
+        "Qwen3.5-4B-Q4_K_M.gguf"
+      ],
+      "bytes": 2740937888,
       "ollamaBytes": 3400000000,
-      "note": "Smaller and quicker, and leaves more memory for other apps.",
-      "proof": null
+      "note": "Small and dependable, with room left for your other apps.",
+      "proof": {
+        "engine": "b13581",
+        "context": 8192,
+        "gate": "2aa82fdf1d1a43d340ed367c33f9147acf5e5562e357925e1a659533e3308af1",
+        "jobs": 12,
+        "tries": 36,
+        "passed": 36,
+        "weak": [],
+        "medianSeconds": 11,
+        "mac": "Apple M4 Pro, 48 GB",
+        "date": "2026-12-24",
+        "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+      }
     }
   ],
   "tiers": [
-    { "minGb": 12, "pick": "qwen3.5:9b", "also": ["qwen3.5:4b"] },
-    { "minGb": 0, "pick": "qwen3.5:4b", "also": [] }
+    {
+      "minGb": 0,
+      "pick": "qwen3.5:4b",
+      "also": []
+    }
   ]
 }

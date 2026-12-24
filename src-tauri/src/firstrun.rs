@@ -384,42 +384,28 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn sixteen_gb_gets_the_9b_with_a_plain_reason() {
-        let p = plan("Apple M2", Some(16 * GB), Some(200 * GB));
-        let pick = p.pick.expect("pick");
-        assert_eq!(pick.name, "qwen3.5:9b");
-        assert!(p.reason.contains("16 GB"));
-        assert!(p.reason.contains("unified memory"));
-        assert!(p.reason.contains("leaves room"));
-        assert!(!p.others.is_empty());
-        assert!(p.others.iter().all(|o| o.name != "qwen3.5:9b"));
-    }
-
-    #[test]
-    fn eight_gb_gets_a_small_model() {
-        let p = plan("Apple M1", Some(8 * GB), Some(80 * GB));
-        assert_eq!(p.pick.unwrap().name, "qwen3.5:4b");
-        assert!(p.reason.contains("8 GB"));
-    }
-
-    #[test]
-    fn forty_eight_gb_gets_the_larger_default() {
-        let p = plan("Apple M4 Pro", Some(48 * GB), Some(400 * GB));
-        assert_eq!(p.pick.unwrap().name, "qwen3-coder:30b");
-        assert!(p.others.iter().any(|o| o.name == "gpt-oss:20b"));
+    fn every_size_of_mac_gets_a_listed_model_with_a_plain_reason() {
+        for gb in [8, 16, 24, 48, 128] {
+            let p = plan("Apple M2", Some(gb * GB), Some(400 * GB));
+            let pick = p.pick.expect("pick");
+            assert_eq!(pick.name, recommended::tier(gb * GB).pick);
+            assert!(p.reason.contains(&format!("{gb} GB of unified memory")));
+            assert!(p.others.iter().all(|o| o.name != pick.name));
+        }
     }
 
     #[test]
     fn unknown_memory_uses_the_sixteen_gb_guidance() {
         let p = plan("Unknown", None, None);
-        assert_eq!(p.pick.unwrap().name, "qwen3.5:9b");
+        assert_eq!(p.pick.unwrap().name, recommended::tier(16 * GB).pick);
     }
 
     #[test]
-    fn a_full_disk_falls_back_to_a_smaller_model() {
-        let p = plan("Apple M2", Some(16 * GB), Some(5 * GB));
-        assert_eq!(p.pick.expect("pick").name, "qwen3.5:4b");
-        assert!(p.others.iter().any(|o| o.name == "qwen3.5:9b" && o.no_room));
+    fn a_full_disk_never_gets_a_model_that_does_not_fit() {
+        let smallest = recommended::list().models.iter().map(|m| m.bytes).min();
+        let free = smallest.unwrap() * 11 / 10 + GB;
+        let p = plan("Apple M2", Some(16 * GB), Some(free));
+        assert_eq!(Some(p.pick.expect("pick").size_bytes), smallest);
         assert!(plan("Apple M2", Some(16 * GB), Some(GB)).pick.is_none());
     }
 
