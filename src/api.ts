@@ -2623,6 +2623,46 @@ export interface Memory {
   conversationId: string | null;
   createdAt: string;
   updatedAt: string;
+  pinned?: boolean;
+  /** Null or absent means Everywhere. */
+  projectId?: string | null;
+  lastUsedAt?: string | null;
+  sourceKind?: "person" | "chat" | "dream" | string;
+  sourceId?: string | null;
+  sourceLabel?: string | null;
+}
+
+export interface ContextPart {
+  kind: string;
+  label: string;
+  tokens: number;
+  fullTokens?: number | null;
+  hash: string;
+  refKind?: string | null;
+  refId?: string | null;
+  text?: string | null;
+  dropped?: boolean;
+  reason?: string | null;
+  children?: ContextPart[];
+}
+
+export interface ContextRecord {
+  id: string;
+  conversationId: string;
+  messageId: string;
+  window: number;
+  used: number;
+  truncated: boolean;
+  compacted: boolean;
+  parts: ContextPart[];
+  createdAt: string;
+}
+
+export interface ContextChip {
+  messageId: string;
+  used: number;
+  window: number;
+  truncated: boolean;
 }
 
 export interface QuickAskSettings {
@@ -3881,6 +3921,12 @@ export const api = {
   updateMemory: (id: string, text: string) => invoke<void>("update_memory", { id, text }),
   deleteMemory: (id: string) => invoke<void>("delete_memory", { id }),
   clearMemories: () => invoke<void>("clear_memories"),
+  pinMemory: (id: string, pinned: boolean) => invoke<void>("pin_memory", { id, pinned }),
+  scopeMemory: (id: string, projectId: string | null) => invoke<void>("scope_memory", { id, projectId }),
+  contextRecord: (messageId: string) => invoke<ContextRecord | null>("context_record", { messageId }),
+  contextChips: (conversationId: string) => invoke<ContextChip[]>("context_chips", { conversationId }),
+  omitFromChat: (conversationId: string, kind: string, reference: string) =>
+    invoke<void>("omit_from_chat", { conversationId, kind, reference }),
   listProjects: () => invoke<Project[]>("list_projects"),
   /** With `wiki`, also starts the project's wiki, its overview page taken from the instructions. */
   /** Creates a project with its wiki on and a seed brief. */

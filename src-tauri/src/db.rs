@@ -880,6 +880,38 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_auto_choices_conversation ON auto_choices(conversation_id, created_at);
     "#,
+    // v51: visible memory and context (memory.rs, seen.rs). Memories can be
+    // pinned and scoped to a project; each assistant answer keeps a compact
+    // record of what went into the prompt.
+    r#"
+    ALTER TABLE memories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE memories ADD COLUMN project_id TEXT;
+    ALTER TABLE memories ADD COLUMN last_used_at TEXT;
+    ALTER TABLE memories ADD COLUMN source_kind TEXT NOT NULL DEFAULT 'person';
+    ALTER TABLE memories ADD COLUMN source_id TEXT;
+    UPDATE memories SET source_kind = 'chat', source_id = conversation_id
+        WHERE conversation_id IS NOT NULL AND conversation_id <> 'sleep';
+    UPDATE memories SET source_kind = 'dream', source_id = conversation_id
+        WHERE conversation_id = 'sleep';
+    CREATE TABLE chat_omits (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        kind            TEXT NOT NULL,
+        ref             TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, kind, ref)
+    );
+    CREATE TABLE context_records (
+        id               TEXT PRIMARY KEY,
+        conversation_id  TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        message_id       TEXT NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+        window           INTEGER NOT NULL,
+        used             INTEGER NOT NULL,
+        truncated        INTEGER NOT NULL DEFAULT 0,
+        compacted        INTEGER NOT NULL DEFAULT 0,
+        parts            TEXT NOT NULL,
+        created_at       TEXT NOT NULL
+    );
+    CREATE INDEX idx_context_records_conversation ON context_records(conversation_id, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

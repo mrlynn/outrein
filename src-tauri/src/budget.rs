@@ -218,8 +218,10 @@ pub fn project_report(
         short,
     );
     let sleep = crate::dreams::prompt_note(conn, true)?;
-    let memory_full = crate::memory::prompt_from_within(conn, usize::MAX)?.unwrap_or_default();
-    let memory_sent = crate::memory::prompt_from_within(conn, b.memory)?.unwrap_or_default();
+    let memory_full =
+        crate::memory::prompt_for_project(conn, &project.id, usize::MAX)?.unwrap_or_default();
+    let memory_sent =
+        crate::memory::prompt_for_project(conn, &project.id, b.memory)?.unwrap_or_default();
     let no_files = crate::projects::Project {
         files: Vec::new(),
         ..project.clone()
