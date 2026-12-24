@@ -378,7 +378,49 @@ pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Who answers one turn of one chat instead of its own assistant.
+#[derive(Debug, Clone)]
+struct Guest {
+    conversation: String,
+    /// `None` is Pip: no assistant.
+    assistant: Option<String>,
+}
+
+tokio::task_local! {
+    static GUEST: Guest;
+}
+
+/// Runs `fut` with the chat's turn answered by `assistant` ("" for Pip), as
+/// `@name` in a message asks for. The chat keeps the assistant it has.
+pub async fn with_guest<F: std::future::Future>(
+    conversation_id: &str,
+    assistant: &str,
+    fut: F,
+) -> F::Output {
+    let guest = Guest {
+        conversation: conversation_id.into(),
+        assistant: Some(assistant.to_string()).filter(|a| !a.is_empty()),
+    };
+    GUEST.scope(guest, fut).await
+}
+
+/// Whether this turn is answered by someone other than the chat's assistant.
+pub fn has_guest(conversation_id: &str) -> bool {
+    GUEST
+        .try_with(|g| g.conversation == conversation_id)
+        .unwrap_or(false)
+}
+
+/// The assistant that answers in a chat: the one picked for it, unless this
+/// turn went to another one ([`with_guest`]).
 pub fn for_conversation(conn: &Connection, conversation_id: &str) -> AppResult<Option<Profile>> {
+    if has_guest(conversation_id) {
+        let guest = GUEST.with(|g| g.assistant.clone());
+        return match guest {
+            Some(id) => get(conn, &id),
+            None => Ok(None),
+        };
+    }
     let id: Option<String> = conn
         .query_row(
             "SELECT profile_id FROM conversations WHERE id = ?1",
@@ -642,5 +684,32 @@ mod tests {
         .unwrap();
         assert!(saved.plan_first);
         assert!(get(&conn, &saved.id).unwrap().unwrap().plan_first);
+    }
+
+    #[tokio::test]
+    async fn a_guest_answers_one_turn_of_one_chat() {
+        let conn = db::open_in_memory().unwrap();
+        let host = save(&conn, sample()).unwrap();
+        let guest = save(
+            &conn,
+            Profile {
+                name: "Rook".into(),
+                ..sample()
+            },
+        )
+        .unwrap();
+        let c = db::create_conversation(&conn, Some("ollama::a".into()), None).unwrap();
+        let other = db::create_conversation(&conn, None, None).unwrap();
+        set_for_conversation(&conn, &c.id, Some(&host.id)).unwrap();
+        let name = |id: &str| for_conversation(&conn, id).unwrap().map(|p| p.name);
+        with_guest(&c.id, &guest.id, async {
+            assert_eq!(name(&c.id).as_deref(), Some("Rook"));
+            assert_eq!(name(&other.id), None);
+            let m = db::insert_message(&conn, &c.id, "assistant", "hi", None).unwrap();
+            assert_eq!(m.speaker.unwrap().name, "Rook");
+        })
+        .await;
+        with_guest(&c.id, "", async { assert_eq!(name(&c.id), None) }).await;
+        assert_eq!(name(&c.id).as_deref(), Some("Reviewer"));
     }
 }

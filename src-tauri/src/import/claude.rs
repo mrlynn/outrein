@@ -65,6 +65,8 @@ pub fn parse_chat(v: &Value) -> Result<ImportedChat, String> {
                         pages: None,
                         truncated: extracted.chars().count() > crate::attach::MAX_CHARS,
                         unpinned: false,
+                        mention: None,
+                        path: None,
                     });
                 }
             }
@@ -162,6 +164,8 @@ pub fn parse_project(v: &Value) -> Result<ImportedProject, String> {
                 pages: None,
                 truncated: content.chars().count() > crate::attach::MAX_CHARS,
                 unpinned: false,
+                mention: None,
+                path: None,
             });
         }
     }

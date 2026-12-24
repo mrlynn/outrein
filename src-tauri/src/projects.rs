@@ -375,6 +375,8 @@ mod tests {
             pages: None,
             truncated: false,
             unpinned: false,
+            mention: None,
+            path: None,
         }
     }
 

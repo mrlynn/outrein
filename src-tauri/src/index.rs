@@ -126,7 +126,7 @@ fn blob_embed(bytes: &[u8]) -> Vec<f32> {
     chunks.iter().map(|c| f32::from_le_bytes(*c)).collect()
 }
 
-fn secret_looking(name: &str) -> bool {
+pub(crate) fn secret_looking(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower == "credentials.json"
         || lower == "secrets.json"

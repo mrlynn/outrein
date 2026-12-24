@@ -3,6 +3,8 @@ import { Box, Dialog, DialogContent, DialogTitle, IconButton, Typography } from 
 import PdfIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import TextIcon from "@mui/icons-material/DescriptionOutlined";
 import CodeIcon from "@mui/icons-material/CodeRounded";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import RecipeIcon from "@mui/icons-material/MenuBookOutlined";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import type { Attachment } from "../api";
 import { fileDetail } from "../ui/files";
@@ -11,6 +13,8 @@ const CODE = /\.(rs|py|js|mjs|cjs|jsx|ts|tsx|go|java|kt|swift|c|h|cc|cpp|hpp|cs|
 
 function iconFor(a: Pick<Attachment, "kind" | "name">) {
   if (a.kind === "pdf") return PdfIcon;
+  if (a.kind === "folder") return FolderIcon;
+  if (a.kind === "recipe") return RecipeIcon;
   return CODE.test(a.name) ? CodeIcon : TextIcon;
 }
 
@@ -115,7 +119,8 @@ export function FileChip({
               {file.name}
             </Typography>
             <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
-              {detail}. This is the text the model reads.
+              {file.path ? `${file.path} · ` : ""}
+              {detail}. This is {file.truncated ? "the part" : "the text"} the model reads.
             </Typography>
           </Box>
           <IconButton aria-label="Close" onClick={() => setOpen(false)} sx={{ position: "absolute", right: 12, top: 12 }}>

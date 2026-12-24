@@ -71,6 +71,7 @@ mod localmodels;
 mod marketplace;
 mod mcp;
 mod memory;
+mod mentions;
 mod menu;
 mod menubar;
 mod modelhub;
@@ -4680,6 +4681,65 @@ async fn read_attachment(name: String, data: String) -> AppResult<attach::Attach
         .map_err(|e| error::AppError::Other(e.to_string()))?
 }
 
+/// Files and folders for the `@` menu, best match first.
+#[tauri::command]
+async fn search_mentions(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+    workspace: Option<String>,
+    query: String,
+) -> AppResult<Vec<mentions::Hit>> {
+    let roots = mentions::roots(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        conversation_id.as_deref(),
+        workspace.as_deref(),
+    )?;
+    tauri::async_runtime::spawn_blocking(move || mentions::search(&roots, &query))
+        .await
+        .map_err(|e| error::AppError::Other(e.to_string()))
+}
+
+/// Reads one mention: `path`, `project` (a file of the project `project_id`)
+/// or `recipe`. `used` is how many characters the other mentions already take.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn read_mention(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+    workspace: Option<String>,
+    project_id: Option<String>,
+    model: String,
+    kind: String,
+    id: String,
+    used: usize,
+) -> AppResult<attach::Attachment> {
+    let num_ctx = effective_prefs(&state, &model).await?.num_ctx;
+    let data_dir = state.data_dir.clone();
+    let (roots, project) = {
+        let conn = state.db.lock().unwrap();
+        let project = match project_id.as_deref().filter(|_| kind == "project") {
+            Some(p) => projects::get(&conn, p)?,
+            None => None,
+        };
+        let roots = mentions::roots(
+            &conn,
+            &data_dir,
+            conversation_id.as_deref(),
+            workspace.as_deref(),
+        )?;
+        (roots, project)
+    };
+    tauri::async_runtime::spawn_blocking(move || match (kind.as_str(), project) {
+        ("path", _) => mentions::read_path(&roots, &id, num_ctx, used),
+        ("recipe", _) => mentions::read_recipe(&data_dir, &id, num_ctx, used),
+        ("project", Some(p)) => mentions::read_project_file(&p, &id, num_ctx, used),
+        _ => Err(error::AppError::Other(format!("`{id}` can't be added."))),
+    })
+    .await
+    .map_err(|e| error::AppError::Other(e.to_string()))?
+}
+
 #[tauri::command]
 fn list_recipes(state: State<'_, AppState>) -> AppResult<Vec<recipes::RecipeInfo>> {
     recipes::install_builtins(&state.db.lock().unwrap())?;
@@ -4948,9 +5008,12 @@ async fn send_message(
     use_tools: bool,
     images: Option<Vec<String>>,
     attachments: Option<Vec<attach::Attachment>>,
+    // Who answers this message instead of the chat's assistant; "" is Pip.
+    guest: Option<String>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
-    agent::run(
+    let chat = conversation_id.clone();
+    let run = agent::run(
         &state,
         agent::RunArgs {
             conversation_id,
@@ -4961,8 +5024,11 @@ async fn send_message(
             attachments: attachments.unwrap_or_default(),
         },
         &on_event,
-    )
-    .await
+    );
+    match guest {
+        Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,
+        None => run.await,
+    }
 }
 
 fn budget_of(state: &AppState) -> Option<u64> {
@@ -6989,6 +7055,8 @@ pub fn run() {
             rename_conversation,
             search_chats,
             read_attachment,
+            search_mentions,
+            read_mention,
             system_ram,
             engine_status,
             engine_add_model,

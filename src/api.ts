@@ -1525,7 +1525,8 @@ export interface Message {
 /** A PDF, text or code file attached to a message. The model reads `text`. */
 export interface Attachment {
   name: string;
-  kind: "pdf" | "text";
+  /** `folder` (a map of what is in it) and `recipe` only come from `@` mentions. */
+  kind: "pdf" | "text" | "folder" | "recipe";
   /** The file's size in bytes. */
   size: number;
   text: string;
@@ -1534,6 +1535,17 @@ export interface Attachment {
   truncated?: boolean;
   /** Project files only: kept in the library for search, not pasted into every chat. */
   unpinned?: boolean;
+  /** How the message names it, `@` included, when it was mentioned rather than attached. */
+  mention?: string | null;
+  /** Where a mentioned file or folder is, as the file tools take it. */
+  path?: string | null;
+}
+
+/** A file or folder found for the `@` menu. A folder's path ends with `/`. */
+export interface MentionHit {
+  kind: "file" | "folder";
+  name: string;
+  path: string;
 }
 
 export type VisionMode = "auto" | "on" | "off";
@@ -3787,6 +3799,15 @@ export const api = {
   quickAskToChat: (model: string, messages: QuickMessage[], assistant: string | null) => invoke<string>("quick_ask_to_chat", { model, messages, assistant }),
   setRunningChats: (chats: { id: string; title: string }[]) => invoke<void>("set_running_chats", { chats }),
   readAttachment: (name: string, data: string) => invoke<Attachment>("read_attachment", { name, data }),
+  searchMentions: (conversationId: string | null, workspace: string | null, query: string) =>
+    invoke<MentionHit[]>("search_mentions", { conversationId, workspace, query }),
+  /** Reads one `@` mention, cut to fit the model's window. `used` is what the others already take, in characters. */
+  readMention: (
+    where: { conversationId: string | null; workspace: string | null; projectId: string | null; model: string },
+    kind: "path" | "project" | "recipe",
+    id: string,
+    used: number,
+  ) => invoke<Attachment>("read_mention", { ...where, kind, id, used }),
   searchChats: (query: string) => invoke<SearchHit[]>("search_chats", { query }),
   setChatPinned: (id: string, pinned: boolean) => invoke<void>("set_chat_pinned", { id, pinned }),
   setChatArchived: (id: string, archived: boolean) => invoke<void>("set_chat_archived", { id, archived }),
@@ -3971,6 +3992,8 @@ export const api = {
     onEvent: (e: ChatEvent) => void,
     images: string[] = [],
     attachments: Attachment[] = [],
+    /** Who answers this message instead of the chat's assistant. "" is Pip. */
+    guest?: string,
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -3981,6 +4004,7 @@ export const api = {
       useTools,
       images,
       attachments,
+      guest,
       onEvent: channel,
     });
   },

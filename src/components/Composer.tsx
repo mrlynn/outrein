@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Box, IconButton, InputBase, Popover, Tooltip, Typography } from "@mui/material";
 import ArrowUpIcon from "@mui/icons-material/ArrowUpwardRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
@@ -9,9 +9,12 @@ import UploadIcon from "@mui/icons-material/FileUploadOutlined";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import SuggestIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import { addImages, imageFiles, IMAGE_TYPES, MAX_IMAGES } from "../ui/images";
-import type { Attachment, Vision } from "../api";
+import type { Attachment, Profile, Vision } from "../api";
+import { AssistantBird } from "../art/AssistantBird";
+import { addressed, dropToken, keepMentioned, type MentionSource } from "../ui/mentions";
 import { addFiles, droppedFiles, isImage, MAX_FILES, type ReadFile } from "../ui/files";
 import { FileChip } from "./FileChip";
+import { mentionAria, MentionMenu, MentionText, useMentions } from "./MentionMenu";
 
 /** A skill offered as a slash command in the composer. */
 export interface SlashCommand {
@@ -57,6 +60,8 @@ interface Props {
   dropAnywhere?: boolean;
   /** Skills that can be run by typing `/name`. */
   commands?: SlashCommand[];
+  /** What typing `@` offers: assistants, files, folders and recipes. */
+  mentions?: MentionSource;
   /** A next message offered when the last turn ended. Shown while the field is empty. */
   suggestion?: string | null;
   /** Why the suggestion was made: the model's read of the last answer. */
@@ -91,6 +96,7 @@ export function Composer({
   readFile,
   dropAnywhere = false,
   commands = [],
+  mentions,
   suggestion,
   suggestionNote,
   suggesting,
@@ -155,6 +161,44 @@ export function Composer({
     }
     setProblem(problems[0] ?? null);
   };
+  const rootRef = useRef<HTMLDivElement>(null);
+  // `@` mentions. The caret decides which one is being typed.
+  const [caret, setCaret] = useState(value.length);
+  const [scrolled, setScrolled] = useState(0);
+  const caretNext = useRef<number | null>(null);
+  const field = () => rootRef.current?.querySelector("textarea") ?? null;
+  useLayoutEffect(() => {
+    if (caretNext.current === null) return;
+    field()?.setSelectionRange(caretNext.current, caretNext.current);
+    caretNext.current = null;
+  }, [value]);
+  const write = (text: string) => {
+    onChange(text);
+    // Deleting a mention takes its file along.
+    const kept = keepMentioned(text, latest.current.attachedFiles);
+    if (kept !== latest.current.attachedFiles) onFilesChange?.(kept);
+  };
+  const mention = useMentions({
+    value,
+    caret,
+    source: disabled ? undefined : mentions,
+    files: () => latest.current.attachedFiles,
+    onFiles: onFilesChange,
+    onProblem: setProblem,
+    onReading: (name, on) => setReading((r) => (on ? [...r, name] : r.filter((n) => n !== name))),
+    onText: (text, at) => {
+      caretNext.current = at;
+      setCaret(at);
+      onChange(text);
+    },
+  });
+  const guest = mentions ? addressed(value, mentions.assistants, mentions.currentId) : undefined;
+  const tokens = [
+    ...attachedFiles.flatMap((f) => (f.mention ? [f.mention] : [])),
+    ...(mentions?.chatFiles.map((f) => `@${f.name}`) ?? []),
+    ...(guest === undefined ? [] : [`@${guest?.name ?? "Pip"}`]),
+  ];
+
   const takeRef = useRef(take);
   takeRef.current = take;
 
@@ -197,7 +241,6 @@ export function Composer({
   // Paste anywhere: ⌘V with nothing editable focused, such as after clicking
   // in the transcript, still attaches a copied screenshot or image. The field
   // handles its own pastes, and other fields keep theirs.
-  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!dropAnywhere || !canAttach) return;
     // WebKit enables Edit > Paste (and so ⌘V) outside a text field only when
@@ -299,11 +342,12 @@ export function Composer({
               >
                 {attachedFiles.map((file, i) => (
                   <FileChip
-                    key={`${file.name}-${file.size}`}
+                    key={file.mention ?? `${file.name}-${file.size}`}
                     file={file}
                     onRemove={() => {
                       setProblem(null);
                       onFilesChange?.(attachedFiles.filter((_, j) => j !== i));
+                      if (file.mention) onChange(dropToken(value, file.mention));
                     }}
                   />
                 ))}
@@ -384,6 +428,8 @@ export function Composer({
             )}
           </Box>
         )}
+        <MentionMenu items={mention.items} active={mention.active} onHighlight={mention.setHighlight} onPick={(item) => void mention.pick(item)} />
+        {guest !== undefined && mention.items.length === 0 && <GuestNote guest={guest} />}
         {matches.length > 0 && (
           <Box
             role="listbox"
@@ -452,7 +498,24 @@ export function Composer({
           placeholder={offering ? suggestion! : busy && suggesting ? "Thinking of a next step…" : placeholder}
           value={value}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setCaret(e.target.selectionStart ?? e.target.value.length);
+            write(e.target.value);
+          }}
+          onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)}
+          // Behind the text, the same text with its mentions tinted.
+          startAdornment={
+            tokens.length > 0 ? (
+              <Box
+                aria-hidden
+                sx={{ position: "absolute", inset: 0, zIndex: 0, overflow: "hidden", pointerEvents: "none", color: "transparent", px: "inherit", pt: "inherit", pb: "inherit" }}
+              >
+                <Box sx={{ whiteSpace: "pre-wrap", overflowWrap: "break-word", transform: `translateY(${-scrolled}px)` }}>
+                  <MentionText text={value} tokens={tokens} />
+                </Box>
+              </Box>
+            ) : undefined
+          }
           onPaste={(e) => {
             if (!canAttach) return;
             const files = takesFiles ? droppedFiles(e.clipboardData) : imageFiles(e.clipboardData);
@@ -461,6 +524,25 @@ export function Composer({
             void take(files);
           }}
           onKeyDown={(e) => {
+            if (mention.items.length > 0 && !e.nativeEvent.isComposing) {
+              const n = mention.items.length;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                mention.setHighlight((mention.active + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+                return;
+              }
+              if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey) {
+                e.preventDefault();
+                void mention.pick(mention.items[mention.active]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                mention.close();
+                return;
+              }
+            }
             if (matches.length > 0 && !e.nativeEvent.isComposing) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
@@ -498,14 +580,23 @@ export function Composer({
               if (canSend) onSend();
             }
           }}
-          sx={{ px: home ? 2.5 : 2, pt: home ? 2 : 1.5, pb: 0.5, fontSize: home ? 18 : 16, lineHeight: 1.5 }}
+          sx={{
+            px: home ? 2.5 : 2,
+            pt: home ? 2 : 1.5,
+            pb: 0.5,
+            fontSize: home ? 18 : 16,
+            lineHeight: 1.5,
+            "& textarea": { position: "relative", zIndex: 1 },
+          }}
           inputProps={{
             "aria-label": "Message",
             spellCheck: true,
+            onScroll: (e: React.UIEvent<HTMLTextAreaElement>) => setScrolled(e.currentTarget.scrollTop),
             role: matches.length > 0 ? "combobox" : undefined,
             "aria-expanded": matches.length > 0 ? true : undefined,
             "aria-controls": matches.length > 0 ? "oh-slash-menu" : undefined,
             "aria-activedescendant": matches.length > 0 ? `oh-slash-${matches[active].name}` : undefined,
+            ...mentionAria(mention.items.length, mention.active),
           }}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: home ? 1.75 : 1.25, pb: home ? 1.75 : 1.25, minHeight: 40 }}>
@@ -516,7 +607,7 @@ export function Composer({
                   count={attached.length + attachedFiles.length}
                   disabled={!canAttach || attachedFiles.length >= MAX_FILES}
                   ariaLabel="Attach files"
-                  tooltip="Attach PDFs, text, code or images. You can also paste them or drop them anywhere."
+                  tooltip="Attach PDFs, text, code or images. You can also paste them, drop them anywhere, or type @."
                   onClick={() => fileRef.current?.click()}
                 />
               ) : (
@@ -595,6 +686,21 @@ export function Composer({
           )}
         </Box>
       </Box>
+    </Box>
+  );
+}
+
+/** Says who answers when a message names someone else. */
+function GuestNote({ guest }: { guest: Profile | null }) {
+  return (
+    <Box role="status" sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 2, pt: 1, mb: -0.5 }}>
+      <AssistantBird who={guest} size={24} />
+      <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+        <Box component="span" sx={{ fontWeight: 600, color: "var(--oh-label)" }}>
+          {guest?.name ?? "Pip"}
+        </Box>{" "}
+        answers this message only
+      </Typography>
     </Box>
   );
 }

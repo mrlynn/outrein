@@ -31,6 +31,7 @@ import { MemorySection } from "./components/MemorySection";
 import { CompareView } from "./components/CompareView";
 import { Composer, ComposerModelButton, ComposerSummary, VisionWarning } from "./components/Composer";
 import { ExploreView } from "./components/ExploreView";
+import { MentionsPreview } from "./mentions-preview";
 import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_TRACES } from "./runs/fixture";
@@ -1787,6 +1788,9 @@ type Screen =
   | "plugin-panel"
   | "plugin-panel-ask"
   | "slash"
+  | "mentions"
+  | "mentions-search"
+  | "mentions-picked"
   | "subagent-ask"
   | "folder-ask"
   | "git-branch"
@@ -2050,6 +2054,9 @@ function screenFromHash(): Screen {
     case "plugin-panel":
     case "plugin-panel-ask":
     case "slash":
+    case "mentions":
+    case "mentions-search":
+    case "mentions-picked":
     case "subagent-ask":
     case "folder-ask":
     case "git-branch":
@@ -2297,6 +2304,9 @@ function sectionFor(screen: Screen): Section {
     case "plugin-panel":
     case "plugin-panel-ask":
     case "slash":
+    case "mentions":
+    case "mentions-search":
+    case "mentions-picked":
     case "subagent-ask":
     case "folder-ask":
     case "git-branch":
@@ -2543,7 +2553,7 @@ async function previewSearch(query: string): Promise<SearchHit[]> {
     { conversationId: "pc8", messageId: "m8", role: "assistant", snippet: "…deduct the greenhouse and \u0002tomato\u0003 starts only if the garden is part of a business…" },
   ];
 }
-const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "images-none", "imagegen-chat", "next-step", "slash", "skills"]);
+const CHAT_SCREENS: ReadonlySet<string> = new Set(["chat", "scratch", "plan", "images", "images-none", "imagegen-chat", "next-step", "slash", "mentions", "mentions-search", "mentions-picked", "skills"]);
 
 const ATTACH_REPORT: Attachment = {
   name: "Q3 board report.pdf",
@@ -3917,6 +3927,7 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {(screen === "mentions" || screen === "mentions-search" || screen === "mentions-picked") && <MentionsPreview screen={screen} />}
         {screen === "folder-ask" && (
           <ScreenFrame
             title="Make a breakout folder"
