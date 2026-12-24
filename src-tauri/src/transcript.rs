@@ -273,6 +273,7 @@ mod tests {
 
     fn conv() -> Conversation {
         Conversation {
+            auto_model: false,
             id: "c".into(),
             title: "Fix the parser".into(),
             pinned_at: None,

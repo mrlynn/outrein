@@ -107,6 +107,7 @@ mod releases;
 pub mod rename;
 mod repo_map;
 mod repro;
+mod roster;
 mod router;
 mod rules;
 mod runtime;
@@ -256,6 +257,15 @@ async fn list_models(state: State<'_, AppState>) -> AppResult<backend::ModelList
 }
 
 pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::ModelList> {
+    models_within(state, std::time::Duration::from_secs(12)).await
+}
+
+/// The models of every server that answers in time. The others are listed as
+/// unreachable, so one slow server never holds up a message for long.
+pub(crate) async fn models_within(
+    state: &AppState,
+    limit: std::time::Duration,
+) -> AppResult<backend::ModelList> {
     let configs = backend::load(&state.db.lock().unwrap())?;
     let budget = {
         let conn = state.db.lock().unwrap();
@@ -275,19 +285,25 @@ pub(crate) async fn models_with_runtime(state: &AppState) -> AppResult<backend::
         .map(|c| c.id.clone())
         .collect();
     let (mut list, groups) = tokio::join!(
-        backend::list_all(configs),
+        backend::list_within(configs.clone(), limit),
         futures_util::future::join_all(ollama.into_iter().map(|cfg| async move {
-            match ollama::Ollama::new(&cfg.base_url).ps().await {
-                Ok(models) => models
+            match tokio::time::timeout(limit, ollama::Ollama::new(&cfg.base_url).ps()).await {
+                Ok(Ok(models)) => models
                     .into_iter()
                     .map(|model| (cfg.id.clone(), model))
                     .collect::<Vec<_>>(),
-                Err(_) => Vec::new(),
+                _ => Vec::new(),
             }
         }))
     );
     let running: Vec<_> = groups.into_iter().flatten().collect();
     backend::annotate_runtime(&mut list, &ollama_ids, &running, budget);
+    let on_this_mac: std::collections::HashSet<String> = configs
+        .iter()
+        .filter(|c| c.is_on_this_mac())
+        .map(|c| c.id.clone())
+        .collect();
+    roster::correct_fit(&state.db.lock().unwrap(), &mut list, &on_this_mac, budget)?;
     let mut windows = state.ctx_windows.lock().unwrap();
     windows.retain(|key, _| {
         !refreshed_ids

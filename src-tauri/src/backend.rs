@@ -43,6 +43,24 @@ pub struct BackendConfig {
     pub builtin: bool,
 }
 
+impl BackendConfig {
+    /// The models run on this Mac, so its memory is what limits them.
+    pub fn is_on_this_mac(&self) -> bool {
+        if self.kind == Kind::Engine {
+            return true;
+        }
+        reqwest::Url::parse(&self.base_url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_string))
+            .is_some_and(|host| {
+                matches!(
+                    host.as_str(),
+                    "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0"
+                )
+            })
+    }
+}
+
 fn omlx_preset() -> BackendConfig {
     BackendConfig {
         id: "omlx".into(),
@@ -234,18 +252,21 @@ pub struct ModelList {
 /// Asks every enabled backend for its models at once. A backend that isn't
 /// running is reported, not treated as an error.
 pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
+    list_within(configs, std::time::Duration::from_secs(12)).await
+}
+
+/// [`list_all`] with less patience. A server that takes longer is reported.
+pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration) -> ModelList {
     let enabled: Vec<BackendConfig> = configs.into_iter().filter(|c| c.enabled).collect();
     let results = join_all(enabled.iter().map(|c| async move {
-        tokio::time::timeout(
-            std::time::Duration::from_secs(12),
-            Client::for_config(c).list_models(),
-        )
-        .await
-        .unwrap_or_else(|_| {
-            Err(crate::error::AppError::Other(
-                "Connection timed out. Check the server URL and that the server is running.".into(),
-            ))
-        })
+        tokio::time::timeout(limit, Client::for_config(c).list_models())
+            .await
+            .unwrap_or_else(|_| {
+                Err(crate::error::AppError::Other(
+                    "Connection timed out. Check the server URL and that the server is running."
+                        .into(),
+                ))
+            })
     }))
     .await;
     let mut out = ModelList {

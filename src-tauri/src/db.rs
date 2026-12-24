@@ -857,6 +857,29 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         ON projects(import_source, import_id)
         WHERE import_id IS NOT NULL AND import_source IS NOT NULL;
     "#,
+    // v50: Auto (auto.rs). How long each step loaded, read and wrote; whether
+    // Pip picks a chat's model, beside the real model it last used; and each
+    // choice with its reasons. `watch` rows are what Auto would have picked in
+    // a chat where a person chose. None of them hold any of the message.
+    r#"
+    ALTER TABLE usage ADD COLUMN load_ms INTEGER;
+    ALTER TABLE usage ADD COLUMN prompt_ms INTEGER;
+    ALTER TABLE usage ADD COLUMN output_ms INTEGER;
+    CREATE INDEX idx_usage_model ON usage(model, id);
+    ALTER TABLE conversations ADD COLUMN auto_model INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE auto_choices (
+        id              TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        message_id      TEXT,
+        mode            TEXT NOT NULL,
+        picked          TEXT NOT NULL,
+        used            TEXT NOT NULL,
+        reason          TEXT NOT NULL,
+        choice          TEXT NOT NULL,
+        created_at      TEXT NOT NULL
+    );
+    CREATE INDEX idx_auto_choices_conversation ON auto_choices(conversation_id, created_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -914,6 +937,9 @@ pub struct Conversation {
     #[serde(default)]
     pub archived_at: Option<String>,
     pub model: Option<String>,
+    /// Pip picks the model for each message. `model` is the one it last used.
+    #[serde(default)]
+    pub auto_model: bool,
     pub workspace: Option<String>,
     pub profile_id: Option<String>,
     /// Chats created together by Compare share this id.
@@ -1003,7 +1029,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id, import_source FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id, import_source, auto_model FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
@@ -1023,6 +1049,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             plan_first: plan.map(|n| n != 0),
             project_id: r.get(12)?,
             import_source: r.get(13)?,
+            auto_model: r.get(14)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -1061,6 +1088,7 @@ pub fn create_conversation(
 ) -> AppResult<Conversation> {
     let ts = now();
     let c = Conversation {
+        auto_model: false,
         id: uuid::Uuid::new_v4().to_string(),
         title: "New chat".into(),
         pinned_at: None,
@@ -1164,6 +1192,15 @@ pub fn touch_conversation(conn: &Connection, id: &str, model: &str) -> AppResult
     conn.execute(
         "UPDATE conversations SET model = ?2, updated_at = ?3 WHERE id = ?1",
         params![id, model, now()],
+    )?;
+    Ok(())
+}
+
+/// Whether Pip picks this chat's model.
+pub fn set_auto_model(conn: &Connection, id: &str, on: bool) -> AppResult<()> {
+    conn.execute(
+        "UPDATE conversations SET auto_model = ?2 WHERE id = ?1",
+        params![id, on],
     )?;
     Ok(())
 }

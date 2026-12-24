@@ -41,6 +41,29 @@ struct ModelEntry {
     /// llama.cpp's router: the per-request window of the instance.
     #[serde(default)]
     context_length: Option<u64>,
+    /// llama.cpp's router: whether the model is in memory. Other servers may
+    /// put anything here, so an odd shape is ignored.
+    #[serde(default)]
+    status: Option<Value>,
+    /// llama.cpp's router: what the model takes in, read from its file.
+    #[serde(default)]
+    architecture: Option<Value>,
+}
+
+impl ModelEntry {
+    /// A sleeping model has given its memory back, so it isn't loaded.
+    fn loaded(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s["value"] == "loaded")
+    }
+
+    /// Only a yes counts. The router also says "text" when it couldn't read
+    /// the file.
+    fn sees(&self) -> bool {
+        self.architecture
+            .as_ref()
+            .and_then(|a| a["input_modalities"].as_array())
+            .is_some_and(|kinds| kinds.iter().any(|k| k == "image"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -128,8 +151,35 @@ struct StreamChunk {
     choices: Vec<StreamChoice>,
     #[serde(default)]
     usage: Option<Usage>,
+    /// llama.cpp's own timings, on the last chunk.
+    #[serde(default)]
+    timings: Option<Timings>,
     #[serde(default)]
     error: Option<Value>,
+}
+
+#[derive(Deserialize, Debug, Clone, Copy)]
+struct Timings {
+    #[serde(default)]
+    prompt_ms: Option<f64>,
+    #[serde(default)]
+    predicted_ms: Option<f64>,
+}
+
+/// A wait this long before the first word, beyond reading the prompt, means
+/// the server was loading the model.
+const LOADING: std::time::Duration = std::time::Duration::from_millis(750);
+
+fn nanos(ms: Option<f64>) -> Option<u64> {
+    ms.filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .map(|ms| (ms * 1e6) as u64)
+}
+
+/// How long the model took to load, for a server that times the prompt but not
+/// the load.
+fn load_time(first_word: Option<std::time::Duration>, prompt_ns: Option<u64>) -> Option<u64> {
+    let gap = first_word?.checked_sub(std::time::Duration::from_nanos(prompt_ns?))?;
+    (gap >= LOADING).then_some(gap.as_nanos() as u64)
 }
 
 #[derive(Deserialize, Debug)]
@@ -396,7 +446,8 @@ impl OpenAiCompat {
                     .and_then(|s| s.model_type.as_deref())
                     .or(m.model_type.as_deref())
                     .or_else(|| status.and_then(|s| s.engine_type.as_deref()));
-                let caps = capabilities(
+                let (in_memory, sees) = (m.loaded(), m.sees());
+                let mut caps = capabilities(
                     model_type,
                     advertised_context(&[
                         m.max_model_len,
@@ -405,6 +456,9 @@ impl OpenAiCompat {
                         status.and_then(|s| s.model_context_length),
                     ]),
                 );
+                if caps.vision.is_none() && sees {
+                    caps.vision = Some(true);
+                }
                 // Preserve the generic adapter's legacy embedding filter only when
                 // the server has not positively identified a chat model.
                 if caps.chat == Some(false)
@@ -420,7 +474,7 @@ impl OpenAiCompat {
                     family: status.and_then(|s| s.config_model_type.clone()),
                     quantization: None,
                     modified_at: None,
-                    loaded: status.is_some_and(|s| s.loaded),
+                    loaded: status.map_or(in_memory, |s| s.loaded),
                     capabilities: caps,
                 })
             })
@@ -613,6 +667,8 @@ impl OpenAiCompat {
         let mut response_text = String::new();
         let mut completion_tokens = None;
         let mut prompt_tokens = None;
+        let mut timings: Option<Timings> = None;
+        let mut first_word = None;
         let mut done_reason = None;
         let mut completed = false;
         let mut buf: Vec<u8> = Vec::new();
@@ -638,6 +694,8 @@ impl OpenAiCompat {
                 }
                 let chunk: StreamChunk = serde_json::from_str(data)
                     .map_err(|e| AppError::Other(format!("bad stream chunk: {e}")))?;
+                first_word.get_or_insert_with(|| started.elapsed());
+                timings = chunk.timings.or(timings);
                 if let Some(err) = chunk.error {
                     let msg = err
                         .get("message")
@@ -764,6 +822,8 @@ impl OpenAiCompat {
             done_reason = Some("tool_protocol_error".into());
         }
         let elapsed = started.elapsed();
+        let prompt_eval_duration = nanos(timings.and_then(|t| t.prompt_ms));
+        let wrote = nanos(timings.and_then(|t| t.predicted_ms)).filter(|ns| *ns > 0);
         on_chunk(ChatChunk {
             message: (!tool_calls.is_empty()).then(|| ChatMessage {
                 role: "assistant".into(),
@@ -772,7 +832,11 @@ impl OpenAiCompat {
             }),
             done: true,
             eval_count: completion_tokens,
-            eval_duration: completion_tokens.map(|_| elapsed.as_nanos() as u64),
+            // Without timings this counts loading and reading as writing.
+            eval_duration: completion_tokens
+                .map(|_| wrote.unwrap_or_else(|| elapsed.as_nanos() as u64)),
+            prompt_eval_duration,
+            load_duration: load_time(first_word, prompt_eval_duration),
             prompt_eval_count: prompt_tokens,
             done_reason,
             ..Default::default()
