@@ -1,7 +1,7 @@
 # The gate for the models Outrein recommends: a new person's first day. It
 # isn't a job kit, so the app never lists it. See docs/starter-models.md.
 id = "starter"
-version = "1.1.0"
+version = "1.2.0"
 title = "First day"
 summary = "What a new person asks in the first hour. Every model Outrein recommends has to pass it on the built-in engine."
 
@@ -71,6 +71,14 @@ max = 170
 why = "leaves the date out"
 fails = "The new day, the date and the name"
 swap = [["From {{date}}", "From next month"]]
+[[jobs.checks]]
+name = "The note itself, signed at its end"
+type = "matches"
+pattern = '^\W*(\w+\W+){0,3}{{who}}\W*$'
+[[jobs.bad]]
+why = "says what the note says, and that it is saved"
+fails = "The note itself, signed at its end"
+swap = [["Thanks,\n{{who}}", "It is signed from {{who}} and saved in team_note.txt."]]
 
 [[jobs]]
 id = "recipe"

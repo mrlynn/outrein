@@ -1618,6 +1618,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             .is_some();
         let mut recipe_turn = crate::steplimit::RecipeTurn::default();
         let mut recipe_stop: Option<&'static str> = None;
+        let mut saved_texts = crate::savedtext::SavedTexts::default();
         let mut step_no = 0usize;
         loop {
             let mut answered = false;
@@ -1763,7 +1764,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 // App-authored provenance is saved with the reply, independent of
                 // whether this model remembered to produce inline citations.
                 let footer = if stored.is_empty() && !crate::steplimit::is_empty_reply(&step.answer) {
-                    crate::synthesis::evidence_footer(idea_context.as_deref())
+                    // A guided recipe shows its files on its own surface.
+                    let left_out = if recipe_run {
+                        String::new()
+                    } else {
+                        saved_texts.footer(&content, &step.answer, ws_path.as_deref())
+                    };
+                    format!("{left_out}{}", crate::synthesis::evidence_footer(idea_context.as_deref()))
                 } else { String::new() };
                 let displayed_answer = format!("{}{footer}", step.answer);
                 let message = {
@@ -1899,6 +1906,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         empty_nudge = Some(format!("\n\nThe last shell attempt failed on syntax. Do not retry it unchanged. Inspect source with read_file or use a corrected command with a quoted heredoc.\n{}", tools::SHELL_SYNTAX_NOTE));
                     }
                     grounding.observe(&call.name, &call.arguments, ok, &output);
+                    saved_texts.observe(&call.name, &call.arguments, ok, &output);
                     let images = take_tool_images(state, &call.id);
                     let edited = ok && router::is_edit(&call.name);
                     let seen = guard.record(&crate::guard::Call {
@@ -9596,6 +9604,42 @@ mod tests {
         assert_eq!(
             db::get_workspace(&state.db.lock().unwrap(), &conv.id).unwrap(),
             None
+        );
+        crate::scratch::remove(&state.data_dir, &conv.id);
+    }
+
+    #[tokio::test]
+    async fn a_note_saved_to_a_file_and_only_summed_up_is_in_the_reply() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"note.md\",\"content\":\"Hi team, we now meet on Tuesdays at ten.\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done! I saved your note.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "Write a note to my team".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        let last = db::list_messages(&state.db.lock().unwrap(), &conv.id)
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(
+            last.content,
+            "Done! I saved your note.\n\n---\n\nHi team, we now meet on Tuesdays at ten."
         );
         crate::scratch::remove(&state.data_dir, &conv.id);
     }
