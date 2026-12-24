@@ -36,7 +36,7 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 **Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Built-in cards say **Built in**. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
 
-**Yours** and **Shared** sit at the top of Recipes. **Shared** fetches `gallery/index.json` from GitHub only when you open that tab, and keeps the last copy for offline use. A card opens the same import preview as a file. The file's sha256 must match the list. Settings › General can hide Shared, so Outrein makes no gallery network calls.
+**Yours** and **Shared** sit at the top of Recipes. **Shared** fetches `gallery/index.json` from GitHub only when you open that tab, and keeps the last copy for offline use. ⌘F searches the shared list. A card opens the same import preview as a file. The file's sha256 must match the list. Settings › General can hide Shared, so Outrein makes no gallery network calls.
 
 **Export recipe…** is on a recipe's menu in the gallery, in the builder, and in ⌘K. It writes one `.outrein-recipe` file: a zip of the recipe folder with a small manifest (format version, recipe id, name, app version, created date). Built-in recipes can be exported too. The save dialog uses the recipe name as the default file name.
 
