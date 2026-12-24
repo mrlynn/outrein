@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "updated": "2026-12-24",
+  "recipes": [
+    {
+      "id": "gallery.design-change",
+      "name": "Design a change",
+      "icon": "review",
+      "promise": "Scope a change, weigh a few options, and leave with a short design.",
+      "duration": "About an hour",
+      "stageCount": 4,
+      "tools": [
+        "list_dir",
+        "glob",
+        "grep",
+        "search_code",
+        "read_file"
+      ],
+      "privacy": "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.",
+      "author": "mrlynn",
+      "version": "1.0.0",
+      "sha256": "5db4fac1c607b9aba3d292c6e59217d0eb9a210d421d49fb857a6c8f8edce448",
+      "updated": "2026-12-24",
+      "file": "design-change.outrein-recipe"
+    },
+    {
+      "id": "gallery.notes-brief",
+      "name": "Notes into a brief",
+      "icon": "letter",
+      "promise": "Turn scattered notes into a one-page brief someone else can read.",
+      "duration": "A short sitting",
+      "stageCount": 4,
+      "tools": [],
+      "privacy": "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.",
+      "author": "mrlynn",
+      "version": "1.0.0",
+      "sha256": "64712fe411d94504aea48295e13ba4c03bcad14d6e053d4184f5792a258cdec9",
+      "updated": "2026-12-24",
+      "file": "notes-to-brief.outrein-recipe"
+    },
+    {
+      "id": "gallery.read-document",
+      "name": "Read a long document",
+      "icon": "learn",
+      "promise": "Read a paper, spec, or long note, and leave with claims, questions, and what to keep.",
+      "duration": "A sitting or two",
+      "stageCount": 4,
+      "tools": [
+        "list_dir",
+        "glob",
+        "read_file"
+      ],
+      "privacy": "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.",
+      "author": "mrlynn",
+      "version": "1.0.0",
+      "sha256": "50ba26792f9ad65ec2382a7af0c535123118e03693de74d180c6d8ab34432f99",
+      "updated": "2026-12-24",
+      "file": "read-a-document.outrein-recipe"
+    },
+    {
+      "id": "gallery.weekly-review",
+      "name": "Weekly review",
+      "icon": "notes",
+      "promise": "Close the week, name what moved, and pick a few things for next week.",
+      "duration": "A short sitting",
+      "stageCount": 4,
+      "tools": [],
+      "privacy": "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.",
+      "author": "mrlynn",
+      "version": "1.0.0",
+      "sha256": "f021191a7251e388b82cf469545a0c9ffebe959a8418113da48bc5f44b52a773",
+      "updated": "2026-12-24",
+      "file": "weekly-review.outrein-recipe"
+    }
+  ]
+}

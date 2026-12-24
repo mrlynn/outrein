@@ -107,6 +107,8 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder, filledPreviewDocument } from "./components/RecipeBuilder";
 import { RecipeImportSheet } from "./components/RecipeImportSheet";
+import { RecipeShareSheet } from "./components/RecipeShareSheet";
+import type { GalleryFetch } from "./recipes/gallery";
 import { blankDocument, previewValidate } from "./recipes/document";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeRunWorkspace } from "./components/RecipeRunWorkspace";
@@ -121,6 +123,21 @@ import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
 import CALCULATOR_SHOT from "./preview-assets/calculator-shot.jpg?inline";
 import CALCULATOR_LOCATE from "./preview-assets/calculator-locate.jpg?inline";
 import { FAMILY_GRAPH, LIBRARY_GRAPH } from "./lineage/fixture";
+
+const SAMPLE_SHARED_GALLERY: GalleryFetch = {
+  fromCache: false,
+  offline: false,
+  index: {
+    version: 1,
+    updated: "2026-12-24",
+    recipes: [
+      { id: "gallery.weekly-review", name: "Weekly review", icon: "notes", promise: "Close the week, name what moved, and pick a few things for next week.", duration: "A short sitting", stageCount: 4, tools: [], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "weekly-review.outrein-recipe" },
+      { id: "gallery.design-change", name: "Design a change", icon: "review", promise: "Scope a change, weigh a few options, and leave with a short design.", duration: "About an hour", stageCount: 4, tools: ["list_dir", "read_file"], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "design-change.outrein-recipe" },
+      { id: "gallery.notes-brief", name: "Notes into a brief", icon: "letter", promise: "Turn scattered notes into a one-page brief someone else can read.", duration: "A short sitting", stageCount: 4, tools: [], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "notes-to-brief.outrein-recipe" },
+      { id: "gallery.read-document", name: "Read a long document", icon: "learn", promise: "Read a paper, spec, or long note, and leave with claims, questions, and what to keep.", duration: "A sitting or two", stageCount: 4, tools: ["read_file"], privacy: "Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.", author: "mrlynn", version: "1.0.0", sha256: "preview", updated: "2026-12-24", file: "read-a-document.outrein-recipe" },
+    ],
+  },
+};
 
 const EXPLAINERS = [
   {
@@ -1887,6 +1904,9 @@ type Screen =
   | "recipe-export-menu"
   | "recipe-import-preview"
   | "recipe-import-collision"
+  | "recipe-shared"
+  | "recipe-shared-import"
+  | "recipe-share-sheet"
   | "poetry-run"
   | "poetry-map"
   | "poetry-intent"
@@ -2057,6 +2077,9 @@ function screenFromHash(): Screen {
     case "recipe-export-menu":
     case "recipe-import-preview":
     case "recipe-import-collision":
+    case "recipe-shared":
+    case "recipe-shared-import":
+    case "recipe-share-sheet":
     case "poetry-run":
     case "poetry-map":
     case "poetry-intent":
@@ -2312,6 +2335,9 @@ function sectionFor(screen: Screen): Section {
     case "recipe-export-menu":
     case "recipe-import-preview":
     case "recipe-import-collision":
+    case "recipe-shared":
+    case "recipe-shared-import":
+    case "recipe-share-sheet":
       return "recipes";
     case "poetry-run":
     case "poetry-map":
@@ -3412,6 +3438,49 @@ function PreviewScreens() {
         )}
         {screen === "recipe-export-menu" && (
           <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} openMenuFor="builtin.poetry-assistant" />
+        )}
+        {screen === "recipe-shared" && (
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} onShare={() => setScreen("recipe-share-sheet")} sharedTab galleryFixture={SAMPLE_SHARED_GALLERY} onOpenShared={() => setScreen("recipe-shared-import")} />
+        )}
+        {screen === "recipe-share-sheet" && (
+          <>
+            <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => {}} onResume={() => {}} onDuplicate={() => {}} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => {}} onEdit={() => {}} onExport={() => {}} onImport={() => {}} onShare={() => {}} />
+            <RecipeShareSheet open recipeName="Meeting notes to action items copy" path="/tmp/Meeting notes to action items copy.outrein-recipe" onClose={() => setScreen("recipes")} onReveal={() => {}} onOpenGithub={() => {}} />
+          </>
+        )}
+        {screen === "recipe-shared-import" && (
+          <>
+            <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => {}} onResume={() => {}} onDuplicate={() => {}} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => {}} onEdit={() => {}} onExport={() => {}} onImport={() => {}} sharedTab galleryFixture={SAMPLE_SHARED_GALLERY} />
+            <RecipeImportSheet
+              open
+              previewData={{
+                recipe: {
+                  ...SAMPLE_MEETING,
+                  id: "gallery.weekly-review",
+                  name: "Weekly review",
+                  summary: "Close the week, name what moved, and pick a few things for next week.",
+                  description: "Close the week, name what moved, and pick a few things for next week.",
+                  icon: "notes",
+                  duration: "A short sitting",
+                  source: "user",
+                  starter: false,
+                  stageCount: 4,
+                  stages: [
+                    { id: "gather", label: "Gather", summary: "Collect the week as it was, without ranking it yet.", needs: "Share notes, or talk through the week.", action: { label: "Share the week", kind: "focus" }, chips: [], skill: "gather", inputArtifacts: [], outputArtifact: "WeekGathered", approvalGate: false, previewSupported: false },
+                    { id: "sort", label: "Sort", summary: "Separate what moved, what slipped, and what can wait.", needs: "Check the sort.", action: { label: "Adjust the sort", kind: "focus" }, chips: [], skill: "sort", inputArtifacts: ["WeekGathered"], outputArtifact: "WeekSorted", approvalGate: false, previewSupported: false },
+                    { id: "choose", label: "Choose", summary: "Pick a few priorities for next week, not a long wish list.", needs: "Name the few things that matter next week.", action: { label: "Name next week's few", kind: "focus" }, chips: [], skill: "choose", inputArtifacts: ["WeekSorted"], outputArtifact: "WeekPriorities", approvalGate: false, previewSupported: false },
+                    { id: "keep", label: "Keep", summary: "Write the review in a note you can reopen next week.", needs: "Read the review.", action: { label: "Read the review", kind: "focus" }, chips: [], skill: "keep", inputArtifacts: ["WeekPriorities"], outputArtifact: "WeeklyReview", approvalGate: true, previewSupported: false },
+                  ],
+                  aiTools: ["load_skill", "save_stage_result", "skip_stage"],
+                },
+                collision: null,
+                formatVersion: 1,
+                appVersion: "0.6.0",
+                createdAt: "2026-12-24T00:00:00Z",
+              }}
+              onClose={() => setScreen("recipe-shared")}
+            />
+          </>
         )}
         {(screen === "recipe-import-preview" || screen === "recipe-import-collision") && (
           <>

@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
@@ -136,6 +136,7 @@ import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder } from "./components/RecipeBuilder";
 import { RecipeImportSheet } from "./components/RecipeImportSheet";
+import { RecipeShareSheet } from "./components/RecipeShareSheet";
 import { exportRecipeFile, isRecipeSharePath, pathForDroppedRecipe, pickRecipeFile } from "./recipes/share";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
@@ -439,11 +440,21 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [recipeImportOpen, setRecipeImportOpen] = useState(false);
   const [recipeImportPath, setRecipeImportPath] = useState<string | null>(null);
+  const [recipeShare, setRecipeShare] = useState<{ name: string; path: string } | null>(null);
+  const [hideRecipeGallery, setHideRecipeGallery] = useState(false);
+  const recipeGalleryApi = useMemo(
+    () => ({
+      fetch: () => api.fetchRecipeGallery(),
+      download: (entry: { file: string; sha256: string }) => api.downloadRecipeGalleryEntry(entry.file, entry.sha256),
+    }),
+    [],
+  );
   const recipeExportRef = useRef<{ id: string; name: string } | null>(null);
   const [dataFlow, setDataFlow] = useState<DataFlow | null>(null);
   const [dataReport, setDataReport] = useState<DataReport | null>(null);
   useEffect(() => {
     api.dataReport().then(setDataReport).catch(() => {});
+    api.getRecipeGalleryHidden().then(setHideRecipeGallery).catch(() => {});
   }, []);
   const closeDataReport = () => {
     setDataReport(null);
@@ -3183,6 +3194,18 @@ export default function App() {
                 onExport={(recipe) => {
                   void exportRecipeFile(recipe.id, recipe.name).catch((e: unknown) => setError(String(e)));
                 }}
+                onShare={(recipe) => {
+                  void exportRecipeFile(recipe.id, recipe.name).then((path) => {
+                    if (path) setRecipeShare({ name: recipe.name, path });
+                  }).catch((e: unknown) => setError(String(e)));
+                }}
+                hideShared={hideRecipeGallery}
+                galleryApi={recipeGalleryApi}
+                onOpenShared={(_entry, path) => {
+                  if (!path) return;
+                  setRecipeImportPath(path);
+                  setRecipeImportOpen(true);
+                }}
                 onEdit={(recipe) => {
                   void api.loadRecipeDocument(recipe.id).then((document) => {
                     setRecipeEditor({ id: recipe.id, document });
@@ -3983,6 +4006,7 @@ export default function App() {
           setSettingsOpen(false);
           if (changed) loadModels();
           void api.getSleepSettings().then(setSleepSettings).catch(() => {});
+          void api.getRecipeGalleryHidden().then(setHideRecipeGallery).catch(() => {});
           loadCli();
         }}
       />
@@ -3993,6 +4017,18 @@ export default function App() {
         onModels={() => {
           closeDataReport();
           go("explore");
+        }}
+      />
+      <RecipeShareSheet
+        open={!!recipeShare}
+        recipeName={recipeShare?.name ?? ""}
+        path={recipeShare?.path ?? null}
+        onClose={() => setRecipeShare(null)}
+        onReveal={(path) => {
+          void revealItemInDir(path).catch((e: unknown) => setError(String(e)));
+        }}
+        onOpenGithub={(url) => {
+          void openUrl(url).catch((e: unknown) => setError(String(e)));
         }}
       />
       <RecipeImportSheet

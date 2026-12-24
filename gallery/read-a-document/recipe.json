@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery.read-document",
+  "name": "Read a long document",
+  "version": "1.0.0",
+  "author": "mrlynn",
+  "category": "learning",
+  "starter": false,
+  "icon": "learn",
+  "summary": "Read a paper, spec, or long note, and leave with claims, questions, and what to keep.",
+  "duration": "A sitting or two",
+  "outcome": "A short reading note: what it claims, what is unclear, and what you want to keep.",
+  "description": "Paste the document, or choose a folder and name the file. The assistant may read files there. It cannot edit, run a shell, or leave this Mac.",
+  "privacy": {
+    "localOnly": true,
+    "allowWeb": false,
+    "allowShell": false,
+    "excludeSleep": true,
+    "excludeGlobalMemory": true
+  },
+  "profile": {
+    "systemPromptFile": "./prompts/system.md",
+    "defaultTemperature": 0.35,
+    "recommendedMinCtx": 8192,
+    "skills": []
+  },
+  "parameters": [
+    {
+      "key": "entry_mode",
+      "label": "How are you starting?",
+      "type": "select",
+      "options": [
+        "paste",
+        "file",
+        "question"
+      ],
+      "default": "paste"
+    }
+  ],
+  "starters": [
+    {
+      "id": "paste",
+      "label": "I'll paste the document",
+      "promise": "Paste the text. We will read it in sittings, not all at once.",
+      "params": {
+        "entry_mode": "paste"
+      },
+      "fields": [
+        {
+          "key": "document",
+          "label": "The document",
+          "type": "textarea",
+          "placeholder": "Paste a paper, spec, or long note"
+        },
+        {
+          "key": "why",
+          "label": "Why are you reading it?",
+          "type": "text",
+          "placeholder": "A decision, a class, curiosity"
+        }
+      ],
+      "message": "I would like to read this document carefully."
+    },
+    {
+      "id": "file",
+      "label": "Read a file in a folder",
+      "promise": "Choose a folder and name the file. We will read it there.",
+      "params": {
+        "entry_mode": "file"
+      },
+      "fields": [
+        {
+          "key": "file",
+          "label": "Which file?",
+          "type": "text",
+          "placeholder": "notes/spec.md"
+        }
+      ],
+      "message": "I would like to read a file in the folder I chose."
+    },
+    {
+      "id": "question",
+      "label": "I have a question for the document",
+      "promise": "Name the question. We will read for that, and still note what else matters.",
+      "params": {
+        "entry_mode": "question"
+      },
+      "fields": [
+        {
+          "key": "question",
+          "label": "Your question",
+          "type": "textarea",
+          "placeholder": "What does this claim, and what would I need to believe it?"
+        }
+      ],
+      "message": "I have a question for a document I want to read."
+    }
+  ],
+  "tools": {
+    "allow": [
+      "list_dir",
+      "glob",
+      "read_file"
+    ],
+    "ask": [],
+    "deterministic": []
+  },
+  "stages": [
+    {
+      "id": "aim",
+      "label": "Aim",
+      "summary": "Name the document, why you are reading it, and what useful looks like.",
+      "needs": "Say what you are reading, and what you want to leave with.",
+      "action": {
+        "label": "Name the reading",
+        "kind": "focus"
+      },
+      "chips": [
+        "I need the claims",
+        "I have a question",
+        "I want a short note"
+      ],
+      "skill": "aim",
+      "outputArtifact": "ReadingAim",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "map",
+      "label": "Map",
+      "summary": "Lay out the document: sections, claims, and terms.",
+      "needs": "Read the map. Say which part to linger on.",
+      "action": {
+        "label": "Look at the map",
+        "kind": "focus"
+      },
+      "chips": [
+        "Start with the claims",
+        "Skip the background",
+        "Define the terms"
+      ],
+      "skill": "map",
+      "inputArtifacts": [
+        "ReadingAim"
+      ],
+      "outputArtifact": "DocumentMap",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "questions",
+      "label": "Questions",
+      "summary": "Name what is unclear, unproven, or worth checking later.",
+      "needs": "Add any question of your own. Leave a claim unmarked if the document never made it.",
+      "action": {
+        "label": "Add a question",
+        "kind": "focus"
+      },
+      "chips": [
+        "What would I need to believe this?",
+        "What is missing?",
+        "What should I keep?"
+      ],
+      "skill": "questions",
+      "inputArtifacts": [
+        "DocumentMap"
+      ],
+      "outputArtifact": "ReadingQuestions",
+      "approvalGate": false,
+      "previewSupported": false
+    },
+    {
+      "id": "keep",
+      "label": "Keep",
+      "summary": "Write a short reading note you can reopen later.",
+      "needs": "Read the note. Approve this stage when it matches what you actually took from the document.",
+      "action": {
+        "label": "Read the note",
+        "kind": "focus"
+      },
+      "skill": "keep",
+      "inputArtifacts": [
+        "ReadingQuestions"
+      ],
+      "outputArtifact": "ReadingNote",
+      "approvalGate": true,
+      "previewSupported": false
+    }
+  ]
+}

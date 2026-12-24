@@ -727,6 +727,18 @@ enum RecipeCmd {
         #[arg(long)]
         keep_both: bool,
     },
+    /// Pack gallery recipe folders and rewrite gallery/index.json.
+    GalleryBuild {
+        /// Gallery folder. Defaults to ./gallery.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Fail if a gallery entry is invalid or index.json is stale.
+    GalleryCheck {
+        /// Gallery folder. Defaults to ./gallery.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -1197,6 +1209,28 @@ fn print_cli_report(report: crate::cli_install::CliReport) -> i32 {
     if report.ok { 0 } else { EXIT_ERROR }
 }
 
+fn gallery_dir(dir: Option<&std::path::Path>) -> PathBuf {
+    dir.map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("gallery"))
+}
+
+fn finish_gallery(result: AppResult<crate::recipe_gallery::GalleryIndex>) -> i32 {
+    match result {
+        Ok(index) => {
+            print_line(&format!(
+                "Gallery is valid: {} recipe{}.",
+                index.recipes.len(),
+                if index.recipes.len() == 1 { "" } else { "s" }
+            ));
+            0
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            EXIT_ERROR
+        }
+    }
+}
+
 fn run_cli(args: Vec<OsString>) -> i32 {
     let args_for_help = args.clone();
     let cli = match Cli::try_parse_from(args) {
@@ -1220,6 +1254,12 @@ fn run_cli(args: Vec<OsString>) -> i32 {
     }
     if matches!(cli.command, Command::UninstallCli) {
         return print_cli_report(crate::cli_install::headless_uninstall());
+    }
+    if let Command::Recipe(RecipeCmd::GalleryBuild { dir }) = &cli.command {
+        return finish_gallery(crate::recipe_gallery::build(&gallery_dir(dir.as_deref())));
+    }
+    if let Command::Recipe(RecipeCmd::GalleryCheck { dir }) = &cli.command {
+        return finish_gallery(crate::recipe_gallery::check(&gallery_dir(dir.as_deref())));
     }
     let command = match &cli.command {
         Command::Run(_) => "run",
@@ -3264,6 +3304,9 @@ fn run_recipe(state: &AppState, cmd: RecipeCmd) -> AppResult<Outcome> {
             let recipe = crate::recipe_share::import_file(&state.data_dir, &path, choice)?;
             Outcome::plain(recipe)
         }
+        RecipeCmd::GalleryBuild { .. } | RecipeCmd::GalleryCheck { .. } => Err(AppError::Other(
+            "Gallery commands run before the app data folder opens.".into(),
+        )),
     }
 }
 

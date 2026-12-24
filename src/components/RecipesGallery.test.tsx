@@ -93,4 +93,45 @@ describe("RecipesGallery", () => {
     await user.click(screen.getByRole("menuitem", { name: "Export recipe…" }));
     expect(onExport).toHaveBeenCalledWith(SAMPLE_RECIPES[0]);
   });
+
+  it("offers Share to gallery on a recipe you own", async () => {
+    const user = userEvent.setup();
+    const onShare = vi.fn();
+    render(
+      <RecipesGallery
+        recipes={SAMPLE_GALLERY_RECIPES}
+        runs={[]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        onShare={onShare}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions for Poetry Assistant" }));
+    expect(screen.queryByRole("menuitem", { name: "Share to gallery…" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Actions for Meeting notes to action items copy" }));
+    await user.click(screen.getByRole("menuitem", { name: "Share to gallery…" }));
+    expect(onShare).toHaveBeenCalled();
+  });
+
+  it("opens Shared without fetching until that tab is chosen", async () => {
+    const user = userEvent.setup();
+    const fetch = vi.fn().mockResolvedValue({
+      fromCache: false,
+      offline: false,
+      index: { version: 1, updated: "2026-12-24", recipes: [] },
+    });
+    render(
+      <RecipesGallery
+        recipes={SAMPLE_RECIPES}
+        runs={[]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        galleryApi={{ fetch, download: async () => "/tmp/x.outrein-recipe" }}
+      />,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("tab", { name: "Shared" }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });

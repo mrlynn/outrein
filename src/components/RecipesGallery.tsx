@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, IconButton, Menu, MenuItem, Typography } from "@mui/material";
 import LockIcon from "@mui/icons-material/LockOutlined";
-import AutoStoriesIcon from "@mui/icons-material/AutoStoriesOutlined";
-import MenuBookIcon from "@mui/icons-material/MenuBookOutlined";
-import NotesIcon from "@mui/icons-material/NotesOutlined";
-import SchoolIcon from "@mui/icons-material/SchoolOutlined";
-import RateReviewIcon from "@mui/icons-material/RateReviewOutlined";
-import MailIcon from "@mui/icons-material/MailOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import { ErrorNote, Page } from "./learn";
 import { CARD_SX } from "../ui/surfaces";
@@ -16,25 +10,14 @@ import { RecipeStageProgress } from "./RecipeStageProgress";
 import { api } from "../api";
 import { inProgressRuns, plainStageLabel, recipeDuration, recipeOrigin, recipeStages, recipeSummary } from "../recipes/guide";
 import type { RecipeInfo, RecipeRun } from "../recipes/types";
+import { RecipeShared, type RecipeGalleryApi } from "./RecipeShared";
+import type { GalleryEntry, GalleryFetch } from "../recipes/gallery";
+import { recipeIcon } from "../recipes/icons";
+
+export { recipeIcon };
 
 type ShelfFilter = "all" | "builtin" | "yours";
-
-export function recipeIcon(icon: string) {
-  switch (icon) {
-    case "poetry":
-      return AutoStoriesIcon;
-    case "notes":
-      return NotesIcon;
-    case "learn":
-      return SchoolIcon;
-    case "review":
-      return RateReviewIcon;
-    case "letter":
-      return MailIcon;
-    default:
-      return MenuBookIcon;
-  }
-}
+type GalleryTab = "yours" | "shared";
 
 export function RecipesGallery({
   recipes: recipesProp,
@@ -48,6 +31,12 @@ export function RecipesGallery({
   onEdit,
   onExport,
   onImport,
+  onShare,
+  hideShared,
+  galleryApi,
+  galleryFixture,
+  sharedTab,
+  onOpenShared,
   openMenuFor,
 }: {
   recipes?: RecipeInfo[];
@@ -61,6 +50,13 @@ export function RecipesGallery({
   onEdit?: (recipe: RecipeInfo) => void;
   onExport?: (recipe: RecipeInfo) => void;
   onImport?: () => void;
+  onShare?: (recipe: RecipeInfo) => void;
+  hideShared?: boolean;
+  galleryApi?: RecipeGalleryApi;
+  galleryFixture?: GalleryFetch;
+  /** Opens Shared at once, for the preview. */
+  sharedTab?: boolean;
+  onOpenShared?: (entry: GalleryEntry, path?: string) => void;
   /** Opens one card menu at once, for the preview. */
   openMenuFor?: string;
 }) {
@@ -68,6 +64,7 @@ export function RecipesGallery({
   const [runs, setRuns] = useState<RecipeRun[]>(runsProp ?? []);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ShelfFilter>("all");
+  const [tab, setTab] = useState<GalleryTab>(sharedTab ? "shared" : "yours");
 
   useEffect(() => {
     if (recipesProp) return;
@@ -123,6 +120,28 @@ export function RecipesGallery({
       }
     >
       {error && <ErrorNote>{error}</ErrorNote>}
+      {!hideShared && (
+        <Box sx={{ mb: 2.5 }}>
+          <TabBar
+            label="Recipe gallery"
+            value={tab}
+            options={[
+              { id: "yours" as const, label: "Yours" },
+              { id: "shared" as const, label: "Shared" },
+            ]}
+            onChange={setTab}
+          />
+        </Box>
+      )}
+      {tab === "shared" && !hideShared ? (
+        <RecipeShared
+          ownedIds={recipes.map((recipe) => recipe.id)}
+          api={galleryApi}
+          fixture={galleryFixture}
+          onOpen={(entry, path) => onOpenShared?.(entry, path)}
+        />
+      ) : (
+        <>
       {active.length > 0 && (
         <Box sx={{ mb: 4 }}>
           <SectionHeader>In progress</SectionHeader>
@@ -175,6 +194,7 @@ export function RecipesGallery({
           onOpenFolder={onOpenFolder}
           onEdit={onEdit}
           onExport={onExport}
+          onShare={onShare}
           openMenuFor={openMenuFor}
         />
       )}
@@ -188,9 +208,12 @@ export function RecipesGallery({
           onOpenFolder={onOpenFolder}
           onEdit={onEdit}
           onExport={onExport}
+          onShare={onShare}
           openMenuFor={openMenuFor}
           empty="Make a recipe, or duplicate one to get a copy you can edit."
         />
+      )}
+        </>
       )}
     </Page>
   );
@@ -205,6 +228,7 @@ function Shelf({
   onOpenFolder,
   onEdit,
   onExport,
+  onShare,
   openMenuFor,
   empty,
 }: {
@@ -216,6 +240,7 @@ function Shelf({
   onOpenFolder?: (recipe: RecipeInfo) => void;
   onEdit?: (recipe: RecipeInfo) => void;
   onExport?: (recipe: RecipeInfo) => void;
+  onShare?: (recipe: RecipeInfo) => void;
   openMenuFor?: string;
   empty?: string;
 }) {
@@ -236,6 +261,7 @@ function Shelf({
             onOpenFolder={onOpenFolder}
             onEdit={onEdit}
             onExport={onExport}
+            onShare={onShare}
             openMenu={openMenuFor === recipe.id}
           />
         ))}
@@ -252,6 +278,7 @@ function RecipeCard({
   onOpenFolder,
   onEdit,
   onExport,
+  onShare,
   openMenu,
 }: {
   recipe: RecipeInfo;
@@ -261,6 +288,7 @@ function RecipeCard({
   onOpenFolder?: (recipe: RecipeInfo) => void;
   onEdit?: (recipe: RecipeInfo) => void;
   onExport?: (recipe: RecipeInfo) => void;
+  onShare?: (recipe: RecipeInfo) => void;
   openMenu?: boolean;
 }) {
   const Icon = recipeIcon(recipe.icon);
@@ -365,6 +393,16 @@ function RecipeCard({
               }}
             >
               Export recipe…
+            </MenuItem>
+          )}
+          {yours && onShare && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                onShare(recipe);
+              }}
+            >
+              Share to gallery…
             </MenuItem>
           )}
           {yours && onEdit && (

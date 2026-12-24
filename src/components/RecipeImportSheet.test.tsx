@@ -26,9 +26,9 @@ describe("RecipeImportSheet", () => {
     expect(screen.getByText("Stages")).toBeTruthy();
     expect(screen.getByText(/Gather/)).toBeTruthy();
     expect(screen.getByText("Tools")).toBeTruthy();
-    expect(screen.getByText("load_skill, save_stage_result")).toBeTruthy();
+    expect(screen.getByText("Load a stage's instructions, Save this stage's result")).toBeTruthy();
     expect(screen.getByText("Privacy")).toBeTruthy();
-    expect(screen.getByText("Stays on this Mac. No web. No shell. Sleep stays out. global memory stays out.")).toBeTruthy();
+    expect(screen.getByText("Stays on this Mac. No web. No shell. Sleep stays out. Global memory stays out.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to my recipes" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });

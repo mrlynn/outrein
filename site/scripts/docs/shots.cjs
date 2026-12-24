@@ -30,7 +30,7 @@ const VIEWS = [
   "runs", "runs-fork", "runs-read", "files", "folder-ask", "compare",
   "import", "import-preview", "import-done",
   "listen-live", "listen-notes",
-  "recipes", "recipe-overview",
+  "recipes", "recipe-overview", "recipe-shared",
   "running", "prove-setup", "prove-score", "job-scores",
   "cli-installed",
 ];

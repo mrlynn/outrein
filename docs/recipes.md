@@ -36,9 +36,13 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 **Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Built-in cards say **Built in**. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
 
+**Yours** and **Shared** sit at the top of Recipes. **Shared** fetches `gallery/index.json` from GitHub only when you open that tab, and keeps the last copy for offline use. A card opens the same import preview as a file. The file's sha256 must match the list. Settings › General can hide Shared, so Outrein makes no gallery network calls.
+
 **Export recipe…** is on a recipe's menu in the gallery, in the builder, and in ⌘K. It writes one `.outrein-recipe` file: a zip of the recipe folder with a small manifest (format version, recipe id, name, app version, created date). Built-in recipes can be exported too. The save dialog uses the recipe name as the default file name.
 
-**Import recipe…** is on the gallery and in ⌘K. You can also drop a `.outrein-recipe` file on the window, or double-click one in Finder. Before anything is added, a preview shows the icon, name, promise, stages, tools, and privacy. **Add to my recipes** or **Cancel**. If that id is already here, choose **Replace** or **Keep both**. Built-in ids are never overwritten. A file made by a newer Outrein asks you to update.
+**Import recipe…** is on the gallery and in ⌘K. You can also drop a `.outrein-recipe` file on the window, or double-click one in Finder. Before anything is added, a preview shows the icon, name, promise, stages, tools, and privacy. Tools use plain names. **Add to my recipes** or **Cancel**. If that id is already here, choose **Replace** or **Keep both**. Built-in ids are never overwritten. A file made by a newer Outrein asks you to update.
+
+**Share to gallery…** is on a recipe you own. It exports the file and explains how to submit it with a pull request under `gallery/`. Outrein does not upload recipes. See [gallery/README.md](../gallery/README.md).
 
 **New recipe** on the gallery, or **New recipe** in ⌘K, opens the builder. The form writes the same folder a recipe already uses: `recipe.json`, `prompts/system.md`, and one `skills/*/SKILL.md` per stage. Name, icon, one-line promise, duration, outcome, ways to begin, and stages sit up front. Standing instructions, tools, privacy, and stage ids wait under **More settings**. The gallery card and overview sit beside the form and update as you type. Validate runs as you type, with a plain-language problem next to the field. **Save** stays off while the recipe cannot run. A draft autosaves on this Mac. Leaving with unsaved changes asks first. Deleting a stage can be undone.
 
@@ -113,6 +117,9 @@ Preview routes for the guided start:
 - Export menu: `?preview=1#recipe-export-menu`
 - Import preview: `?preview=1#recipe-import-preview`
 - Import collision: `?preview=1#recipe-import-collision`
+- Shared gallery: `?preview=1#recipe-shared`
+- Shared recipe import: `?preview=1#recipe-shared-import`
+- Share to gallery: `?preview=1#recipe-share-sheet`
 - Poetry overview: `?preview=1#recipe-overview`
 - Meeting notes overview: `?preview=1#recipe-overview-notes`
 - Duplicate copy: `?preview=1#recipe-duplicate`
@@ -140,6 +147,12 @@ Preview routes for the guided start:
 ![Import recipe preview, dark](screenshots/recipes/import-preview-dark.png)
 ![Import recipe collision, light](screenshots/recipes/import-collision-light.png)
 ![Import recipe collision, dark](screenshots/recipes/import-collision-dark.png)
+![Shared recipes, light](screenshots/recipes/shared-light.png)
+![Shared recipes, dark](screenshots/recipes/shared-dark.png)
+![Shared recipe import, light](screenshots/recipes/shared-import-light.png)
+![Shared recipe import, dark](screenshots/recipes/shared-import-dark.png)
+![Share to gallery, light](screenshots/recipes/share-sheet-light.png)
+![Share to gallery, dark](screenshots/recipes/share-sheet-dark.png)
 ![Poetry overview, light](screenshots/recipes/overview-light.png)
 ![Poetry overview, dark](screenshots/recipes/overview-dark.png)
 ![Meeting notes overview, light](screenshots/recipes/overview-notes-light.png)

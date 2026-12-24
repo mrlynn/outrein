@@ -103,6 +103,8 @@ jobs:
         run: VOICES_BUILD_DIR=~/.cache/outrein-voices scripts/build-voices.sh native
       - name: Frontend build
         run: npm run build
+      - name: Recipe gallery index
+        run: npm run gallery:check
       - name: Rust lint
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Rust tests
