@@ -21,7 +21,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, Conversation, CostEstimate, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -433,7 +433,7 @@ const onDisk = (source: LocalModel["source"], name: string, sizeBytes: number, o
   ...over,
 });
 
-const HUB_DEVICE: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts } = {
+const HUB_DEVICE: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts; extras: DownloadedExtra[]; removal: ModelRemoval } = {
   models: [
     readyModel("engine", "Built-in", "Qwen3-8B-Q4_K_M", 5.03e9, "8B", "Q4_K_M"),
     readyModel("ollama", "Ollama", "qwen4-coder:30b", 18.6e9, "30.5B", "Q4_K_M"),
@@ -456,6 +456,12 @@ const HUB_DEVICE: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts }
     ],
   },
   facts: { chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, osVersion: "26.6", freeBytes: 312e9 },
+  extras: [
+    { id: "unfinished:Qwen4-35B-A3B-Q4_K_M", kind: "unfinished", name: "Qwen4-35B-A3B-Q4_K_M", sizeBytes: 9.4e9, neededBy: [], busy: false },
+    { id: "image:flux2-klein-4b-q4", kind: "image", name: "FLUX.2 klein 4B", sizeBytes: 4.3e9, neededBy: [], busy: false },
+    { id: "listening:Qwen3-ASR-0.6B", kind: "listening", name: "Qwen3-ASR-0.6B", sizeBytes: 1.02e9, neededBy: [], busy: false },
+  ],
+  removal: { freedBytes: 18.6e9, tableBytes: 0, shared: false, keepers: [], usedBy: ["Rook"], busy: null },
 };
 
 const PULL_ERROR =

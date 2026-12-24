@@ -63,6 +63,9 @@ interface Props {
   onShowWelcome?: () => void;
   onImport?: () => void;
   onData?: (flow: DataFlow) => void;
+  /** Opens the list of every model on this Mac. */
+  onManageModels?: () => void;
+  onModelsChanged?: () => void;
 }
 
 const VRAM_PRESETS = ["auto", "8", "12", "16", "24", "32", "48", "64"] as const;
@@ -99,7 +102,7 @@ function SectionHeading({ id, children, first }: { id: string; children: string;
   );
 }
 
-export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled, onShowWelcome, onImport, onData }: Props) {
+export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInstalled, onShowWelcome, onImport, onData, onManageModels, onModelsChanged }: Props) {
   const [backends, setBackends] = useState<BackendConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolSetting[]>([]);
@@ -408,7 +411,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
                     : "Not indexed yet."}
               </Typography>
             </Stack>
-            <LlamaEngineSection />
+            <LlamaEngineSection onManage={onManageModels} onModelsChanged={onModelsChanged} />
             <BackendsSection backends={backends} onChange={setBackends} />
             <ReleaseSourcesSection />
             {saveError && (

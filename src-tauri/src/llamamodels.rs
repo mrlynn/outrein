@@ -25,7 +25,7 @@ use crate::disk;
 pub const HUB: &str = "https://huggingface.co";
 const GB: u64 = 1_000_000_000;
 pub const CANCELLED: &str = "cancelled";
-const STAGING: &str = ".downloads";
+pub(crate) const STAGING: &str = ".downloads";
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

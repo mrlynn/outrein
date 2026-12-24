@@ -145,18 +145,55 @@ pub fn presets(models: &[LocalModel], tables: &Path) -> Option<String> {
     (!out.is_empty()).then(|| format!("version = 1\n{out}"))
 }
 
-/// Deletes tables no remaining model uses: they are large, and nothing else
-/// in the app shows them.
-pub fn remove_unused(models: &[LocalModel], tables: &Path) {
-    let used: Vec<&str> = models
+/// Whether a download of this name is a table.
+pub fn is_table(name: &str) -> bool {
+    KNOWN.iter().any(|k| k.name == name)
+}
+
+/// The tables these models can't do without, by name.
+fn used(models: &[LocalModel]) -> Vec<&'static str> {
+    models
         .iter()
         .filter_map(|m| needs_table(&headers(m)).and_then(known_for))
         .map(|k| k.name)
-        .collect();
+        .collect()
+}
+
+/// Deletes tables no remaining model uses: they are large, and no use alone.
+pub fn remove_unused(models: &[LocalModel], tables: &Path) {
+    let used = used(models);
     for k in KNOWN.iter().filter(|k| !used.contains(&k.name)) {
         let _ = std::fs::remove_file(path_of(tables, k.name));
         crate::llamamodels::discard_partial(tables, k.name);
     }
+}
+
+/// Bytes of the tables that would go with the model called `name`.
+pub fn bytes_going_with(name: &str, models: &[LocalModel], tables: &Path) -> u64 {
+    let rest: Vec<LocalModel> = models.iter().filter(|m| m.name != name).cloned().collect();
+    let used = used(&rest);
+    KNOWN
+        .iter()
+        .filter(|k| !used.contains(&k.name))
+        .filter_map(|k| std::fs::metadata(path_of(tables, k.name)).ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// The tables on disk: name, size, and the models that use each.
+pub fn on_disk(models: &[LocalModel], tables: &Path) -> Vec<(&'static str, u64, Vec<String>)> {
+    KNOWN
+        .iter()
+        .filter_map(|k| {
+            let size = std::fs::metadata(path_of(tables, k.name)).ok()?.len();
+            let users = models
+                .iter()
+                .filter(|m| used(std::slice::from_ref(*m)).contains(&k.name))
+                .map(|m| m.name.clone())
+                .collect();
+            Some((k.name, size, users))
+        })
+        .collect()
 }
 
 /// Why a model didn't load, in words that say what to do.
@@ -304,6 +341,10 @@ mod tests {
                 table.display()
             )
         );
+        assert_eq!(bytes_going_with("q-whole", &d.models(), &d.tables()), 0);
+        assert_eq!(bytes_going_with("q-no-ple", &d.models(), &d.tables()), 5);
+        let kept = on_disk(&d.models(), &d.tables());
+        assert_eq!(kept, vec![(KNOWN[0].name, 5, vec!["q-no-ple".to_string()])]);
         remove_unused(&d.models(), &d.tables());
         assert!(table.exists());
         std::fs::remove_file(d.0.join("models/q-no-ple.gguf")).unwrap();
