@@ -4,7 +4,9 @@ import RefreshIcon from "@mui/icons-material/RefreshRounded";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   api,
+  formatBytes,
   type Capability,
+  type DownloadedExtra,
   type Explainer,
   type ExplorePage,
   type FingerprintPlan,
@@ -18,9 +20,11 @@ import {
   type MachineFacts,
   type ModelEntry,
   type ModelProfile,
+  type ModelRemoval,
   type LlamaModel,
 } from "../api";
-import { DeviceDetail, DeviceList, pickId, type DevicePick } from "../discover/DeviceList";
+import { DeleteModelDialog, type DeleteTarget } from "../discover/DeleteModel";
+import { DeviceDetail, DeviceList, deleteTarget, pickId, type DevicePick } from "../discover/DeviceList";
 import { HubRows } from "../discover/HubRows";
 import { ModelDetail } from "../discover/ModelDetail";
 import { ReleaseList } from "../discover/ReleaseList";
@@ -29,7 +33,7 @@ import { deviceBytes, deviceOf, filterRows } from "../discover/hub";
 import { CAPABILITIES } from "../discover/marks";
 import { markSeen, refreshReleases, seenAt, useReleases } from "../discover/releases";
 import { engineDownload } from "../ui/engineDownload";
-import { ErrorNote, formatBytes } from "./learn";
+import { ErrorNote } from "./learn";
 import { LineageGraph } from "./LineageGraph";
 import { ScreenFrame, TabBar } from "./frame";
 
@@ -56,7 +60,7 @@ interface Props {
   active?: boolean;
   fixturePage?: ExplorePage;
   fixtureHub?: HubPage;
-  fixtureDevice?: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts };
+  fixtureDevice?: { models: ModelEntry[]; scan: LocalScan; facts: MachineFacts; extras?: DownloadedExtra[]; removal?: ModelRemoval };
   /** Models the built-in engine holds, or null without an engine. */
   fixtureEngine?: LlamaModel[] | null;
   fixtureDetail?: ModelProfile;
@@ -71,6 +75,10 @@ interface Props {
   startOn?: Tab;
   /** Opens the first installed model, for the fingerprint lesson. */
   openInstalledToken?: number;
+  /** Changes to open On this Mac. */
+  openDeviceToken?: number;
+  /** Called after a model was added or deleted, so the model picker can refresh. */
+  onModelsChanged?: () => void;
   /** Changes to open Discover filtered to models that read images. */
   openVisionToken?: number;
   fixturePullError?: string;
@@ -102,6 +110,8 @@ export function ExploreView({
   startOn = "discover",
   openInstalledToken = 0,
   openVisionToken = 0,
+  openDeviceToken = 0,
+  onModelsChanged,
   fixturePullError,
   fixtureErrorOpen,
   openRelease,
@@ -126,6 +136,8 @@ export function ExploreView({
   const [models, setModels] = useState<ModelEntry[]>(fixtureDevice?.models ?? []);
   const [scan, setScan] = useState<LocalScan | null>(fixtureDevice?.scan ?? null);
   const [facts, setFacts] = useState<MachineFacts | null>(fixtureDevice?.facts ?? null);
+  const [extras, setExtras] = useState<DownloadedExtra[]>(fixtureDevice?.extras ?? []);
+  const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const [deviceError, setDeviceError] = useState<string | null>(null);
   const [devicePick, setDevicePick] = useState<string | null>(null);
 
@@ -147,6 +159,7 @@ export function ExploreView({
         (e: unknown) => setDeviceError(String(e)),
       ),
       api.machineFacts().then(setFacts, () => {}),
+      api.downloadedExtras().then(setExtras, () => {}),
     ]);
   }, [fixed]);
 
@@ -222,13 +235,19 @@ export function ExploreView({
     setCapabilities(["vision"]);
   }, [openVisionToken]);
 
+  useEffect(() => {
+    if (!openDeviceToken) return;
+    setDetailId(null);
+    setTab("device");
+  }, [openDeviceToken]);
+
   const bodyRef = useRef<HTMLDivElement>(null);
   const wide = useWide(bodyRef, 860);
   const { shown, tooBig } = useMemo(() => filterRows(hub?.rows ?? [], { fits: fitsOnly, capabilities }), [hub, fitsOnly, capabilities]);
   const device = useMemo(() => deviceOf(models, scan), [models, scan]);
   const budgetGb = hub?.budgetGb ?? page?.detectedVramGb ?? null;
 
-  const detail = (id: string, pane: boolean, onBack?: () => void) => (
+  const detail = (id: string, pane: boolean, onBack?: () => void, onDelete?: () => void) => (
     <ModelDetail
       key={id}
       id={id}
@@ -239,6 +258,7 @@ export function ExploreView({
       detectedGb={budgetGb}
       onBack={onBack}
       onChat={onChat}
+      onDelete={onDelete}
       onCompare={onCompare}
       currentModel={currentModel}
       onCompareWith={onCompareWith}
@@ -261,13 +281,24 @@ export function ExploreView({
   const picks: DevicePick[] = [
     ...device.ready.map((model) => ({ kind: "ready" as const, model })),
     ...[...device.found, ...device.blocked].map((model) => ({ kind: "found" as const, model })),
+    ...extras.map((model) => ({ kind: "extra" as const, model })),
   ];
   const chosen = picks.find((p) => pickId(p) === devicePick) ?? (wide ? picks[0] : undefined);
   const deviceDetail = chosen ? (
     chosen.kind === "ready" && chosen.model.backendId === "ollama" ? (
-      detail(chosen.model.key, true)
+      detail(chosen.model.key, true, undefined, () => setDeleting(deleteTarget(chosen)))
     ) : (
-      <DeviceDetail key={pickId(chosen)} pick={chosen} budgetGb={budgetGb} onChat={onChat} onAdopted={() => void loadDevice()} />
+      <DeviceDetail
+        key={pickId(chosen)}
+        pick={chosen}
+        budgetGb={budgetGb}
+        onChat={onChat}
+        onAdopted={() => {
+          void loadDevice();
+          onModelsChanged?.();
+        }}
+        onDelete={setDeleting}
+      />
     )
   ) : null;
 
@@ -280,14 +311,14 @@ export function ExploreView({
     }
   };
 
-  const bytes = deviceBytes(models, scan);
+  const bytes = deviceBytes(models, scan, extras);
   const stats = [
     facts?.memoryBytes ? `${Math.round(facts.memoryBytes / 1024 ** 3)} GB memory` : null,
     budgetGb && !hub?.budgetTypical ? `${Math.round(budgetGb)} GB for models` : null,
     bytes > 0 ? `${formatBytes(bytes)} of models on disk` : null,
     facts?.freeBytes ? `${formatBytes(facts.freeBytes)} free` : null,
   ].filter(Boolean);
-  const count = device.ready.length + device.found.length + device.blocked.length;
+  const count = device.ready.length + device.found.length + device.blocked.length + extras.length;
 
   return (
     <ScreenFrame
@@ -425,6 +456,7 @@ export function ExploreView({
                 list={
                   <DeviceList
                     device={device}
+                    extras={extras}
                     scan={scan}
                     query={query}
                     selected={chosen ? pickId(chosen) : null}
@@ -457,6 +489,16 @@ export function ExploreView({
           )}
         </Box>
       </Box>
+      <DeleteModelDialog
+        target={deleting}
+        fixture={fixtureDevice?.removal}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          setDevicePick(null);
+          void loadDevice();
+          onModelsChanged?.();
+        }}
+      />
     </ScreenFrame>
   );
 }

@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use crate::llamamodels::{
-    CANCELLED, Download, GgufRequest, HUB, Progress, final_path, is_installed, partial_bytes,
+    CANCELLED, Download, GgufRequest, HUB, Progress, STAGING, final_path, is_installed,
+    partial_bytes,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -75,6 +76,18 @@ impl Kind {
 
     pub fn is_here(self, data_dir: &Path) -> bool {
         is_installed(&self.folder(data_dir), &self.request())
+    }
+
+    /// What is on the disk of it: the model, and what a stopped download left.
+    pub fn on_disk(self, data_dir: &Path) -> Vec<PathBuf> {
+        let folder = self.folder(data_dir);
+        [
+            final_path(&folder, &self.request()),
+            folder.join(STAGING).join(self.name()),
+        ]
+        .into_iter()
+        .filter(|p| p.exists())
+        .collect()
     }
 
     /// Downloads it, or picks up where an earlier try stopped.

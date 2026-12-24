@@ -135,6 +135,8 @@ import { LessonsView } from "./components/LessonsView";
 import { RecipesGallery } from "./components/RecipesGallery";
 import { RecipeOverview } from "./components/RecipeOverview";
 import { RecipeBuilder } from "./components/RecipeBuilder";
+import { RecipeImportSheet } from "./components/RecipeImportSheet";
+import { exportRecipeFile, isRecipeSharePath, pathForDroppedRecipe, pickRecipeFile } from "./recipes/share";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
@@ -226,6 +228,7 @@ type CommandId =
   | "show-call"
   | "new-assistant"
   | "import-history"
+  | "import-recipe"
   | "back-up"
   | "restore-backup";
 
@@ -334,6 +337,7 @@ export default function App() {
   const [revealEnergy, setRevealEnergy] = useState(0);
   const [exploreToken, setExploreToken] = useState(0);
   const [exploreVisionToken, setExploreVisionToken] = useState(0);
+  const [exploreDeviceToken, setExploreDeviceToken] = useState(0);
   const [openRelease, setOpenRelease] = useState<{ token: number; id?: string }>({ token: 0 });
   const [showTicker, setShowTicker] = useState(tickerEnabled);
   const [releaseNotice, setReleaseNotice] = useState(noticeEnabled);
@@ -369,6 +373,10 @@ export default function App() {
     setSeen((cur) => (cur.includes(next) ? cur : [...cur, next]));
     setSection(next);
   }, []);
+  const manageModels = useCallback(() => {
+    setExploreDeviceToken((t) => t + 1);
+    go("explore");
+  }, [go]);
   const chrome = useChromeState();
   // Hiding Lab and learning while one of its sections is open returns to chat.
   // The model hub is always there.
@@ -429,6 +437,9 @@ export default function App() {
   };
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [recipeImportOpen, setRecipeImportOpen] = useState(false);
+  const [recipeImportPath, setRecipeImportPath] = useState<string | null>(null);
+  const recipeExportRef = useRef<{ id: string; name: string } | null>(null);
   const [dataFlow, setDataFlow] = useState<DataFlow | null>(null);
   const [dataReport, setDataReport] = useState<DataReport | null>(null);
   useEffect(() => {
@@ -1942,6 +1953,10 @@ export default function App() {
     "show-call": openListen,
     "new-assistant": () => setProfilesOpen({ start: "new" }),
     "import-history": () => setImportOpen(true),
+    "import-recipe": () => {
+      setRecipeImportPath(null);
+      setRecipeImportOpen(true);
+    },
     "back-up": () => setDataFlow("save"),
     "restore-backup": () => setDataFlow("restore"),
   };
@@ -1974,6 +1989,50 @@ export default function App() {
       unlisten.then((f) => f()).catch(() => {});
     };
   }, [fire]);
+
+  recipeExportRef.current = recipeOverview
+    ? { id: recipeOverview.id, name: recipeOverview.name }
+    : recipeEditor?.id
+      ? { id: recipeEditor.id, name: recipeEditor.document.name }
+      : null;
+
+  useEffect(() => {
+    const openPath = (path: string) => {
+      if (!isRecipeSharePath(path)) return;
+      setRecipeImportPath(path);
+      setRecipeImportOpen(true);
+    };
+    const onDrop = (e: DragEvent) => {
+      const file = e.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
+      if (!file) return;
+      const label = file.path || file.name;
+      if (!isRecipeSharePath(label)) return;
+      e.preventDefault();
+      void pathForDroppedRecipe(file).then((path) => {
+        if (path) openPath(path);
+      }).catch((err: unknown) => setError(String(err)));
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("dragover", onDragOver);
+    const unlisten = listen<string[]>("recipe-file-opened", (e) => {
+      const path = e.payload.find((item) => isRecipeSharePath(item));
+      if (path) openPath(path);
+    });
+    if (isTauri()) {
+      void api.takeOpenedRecipeFiles().then((paths) => {
+        const path = paths.find((item) => isRecipeSharePath(item));
+        if (path) openPath(path);
+      }).catch(() => {});
+    }
+    return () => {
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragover", onDragOver);
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, []);
 
   const status: BackendStatus = {
     modelCount: models.length,
@@ -2130,6 +2189,35 @@ export default function App() {
           void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
         },
       },
+      {
+        id: "a-import-recipe",
+        section: "Actions",
+        title: "Import recipe…",
+        icon: <BookIcon />,
+        keywords: "recipe import share file outrein-recipe",
+        run: () => {
+          setRecipeImportPath(null);
+          setRecipeImportOpen(true);
+        },
+      },
+      {
+        id: "a-export-recipe",
+        section: "Actions",
+        title: "Export recipe…",
+        icon: <BookIcon />,
+        keywords: "recipe export share file outrein-recipe",
+        run: () => {
+          const current = recipeExportRef.current;
+          if (!current) {
+            setRecipeRunsFor(null);
+            setRecipeOverview(null);
+            setRecipeEditor(null);
+            go("recipes");
+            return;
+          }
+          void exportRecipeFile(current.id, current.name).catch((e: unknown) => setError(String(e)));
+        },
+      },
       { id: "a-search", section: "Actions", title: "Search All Chats…", hint: "⇧⌘F", icon: <SearchIcon />, keywords: "find messages history archived", run: () => setSearchOpen(true) },
       { id: "a-import", section: "Actions", title: "Import from ChatGPT or Claude…", icon: <DownloadIcon />, keywords: "chatgpt claude export history migrate switch", run: () => setImportOpen(true) },
       { id: "a-back-up", section: "Actions", title: "Back up Outrein…", icon: <DownloadIcon />, keywords: "backup export save data move mac", run: () => setDataFlow("save") },
@@ -2151,6 +2239,7 @@ export default function App() {
       { id: "a-ws", section: "Actions", title: "Choose Workspace Folder…", icon: <FolderIcon />, keywords: "directory", run: chooseWorkspace },
       { id: "a-prof", section: "Actions", title: "Manage Assistants…", icon: <PersonIcon />, keywords: "profiles agent persona", run: () => setProfilesOpen({ start: null }) },
       { id: "a-refresh", section: "Actions", title: "Refresh Models", icon: <RefreshIcon />, run: loadModels },
+      { id: "a-models", section: "Actions", title: "Manage Models on This Mac…", icon: <DownloadIcon />, keywords: "delete remove uninstall downloaded models disk space free storage", run: manageModels },
       { id: "a-side", section: "Actions", title: sidebarOpen ? "Hide Sidebar" : "Show Sidebar", hint: "⌃⌘S", icon: <SidebarIcon />, run: () => setSidebarOpen((o) => !o) },
       ...(busy ? [{ id: "a-stop", section: "Actions", title: "Stop Generating", hint: "⌘.", icon: <StopIcon />, run: () => run.stop() }] : []),
       { id: "a-about", section: "Actions", title: "About Outrein", icon: <PersonIcon />, run: () => setAboutOpen(true) },
@@ -2905,6 +2994,8 @@ export default function App() {
               active={!learning && section === "explore"}
               openInstalledToken={exploreToken}
               openVisionToken={exploreVisionToken}
+              openDeviceToken={exploreDeviceToken}
+              onModelsChanged={() => void loadModels()}
               openRelease={openRelease}
               currentModel={model.endsWith("::") ? undefined : model}
               onChat={chatWith}
@@ -3002,6 +3093,9 @@ export default function App() {
                   setRecipeOverview(recipe);
                   setRecipeStarterId(null);
                 }}
+                onExport={recipeEditor.id ? () => {
+                  void exportRecipeFile(recipeEditor.id!, recipeEditor.document.name).catch((e: unknown) => setError(String(e)));
+                } : undefined}
               />
             ) : recipeOverview ? (
               <RecipeOverview
@@ -3081,6 +3175,13 @@ export default function App() {
                 onDelete={(recipe) => setRecipeDelete(recipe)}
                 onNew={() => {
                   void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
+                }}
+                onImport={() => {
+                  setRecipeImportPath(null);
+                  setRecipeImportOpen(true);
+                }}
+                onExport={(recipe) => {
+                  void exportRecipeFile(recipe.id, recipe.name).catch((e: unknown) => setError(String(e)));
                 }}
                 onEdit={(recipe) => {
                   void api.loadRecipeDocument(recipe.id).then((document) => {
@@ -3514,6 +3615,7 @@ export default function App() {
         onPick={setModel}
         onRefresh={loadModels}
         onMore={() => go("explore")}
+        onManage={manageModels}
       />
 
       <Menu
@@ -3868,6 +3970,11 @@ export default function App() {
           setSettingsOpen(false);
           setImportOpen(true);
         }}
+        onManageModels={() => {
+          setSettingsOpen(false);
+          manageModels();
+        }}
+        onModelsChanged={() => void loadModels()}
         onData={(flow) => {
           setSettingsOpen(false);
           setDataFlow(flow);
@@ -3886,6 +3993,29 @@ export default function App() {
         onModels={() => {
           closeDataReport();
           go("explore");
+        }}
+      />
+      <RecipeImportSheet
+        open={recipeImportOpen}
+        path={recipeImportPath}
+        onClose={() => {
+          setRecipeImportOpen(false);
+          setRecipeImportPath(null);
+        }}
+        onImported={(recipe) => {
+          setRecipeEpoch((n) => n + 1);
+          setRecipeRunsFor(null);
+          setRecipeEditor(null);
+          go("recipes");
+          void api.listRecipes().then((list) => {
+            const found = list.find((item) => item.id === recipe.id);
+            if (found) setRecipeOverview(found);
+          }).catch(() => {});
+        }}
+        api={{
+          pickFile: pickRecipeFile,
+          preview: (path) => api.previewRecipeFile(path),
+          install: (path, choice) => api.importRecipeFile(path, choice),
         }}
       />
       <ImportSheet

@@ -75,6 +75,7 @@ mod mentions;
 mod menu;
 mod menubar;
 mod modelhub;
+mod modelstore;
 mod news;
 mod nextstep;
 mod night;
@@ -99,6 +100,7 @@ mod ratchet_log;
 mod ratchet_project;
 mod recipe_builder;
 mod recipe_builtins;
+pub mod recipe_share;
 pub mod recipes;
 mod recommended;
 mod releases;
@@ -2327,26 +2329,12 @@ async fn cancel_image_setup(state: State<'_, AppState>) -> AppResult<()> {
     Ok(())
 }
 
-/// Deletes a downloaded model. If it was the default, the next installed one
-/// takes over.
 #[tauri::command]
 async fn delete_image_model(
     state: State<'_, AppState>,
     model_id: String,
 ) -> AppResult<imagegen::ImageGenSettings> {
-    state.image_engine.stop().await;
-    let root = state.image_engine.root();
-    imagemodels::delete(root, &model_id).map_err(AppError::Other)?;
-    let conn = state.db.lock().unwrap();
-    let mut settings = imagegen::load(&conn)?;
-    if settings.engine_model == model_id {
-        settings.engine_model = imagemodels::catalog()
-            .into_iter()
-            .find(|m| imagemodels::is_installed(root, &m.id))
-            .map(|m| m.id)
-            .unwrap_or_default();
-    }
-    imagegen::save(&conn, settings)
+    modelstore::delete_image(&state, &model_id).await
 }
 
 /// Stops the helper now, freeing its memory. It starts again when needed.
@@ -4617,12 +4605,28 @@ async fn engine_add_model(path: String) -> AppResult<String> {
     Ok(name)
 }
 
+/// What deleting a model would free, and who still uses it.
 #[tauri::command]
-async fn engine_remove_model(name: String) -> AppResult<()> {
-    let engine = llama()?;
-    engine.stop().await;
-    engine.remove_model(&name).map_err(AppError::Other)?;
-    engine.restart().await.map_err(AppError::Other)
+async fn model_removal(state: State<'_, AppState>, key: String) -> AppResult<modelstore::Removal> {
+    let places = model_places(&state)?;
+    modelstore::removal(&state, places, &key).await
+}
+
+/// Deletes a model of the built-in engine or of Ollama, by its key.
+#[tauri::command]
+async fn delete_model(state: State<'_, AppState>, key: String) -> AppResult<()> {
+    modelstore::delete(&state, &key).await
+}
+
+/// What else Outrein downloaded: see `modelstore::extras`.
+#[tauri::command(async)]
+fn downloaded_extras(state: State<'_, AppState>) -> Vec<modelstore::Extra> {
+    modelstore::extras(&state)
+}
+
+#[tauri::command]
+async fn delete_downloaded_extra(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    modelstore::delete_extra(&state, &id).await
 }
 
 #[derive(Clone, Serialize)]
@@ -4708,12 +4712,6 @@ fn engine_partial_bytes(request: llamamodels::GgufRequest) -> AppResult<u64> {
         &download_folder(llama()?, &request),
         &request,
     ))
-}
-
-#[tauri::command]
-fn engine_discard_download(name: String) -> AppResult<()> {
-    llamamodels::discard_partial(&llama()?.models_dir(), &name);
-    Ok(())
 }
 
 #[tauri::command]
@@ -4935,6 +4933,47 @@ fn rename_user_recipe(
 fn user_recipe_folder(state: State<'_, AppState>, id: String) -> AppResult<String> {
     recipes::user_recipe_folder(&state.data_dir, &id).map(|p| p.to_string_lossy().to_string())
 }
+
+#[tauri::command]
+fn export_recipe(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> AppResult<recipe_share::ShareManifest> {
+    recipe_share::export_recipe(&state.data_dir, None, &id, Path::new(&path))
+}
+
+#[tauri::command]
+fn preview_recipe_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<recipe_share::RecipeSharePreview> {
+    recipe_share::preview_file(&state.data_dir, Path::new(&path))
+}
+
+#[tauri::command]
+fn import_recipe_file(
+    state: State<'_, AppState>,
+    path: String,
+    choice: Option<recipe_share::CollisionChoice>,
+) -> AppResult<recipes::RecipeInfo> {
+    recipe_share::import_file(&state.data_dir, Path::new(&path), choice)
+}
+
+#[tauri::command]
+fn stash_recipe_file(name: String, bytes: Vec<u8>) -> AppResult<String> {
+    recipe_share::stash_bytes(&name, &bytes).map(|path| path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn take_opened_recipe_files(app: tauri::AppHandle) -> Vec<String> {
+    app.try_state::<OpenedRecipeFiles>()
+        .map(|state| std::mem::take(&mut *state.0.lock().unwrap()))
+        .unwrap_or_default()
+}
+
+/// Paths of `.outrein-recipe` files opened from Finder before the window was ready.
+struct OpenedRecipeFiles(Mutex<Vec<String>>);
 
 #[tauri::command]
 fn blank_recipe_document() -> recipe_builder::RecipeDocument {
@@ -7070,6 +7109,7 @@ pub fn run() {
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
+            app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
             computer::init(app.handle().clone());
@@ -7197,6 +7237,11 @@ pub fn run() {
             delete_user_recipe,
             rename_user_recipe,
             user_recipe_folder,
+            export_recipe,
+            preview_recipe_file,
+            import_recipe_file,
+            stash_recipe_file,
+            take_opened_recipe_files,
             blank_recipe_document,
             load_recipe_document,
             validate_recipe_document,
@@ -7274,12 +7319,14 @@ pub fn run() {
             system_ram,
             engine_status,
             engine_add_model,
-            engine_remove_model,
+            model_removal,
+            delete_model,
+            downloaded_extras,
+            delete_downloaded_extra,
             engine_restart,
             engine_download,
             engine_cancel_download,
             engine_partial_bytes,
-            engine_discard_download,
             scan_local_models,
             adopt_local_model,
             set_model_folder,
@@ -7636,6 +7683,23 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => quickask::show_main(app),
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            tauri::RunEvent::Opened { urls } => {
+                let files: Vec<String> = urls
+                    .into_iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .filter(|path| recipe_share::is_share_path(path))
+                    .map(|path| path.to_string_lossy().to_string())
+                    .collect();
+                if files.is_empty() {
+                    return;
+                }
+                if let Some(state) = app.try_state::<OpenedRecipeFiles>() {
+                    state.0.lock().unwrap().extend(files.clone());
+                }
+                let _ = app.emit("recipe-file-opened", files);
+                quickask::show_main(app);
+            }
             _ => {}
         });
 }

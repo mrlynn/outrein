@@ -1121,6 +1121,34 @@ impl Ollama {
         Ok(())
     }
 
+    /// Deletes a model. It is unloaded first, because its space isn't free
+    /// while it is still in memory.
+    pub async fn delete(&self, model: &str) -> AppResult<()> {
+        let body = serde_json::json!({ "model": model, "keep_alive": 0 });
+        let _ = self
+            .http
+            .post(format!("{}/api/generate", self.base_url))
+            .timeout(std::time::Duration::from_secs(10))
+            .json(&body)
+            .send()
+            .await;
+        let res = self
+            .http
+            .delete(format!("{}/api/delete", self.base_url))
+            .json(&serde_json::json!({ "model": model }))
+            .send()
+            .await?;
+        // Already gone is what was asked for.
+        if res.status().is_success() || res.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        let status = res.status();
+        let body = read_error_body(res, &AtomicBool::new(false)).await?;
+        Err(AppError::Other(format!(
+            "Ollama couldn't delete {model} ({status}): {body}"
+        )))
+    }
+
     /// Installed embedding models. Uses `/api/tags` capabilities when Ollama
     /// sends them, and `/api/show` for older servers that only name the model.
     pub async fn embedding_models(&self) -> AppResult<Vec<String>> {
@@ -2097,6 +2125,52 @@ mod tests {
         assert!(text.contains("not a GGUF build"), "{text}");
         assert!(text.contains("Details:"));
         assert!(text.contains("not compatible with llama.cpp"), "{text}");
+    }
+
+    /// Answers each request in turn with a status, and keeps what was asked.
+    async fn answering(
+        statuses: &'static [&'static str],
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for status in statuses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut req = String::new();
+                while !req.ends_with('}') {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "cut short: {req}");
+                    req.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                asked.push(req);
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+            asked
+        });
+        (url, asked)
+    }
+
+    #[tokio::test]
+    async fn delete_unloads_first_and_takes_gone_for_done() {
+        let (url, asked) = answering(&["200 OK", "200 OK"]).await;
+        Ollama::new(url).delete("gemma3:4b").await.unwrap();
+        let asked = asked.await.unwrap();
+        assert!(asked[0].starts_with("POST /api/generate"));
+        assert!(asked[0].contains(r#""keep_alive":0"#));
+        assert!(asked[1].starts_with("DELETE /api/delete"));
+        assert!(asked[1].contains(r#""model":"gemma3:4b""#));
+
+        let (url, _) = answering(&["404 Not Found", "404 Not Found"]).await;
+        Ollama::new(url).delete("gone").await.unwrap();
+        let (url, _) = answering(&["200 OK", "500 Internal Server Error"]).await;
+        let err = Ollama::new(url).delete("m").await.unwrap_err();
+        assert!(err.to_string().contains("couldn't delete m"), "{err}");
     }
 
     /// The chat POST carries keep_alive so a later step does not reload the model.

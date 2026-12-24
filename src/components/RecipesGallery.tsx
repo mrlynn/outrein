@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, IconButton, Menu, MenuItem, Typography } from "@mui/material";
 import LockIcon from "@mui/icons-material/LockOutlined";
 import AutoStoriesIcon from "@mui/icons-material/AutoStoriesOutlined";
@@ -46,6 +46,9 @@ export function RecipesGallery({
   onOpenFolder,
   onNew,
   onEdit,
+  onExport,
+  onImport,
+  openMenuFor,
 }: {
   recipes?: RecipeInfo[];
   runs?: RecipeRun[];
@@ -56,6 +59,10 @@ export function RecipesGallery({
   onOpenFolder?: (recipe: RecipeInfo) => void;
   onNew?: () => void;
   onEdit?: (recipe: RecipeInfo) => void;
+  onExport?: (recipe: RecipeInfo) => void;
+  onImport?: () => void;
+  /** Opens one card menu at once, for the preview. */
+  openMenuFor?: string;
 }) {
   const [recipes, setRecipes] = useState<RecipeInfo[]>(recipesProp ?? []);
   const [runs, setRuns] = useState<RecipeRun[]>(runsProp ?? []);
@@ -99,10 +106,19 @@ export function RecipesGallery({
       title="Recipes"
       subtitle="Guided projects that stay on this Mac. Open one to see the path, then begin."
       actions={
-        onNew ? (
-          <Button variant="contained" onClick={onNew} sx={{ textTransform: "none", borderRadius: "10px" }}>
-            New recipe
-          </Button>
+        onNew || onImport ? (
+          <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {onImport && (
+              <Button onClick={onImport} sx={{ textTransform: "none" }}>
+                Import recipe…
+              </Button>
+            )}
+            {onNew && (
+              <Button variant="contained" onClick={onNew} sx={{ textTransform: "none", borderRadius: "10px" }}>
+                New recipe
+              </Button>
+            )}
+          </Box>
         ) : undefined
       }
     >
@@ -158,6 +174,8 @@ export function RecipesGallery({
           onDelete={onDelete}
           onOpenFolder={onOpenFolder}
           onEdit={onEdit}
+          onExport={onExport}
+          openMenuFor={openMenuFor}
         />
       )}
       {showMine && (
@@ -169,6 +187,8 @@ export function RecipesGallery({
           onDelete={onDelete}
           onOpenFolder={onOpenFolder}
           onEdit={onEdit}
+          onExport={onExport}
+          openMenuFor={openMenuFor}
           empty="Make a recipe, or duplicate one to get a copy you can edit."
         />
       )}
@@ -184,6 +204,8 @@ function Shelf({
   onDelete,
   onOpenFolder,
   onEdit,
+  onExport,
+  openMenuFor,
   empty,
 }: {
   title: string;
@@ -193,6 +215,8 @@ function Shelf({
   onDelete?: (recipe: RecipeInfo) => void;
   onOpenFolder?: (recipe: RecipeInfo) => void;
   onEdit?: (recipe: RecipeInfo) => void;
+  onExport?: (recipe: RecipeInfo) => void;
+  openMenuFor?: string;
   empty?: string;
 }) {
   return (
@@ -211,6 +235,8 @@ function Shelf({
             onDelete={onDelete}
             onOpenFolder={onOpenFolder}
             onEdit={onEdit}
+            onExport={onExport}
+            openMenu={openMenuFor === recipe.id}
           />
         ))}
       </Box>
@@ -225,6 +251,8 @@ function RecipeCard({
   onDelete,
   onOpenFolder,
   onEdit,
+  onExport,
+  openMenu,
 }: {
   recipe: RecipeInfo;
   onOpen: (recipe: RecipeInfo) => void;
@@ -232,10 +260,17 @@ function RecipeCard({
   onDelete?: (recipe: RecipeInfo) => void;
   onOpenFolder?: (recipe: RecipeInfo) => void;
   onEdit?: (recipe: RecipeInfo) => void;
+  onExport?: (recipe: RecipeInfo) => void;
+  openMenu?: boolean;
 }) {
   const Icon = recipeIcon(recipe.icon);
   const stages = recipeStages(recipe);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const menuButton = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (openMenu && menuButton.current) setAnchor(menuButton.current);
+  }, [openMenu]);
   const yours = recipe.source === "user";
   const problem = recipe.problem?.trim();
 
@@ -295,6 +330,7 @@ function RecipeCard({
         </Box>
         {recipe.privacy.localOnly && <LockIcon sx={{ fontSize: 16, color: "var(--oh-label-3)", mt: 0.6 }} titleAccess="Stays on this Mac" />}
         <IconButton
+          ref={menuButton}
           aria-label={`Actions for ${recipe.name}`}
           size="small"
           onClick={(e) => setAnchor(e.currentTarget)}
@@ -319,6 +355,16 @@ function RecipeCard({
               }}
             >
               Duplicate
+            </MenuItem>
+          )}
+          {onExport && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                onExport(recipe);
+              }}
+            >
+              Export recipe…
             </MenuItem>
           )}
           {yours && onEdit && (

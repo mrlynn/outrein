@@ -102,7 +102,7 @@ pub struct View {
 }
 
 impl View {
-    fn new(id: impl Into<String>, kind: Kind, title: impl Into<String>) -> Self {
+    pub(crate) fn new(id: impl Into<String>, kind: Kind, title: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             kind,

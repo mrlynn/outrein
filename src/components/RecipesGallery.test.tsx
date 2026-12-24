@@ -72,4 +72,25 @@ describe("RecipesGallery", () => {
     await user.click(screen.getByRole("menuitem", { name: "Edit" }));
     expect(onEdit).toHaveBeenCalled();
   });
+
+  it("offers Export recipe on a card, including a built-in", async () => {
+    const user = userEvent.setup();
+    const onExport = vi.fn();
+    const onImport = vi.fn();
+    render(
+      <RecipesGallery
+        recipes={SAMPLE_GALLERY_RECIPES}
+        runs={[]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        onExport={onExport}
+        onImport={onImport}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Import recipe…" }));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Actions for Poetry Assistant" }));
+    await user.click(screen.getByRole("menuitem", { name: "Export recipe…" }));
+    expect(onExport).toHaveBeenCalledWith(SAMPLE_RECIPES[0]);
+  });
 });

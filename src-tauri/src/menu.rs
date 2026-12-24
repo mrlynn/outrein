@@ -52,6 +52,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
             Some("CmdOrCtrl+Shift+E"),
         )?,
         &item("import-history", "Import from ChatGPT or Claude…", None)?,
+        &item("import-recipe", "Import recipe…", None)?,
         &sep()?,
         &item("back-up", "Back Up Outrein…", None)?,
         &item("restore-backup", "Restore From a Backup…", None)?,

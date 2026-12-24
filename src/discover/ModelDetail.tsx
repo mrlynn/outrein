@@ -94,6 +94,7 @@ function PullErrorView({ raw, startOpen }: { raw: string; startOpen: boolean }) 
 export function ModelDetail({
   pane = false,
   onChat,
+  onDelete,
   fixtureEngine,
   id,
   active,
@@ -117,6 +118,8 @@ export function ModelDetail({
   pane?: boolean;
   /** Starts a chat with a model on this Mac, by its key. */
   onChat?: (key: string) => void;
+  /** Offers to delete the model, when it is one on this Mac. */
+  onDelete?: () => void;
   fixtureEngine?: LlamaModel[] | null;
   id: string;
   active: boolean;
@@ -278,9 +281,16 @@ export function ModelDetail({
           </Box>
 
           {localKey && onChat ? (
-            <Button variant="contained" onClick={() => onChat(localKey)} sx={{ mb: 3 }}>
-              Chat with it
-            </Button>
+            <Box sx={{ display: "flex", gap: 1, mb: 3 }}>
+              <Button variant="contained" onClick={() => onChat(localKey)}>
+                Chat with it
+              </Button>
+              {onDelete && (
+                <Button variant="outlined" color="error" onClick={onDelete}>
+                  Delete…
+                </Button>
+              )}
+            </Box>
           ) : (
             <VersionPicker
               profile={profile}

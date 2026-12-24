@@ -53,6 +53,7 @@ const COMMANDS: &[&str] = &[
     "kits",
     "listen",
     "import",
+    "recipe",
     "backup",
     "install-cli",
     "uninstall-cli",
@@ -601,6 +602,9 @@ enum Command {
     Listen(ListenCmd),
     /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
     Import(ImportCmd),
+    /// Export or import a recipe as one `.outrein-recipe` file.
+    #[command(subcommand)]
+    Recipe(RecipeCmd),
     /// Save everything Outrein keeps to one file, check such a file, or
     /// restore it. Models and saved keys stay out.
     #[command(subcommand)]
@@ -704,6 +708,25 @@ struct ImportCmd {
     /// Read the export and print the summary; write nothing.
     #[arg(long)]
     dry_run: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum RecipeCmd {
+    /// Write a recipe to one `.outrein-recipe` file.
+    Export { id: String, path: PathBuf },
+    /// Read a `.outrein-recipe` file and add it to your recipes. --dry-run writes nothing.
+    Import {
+        path: PathBuf,
+        /// Read the file and print the preview; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Replace a recipe you already own with the same id.
+        #[arg(long)]
+        replace: bool,
+        /// Keep the recipe already here and add this one with a new id.
+        #[arg(long)]
+        keep_both: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -1216,6 +1239,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Kits(_) => "kits",
         Command::Listen(_) => "listen",
         Command::Import(_) => "import",
+        Command::Recipe(_) => "recipe",
         Command::Backup(_) => "backup",
         Command::InstallCli { .. } => "install-cli",
         Command::UninstallCli => "uninstall-cli",
@@ -1305,6 +1329,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         Command::Import(cmd) => run_import(state, cmd),
+        Command::Recipe(cmd) => run_recipe(state, cmd),
         Command::Backup(cmd) => run_backup(state, cmd).await,
         // Handled in run_cli before the data opens; nothing to do here.
         Command::InstallCli { .. } | Command::UninstallCli => {
@@ -3204,6 +3229,40 @@ async fn run_plugins(state: &AppState, cmd: PluginsCmd) -> AppResult<Outcome> {
                 }),
                 result: serde_json::json!({ "runs": cfg.command, "args": cfg.args, "tools": tools, "stderr": stderr }),
             })
+        }
+    }
+}
+
+fn run_recipe(state: &AppState, cmd: RecipeCmd) -> AppResult<Outcome> {
+    match cmd {
+        RecipeCmd::Export { id, path } => {
+            let manifest = crate::recipe_share::export_recipe(&state.data_dir, None, &id, &path)?;
+            Outcome::plain(manifest)
+        }
+        RecipeCmd::Import {
+            path,
+            dry_run,
+            replace,
+            keep_both,
+        } => {
+            if dry_run {
+                let preview = crate::recipe_share::preview_file(&state.data_dir, &path)?;
+                return Outcome::plain(preview);
+            }
+            if replace && keep_both {
+                return Err(AppError::Other(
+                    "Pass --replace or --keep-both, not both.".into(),
+                ));
+            }
+            let choice = if replace {
+                Some(crate::recipe_share::CollisionChoice::Replace)
+            } else if keep_both {
+                Some(crate::recipe_share::CollisionChoice::KeepBoth)
+            } else {
+                None
+            };
+            let recipe = crate::recipe_share::import_file(&state.data_dir, &path, choice)?;
+            Outcome::plain(recipe)
         }
     }
 }
