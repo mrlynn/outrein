@@ -7,6 +7,7 @@ import type { BackupProgress, BackupSummary, DataReport, DataState } from "./bac
 import type { TokenLens } from "./tokens/lens";
 import type { CliStatus } from "./cli/status";
 import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipes/types";
+import type { CollisionChoice, RecipeSharePreview } from "./recipes/share";
 import type { RecipeDocument } from "./recipes/document";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
@@ -4093,6 +4094,12 @@ export const api = {
   deleteUserRecipe: (id: string) => invoke<void>("delete_user_recipe", { id }),
   renameUserRecipe: (id: string, name: string) => invoke<RecipeInfo>("rename_user_recipe", { id, name }),
   userRecipeFolder: (id: string) => invoke<string>("user_recipe_folder", { id }),
+  exportRecipe: (id: string, path: string) => invoke<{ formatVersion: number; recipeId: string; name: string; appVersion: string; createdAt: string }>("export_recipe", { id, path }),
+  previewRecipeFile: (path: string) => invoke<RecipeSharePreview>("preview_recipe_file", { path }),
+  importRecipeFile: (path: string, choice?: CollisionChoice | null) =>
+    invoke<RecipeInfo>("import_recipe_file", { path, choice: choice ?? null }),
+  stashRecipeFile: (name: string, bytes: number[]) => invoke<string>("stash_recipe_file", { name, bytes }),
+  takeOpenedRecipeFiles: () => invoke<string[]>("take_opened_recipe_files"),
   completeRecipeStage: (id: string) => invoke<RecipeRunView>("complete_recipe_stage", { id }),
   startRecipeRun: (recipeId: string, mode: "preview" | "full", params?: Record<string, unknown>, model?: string | null, workspace?: string | null) =>
     invoke<RecipeRunView>("start_recipe_run", { recipeId, mode, params: params ?? {}, model: model ?? null, workspace: workspace ?? null }),

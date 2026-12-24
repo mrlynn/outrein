@@ -483,7 +483,7 @@ fn copy_dir(from: &Path, to: &Path) -> AppResult<()> {
 }
 
 /// Write `src` over `dest` by renaming, so a crash leaves either the old folder or the new one.
-fn swap_into_place(src: &Path, dest: &Path) -> AppResult<()> {
+pub(crate) fn swap_into_place(src: &Path, dest: &Path) -> AppResult<()> {
     let parent = dest
         .parent()
         .ok_or_else(|| AppError::Other("recipe folder has no parent".into()))?;
@@ -512,7 +512,7 @@ fn swap_into_place(src: &Path, dest: &Path) -> AppResult<()> {
     }
 }
 
-fn leftover_temps(root: &Path) {
+pub(crate) fn leftover_temps(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };

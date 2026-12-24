@@ -71,6 +71,20 @@
       "../bench/lib/": "bench/lib/",
       "../bench/tasks/": "bench/tasks/"
     },
+    "fileAssociations": [
+      {
+        "ext": ["outrein-recipe"],
+        "name": "Outrein Recipe",
+        "description": "An Outrein recipe",
+        "mimeType": "application/vnd.outrein.recipe+zip",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.outrein.recipe",
+          "conformsTo": ["public.zip-archive", "public.data"]
+        }
+      }
+    ],
     "createUpdaterArtifacts": false
   },
   "plugins": {
