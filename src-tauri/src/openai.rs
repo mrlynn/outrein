@@ -100,6 +100,19 @@ fn capabilities(
     }
 }
 
+/// What the person reads when llama.cpp can't parse what a model wrote.
+pub const UNREADABLE_REPLY: &str = "The engine couldn't read the model's reply, most likely a garbled tool request. Nothing in it was run. Send the message again, or try another model.";
+
+/// llama.cpp reads tool calls out of the model's text with a grammar, and ends
+/// the request when the text doesn't fit it ("...does not match the expected
+/// peg-native format"). That is the model's slip, not the server's, so a run
+/// can ask again. The error reaches us from any server built on llama.cpp.
+fn unreadable_reply(error: &str) -> Option<AppError> {
+    error
+        .contains("The model produced output that does not match the expected")
+        .then(|| AppError::ToolProtocol(UNREADABLE_REPLY.into()))
+}
+
 #[derive(Deserialize, Debug)]
 struct StreamChunk {
     #[serde(default)]
@@ -125,6 +138,9 @@ struct StreamChoice {
 struct Delta {
     #[serde(default)]
     content: Option<String>,
+    /// The model's thinking, from servers that keep it apart (llama.cpp does).
+    #[serde(default)]
+    reasoning_content: Option<String>,
     #[serde(default)]
     tool_calls: Option<Vec<DeltaToolCall>>,
 }
@@ -535,6 +551,9 @@ impl OpenAiCompat {
                     let name = body["model"].as_str().unwrap_or_default();
                     return Err(AppError::Other(engine.explain_failed_load(name)));
                 }
+                if let Some(e) = unreadable_reply(&text) {
+                    return Err(e);
+                }
                 return Err(AppError::Other(format!("server returned {status}: {text}")));
             }
             break res;
@@ -574,13 +593,25 @@ impl OpenAiCompat {
                         .get("message")
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    return Err(AppError::Other(msg.unwrap_or_else(|| err.to_string())));
+                    let msg = msg.unwrap_or_else(|| err.to_string());
+                    return Err(unreadable_reply(&msg).unwrap_or(AppError::Other(msg)));
                 }
                 if let Some(u) = chunk.usage {
                     completion_tokens = u.completion_tokens.or(completion_tokens);
                     prompt_tokens = u.prompt_tokens.or(prompt_tokens);
                 }
                 for choice in chunk.choices {
+                    if let Some(thinking) = choice.delta.reasoning_content.filter(|t| !t.is_empty())
+                    {
+                        on_chunk(ChatChunk {
+                            message: Some(ChatMessage {
+                                role: "assistant".into(),
+                                thinking,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        })?;
+                    }
                     let text = choice.delta.content.filter(|t| !t.is_empty());
                     if check_protocol && let Some(text) = &text {
                         response_text.push_str(text);
@@ -749,7 +780,13 @@ fn to_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
                         })
                     })
                     .collect();
-                json!({ "role": "assistant", "content": m.content, "tool_calls": calls })
+                let mut out =
+                    json!({ "role": "assistant", "content": m.content, "tool_calls": calls });
+                // Only set for a server that sent it (see `replay_thoughts`).
+                if !m.thinking.is_empty() {
+                    out["reasoning_content"] = json!(m.thinking);
+                }
+                out
             }
             _ => match m.images.as_ref().filter(|i| !i.is_empty()) {
                 // OpenAI's vision format: text and images as content parts.
