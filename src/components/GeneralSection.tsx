@@ -348,8 +348,8 @@ export function GeneralSection({
         }}
         title="Notify me when a reply finishes in the background"
       >
-        Sends a macOS notification when a reply or agent run finishes while you are in another chat or another app.
-        The chat also gets a dot in the sidebar.
+        Sends a macOS notification when a reply, agent run, download, recipe, dream or other long task finishes
+        while the window is not focused. Clicking it opens the result. Outrein never brings itself forward on its own.
       </Setting>
       <Setting
         id="accent-switch-help"

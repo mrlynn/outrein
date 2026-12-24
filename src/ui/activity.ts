@@ -106,6 +106,7 @@ export function howLong(startedAt: number | null, at = Date.now()): string {
 export function opens(job: Job): boolean {
   switch (job.kind) {
     case "chat":
+    case "recipe":
     case "goal":
     case "call":
       return !!job.chatId;
@@ -118,10 +119,23 @@ export function opens(job: Job): boolean {
     case "quickAsk":
     case "index":
     case "listenDownload":
+    case "import":
       return false;
     case "prove":
       return !job.terminal;
-    default:
+    case "download":
+    case "imageDownload":
+    case "sleep":
+    case "lab":
+    case "bakeoff":
+    case "recall":
+    case "replay":
+    case "backup":
+    case "probes":
       return true;
+    default: {
+      const _never: never = job.kind;
+      return _never;
+    }
   }
 }

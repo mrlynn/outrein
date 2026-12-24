@@ -4,6 +4,7 @@ import type { SvgIconComponent } from "@mui/icons-material";
 import StopIcon from "@mui/icons-material/StopRounded";
 import ChatIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
 import GoalIcon from "@mui/icons-material/FlagOutlined";
+import RecipeIcon from "@mui/icons-material/AutoStoriesOutlined";
 import RatchetIcon from "@mui/icons-material/TrendingUpRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import CallIcon from "@mui/icons-material/MicNoneRounded";
@@ -20,6 +21,7 @@ import type { BackendStatus } from "./Sidebar";
 
 const ICONS: Record<Job["kind"], SvgIconComponent> = {
   chat: ChatIcon,
+  recipe: RecipeIcon,
   goal: GoalIcon,
   ratchet: RatchetIcon,
   sleep: MoonIcon,
@@ -40,6 +42,7 @@ const ICONS: Record<Job["kind"], SvgIconComponent> = {
   quickAsk: ChatIcon,
   replay: ReplayIcon,
   backup: BackupIcon,
+  import: BackupIcon,
 };
 
 const NOTE = { fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" } as const;

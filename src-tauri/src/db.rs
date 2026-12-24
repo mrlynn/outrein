@@ -912,6 +912,32 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_context_records_conversation ON context_records(conversation_id, created_at);
     "#,
+    // v52: activity history (activity_log.rs). Live jobs still come from
+    // activity.rs; this table keeps what finished, what a quit interrupted,
+    // and which finished items the person has already seen or cleared.
+    r#"
+    CREATE TABLE activity_log (
+        id          TEXT PRIMARY KEY,
+        kind        TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        detail      TEXT NOT NULL DEFAULT '',
+        model       TEXT,
+        project_id  TEXT,
+        chat_id     TEXT,
+        started_at  INTEGER NOT NULL,
+        ended_at    INTEGER,
+        state       TEXT NOT NULL,
+        outcome     TEXT,
+        summary     TEXT NOT NULL DEFAULT '',
+        reason      TEXT NOT NULL DEFAULT '',
+        can_retry   INTEGER NOT NULL DEFAULT 0,
+        seen        INTEGER NOT NULL DEFAULT 0,
+        cleared     INTEGER NOT NULL DEFAULT 0,
+        terminal    INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_activity_log_ended ON activity_log(ended_at DESC);
+    CREATE INDEX idx_activity_log_open ON activity_log(state, cleared);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

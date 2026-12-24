@@ -91,6 +91,9 @@ import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
+import { ActivityView } from "./components/ActivityView";
+import { QuitConfirm } from "./components/QuitConfirm";
+import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
 import { activity } from "./ui/activity";
 import { RUNNING_JOBS, RUNNING_LOADED } from "./ui/activityFixture";
 import { StaticFeatures } from "./features";
@@ -1957,6 +1960,9 @@ type Screen =
   | "running"
   | "running-one"
   | "running-none"
+  | "activity"
+  | "activity-failed"
+  | "activity-quit"
   | "attach"
   | "modes"
   | "agent-run"
@@ -2268,6 +2274,9 @@ function screenFromHash(): Screen {
     case "running":
     case "running-one":
     case "running-none":
+    case "activity":
+    case "activity-failed":
+    case "activity-quit":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2523,6 +2532,9 @@ function sectionFor(screen: Screen): Section {
     case "running":
     case "running-one":
     case "running-none":
+    case "activity":
+    case "activity-failed":
+    case "activity-quit":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2617,6 +2629,10 @@ function sectionFor(screen: Screen): Section {
     case "import-done":
     case "import-error":
     case "palette":
+    case "activity":
+    case "activity-failed":
+    case "activity-quit":
+      return "activity";
     case "running":
     case "running-one":
     case "running-none":
@@ -3257,6 +3273,7 @@ function PreviewScreens() {
           journalActive={screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           onOpenMemory={() => setScreen("memory-view")}
           memoryActive={screen === "memory-view" || screen === "memory-scope"}
+          activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -3279,7 +3296,7 @@ function PreviewScreens() {
           onLearn={() => setScreen("lessons")}
           learnActive={screen === "lessons" || screen === "lesson"}
           learnProgress={screen === "lessons" ? "1 of 6" : screen === "lesson" ? "0 of 6" : "1 of 6"}
-          onSection={(next) => setScreen(next === "explore" ? "explore" : next)}
+          onSection={(next) => setScreen(next === "explore" ? "explore" : next === "activity" ? "activity" : next)}
         />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -3593,6 +3610,20 @@ function PreviewScreens() {
             onOpenTraces={() => setScreen("runs")}
             onChooseWorkspace={() => {}}
           />
+        )}
+        {(screen === "activity" || screen === "activity-failed") && (
+          <ActivityView
+            fixture={screen === "activity-failed" ? { ...ACTIVITY_FEED, running: [], needs: [], done: ACTIVITY_FEED.done.filter((d) => d.outcome === "failed" || d.outcome === "interrupted") } : ACTIVITY_FEED}
+            onOpenJob={() => setScreen("chat")}
+            onOpenNeed={() => setScreen("chat")}
+            onOpenDone={() => setScreen("chat")}
+          />
+        )}
+        {screen === "activity-quit" && (
+          <>
+            <ActivityView fixture={ACTIVITY_FEED} onOpenJob={() => {}} onOpenNeed={() => {}} onOpenDone={() => {}} />
+            <QuitConfirm jobs={QUIT_JOBS} onStay={() => setScreen("activity")} onQuit={() => setScreen("activity")} />
+          </>
         )}
         {screen === "recipes" && (
           <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => setScreen("recipe-import-preview")} />

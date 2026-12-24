@@ -34,6 +34,8 @@ const STOP_CHECK: Duration = Duration::from_millis(500);
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     Chat,
+    /// A guided recipe run. It is a chat underneath, listed apart so Activity can filter it.
+    Recipe,
     Goal,
     Ratchet,
     Sleep,
@@ -61,6 +63,8 @@ pub enum Kind {
     Replay,
     /// Making, checking or restoring a backup.
     Backup,
+    /// Bringing chats in from a ChatGPT or Claude export.
+    Import,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +103,9 @@ pub struct View {
     /// Started by a command in a terminal, not in the window.
     pub terminal: bool,
     pub can_stop: bool,
+    /// The waiting tool, folder, branch or app ask, when one can be answered here.
+    #[serde(default)]
+    pub ask_id: Option<String>,
 }
 
 impl View {
@@ -118,6 +125,7 @@ impl View {
             state: State::Running,
             terminal: false,
             can_stop: false,
+            ask_id: None,
         }
     }
 }
@@ -293,6 +301,11 @@ impl Job {
             v.unit = Unit::Bytes;
         });
     }
+
+    /// The id Running now and Activity use for this job.
+    pub fn id(&self) -> String {
+        self.0.lock().unwrap().view.id.clone()
+    }
 }
 
 fn press_stop(job: &Shared) -> bool {
@@ -387,6 +400,12 @@ fn clear(dir: &Path, id: &str) {
     for ext in ["json", "part", "stop", "lock"] {
         let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}")));
     }
+}
+
+/// Whether a terminal job's lock is still held. Used when recovering history
+/// after a quit: a command that is still running is left alone.
+pub fn terminal_held(data_dir: &Path, id: &str) -> bool {
+    held(&dir(data_dir), id)
 }
 
 /// Whether the process that lists `id` is still there.
@@ -506,8 +525,18 @@ fn chats(state: &AppState) -> Vec<View> {
     running
         .into_iter()
         .map(|c| {
+            let recipe = crate::recipes::run_for_conversation(&state.db.lock().unwrap(), &c.id)
+                .ok()
+                .flatten()
+                .is_some();
             let goal = crate::goal::is_running(&c.id);
-            let kind = if goal { Kind::Goal } else { Kind::Chat };
+            let kind = if recipe {
+                Kind::Recipe
+            } else if goal {
+                Kind::Goal
+            } else {
+                Kind::Chat
+            };
             let mut v = View::new(format!("chat:{}", c.id), kind, c.title);
             if let Some(log) = state.trace_logs.lock().unwrap().get(&c.id) {
                 v.model = Some(log.model.clone());
@@ -517,6 +546,9 @@ fn chats(state: &AppState) -> Vec<View> {
             if let Some(ask) = asks.iter().find(|a| a.conversation_id == c.id) {
                 v.state = State::Waiting;
                 v.detail = ask.label.clone();
+                if !ask.call_id.is_empty() {
+                    v.ask_id = Some(ask.call_id.clone());
+                }
             } else if state
                 .running
                 .lock()
