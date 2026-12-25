@@ -9,7 +9,7 @@ import { AssistantBird } from "../art/AssistantBird";
 import { api, type ModelEntry, type Profile, type QuickEvent, type QuickMessage } from "../api";
 import { MessageBubble } from "./MessageBubble";
 import { StaticFeatures } from "../features";
-import { firstAtHome } from "../ui/place";
+import { chatModels, firstAtHome } from "../ui/place";
 
 export const PANEL_WIDTH = 680;
 const MAX_HEIGHT = 560;
@@ -96,8 +96,9 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture, assist
       return;
     }
     const [list, settings] = await Promise.all([api.listModels(), api.getQuickAsk()]);
-    setModels(list.models);
-    setPanelModel(pickModel(settings.model, list.models));
+    const usable = chatModels(list.models);
+    setModels(usable);
+    setPanelModel(pickModel(settings.model, usable));
   }, [modelsFixture]);
 
   // Assistants as they are now, and the one the menu bar asked for, if it did.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, FormControlLabel, MenuItem, Select, Switch, Typography } from "@mui/material";
 import { api, type ComputerUseSettings, type ComputerUseView, type ModelEntry, type ProbeSession } from "../api";
 import { bestPointer, canClick, describeCanClick } from "../ui/canClick";
+import { chatModels } from "../ui/place";
 
 interface Props {
   /** Fixed state for the preview and tests. Skips the backend. */
@@ -41,7 +42,7 @@ export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: 
     if (modelsFixture || fixture) return;
     api
       .listModels()
-      .then((list) => setModels(list.models))
+      .then((list) => setModels(chatModels(list.models)))
       .catch(() => setModels([]));
   }, [fixture, modelsFixture]);
   const [sessions, setSessions] = useState<ProbeSession[]>(sessionsFixture ?? []);

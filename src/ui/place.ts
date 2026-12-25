@@ -61,6 +61,11 @@ export const PLACE_SAYS: Record<Place, string> = {
   cloud: "Runs in the cloud. What you send, and any files it opens, leaves your computers.",
 };
 
+/** Models that can hold a conversation. Ones that turn text into numbers or speech are left out. */
+export function chatModels(models: ModelEntry[]): ModelEntry[] {
+  return models.filter((m) => m.capabilities?.chat !== false);
+}
+
 /** The model to fall back on when nobody chose one. Never one in the cloud: that has to be picked. */
 export function firstAtHome(models: ModelEntry[]): string {
   return models.find((m) => m.place !== "cloud")?.key ?? "";

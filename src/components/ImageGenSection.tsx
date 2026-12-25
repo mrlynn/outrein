@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Divider, FormControlLabel, Link, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
 import { api, type ImageBackend, type ImageEngineStatus, type ImageGenSettings, type ModelEntry } from "../api";
 import { builtinReady, ImageEngineSection } from "./ImageEngineSection";
+import { chatModels } from "../ui/place";
 
 export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   provider: "off",
@@ -76,7 +77,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture, engi
     if (modelsFixture) return;
     api
       .listModels()
-      .then((list) => setModels(list.models))
+      .then((list) => setModels(chatModels(list.models)))
       .catch(() => setModels([]));
   }, [modelsFixture]);
   const [settings, setSettings] = useState<ImageGenSettings>(fixture ?? IMAGE_GEN_DEFAULTS);
