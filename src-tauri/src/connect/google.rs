@@ -20,22 +20,30 @@ use crate::mcp::{McpManager, McpTool};
 pub struct Known {
     /// Who Outrein is there. Public by design.
     pub client_id: &'static str,
+    /// Google wants one. It is in every copy of the app, so it guards nothing.
+    /// Empty in a copy that was built without it, which can't sign in.
+    pub secret: &'static str,
     /// Asked for, and all needed.
     pub scopes: &'static [&'static str],
 }
 
 /// Outrein at Google, for Gmail and Drive.
-const CLIENT_ID: &str = "";
+const CLIENT_ID: &str = "410687536709-1apkuafm48upagkl1mvnth0rmbr3tn00.apps.googleusercontent.com";
+
+/// See `google_secret` in build.rs.
+const SECRET: &str = env!("OUTREIN_GOOGLE_SECRET");
 
 /// Reads, drafts, sends, labels and moves to the trash. Can't delete for good.
 pub const GMAIL: Known = Known {
     client_id: CLIENT_ID,
+    secret: SECRET,
     scopes: &["https://www.googleapis.com/auth/gmail.modify"],
 };
 
 /// Reads everything, and changes only files Outrein made.
 pub const DRIVE: Known = Known {
     client_id: CLIENT_ID,
+    secret: SECRET,
     scopes: &[
         "https://www.googleapis.com/auth/drive.readonly",
         "https://www.googleapis.com/auth/drive.file",

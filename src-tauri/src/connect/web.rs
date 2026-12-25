@@ -16,7 +16,7 @@ use std::sync::{LazyLock, Mutex};
 use async_trait::async_trait;
 use rmcp::transport::auth::{
     AuthClient, AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
-    CredentialStore, StoredCredentials,
+    CredentialStore, OAuthClientConfig, StoredCredentials,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -442,7 +442,8 @@ pub async fn start_all(state: &AppState) {
             let conn = state.db.lock().unwrap();
             view(&conn, &state.mcp).unwrap_or_default()
         };
-        for (app, now) in WEB_APPS.iter().zip(all) {
+        for now in all {
+            let Ok(app) = by_id(now.app) else { continue };
             if now.on && !now.ready && !now.signed_out {
                 let _ = state.mcp.start(&app.server()).await;
             }
@@ -473,6 +474,7 @@ pub fn view(conn: &Connection, mcp: &McpManager) -> AppResult<Vec<WebView>> {
     let on = load(conn)?;
     Ok(WEB_APPS
         .iter()
+        .filter(|a| a.known.as_ref().is_none_or(|k| !k.secret.is_empty()))
         .map(|a| {
             let on = on.iter().any(|id| id == a.id);
             let status = mcp.status(&a.server_id());
@@ -627,6 +629,16 @@ pub async fn client(
     name: &str,
     url: &str,
 ) -> AppResult<AuthClient<reqwest::Client>> {
+    let known = of_server(server_id).and_then(|app| app.known.as_ref());
+    client_as(server_id, name, url, known).await
+}
+
+async fn client_as(
+    server_id: &str,
+    name: &str,
+    url: &str,
+    known: Option<&Known>,
+) -> AppResult<AuthClient<reqwest::Client>> {
     let again = || AppError::Other(format!("{name} {SIGN_IN_AGAIN}"));
     let explain = |e: AuthError| match e {
         AuthError::AuthorizationRequired
@@ -640,6 +652,12 @@ pub async fn client(
     let mut manager = manager(server_id, url).await.map_err(explain)?;
     if !manager.initialize_from_store().await.map_err(explain)? {
         return Err(again());
+    }
+    if let Some(known) = known {
+        // What is saved doesn't have the secret, and a renewal needs it.
+        let config = OAuthClientConfig::new(known.client_id, "http://localhost")
+            .with_client_secret(known.secret);
+        manager.configure_client(config).map_err(explain)?;
     }
     manager.get_access_token().await.map_err(explain)?;
     Ok(AuthClient::new(reqwest::Client::new(), manager))
@@ -695,6 +713,7 @@ async fn sign_in(
     let request = match known {
         Some(known) => request
             .with_preregistered_client(known.client_id)
+            .with_client_secret(known.secret)
             .with_scopes(known.scopes.iter().copied()),
         None => request.with_initial_scope_selection(),
     };
@@ -774,6 +793,8 @@ mod tests {
         chosen: u32,
         /// What the person ticked, when that is not all of it.
         ticked: Option<&'static str>,
+        /// Keys only go to an app that shows its secret, as at Google.
+        wants_secret: bool,
         /// Where keys come from.
         key_path: &'static str,
     }
@@ -833,6 +854,9 @@ mod tests {
                 }
                 "/installations" => ok(json!({ "total_count": self.chosen })),
                 "/token" if self.revoked => (400, r#"{"error":"invalid_grant"}"#.into()),
+                "/token" if self.wants_secret && !bearer.starts_with("Basic ") => {
+                    (400, r#"{"error":"invalid_request"}"#.into())
+                }
                 "/token" => {
                     self.keys += 1;
                     let mut key = json!({
@@ -980,6 +1004,7 @@ mod tests {
         let url = format!("{base}/mcp");
         let known = Known {
             client_id: "outrein-1",
+            secret: "s3cret",
             scopes: &["default"],
         };
         let account = secrets::mcp_account("test:known");
@@ -1003,6 +1028,16 @@ mod tests {
         let seen = app.lock().unwrap().seen.join("\n");
         assert!(!seen.contains("/register"), "{seen}");
         assert!(secrets::get(&account).unwrap().contains("outrein-1"));
+
+        // The fake one refuses a sign-in or a renewal without the secret.
+        app.lock().unwrap().wants_secret = true;
+        let mut saved: Value = serde_json::from_str(&secrets::get(&account).unwrap()).unwrap();
+        saved["token_received_at"] = json!(1);
+        secrets::set(&account, &saved.to_string()).unwrap();
+        assert!(client_as("test:known", "Gmail", &url, None).await.is_err());
+        client_as("test:known", "Gmail", &url, Some(&known))
+            .await
+            .unwrap();
         secrets::delete(&account);
     }
 
@@ -1177,6 +1212,10 @@ mod tests {
         assert!(!on.contains(&"linear".to_string()), "{on:?}");
         assert_eq!(on.len(), WEB_APPS.len() - 1);
         let all = view(&conn, &McpManager::default()).unwrap();
+        let shown = |id| all.iter().any(|a| a.app == id);
+        assert!(shown("notion"));
+        assert_eq!(shown("gmail"), !google::GMAIL.secret.is_empty());
+        let on: Vec<_> = on.iter().filter(|id| shown(id.as_str())).collect();
         assert_eq!(all.iter().filter(|a| a.on).count(), on.len());
         assert!(all.iter().all(|a| !a.ready && !a.signed_out));
     }
