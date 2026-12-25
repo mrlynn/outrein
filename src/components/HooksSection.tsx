@@ -27,7 +27,7 @@ import {
   type ModelEntry,
   type NextStepSettings,
 } from "../api";
-import { chatModels } from "../ui/place";
+import { CloudTag, moreItem, pickOr, useChatModels, useMoreModels } from "./MoreModels";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -71,7 +71,8 @@ interface Props {
 export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixture }: Props) {
   const [settings, setSettings] = useState<HookSettings>(fixture ?? { enabled: true, hooks: [] });
   const [nextStep, setNextStep] = useState<NextStepSettings>(nextStepFixture ?? { enabled: false, model: "" });
-  const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
+  const models = useChatModels(modelsFixture);
+  const more = useMoreModels();
   const [event, setEvent] = useState<HookEvent>("preToolUse");
   const [matcher, setMatcher] = useState("run_shell");
   const [command, setCommand] = useState("");
@@ -88,13 +89,6 @@ export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixtur
     api.getNextStepSettings().then(setNextStep).catch(() => undefined);
   }, [nextStepFixture]);
 
-  useEffect(() => {
-    if (modelsFixture) return;
-    api
-      .listModels()
-      .then((list) => setModels(chatModels(list.models)))
-      .catch(() => setModels([]));
-  }, [modelsFixture]);
 
   const saveNextStep = async (next: NextStepSettings) => {
     setNextStep(next);
@@ -203,7 +197,7 @@ export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixtur
             value={nextStep.model}
             displayEmpty
             disabled={!nextStep.enabled}
-            onChange={(e) => void saveNextStep({ ...nextStep, model: e.target.value })}
+            onChange={pickOr(more, (model) => void saveNextStep({ ...nextStep, model }))}
             inputProps={{ "aria-label": "Model for next-step suggestions" }}
             sx={{ minWidth: 220 }}
           >
@@ -215,8 +209,10 @@ export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixtur
               <MenuItem key={m.key} value={m.key}>
                 {m.name}
                 {m.backendName ? ` · ${m.backendName}` : ""}
+                <CloudTag model={m} />
               </MenuItem>
             ))}
+            {moreItem(more)}
           </Select>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>

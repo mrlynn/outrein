@@ -78,6 +78,13 @@ pub struct Model {
     pub completion: f64,
 }
 
+/// Dollars for a million tokens, read and written.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Price {
+    pub prompt: f64,
+    pub completion: f64,
+}
+
 impl Model {
     pub fn info(&self) -> crate::ollama::ModelInfo {
         crate::ollama::ModelInfo {
@@ -90,6 +97,10 @@ impl Model {
                 model_type: None,
                 context_length: self.context,
             },
+            price: Some(Price {
+                prompt: self.prompt,
+                completion: self.completion,
+            }),
             ..Default::default()
         }
     }

@@ -46,6 +46,10 @@ export interface ModelEntry {
   place?: "thisMac" | "network" | "cloud";
   /** Why Auto leaves it alone: it runs on another computer, or in Ollama's cloud. */
   away?: "server" | "cloud" | null;
+  /** False when work that goes on without the person refuses it. */
+  unattended?: boolean;
+  /** Dollars for a million tokens, read and written, from a provider that charges. */
+  price?: { prompt: number; completion: number } | null;
 }
 
 export interface RuntimeSettings {

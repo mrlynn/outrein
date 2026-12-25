@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Chip, FormControlLabel, MenuItem, Select, Switch, Typography } from "@mui/material";
 import { api, type ComputerUseSettings, type ComputerUseView, type ModelEntry, type ProbeSession } from "../api";
 import { bestPointer, canClick, describeCanClick } from "../ui/canClick";
-import { chatModels } from "../ui/place";
+import { CloudTag, moreItem, pickOr, useChatModels, useMoreModels } from "./MoreModels";
+
+/** One list, so the preview doesn't read it over and over. */
+const NONE: ModelEntry[] = [];
 
 interface Props {
   /** Fixed state for the preview and tests. Skips the backend. */
@@ -36,15 +39,9 @@ const OFF: ComputerUseView = {
  */
 export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: Props) {
   const [view, setView] = useState<ComputerUseView>(fixture ?? OFF);
-  const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
+  const models = useChatModels(modelsFixture ?? (fixture && NONE));
+  const more = useMoreModels();
 
-  useEffect(() => {
-    if (modelsFixture || fixture) return;
-    api
-      .listModels()
-      .then((list) => setModels(chatModels(list.models)))
-      .catch(() => setModels([]));
-  }, [fixture, modelsFixture]);
   const [sessions, setSessions] = useState<ProbeSession[]>(sessionsFixture ?? []);
   useEffect(() => {
     if (sessionsFixture || fixture) return;
@@ -268,7 +265,7 @@ export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: 
                   size="small"
                   displayEmpty
                   value={settings.pointer}
-                  onChange={(e) => void change({ ...settings, pointer: e.target.value })}
+                  onChange={pickOr(more, (pointer) => void change({ ...settings, pointer }))}
                   inputProps={{ "aria-label": "Pointer model" }}
                   sx={{ minWidth: 260 }}
                 >
@@ -285,9 +282,11 @@ export function ComputerUseSection({ fixture, modelsFixture, sessionsFixture }: 
                           {score ? describeCanClick(score) : m.backendName}
                           {best?.model === m.key ? " · best tested" : ""}
                         </Box>
+                        <CloudTag model={m} />
                       </MenuItem>
                     );
                   })}
+                  {moreItem(more)}
                 </Select>
                 {settings.pointer && (
                   <Select

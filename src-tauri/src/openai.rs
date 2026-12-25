@@ -531,6 +531,7 @@ impl OpenAiCompat {
                     loaded: status.map_or(in_memory, |s| s.loaded),
                     capabilities: caps,
                     cloud: false,
+                    price: None,
                 })
             })
             .collect();

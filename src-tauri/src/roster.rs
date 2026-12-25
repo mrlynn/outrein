@@ -277,6 +277,8 @@ mod tests {
             capabilities: Default::default(),
             place: crate::place::Place::ThisMac,
             away: None,
+            unattended: true,
+            price: None,
         }
     }
 

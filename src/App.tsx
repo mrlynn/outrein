@@ -161,7 +161,7 @@ import { FilesPane } from "./components/ArtifactPanel";
 import { PluginPanelPane } from "./components/PluginPanelPane";
 import { ArtifactContext } from "./render/CodeBlock";
 import { baseName, chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
-import type { LibraryItem, PanelEntry } from "./api";
+import type { BackendConfig, LibraryItem, PanelEntry } from "./api";
 import { useAgentRun } from "./useAgentRun";
 import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
@@ -169,6 +169,8 @@ import { rankVisionCandidates } from "./ui/vision";
 import { dollars } from "./ui/dollars";
 import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
 import { chatModels, firstAtHome, placeLabel, rememberPlaces } from "./ui/place";
+import { MoreModelsProvider } from "./components/MoreModels";
+import { shortPrice } from "./ui/cloudPrice";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
 /** Waits before asking again for the models of servers that didn't answer, in milliseconds. */
@@ -559,6 +561,8 @@ export default function App() {
     void api.contextChips(selectedId).then(setContextChips).catch(() => setContextChips([]));
   }, [selectedId, run.messages.length, busy]);
 
+  /** The cloud account the person connected, whose other models every list can add from. */
+  const [cloudServer, setCloudServer] = useState<BackendConfig | null>(null);
   /** The model check under way or due, so a newer one replaces it. */
   const modelCheck = useRef<{ id: number; timer?: number; at: number; missing: boolean }>({ id: 0, at: 0, missing: false });
   /** Asks the servers for their models. `again` counts the times it asked by itself. */
@@ -579,7 +583,10 @@ export default function App() {
       api
         .listBackends()
         // The built-in engine always answers, so it isn't a server the welcome found.
-        .then((b) => setBackendNames(b.filter((x) => x.enabled && x.kind !== "engine").map((x) => x.name)))
+        .then((b) => {
+          setBackendNames(b.filter((x) => x.enabled && x.kind !== "engine").map((x) => x.name));
+          setCloudServer(b.find((x) => x.enabled && x.hosted) ?? null);
+        })
         .catch(() => {});
       installed.current = list;
       rememberPlaces(list);
@@ -2645,7 +2652,7 @@ export default function App() {
         id: `m-${m.key}`,
         section: "Models",
         title: `Use ${m.name}`,
-        hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName, placeLabel(m)].filter(Boolean).join(" · "),
+        hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName, placeLabel(m), shortPrice(m)].filter(Boolean).join(" · "),
         icon: m.key === model ? <CheckIcon /> : <MemoryIcon />,
         keywords: m.backendName,
         run: () => pickModel(m.key),
@@ -3021,6 +3028,7 @@ export default function App() {
   ];
 
   return (
+    <MoreModelsProvider server={cloudServer} onAdded={loadModels}>
     <Box sx={{ display: "flex", height: "100vh", position: "relative" }}>
       {welcome && (
         <FirstRun
@@ -4490,5 +4498,6 @@ export default function App() {
         }}
       />
     </Box>
+    </MoreModelsProvider>
   );
 }

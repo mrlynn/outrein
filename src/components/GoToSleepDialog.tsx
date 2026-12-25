@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -16,7 +16,7 @@ import {
 } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import type { ModelEntry, SleepSettings, StartSleep } from "../api";
-import { firstAtHome } from "../ui/place";
+import { firstAtHome, worksAlone } from "../ui/place";
 
 interface Props {
   open: boolean;
@@ -39,7 +39,9 @@ const LENGTHS = [
 ];
 
 /** Picks the model and how long to sleep, then puts Outrein to sleep. */
-export function GoToSleepDialog({ open, models, settings, running, firstNight, onClose, onSleep }: Props) {
+export function GoToSleepDialog({ open, models: all, settings, running, firstNight, onClose, onSleep }: Props) {
+  // Sleep goes on without the person, so a model that charges is refused.
+  const models = useMemo(() => worksAlone(all), [all]);
   const [model, setModel] = useState("");
   const [minutes, setMinutes] = useState(60);
   const [force, setForce] = useState(false);

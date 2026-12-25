@@ -719,6 +719,9 @@ pub struct ModelInfo {
     /// Ollama lists it here but runs it on another host.
     #[serde(default)]
     pub cloud: bool,
+    /// What a connected provider charges.
+    #[serde(default)]
+    pub price: Option<crate::hosted::Price>,
 }
 
 #[derive(Deserialize)]
@@ -1024,6 +1027,7 @@ impl Ollama {
                 modified_at: m.modified_at,
                 capabilities: advertised(&m.capabilities),
                 loaded: false,
+                price: None,
             })
             .collect())
     }

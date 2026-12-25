@@ -56,7 +56,8 @@ import { GOAL_CHAT, GOAL_PASSED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/f
 import { HooksSection } from "./components/HooksSection";
 import { FoldersSection } from "./components/FoldersSection";
 import { CloudSection } from "./components/CloudSection";
-import { CLOUD_CONNECTED, CLOUD_OFF } from "./ui/cloudFixture";
+import { CLOUD_CATALOG, CLOUD_CONNECTED, CLOUD_ENTRIES, CLOUD_OFF, CLOUD_SERVER } from "./ui/cloudFixture";
+import { Chooser, MoreModelsProvider } from "./components/MoreModels";
 import { LlamaEngineSection } from "./components/LlamaEngineSection";
 import { BackendsSection } from "./components/BackendsSection";
 import { WebSearchSection } from "./components/WebSearchSection";
@@ -2128,6 +2129,8 @@ type Screen =
   | "handoff-either"
   | "cloud-connect"
   | "cloud-connected"
+  | "cloud-models"
+  | "cloud-menu"
   | "auto"
   | "auto-loading"
   | "auto-menu"
@@ -2397,6 +2400,8 @@ function screenFromHash(): Screen {
     case "engine":
     case "cloud-connect":
     case "cloud-connected":
+    case "cloud-models":
+    case "cloud-menu":
     case "runs-subagent":
     case "tokens":
     case "tokens-popover":
@@ -2682,6 +2687,8 @@ function sectionFor(screen: Screen): Section {
     case "engine":
     case "cloud-connect":
     case "cloud-connected":
+    case "cloud-models":
+    case "cloud-menu":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -3337,9 +3344,13 @@ function HomeScreen() {
   );
   const which = new URLSearchParams(window.location.search).get("greet");
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
+  // `?cloud=1` has a cloud account connected.
+  const cloud = params.get("cloud") === "1";
   return (
     <>
-    <AssistantSheet open={!!sheet} start={sheet?.start} startTab={sheet?.tab} models={SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
+    <MoreModelsProvider server={cloud ? CLOUD_SERVER : null} onAdded={async () => {}}>
+    <AssistantSheet open={!!sheet} start={sheet?.start} startTab={sheet?.tab} models={cloud ? [...SHEET_MODELS, ...CLOUD_ENTRIES] : SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
+    </MoreModelsProvider>
     <HomeView
       desk={{
         projects: PREVIEW_PROJECTS, chats: PROJECT_SIDEBAR_CHATS,
@@ -3649,6 +3660,12 @@ function PreviewScreens() {
               <CloudSection fixture={[screen === "cloud-connect" ? CLOUD_OFF : CLOUD_CONNECTED]} />
             </Box>
           </ScreenFrame>
+        )}
+        {screen === "cloud-models" && <Chooser open server={CLOUD_SERVER} fixture={CLOUD_CATALOG} onChoose={async () => {}} onClose={() => {}} />}
+        {screen === "cloud-menu" && (
+          <MoreModelsProvider server={CLOUD_SERVER} onAdded={async () => {}}>
+            <ModelMenu anchor={document.body} models={[...MODELS, ...CLOUD_ENTRIES]} value={MODELS[0].key} onClose={() => {}} onPick={() => {}} onRefresh={() => {}} onMore={() => {}} onManage={() => {}} />
+          </MoreModelsProvider>
         )}
         {screen === "handoff-stuck" && <AgentRunScreen live={false} stuck handoff={STUCK_HANDOFF} />}
         {screen === "self-check" && <AgentRunScreen live={false} checked />}
