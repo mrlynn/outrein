@@ -8,11 +8,12 @@ import { SectionHeader } from "./design";
 import { TabBar } from "./frame";
 import { RecipeStageProgress } from "./RecipeStageProgress";
 import { api } from "../api";
-import { inProgressRuns, plainStageLabel, recipeDuration, recipeOrigin, recipeStages, recipeSummary } from "../recipes/guide";
+import { inProgressRuns, plainStageLabel, recipeDuration, recipeIsBuiltin, recipeOrigin, recipeStages, recipeSummary } from "../recipes/guide";
 import type { RecipeInfo, RecipeRun } from "../recipes/types";
 import { RecipeShared, type RecipeGalleryApi } from "./RecipeShared";
 import type { GalleryEntry, GalleryFetch } from "../recipes/gallery";
 import { recipeIcon } from "../recipes/icons";
+import { cssVar, typeScale } from "../design/tokens";
 
 export { recipeIcon };
 
@@ -38,6 +39,11 @@ export function RecipesGallery({
   sharedTab,
   onOpenShared,
   openMenuFor,
+  onDeleteRun,
+  onHide,
+  onUnhide,
+  hiddenIds: hiddenProp,
+  showHidden: showHiddenProp,
 }: {
   recipes?: RecipeInfo[];
   runs?: RecipeRun[];
@@ -59,12 +65,20 @@ export function RecipesGallery({
   onOpenShared?: (entry: GalleryEntry, path?: string) => void;
   /** Opens one card menu at once, for the preview. */
   openMenuFor?: string;
+  onDeleteRun?: (run: RecipeRun) => void;
+  onHide?: (recipe: RecipeInfo) => void;
+  onUnhide?: (recipe: RecipeInfo) => void;
+  hiddenIds?: string[];
+  showHidden?: boolean;
 }) {
   const [recipes, setRecipes] = useState<RecipeInfo[]>(recipesProp ?? []);
   const [runs, setRuns] = useState<RecipeRun[]>(runsProp ?? []);
+  const [hiddenIds, setHiddenIds] = useState<string[]>(hiddenProp ?? []);
+  const [showHidden, setShowHidden] = useState(!!showHiddenProp);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ShelfFilter>("all");
   const [tab, setTab] = useState<GalleryTab>(sharedTab ? "shared" : "yours");
+  const [runMenu, setRunMenu] = useState<{ run: RecipeRun; anchor: HTMLElement } | null>(null);
 
   useEffect(() => {
     if (recipesProp) return;
@@ -76,13 +90,27 @@ export function RecipesGallery({
       .listRecipeRuns()
       .then(setRuns)
       .catch(() => {});
+    api
+      .listHiddenRecipes()
+      .then(setHiddenIds)
+      .catch(() => {});
   }, [recipesProp]);
 
   useEffect(() => {
     if (recipesProp) setRecipes(recipesProp);
   }, [recipesProp]);
 
-  const builtins = recipes.filter((r) => r.source !== "user" && r.source !== "project");
+  useEffect(() => {
+    if (hiddenProp) setHiddenIds(hiddenProp);
+  }, [hiddenProp]);
+
+  useEffect(() => {
+    if (showHiddenProp != null) setShowHidden(showHiddenProp);
+  }, [showHiddenProp]);
+
+  const hidden = new Set(hiddenIds);
+  const builtins = recipes.filter((r) => recipeIsBuiltin(r) && (showHidden || !hidden.has(r.id)));
+  const hiddenCount = recipes.filter((r) => recipeIsBuiltin(r) && hidden.has(r.id)).length;
   const mine = recipes.filter((r) => r.source === "user" || r.source === "project");
   const active = inProgressRuns(runs);
   const showBuiltins = filter !== "yours";
@@ -168,10 +196,39 @@ export function RecipesGallery({
                   <Button variant="contained" onClick={() => onResume(run)} sx={{ textTransform: "none", borderRadius: "10px" }}>
                     Resume
                   </Button>
+                  {onDeleteRun && (
+                    <IconButton
+                      aria-label={`Actions for ${run.title}`}
+                      size="small"
+                      onClick={(e) => setRunMenu({ run, anchor: e.currentTarget })}
+                    >
+                      <MoreHorizIcon fontSize="small" />
+                    </IconButton>
+                  )}
                 </Box>
               );
             })}
           </Box>
+          <Menu anchorEl={runMenu?.anchor ?? null} open={!!runMenu} onClose={() => setRunMenu(null)}>
+            <MenuItem
+              onClick={() => {
+                const run = runMenu?.run;
+                setRunMenu(null);
+                if (run) onResume(run);
+              }}
+            >
+              Resume
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                const run = runMenu?.run;
+                setRunMenu(null);
+                if (run) onDeleteRun?.(run);
+              }}
+            >
+              Delete
+            </MenuItem>
+          </Menu>
         </Box>
       )}
       {recipes.length > 4 && (
@@ -196,7 +253,26 @@ export function RecipesGallery({
           onExport={onExport}
           onShare={onShare}
           openMenuFor={openMenuFor}
+          hiddenIds={hidden}
+          onHide={onHide}
+          onUnhide={onUnhide}
         />
+      )}
+      {showBuiltins && hiddenCount > 0 && (
+        <Button
+          onClick={() => setShowHidden((v) => !v)}
+          sx={{
+            textTransform: "none",
+            color: cssVar.label2,
+            fontSize: typeScale.small,
+            px: 0,
+            mb: 3,
+            minWidth: 0,
+            "&:hover": { bgcolor: "transparent", color: cssVar.label },
+          }}
+        >
+          {showHidden ? "Hide hidden recipes" : `Show hidden (${hiddenCount})`}
+        </Button>
       )}
       {showMine && (
         <Shelf
@@ -230,6 +306,9 @@ function Shelf({
   onExport,
   onShare,
   openMenuFor,
+  hiddenIds,
+  onHide,
+  onUnhide,
   empty,
 }: {
   title: string;
@@ -242,6 +321,9 @@ function Shelf({
   onExport?: (recipe: RecipeInfo) => void;
   onShare?: (recipe: RecipeInfo) => void;
   openMenuFor?: string;
+  hiddenIds?: Set<string>;
+  onHide?: (recipe: RecipeInfo) => void;
+  onUnhide?: (recipe: RecipeInfo) => void;
   empty?: string;
 }) {
   return (
@@ -263,6 +345,9 @@ function Shelf({
             onExport={onExport}
             onShare={onShare}
             openMenu={openMenuFor === recipe.id}
+            hidden={!!hiddenIds?.has(recipe.id)}
+            onHide={onHide}
+            onUnhide={onUnhide}
           />
         ))}
       </Box>
@@ -280,6 +365,9 @@ function RecipeCard({
   onExport,
   onShare,
   openMenu,
+  hidden,
+  onHide,
+  onUnhide,
 }: {
   recipe: RecipeInfo;
   onOpen: (recipe: RecipeInfo) => void;
@@ -290,6 +378,9 @@ function RecipeCard({
   onExport?: (recipe: RecipeInfo) => void;
   onShare?: (recipe: RecipeInfo) => void;
   openMenu?: boolean;
+  hidden?: boolean;
+  onHide?: (recipe: RecipeInfo) => void;
+  onUnhide?: (recipe: RecipeInfo) => void;
 }) {
   const Icon = recipeIcon(recipe.icon);
   const stages = recipeStages(recipe);
@@ -300,6 +391,7 @@ function RecipeCard({
     if (openMenu && menuButton.current) setAnchor(menuButton.current);
   }, [openMenu]);
   const yours = recipe.source === "user";
+  const builtin = recipeIsBuiltin(recipe);
   const problem = recipe.problem?.trim();
 
   return (
@@ -356,7 +448,7 @@ function RecipeCard({
             <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>{recipeOrigin(recipe)}</Typography>
           </Box>
         </Box>
-        {recipe.privacy.localOnly && <LockIcon sx={{ fontSize: 16, color: "var(--oh-label-3)", mt: 0.6 }} titleAccess="Stays on this Mac" />}
+        {builtin && recipe.privacy.localOnly && <LockIcon sx={{ fontSize: 16, color: "var(--oh-label-3)", mt: 0.6 }} titleAccess="Stays on this Mac" />}
         <IconButton
           ref={menuButton}
           aria-label={`Actions for ${recipe.name}`}
@@ -433,6 +525,26 @@ function RecipeCard({
               }}
             >
               Delete
+            </MenuItem>
+          )}
+          {builtin && !hidden && onHide && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                onHide(recipe);
+              }}
+            >
+              Hide
+            </MenuItem>
+          )}
+          {builtin && hidden && onUnhide && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                onUnhide(recipe);
+              }}
+            >
+              Unhide
             </MenuItem>
           )}
         </Menu>

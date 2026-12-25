@@ -1205,6 +1205,177 @@ pub(crate) mod tests {
         assert!(err.starts_with(SETUP) && err.contains("Set up"), "{err}");
     }
 
+    async fn start_fake_helper(
+        root: &Path,
+        extra_env: &[(&str, &str)],
+    ) -> (tokio::process::Child, u16, String) {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join("server.py"), SERVER_PY).unwrap();
+        let token = "test-token".to_string();
+        let mut cmd = tokio::process::Command::new("python3");
+        cmd.arg("-I")
+            .arg(root.join("server.py"))
+            .arg("--fake")
+            .env("OH_ENGINE_TOKEN", &token)
+            .env("OH_PARENT_PID", std::process::id().to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        let mut child = cmd.spawn().expect("start fake image engine");
+        let stdout = child.stdout.take().expect("fake engine stdout");
+        let mut lines = BufReader::new(stdout).lines();
+        let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+            .await
+            .expect("fake engine start timeout")
+            .expect("fake engine stdout read")
+            .expect("fake engine listening line");
+        let port = serde_json::from_str::<Value>(&line)
+            .ok()
+            .and_then(|v| v["port"].as_u64())
+            .and_then(|p| u16::try_from(p).ok())
+            .expect("fake engine port");
+        (child, port, token)
+    }
+
+    fn fake_http() -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn generate_right_after_load_is_not_busy() {
+        let tmp = TempDir::new();
+        let (mut child, port, token) = start_fake_helper(&tmp.0, &[]).await;
+        let http = fake_http();
+        let base = format!("http://127.0.0.1:{port}");
+        let out = tmp.0.join("out.png");
+        for round in 0..20 {
+            let load = http
+                .post(format!("{base}/load"))
+                .bearer_auth(&token)
+                .json(&json!({
+                    "modelId": "flux2-klein-4b-q4",
+                    "family": "flux2-klein-4b",
+                    "path": tmp.0.to_string_lossy(),
+                    "mode": "create",
+                }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(load.status().as_u16(), 200, "load round {round}");
+            let generate = http
+                .post(format!("{base}/generate"))
+                .bearer_auth(&token)
+                .json(&json!({
+                    "prompt": "a red fox",
+                    "width": 16,
+                    "height": 16,
+                    "steps": 1,
+                    "seed": 42,
+                    "outPath": out.to_string_lossy(),
+                }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                generate.status().as_u16(),
+                200,
+                "generate round {round} after load"
+            );
+            let body = generate.text().await.unwrap();
+            assert!(
+                body.contains("\"event\": \"done\"") || body.contains("\"event\":\"done\""),
+                "{body}"
+            );
+        }
+        let _ = child.kill().await;
+    }
+
+    #[tokio::test]
+    async fn a_second_job_is_busy_while_one_runs() {
+        let tmp = TempDir::new();
+        let (mut child, port, token) =
+            start_fake_helper(&tmp.0, &[("OH_FAKE_STEP_SECONDS", "0.3")]).await;
+        let http = fake_http();
+        let base = format!("http://127.0.0.1:{port}");
+        let load = http
+            .post(format!("{base}/load"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "modelId": "flux2-klein-4b-q4",
+                "family": "flux2-klein-4b",
+                "path": tmp.0.to_string_lossy(),
+                "mode": "create",
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(load.status().as_u16(), 200);
+        let out = tmp.0.join("slow.png");
+        let generate = http
+            .post(format!("{base}/generate"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "prompt": "a red fox",
+                "width": 16,
+                "height": 16,
+                "steps": 20,
+                "seed": 42,
+                "outPath": out.to_string_lossy(),
+            }))
+            .send();
+        let first = tokio::spawn(generate);
+        let wait_started = Instant::now();
+        loop {
+            let health = http
+                .get(format!("{base}/health"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap();
+            let body: Value = health.json().await.unwrap();
+            if body["busy"] == json!(true) {
+                break;
+            }
+            assert!(
+                wait_started.elapsed() < Duration::from_secs(3),
+                "first generate never became busy"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let busy = http
+            .post(format!("{base}/generate"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "prompt": "a red fox",
+                "width": 16,
+                "height": 16,
+                "steps": 1,
+                "seed": 7,
+                "outPath": tmp.0.join("busy.png").to_string_lossy(),
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(busy.status().as_u16(), 409);
+        let body: Value = busy.json().await.unwrap();
+        assert_eq!(body["error"], "busy");
+        let _ = http
+            .post(format!("{base}/cancel"))
+            .bearer_auth(&token)
+            .send()
+            .await;
+        let first = first.await.unwrap().unwrap();
+        assert_eq!(first.status().as_u16(), 200);
+        let _ = child.kill().await;
+    }
+
     #[tokio::test]
     async fn cancel_stops_a_running_image() {
         let tmp = TempDir::new();
@@ -1215,13 +1386,27 @@ pub(crate) mod tests {
         ));
         let mut long = job(16, 16);
         long.steps = 40;
+        let running = Arc::new(AtomicBool::new(false));
+        let seen = running.clone();
         let e2 = engine.clone();
         let canceller = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let wait_started = Instant::now();
+            while !seen.load(Ordering::Relaxed) {
+                if wait_started.elapsed() > Duration::from_secs(5) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
             e2.cancel().await;
         });
         let started = Instant::now();
-        let err = engine.generate(&long, |_, _| {}).await.unwrap_err();
+        let err = engine
+            .generate(&long, |_, _| {
+                running.store(true, Ordering::Relaxed);
+            })
+            .await
+            .unwrap_err();
         canceller.await.unwrap();
         assert!(err.contains("stopped before it finished"), "{err}");
         assert!(started.elapsed() < Duration::from_secs(6));

@@ -5137,8 +5137,43 @@ fn duplicate_recipe(state: State<'_, AppState>, id: String) -> AppResult<recipes
 }
 
 #[tauri::command]
-fn delete_user_recipe(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    recipes::delete_user_recipe(&state.db.lock().unwrap(), &state.data_dir, &id)
+fn delete_user_recipe(
+    state: State<'_, AppState>,
+    id: String,
+    delete_runs: Option<bool>,
+) -> AppResult<()> {
+    recipes::delete_user_recipe(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        None,
+        &id,
+        delete_runs.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+fn hide_recipe(state: State<'_, AppState>, id: String) -> AppResult<Vec<String>> {
+    recipes::hide_recipe(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn unhide_recipe(state: State<'_, AppState>, id: String) -> AppResult<Vec<String>> {
+    recipes::unhide_recipe(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+fn list_hidden_recipes(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    recipes::hidden_recipe_ids(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn recipe_run_created_files(state: State<'_, AppState>, id: String) -> AppResult<Vec<String>> {
+    recipes::run_created_files(&state.db.lock().unwrap(), &id).map(|paths| {
+        paths
+            .into_iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect()
+    })
 }
 
 #[tauri::command]
@@ -5369,9 +5404,18 @@ async fn rename_recipe_run(
 }
 
 #[tauri::command]
-async fn delete_recipe_run(app: tauri::AppHandle, id: String) -> AppResult<()> {
+async fn delete_recipe_run(
+    app: tauri::AppHandle,
+    id: String,
+    trash_files: Option<bool>,
+) -> AppResult<()> {
     on_worker(app, move |state| {
-        recipes::delete_run(&state.db.lock().unwrap(), &id)
+        recipes::delete_run(
+            &state.db.lock().unwrap(),
+            Some(&state.data_dir),
+            &id,
+            trash_files.unwrap_or(false),
+        )
     })
     .await
 }
@@ -7569,6 +7613,10 @@ pub fn run() {
             validate_recipe,
             duplicate_recipe,
             delete_user_recipe,
+            hide_recipe,
+            unhide_recipe,
+            list_hidden_recipes,
+            recipe_run_created_files,
             rename_user_recipe,
             user_recipe_folder,
             export_recipe,

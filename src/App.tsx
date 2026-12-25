@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Box, Button, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
@@ -148,10 +148,12 @@ import { RecipeShareSheet } from "./components/RecipeShareSheet";
 import { exportRecipeFile, isRecipeSharePath, pathForDroppedRecipe, pickRecipeFile } from "./recipes/share";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
+import { DeleteRecipeDialog } from "./components/DeleteRecipeDialog";
+import { DeleteRecipeRunDialog } from "./components/DeleteRecipeRunDialog";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
 import type { RecipeDocument } from "./recipes/document";
 import { addressed, collectMentions, type MentionSource } from "./ui/mentions";
-import { isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
+import { inProgressRuns, isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
@@ -355,6 +357,8 @@ export default function App() {
   const [recipeApproveHint, setRecipeApproveHint] = useState(false);
   const [recipeEpoch, setRecipeEpoch] = useState(0);
   const [recipeDelete, setRecipeDelete] = useState<RecipeInfo | null>(null);
+  const [recipeRunDelete, setRecipeRunDelete] = useState<RecipeRun | null>(null);
+  const [recipeRunFileCount, setRecipeRunFileCount] = useState(0);
   const [recipeEditor, setRecipeEditor] = useState<{ id?: string; document: RecipeDocument } | null>(null);
   const [studioTab, setStudioTab] = useState<"draft" | "map" | "arc" | undefined>(undefined);
   const [studioTabNonce, setStudioTabNonce] = useState(0);
@@ -3429,7 +3433,8 @@ export default function App() {
                   go("runs");
                 }}
                 onDelete={(run: RecipeRun) => {
-                  void api.deleteRecipeRun(run.id);
+                  setRecipeRunDelete(run);
+                  void api.recipeRunCreatedFiles(run.id).then((files) => setRecipeRunFileCount(files.length)).catch(() => setRecipeRunFileCount(0));
                 }}
               />
             ) : (
@@ -3455,6 +3460,16 @@ export default function App() {
                   void api.userRecipeFolder(recipe.id).then((path) => revealItemInDir(path)).catch((e: unknown) => setError(String(e)));
                 }}
                 onDelete={(recipe) => setRecipeDelete(recipe)}
+                onDeleteRun={(run) => {
+                  setRecipeRunDelete(run);
+                  void api.recipeRunCreatedFiles(run.id).then((files) => setRecipeRunFileCount(files.length)).catch(() => setRecipeRunFileCount(0));
+                }}
+                onHide={(recipe) => {
+                  void api.hideRecipe(recipe.id).then(() => setRecipeEpoch((n) => n + 1)).catch((e: unknown) => setError(String(e)));
+                }}
+                onUnhide={(recipe) => {
+                  void api.unhideRecipe(recipe.id).then(() => setRecipeEpoch((n) => n + 1)).catch((e: unknown) => setError(String(e)));
+                }}
                 onNew={() => {
                   void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
                 }}
@@ -3485,31 +3500,44 @@ export default function App() {
                 }}
               />
             )}
-            <Dialog open={!!recipeDelete} onClose={() => setRecipeDelete(null)}>
-              <DialogTitle>Delete this recipe?</DialogTitle>
-              <DialogContent>
-                <Typography sx={{ color: "var(--oh-label-2)" }}>
-                  {recipeDelete ? `${recipeDelete.name} will be removed from this Mac. Built-in recipes stay.` : ""}
-                </Typography>
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={() => setRecipeDelete(null)} sx={{ textTransform: "none" }}>Cancel</Button>
-                <Button
-                  color="error"
-                  onClick={() => {
-                    if (!recipeDelete) return;
-                    void api.deleteUserRecipe(recipeDelete.id).then(() => {
-                      setRecipeDelete(null);
-                      setRecipeOverview(null);
-                      setRecipeEpoch((n) => n + 1);
-                    }).catch((e: unknown) => setError(String(e)));
-                  }}
-                  sx={{ textTransform: "none" }}
-                >
-                  Delete
-                </Button>
-              </DialogActions>
-            </Dialog>
+            <DeleteRecipeDialog
+              recipe={recipeDelete}
+              inProgressCount={recipeDelete ? inProgressRuns(recipeRuns.filter((run) => run.recipeId === recipeDelete.id)).length : 0}
+              onClose={() => setRecipeDelete(null)}
+              onDelete={async (deleteRuns) => {
+                if (!recipeDelete) return;
+                try {
+                  await api.deleteUserRecipe(recipeDelete.id, deleteRuns);
+                  setRecipeDelete(null);
+                  setRecipeOverview(null);
+                  setRecipeEpoch((n) => n + 1);
+                  void loadConversations();
+                } catch (e: unknown) {
+                  setError(String(e));
+                }
+              }}
+            />
+            <DeleteRecipeRunDialog
+              run={recipeRunDelete}
+              fileCount={recipeRunFileCount}
+              onClose={() => setRecipeRunDelete(null)}
+              onDelete={async (trashFiles) => {
+                if (!recipeRunDelete) return;
+                try {
+                  await api.deleteRecipeRun(recipeRunDelete.id, trashFiles);
+                  const gone = recipeRunDelete.conversationId;
+                  setRecipeRunDelete(null);
+                  setRecipeRunsFor(null);
+                  setRecipeOverview(null);
+                  setRecipeView((view) => (view?.run.conversationId === gone ? null : view));
+                  setRecipeEpoch((n) => n + 1);
+                  void loadConversations();
+                  go("recipes");
+                } catch (e: unknown) {
+                  setError(String(e));
+                }
+              }}
+            />
           </SectionHost>
         )}
         {learning && (
@@ -3601,6 +3629,11 @@ export default function App() {
                   setRecipeView((v) => (v ? { ...v, run } : v));
                   loadConversations();
                 });
+              }}
+              onDelete={() => {
+                if (!recipeView) return;
+                setRecipeRunDelete(recipeView.run);
+                void api.recipeRunCreatedFiles(recipeView.run.id).then((files) => setRecipeRunFileCount(files.length)).catch(() => setRecipeRunFileCount(0));
               }}
               onReviewStage={(stageId) => setReviewingStageId(stageId)}
               onReturn={() => setReviewingStageId(null)}

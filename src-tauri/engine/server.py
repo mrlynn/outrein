@@ -303,34 +303,46 @@ class Handler(BaseHTTPRequestHandler):
         if not _job_lock.acquire(blocking=False):
             self._send(409, {"error": "busy"})
             return
+        held = True
+
+        def release_job():
+            nonlocal held
+            if held:
+                held = False
+                _state["busy"] = False
+                _job_lock.release()
+
         try:
             _state["busy"] = True
             _cancel.clear()
             req = self._body()
             if route == "/load":
-                self._load(req)
+                # Reply only after the lock is free. Outrein posts /generate
+                # as soon as /load answers, and a held lock would 409 that job.
+                code, body = self._load_reply(req)
+                release_job()
+                self._send(code, body)
             elif route == "/unload":
                 _worker.call(unload_model)
+                release_job()
                 self._send(200, {"ok": True})
             elif route == "/generate":
                 self._generate(req)
             else:
+                release_job()
                 self._send(404, {"error": "not found"})
         finally:
-            _state["busy"] = False
-            _job_lock.release()
+            release_job()
 
-    def _load(self, req):
+    def _load_reply(self, req):
         try:
             seconds = _worker.call(load_model, req)
         except Exception as err:  # noqa: BLE001
             _worker.call(unload_model)
             if looks_like_oom(err):
-                self._send(507, {"error": "oom", "detail": str(err)[:300]})
-            else:
-                self._send(500, {"error": "load", "detail": f"{type(err).__name__}: {err}"[:500]})
-            return
-        self._send(200, {"ok": True, "loadSeconds": round(seconds, 2)})
+                return 507, {"error": "oom", "detail": str(err)[:300]}
+            return 500, {"error": "load", "detail": f"{type(err).__name__}: {err}"[:500]}
+        return 200, {"ok": True, "loadSeconds": round(seconds, 2)}
 
     def _generate(self, req):
         self.send_response(200)

@@ -19,6 +19,15 @@ describe("RecipeRunWorkspace", () => {
   it("lands on the Now card for the current stage", () => {
     render(<RecipeRunWorkspace view={SAMPLE_INTENT_VIEW} chat={<div>Chat</div>} />);
     expect(screen.getByRole("button", { name: "Rename Poem for a friend" })).toBeTruthy();
+  });
+
+  it("offers Delete from the run header menu", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    render(<RecipeRunWorkspace view={SAMPLE_INTENT_VIEW} chat={<div>Chat</div>} onDelete={onDelete} />);
+    await user.click(screen.getByRole("button", { name: "Actions for Poem for a friend" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalled();
     expect(screen.getByLabelText("Recipe stages")).toBeTruthy();
     expect(screen.getByText("Tell me who this poem is for, and the one thing you want them to keep.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Share the idea" })).toBeTruthy();

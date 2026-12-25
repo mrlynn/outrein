@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { Box, InputBase, Typography } from "@mui/material";
+import { Box, IconButton, InputBase, Menu, MenuItem, Typography } from "@mui/material";
+import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import { RecipeNowCard } from "./RecipeNowCard";
 import { RecipeStageStepper } from "./RecipeStageStepper";
 import { RecipeSidePane } from "./RecipeSidePane";
@@ -24,12 +25,14 @@ export function RecipeRunChrome({
   reviewingStageId,
   onRename,
   onReviewStage,
+  onDelete,
 }: {
   view: RecipeRunView;
   reviewingStageId?: string | null;
   approveHint?: boolean;
   onRename?: (title: string) => void;
   onReviewStage?: (stageId: string) => void;
+  onDelete?: () => void;
   onReturn?: () => void;
   onFocusComposer?: () => void;
   onChip?: (chip: string) => void;
@@ -42,6 +45,7 @@ export function RecipeRunChrome({
   const stages = recipeStages(view.recipe, view.stages);
   const skippedIds = new Set(stages.filter((stage) => stageWasSkipped(view, stage.id)).map((stage) => stage.id));
   const [editing, setEditing] = useState(false);
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
   return (
     <Box
       sx={{
@@ -55,45 +59,65 @@ export function RecipeRunChrome({
         gap: 1,
       }}
     >
-      {editing ? (
-        <InputBase
-          autoFocus
-          defaultValue={view.run.title}
-          aria-label="Run title"
-          onBlur={(e) => {
-            setEditing(false);
-            const next = e.target.value.trim();
-            if (next && next !== view.run.title) onRename?.(next);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            if (e.key === "Escape") setEditing(false);
-          }}
-          sx={{ fontSize: 22, fontWeight: 650, letterSpacing: "-0.02em", width: "100%" }}
-        />
-      ) : (
-        <Typography
-          component="button"
-          type="button"
-          onClick={() => setEditing(true)}
-          aria-label={`Rename ${view.run.title}`}
-          sx={{
-            border: 0,
-            background: "transparent",
-            p: 0,
-            textAlign: "left",
-            cursor: "text",
-            fontSize: 22,
-            fontWeight: 650,
-            letterSpacing: "-0.02em",
-            color: "var(--oh-label)",
-            fontFamily: "inherit",
-            "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
-          }}
-        >
-          {view.run.title}
-        </Typography>
-      )}
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
+        {editing ? (
+          <InputBase
+            autoFocus
+            defaultValue={view.run.title}
+            aria-label="Run title"
+            onBlur={(e) => {
+              setEditing(false);
+              const next = e.target.value.trim();
+              if (next && next !== view.run.title) onRename?.(next);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              if (e.key === "Escape") setEditing(false);
+            }}
+            sx={{ fontSize: 22, fontWeight: 650, letterSpacing: "-0.02em", width: "100%" }}
+          />
+        ) : (
+          <Typography
+            component="button"
+            type="button"
+            onClick={() => setEditing(true)}
+            aria-label={`Rename ${view.run.title}`}
+            sx={{
+              flex: 1,
+              border: 0,
+              background: "transparent",
+              p: 0,
+              textAlign: "left",
+              cursor: "text",
+              fontSize: 22,
+              fontWeight: 650,
+              letterSpacing: "-0.02em",
+              color: "var(--oh-label)",
+              fontFamily: "inherit",
+              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+            }}
+          >
+            {view.run.title}
+          </Typography>
+        )}
+        {onDelete && (
+          <>
+            <IconButton aria-label={`Actions for ${view.run.title}`} size="small" onClick={(e) => setMenu(e.currentTarget)}>
+              <MoreHorizIcon fontSize="small" />
+            </IconButton>
+            <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+              <MenuItem
+                onClick={() => {
+                  setMenu(null);
+                  onDelete();
+                }}
+              >
+                Delete
+              </MenuItem>
+            </Menu>
+          </>
+        )}
+      </Box>
       <RecipeStageStepper
         stages={stages}
         currentId={view.run.currentStage}
@@ -113,6 +137,7 @@ export function RecipeRunWorkspace({
   approveHint,
   onRename,
   onReviewStage,
+  onDelete,
   onReturn,
   onFocusComposer,
   onChip,
@@ -135,6 +160,7 @@ export function RecipeRunWorkspace({
   approveHint?: boolean;
   onRename?: (title: string) => void;
   onReviewStage?: (stageId: string) => void;
+  onDelete?: () => void;
   onReturn?: () => void;
   onFocusComposer?: () => void;
   onChip?: (chip: string) => void;
@@ -204,7 +230,7 @@ export function RecipeRunWorkspace({
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "var(--oh-content)" }}>
-      <RecipeRunChrome view={view} reviewingStageId={reviewingStageId} onRename={onRename} onReviewStage={onReviewStage} />
+      <RecipeRunChrome view={view} reviewingStageId={reviewingStageId} onRename={onRename} onReviewStage={onReviewStage} onDelete={onDelete} />
       <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: { xs: "column", md: "row" } }}>
         {poetry && (
           <>
