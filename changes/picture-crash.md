@@ -1,0 +1,1 @@
+- **Pictures no longer crash a development build.** Asking Pip for a picture with the built-in engine could run out of stack and close the app when it was started with `npm run tauri dev`.
