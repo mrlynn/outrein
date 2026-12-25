@@ -1,0 +1,1 @@
+- **Compare models on Home.** Home shows **Compare models** only when **Settings › General › Show Lab and learning** is on, matching the sidebar and ⌘K.

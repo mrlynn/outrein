@@ -3,6 +3,7 @@ import { Panorama } from "./art/Panorama";
 import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HomeView } from "./components/HomeView";
+import { useFeatures } from "./features";
 import { AssistantSheet } from "./components/AssistantSheet";
 import { modelTests } from "./ui/modelTests";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
@@ -3363,10 +3364,10 @@ function AutoScreen({ loading = false, menu = false }: { loading?: boolean; menu
 /** The new-chat screen: plate, greeting, composer, quick actions and the Dream Journal line. */
 /** Greeting situations for the preview: `#home?greet=working` and so on. */
 const GREET_CASES: Record<string, GreetingContext> = {
-  late: { now: new Date(2026, 11, 15, 23, 40), name: "Michael" },
-  working: { now: new Date(2026, 11, 15, 10, 5), name: "Michael", working: 2 },
-  review: { now: new Date(2026, 11, 15, 18, 30), name: "Michael", review: { count: 1, title: "Draw up the bed plan" } },
-  slept: { now: new Date(2026, 11, 15, 8, 10), name: "Michael", night: { pending: 3, endedAt: "2026-12-15T05:00:00Z" } },
+  late: { now: new Date(2026, 11, 15, 23, 40) },
+  working: { now: new Date(2026, 11, 15, 10, 5), working: 2 },
+  review: { now: new Date(2026, 11, 15, 18, 30), review: { count: 1, title: "Draw up the bed plan" } },
+  slept: { now: new Date(2026, 11, 15, 8, 10), night: { pending: 3, endedAt: "2026-12-15T05:00:00Z" } },
   away: { now: new Date(2026, 11, 15, 9, 0), lastSeen: new Date(2026, 11, 10, 18, 0) },
   weekend: { now: new Date(2026, 11, 19, 11, 0) },
   project: { now: new Date(2026, 11, 15, 14, 0), project: { name: "Garden", goal: "Plan the vegetable garden" } },
@@ -3391,6 +3392,7 @@ if (new URLSearchParams(window.location.search).get("testing") === "1") {
 }
 
 function HomeScreen() {
+  const { lab } = useFeatures();
   const [who, setWho] = useState<string | null>(null);
   const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
   const [draft, setDraft] = useState("");
@@ -3447,7 +3449,7 @@ function HomeScreen() {
         />
       }
       actions={[
-        { id: "compare", label: "Compare models", icon: <BalanceRounded />, onClick: () => {} },
+        ...(lab ? [{ id: "compare", label: "Compare models", icon: <BalanceRounded />, onClick: () => {} }] : []),
         { id: "listen", label: "Listen to a call", icon: <GraphicEqRounded />, onClick: () => {} },
         { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
       ]}
@@ -3685,6 +3687,7 @@ function PreviewScreens() {
             fixturePage={PAGE}
             fixtureDetail={INSTALLED_DETAIL}
             fixtureFingerprint={QWEN_PLAN}
+            fixtureTests={{ kits: [], tested: [] }}
             fixtureLineage={FAMILY_GRAPH}
             startOnDetail
           />
@@ -3696,6 +3699,7 @@ function PreviewScreens() {
             fixturePage={PAGE}
             fixtureDetail={INSTALLED_DETAIL}
             fixtureFingerprint={QWEN_PLAN}
+            fixtureTests={{ kits: [], tested: [] }}
             fixtureTuning={screen === "tuned-new" ? UNMEASURED : TUNED}
             fixtureSuggestions={screen === "tuned-suggest" ? SUGGESTIONS : []}
             fixtureLineage={FAMILY_GRAPH}

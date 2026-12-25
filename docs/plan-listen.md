@@ -66,7 +66,7 @@ What listening on the Mac can't do: attend a call you're not on, or hear a call 
 | Place | What's there |
 | --- | --- |
 | Menu bar | **Listen to This Call…** when a call is on, then the running time beside Pip |
-| Home | **Listen to a call**, beside Compare models and Review changes |
+| Home | **Listen to a call**, beside Review changes. **Compare models** is there when Lab is on |
 | ⌘K | **Listen to a Call** |
 | Recipes | A fourth way to begin "Meeting notes to action items": **Listen to a call** |
 | Over the call | A small panel with the time, both sound levels, Pause, Stop and a note field |

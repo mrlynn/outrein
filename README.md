@@ -127,7 +127,10 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
 
 Screenshots of the app show the default sidebar, with Lab off. Lab screens such as Runs turn Lab on so Model Lab is visible.
 
+Home offers **Listen to a call**, and **Review changes** when a thread is waiting. **Compare models** is on Home when **Settings › General › Show Lab and learning** is on.
+
 ![Home, light](docs/screenshots/design/home-light.png)
+![Home, dark](docs/screenshots/design/home-dark.png)
 ![Runs, dark](docs/screenshots/design/runs-read-dark.png)
 
 ## Status
