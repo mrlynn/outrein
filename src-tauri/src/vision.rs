@@ -165,7 +165,7 @@ pub fn resolve(mode: VisionMode, capabilities: Option<&[String]>, name: &str) ->
 /// the life of the app, since `/api/show` costs a round trip.
 pub async fn detect(state: &AppState, model_key: &str) -> AppResult<Vision> {
     let mode = mode(state, model_key)?;
-    let (client, name) = state.client_for(model_key)?;
+    let (client, name) = state.client_about(model_key)?;
     if mode != VisionMode::Auto {
         return Ok(resolve(mode, None, &name));
     }

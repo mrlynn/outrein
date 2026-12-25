@@ -9,6 +9,7 @@ import { AssistantBird } from "../art/AssistantBird";
 import { api, type ModelEntry, type Profile, type QuickEvent, type QuickMessage } from "../api";
 import { MessageBubble } from "./MessageBubble";
 import { StaticFeatures } from "../features";
+import { firstAtHome } from "../ui/place";
 
 export const PANEL_WIDTH = 680;
 const MAX_HEIGHT = 560;
@@ -48,10 +49,10 @@ interface Props {
   initialWho?: string | null;
 }
 
-/** Picks the model: the saved one when it is still installed, else the first listed. */
+/** Picks the model: the saved one when it is still installed, else the first that isn't in the cloud. */
 export function pickModel(saved: string, models: ModelEntry[]): string {
   if (saved && models.some((m) => m.key === saved)) return saved;
-  return models[0]?.key ?? "";
+  return firstAtHome(models);
 }
 
 /** The floating Quick Ask panel, shown on the global shortcut. */

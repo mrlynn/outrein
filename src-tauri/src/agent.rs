@@ -4495,6 +4495,14 @@ fn run_subagent<'a>(
             Err(message) => return Ok((false, message)),
         };
         let model_key = subagent::resolve_model(agent, ctx.profile, delegation.chat_model);
+        // An agent can come with a plugin, so a cloud model it names isn't the
+        // person's choice the way the chat's and the assistant's are.
+        if agent.model == model_key
+            && model_key != delegation.chat_model
+            && let Err(e) = crate::place::unasked(|| state.check_place(&model_key))
+        {
+            return Ok((false, format!("Error: {e}")));
+        }
         let defs = subagent::tools_for(agent, delegation.tool_defs);
         let instructions = delegation.workspace.and_then(project_instructions);
         let system = subagent::system_prompt(agent, delegation.workspace, instructions.as_deref());
@@ -12202,6 +12210,7 @@ mod tests {
             kind: crate::backend::Kind::OpenAi,
             base_url: format!("{url}/v1"),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: false,
             auto: false,
@@ -12232,6 +12241,55 @@ mod tests {
         assert!(seen[1].contains(thought), "{}", seen[1]);
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         assert!(!msgs.iter().any(|m| m.content.contains("I should")));
+    }
+
+    /// A chat someone sends may use the cloud model they picked. The same model
+    /// is refused, before anything is sent, for work that goes on without them.
+    #[tokio::test]
+    async fn work_nobody_is_watching_never_reaches_the_cloud() {
+        let state = state_for("http://127.0.0.1:1");
+        let config = crate::backend::BackendConfig {
+            id: "far".into(),
+            name: "Far".into(),
+            kind: crate::backend::Kind::OpenAi,
+            // Reserved for tests like this one: it never resolves.
+            base_url: "https://far.invalid/v1".into(),
+            api_key: None,
+            key_ref: None,
+            enabled: true,
+            builtin: false,
+            auto: false,
+        };
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::backend::save(&conn, &[config]).unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        let ask = || RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.clone(),
+            model: "far::big".into(),
+            content: "hi".into(),
+            use_tools: false,
+            images: Vec::new(),
+        };
+        let refused = |e: AppError| e.to_string().contains("runs in the cloud");
+        let (ch, _) = recording_channel();
+        let alone = run_unattended(&state, ask(), Unattended::BAKEOFF, &ch).await;
+        assert!(refused(alone.unwrap_err()));
+        let asked = crate::place::asked(run(&state, ask(), &ch)).await;
+        assert!(!refused(asked.unwrap_err()), "it was the person's pick");
+
+        let night = crate::night::run(
+            &state,
+            crate::night::StartOptions {
+                model: Some("far::big".into()),
+                allow_battery: true,
+                ..Default::default()
+            },
+            &|_| {},
+        );
+        assert!(refused(night.await.unwrap_err()));
     }
 
     #[test]
@@ -12291,6 +12349,7 @@ mod tests {
                 kind: crate::backend::Kind::OpenAi,
                 base_url: format!("{url}/v1"),
                 api_key: None,
+                key_ref: None,
                 enabled: true,
                 builtin: false,
                 auto: false,
@@ -12353,6 +12412,7 @@ mod tests {
             kind: crate::backend::Kind::Omlx,
             base_url: url,
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,

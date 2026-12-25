@@ -29,10 +29,10 @@ function slug(name: string, taken: string[]): string {
   return id;
 }
 
-/** As `is_on_this_mac` in backend.rs has it. */
+/** As `of_address` in place.rs has it, for this Mac. */
 function onThisMac(url: string): boolean {
   try {
-    return ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(new URL(url).hostname);
+    return /^(localhost|127(\.\d+){3}|\[::1?\]|0\.0\.0\.0)$/.test(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -85,7 +85,7 @@ export function BackendsSection({ backends, onChange }: Props) {
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         Chat models from every enabled server appear in the picker. OMLX, LM Studio and MLX (<code>mlx_lm.server</code>) use the
-        OpenAI-compatible API; so does anything you add here, such as llama.cpp or vLLM.
+        OpenAI-compatible API; so does anything you add here, such as llama.cpp or vLLM. API keys are kept in the Keychain.
       </Typography>
       <Stack spacing={1.5}>
         {backends.map((b, i) => b.kind === "engine" ? (
@@ -132,12 +132,21 @@ export function BackendsSection({ backends, onChange }: Props) {
                 size="small"
                 label="API key"
                 type="password"
-                placeholder={b.kind === "omlx" ? "OMLX API key" : "optional"}
+                placeholder={b.keyRef ? "Saved" : b.kind === "omlx" ? "OMLX API key" : "optional"}
                 autoComplete="off"
                 value={b.apiKey ?? ""}
                 onChange={(e) => update(i, { apiKey: e.target.value || null })}
                 sx={{ width: 150 }}
               />
+            )}
+            {b.keyRef && !b.apiKey && (
+              <Button
+                size="small"
+                aria-label={`Forget the key for ${b.name}`}
+                onClick={() => update(i, { apiKey: "", keyRef: null })}
+              >
+                Forget key
+              </Button>
             )}
             <Tooltip title={b.builtin ? "Built-in servers can be turned off but not removed" : "Remove"}>
               <span>
@@ -168,9 +177,9 @@ export function BackendsSection({ backends, onChange }: Props) {
               control={<Switch size="small" checked={b.auto ?? false} onChange={(e) => update(i, { auto: e.target.checked })} />}
               label={
                 <>
-                  <Typography variant="body2">Let Auto use {b.name}</Typography>
+                  <Typography variant="body2">Let Outrein use {b.name} by itself</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    This server isn’t on this Mac. With this on, Auto can send it your chats and files without asking each time.
+                    This server isn’t on this Mac. With this on, Auto, goals and sleep can send it your chats and files without asking each time.
                   </Typography>
                 </>
               }

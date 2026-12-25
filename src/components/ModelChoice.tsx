@@ -3,6 +3,7 @@ import { Box, Button, LinearProgress, MenuItem, Radio, Select, Typography } from
 import { api, modelFitTitle, modelName, type ModelEntry, type ModelTests, type Profile, type TestedModel } from "../api";
 import { kitFor, roughly, scoreLine, standing, untested, useModelTest } from "../ui/modelTests";
 import { formatGB } from "../ui/recommend";
+import { placeLabel } from "../ui/place";
 
 interface Props {
   who: Profile;
@@ -169,7 +170,7 @@ export function ModelChoice({ who, models, onPick, onKit, onFindModel, fixture }
 
       {shown.length > 0 && <Group>Not tested yet</Group>}
       {shown.map((m) =>
-        row(m.key, m.name, details(m, [m.backendName, who.useTools && m.capabilities?.tools === false && "can't use tools", m.fit !== "fits" && modelFitTitle(m.fit)?.toLowerCase()]), {
+        row(m.key, m.name, details(m, [m.backendName, placeLabel(m), who.useTools && m.capabilities?.tools === false && "can't use tools", m.fit !== "fits" && modelFitTitle(m.fit)?.toLowerCase()]), {
           action: button("Test", m.key, 1),
         }),
       )}

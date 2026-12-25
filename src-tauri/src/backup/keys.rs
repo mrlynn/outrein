@@ -228,6 +228,12 @@ pub fn leave_out(copy: &Connection, data_dir: &Path) -> AppResult<Vec<KeyGap>> {
             });
         }
     }
+    for (label, account) in crate::backend::saved_keys(copy)? {
+        gaps.push(KeyGap {
+            label,
+            place: Place::Keychain(account),
+        });
+    }
     if secrets::get(crate::websearch::TAVILY_ACCOUNT).is_some() {
         gaps.push(KeyGap {
             label: "Web search".into(),
@@ -250,6 +256,7 @@ pub fn leave_out(copy: &Connection, data_dir: &Path) -> AppResult<Vec<KeyGap>> {
 fn fill_value(into: &mut Value, from: &Value) {
     match (into, from) {
         (Value::Object(into), Value::Object(from)) => {
+            let lost = into.get("apiKey").is_some_and(|k| k == "");
             for (k, v) in into.iter_mut() {
                 let Some(old) = from.get(k) else { continue };
                 if is_key_name(k) && v.as_str() == Some("") {
@@ -257,6 +264,12 @@ fn fill_value(into: &mut Value, from: &Value) {
                 } else {
                     fill_value(v, old);
                 }
+            }
+            // A backup from before server keys moved to the Keychain.
+            if let Some(account) = from.get("keyRef").filter(|r| r.is_string())
+                && lost
+            {
+                into.insert("keyRef".into(), account.clone());
             }
         }
         (Value::Array(into), Value::Array(from)) => {
@@ -374,5 +387,23 @@ fn has_blank(value: &Value, label: &str) -> bool {
         }
         Value::Array(list) => list.iter().any(|v| has_blank(v, label)),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_key_blanked_before_the_keychain_is_found_there() {
+        let live = json!([
+            {"id": "a", "apiKey": null, "keyRef": "server.1"},
+            {"id": "b", "apiKey": null, "keyRef": "server.2"},
+        ]);
+        let mut old = json!([{"id": "a", "apiKey": ""}, {"id": "b", "apiKey": null}]);
+        fill_value(&mut old, &live);
+        assert_eq!(old[0], live[0]);
+        assert_eq!(old[1], json!({"id": "b", "apiKey": null}), "it had no key");
     }
 }

@@ -520,6 +520,7 @@ async fn run_inner(
         .filter(|m| !m.trim().is_empty())
         .or_else(|| Some(settings.model.clone()).filter(|m| !m.is_empty()))
         .ok_or_else(|| AppError::Other("Pick a model to sleep with.".into()))?;
+    state.check_place(&model)?;
     if settings.only_on_ac && !start.allow_battery && on_battery() {
         return Err(AppError::Other(
             "This Mac is on battery, so Outrein won't sleep. Plug it in, or allow sleeping on battery.".into(),
