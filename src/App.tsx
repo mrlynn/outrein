@@ -869,6 +869,15 @@ export default function App() {
     loadProjects().catch(() => {});
   }, [loadModels, loadConversations, loadProfiles, loadProjects]);
 
+  // One was made by asking for it: here, in a project's chat or in Quick Ask.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const changed = listen("assistants-changed", () => void loadProfiles());
+    return () => {
+      changed.then((f) => f()).catch(() => {});
+    };
+  }, [loadProfiles]);
+
   useEffect(() => {
     if (!model) return;
     api
@@ -3940,6 +3949,7 @@ export default function App() {
                     onDecide={run.decide}
                     onRevert={run.revert}
                     fileActions={fileActions}
+                    assistantActions={{ all: profiles, talk: askAssistant, edit: (p) => setProfilesOpen({ start: p.id }) }}
                     onRetry={(id, withModel) => resendTurn(id, undefined, withModel)}
                     onEdit={(id, text) => resendTurn(id, text)}
                     onBranch={branchToNewChat}

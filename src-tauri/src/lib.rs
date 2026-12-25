@@ -73,6 +73,7 @@ mod llamamodels;
 mod llmjson;
 mod localmodels;
 mod loopback;
+mod maker;
 mod marketplace;
 mod mcp;
 mod memory;
@@ -713,6 +714,15 @@ fn delete_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: String)
     shelf::forget(&state.data_dir, &id)?;
     quickask::rebuild_tray(&app);
     Ok(())
+}
+
+/// After work that may have made an assistant: the menu bar and both windows
+/// list them.
+fn tell_of_assistants(app: &tauri::AppHandle) {
+    if maker::take_changed() {
+        quickask::rebuild_tray(app);
+        let _ = app.emit("assistants-changed", ());
+    }
 }
 
 /// An assistant's library, and how much of it a model reads with every message.
@@ -3788,8 +3798,10 @@ fn set_quick_ask(
 /// Streams one Quick Ask answer: no tools, a short system prompt, the panel's exchange so far.
 /// With an assistant it answers as that one. `panel` is the floating window; without it an
 /// assistant is being tried out, by the model's own settings as a chat would.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn quick_ask(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     id: String,
     model: String,
@@ -3809,6 +3821,13 @@ async fn quick_ask(
     .model(&model)
     .stop_flag(cancel.clone());
     let result = place::asked(async {
+        if panel
+            && let Some(answer) =
+                quickask::make_assistant(&state, &model, &messages, &cancel).await?
+        {
+            let _ = on_event.send(quickask::QuickEvent::Delta { text: answer });
+            return Ok(());
+        }
         let (client, name) = state.client_for(&model)?;
         let personal = memory::prompt_from(&state.db.lock().unwrap())?;
         let (wire, params) = match &assistant {
@@ -3853,6 +3872,7 @@ async fn quick_ask(
     .await;
     quickask::end_stream(&id);
     drop(listed);
+    tell_of_assistants(&app);
     let _ = on_event.send(match &result {
         Ok(()) => quickask::QuickEvent::Done,
         Err(e) => quickask::QuickEvent::Error {
@@ -4392,6 +4412,7 @@ fn desk_messages(state: State<'_, AppState>, project: String) -> AppResult<Vec<d
 /// the app starts the next queued thread when `queued` and nothing works.
 #[tauri::command]
 async fn desk_send(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     project: String,
     text: String,
@@ -4403,6 +4424,7 @@ async fn desk_send(
     )
     .project(&project);
     let turn = place::asked(desk::turn(&state, &project, &text, model.as_deref())).await?;
+    tell_of_assistants(&app);
     for id in &turn.stop {
         cancel_generation(state.clone(), id.clone());
     }
@@ -5547,6 +5569,7 @@ async fn analyze_meter_lines(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn send_message(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     conversation_id: String,
     model: String,
@@ -5579,10 +5602,12 @@ async fn send_message(
         let turn = auto::run(&state, args, auto, &on_event);
         place::asked(hosted::one_job(one_job.unwrap_or(false), turn)).await
     });
-    match guest {
+    let done = match guest {
         Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,
         None => run.await,
-    }
+    };
+    tell_of_assistants(&app);
+    done
 }
 
 /// The models Pip picked in a chat, and why.
