@@ -66,6 +66,28 @@ describe("Activity", () => {
     await userEvent.click(within(needs).getAllByRole("button", { name: "Open" })[0]);
     expect(did.onOpenNeed).toHaveBeenCalled();
   });
+
+  it("focuses search with Meta+F and shows a search empty state", async () => {
+    const user = userEvent.setup();
+    render(<ActivityView fixture={ACTIVITY_FEED} {...handlers()} />);
+    await user.keyboard("{Meta>}f{/Meta}");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search activity" }));
+    await user.type(screen.getByRole("textbox", { name: "Search activity" }), "no-such-activity");
+    expect(screen.getByText("Nothing matches")).toBeTruthy();
+    expect(screen.getByText("Try another word, or clear the filter.")).toBeTruthy();
+  });
+
+  it("moves between rows with the arrow keys and opens with Return", async () => {
+    const user = userEvent.setup();
+    const did = handlers();
+    render(<ActivityView fixture={ACTIVITY_FEED} {...did} />);
+    const first = screen.getByRole("listitem", { name: "Meeting notes to action items" });
+    first.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("listitem", { name: "gpt-oss 20B" }));
+    await user.keyboard("{Enter}");
+    expect(did.onOpenJob).toHaveBeenCalled();
+  });
 });
 
 describe("Activity badge", () => {

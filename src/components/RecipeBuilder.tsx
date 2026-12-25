@@ -3,7 +3,9 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconBut
 import LockIcon from "@mui/icons-material/LockOutlined";
 import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import { Page } from "./learn";
+import { ErrorState, SectionHeader } from "./design";
 import { CARD_SX } from "../ui/surfaces";
+import { cssVar, icon, radius, typeScale } from "../design/tokens";
 import { recipeIcon } from "./RecipesGallery";
 import { RecipeStageProgress } from "./RecipeStageProgress";
 import {
@@ -35,10 +37,11 @@ const fieldSx = {
   width: "100%",
   px: 1.25,
   py: 0.85,
-  borderRadius: "10px",
-  bgcolor: "var(--oh-fill)",
-  fontSize: 15,
-  "&:focus-within": { outline: "3px solid var(--oh-accent-ring)" },
+  borderRadius: `${radius.sm}px`,
+  bgcolor: cssVar.fill,
+  fontSize: typeScale.body,
+  "&:hover": { bgcolor: cssVar.fill2 },
+  "&:focus-within": { outline: `3px solid ${cssVar.accentRing}` },
 } as const;
 
 function FieldIssue({ issues, field, show }: { issues: RecipeIssue[]; field: string; show: boolean }) {
@@ -46,7 +49,7 @@ function FieldIssue({ issues, field, show }: { issues: RecipeIssue[]; field: str
   const hits = issuesFor(issues, field);
   if (!hits.length) return null;
   return (
-    <Typography role="alert" sx={{ mt: 0.5, fontSize: 13, color: "var(--oh-red)", lineHeight: 1.4 }}>
+    <Typography role="alert" sx={{ mt: 0.5, fontSize: typeScale.small, color: cssVar.red, lineHeight: 1.4 }}>
       {issueText(hits[0])}
     </Typography>
   );
@@ -54,7 +57,7 @@ function FieldIssue({ issues, field, show }: { issues: RecipeIssue[]; field: str
 
 function Label({ htmlFor, children }: { htmlFor: string; children: string }) {
   return (
-    <Typography component="label" htmlFor={htmlFor} sx={{ display: "block", fontSize: 13.5, fontWeight: 600, mb: 0.6 }}>
+    <Typography component="label" htmlFor={htmlFor} sx={{ display: "block", fontSize: typeScale.small, fontWeight: 600, mb: 0.6 }}>
       {children}
     </Typography>
   );
@@ -260,28 +263,18 @@ export function RecipeBuilder({
       subtitle="Write the path someone will follow. The card and overview update as you type. Nothing is kept until you Save."
       actions={
         <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <Button onClick={requestLeave} sx={{ textTransform: "none" }}>
-            Cancel
-          </Button>
-          {onExport && (
-            <Button onClick={onExport} sx={{ textTransform: "none" }}>
-              Export recipe…
-            </Button>
-          )}
-          <Button variant="contained" disabled={!ok || busy} onClick={() => void commit()} sx={{ textTransform: "none", borderRadius: "10px" }}>
+          <Button onClick={requestLeave}>Cancel</Button>
+          {onExport && <Button onClick={onExport}>Export recipe…</Button>}
+          <Button variant="contained" disabled={!ok || busy} onClick={() => void commit()}>
             Save
           </Button>
         </Box>
       }
     >
-      {error && (
-        <Typography role="alert" sx={{ color: "var(--oh-red)", mb: 2 }}>
-          {error}
-        </Typography>
-      )}
+      {error && <ErrorState>{error}</ErrorState>}
       <Box sx={{ ...CARD_SX, mb: 3 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1 }}>Start from a description</Typography>
-        <Typography sx={{ fontSize: 14, color: "var(--oh-label-2)", mb: 1.25, lineHeight: 1.45 }}>
+        <SectionHeader>Start from a description</SectionHeader>
+        <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mb: 1.25, lineHeight: 1.45 }}>
           Write a sentence. The model on this Mac drafts the form. Nothing is saved until you Save.
         </Typography>
         <InputBase
@@ -295,15 +288,15 @@ export function RecipeBuilder({
           sx={fieldSx}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1.25, flexWrap: "wrap" }}>
-          <Button onClick={() => void runDraft()} disabled={drafting || !fromText.trim()} sx={{ textTransform: "none" }}>
+          <Button onClick={() => void runDraft()} disabled={drafting || !fromText.trim()}>
             {drafting ? "Drafting…" : "Draft this recipe"}
           </Button>
           {!modelReady && (
-            <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)" }}>No model is running. Start one, then try again.</Typography>
+            <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2 }}>No model is running. Start one, then try again.</Typography>
           )}
         </Box>
         {draftNote && (
-          <Typography role="status" sx={{ mt: 1, fontSize: 13.5, color: "var(--oh-label-2)" }}>
+          <Typography role="status" sx={{ mt: 1, fontSize: typeScale.small, color: cssVar.label2 }}>
             {draftNote}
           </Typography>
         )}
@@ -325,7 +318,7 @@ export function RecipeBuilder({
           </Box>
 
           <Box sx={{ mb: 2 }}>
-            <Typography sx={{ fontSize: 13.5, fontWeight: 600, mb: 0.6 }}>Icon</Typography>
+            <Typography sx={{ fontSize: typeScale.small, fontWeight: 600, mb: 0.6 }}>Icon</Typography>
             <Box
               sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}
               role="radiogroup"
@@ -357,14 +350,13 @@ export function RecipeBuilder({
                     aria-label={item.label}
                     onClick={() => patch({ icon: item.id })}
                     sx={{
-                      textTransform: "none",
-                      borderRadius: "10px",
-                      bgcolor: on ? "var(--oh-accent-soft)" : "var(--oh-fill)",
-                      color: "var(--oh-label)",
+                      borderRadius: `${radius.sm}px`,
+                      bgcolor: on ? cssVar.accentSoft : cssVar.fill,
+                      color: cssVar.label,
                       gap: 0.75,
                     }}
                   >
-                    <Mark sx={{ fontSize: 18 }} />
+                    <Mark sx={{ fontSize: icon.md }} />
                     {item.label}
                   </Button>
                 );
@@ -385,7 +377,7 @@ export function RecipeBuilder({
             <InputBase id="recipe-outcome" value={doc.outcome} onChange={(e) => patch({ outcome: e.target.value })} multiline minRows={2} sx={fieldSx} />
           </Box>
 
-          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1.25 }}>Ways to begin</Typography>
+          <SectionHeader>Ways to begin</SectionHeader>
           {doc.starters.map((starter, index) => (
             <Box key={`${starter.id}-${index}`} sx={{ ...CARD_SX, mb: 1.25 }}>
               <Label htmlFor={`starter-label-${index}`}>Starter name</Label>
@@ -446,12 +438,11 @@ export function RecipeBuilder({
                       starters: doc.starters.map((item, i) => (i === index ? { ...item, fields: [...item.fields, emptyStarterField()] } : item)),
                     })
                   }
-                  sx={{ textTransform: "none" }}
                 >
                   Add a question
                 </Button>
                 {doc.starters.length > 1 && (
-                  <Button onClick={() => patch({ starters: doc.starters.filter((_, i) => i !== index) })} sx={{ textTransform: "none" }}>
+                  <Button onClick={() => patch({ starters: doc.starters.filter((_, i) => i !== index) })}>
                     Remove
                   </Button>
                 )}
@@ -467,15 +458,15 @@ export function RecipeBuilder({
                 ],
               })
             }
-            sx={{ textTransform: "none", mb: 3 }}
+            sx={{ mb: 3 }}
           >
             Add a way to begin
           </Button>
 
-          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1.25 }}>Stages</Typography>
+          <SectionHeader>Stages</SectionHeader>
           {undo && (
             <Box sx={{ ...CARD_SX, mb: 1.5, display: "flex", alignItems: "center", gap: 1 }} role="status">
-              <Typography sx={{ flex: 1, fontSize: 14.5 }}>Stage removed.</Typography>
+              <Typography sx={{ flex: 1, fontSize: typeScale.body }}>Stage removed.</Typography>
               <Button
                 onClick={() => {
                   setDoc((current) => ({ ...current, stages: undo.stages }));
@@ -483,7 +474,6 @@ export function RecipeBuilder({
                   setUndo(null);
                   focusStage(undo.index);
                 }}
-                sx={{ textTransform: "none" }}
               >
                 Undo
               </Button>
@@ -523,16 +513,27 @@ export function RecipeBuilder({
                     alignItems: "center",
                     gap: 1,
                     cursor: "pointer",
-                    outline: selected ? "2px solid var(--oh-accent)" : "none",
-                    "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+                    bgcolor: selected ? cssVar.accentSoft : undefined,
+                    "&:hover": { bgcolor: selected ? cssVar.accentSoft : cssVar.fill },
+                    "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}` },
                   }}
                 >
                   <IconButton aria-label={`Reorder ${item.label || "stage"}`} size="small" sx={{ cursor: "grab" }}>
-                    <DragIndicatorIcon fontSize="small" />
+                    <DragIndicatorIcon sx={{ fontSize: icon.md }} />
                   </IconButton>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontWeight: 650 }}>{item.label || "Untitled stage"}</Typography>
-                    <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{item.summary || "One sentence for the overview."}</Typography>
+                    <Typography
+                      sx={{
+                        fontWeight: 600,
+                        fontSize: typeScale.body,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {item.label || "Untitled stage"}
+                    </Typography>
+                    <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2 }}>{item.summary || "One sentence for the overview."}</Typography>
                   </Box>
                   <Button
                     aria-label={`Move ${item.label || "stage"} up`}
@@ -543,7 +544,7 @@ export function RecipeBuilder({
                       setStageIndex(index - 1);
                       focusStage(index - 1);
                     }}
-                    sx={{ textTransform: "none", minWidth: 0 }}
+                    sx={{ minWidth: 0 }}
                   >
                     Up
                   </Button>
@@ -556,7 +557,7 @@ export function RecipeBuilder({
                       setStageIndex(index + 1);
                       focusStage(index + 1);
                     }}
-                    sx={{ textTransform: "none", minWidth: 0 }}
+                    sx={{ minWidth: 0 }}
                   >
                     Down
                   </Button>
@@ -567,7 +568,7 @@ export function RecipeBuilder({
                       e.stopPropagation();
                       deleteStage(index);
                     }}
-                    sx={{ textTransform: "none", minWidth: 0, color: "var(--oh-red)" }}
+                    sx={{ minWidth: 0, color: cssVar.red }}
                   >
                     Delete
                   </Button>
@@ -580,7 +581,7 @@ export function RecipeBuilder({
               setDoc((current) => ({ ...current, stages: addStage(current.stages) }));
               setStageIndex(doc.stages.length);
             }}
-            sx={{ textTransform: "none", mb: 2 }}
+            sx={{ mb: 2 }}
           >
             Add a stage
           </Button>
@@ -629,7 +630,7 @@ export function RecipeBuilder({
             </Box>
           )}
 
-          <Button onClick={() => setMore((v) => !v)} aria-expanded={more} sx={{ textTransform: "none", px: 0, mb: more ? 1.5 : 0 }}>
+          <Button onClick={() => setMore((v) => !v)} aria-expanded={more} sx={{ px: 0, mb: more ? 1.5 : 0 }}>
             {more ? "Hide more settings" : "More settings"}
           </Button>
           {more && (
@@ -662,13 +663,13 @@ export function RecipeBuilder({
                   <Button
                     aria-pressed={stage.approvalGate}
                     onClick={() => patchStage(stageIndex, { approvalGate: !stage.approvalGate })}
-                    sx={{ textTransform: "none", mb: 1.25 }}
+                    sx={{ mb: 1.25 }}
                   >
                     {stage.approvalGate ? "This stage waits for approval" : "This stage does not wait for approval"}
                   </Button>
                 </>
               )}
-              <Typography sx={{ fontSize: 13.5, fontWeight: 600, mb: 0.6 }}>Privacy</Typography>
+              <Typography sx={{ fontSize: typeScale.small, fontWeight: 600, mb: 0.6 }}>Privacy</Typography>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
                 {(
                   [
@@ -686,10 +687,9 @@ export function RecipeBuilder({
                       aria-pressed={on}
                       onClick={() => patch({ privacy: { ...doc.privacy, [key]: !on } })}
                       sx={{
-                        textTransform: "none",
-                        borderRadius: "999px",
-                        bgcolor: on ? "var(--oh-accent)" : "var(--oh-fill-2)",
-                        color: on ? "var(--oh-on-accent)" : "var(--oh-label)",
+                        borderRadius: `${radius.sm}px`,
+                        bgcolor: on ? cssVar.accentSoft : cssVar.fill,
+                        color: cssVar.label,
                       }}
                     >
                       {label}
@@ -703,7 +703,7 @@ export function RecipeBuilder({
         </Box>
 
         <Box sx={{ position: { md: "sticky" }, top: { md: 16 } }} aria-label="Live preview">
-          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1.25 }}>Gallery card</Typography>
+          <SectionHeader>Gallery card</SectionHeader>
           <Box sx={{ ...CARD_SX, display: "flex", flexDirection: "column", gap: 1.1, mb: 2.5, minHeight: 168 }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
               <Box
@@ -711,41 +711,52 @@ export function RecipeBuilder({
                 sx={{
                   width: 36,
                   height: 36,
-                  borderRadius: "10px",
-                  bgcolor: "var(--oh-accent-soft)",
-                  color: "var(--oh-accent)",
+                  borderRadius: `${radius.sm}px`,
+                  bgcolor: cssVar.accentSoft,
+                  color: cssVar.accent,
                   display: "grid",
                   placeItems: "center",
                 }}
               >
-                <Icon sx={{ fontSize: 20 }} />
+                <Icon sx={{ fontSize: icon.lg }} />
               </Box>
-              <Box>
-                <Typography sx={{ fontSize: 18, fontWeight: 650, letterSpacing: "-0.02em" }}>{preview.name}</Typography>
-                <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-3)" }}>{recipeOrigin(preview)}</Typography>
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography
+                  sx={{
+                    fontSize: typeScale.callout,
+                    fontWeight: 600,
+                    letterSpacing: "-0.02em",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {preview.name}
+                </Typography>
+                <Typography sx={{ fontSize: typeScale.caption, color: cssVar.label2 }}>{recipeOrigin(preview)}</Typography>
               </Box>
-              {preview.privacy.localOnly && <LockIcon sx={{ fontSize: 16, color: "var(--oh-label-3)", ml: "auto" }} titleAccess="Stays on this Mac" />}
+              {preview.privacy.localOnly && <LockIcon sx={{ fontSize: icon.sm, color: cssVar.label2, ml: "auto" }} titleAccess="Stays on this Mac" />}
             </Box>
-            <Typography sx={{ fontSize: 14.5, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{recipeSummary(preview)}</Typography>
-            <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)" }}>{recipeDuration(preview)}</Typography>
+            <Typography sx={{ fontSize: typeScale.body, color: cssVar.label2, lineHeight: 1.45 }}>{recipeSummary(preview)}</Typography>
+            <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2 }}>{recipeDuration(preview)}</Typography>
             <RecipeStageProgress stages={recipeStages(preview)} label={`${preview.name} stages`} />
           </Box>
 
-          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 1.25 }}>Overview</Typography>
+          <SectionHeader>Overview</SectionHeader>
           <Box sx={{ ...CARD_SX }}>
-            <Typography sx={{ fontSize: 16, mb: 0.5 }}>{recipeOutcome(preview)}</Typography>
-            <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)", mb: 1.5 }}>{recipeDuration(preview)}</Typography>
+            <Typography sx={{ fontSize: typeScale.body, mb: 0.5 }}>{recipeOutcome(preview)}</Typography>
+            <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mb: 1.5 }}>{recipeDuration(preview)}</Typography>
             <Box component="ol" aria-label="Preview stages" sx={{ m: 0, p: 0, listStyle: "none", mb: 1.5 }}>
               {recipeStages(preview).map((item) => (
                 <Box component="li" key={item.id} sx={{ mb: 1 }}>
-                  <Typography sx={{ fontSize: 15, fontWeight: 650 }}>{item.label}</Typography>
-                  <Typography sx={{ fontSize: 13.5, color: "var(--oh-label-2)", lineHeight: 1.45 }}>{item.summary}</Typography>
+                  <Typography sx={{ fontSize: typeScale.body, fontWeight: 600 }}>{item.label}</Typography>
+                  <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, lineHeight: 1.45 }}>{item.summary}</Typography>
                 </Box>
               ))}
             </Box>
-            <Typography sx={{ fontSize: 13, fontWeight: 600, color: "var(--oh-label-2)", mb: 0.75 }}>Ways to begin</Typography>
+            <SectionHeader>Ways to begin</SectionHeader>
             {recipeStarters(preview).map((item) => (
-              <Typography key={item.id} sx={{ fontSize: 14, mb: 0.5 }}>
+              <Typography key={item.id} sx={{ fontSize: typeScale.small, mb: 0.5 }}>
                 {item.label}
               </Typography>
             ))}
@@ -756,18 +767,15 @@ export function RecipeBuilder({
       <Dialog open={leaving} onClose={() => setLeaving(false)}>
         <DialogTitle>Leave without saving?</DialogTitle>
         <DialogContent>
-          <Typography sx={{ color: "var(--oh-label-2)" }}>Your draft stays on this Mac. The recipe folder is unchanged until you Save.</Typography>
+          <Typography sx={{ color: cssVar.label2 }}>Your draft stays on this Mac. The recipe folder is unchanged until you Save.</Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setLeaving(false)} sx={{ textTransform: "none" }}>
-            Keep editing
-          </Button>
+          <Button onClick={() => setLeaving(false)}>Keep editing</Button>
           <Button
             onClick={() => {
               setLeaving(false);
               onCancel();
             }}
-            sx={{ textTransform: "none" }}
           >
             Leave
           </Button>

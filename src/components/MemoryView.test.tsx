@@ -75,4 +75,14 @@ describe("Memory", () => {
     render(<MemoryView fixture={memories} projects={projects} startEditingScope="m-beds" />);
     expect(screen.getByRole("combobox", { name: "Scope" })).toBeTruthy();
   });
+
+  it("focuses search with Meta+F and shows a search empty state", async () => {
+    const user = userEvent.setup();
+    render(<MemoryView fixture={memories} projects={projects} />);
+    await user.keyboard("{Meta>}f{/Meta}");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search memories" }));
+    await user.type(screen.getByRole("textbox", { name: "Search memories" }), "no-such-memory");
+    expect(screen.getByText("No memories match")).toBeTruthy();
+    expect(screen.getByText("Try another word, or clear the search.")).toBeTruthy();
+  });
 });

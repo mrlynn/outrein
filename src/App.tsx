@@ -2138,6 +2138,12 @@ export default function App() {
     "focus-composer": focusComposer,
     "search-all": () => setSearchOpen(true),
     find: () => {
+      const page = document.querySelector<HTMLInputElement>("[data-page-search]");
+      if (page) {
+        page.focus();
+        page.select();
+        return;
+      }
       setSidebarOpen(true);
       setTimeout(() => searchRef.current?.focus(), 50);
     },
@@ -3680,6 +3686,7 @@ export default function App() {
                 )}
               </HomeView>
             ) : (
+            <>
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
@@ -3824,22 +3831,23 @@ export default function App() {
                         : undefined
                     }
                   />
-                  {seenRecord && (
-                    <ContextInspector
-                      record={seenRecord}
-                      conversationId={selectedId}
-                      onClose={() => setSeenRecord(null)}
-                      onOpenMemory={(id) => {
-                        setSeenRecord(null);
-                        openMemory(id);
-                      }}
-                    />
-                  )}
                   </Box>
                   </AssistantInk>
                 </ArtifactContext.Provider>
               )}
             </ScreenFrame>
+            {seenRecord && (
+              <ContextInspector
+                record={seenRecord}
+                conversationId={selectedId}
+                onClose={() => setSeenRecord(null)}
+                onOpenMemory={(id) => {
+                  setSeenRecord(null);
+                  openMemory(id);
+                }}
+              />
+            )}
+            </>
             )}
             </RecipeChatShell>
             {openPanel && (

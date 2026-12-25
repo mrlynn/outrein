@@ -5069,7 +5069,8 @@ function PreviewScreens() {
           </ScreenFrame>
         )}
         {(screen === "context-chip" || screen === "context-inspector") && (
-          <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+          <Box sx={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
+            <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <ScreenFrame
               title="Which measuring cups should I use?"
               active
@@ -5098,6 +5099,7 @@ function PreviewScreens() {
                 onOpenSeen={() => setScreen("context-inspector")}
               />
             </ScreenFrame>
+            </Box>
             {screen === "context-inspector" && (
               <ContextInspector
                 record={CONTEXT_RECORD}

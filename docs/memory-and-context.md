@@ -4,7 +4,7 @@ Local models have small context windows. Outrein shows what went into each answe
 
 ## What the model saw
 
-Each assistant answer can show a quiet chip, such as `6.2k of 8k`. The chip is how full that model's window was for the step that wrote the answer. Click it, or focus it and press Return, to open **What the model saw**.
+Each assistant answer can show a quiet chip, such as `6.2k of 8k`. The chip is how full that model's window was for the step that wrote the answer. Click it, or focus it and press Return, to open **What the model saw** beside the answer. Esc closes the panel.
 
 The inspector lists every part of the prompt, in order:
 
@@ -39,7 +39,7 @@ The record lives in `context_records` (migration 51). Deleting a chat deletes it
 
 ## Memory
 
-**Memory** in the sidebar lists every saved fact. Search it, edit the text, pin one so it stays near the top, or forget it. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
+**Memory** in the sidebar lists every saved fact. Search it with ⌘F, edit the text, pin one so it stays near the top, or forget it. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
 
 Each memory shows where it came from (you, a chat, or a dream) and when it was last used.
 

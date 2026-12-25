@@ -39,7 +39,15 @@ describe("RecipeShared", () => {
     expect(screen.getByText("Weekly review")).toBeTruthy();
     expect(screen.getByText("Already added")).toBeTruthy();
     await user.type(screen.getByLabelText("Search shared recipes"), "poetry");
-    expect(screen.getByText("No shared recipe matches that search.")).toBeTruthy();
+    expect(screen.getByText("No shared recipe matches")).toBeTruthy();
+    expect(screen.getByText("Try another word, or clear the search.")).toBeTruthy();
+  });
+
+  it("focuses search with Meta+F", async () => {
+    const user = userEvent.setup();
+    render(<RecipeShared ownedIds={[]} fixture={fixture} onOpen={() => {}} />);
+    await user.keyboard("{Meta>}f{/Meta}");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search shared recipes" }));
   });
 
   it("fetches only when asked, and shows an offline note from cache", async () => {

@@ -16,7 +16,7 @@ Three sections:
 - **Needs you.** A run paused for an approval or a question. **Allow** and **Deny** sit on the row when the ask can be answered there. A recipe waiting for a stage, or paused, offers **Approve** or **Resume**. A plan or a changeset still opens the chat. Dream Journal opens when memory changes wait for review.
 - **Done.** Newest first, grouped by day. Each row shows the outcome, how long it took, the model, and a one-line result. **Open** goes to the result. A failed run says why in plain words, and **Retry** when that can start again: a chat, a recipe, a goal, or a download.
 
-Search and a kind filter (All, Chats, Recipes, Models, Dreams, Other) narrow the list. **Clear finished** hides Done. **Undo** brings it back.
+Search and a kind filter (All, Chats, Recipes, Models, Dreams, Other) narrow the list. ⌘F focuses search. **Clear finished** hides Done. **Undo** brings it back.
 
 Work keeps going when you switch chats or screens. Closing the window leaves Outrein in the menu bar, and the work carries on.
 
@@ -28,7 +28,7 @@ Chats and recipes still use the reply notification they already had. Other kinds
 
 ## Quitting
 
-If quitting would stop running work, Outrein asks first and lists what is going. **Keep working** leaves it running. **Quit** stops it.
+If quitting would stop running work, Outrein asks first and lists what is going. **Keep working** leaves it running. **Quit** stops it. Esc keeps working.
 
 A run that was still open when Outrein quit shows in Done as **Stopped when Outrein quit**, rather than hanging as running.
 

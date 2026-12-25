@@ -289,13 +289,13 @@ export function RecipeChatShell({
   children: ReactNode;
 } & Omit<Parameters<typeof RecipeRunWorkspace>[0], "view" | "chat">) {
   if (!recipeView) {
-    return <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>{children}</Box>;
+    return <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", position: "relative" }}>{children}</Box>;
   }
   return (
     <RecipeRunWorkspace
       {...workspace}
       view={recipeView}
-      chat={<Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>{children}</Box>}
+      chat={<Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", position: "relative" }}>{children}</Box>}
     />
   );
 }

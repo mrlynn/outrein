@@ -85,6 +85,10 @@ Primitives:
 - **Card.** Elevated paper, 16px corners, the shared card shadow.
 - **SectionHeader.** Quiet sentence-case label with an optional trailing action.
 - **EmptyState / ErrorState.** Pip, a title, a sentence. Errors use `role="alert"` and the red token.
+- **LoadingState.** A reserved block with a short status line, so a list does not jump while it loads.
+- **SearchField.** Shared search on Activity, Memory, and Shared recipes. ⌘F focuses it.
+- **ListRow.** Hover, pressed, and keyboard focus for Activity and Memory rows. Arrow keys move between rows.
+- **StatusPill.** Compact quiet, waiting, failed, or selected marks.
 - **FilterChip / Toolbar.** Quiet chips on a wrapping toolbar.
 - **TabBar.** Pill tabs used on Model hub, Test, Recipes, and Dream Journal.
 
