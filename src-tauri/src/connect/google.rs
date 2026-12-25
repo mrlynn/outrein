@@ -162,9 +162,26 @@ pub const GMAIL_TOOLS: &[Slim] = &[
     },
     Slim {
         name: "unlabel_thread",
-        about: "Remove labels from an email thread in Gmail. Removing INBOX archives it, removing UNREAD marks it read.",
+        about: "Remove labels from an email thread in Gmail. Removing UNREAD marks it read. To archive, use archive_emails.",
         takes: &[THREAD, ("labelIds", "Ids, not names. See list_labels.")],
         needs: &["threadId", "labelIds"],
+        adds: "{}",
+    },
+    Slim {
+        name: super::gmail::ARCHIVE,
+        about: "Archive emails in Gmail: clear them out of the inbox, one or thousands at once. Call it once for all of them, since the user says yes to the whole list. Deletes nothing, and the user can undo it.",
+        takes: &[
+            (
+                "query",
+                "Gmail search words, for every email in the inbox that matches, such as `category:promotions`, `from:shop.example`, `older_than:1y`.",
+            ),
+            (
+                "threadIds",
+                "Or the ids of the emails you picked, from search_threads. All of them in one call.",
+            ),
+            ("label", "The name of a label to put them under. Optional."),
+        ],
+        needs: &[],
         adds: "{}",
     },
     Slim {
@@ -359,7 +376,7 @@ fn subject(email: &Value) -> String {
     }
 }
 
-fn strings(list: &Value) -> Vec<String> {
+pub(super) fn strings(list: &Value) -> Vec<String> {
     let all = list.as_array().into_iter().flatten();
     all.filter_map(|v| v.as_str().map(str::to_string)).collect()
 }
@@ -491,7 +508,8 @@ impl Question {
         Ask {
             app,
             action: format!("go ahead in {name}"),
-            details: vec![detail("Google asks", self.message.clone())],
+            details: vec![detail("Google asks", self.message.replace("**", ""))],
+            emails: None,
             caution: Some("Google checks this one with you itself.".into()),
         }
     }
@@ -585,7 +603,8 @@ mod tests {
             println!("{id}: {} tools, {} tokens", all.len(), size(&all));
             let fitted = fit(slim, all);
             println!("  now {}, {} tokens", fitted.len(), size(&fitted));
-            assert_eq!(fitted.len(), slim.len());
+            let own = usize::from(id == "app:gmail");
+            assert_eq!(fitted.len() + own, slim.len(), "one is Outrein's");
             for tool in &fitted {
                 let own = find(slim, &tool.tool_name).unwrap();
                 let takes = tool.input_schema["properties"].as_object().unwrap();

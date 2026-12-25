@@ -342,6 +342,9 @@ function askLine(call: ToolCall, model?: string | null): string {
   }
 }
 
+/** "Shop <news@shop.example>" to "Shop". An address without a name stays. */
+const senderName = (from: string) => from.replace(/\s*<[^>]*>\s*$/, "").replace(/^"(.*)"$/, "$1") || from;
+
 /** The event or reminder as it will be, with the old value under a new one. */
 function ConnectDetails({ ask }: { ask: ConnectAsk }) {
   return (
@@ -363,6 +366,31 @@ function ConnectDetails({ ask }: { ask: ConnectAsk }) {
               </Box>
             </Box>
           ))}
+        </Box>
+      )}
+      {ask.emails && (
+        <Box
+          component="ul"
+          tabIndex={0}
+          aria-label="The emails"
+          className="selectable"
+          sx={{ m: 0, mt: 1, p: 0, listStyle: "none", maxHeight: 264, overflowY: "auto", borderRadius: "8px", bgcolor: "var(--oh-content)", boxShadow: "inset 0 0 0 0.5px var(--oh-separator)" }}
+        >
+          {ask.emails.list.map((e, i) => (
+            <Box component="li" key={i} sx={{ display: "flex", gap: 1.5, px: 1.25, py: 0.5, fontSize: 14, "& + li": { borderTop: "0.5px solid var(--oh-separator)" } }}>
+              <Typography noWrap title={e.from} sx={{ fontSize: 14, fontWeight: 500, flex: "0 0 34%" }}>
+                {senderName(e.from)}
+              </Typography>
+              <Typography noWrap title={e.subject} sx={{ fontSize: 14, flex: 1, minWidth: 0 }}>
+                {e.subject}
+              </Typography>
+            </Box>
+          ))}
+          {ask.emails.more > 0 && (
+            <Box component="li" sx={{ px: 1.25, py: 0.75, fontSize: 14, color: "var(--oh-label-2)", borderTop: "0.5px solid var(--oh-separator)" }}>
+              and {ask.emails.more.toLocaleString()} more
+            </Box>
+          )}
         </Box>
       )}
       {ask.caution && (

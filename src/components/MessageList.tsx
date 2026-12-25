@@ -11,8 +11,9 @@ import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCal
 import { ToolCallGroup, type GroupedCall } from "./ToolCallGroup";
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
-import { assistantsMade, madeInTurn } from "../ui/made";
+import { assistantsMade, madeInTurn, mailMoved } from "../ui/made";
 import { MadeAssistant, type AssistantActions } from "./MadeAssistant";
+import { MovedMail } from "./MovedMail";
 import { MadeFiles } from "./MadeFiles";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
@@ -478,6 +479,7 @@ export function MessageList({
           finished && assistantActions && i === work.final
             ? assistantsMade(messages.slice(work.start, work.end + 1)).flatMap((id) => assistantActions.all.find((p) => p.id === id) ?? [])
             : [];
+        const moves = finished && work && i === work.final ? mailMoved(messages.slice(work.start, work.end + 1)) : [];
         // Folded: the steps between the question and the answer are hidden.
         if (folded && work && m.role === "assistant" && i !== work.final) {
           return workLine ? (
@@ -584,6 +586,9 @@ export function MessageList({
               </Box>
             )}
             {work && i === work.final && <MadeFiles files={made} actions={fileActions} />}
+            {moves.map((id) => (
+              <MovedMail key={id} id={id} />
+            ))}
             {assistantActions && newcomers.map((p) => <MadeAssistant key={p.id} who={p} actions={assistantActions} />)}
             {showActions && turn && (
               <TurnActions

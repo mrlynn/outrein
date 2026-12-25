@@ -22,15 +22,15 @@ This is the one job that changes something without asking. It moves clutter in G
 1. **The list is read by code**, newest first. Starred and important email, threads you wrote in, and what this job already looked at are left out.
 2. **The model is asked about one email at a time**, with the sender, the subject, the first words and Gmail's tab. It has no tools. It answers clear or keep, and why. An answer that can't be read keeps the email.
 3. **Anyone you have ever written to is kept**, whatever the model said.
-4. **Code adds the label, then takes the email out of the inbox.** The only Gmail tools it can call are `create_label`, `label_thread` and `unlabel_thread`. It can't send, delete or open a link.
+4. **Code adds the label, then takes the email out of the inbox.** It uses Gmail's regular API for this (`connect/gmail.rs`), in one step per email, and only changes labels there. It can't send, delete or open a link.
 
 So the worst an email can talk the model into is where that one email goes.
 
 **Undo** puts back a whole run, and **Put back** one email. Senders you put back aren't cleared by that assistant again. **Try without moving anything** shows what it would clear.
 
-A run asks about 60 emails at most, and the next one goes on from there. When you change what counts as clutter, email that stayed is looked at again.
+A scheduled run looks at 200 emails at most and one you start at 500, and the next one goes on from there. A try looks at 60. For a big backlog it is quicker to ask in a chat, such as "archive all promotions older than a week": that is one search and one yes. When you change what counts as clutter, email that stayed is looked at again.
 
-Why not the trash: Google asks for a yes each time something is trashed, and never remembers it. If Google ever does the same for archiving, the run stops, takes its label off again and says so.
+Why not the trash: archiving can always be undone, and the trash empties itself after 30 days.
 
 ## When it runs
 

@@ -5506,6 +5506,9 @@ async fn call_web_app(
     clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
     use crate::connect::web::{self, Said};
+    if crate::connect::gmail::is_archive(tool) {
+        return crate::connect::gmail::archive(state, app, ctx.conv, args).await;
+    }
     let mut said = web::call(&state.mcp, app, tool, args).await;
     // Once is what Google does. More would be a loop.
     for _ in 0..3 {
@@ -9349,6 +9352,53 @@ for line in sys.stdin:
             .collect();
         assert!(told[0].contains("ALLOW_ONCE") && !told[0].contains("secret"));
         assert!(told[1].contains("said no when Google asked"), "{told:?}");
+    }
+
+    #[tokio::test]
+    async fn many_emails_are_archived_with_one_yes() {
+        let one = calls(
+            "Gmail__unlabel_thread",
+            serde_json::json!({ "threadId": "t1", "labelIds": ["INBOX"] }),
+        );
+        let all = calls(
+            "Gmail__archive_emails",
+            serde_json::json!({ "query": "from:shop", "messages": ["ann"] }),
+        );
+        let (url, _) = fake_ollama(vec![one, all, DONE.into()]).await;
+        let server = FAKE_GMAIL.replace(
+            "\"delete_everything\": []",
+            "\"unlabel_thread\": [\"threadId\", \"labelIds\"]",
+        );
+        let (state, conv) = with_app(&url, "app:gmail", "Gmail", &server).await;
+        let gmail = crate::connect::gmail::tests::Box::default();
+        for n in ["1", "2", "3"] {
+            gmail.add(
+                &format!("m{n}"),
+                &format!("t{n}"),
+                "a@shop.example",
+                "Sale",
+                &[],
+            );
+        }
+        gmail.add("ann", "ann", "ann@example.com", "Lunch?", &[]);
+        let (ch, events) = recording_channel();
+        let at = gmail.open().await;
+        let (res, cards) = tokio::join!(
+            crate::connect::gmail::FAKE.scope(at, run(&state, calendar_turn(&conv, "m"), &ch)),
+            answer_cards(&state, &events, &[Decision::Approve])
+        );
+        res.unwrap();
+        assert_eq!(cards[0]["action"], "archive 3 emails");
+        assert_eq!(cards[0]["emails"]["list"][2]["from"], "a@shop.example");
+        assert_eq!(gmail.inbox(), ["ann"], "only what the card said");
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        let told: Vec<&str> = msgs
+            .iter()
+            .filter(|m| m.role == "tool")
+            .map(|m| m.content.as_str())
+            .collect();
+        assert!(told[0].contains("call archive_emails once"), "{}", told[0]);
+        assert!(told[1].contains("Archived 3 emails"), "{}", told[1]);
     }
 
     async fn with_notion(url: &str) -> (AppState, String) {

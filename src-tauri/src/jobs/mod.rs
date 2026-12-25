@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::activity::{self, Kind};
 use crate::agent::{AskPolicy, EditsPolicy, RunArgs, Unattended};
+use crate::connect::gmail::Gmail;
 use crate::connect::web::{self, Standing};
 use crate::db;
 use crate::error::{AppError, AppResult};
@@ -32,10 +33,14 @@ use crate::profiles::{self, Profile};
 
 /// How late a missed time is still made up for, when the Mac was asleep.
 const CATCH_UP_HOURS: i64 = 24;
-/// Emails the model is asked about in one run. The rest wait for the next.
-const MOST: usize = 60;
+/// Emails the model is asked about in one run. The rest wait for the next. A
+/// run the person started may go on for longer, since they can stop it.
+const MOST: usize = 200;
+const MOST_BY_HAND: usize = 500;
+/// And without moving anything, which is only to see how it judges.
+const MOST_TRIAL: usize = 60;
 /// Pages of 50 threads looked through for ones it hasn't judged.
-const PAGES: usize = 20;
+const PAGES: usize = 60;
 /// Answers in a row the model may fail to give before the run ends.
 const MAX_MISSES: usize = 3;
 /// Runs shown for an assistant.
@@ -515,7 +520,7 @@ pub async fn run(
     tell(&run_of(&state.db.lock().unwrap(), &id)?);
     let end = match job.kind {
         JobKind::Task => Box::pin(task(state, &id, &job, &who, &stop)).await,
-        JobKind::Inbox => Box::pin(inbox(state, &id, &job, &who, trial, &stop)).await,
+        JobKind::Inbox => Box::pin(inbox(state, &id, &job, &who, (trial, by_hand), &stop)).await,
     };
     let end = end.unwrap_or_else(|e| ended(RunState::Failed, e.to_string()));
     let run = {
@@ -816,9 +821,14 @@ async fn inbox(
     run: &str,
     job: &Job,
     who: &Profile,
-    trial: bool,
+    (trial, by_hand): (bool, bool),
     stop: &Arc<AtomicBool>,
 ) -> AppResult<Ended> {
+    let most = match (trial, by_hand) {
+        (true, _) => MOST_TRIAL,
+        (_, true) => MOST_BY_HAND,
+        _ => MOST,
+    };
     let model = model_for(job, who)?;
     if let Some(place) = crate::connect::runs_at(&state.db.lock().unwrap(), &model)? {
         return Err(AppError::Other(format!(
@@ -856,7 +866,7 @@ async fn inbox(
     .stop_flag(stop.clone());
     listed.detail("Reading the list");
 
-    let letters = match unseen(state, &job.id, &who.id).await {
+    let letters = match unseen(state, &job.id, &who.id, most).await {
         Ok(letters) => letters,
         // The key can run out while the line is up. A new line finds out.
         Err(first) => {
@@ -864,13 +874,13 @@ async fn inbox(
             if let Some(end) = not_ready(gmail(state).await) {
                 return Ok(end);
             }
-            unseen(state, &job.id, &who.id)
+            unseen(state, &job.id, &who.id, most)
                 .await
                 .map_err(|_| AppError::Other(format!("Gmail didn't answer: {first}")))?
         }
     };
     let label_name = format!("Cleared by {}", who.name.replace('/', "-"));
-    let mut label = None;
+    let mut ready = None;
     let (mut looked, mut cleared, mut misses) = (0, 0, 0);
     let total = letters.len();
     for letter in &letters {
@@ -927,22 +937,21 @@ async fn inbox(
             cleared += 1;
             continue;
         }
-        let label = match &label {
-            Some(id) => id,
+        let (gmail, label) = match &ready {
+            Some(ready) => ready,
             None => {
-                let id = own_label(state, &label_name)
-                    .await
-                    .map_err(AppError::Other)?;
+                let gmail = Gmail::open().await.map_err(AppError::Other)?;
+                let id = gmail.label(&label_name).await.map_err(AppError::Other)?;
                 state.db.lock().unwrap().execute(
                     "UPDATE assistant_runs SET label_id = ?2 WHERE id = ?1",
                     params![run, id],
                 )?;
-                label.insert(id)
+                ready.insert((gmail, id))
             }
         };
         // Noted first, so that Undo covers it if Outrein quits half way.
         note(state, run, &job.id, letter, &why, "cleared")?;
-        if let Err(e) = move_out(state, &letter.thread, label).await {
+        if let Err(e) = gmail.thread(&letter.thread, &[label], &["INBOX"]).await {
             state.db.lock().unwrap().execute(
                 "DELETE FROM assistant_run_mail WHERE run_id = ?1 AND thread_id = ?2",
                 params![run, letter.thread],
@@ -1008,7 +1017,12 @@ fn note(
 
 /// What is in the inbox that this job hasn't judged, newest first, without
 /// what stays anyway.
-async fn unseen(state: &AppState, job: &str, profile: &str) -> Result<Vec<Letter>, String> {
+async fn unseen(
+    state: &AppState,
+    job: &str,
+    profile: &str,
+    most: usize,
+) -> Result<Vec<Letter>, String> {
     let mut out: Vec<Letter> = Vec::new();
     let mut page: Option<String> = None;
     for _ in 0..PAGES {
@@ -1041,11 +1055,11 @@ async fn unseen(state: &AppState, job: &str, profile: &str) -> Result<Vec<Letter
             .as_str()
             .filter(|t| !t.is_empty())
             .map(String::from);
-        if out.len() >= MOST || page.is_none() {
+        if out.len() >= most || page.is_none() {
             break;
         }
     }
-    out.truncate(MOST);
+    out.truncate(most);
     Ok(out)
 }
 
@@ -1059,53 +1073,6 @@ async fn knows(state: &AppState, address: &str) -> bool {
         Ok(got) => got["threads"].as_array().is_some_and(|t| !t.is_empty()),
         Err(_) => true,
     }
-}
-
-/// The id of the label by this name, which is made if it isn't there.
-async fn own_label(state: &AppState, name: &str) -> Result<String, String> {
-    let find = |got: &Value| {
-        got["labels"]
-            .as_array()?
-            .iter()
-            .find(|l| {
-                l["name"]
-                    .as_str()
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
-            })
-            .and_then(|l| l["labelId"].as_str().map(String::from))
-    };
-    let gmail = server();
-    let labels = || state.mcp.look(&gmail, "list_labels", json!({}));
-    if let Some(id) = find(&labels().await?) {
-        return Ok(id);
-    }
-    change(state, "create_label", json!({ "displayName": name })).await?;
-    find(&labels().await?).ok_or_else(|| "Gmail didn't make the label.".into())
-}
-
-/// One change in Gmail. Only the tools named here are ever used, and none of
-/// them sends or deletes.
-async fn change(state: &AppState, tool: &'static str, args: Value) -> Result<(), String> {
-    if !["create_label", "label_thread", "unlabel_thread"].contains(&tool) {
-        return Err(format!("{tool} isn't something a schedule may do."));
-    }
-    state.mcp.change(&server(), tool, args).await
-}
-
-async fn move_out(state: &AppState, thread: &str, label: &str) -> Result<(), String> {
-    change(
-        state,
-        "label_thread",
-        json!({ "threadId": thread, "labelIds": [label] }),
-    )
-    .await?;
-    let out = json!({ "threadId": thread, "labelIds": ["INBOX"] });
-    if let Err(e) = change(state, "unlabel_thread", out).await {
-        let off = json!({ "threadId": thread, "labelIds": [label] });
-        let _ = change(state, "unlabel_thread", off).await;
-        return Err(e);
-    }
-    Ok(())
 }
 
 /// Puts a run's mail back in the inbox, or one thread of it. What was put back
@@ -1138,16 +1105,13 @@ pub async fn undo(state: &AppState, run: &str, thread: Option<&str>) -> AppResul
             ));
         }
     }
+    let gmail = Gmail::open().await.map_err(AppError::Other)?;
+    let label: Vec<&str> = label.as_deref().into_iter().collect();
     for id in threads {
-        let back = json!({ "threadId": id, "labelIds": ["INBOX"] });
-        change(state, "label_thread", back)
+        gmail
+            .thread(&id, &["INBOX"], &label)
             .await
             .map_err(AppError::Other)?;
-        if let Some(label) = &label {
-            // It is back either way. A label left on does no harm.
-            let off = json!({ "threadId": id, "labelIds": [label] });
-            let _ = change(state, "unlabel_thread", off).await;
-        }
         state.db.lock().unwrap().execute(
             "UPDATE assistant_run_mail SET state = 'back' WHERE run_id = ?1 AND thread_id = ?2",
             params![run, id],

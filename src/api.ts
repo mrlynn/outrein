@@ -926,8 +926,18 @@ export interface ConnectAsk {
   action: string;
   /** `was` is set for something that changes. */
   details: { label: string; value: string; was?: string }[];
+  /** The emails a yes is about, when it is about many. `more` are not listed. */
+  emails?: { list: { from: string; subject: string }[]; more: number };
   /** Something to know before saying yes. */
   caution?: string;
+}
+
+/** Emails a chat took out of the inbox. */
+export interface MailMove {
+  id: string;
+  emails: number;
+  /** It was undone. */
+  back: boolean;
 }
 
 /** A running Mac app. */
@@ -3763,6 +3773,9 @@ export const api = {
   stopAssistantRun: () => invoke<void>("stop_assistant_run"),
   /** Puts back all a run cleared, or one email of it. */
   undoAssistantRun: (id: string, threadId: string | null) => invoke<AssistantRun>("undo_assistant_run", { id, threadId }),
+  mailMove: (id: string) => invoke<MailMove | null>("mail_move", { id }),
+  /** Brings emails a chat archived back to the inbox. */
+  undoMailMove: (id: string) => invoke<MailMove>("undo_mail_move", { id }),
   assistantLibrary: (id: string, model: string | null) => invoke<AssistantShelf>("assistant_library", { id, model }),
   /** `data` is base64 or a data URL. */
   addAssistantFile: (id: string, name: string, data: string) =>

@@ -769,6 +769,17 @@ async fn undo_assistant_run(
     jobs::undo(&state, &id, thread_id.as_deref()).await
 }
 
+/// Emails a chat archived, for its Undo button.
+#[tauri::command]
+fn mail_move(state: State<'_, AppState>, id: String) -> AppResult<Option<connect::gmail::Move>> {
+    connect::gmail::get(&state, &id)
+}
+
+#[tauri::command]
+async fn undo_mail_move(state: State<'_, AppState>, id: String) -> AppResult<connect::gmail::Move> {
+    connect::gmail::undo(&state, &id).await
+}
+
 /// After work that may have made an assistant: the menu bar and both windows
 /// list them.
 fn tell_of_assistants(app: &tauri::AppHandle) {
@@ -7831,6 +7842,8 @@ pub fn run() {
             run_assistant_job,
             stop_assistant_run,
             undo_assistant_run,
+            mail_move,
+            undo_mail_move,
             assistant_library,
             add_assistant_file,
             set_assistant_file,

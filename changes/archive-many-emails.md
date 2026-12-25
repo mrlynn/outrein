@@ -1,0 +1,1 @@
+- **Archive a whole pile of email with one yes.** Ask Pip or an assistant to clear promotions, a sender or old mail out of your Gmail inbox. One card lists the emails, and Undo brings them all back. **Clear my inbox** on a schedule no longer stops for Google's question about each email.

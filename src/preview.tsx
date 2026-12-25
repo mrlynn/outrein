@@ -1230,6 +1230,42 @@ const MAIL_ASK: ConnectAsk = {
   ],
   caution: "This is sent as soon as you allow it.",
 };
+const MANY_ASK: ConnectAsk = {
+  app: "gmail",
+  action: "archive 1,284 emails",
+  details: [
+    { label: "Which", value: "Everything in your inbox that matches category:promotions older_than:7d" },
+    { label: "Label", value: "Cleared by Maily" },
+    { label: "Staying", value: "3 emails with a star" },
+  ],
+  emails: {
+    list: [
+      { from: "Fern & Field <news@fern.example>", subject: "Bare-root roses are here" },
+      { from: "Northside Seeds <hello@northside.example>", subject: "Last call: 20% off garlic" },
+      { from: "The Trail Post <weekly@trail.example>", subject: "Nine winter walks under an hour" },
+      { from: "Kettle Club <club@kettle.example>", subject: "Your December tasting notes" },
+      { from: "Fern & Field <news@fern.example>", subject: "Pots, half price this weekend" },
+      { from: "Lamp & Loom <shop@lamp.example>", subject: "A lamp for the long evenings" },
+      { from: "Paper Moon <mail@papermoon.example>", subject: "New: the 2027 wall planner" },
+      { from: "Northside Seeds <hello@northside.example>", subject: "What to sow in January" },
+      { from: "City Cinema <films@cinema.example>", subject: "Two for one on Mondays" },
+      { from: "Kettle Club <club@kettle.example>", subject: "We miss you. Here's 10% off" },
+    ],
+    more: 1274,
+  },
+  caution: "They leave your inbox and stay in All Mail. Nothing is deleted, and you can undo it.",
+};
+const MANY_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "mmu1", images: null, content: "Clear the promotions older than a week out of my inbox." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "mma1",
+    model: "ollama::qwen4:latest",
+    content: "I'll archive them together, so you only have to say yes once.",
+    toolCalls: [{ id: "mm1", name: "Gmail__archive_emails", arguments: { query: "category:promotions older_than:7d" } }],
+    speaker: { id: "maily", name: "Maily" },
+  } as Message,
+];
 const MAIL_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "mu1", images: null, content: "Tell Ada yes to the beans, two trays. I'll pick up on Saturday." },
   {
@@ -2262,6 +2298,7 @@ type Screen =
   | "connect-ask"
   | "connect-web-ask"
   | "connect-mail-ask"
+  | "connect-mail-many"
   | "memory-scope"
   | "context-chip"
   | "context-inspector"
@@ -2562,6 +2599,7 @@ function screenFromHash(): Screen {
     case "connect-ask":
     case "connect-web-ask":
     case "connect-mail-ask":
+    case "connect-mail-many":
     case "memory-scope":
     case "context-chip":
     case "context-inspector":
@@ -2835,6 +2873,7 @@ function sectionFor(screen: Screen): Section {
     case "connect-ask":
     case "connect-web-ask":
     case "connect-mail-ask":
+    case "connect-mail-many":
     case "memory-scope":
     case "context-chip":
     case "context-inspector":
@@ -4353,9 +4392,9 @@ function PreviewScreens() {
             onOpenPlugins={() => setScreen("plugins")}
           />
         )}
-        {(screen === "connect-ask" || screen === "connect-web-ask" || screen === "connect-mail-ask") && (
+        {(screen === "connect-ask" || screen === "connect-web-ask" || screen === "connect-mail-ask" || screen === "connect-mail-many") && (
           <ScreenFrame
-            title={screen === "connect-ask" ? "Move the stand-up" : screen === "connect-mail-ask" ? "Seed order" : "Spring planting"}
+            title={screen === "connect-ask" ? "Move the stand-up" : screen === "connect-mail-many" ? "Clear my inbox" : screen === "connect-mail-ask" ? "Seed order" : "Spring planting"}
             active
             column
             footer={
@@ -4371,11 +4410,11 @@ function PreviewScreens() {
             }
           >
             <MessageList
-              messages={screen === "connect-ask" ? CONNECT_CHAT : screen === "connect-mail-ask" ? MAIL_CHAT : WEB_CHAT}
+              messages={screen === "connect-ask" ? CONNECT_CHAT : screen === "connect-mail-many" ? MANY_CHAT : screen === "connect-mail-ask" ? MAIL_CHAT : WEB_CHAT}
               streamingText=""
               streamingModel="ollama::qwen4:latest"
-              awaiting={new Set(["kc2", "wc2", "mc1"])}
-              approvalHints={{ kc2: { connect: CONNECT_ASK }, wc2: { connect: WEB_ASK }, mc1: { connect: MAIL_ASK } }}
+              awaiting={new Set(["kc2", "wc2", "mc1", "mm1"])}
+              approvalHints={{ kc2: { connect: CONNECT_ASK }, wc2: { connect: WEB_ASK }, mc1: { connect: MAIL_ASK }, mm1: { connect: MANY_ASK } }}
               notices={[]}
               onDecide={() => {}}
             />
