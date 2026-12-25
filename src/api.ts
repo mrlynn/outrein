@@ -840,7 +840,7 @@ export interface ConnectedApp {
   places: { name: string; account: string; writable: boolean }[];
 }
 
-export type WebAppId = "notion" | "linear" | "todoist";
+export type WebAppId = "notion" | "linear" | "todoist" | "github";
 
 /** A web app the person signs in to with their browser. */
 export interface WebApp {
@@ -854,6 +854,17 @@ export interface WebApp {
   problem?: string | null;
   /** The sign-in ran out, so only signing in again helps. */
   signedOut: boolean;
+  /** The app's page for choosing what Outrein may see there. */
+  choose?: string | null;
+  /** They haven't chosen anything there yet. */
+  nothingChosen?: boolean;
+}
+
+/** What to type on the app's page to finish signing in. */
+export interface SignInCode {
+  app: WebAppId;
+  code: string;
+  url: string;
 }
 
 export interface ConnectedApps {

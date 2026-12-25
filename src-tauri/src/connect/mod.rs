@@ -14,6 +14,7 @@
 //! - A model that runs somewhere else gets nothing until the person says so.
 //! - Items go by short refs (`e1`, `r2`) that the model can't make up.
 
+pub mod device;
 #[cfg(test)]
 pub mod fake;
 #[cfg(target_os = "macos")]

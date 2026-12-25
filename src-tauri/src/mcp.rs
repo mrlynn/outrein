@@ -266,7 +266,7 @@ impl McpManager {
         let client = crate::connect::web::client(&cfg.id, &cfg.name, url).await?;
         let transport = StreamableHttpClientTransport::with_client(
             client,
-            StreamableHttpClientTransportConfig::with_uri(url),
+            http_transport_config(url, &cfg.headers, None).map_err(AppError::Other)?,
         );
         self.handshake(cfg, transport).await
     }

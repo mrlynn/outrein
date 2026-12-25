@@ -7210,6 +7210,7 @@ fn save_computer_use(
 
 /// Runs something that waits on Calendar or Reminders off the async threads.
 async fn connect_view(state: &AppState) -> AppResult<connect::View> {
+    connect::web::check_choices(state).await;
     let (settings, web) = {
         let conn = state.db.lock().unwrap();
         (
@@ -7261,7 +7262,10 @@ async fn connect_web_app(
             .open_url(url, None::<&str>)
             .map_err(|e| AppError::Other(e.to_string()))
     };
-    connect::web::connect(&state, connect::web::by_id(&id)?, open).await?;
+    let show = |code| {
+        let _ = app.emit("web-sign-in-code", code);
+    };
+    connect::web::connect(&state, connect::web::by_id(&id)?, open, show).await?;
     connect_view(&state).await
 }
 

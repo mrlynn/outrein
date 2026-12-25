@@ -1,15 +1,16 @@
-//! Web apps the person signs in to with their own browser: Notion, Linear and
-//! Todoist. Each runs an MCP server for its users, and lets an app like
-//! Outrein register itself while signing in (OAuth 2.1 with PKCE). So there is
-//! no key to paste, no Outrein server in between, and no account Outrein needs
-//! with them.
+//! Web apps the person signs in to with their own browser: Notion, Linear,
+//! Todoist and GitHub. Each runs an MCP server for its users. The first three
+//! let an app like Outrein register itself while signing in (OAuth 2.1 with
+//! PKCE). GitHub doesn't: Outrein is registered there once, and the person
+//! types a code ([`super::device`]). Either way there is no key to paste and no
+//! Outrein server in between.
 //!
 //! What the sign-in hands out lives in the Keychain and is renewed as needed.
 //! The rules are those of the other connected apps, held in agent.rs: reading
 //! is free, every change asks, and a model off this Mac asks first.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use async_trait::async_trait;
 use rmcp::transport::auth::{
@@ -21,6 +22,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::net::TcpListener;
 
+use super::device::{self, Code, Device};
 use super::{Ask, Detail, detail, leaves};
 use crate::AppState;
 use crate::db;
@@ -33,6 +35,18 @@ pub struct WebApp {
     pub id: &'static str,
     pub name: &'static str,
     url: &'static str,
+    /// Signs in with a code, not by coming back from the browser.
+    device: Option<Device>,
+    /// The tools to ask the app for. Empty means all it has.
+    tools: &'static [&'static str],
+    /// The app has a page where the person chooses what Outrein may see.
+    choose: Option<Choose>,
+}
+
+struct Choose {
+    page: &'static str,
+    /// Tells how many places were chosen, as `total_count`.
+    count: &'static str,
 }
 
 pub const WEB_APPS: &[WebApp] = &[
@@ -40,17 +54,74 @@ pub const WEB_APPS: &[WebApp] = &[
         id: "notion",
         name: "Notion",
         url: "https://mcp.notion.com/mcp",
+        device: None,
+        tools: &[],
+        choose: None,
     },
     WebApp {
         id: "linear",
         name: "Linear",
         url: "https://mcp.linear.app/mcp",
+        device: None,
+        tools: &[],
+        choose: None,
     },
     WebApp {
         id: "todoist",
         name: "Todoist",
         url: "https://ai.todoist.net/mcp",
+        device: None,
+        tools: &[],
+        choose: None,
     },
+    WebApp {
+        id: "github",
+        name: "GitHub",
+        url: "https://api.githubcopilot.com/mcp/",
+        device: Some(Device {
+            client_id: GITHUB_CLIENT_ID,
+            code_url: "https://github.com/login/device/code",
+            key_url: "https://github.com/login/oauth/access_token",
+        }),
+        tools: GITHUB_TOOLS,
+        choose: Some(Choose {
+            page: "https://github.com/apps/outrein/installations/new",
+            count: "https://api.github.com/user/installations?per_page=1",
+        }),
+    },
+];
+
+/// Outrein's GitHub App. It names the app and opens nothing by itself.
+const GITHUB_CLIENT_ID: &str = "";
+
+/// What Outrein's GitHub App may do there: read code and checks, and read and
+/// write issues and pull requests. Tools for the rest would only fail.
+const GITHUB_TOOLS: &[&str] = &[
+    "get_me",
+    "search_repositories",
+    "get_file_contents",
+    "search_code",
+    "list_commits",
+    "get_commit",
+    "list_branches",
+    "list_releases",
+    "get_latest_release",
+    "list_issues",
+    "search_issues",
+    "issue_read",
+    "issue_write",
+    "add_issue_comment",
+    "list_pull_requests",
+    "search_pull_requests",
+    "pull_request_read",
+    "create_pull_request",
+    "update_pull_request",
+    "pull_request_review_write",
+    "add_comment_to_pending_review",
+    "add_reply_to_pull_request_comment",
+    "actions_list",
+    "actions_get",
+    "get_job_logs",
 ];
 
 const SETTING: &str = "connected_web_apps";
@@ -67,6 +138,10 @@ impl WebApp {
     }
 
     fn server(&self) -> ServerConfig {
+        let mut headers = HashMap::new();
+        if !self.tools.is_empty() {
+            headers.insert("X-MCP-Tools".into(), self.tools.join(","));
+        }
         ServerConfig {
             id: self.server_id(),
             name: self.name.into(),
@@ -75,7 +150,7 @@ impl WebApp {
             env: HashMap::new(),
             enabled: true,
             url: Some(self.url.into()),
-            headers: HashMap::new(),
+            headers,
             auth_token: None,
         }
     }
@@ -282,6 +357,10 @@ pub struct WebView {
     pub problem: Option<String>,
     /// The sign-in ran out, so only signing in again helps.
     pub signed_out: bool,
+    /// Where the person chooses what Outrein may see there.
+    pub choose: Option<&'static str>,
+    /// They haven't chosen anything yet, so there is little to work with.
+    pub nothing_chosen: bool,
 }
 
 pub fn view(conn: &Connection, mcp: &McpManager) -> AppResult<Vec<WebView>> {
@@ -304,18 +383,64 @@ pub fn view(conn: &Connection, mcp: &McpManager) -> AppResult<Vec<WebView>> {
                     .as_deref()
                     .is_some_and(|p| p.ends_with(SIGN_IN_AGAIN)),
                 problem,
+                choose: a.choose.as_ref().map(|c| c.page),
+                nothing_chosen: on && CHOSEN.lock().unwrap().get(a.id) == Some(&false),
             }
         })
         .collect())
 }
 
-/// Signs in and connects. False when the person stopped it.
+/// Whether the person chose anything in an app that asks what Outrein may see.
+/// Missing when it isn't known.
+static CHOSEN: LazyLock<Mutex<HashMap<&'static str, bool>>> = LazyLock::new(Default::default);
+
+/// Looks again at the apps where nothing was chosen yet.
+pub async fn check_choices(state: &AppState) {
+    let on = load(&state.db.lock().unwrap()).unwrap_or_default();
+    for app in WEB_APPS {
+        let Some(choose) = &app.choose else { continue };
+        let known = CHOSEN.lock().unwrap().get(app.id) == Some(&true);
+        if known || !on.iter().any(|id| id == app.id) {
+            continue;
+        }
+        if let Some(any) = any_chosen(&Keychain::of(&app.server_id()), choose.count).await {
+            CHOSEN.lock().unwrap().insert(app.id, any);
+        }
+    }
+}
+
+/// Uses the key as it is. Renewing it is the connection's job alone: a renewal
+/// ends the key before it, and would cut the connection off.
+async fn any_chosen(keychain: &Keychain, count: &str) -> Option<bool> {
+    let key = serde_json::to_value(keychain.load().await.ok()??.token_response?).ok()?;
+    let answer: Value = reqwest::Client::new()
+        .get(count)
+        .bearer_auth(key["access_token"].as_str()?)
+        .header("User-Agent", "Outrein")
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    Some(answer["total_count"].as_u64()? > 0)
+}
+
+/// Signs in and connects. False when the person stopped it. `open` takes the
+/// browser to a page, and `show` gives the person a code to type.
 pub async fn connect(
     state: &AppState,
     app: &'static WebApp,
     open: impl FnOnce(&str) -> AppResult<()>,
+    show: impl FnOnce(Code),
 ) -> AppResult<bool> {
-    if !sign_in(&app.server_id(), app.name, app.url, open).await? {
+    let id = app.server_id();
+    let done = match &app.device {
+        Some(device) => sign_in_with_code(&id, app.id, app.name, device, show).await?,
+        None => sign_in(&id, app.name, app.url, open).await?,
+    };
+    if !done {
         return Ok(false);
     }
     set(&state.db.lock().unwrap(), app, true)?;
@@ -332,6 +457,7 @@ pub async fn disconnect(state: &AppState, app: &'static WebApp) -> AppResult<()>
     state.mcp.stop(&app.server_id()).await;
     set(&state.db.lock().unwrap(), app, false)?;
     Keychain::of(&app.server_id()).forget();
+    CHOSEN.lock().unwrap().remove(app.id);
     Ok(())
 }
 
@@ -400,6 +526,9 @@ pub async fn client(
         AuthError::AuthorizationRequired
         | AuthError::TokenRefreshRejected(_)
         | AuthError::TokenExpired => again(),
+        // GitHub says no to a renewal with "200 OK", which reads as a key that
+        // makes no sense.
+        AuthError::TokenRefreshFailed(why) if why.contains("parse server response") => again(),
         other => AppError::Other(format!("Outrein couldn't reach {name}: {other}")),
     };
     let mut manager = manager(server_id, url).await.map_err(explain)?;
@@ -408,6 +537,34 @@ pub async fn client(
     }
     manager.get_access_token().await.map_err(explain)?;
     Ok(AuthClient::new(reqwest::Client::new(), manager))
+}
+
+/// Signs in with a code and saves what comes back. False when they stopped it.
+async fn sign_in_with_code(
+    server_id: &str,
+    id: &'static str,
+    name: &str,
+    device: &Device,
+    show: impl FnOnce(Code),
+) -> AppResult<bool> {
+    let failed = |e: String| AppError::Other(format!("The {name} sign-in didn't work: {e}"));
+    let Some(mut key) = device::sign_in(id, name, device, show).await? else {
+        return Ok(false);
+    };
+    // GitHub sends an empty one, which isn't a scope to ask for later.
+    if let Some(key) = key.as_object_mut() {
+        key.remove("scope");
+    }
+    let key = serde_json::from_value(key).map_err(|e| failed(e.to_string()))?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let saved = StoredCredentials::new(device.client_id.into(), Some(key), Vec::new(), Some(now));
+    Keychain::of(server_id)
+        .save(saved)
+        .await
+        .map_err(|e| failed(e.to_string()))?;
+    Ok(true)
 }
 
 /// Signs in with the person's browser and saves what comes back. False when
@@ -481,6 +638,10 @@ mod tests {
         /// Seconds a key lasts.
         lasts: u32,
         revoked: bool,
+        /// Repositories the person chose.
+        chosen: u32,
+        /// Where keys come from.
+        key_path: &'static str,
     }
 
     impl App {
@@ -497,7 +658,7 @@ mod tests {
                 "/.well-known/oauth-authorization-server" => ok(json!({
                     "issuer": base,
                     "authorization_endpoint": format!("{base}/authorize"),
-                    "token_endpoint": format!("{base}/token"),
+                    "token_endpoint": format!("{base}{}", self.key_path),
                     "registration_endpoint": format!("{base}/register"),
                     "response_types_supported": ["code"],
                     "code_challenge_methods_supported": ["S256"],
@@ -510,6 +671,33 @@ mod tests {
                             .to_string(),
                     )
                 }
+                "/code" => ok(json!({
+                    "device_code": "d1", "user_code": "WDJB-MJHT",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900, "interval": 0,
+                })),
+                // GitHub's own way: everything is "200 OK".
+                "/github-key" => {
+                    let asked = self
+                        .seen
+                        .iter()
+                        .filter(|s| s.contains("device_code=d1"))
+                        .count();
+                    if self.revoked {
+                        ok(json!({ "error": "bad_refresh_token" }))
+                    } else if body.contains("device_code") && asked == 1 {
+                        ok(json!({ "error": "authorization_pending" }))
+                    } else {
+                        self.keys += 1;
+                        ok(json!({
+                            "access_token": format!("key-{}", self.keys), "expires_in": 28800,
+                            "refresh_token": format!("more-{}", self.keys),
+                            "refresh_token_expires_in": 15897600,
+                            "scope": "", "token_type": "bearer",
+                        }))
+                    }
+                }
+                "/installations" => ok(json!({ "total_count": self.chosen })),
                 "/token" if self.revoked => (400, r#"{"error":"invalid_grant"}"#.into()),
                 "/token" => {
                     self.keys += 1;
@@ -558,6 +746,7 @@ mod tests {
         let app = Arc::new(Mutex::new(App {
             base: base.clone(),
             lasts,
+            key_path: "/token",
             ..App::default()
         }));
         let served = app.clone();
@@ -643,9 +832,12 @@ mod tests {
         }
     }
 
-    // Sign-ins wait their turn, since starting one stops the one before.
+    /// Sign-ins wait their turn, since starting one stops the one before.
+    static SIGNING_IN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn signs_in_renews_and_says_when_to_sign_in_again() {
+        let _guard = SIGNING_IN.lock().await;
         let (base, app) = fake(3600).await;
         let url = format!("{base}/mcp");
         let id = WEB_APPS[0].server_id();
@@ -700,6 +892,65 @@ mod tests {
         assert!(e.ends_with(SIGN_IN_AGAIN), "{e}");
     }
 
+    #[tokio::test]
+    async fn signs_in_with_a_code() {
+        let (base, app) = fake(0).await;
+        app.lock().unwrap().key_path = "/github-key";
+        let at = |path: &str| -> &'static str { format!("{base}{path}").leak() };
+        let device = Device {
+            client_id: "Iv1",
+            code_url: at("/code"),
+            key_url: at("/github-key"),
+        };
+        let id = "app:github-test";
+        let _guard = SIGNING_IN.lock().await;
+        let mut shown = None;
+        let done = sign_in_with_code(id, "github", "GitHub", &device, |c| shown = Some(c)).await;
+        assert!(done.unwrap());
+        assert_eq!(shown.unwrap().code, "WDJB-MJHT");
+
+        let url = format!("{base}/mcp");
+        client(id, "GitHub", &url).await.unwrap();
+        assert_eq!(app.lock().unwrap().keys, 1, "still good");
+        let count = format!("{base}/installations");
+        assert_eq!(any_chosen(&Keychain::of(id), &count).await, Some(false));
+        app.lock().unwrap().chosen = 2;
+        assert_eq!(any_chosen(&Keychain::of(id), &count).await, Some(true));
+
+        // Renewed twice, without a secret and without asking for a scope.
+        let account = secrets::mcp_account(id);
+        for keys in [2, 3] {
+            let mut saved: Value = serde_json::from_str(&secrets::get(&account).unwrap()).unwrap();
+            saved["token_received_at"] = json!(1);
+            secrets::set(&account, &saved.to_string()).unwrap();
+            client(id, "GitHub", &url).await.unwrap();
+            let app = app.lock().unwrap();
+            assert_eq!(app.keys, keys);
+            let sent = app
+                .seen
+                .iter()
+                .rfind(|s| s.starts_with("/github-key"))
+                .unwrap();
+            assert!(sent.contains("client_id=Iv1"), "{sent}");
+            assert!(
+                !sent.contains("secret") && !sent.contains("scope"),
+                "{sent}"
+            );
+        }
+
+        app.lock().unwrap().revoked = true;
+        let mut saved: Value = serde_json::from_str(&secrets::get(&account).unwrap()).unwrap();
+        saved["token_received_at"] = json!(1);
+        secrets::set(&account, &saved.to_string()).unwrap();
+        let e = client(id, "GitHub", &url).await.err().unwrap().to_string();
+        assert_eq!(e, "GitHub needs you to sign in again.");
+
+        // Stopping it is a no, not an error.
+        let stopped = sign_in_with_code(id, "github", "GitHub", &device, |_| loopback::cancel());
+        assert!(!stopped.await.unwrap());
+        secrets::delete(&account);
+    }
+
     fn tool(name: &str, hints: Value) -> McpTool {
         McpTool {
             exposed_name: format!("Linear__{name}"),
@@ -748,9 +999,9 @@ mod tests {
             set(&conn, app, true).unwrap();
         }
         set(&conn, &WEB_APPS[1], false).unwrap();
-        assert_eq!(load(&conn).unwrap(), ["notion", "todoist"]);
+        assert_eq!(load(&conn).unwrap(), ["notion", "todoist", "github"]);
         let all = view(&conn, &McpManager::default()).unwrap();
-        assert_eq!(all.iter().filter(|a| a.on).count(), 2);
+        assert_eq!(all.iter().filter(|a| a.on).count(), 3);
         assert!(all.iter().all(|a| !a.ready && !a.signed_out));
     }
 
@@ -758,7 +1009,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "talks to Notion, Linear and Todoist"]
     async fn live_sign_in_pages() {
-        for app in WEB_APPS {
+        for app in WEB_APPS.iter().filter(|a| a.device.is_none()) {
             let mut page = String::new();
             let stop = |url: &str| {
                 page = url.to_string();

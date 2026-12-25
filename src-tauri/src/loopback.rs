@@ -31,16 +31,27 @@ pub async fn answer<T>(
     open: impl FnOnce() -> AppResult<()>,
     read: impl Fn(&reqwest::Url) -> Option<T>,
 ) -> AppResult<Option<T>> {
+    stoppable(async {
+        open()?;
+        tokio::time::timeout(SIGN_IN_TIME, wait(listener, &read))
+            .await
+            .map_err(|_| {
+                AppError::Other(format!(
+                    "The {name} sign-in took too long. Try connecting again."
+                ))
+            })?
+    })
+    .await
+}
+
+/// Runs a sign-in until it ends or [`cancel`] stops it, which gives `None`.
+pub async fn stoppable<T>(sign_in: impl Future<Output = AppResult<T>>) -> AppResult<Option<T>> {
     let (stop, stopped) = oneshot::channel();
     *WAITING.lock().unwrap() = Some(stop);
-    open()?;
     tokio::select! {
+        biased;
         _ = stopped => Ok(None),
-        got = tokio::time::timeout(SIGN_IN_TIME, wait(listener, &read)) => got
-            .map_err(|_| {
-                AppError::Other(format!("The {name} sign-in took too long. Try connecting again."))
-            })?
-            .map(Some),
+        got = sign_in => got.map(Some),
     }
 }
 

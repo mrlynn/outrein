@@ -1,6 +1,6 @@
 # Connect apps
 
-**Connect apps** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear and Todoist on the web.
+**Connect apps** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist and GitHub on the web.
 
 ## Calendar and Reminders
 
@@ -31,6 +31,16 @@ Each app decides which tools it offers, and which of them only look. Outrein goe
 
 **Disconnect** deletes the key from this Mac and takes the tools away. The app may still list Outrein among its connected apps; remove it there too if you want that gone.
 
+## GitHub
+
+GitHub asks you to type a short code. Press **Connect**, then **Copy code and open GitHub**, and paste the code there. Then press **Choose repositories** to say which ones Outrein may see. Until you do, it only sees public ones. An organization may want one of its owners to approve that first.
+
+Then ask in any chat: "Which pull requests are waiting for me on GitHub?", "Why did the last check fail?", "File an issue for this".
+
+Pip can read code, commits, issues, pull requests, reviews and check logs. When you say yes, it can write issues, comments, pull requests and reviews. It can't push code, merge, or delete a repository: Outrein doesn't have those permissions at GitHub. Code changes still go through git on your Mac.
+
+A code is used because the usual sign-in needs a secret, and a secret inside an app that anyone can download isn't one. **Disconnect** deletes the key from this Mac. To remove Outrein at GitHub as well, open Settings › Applications there.
+
 ## The rules
 
 - **Changes ask every time.** For a web app, the card shows the action and everything that will be sent. For Calendar and Reminders, the card shows the event or reminder as it will be, with the date worked out and the old value under the new one. There is no **Always allow**, and setting the tool to Allow in Settings doesn't skip the card. It also says when other people are invited, because Calendar may tell them.
@@ -50,6 +60,6 @@ Calendar and Reminders are small by themselves. Each app adds three tools with s
 
 ## In the code
 
-`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `web.rs` (web apps and their sign-in), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
+`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `web.rs` (web apps and their sign-in), `device.rs` (signing in with a code), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
 
 For a development build, macOS gives the permission to the app that started it, such as Terminal, so the question names that app.

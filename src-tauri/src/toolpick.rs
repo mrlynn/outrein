@@ -48,6 +48,8 @@ const SAME: &[&[&str]] = &[
     &["comment", "reply"],
     &["user", "person", "people", "teammate", "assignee"],
     &["delete", "remove"],
+    &["pull", "pr", "prs"],
+    &["action", "workflow", "ci", "pipeline"],
     &["complete", "finish", "done", "close"],
 ];
 
@@ -69,7 +71,8 @@ fn words(text: &str) -> HashSet<String> {
         before = c;
     }
     for word in split.to_lowercase().split_whitespace() {
-        if word.chars().count() < 3 || EMPTY.contains(&word) {
+        let known = SAME.iter().any(|all| all.contains(&word));
+        if (word.chars().count() < 3 && !known) || EMPTY.contains(&word) {
             continue;
         }
         let one = match word.strip_suffix('s') {
