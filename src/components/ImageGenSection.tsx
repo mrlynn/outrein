@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Divider, FormControlLabel, Link, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
 import { api, type ImageBackend, type ImageEngineStatus, type ImageGenSettings, type ModelEntry } from "../api";
 import { builtinReady, ImageEngineSection } from "./ImageEngineSection";
-import { chatModels } from "../ui/place";
+import { CloudTag, moreItem, pickOr, useChatModels, useMoreModels } from "./MoreModels";
 
 export const IMAGE_GEN_DEFAULTS: ImageGenSettings = {
   provider: "off",
@@ -71,15 +71,9 @@ export function offeredTools(s: ImageGenSettings, engine: ImageEngineStatus | nu
 export function ImageGenSection({ fixture, transformFixture, modelsFixture, engineFixture, engineProgressFixture }: Props) {
   const [engine, setEngine] = useState<ImageEngineStatus | null>(engineFixture ?? null);
   const onEngineStatus = useCallback((status: ImageEngineStatus) => setEngine(status), []);
-  const [models, setModels] = useState<ModelEntry[]>(modelsFixture ?? []);
+  const models = useChatModels(modelsFixture);
+  const more = useMoreModels();
 
-  useEffect(() => {
-    if (modelsFixture) return;
-    api
-      .listModels()
-      .then((list) => setModels(chatModels(list.models)))
-      .catch(() => setModels([]));
-  }, [modelsFixture]);
   const [settings, setSettings] = useState<ImageGenSettings>(fixture ?? IMAGE_GEN_DEFAULTS);
   const [transformOn, setTransformOn] = useState(transformFixture ?? true);
 
@@ -356,7 +350,7 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture, engi
                 size="small"
                 value={settings.reviewModel}
                 displayEmpty
-                onChange={(e) => update({ reviewModel: e.target.value })}
+                onChange={pickOr(more, (reviewModel) => update({ reviewModel }))}
                 inputProps={{ "aria-label": "Review model" }}
                 sx={{ minWidth: 260 }}
               >
@@ -370,8 +364,10 @@ export function ImageGenSection({ fixture, transformFixture, modelsFixture, engi
                     <Box component="span" sx={{ ml: 1, color: "text.secondary", fontSize: 13 }}>
                       {m.backendName}
                     </Box>
+                    <CloudTag model={m} />
                   </MenuItem>
                 ))}
+                {moreItem(more)}
               </Select>
               <TextField
                 size="small"

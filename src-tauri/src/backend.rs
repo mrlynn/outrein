@@ -363,6 +363,10 @@ pub struct ModelEntry {
     pub place: Place,
     /// Set when Auto must not pick it by itself.
     pub away: Option<Away>,
+    /// Whether work that goes on without the person may use it.
+    pub unattended: bool,
+    /// Set for a provider that charges for each reply.
+    pub price: Option<crate::hosted::Price>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -436,6 +440,8 @@ pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration
                         .map(|(m, place)| ModelEntry {
                             place,
                             away: away(cfg, &m),
+                            unattended: place::unasked(|| place::check(cfg, &m.name).is_ok()),
+                            price: m.price,
                             key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
                             name: m.name,
                             backend_id: cfg.id.clone(),
@@ -622,6 +628,8 @@ mod tests {
             capabilities: ModelCapabilities::default(),
             place: Place::ThisMac,
             away: None,
+            unattended: true,
+            price: None,
         }
     }
 
@@ -826,6 +834,10 @@ mod tests {
         let list = list_within(vec![here, cloud, own], limit).await;
         let keys: Vec<_> = list.models.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["ollama::qwen", "cloud::far"]);
+        // One that charges is never on offer for work without the person.
+        let alone: Vec<_> = list.models.iter().map(|m| m.unattended).collect();
+        assert_eq!(alone, [true, false]);
+        assert!(list.models[0].price.is_none() && list.models[1].price.is_some());
         assert_eq!(list.unreachable[0].backend_id, "own");
     }
 }

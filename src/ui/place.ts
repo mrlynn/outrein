@@ -66,6 +66,11 @@ export function chatModels(models: ModelEntry[]): ModelEntry[] {
   return models.filter((m) => m.capabilities?.chat !== false);
 }
 
+/** Models that work without the person may use. It refuses the others, so they aren't on offer for it. */
+export function worksAlone(models: ModelEntry[]): ModelEntry[] {
+  return models.filter((m) => m.unattended !== false);
+}
+
 /** The model to fall back on when nobody chose one. Never one in the cloud: that has to be picked. */
 export function firstAtHome(models: ModelEntry[]): string {
   return models.find((m) => m.place !== "cloud")?.key ?? "";

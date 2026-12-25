@@ -45,6 +45,8 @@ import { estimateRunSeconds, formatDuration, formatEstimate, formatWhen, session
 import { marksInOrder } from "../ui/marks";
 import { repairRateText } from "../runLanes";
 import { CostChip } from "./CostChip";
+import { shortPrice } from "../ui/cloudPrice";
+import { useMoreModels } from "./MoreModels";
 
 interface Props {
   models: ModelEntry[];
@@ -111,6 +113,7 @@ export function TestView({
   labPreset = null,
   labPresetToken = 0,
 }: Props) {
+  const more = useMoreModels();
   const [tab, setTab] = useState<Tab>(
     initialTab ?? (recallFixture ? "recall" : labFixture || proveFixture ? "lab" : openBakeoff ? "bakeoff" : "probes"),
   );
@@ -294,7 +297,7 @@ export function TestView({
               <Box sx={{ display: "flex", flexDirection: "column", mb: 2.5 }}>
                 {models.map((model, index) => {
                   const on = pickedModels.includes(model.key);
-                  const meta = [model.size ? formatBytes(model.size) : null, modelFitLabel(model.fit)].filter(Boolean).join(" · ");
+                  const meta = [shortPrice(model), model.size ? formatBytes(model.size) : null, modelFitLabel(model.fit)].filter(Boolean).join(" · ");
                   return (
                     <ChoiceRow
                       key={model.key}
@@ -309,6 +312,11 @@ export function TestView({
                     />
                   );
                 })}
+                {more && (
+                  <Button size="small" onClick={() => more.open((key) => setPickedModels((cur) => (cur.includes(key) ? cur : [...cur, key].slice(-4))))} sx={{ alignSelf: "flex-start" }}>
+                    {more.label}
+                  </Button>
+                )}
               </Box>
 
               <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, mb: 0.75 }}>

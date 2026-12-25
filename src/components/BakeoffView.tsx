@@ -14,6 +14,7 @@ import {
 import { ChangesetReview } from "./ChangesetReview";
 import { ComposerChip } from "./Composer";
 import { CostChip } from "./CostChip";
+import { CloudTag, useMoreModels } from "./MoreModels";
 
 interface Props {
   models: ModelEntry[];
@@ -35,6 +36,7 @@ function verifyLabel(run: BakeoffRun): string {
 
 /** Runs one pinned task on several local models, each in its own workspace copy. */
 export function BakeoffView({ models, workspace, profile, useTools, onChooseWorkspace }: Props) {
+  const more = useMoreModels();
   const [prompt, setPrompt] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [history, setHistory] = useState<BakeoffDetail[]>([]);
@@ -166,10 +168,20 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
                     onChange={(e) => toggleModel(m.key, e.target.checked)}
                   />
                 }
-                label={<Typography sx={{ fontSize: 15 }}>{m.name}</Typography>}
+                label={
+                  <Typography sx={{ fontSize: 15 }}>
+                    {m.name}
+                    <CloudTag model={m} />
+                  </Typography>
+                }
               />
             ))}
           </Box>
+          {more && (
+            <Button size="small" onClick={() => more.open((key) => toggleModel(key, true))} sx={{ alignSelf: "flex-start" }}>
+              {more.label}
+            </Button>
+          )}
           {models.length < 2 && (
             <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
               Two models need to be available before a bake-off can run.

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModelEntry } from "../api";
-import { chatModels, firstAtHome, nameAndPlace, placeLabel, rememberPlaces, whereItRan } from "./place";
+import { chatModels, firstAtHome, nameAndPlace, placeLabel, rememberPlaces, whereItRan, worksAlone } from "./place";
 
 const model = (key: string, backendName: string, place: ModelEntry["place"]) =>
   ({ key, name: key.split("::")[1], backendId: key.split("::")[0], backendName, place }) as ModelEntry;
@@ -15,6 +15,10 @@ it("offers only models that can chat", () => {
   const bge = { ...model("engine::bge-small", "Built-in", "thisMac"), capabilities: { chat: false } } as ModelEntry;
   const unsure = { ...studio, capabilities: { chat: null } } as unknown as ModelEntry;
   expect(chatModels([here, bge, unsure])).toEqual([here, unsure]);
+});
+
+it("leaves out what unattended work refuses", () => {
+  expect(worksAlone([here, studio, { ...far, unattended: false }])).toEqual([here, studio]);
 });
 
 describe("where a model runs", () => {

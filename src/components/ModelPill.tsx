@@ -20,6 +20,8 @@ import { ComposerChip } from "./Composer";
 import { modelSettingsChanged, useModelSettingsChanged } from "../ui/modelSettings";
 import { fillPercent, promptWasTruncated } from "../ui/contextFill";
 import { placeLabel, PLACE_SAYS } from "../ui/place";
+import { shortPrice } from "../ui/cloudPrice";
+import { useMoreModels } from "./MoreModels";
 
 function formatTokens(n: number): string {
   if (n >= 1000) {
@@ -252,6 +254,7 @@ function CareDial({ fixture = null }: { fixture?: AutoCare | null }) {
 /** Models grouped by where they run, with size details, like a native pop-up menu. */
 export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, onMore, onManage, auto }: MenuProps) {
   const backends = [...new Set(models.map((m) => m.backendName))];
+  const more = useMoreModels();
   return (
     <Menu
       anchorEl={anchor}
@@ -302,11 +305,22 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
               </Box>
               <Box sx={{ flex: 1 }}>{m.name}</Box>
               <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>
-                {[placeLabel(m), m.parameterSize, m.size ? formatBytes(m.size) : null, modelStatus(m)].filter(Boolean).join("  ")}
+                {[placeLabel(m), shortPrice(m), m.parameterSize, m.size ? formatBytes(m.size) : null, modelStatus(m)].filter(Boolean).join("  ")}
               </Typography>
             </MenuItem>
           )),
       ])}
+      {more && (
+        <MenuItem
+          onClick={() => {
+            onClose();
+            more.open(onPick);
+          }}
+          sx={{ pl: 4.25 }}
+        >
+          {more.label}
+        </MenuItem>
+      )}
       <Box sx={{ my: 0.5, borderTop: "0.5px solid var(--oh-separator)" }} />
       <MenuItem
         onClick={() => {

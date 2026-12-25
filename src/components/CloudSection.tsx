@@ -17,7 +17,8 @@ import {
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type CloudModel, type CloudSettings, type CloudStatus } from "../api";
-import { exact, perMillion } from "../ui/dollars";
+import { cloudFacts } from "../ui/cloudFacts";
+import { exact } from "../ui/dollars";
 
 interface Props {
   /** The list of models or servers changed. */
@@ -291,7 +292,7 @@ function Models({ status, settings, onSave }: { status: CloudStatus; settings: C
               <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                 {m.name}
               </Typography>
-              <Typography {...small}>{facts(m)}</Typography>
+              <Typography {...small}>{cloudFacts(m)}</Typography>
             </Box>
             {i === 0 ? (
               <Typography {...small}>Pip offers this one</Typography>
@@ -322,7 +323,7 @@ function Models({ status, settings, onSave }: { status: CloudStatus; settings: C
         renderOption={({ key, ...props }, m) => (
           <Box component="li" key={key} {...props} sx={{ display: "block !important" }}>
             <Typography variant="body2">{m.name}</Typography>
-            <Typography {...small}>{facts(m)}</Typography>
+            <Typography {...small}>{cloudFacts(m)}</Typography>
           </Box>
         )}
         onChange={(_, m) => m && void onSave([...models, m])}
@@ -340,16 +341,6 @@ function Models({ status, settings, onSave }: { status: CloudStatus; settings: C
       )}
     </Box>
   );
-}
-
-function facts(m: CloudModel): string {
-  return [
-    m.prompt === 0 && m.completion === 0 ? "free" : `${perMillion(m.prompt)} to read and ${perMillion(m.completion)} to write a million tokens`,
-    m.context ? `reads up to ${Math.round(m.context / 1000)}K` : null,
-    m.vision ? "sees pictures" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 function Choice({ on, label, help, onChange }: { on: boolean; label: string; help: string; onChange: (on: boolean) => void }) {

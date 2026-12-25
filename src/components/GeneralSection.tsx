@@ -6,7 +6,7 @@ import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, Toggl
 import SystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
 import LightIcon from "@mui/icons-material/LightModeOutlined";
 import DarkIcon from "@mui/icons-material/DarkModeOutlined";
-import { api, type MenuIcon, type ModelEntry, type QuickAskSettings, type QuickAskView } from "../api";
+import { api, type MenuIcon, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
 import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
@@ -14,7 +14,7 @@ import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 import { CommandLineSetting } from "./CommandLineSetting";
 import type { CliStatus } from "../cli/status";
-import { chatModels } from "../ui/place";
+import { CloudTag, moreItem, pickOr, useChatModels, useMoreModels } from "./MoreModels";
 
 function Setting({
   id,
@@ -54,16 +54,13 @@ function Setting({
 /** The global shortcut, its model, and the menu bar icon. */
 function QuickAskSettingsBlock() {
   const [view, setView] = useState<QuickAskView | null>(null);
-  const [models, setModels] = useState<ModelEntry[]>([]);
+  const models = useChatModels();
+  const more = useMoreModels();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api
       .getQuickAsk()
       .then(setView)
-      .catch(() => {});
-    api
-      .listModels()
-      .then((l) => setModels(chatModels(l.models)))
       .catch(() => {});
   }, []);
   if (!view) return null;
@@ -108,7 +105,7 @@ function QuickAskSettingsBlock() {
             size="small"
             label="Model"
             value={models.some((m) => m.key === view.model) ? view.model : ""}
-            onChange={(e) => save({ model: e.target.value })}
+            onChange={pickOr(more, (key) => save({ model: key }))}
             sx={{ width: 260 }}
             slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
           >
@@ -116,8 +113,10 @@ function QuickAskSettingsBlock() {
             {models.map((m) => (
               <MenuItem key={m.key} value={m.key}>
                 {m.name}
+                <CloudTag model={m} />
               </MenuItem>
             ))}
+            {moreItem(more)}
           </TextField>
         </Box>
       )}

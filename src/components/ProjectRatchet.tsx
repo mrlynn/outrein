@@ -28,6 +28,7 @@ import { ProjectBacklog } from "./ProjectBacklog";
 import { IDLE, RatchetRun } from "./RatchetRun";
 import { ProjectBaseline } from "./ProjectBaseline";
 import { CHARTER_MENU, RATCHET_APPROVED, RATCHET_DRAFT, RATCHET_INTERVIEW } from "../ratchet/fixture";
+import { worksAlone } from "../ui/place";
 
 interface Props {
   projectId: string;
@@ -599,7 +600,7 @@ function EditCharter({
   const [off, setOff] = useState(charter.offLimits.join("\n"));
   const [nonGoals, setNonGoals] = useState(charter.nonGoals.join("\n"));
   const modelKeys = useMemo(() => {
-    const keys = models.map((m) => m.key);
+    const keys = worksAlone(models).map((m) => m.key);
     for (const k of [...charter.budget.models, ...charter.metrics.map((m) => m.model ?? "")]) if (k && !keys.includes(k)) keys.push(k);
     return keys;
   }, [models, charter]);

@@ -47,7 +47,18 @@ When a model here gets stuck, or falls short at something it measured as weak at
 
 The guess takes the tokens the last turn read and wrote, at the cloud model's price, with twice the writing because bigger models think more. It can be off. The real cost is shown under the reply and in Runs.
 
-You can also pick a cloud model in the model menu. That is your choice for the whole chat, until you pick another.
+### Choosing one yourself
+
+Once an account is connected, every list you choose a model from ends with **More from OpenRouter…**: the chat's model menu, an assistant's model, a project's, the comparisons and tests, and the model choices in Settings. Search, look at the price, and choose. The model is used there and joins your other lists. **Models in your picker** in Settings takes it out again.
+
+![Choosing a model from OpenRouter](screenshots/cloud/more-light.png)
+
+- **In a chat,** it answers every message until you pick another.
+- **For an assistant,** every message to it is paid for, and the editor says so. The monthly limit covers it all.
+- **Test** in the assistant editor shows a guess at the cost first. It goes by what GLM 5.3 and GLM 5.3 Flash read and wrote on the same jobs, so a model that thinks more costs more.
+- **Sleep and Ratchet don't list them,** because work that goes on without you never spends money.
+
+Prices are in dollars for a million tokens, first what the model reads, then what it writes.
 
 **Leaving.** **Disconnect** removes the key and these settings from Outrein. The key itself works until you delete it at OpenRouter, which Outrein links to.
 

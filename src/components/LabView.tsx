@@ -48,6 +48,8 @@ import { marksInOrder, modelMark } from "../ui/marks";
 import { CostChip } from "./CostChip";
 import { ProveView, type ProveFixture } from "./ProveView";
 import { firstAtHome } from "../ui/place";
+import { shortPrice } from "../ui/cloudPrice";
+import { useMoreModels } from "./MoreModels";
 
 export interface LabFixture {
   step: "setup" | "scorecard" | "diff";
@@ -75,6 +77,7 @@ export interface DialState {
 }
 
 export function LabView({ models, profiles, probes, onOpenTraces, fixture, offline = false, preset = null, presetToken = 0, proveFixture }: Props) {
+  const more = useMoreModels();
   const quiet = !!fixture || offline;
   const forced = fixture?.step ?? null;
   const [phase, setPhase] = useState<"setup" | "results">(forced && forced !== "setup" ? "results" : "setup");
@@ -289,11 +292,16 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
                 key={item.key}
                 selected={item.key === model}
                 title={item.name}
-                detail={[item.parameterSize, item.quantization, item.backendName].filter(Boolean).join(" · ")}
+                detail={[item.parameterSize, item.quantization, item.backendName, shortPrice(item)].filter(Boolean).join(" · ")}
                 mark={modelMark(item.key)}
                 onClick={() => setModel(item.key)}
               />
             ))}
+            {more && (
+              <Button size="small" onClick={() => more.open(setModel)} sx={{ alignSelf: "flex-start" }}>
+                {more.label}
+              </Button>
+            )}
             {models.length === 0 && (
               <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>No model is available yet.</Typography>
             )}

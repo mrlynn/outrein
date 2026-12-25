@@ -9,6 +9,7 @@ import { AssistantLibrary } from "./AssistantLibrary";
 import { TabBar, TabPanel } from "./frame";
 import { ModelChoice } from "./ModelChoice";
 import { TryAssistant } from "./TryAssistant";
+import { CloudTag, moreItem, pickOr, useMoreModels } from "./MoreModels";
 
 export type Tab = "about" | "library";
 
@@ -81,6 +82,7 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
   const [draft, setDraft] = useState<Profile | null>(null);
   const [changed, setChanged] = useState(false);
   const [more, setMore] = useState(false);
+  const cloud = useMoreModels();
   const [emoji, setEmoji] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -238,16 +240,18 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
       label={label}
       slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
       value={draft?.[field] ?? ""}
-      onChange={(e) => set({ [field]: e.target.value || null })}
+      onChange={pickOr(cloud, (key) => set({ [field]: key || null }))}
       helperText={help}
     >
       <MenuItem value="">{none}</MenuItem>
       {models.map((m) => (
         <MenuItem key={m.key} value={m.key}>
           {modelOptionLabel(m)}
+          <CloudTag model={m} />
         </MenuItem>
       ))}
       {draft?.[field] && !usable(draft[field]) && <MenuItem value={draft[field]}>{modelName(draft[field])} (not available now)</MenuItem>}
+      {moreItem(cloud)}
     </TextField>
   );
 

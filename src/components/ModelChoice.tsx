@@ -4,6 +4,9 @@ import { api, modelFitTitle, modelName, type ModelEntry, type ModelTests, type P
 import { kitFor, roughly, scoreLine, standing, untested, useModelTest } from "../ui/modelTests";
 import { formatGB } from "../ui/recommend";
 import { placeLabel } from "../ui/place";
+import { shortPrice, testCost } from "../ui/cloudPrice";
+import { dollars } from "../ui/dollars";
+import { useMoreModels } from "./MoreModels";
 
 interface Props {
   who: Profile;
@@ -33,6 +36,7 @@ function details(m: ModelEntry | undefined, more: (string | false | null | undef
 /** The model an assistant uses, with how each one here did on work like it. */
 export function ModelChoice({ who, models, onPick, onKit, onFindModel, fixture }: Props) {
   const { running } = useModelTest();
+  const more = useMoreModels();
   const [tests, setTests] = useState<ModelTests | null>(fixture ?? null);
   const [all, setAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,11 +114,15 @@ export function ModelChoice({ who, models, onPick, onKit, onFindModel, fixture }
     );
   };
 
-  const button = (label: string, model: string, repeats: number) => (
-    <Button size="small" disabled={!!running || !info} onClick={() => test(model, repeats)} aria-label={`${label}: ${modelName(model)}`} sx={{ flexShrink: 0 }}>
-      {label}
-    </Button>
-  );
+  const button = (label: string, model: string, repeats: number) => {
+    const chosen = models.find((m) => m.key === model);
+    const cost = chosen && info && testCost(chosen, kit, info.jobs, repeats);
+    return (
+    <Button size="small" disabled={!!running || !info} onClick={() => test(model, repeats)} aria-label={`${label}: ${modelName(model)}${cost ? `, ${cost}` : ""}`} sx={{ flexShrink: 0 }}>
+        {cost ? `${label}, ${cost}` : label}
+      </Button>
+    );
+  };
 
   const testedAction = (t: TestedModel) => {
     if (t.outdated) return button("Test again", t.model, 1);
@@ -128,6 +136,10 @@ export function ModelChoice({ who, models, onPick, onKit, onFindModel, fixture }
     const score = t.finished ? scoreLine(t) : `Stopped after ${t.jobs} of ${info?.jobs ?? t.jobs} jobs, passed ${t.always}`;
     return `${t.outdated ? "From an older version. " : ""}${score}${facts && `. ${facts}`}`;
   };
+
+  // The person should know before saving that this one isn't free.
+  const paid = (m: ModelEntry | undefined) =>
+    m?.price && more ? `Every message to ${who.name.trim() || "this assistant"} is paid for, up to your ${dollars(more.limit)} a month. Prices are for a million tokens.` : null;
 
   const gone = who.model && !models.some((m) => m.key === who.model) ? who.model : null;
 
@@ -164,21 +176,27 @@ export function ModelChoice({ who, models, onPick, onKit, onFindModel, fixture }
         row(t.model, modelName(t.model), testedNote(t), {
           badge: standing(t, here),
           action: testedAction(t),
-          more: t.missed.length ? `Didn't manage: ${t.missed.join("; ")}.` : null,
+          more: [paid(models.find((m) => m.key === t.model)), t.missed.length > 0 && `Didn't manage: ${t.missed.join("; ")}.`].filter(Boolean).join(" "),
         }),
       )}
 
       {shown.length > 0 && <Group>Not tested yet</Group>}
       {shown.map((m) =>
-        row(m.key, m.name, details(m, [m.backendName, placeLabel(m), who.useTools && m.capabilities?.tools === false && "can't use tools", m.fit !== "fits" && modelFitTitle(m.fit)?.toLowerCase()]), {
+        row(m.key, m.name, details(m, [m.backendName, placeLabel(m), shortPrice(m), who.useTools && m.capabilities?.tools === false && "can't use tools", m.fit !== "fits" && modelFitTitle(m.fit)?.toLowerCase()]), {
           action: button("Test", m.key, 1),
+          more: paid(m),
         }),
       )}
-      {(shown.length < rest.length || onFindModel) && (
-        <Box sx={{ display: "flex", gap: 1, ml: -0.75, mt: 0.5 }}>
+      {(shown.length < rest.length || onFindModel || more) && (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, ml: -0.75, mt: 0.5 }}>
           {shown.length < rest.length && (
             <Button size="small" onClick={() => setAll(true)}>
               Show all {rest.length}
+            </Button>
+          )}
+          {more && (
+            <Button size="small" onClick={() => more.open(onPick)}>
+              {more.label}
             </Button>
           )}
           {onFindModel && (

@@ -46,6 +46,7 @@ import { Vignette } from "../art/Engraving";
 import { CARD_SX, CARD_TITLE_SX, EYEBROW_SX } from "../ui/surfaces";
 import type { ShortName } from "../api";
 import { ShortenNameDialog, isLongName, keepFullName } from "./ShortName";
+import { CloudTag, moreItem, pickOr, useMoreModels } from "./MoreModels";
 
 /** Project files share this many tokens of every chat's prompt (projects.rs FILES_BUDGET / 4). */
 export const FILES_TOKEN_BUDGET = 15_000;
@@ -313,6 +314,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
   const tokens = project.files.filter((f) => !f.unpinned).reduce((n, f) => n + estimateTokens(f.text), 0);
   const togglePin = (f: Attachment) => void save({ files: project.files.map((x) => (x === f ? { ...x, unpinned: !x.unpinned } : x)) });
   const over = tokens > FILES_TOKEN_BUDGET;
+  const more = useMoreModels();
   const modelLabel = (key: string) => models.find((m) => m.key === key)?.name ?? modelName(key);
   const desk = !!project.style?.coordinator;
   const deskModel = project.coordinatorModel ?? project.model ?? currentModel ?? null;
@@ -671,7 +673,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
                 size="small"
                 fullWidth
                 value={project.model ?? ""}
-                onChange={(e) => void save({ model: e.target.value || null })}
+                onChange={pickOr(more, (key) => void save({ model: key || null }))}
                 slotProps={{ select: { displayEmpty: true, inputProps: { "aria-label": "Project model" } } }}
               >
                 <MenuItem value="">The model you last used</MenuItem>
@@ -679,8 +681,10 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
                 {models.map((m) => (
                   <MenuItem key={m.key} value={m.key}>
                     {m.name}
+                    <CloudTag model={m} />
                   </MenuItem>
                 ))}
+                {moreItem(more)}
               </TextField>
             </Card>
             <Card title="Folder" hint="New chats in the project work here.">

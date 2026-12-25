@@ -7,6 +7,8 @@ import { ErrorNote } from "./learn";
 import { cssVar, space, typeScale } from "../design/tokens";
 import { modelMark } from "../ui/marks";
 import { firstAtHome } from "../ui/place";
+import { shortPrice } from "../ui/cloudPrice";
+import { useMoreModels } from "./MoreModels";
 
 export interface ProveFixture {
   step: "setup" | "progress" | "results";
@@ -64,6 +66,7 @@ function ModelBlock({ report }: { report: ProveModelReport }) {
 }
 
 export function ProveView({ models, fixture, offline = false }: Props) {
+  const more = useMoreModels();
   const quiet = !!fixture || offline;
   const [picked, setPicked] = useState<string[]>([firstAtHome(models)].filter(Boolean));
   const [suite, setSuite] = useState<"quick" | "full">("quick");
@@ -132,7 +135,7 @@ export function ProveView({ models, fixture, offline = false }: Props) {
               key={model.key}
               selected={picked.includes(model.key)}
               title={model.name}
-              detail={[model.parameterSize, model.quantization, model.backendName].filter(Boolean).join(" · ")}
+              detail={[model.parameterSize, model.quantization, model.backendName, shortPrice(model)].filter(Boolean).join(" · ")}
               mark={modelMark(model.key)}
               onClick={() => {
                 if (quiet) return;
@@ -140,6 +143,11 @@ export function ProveView({ models, fixture, offline = false }: Props) {
               }}
             />
           ))}
+          {more && !quiet && (
+            <Button size="small" onClick={() => more.open((key) => setPicked((now) => (now.includes(key) ? now : [...now, key])))} sx={{ alignSelf: "flex-start" }}>
+              {more.label}
+            </Button>
+          )}
           <Box sx={{ display: "flex", gap: 1, mt: 1.5, mb: 1 }}>
             {(["quick", "full"] as const).map((item) => (
               <Button key={item} variant={suite === item ? "contained" : "outlined"} onClick={() => !quiet && setSuite(item)}>

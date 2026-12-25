@@ -1,6 +1,7 @@
 import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { DEFAULT_STYLE, type ModelEntry, type ProjectStyle } from "../api";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
+import { CloudTag, moreItem, pickOr, useMoreModels } from "./MoreModels";
 
 interface Props {
   style: ProjectStyle | undefined;
@@ -78,6 +79,7 @@ function Dial<K extends "checkIn" | "newThreads" | "updates">({
 
 /** Working style: the project chat switch and the dials that shape how threads run. */
 export function ProjectStyleCard({ style, coordinatorModel, models, onChange }: Props) {
+  const more = useMoreModels();
   const s = { ...DEFAULT_STYLE, ...style };
   const set = (patch: Partial<ProjectStyle>) => onChange({ ...s, ...patch }, coordinatorModel ?? null);
   return (
@@ -107,7 +109,7 @@ export function ProjectStyleCard({ style, coordinatorModel, models, onChange }: 
             fullWidth
             label="Project chat model"
             value={coordinatorModel ?? ""}
-            onChange={(e) => onChange(s, e.target.value || null)}
+            onChange={pickOr(more, (key) => onChange(s, key || null))}
             sx={{ mt: 1.75 }}
             slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
           >
@@ -116,8 +118,10 @@ export function ProjectStyleCard({ style, coordinatorModel, models, onChange }: 
             {models.map((m) => (
               <MenuItem key={m.key} value={m.key}>
                 {m.name}
+                <CloudTag model={m} />
               </MenuItem>
             ))}
+            {moreItem(more)}
           </TextField>
           <Typography sx={{ mt: 0.5, fontSize: 12.5, color: "var(--oh-label-3)", lineHeight: 1.4 }}>
             A small, fast model is enough: it routes work, it doesn't write code.
