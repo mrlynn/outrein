@@ -362,7 +362,10 @@ pub async fn run_unattended(
     policy: Unattended,
     on_event: &dyn EventSink,
 ) -> AppResult<()> {
-    UNATTENDED.scope(policy, run(state, args, on_event)).await
+    // On the heap: a turn is a big future, and every wrapper would copy it.
+    UNATTENDED
+        .scope(policy, Box::pin(run(state, args, on_event)))
+        .await
 }
 
 /// Like [`run_unattended`], and carries on once with a bigger model when the
@@ -636,6 +639,22 @@ pub fn permission_for(state: &AppState, tool: &str) -> AppResult<Permission> {
     Ok(db::get_setting(&conn, &permission_key(tool))?
         .and_then(|v| serde_json::from_value(Value::String(v)).ok())
         .unwrap_or_else(|| tools::default_permission(tool)))
+}
+
+/// Like [`permission_for`]. Looking in a web app the person connected is
+/// allowed unless they said otherwise.
+pub fn mcp_permission(state: &AppState, tool: &crate::mcp::McpTool) -> AppResult<Permission> {
+    let set = db::get_setting(
+        &state.db.lock().unwrap(),
+        &permission_key(&tool.exposed_name),
+    )?;
+    if set.is_none()
+        && crate::connect::web::of_server(&tool.server_id).is_some()
+        && crate::connect::web::reads(tool)
+    {
+        return Ok(Permission::Allow);
+    }
+    permission_for(state, &tool.exposed_name)
 }
 
 fn send(ch: &dyn EventSink, ev: ChatEvent) -> AppResult<()> {
@@ -1118,15 +1137,16 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     // Plugins can be off in this chat's project: their tools, skills, agents
     // and hooks stay out of it.
     let hidden = hidden_plugins(state, &conv);
-    tool_defs.extend(
-        state
-            .mcp
-            .tools()
-            .await
-            .iter()
-            .filter(|t| !crate::plugins::is_hidden(&t.server_id, &hidden))
-            .map(crate::mcp::tool_def),
-    );
+    // Connected web apps follow the rules of connected Mac apps, below.
+    let web_apps = use_tools && !crate::runtime::terminal_mode() && unattended().is_none();
+    let may_write = watched(&state.db.lock().unwrap(), &conv)?;
+    let mut outside = state.mcp.tools().await;
+    outside.retain(|t| {
+        !crate::plugins::is_hidden(&t.server_id, &hidden)
+            && (crate::connect::web::of_server(&t.server_id).is_none()
+                || (web_apps && (may_write || crate::connect::web::reads(t))))
+    });
+    tool_defs.extend(outside.iter().map(crate::mcp::tool_def));
     // Web search joins only once a provider is set up, and before the profile
     // narrows the list, so a profile and subagents can leave it out.
     if use_tools && WEB_SEARCH.try_with(|v| *v).unwrap_or(true) {
@@ -1280,6 +1300,24 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             }
         }
     }
+    // Tools from outside can be many. Unless someone picked them by name, a
+    // request gets the few it seems to need, and the model can ask for more.
+    let mut shelf_of_tools = None;
+    if use_tools && may_narrow && !outside.is_empty() {
+        let groups = outside
+            .iter()
+            .map(|t| (t.exposed_name.clone(), t.server_name.clone()))
+            .collect();
+        let used = db::list_messages(&state.db.lock().unwrap(), &conv)?
+            .iter()
+            .filter_map(|m| m.tool_calls.as_ref())
+            .flatten()
+            .map(|c| c.name.clone())
+            .collect();
+        let window = crate::effective_prefs(state, &model).await?.num_ctx;
+        shelf_of_tools =
+            crate::toolpick::choose(&conv, &mut tool_defs, &groups, &content, &used, window);
+    }
     let offered = |name: &str| tool_defs.iter().any(|d| d["function"]["name"] == name);
     let git_note = git_dir
         .as_deref()
@@ -1291,7 +1329,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         .iter()
         .filter(|d| {
             !d["function"]["name"].as_str().is_some_and(|n| {
-                crate::computer::TOOLS.contains(&n) || crate::connect::TOOLS.contains(&n)
+                crate::computer::TOOLS.contains(&n)
+                    || crate::connect::TOOLS.contains(&n)
+                    || n == crate::toolpick::FIND_TOOLS
+                    || outside.iter().any(|t| {
+                        t.exposed_name == n
+                            && crate::connect::web::of_server(&t.server_id).is_some()
+                    })
             })
         })
         .cloned()
@@ -1612,7 +1656,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             invoke_skill(state, &conv, &model, skill, &args, on_event)?;
         }
         if plan_on {
-            let outcome = plan_phase(
+            let outcome = Box::pin(plan_phase(
                 &mut PlanPhase {
                     state,
                     conv: &conv,
@@ -1633,7 +1677,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 &mut prior,
                 &mut tps,
                 &mut overlay,
-            )
+            ))
             .await?;
             match outcome {
                 PlanOutcome::Approved => {}
@@ -1695,6 +1739,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     max_steps.and_then(|m| crate::steplimit::nudge(m - step_no, m))
                 };
                 step_no += 1;
+                if let Some(shelf) = &shelf_of_tools {
+                    tool_defs.extend(shelf.take());
+                }
                 guard.begin_step();
                 let attempted = complete_step(&mut StepEnv {
                     state,
@@ -1906,6 +1953,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     delegation: delegation.as_ref(),
                     subagent: None,
                     model: &model,
+                    more_tools: shelf_of_tools.as_ref(),
                 };
                 for call in stored {
                     let previous = shell_recovery.previous_failure(&call.name, &call.arguments).map(str::to_owned);
@@ -2090,6 +2138,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         delegation: None,
                         subagent: None,
                         model: &model,
+                        more_tools: None,
                     };
                     match run_verify(
                         state,
@@ -2425,6 +2474,8 @@ struct ToolCtx<'a> {
     subagent: Option<&'a str>,
     /// The chat's model, as a model key.
     model: &'a str,
+    /// The tools this turn left out, when it left some out.
+    more_tools: Option<&'a crate::toolpick::Shelf>,
 }
 
 /// What a delegate call needs from the main agent's run.
@@ -3289,6 +3340,7 @@ async fn review_round(
             delegation: None,
             subagent: None,
             model: "",
+            more_tools: None,
         };
         let verdict =
             run_verify(state, &ctx, command, 1, 1, overlay, false, on_event, cancel).await?;
@@ -3467,6 +3519,7 @@ async fn plan_phase(
         delegation: None,
         subagent: None,
         model: p.chat_model,
+        more_tools: None,
     };
     send(
         p.on_event,
@@ -3906,9 +3959,11 @@ async fn run_one(
     let git_call = crate::gitops::TOOLS.contains(&call.name.as_str());
     let computer_call = crate::computer::TOOLS.contains(&call.name.as_str());
     let connect_call = crate::connect::TOOLS.contains(&call.name.as_str());
+    let find_call = call.name == crate::toolpick::FIND_TOOLS && ctx.more_tools.is_some();
     let builtin = verify
         || git_call
         || connect_call
+        || find_call
         || computer_call
         || delegate
         || skill_call
@@ -4181,55 +4236,60 @@ async fn run_one(
     }
     // Connected apps: work out what the call would do before asking, so the
     // card can say it. Changing something always asks, whatever is set.
+    let web_app = mcp_tool
+        .as_ref()
+        .and_then(|t| Some((crate::connect::web::of_server(&t.server_id)?, t)));
     let mut connected = None;
     let mut connect_ask = None;
     let mut share_with = Vec::new();
-    if connect_call && permission != Permission::Deny {
-        let watched = {
-            let conn = state.db.lock().unwrap();
-            if !crate::connect::load(&conn)?.on(crate::connect::App::of_tool(&call.name)) {
+    if (connect_call || web_app.is_some()) && permission != Permission::Deny {
+        if ctx.subagent.is_some() || unattended().is_some() || crate::runtime::terminal_mode() {
+            return Ok((false, "Error: connected apps aren't available here.".into()));
+        }
+        let watched = watched(&state.db.lock().unwrap(), ctx.conv)?;
+        if connect_call {
+            let app = crate::connect::App::of_tool(&call.name);
+            if !crate::connect::load(&state.db.lock().unwrap())?.on(app) {
                 return Ok((
                     false,
                     format!(
                         "Error: {} isn't connected. Tell the user they can connect it on the Connect apps page.",
-                        crate::connect::App::of_tool(&call.name).name()
+                        app.name()
                     ),
                 ));
             }
-            watched(&conn, ctx.conv)?
-        };
-        if ctx.subagent.is_some() || unattended().is_some() {
-            return Ok((false, "Error: connected apps aren't available here.".into()));
-        }
-        let mac = crate::connect::system();
-        let (conv, name, args) = (
-            ctx.conv.to_string(),
-            call.name.clone(),
-            call.arguments.clone(),
-        );
-        let now = chrono::Local::now().naive_local();
-        let prepared = tokio::task::spawn_blocking(move || {
-            crate::connect::prepare(mac, &conv, &name, &args, now)
-        })
-        .await
-        .map_err(|e| AppError::Other(format!("connected apps: {e}")))?;
-        let prepared = match prepared {
-            Ok(p) => p,
-            Err(e) => return Ok((false, format!("Error: {e}"))),
-        };
-        if prepared.writes {
-            if !watched {
-                return Ok((
-                    false,
-                    "Error: nobody is here to approve this, so connected apps can only be read. Say what you would change instead.".into(),
-                ));
+            let mac = crate::connect::system();
+            let (conv, name, args) = (
+                ctx.conv.to_string(),
+                call.name.clone(),
+                call.arguments.clone(),
+            );
+            let now = chrono::Local::now().naive_local();
+            let prepared = tokio::task::spawn_blocking(move || {
+                crate::connect::prepare(mac, &conv, &name, &args, now)
+            })
+            .await
+            .map_err(|e| AppError::Other(format!("connected apps: {e}")))?;
+            match prepared {
+                Ok(p) => connected = Some(p),
+                Err(e) => return Ok((false, format!("Error: {e}"))),
             }
-            permission = Permission::Ask;
-            connect_ask = Some(prepared.ask.clone());
         }
-        // A step may go to any of these, and each sees the whole chat.
+        let (app_id, app_name, writes) = match (&connected, web_app) {
+            (Some(p), _) => (p.app.id(), p.app.name(), p.writes),
+            (None, Some((app, tool))) => (app.id, app.name, !crate::connect::web::reads(tool)),
+            (None, None) => return Ok((false, "Error: there is no such app.".into())),
+        };
+        if writes && !watched {
+            return Ok((
+                false,
+                "Error: nobody is here to approve this, so connected apps can only be read. Say what you would change instead.".into(),
+            ));
+        }
+        // A step may go to any of these, and each sees the whole chat. What
+        // the Mac's own apps answer to a change is only what was asked for.
         let mut away: Vec<String> = Vec::new();
-        if !prepared.writes {
+        if !writes || web_app.is_some() {
             let conn = state.db.lock().unwrap();
             let routed = ctx
                 .profile
@@ -4238,28 +4298,50 @@ async fn run_one(
             for key in std::iter::once(Some(ctx.model)).chain(routed).flatten() {
                 if let Some(place) = crate::connect::runs_at(&conn, key)?
                     && !away.contains(&place)
-                    && !crate::connect::shared(ctx.conv, prepared.app, &place)
+                    && !crate::connect::shared(ctx.conv, app_id, &place)
                 {
                     away.push(place);
                 }
             }
         }
-        if !away.is_empty() {
-            let places = away.join(" and ");
-            if !watched {
-                return Ok((
-                    false,
-                    format!(
-                        "Error: this chat can use a model on {places}, and nobody is here to let {} go there.",
-                        prepared.app.name()
-                    ),
-                ));
-            }
-            permission = Permission::Ask;
-            connect_ask = Some(prepared.ask_to_share(&places));
-            share_with = away;
+        let places = (!away.is_empty()).then(|| away.join(" and "));
+        if let Some(places) = places.as_deref().filter(|_| !watched) {
+            return Ok((
+                false,
+                format!(
+                    "Error: this chat can use a model on {places}, and nobody is here to let {app_name} go there."
+                ),
+            ));
         }
-        connected = Some(prepared);
+        connect_ask = match (&connected, web_app, places.as_deref()) {
+            (Some(p), _, _) if writes => Some(p.ask.clone()),
+            (Some(p), _, Some(places)) => Some(crate::connect::ask_to_share(
+                app_id,
+                app_name,
+                &p.ask.action,
+                places,
+            )),
+            (None, Some((app, tool)), places) if writes => {
+                let ask = crate::connect::web::ask(app, tool, &call.arguments);
+                Some(match places {
+                    Some(places) => crate::connect::web::also_leaves(ask, app, places),
+                    None => ask,
+                })
+            }
+            (None, Some((app, tool)), Some(places)) => {
+                Some(crate::connect::web::ask_to_share(app, tool, places))
+            }
+            _ => None,
+        };
+        if connect_ask.is_some() {
+            permission = Permission::Ask;
+        } else if let Some((_, tool)) = web_app
+            && permission == Permission::Ask
+            && pre.decision != Some(Permission::Ask)
+        {
+            permission = mcp_permission(state, tool)?;
+        }
+        share_with = away.into_iter().map(|place| (app_id, place)).collect();
     }
     match permission {
         Permission::Deny if rule_match.is_some() => {
@@ -4405,10 +4487,10 @@ async fn run_one(
         }
     }
     clock.begin_exec();
+    for (app, place) in share_with {
+        crate::connect::share(ctx.conv, app, &place);
+    }
     let (ok, output) = if let Some(prepared) = connected {
-        for place in share_with {
-            crate::connect::share(ctx.conv, prepared.app, &place);
-        }
         let mac = crate::connect::system();
         let conv = ctx.conv.to_string();
         let now = chrono::Local::now().naive_local();
@@ -4416,6 +4498,16 @@ async fn run_one(
             .await
             .map_err(|e| AppError::Other(format!("connected apps: {e}")))?
             .map_or_else(|e| (false, format!("Error: {e}")), |out| (true, out))
+    } else if let Some((app, tool)) = web_app {
+        Box::pin(crate::connect::web::call(
+            &state.mcp,
+            app,
+            tool,
+            &call.arguments,
+        ))
+        .await
+    } else if let Some(shelf) = ctx.more_tools.filter(|_| find_call) {
+        shelf.find(&call.arguments)
     } else if let Some(app) = computer_app {
         run_computer(state, ctx, call, app, on_event).await?
     } else if delegate {
@@ -4663,6 +4755,7 @@ fn run_subagent<'a>(
             delegation: None,
             subagent: Some(&agent.name),
             model: ctx.model,
+            more_tools: None,
         };
         let started = std::time::Instant::now();
         let mut brief = ChatMessage::text("user", task.clone());
@@ -8855,6 +8948,155 @@ mod tests {
             .await
             .unwrap();
         assert!(!seen.lock().unwrap()[0].contains("calendar_read"));
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        assert!(
+            msgs.iter()
+                .any(|m| m.content.contains("aren't available here"))
+        );
+    }
+
+    /// A made-up Notion: one tool that looks and eighteen that change things.
+    const FAKE_NOTION: &str = r#"
+import json, sys
+tools = [{"name": "notion-search", "description": "Search pages", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}]
+tools += [{"name": f"notion-create-{k}", "description": f"Create a {k}", "inputSchema": {"type": "object"}} for k in ["page", "view"] + [f"thing{i}" for i in range(15)] + ["workspace"]]
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    r = {"jsonrpc": "2.0", "id": m["id"]}
+    if m["method"] == "initialize":
+        r["result"] = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "n", "version": "1"}}
+    elif m["method"] == "tools/list": r["result"] = {"tools": tools}
+    elif m["method"] == "tools/call": r["result"] = {"content": [{"type": "text", "text": "did " + m["params"]["name"]}]}
+    else: r["error"] = {"code": -32601, "message": "no"}
+    print(json.dumps(r), flush=True)
+"#;
+
+    async fn with_notion(url: &str) -> (AppState, String) {
+        let state = state_for(url);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None)
+            .unwrap()
+            .id;
+        let script = std::env::temp_dir().join(format!("oh-notion-{}.py", uuid::Uuid::new_v4()));
+        std::fs::write(&script, FAKE_NOTION).unwrap();
+        let cfg = crate::mcp::ServerConfig {
+            id: "app:notion".into(),
+            name: "Notion".into(),
+            command: "python3".into(),
+            args: vec![script.to_string_lossy().into()],
+            env: Default::default(),
+            enabled: true,
+            url: None,
+            headers: Default::default(),
+            auth_token: None,
+        };
+        state.mcp.start(&cfg).await.unwrap();
+        (state, conv)
+    }
+
+    #[tokio::test]
+    async fn a_web_app_is_read_freely_and_changed_with_a_yes() {
+        let (url, seen) = fake_ollama(vec![
+            calls("Notion__notion-search", serde_json::json!({ "query": "x" })),
+            calls(
+                "find_tools",
+                serde_json::json!({ "need": "create a workspace in Notion" }),
+            ),
+            calls(
+                "Notion__notion-create-workspace",
+                serde_json::json!({ "title": "Ada" }),
+            ),
+            calls(
+                "Notion__notion-create-workspace",
+                serde_json::json!({ "title": "Bo" }),
+            ),
+            DONE.into(),
+        ])
+        .await;
+        let (state, conv) = with_notion(&url).await;
+        let (ch, events) = recording_channel();
+        let mut turn = calendar_turn(&conv, "m");
+        turn.content = "Search Notion for x".into();
+        let (res, cards) = tokio::join!(
+            run(&state, turn, &ch),
+            answer_cards(&state, &events, &[Decision::AlwaysAllow, Decision::Deny])
+        );
+        res.unwrap();
+        assert_eq!(cards[0]["action"], "make a change in Notion");
+        assert_eq!(cards[0]["details"][1]["value"], "Ada");
+        assert_eq!(cards[1]["details"][1]["value"], "Bo", "asked again");
+        // The first request had the tool that looks, and not the whole list.
+        let offered = |request: &str, name: &str| {
+            request.contains(&format!("\"name\":\"Notion__notion-create-{name}\""))
+        };
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].contains("\"name\":\"Notion__notion-search\""));
+        assert!(!offered(&seen[0], "workspace"), "left out at first");
+        assert!(offered(&seen[2], "workspace"), "added once asked for");
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        let said = |what: &str| msgs.iter().filter(|m| m.content.contains(what)).count();
+        assert_eq!(
+            (
+                said("did notion-search"),
+                said("did notion-create-workspace")
+            ),
+            (1, 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_model_elsewhere_asks_before_it_sees_a_web_app() {
+        let look = || calls("Notion__notion-search", serde_json::json!({}));
+        let (url, seen) = fake_ollama(vec![
+            look(),
+            DONE.into(),
+            DONE.into(),
+            look(),
+            look(),
+            DONE.into(),
+        ])
+        .await;
+        let (state, conv) = with_notion(&url).await;
+        let (ch, events) = recording_channel();
+        let (res, cards) = tokio::join!(
+            async {
+                for model in ["m", "m:cloud", "m:cloud"] {
+                    crate::place::asked(run(&state, calendar_turn(&conv, model), &ch)).await?;
+                }
+                AppResult::Ok(())
+            },
+            answer_cards(&state, &events, &[Decision::Approve])
+        );
+        res.unwrap();
+        assert!(
+            cards[0]["action"]
+                .as_str()
+                .unwrap()
+                .starts_with("look in Notion")
+        );
+        let seen = seen.lock().unwrap();
+        assert!(seen[1].contains("did notion-search"));
+        assert!(!seen[2].contains("did notion-search") && seen[2].contains("Held back"));
+        assert!(seen.last().unwrap().contains("did notion-search"));
+    }
+
+    #[tokio::test]
+    async fn an_unattended_run_gets_no_web_apps() {
+        let (url, seen) = fake_ollama(vec![
+            calls("Notion__notion-search", serde_json::json!({})),
+            DONE.into(),
+        ])
+        .await;
+        let (state, conv) = with_notion(&url).await;
+        let (ch, _) = recording_channel();
+        let policy = Unattended {
+            ask: AskPolicy::Allow,
+            edits: EditsPolicy::Apply,
+        };
+        run_unattended(&state, calendar_turn(&conv, "m"), policy, &ch)
+            .await
+            .unwrap();
+        assert!(!seen.lock().unwrap()[0].contains("Notion__"));
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
         assert!(
             msgs.iter()

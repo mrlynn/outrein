@@ -206,6 +206,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
         object: [a.title, a.due].filter(Boolean).join(" · "),
         Icon: ChecklistIcon,
       };
+    case "find_tools":
+      return { verb: "Look for a tool", object: String(a.need ?? ""), Icon: SearchIcon };
     case "git_status":
       return { verb: "Git status", object: "", Icon: GitIcon };
     case "git_diff":
@@ -241,12 +243,21 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
     default: {
       const [server, tool] = call.name.includes("__") ? call.name.split("__", 2) : [null, call.name];
       return {
-        verb: server ? `${server} › ${tool}` : tool,
+        verb: server ? `${server} › ${WEB_APPS.includes(server) ? plainName(server, tool) : tool}` : tool,
         object: a.query ?? a.path ?? a.url ?? JSON.stringify(call.arguments),
         Icon: ExtensionIcon,
       };
     }
   }
+}
+
+const WEB_APPS = ["Notion", "Linear", "Todoist"];
+
+/** `notion-create-pages` as "Create pages". */
+function plainName(server: string, tool: string): string {
+  const own = `${server.toLowerCase()}-`;
+  const words = (tool.startsWith(own) ? tool.slice(own.length) : tool).replace(/[-_]+/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function folderAskLine(folder: { display: string; reason: string }, model?: string | null): string {

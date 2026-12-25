@@ -3712,6 +3712,7 @@ mod tests {
             tool_name: name.into(),
             description: description.into(),
             input_schema: serde_json::json!({"type": "object", "properties": {}}),
+            hints: Default::default(),
         }
     }
 

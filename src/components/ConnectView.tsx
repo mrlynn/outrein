@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ChecklistIcon from "@mui/icons-material/ChecklistRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
-import { api, type ConnectedApp, type ConnectedApps, type ConnectedAppId } from "../api";
+import { api, type ConnectedApp, type ConnectedApps, type ConnectedAppId, type WebApp, type WebAppId } from "../api";
 import { Card, ErrorState, LoadingState, SectionHeader } from "./design";
 import { Page } from "./learn";
 import { cssVar, icon, radius, space, typeScale } from "../design/tokens";
@@ -32,27 +32,41 @@ const ABOUT: Record<ConnectedAppId, { name: string; line: string; covers: string
   },
 };
 
+const WEB: Record<WebAppId, { line: string; tries: string[] }> = {
+  notion: {
+    line: "Search your pages, sum them up, and write new ones.",
+    tries: ["Find my notes about pricing in Notion", "Turn this chat into a Notion page"],
+  },
+  linear: {
+    line: "See your issues, file new ones, and add comments.",
+    tries: ["What are my open issues in Linear?", "File a bug in Linear"],
+  },
+  todoist: {
+    line: "See your tasks, add new ones, and tick them off.",
+    tries: ["What's due today in Todoist?", "Add a task to Todoist"],
+  },
+};
+
+const SQUARE = {
+  width: 48,
+  height: 48,
+  flexShrink: 0,
+  borderRadius: `${radius.sm}px`,
+  overflow: "hidden",
+  bgcolor: cssVar.content,
+  color: "var(--oh-accent)",
+  boxShadow: "inset 0 0 0 1px var(--oh-separator)",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+} as const;
+
 /** A small calendar page with today's date, or a checklist. */
 function AppMark({ app }: { app: ConnectedAppId }) {
   const now = new Date();
   return (
-    <Box
-      aria-hidden
-      sx={{
-        width: 48,
-        height: 48,
-        flexShrink: 0,
-        borderRadius: `${radius.sm}px`,
-        overflow: "hidden",
-        bgcolor: cssVar.content,
-        color: "var(--oh-accent)",
-        boxShadow: "inset 0 0 0 1px var(--oh-separator)",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
+    <Box aria-hidden sx={SQUARE}>
       {app === "calendar" ? (
         <>
           <Typography component="span" sx={{ fontSize: 11, lineHeight: 1.2, fontWeight: 600 }}>
@@ -83,6 +97,56 @@ export function placesLine(view: ConnectedApp): string {
   return `${n} ${n === 1 ? one : many}${from}`;
 }
 
+function CardFrame({ name, mark, connected, action, line, children }: {
+  name: string;
+  mark: ReactNode;
+  connected: boolean;
+  action: ReactNode;
+  line: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card>
+      <Box role="group" aria-label={name} sx={{ display: "flex", flexDirection: "column", gap: `${space[3]}px`, height: "100%" }}>
+        <Box sx={{ display: "flex", gap: `${space[3]}px`, alignItems: "center" }}>
+          {mark}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="h3" sx={{ m: 0, fontSize: typeScale.callout, fontWeight: 600 }}>
+              {name}
+            </Typography>
+            {connected && (
+              <Typography sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: typeScale.small, color: "var(--oh-label-2)" }}>
+                <CheckIcon sx={{ fontSize: icon.sm, color: "var(--oh-green)" }} />
+                Connected
+              </Typography>
+            )}
+          </Box>
+          {action}
+        </Box>
+        <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.5 }}>{line}</Typography>
+        {children}
+      </Box>
+    </Card>
+  );
+}
+
+function Note({ children }: { children: ReactNode }) {
+  return <Typography sx={{ fontSize: typeScale.small, color: "var(--oh-label-2)" }}>{children}</Typography>;
+}
+
+function TryAsking({ tries, onTry }: { tries: string[]; onTry: (prompt: string) => void }) {
+  return (
+    <Box sx={{ mt: "auto", display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
+      <Note>Try asking</Note>
+      {tries.map((t) => (
+        <Button key={t} size="small" onClick={() => onTry(t)} sx={{ px: 0, minWidth: 0, textAlign: "left", justifyContent: "flex-start" }}>
+          {t}
+        </Button>
+      ))}
+    </Box>
+  );
+}
+
 function AppCard({
   view,
   busy,
@@ -101,68 +165,116 @@ function AppCard({
   const about = ABOUT[view.app];
   const connected = view.on && view.access === "granted";
   const blocked = view.access === "denied";
+  const action = connected ? (
+    <Button variant="outlined" onClick={onDisconnect} disabled={busy} aria-label={`Disconnect ${about.name}`}>
+      Disconnect
+    </Button>
+  ) : (
+    !blocked && (
+      <Button variant="contained" onClick={onConnect} disabled={busy} aria-label={`Connect ${about.name}`}>
+        {busy ? "Waiting for macOS…" : "Connect"}
+      </Button>
+    )
+  );
   return (
-    <Card>
-      <Box role="group" aria-label={about.name} sx={{ display: "flex", flexDirection: "column", gap: `${space[3]}px`, height: "100%" }}>
-        <Box sx={{ display: "flex", gap: `${space[3]}px`, alignItems: "center" }}>
-          <AppMark app={view.app} />
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography component="h3" sx={{ m: 0, fontSize: typeScale.callout, fontWeight: 600 }}>
-              {about.name}
-            </Typography>
-            {connected && (
-              <Typography sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: typeScale.small, color: "var(--oh-label-2)" }}>
-                <CheckIcon sx={{ fontSize: icon.sm, color: "var(--oh-green)" }} />
-                Connected
-              </Typography>
+    <CardFrame name={about.name} mark={<AppMark app={view.app} />} connected={connected} action={action} line={about.line}>
+      {blocked ? (
+        <Box>
+          <Note>macOS is keeping Outrein out of {about.name}. In Privacy &amp; Security, give Outrein full access, then come back here.</Note>
+          <Button variant="outlined" onClick={onPrivacy} sx={{ mt: 1 }}>
+            Open Privacy Settings
+          </Button>
+        </Box>
+      ) : (
+        <Note>{connected ? `${placesLine(view)}.` : about.covers}</Note>
+      )}
+      {connected && <TryAsking tries={about.tries} onTry={onTry} />}
+    </CardFrame>
+  );
+}
+
+function WebCard({
+  view,
+  busy,
+  onConnect,
+  onCancel,
+  onRetry,
+  onDisconnect,
+  onTry,
+}: {
+  view: WebApp;
+  /** Signing in, or something shorter. */
+  busy: "signIn" | "other" | null;
+  onConnect: () => void;
+  onCancel: () => void;
+  onRetry: () => void;
+  onDisconnect: () => void;
+  onTry: (prompt: string) => void;
+}) {
+  const about = WEB[view.app];
+  const mark = (
+    <Box aria-hidden sx={SQUARE}>
+      <Typography component="span" className="oh-display" sx={{ fontSize: 24, lineHeight: 1 }}>
+        {view.name[0]}
+      </Typography>
+    </Box>
+  );
+  const action =
+    busy === "signIn" ? (
+      <Button variant="outlined" onClick={onCancel} aria-label={`Stop connecting ${view.name}`}>
+        Cancel
+      </Button>
+    ) : view.on ? (
+      <Button variant="outlined" onClick={onDisconnect} disabled={!!busy} aria-label={`Disconnect ${view.name}`}>
+        Disconnect
+      </Button>
+    ) : (
+      <Button variant="contained" onClick={onConnect} disabled={!!busy} aria-label={`Connect ${view.name}`}>
+        Connect
+      </Button>
+    );
+  return (
+    <CardFrame name={view.name} mark={mark} connected={view.ready} action={action} line={about.line}>
+      {busy === "signIn" ? (
+        <Note>Sign in to {view.name} in your browser. This page updates when you're done.</Note>
+      ) : view.ready ? (
+        <TryAsking tries={about.tries} onTry={onTry} />
+      ) : (
+        view.on && (
+          <Box>
+            <Note>{view.problem ?? `Connecting to ${view.name}…`}</Note>
+            {view.problem && (
+              <Button variant="outlined" onClick={view.signedOut ? onConnect : onRetry} disabled={!!busy} sx={{ mt: 1 }}>
+                {view.signedOut ? "Sign in again" : "Try again"}
+              </Button>
             )}
           </Box>
-          {connected ? (
-            <Button variant="outlined" onClick={onDisconnect} disabled={busy} aria-label={`Disconnect ${about.name}`}>
-              Disconnect
-            </Button>
-          ) : (
-            !blocked && (
-              <Button variant="contained" onClick={onConnect} disabled={busy} aria-label={`Connect ${about.name}`}>
-                {busy ? "Waiting for macOS…" : "Connect"}
-              </Button>
-            )
-          )}
-        </Box>
-        <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.5 }}>{about.line}</Typography>
-        {blocked ? (
-          <Box>
-            <Typography sx={{ fontSize: typeScale.small, color: "var(--oh-label-2)", mb: 1 }}>
-              macOS is keeping Outrein out of {about.name}. In Privacy &amp; Security, give Outrein full access, then come back here.
-            </Typography>
-            <Button variant="outlined" onClick={onPrivacy}>
-              Open Privacy Settings
-            </Button>
-          </Box>
-        ) : (
-          <Typography sx={{ fontSize: typeScale.small, color: "var(--oh-label-2)" }}>
-            {connected ? `${placesLine(view)}.` : about.covers}
-          </Typography>
-        )}
-        {connected && (
-          <Box sx={{ mt: "auto", display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-            <Typography sx={{ fontSize: typeScale.small, color: "var(--oh-label-2)" }}>Try asking</Typography>
-            {about.tries.map((t) => (
-              <Button key={t} size="small" onClick={() => onTry(t)} sx={{ px: 0, minWidth: 0, textAlign: "left", justifyContent: "flex-start" }}>
-                {t}
-              </Button>
-            ))}
-          </Box>
-        )}
-      </Box>
-    </Card>
+        )
+      )}
+    </CardFrame>
+  );
+}
+
+const GRID = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
+  gap: `${space[4]}px`,
+} as const;
+
+function FinePrint({ children }: { children: ReactNode }) {
+  return (
+    <Typography sx={{ mt: `${space[4]}px`, maxWidth: 680, fontSize: typeScale.small, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
+      {children}
+    </Typography>
   );
 }
 
 /** The Connect apps page: what Pip can reach outside Outrein. */
 export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
   const [view, setView] = useState<ConnectedApps | null>(fixture ?? null);
-  const [busy, setBusy] = useState<ConnectedAppId | null>(null);
+  const [busy, setBusy] = useState<ConnectedAppId | WebAppId | null>(null);
+  const [signingIn, setSigningIn] = useState<WebAppId | null>(null);
+  const waiting = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const run = useCallback(async (load: () => Promise<ConnectedApps>) => {
@@ -180,13 +292,36 @@ export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
     const reload = () => void run(api.getConnectedApps);
     reload();
     window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
+    return () => {
+      window.removeEventListener("focus", reload);
+      // Nobody is left to see the sign-in finish.
+      if (waiting.current) void api.cancelWebSignIn();
+    };
   }, [fixture, run]);
 
-  const act = async (app: ConnectedAppId, change: (app: ConnectedAppId) => Promise<ConnectedApps>) => {
+  // An app that is still connecting when the page opens.
+  const connecting = !fixture && !!view?.web.some((w) => w.on && !w.ready && !w.problem);
+  useEffect(() => {
+    if (!connecting) return;
+    const timer = window.setInterval(() => void run(api.getConnectedApps), 1500);
+    return () => window.clearInterval(timer);
+  }, [connecting, run]);
+
+  const act = async <T extends ConnectedAppId | WebAppId>(app: T, change: (app: T) => Promise<ConnectedApps>) => {
     setBusy(app);
     await run(() => change(app));
     setBusy(null);
+  };
+  const signIn = async (app: WebAppId) => {
+    waiting.current = true;
+    setSigningIn(app);
+    await run(() => api.connectWebApp(app));
+    // Starting another sign-in stops this one, and that one is still waiting.
+    setSigningIn((now) => {
+      if (now !== app) return now;
+      waiting.current = false;
+      return null;
+    });
   };
 
   return (
@@ -199,13 +334,7 @@ export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
           <SectionHeader>On this Mac</SectionHeader>
           {view.supported ? (
             <>
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
-                  gap: `${space[4]}px`,
-                }}
-              >
+              <Box sx={GRID}>
                 {view.apps.map((a) => (
                   <AppCard
                     key={a.app}
@@ -218,19 +347,42 @@ export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
                   />
                 ))}
               </Box>
-              <Typography sx={{ mt: `${space[4]}px`, maxWidth: 680, fontSize: typeScale.small, lineHeight: 1.5, color: "var(--oh-label-2)" }}>
-                There is no account to sign in to. Pip can read what you connect, and asks you every time before adding or changing anything. If a
-                chat uses a model that runs somewhere else, Pip asks before that model sees any of it.
-              </Typography>
+              <FinePrint>There is no account to sign in to. macOS asks you once.</FinePrint>
             </>
           ) : (
             <Typography sx={{ color: "var(--oh-label-2)" }}>Calendar and Reminders can only be connected on a Mac.</Typography>
           )}
           <Box sx={{ mt: `${space[6]}px` }}>
+            <SectionHeader>On the web</SectionHeader>
+            <Box sx={GRID}>
+              {view.web.map((w) => (
+                <WebCard
+                  key={w.app}
+                  view={w}
+                  busy={signingIn === w.app ? "signIn" : busy === w.app ? "other" : null}
+                  onConnect={() => void signIn(w.app)}
+                  onCancel={() => void api.cancelWebSignIn()}
+                  onRetry={() => void act(w.app, api.retryWebApp)}
+                  onDisconnect={() => void act(w.app, api.disconnectWebApp)}
+                  onTry={onTry}
+                />
+              ))}
+            </Box>
+            <FinePrint>
+              You sign in on the app's own page. Outrein keeps the key in this Mac's Keychain and talks to the app directly.
+            </FinePrint>
+          </Box>
+          <Box sx={{ mt: `${space[6]}px` }}>
+            <SectionHeader>What Pip may do</SectionHeader>
+            <Typography sx={{ maxWidth: 680, fontSize: typeScale.body, lineHeight: 1.5 }}>
+              Pip can read what you connect, and asks you every time before adding or changing anything. If a chat uses a model that runs
+              somewhere else, Pip asks before that model sees any of it.
+            </Typography>
+          </Box>
+          <Box sx={{ mt: `${space[6]}px` }}>
             <SectionHeader>Other apps</SectionHeader>
             <Typography sx={{ maxWidth: 680, fontSize: typeScale.body, lineHeight: 1.5, mb: 1.5 }}>
-              Plugins can add more. Outrein can't sign in to an app through your browser yet, so choose one that needs no sign-in or takes a
-              key.
+              Plugins can add more. Choose one that needs no sign-in or takes a key.
             </Typography>
             <Button variant="outlined" onClick={onOpenPlugins}>
               Open Plugins

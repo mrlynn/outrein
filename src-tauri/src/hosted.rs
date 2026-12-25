@@ -18,18 +18,16 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use chrono::Datelike;
-use futures_util::StreamExt;
-use futures_util::stream::FuturesUnordered;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
 use crate::AppState;
 use crate::backend::{self, BackendConfig, KEY_SEP, Kind};
 use crate::error::{AppError, AppResult};
+use crate::loopback;
 
 /// A cloud provider with OpenAI's API and a sign-in that hands out a key.
 pub struct Provider {
@@ -57,8 +55,6 @@ pub const PROVIDERS: &[Provider] = &[Provider {
 const START_LIMIT: f64 = 5.0;
 const MOST: f64 = 1_000.0;
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// Long enough to make an account there first.
-const SIGN_IN_TIME: Duration = Duration::from_secs(10 * 60);
 
 fn provider(id: &str) -> AppResult<&'static Provider> {
     PROVIDERS
@@ -404,66 +400,11 @@ impl SignIn {
         .map_err(|e| AppError::Other(e.to_string()))
     }
 
-    /// The code in a request the browser made, if it answers this sign-in.
-    fn code(&self, request: &str) -> Option<String> {
-        let path = request.strip_prefix("GET ")?.split(' ').next()?;
-        let url = reqwest::Url::parse(&format!("http://localhost{path}")).ok()?;
-        let get = |name: &str| {
-            url.query_pairs()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.into_owned())
-                .filter(|v| !v.is_empty())
-        };
-        (url.path() == "/callback" && get("state")? == self.state).then(|| get("code"))?
-    }
-
-    async fn answer(&self, mut stream: TcpStream) -> Option<String> {
-        let mut request = Vec::new();
-        let mut part = [0u8; 2048];
-        while request.len() < 16 * 1024 && !request.windows(4).any(|w| w == b"\r\n\r\n") {
-            let read = tokio::time::timeout(Duration::from_secs(30), stream.read(&mut part)).await;
-            match read {
-                Ok(Ok(n)) if n > 0 => request.extend_from_slice(&part[..n]),
-                _ => return None,
-            }
-        }
-        let code = self.code(&String::from_utf8_lossy(&request));
-        let (status, says) = match code {
-            Some(_) => (
-                "200 OK",
-                "<h1>You can close this tab</h1><p>Outrein has what it needs. The rest is in the app.</p>",
-            ),
-            None => ("404 Not Found", "<h1>Nothing here</h1>"),
-        };
-        let page = format!(
-            "<!doctype html><meta charset=utf-8><title>Outrein</title><style>body{{font:17px/1.5 ui-serif,Georgia,serif;max-width:30em;margin:20vh auto;padding:0 1em;color-scheme:light dark}}</style>{says}"
-        );
-        let _ = stream
-            .write_all(
-                format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}",
-                    page.len()
-                )
-                .as_bytes(),
-            )
-            .await;
-        code
-    }
-
-    /// Waits for the browser to come back. It may open more connections than it
-    /// uses, so each is heard out on its own.
-    async fn wait(&self, listener: &TcpListener) -> AppResult<String> {
-        let mut open = FuturesUnordered::new();
-        loop {
-            tokio::select! {
-                new = listener.accept() => open.push(self.answer(new?.0)),
-                Some(code) = open.next(), if !open.is_empty() => {
-                    if let Some(code) = code {
-                        return Ok(code);
-                    }
-                }
-            }
-        }
+    /// The code in the address the browser came back to, if it answers this
+    /// sign-in.
+    fn code(&self, url: &reqwest::Url) -> Option<String> {
+        let ours = url.path() == "/callback" && loopback::value(url, "state")? == self.state;
+        ours.then(|| loopback::value(url, "code"))?
     }
 
     async fn exchange(&self, base: &str, name: &str, code: &str) -> AppResult<String> {
@@ -489,9 +430,6 @@ impl SignIn {
     }
 }
 
-/// Ends the sign-in that is waiting for the browser, when dropped or sent to.
-static WAITING: Mutex<Option<tokio::sync::oneshot::Sender<()>>> = Mutex::new(None);
-
 /// Signs in with the person's browser and returns a new key. `None` when they
 /// stopped it.
 async fn sign_in(
@@ -500,14 +438,11 @@ async fn sign_in(
 ) -> AppResult<Option<String>> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let this = SignIn::new();
-    let (stop, stopped) = tokio::sync::oneshot::channel();
-    *WAITING.lock().unwrap() = Some(stop);
-    open(&this.url(p.sign_in, listener.local_addr()?.port())?)?;
-    let code = tokio::select! {
-        _ = stopped => return Ok(None),
-        code = tokio::time::timeout(SIGN_IN_TIME, this.wait(&listener)) => code.map_err(|_| {
-            AppError::Other(format!("The {} sign-in took too long. Try connecting again.", p.name))
-        })??,
+    let page = this.url(p.sign_in, listener.local_addr()?.port())?;
+    let Some(code) =
+        loopback::answer(&listener, p.name, || open(&page), |url| this.code(url)).await?
+    else {
+        return Ok(None);
     };
     this.exchange(p.base_url, p.name, &code).await.map(Some)
 }
@@ -771,7 +706,7 @@ pub async fn hosted_connect(
 
 #[tauri::command]
 pub fn hosted_cancel() {
-    WAITING.lock().unwrap().take();
+    loopback::cancel();
 }
 
 #[tauri::command]
@@ -850,7 +785,10 @@ mod tests {
         assert_eq!(sent["code_challenge_method"], "S256");
         assert!(!url.as_str().contains(&this.verifier));
 
-        let ask = |path: String| this.code(&format!("GET {path} HTTP/1.1\r\n\r\n"));
+        let ask = |path: String| {
+            loopback::address(&format!("GET {path} HTTP/1.1\r\n\r\n"))
+                .and_then(|url| this.code(&url))
+        };
         let state = &this.state;
         assert_eq!(
             ask(format!("/callback?code=a%2Fb&state={state}")).as_deref(),
@@ -879,8 +817,11 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let this = SignIn::new();
+        let read = |url: &reqwest::Url| this.code(url);
         let browser = async {
-            let _idle = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let _idle = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
             let get = |path: String| async move {
                 let url = format!("http://127.0.0.1:{port}{path}");
                 reqwest::get(url).await.unwrap().status().as_u16()
@@ -888,7 +829,7 @@ mod tests {
             assert_eq!(get("/favicon.ico".into()).await, 404);
             get(format!("/callback?code=c1&state={}", this.state)).await
         };
-        let (code, status) = tokio::join!(this.wait(&listener), browser);
+        let (code, status) = tokio::join!(loopback::wait(&listener, &read), browser);
         assert_eq!((code.unwrap().as_str(), status), ("c1", 200));
     }
 

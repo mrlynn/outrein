@@ -446,6 +446,10 @@ pub fn default_permission(name: &str) -> Permission {
     if name == crate::subagent::DELEGATE_TOOL {
         return Permission::Allow;
     }
+    // Asking for more tools only adds them to the list.
+    if name == crate::toolpick::FIND_TOOLS {
+        return Permission::Allow;
+    }
     // Loading a skill reads instructions the user put in a skills folder.
     if name == crate::skills::LOAD_SKILL_TOOL {
         return Permission::Allow;
