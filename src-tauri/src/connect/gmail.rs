@@ -1,4 +1,4 @@
-//! Taking many emails out of the inbox at once, through Gmail's own API.
+//! Taking many emails out of the inbox at once, to the archive or the trash, through Gmail's own API.
 //!
 //! Google's MCP server changes one email per call, and has the person confirm
 //! each of them. That is no way to clear an inbox. The API moves a thousand per
@@ -7,7 +7,8 @@
 //! allowed is exactly what is moved. Every move is kept, so Undo can take it
 //! back.
 //!
-//! Only labels change here. Nothing in this file sends, trashes or deletes.
+//! Only labels change here, the trash being one of them. Nothing in this file
+//! sends or deletes for good.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -25,8 +26,11 @@ use crate::AppState;
 use crate::error::{AppError, AppResult};
 use crate::mcp::McpTool;
 
-/// The tool for it. Outrein's own, listed among Gmail's.
+/// The tools for it. Outrein's own, listed among Gmail's.
 pub const ARCHIVE: &str = "archive_emails";
+pub const TRASH: &str = "trash_emails";
+/// Gmail's label for what is in the trash.
+const IN_TRASH: &str = "TRASH";
 
 #[cfg(not(test))]
 const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -43,26 +47,30 @@ const AT_ONCE: usize = 10;
 /// Seconds between tries when Gmail says it is too much. Its limit is per minute.
 const WAITS: [u64; 6] = [1, 2, 4, 8, 16, 32];
 
-/// Whether this is the tool above.
-pub fn is_archive(tool: &McpTool) -> bool {
-    tool.tool_name == ARCHIVE && tool.server_id == "app:gmail"
+/// Whether this is one of the tools above.
+pub fn is_own(tool: &McpTool) -> bool {
+    [ARCHIVE, TRASH].contains(&tool.tool_name.as_str()) && tool.server_id == "app:gmail"
 }
 
-/// The tool as if Gmail had offered it.
-pub fn tool(server_id: &str, server_name: &str) -> McpTool {
-    McpTool {
-        exposed_name: crate::mcp::exposed_name(server_name, ARCHIVE),
+/// The tools as if Gmail had offered them.
+pub fn tools(server_id: &str, server_name: &str) -> [McpTool; 2] {
+    let tool = |name: &str, title: &str| McpTool {
+        exposed_name: crate::mcp::exposed_name(server_name, name),
         server_id: server_id.into(),
         server_name: server_name.into(),
-        tool_name: ARCHIVE.into(),
+        tool_name: name.into(),
         description: String::new(),
         input_schema: json!({ "type": "object", "properties": {
             "query": { "type": "string" },
             "threadIds": { "type": "array", "items": { "type": "string" } },
             "label": { "type": "string" },
         }}),
-        hints: rmcp::model::ToolAnnotations::with_title("Archive emails").read_only(false),
-    }
+        hints: rmcp::model::ToolAnnotations::with_title(title).read_only(false),
+    };
+    [
+        tool(ARCHIVE, "Archive emails"),
+        tool(TRASH, "Move emails to the trash"),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -415,7 +423,8 @@ fn plain_id(id: &str) -> bool {
 
 /// Finds the emails and writes the card. What it found goes into `args`, so
 /// what the card says is what is moved, whatever arrives in the meantime.
-pub async fn prepare(args: &mut Value) -> Result<Ask, String> {
+pub async fn prepare(tool: &McpTool, args: &mut Value) -> Result<Ask, String> {
+    let trash = tool.tool_name == TRASH;
     let text = |name: &str| {
         args[name]
             .as_str()
@@ -439,7 +448,7 @@ pub async fn prepare(args: &mut Value) -> Result<Ask, String> {
     let count = found.threads;
     if count == 0 {
         return Err(match found.starred {
-            0 => "none of the emails in the inbox match, so there is nothing to archive.".into(),
+            0 => "none of the emails in the inbox match, so there is nothing to move.".into(),
             _ => "only starred emails match, and those stay in the inbox.".to_string(),
         });
     }
@@ -463,15 +472,21 @@ pub async fn prepare(args: &mut Value) -> Result<Ask, String> {
     args["count"] = json!(count);
     Ok(Ask {
         app: "gmail",
-        action: format!("archive {}", emails(count)),
+        action: match trash {
+            true => format!("move {} to the trash", emails(count)),
+            false => format!("archive {}", emails(count)),
+        },
         details,
         emails: Some(Emails {
             more: count - found.named.len(),
             list: found.named,
         }),
         caution: Some(
-            "They leave your inbox and stay in All Mail. Nothing is deleted, and you can undo it."
-                .into(),
+            match trash {
+                true => "Gmail deletes what is in the trash for good after 30 days. Until then you can undo it.",
+                false => "They leave your inbox and stay in All Mail. Nothing is deleted, and you can undo it.",
+            }
+            .into(),
         ),
     })
 }
@@ -485,9 +500,10 @@ fn emails(n: usize) -> String {
 }
 
 /// Moves what the person said yes to. The answer ends in the id Undo needs.
-pub async fn archive(
+pub async fn run(
     state: &AppState,
     app: &WebApp,
+    tool: &McpTool,
     conv: &str,
     args: &Value,
 ) -> AppResult<(bool, String)> {
@@ -500,20 +516,24 @@ pub async fn archive(
             "Error: nobody was asked about this, so it was not done.".into(),
         ));
     }
-    match moved(state, conv, args["label"].as_str(), &messages, count).await? {
+    let (to, done) = match tool.tool_name == TRASH {
+        true => (To::Trash, "moved to the trash"),
+        false => (To::Archive(args["label"].as_str()), "archived"),
+    };
+    match moved(state, conv, to, &messages, count).await? {
         Ok(id) => Ok((
             true,
             format!(
-                "{}Archived {}. The user has an Undo button for it. [{id}]",
+                "{}Done: {} {done}. The user has an Undo button for it. [{id}]",
                 app.header(),
                 emails(count)
             ),
         )),
-        Err((None, e)) => Ok((false, format!("Error: {e} Nothing was archived."))),
+        Err((None, e)) => Ok((false, format!("Error: {e} Nothing was moved."))),
         Err((Some(id), e)) => Ok((
             false,
             format!(
-                "Error: {e} Some of the {} may be archived. The user has an Undo button that brings back all of them. [{id}]",
+                "Error: {e} Some of the {} may be {done}. The user has an Undo button that brings back all of them. [{id}]",
                 emails(count)
             ),
         )),
@@ -523,16 +543,27 @@ pub async fn archive(
 /// What went wrong, with the move's id if some of it may have been done.
 type Stuck = (Option<String>, String);
 
+/// Where emails go from the inbox.
+enum To<'a> {
+    /// Under a label by this name, if any.
+    Archive(Option<&'a str>),
+    Trash,
+}
+
 async fn moved(
     state: &AppState,
     conv: &str,
-    label: Option<&str>,
+    to: To<'_>,
     messages: &[String],
     count: usize,
 ) -> AppResult<Result<String, Stuck>> {
     let ready = async {
         let gmail = Gmail::open().await?;
-        let Some(name) = label.map(str::trim).filter(|l| !l.is_empty()) else {
+        let name = match to {
+            To::Trash => return Ok((gmail, Some(IN_TRASH.to_string()), HashSet::new())),
+            To::Archive(label) => label.map(str::trim).filter(|l| !l.is_empty()),
+        };
+        let Some(name) = name else {
             return Ok((gmail, None, HashSet::new()));
         };
         // Undo takes the label off again, but not where it already was.
@@ -586,6 +617,8 @@ async fn moved(
 pub struct Move {
     pub id: String,
     pub emails: usize,
+    /// To the trash, not the archive.
+    pub trash: bool,
     /// It was undone.
     pub back: bool,
 }
@@ -594,13 +627,14 @@ pub fn get(state: &AppState, id: &str) -> AppResult<Option<Move>> {
     let conn = state.db.lock().unwrap();
     Ok(conn
         .query_row(
-            "SELECT id, emails, state FROM mail_moves WHERE id = ?1",
+            "SELECT id, emails, state, label_id FROM mail_moves WHERE id = ?1",
             [id],
             |r| {
                 Ok(Move {
                     id: r.get(0)?,
                     emails: r.get::<_, i64>(1)? as usize,
                     back: r.get::<_, String>(2)? == "back",
+                    trash: r.get::<_, Option<String>>(3)?.as_deref() == Some(IN_TRASH),
                 })
             },
         )
@@ -629,11 +663,14 @@ pub async fn undo(state: &AppState, id: &str) -> AppResult<Move> {
     let messages: Vec<String> = serde_json::from_str(&messages).unwrap_or_default();
     let labelled: Vec<String> = serde_json::from_str(&labelled).unwrap_or_default();
     let gmail = Gmail::open().await.map_err(AppError::Other)?;
+    // Out of the trash in the same step, since an email left there is lost.
+    let trash = label.as_deref().filter(|l| *l == IN_TRASH);
+    let off: Vec<&str> = trash.into_iter().collect();
     gmail
-        .change(&messages, &["INBOX"], &[])
+        .change(&messages, &["INBOX"], &off)
         .await
         .map_err(AppError::Other)?;
-    if let Some(label) = &label {
+    if let Some(label) = label.as_ref().filter(|_| trash.is_none()) {
         // They are back either way. A label left on does no harm.
         let _ = gmail.change(&labelled, &[], &[label]).await;
     }

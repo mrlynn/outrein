@@ -219,6 +219,11 @@ fn state() -> (AppState, String) {
     (state, conv)
 }
 
+fn own(name: &str) -> McpTool {
+    let all = tools("app:gmail", "Gmail");
+    all.into_iter().find(|t| t.tool_name == name).unwrap()
+}
+
 fn move_in(said: &str) -> &str {
     said.rsplit_once('[').unwrap().1.trim_end_matches(']')
 }
@@ -244,7 +249,7 @@ async fn thousands_leave_with_one_yes_and_come_back() {
     let url = gmail.open().await;
     FAKE.scope(url, async {
         let mut args = json!({ "query": "from:shop.example", "label": "Shops" });
-        let ask = prepare(&mut args).await.unwrap();
+        let ask = prepare(&own(ARCHIVE), &mut args).await.unwrap();
         assert_eq!(ask.action, "archive 1,200 emails");
         let shown = ask.emails.unwrap();
         assert_eq!((shown.list.len(), shown.more), (NAMED, 1200 - NAMED));
@@ -257,7 +262,7 @@ async fn thousands_leave_with_one_yes_and_come_back() {
 
         // One that comes in after the card stays.
         gmail.add("late", "late", "Shop <a@shop.example>", "Last call", &[]);
-        let (ok, said) = archive(&state, app, &conv, &args).await.unwrap();
+        let (ok, said) = run(&state, app, &own(ARCHIVE), &conv, &args).await.unwrap();
         assert!(ok, "{said}");
         assert_eq!(gmail.inbox(), ["s1", "a1", "late"]);
         let sizes: Vec<usize> = gmail.changes.lock().unwrap()[1..]
@@ -289,27 +294,80 @@ async fn picked_emails_are_the_only_ones_that_go() {
         // A search beside the ids doesn't widen them, and a made-up id is nothing.
         // Some models write the list as text.
         let mut args = json!({ "query": "from:example.com", "threadIds": "[\"t2\", \"t9\"]" });
-        let ask = prepare(&mut args).await.unwrap();
+        let ask = prepare(&own(ARCHIVE), &mut args).await.unwrap();
         assert_eq!(ask.action, "archive 1 email");
         // Gmail is busy at first.
         gmail.first.lock().unwrap().push((429, "{}"));
-        assert!(archive(&state, app, &conv, &args).await.unwrap().0);
+        assert!(
+            run(&state, app, &own(ARCHIVE), &conv, &args)
+                .await
+                .unwrap()
+                .0
+        );
         assert_eq!(gmail.inbox(), ["m1", "m3"]);
 
-        assert!(prepare(&mut json!({ "threadIds": ["t2"] })).await.is_err());
-        assert!(prepare(&mut json!({ "label": "x" })).await.is_err());
+        assert!(
+            prepare(&own(ARCHIVE), &mut json!({ "threadIds": ["t2"] }))
+                .await
+                .is_err()
+        );
+        assert!(
+            prepare(&own(ARCHIVE), &mut json!({ "label": "x" }))
+                .await
+                .is_err()
+        );
         // Without the card's list nothing is moved.
-        let (ok, _) = archive(&state, app, &conv, &json!({ "query": "from:x" }))
-            .await
-            .unwrap();
+        let (ok, _) = run(
+            &state,
+            app,
+            &own(ARCHIVE),
+            &conv,
+            &json!({ "query": "from:x" }),
+        )
+        .await
+        .unwrap();
         assert!(!ok);
 
         // "Trash" is Gmail's own label, and would throw them away.
         let mut args = json!({ "threadIds": ["t1"], "label": "Trash" });
-        prepare(&mut args).await.unwrap();
-        let (ok, said) = archive(&state, app, &conv, &args).await.unwrap();
-        assert!(!ok && said.contains("Nothing was archived"), "{said}");
+        prepare(&own(ARCHIVE), &mut args).await.unwrap();
+        let (ok, said) = run(&state, app, &own(ARCHIVE), &conv, &args).await.unwrap();
+        assert!(!ok && said.contains("Nothing was moved"), "{said}");
         assert_eq!(gmail.inbox(), ["m1", "m3"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_trash_takes_one_yes_too_and_gives_them_back() {
+    let gmail = Box::default();
+    gmail.add("m1", "t1", "x@casino.example", "Win", &[]);
+    gmail.add("m2", "t2", "x@casino.example", "Win more", &[]);
+    gmail.add("s", "s", "x@casino.example", "My account", &["STARRED"]);
+    gmail.add("a", "a", "ann@example.com", "Lunch?", &[]);
+    let (state, conv) = state();
+    let app = web::by_id("gmail").unwrap();
+    let url = gmail.open().await;
+    FAKE.scope(url, async {
+        let tool = own(TRASH);
+        let mut args = json!({ "query": "from:casino.example" });
+        let ask = prepare(&tool, &mut args).await.unwrap();
+        assert_eq!(ask.action, "move 2 emails to the trash");
+        assert!(ask.caution.unwrap().contains("30 days"));
+        let (ok, said) = run(&state, app, &tool, &conv, &args).await.unwrap();
+        assert!(ok && said.contains("2 emails moved to the trash"), "{said}");
+        assert_eq!(gmail.inbox(), ["s", "a"]);
+        let trashed = || {
+            let mail = gmail.mail.lock().unwrap();
+            mail.iter()
+                .filter(|m| m.4.contains(&"TRASH".into()))
+                .count()
+        };
+        assert_eq!(trashed(), 2);
+        let id = move_in(&said);
+        assert!(get(&state, id).unwrap().unwrap().trash);
+        assert!(undo(&state, id).await.unwrap().back);
+        assert_eq!((trashed(), gmail.inbox().len()), (0, 4));
     })
     .await;
 }

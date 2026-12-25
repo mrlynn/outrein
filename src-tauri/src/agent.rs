@@ -5516,8 +5516,8 @@ async fn call_web_app(
     clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
     use crate::connect::web::{self, Said};
-    if crate::connect::gmail::is_archive(tool) {
-        return crate::connect::gmail::archive(state, app, ctx.conv, args).await;
+    if crate::connect::gmail::is_own(tool) {
+        return crate::connect::gmail::run(state, app, tool, ctx.conv, args).await;
     }
     let mut said = web::call(&state.mcp, app, tool, args).await;
     // Once is what Google does. More would be a loop.
@@ -9408,7 +9408,7 @@ for line in sys.stdin:
             .map(|m| m.content.as_str())
             .collect();
         assert!(told[0].contains("call archive_emails once"), "{}", told[0]);
-        assert!(told[1].contains("Archived 3 emails"), "{}", told[1]);
+        assert!(told[1].contains("3 emails archived"), "{}", told[1]);
     }
 
     async fn with_notion(url: &str) -> (AppState, String) {

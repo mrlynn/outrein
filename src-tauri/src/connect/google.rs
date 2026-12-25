@@ -185,8 +185,24 @@ pub const GMAIL_TOOLS: &[Slim] = &[
         adds: "{}",
     },
     Slim {
+        name: super::gmail::TRASH,
+        about: "Delete emails in Gmail: move them from the inbox to the trash, one or thousands at once. Only when the user asked to delete; to clear or tidy, use archive_emails. Call it once for all of them, since the user says yes to the whole list. They can undo it for 30 days.",
+        takes: &[
+            (
+                "query",
+                "Gmail search words, for every email in the inbox that matches, such as `from:shop.example`.",
+            ),
+            (
+                "threadIds",
+                "Or the ids of the emails you picked, from search_threads. All of them in one call.",
+            ),
+        ],
+        needs: &[],
+        adds: "{}",
+    },
+    Slim {
         name: "trash_thread",
-        about: "Move an email thread to the trash in Gmail.",
+        about: "Move one email thread that isn't in the inbox to the trash in Gmail. For emails in the inbox, use trash_emails.",
         takes: &[THREAD],
         needs: &["threadId"],
         adds: "{}",
@@ -714,8 +730,8 @@ mod tests {
             println!("{id}: {} tools, {} tokens", all.len(), size(&all));
             let fitted = fit(slim, all);
             println!("  now {}, {} tokens", fitted.len(), size(&fitted));
-            let own = usize::from(id == "app:gmail");
-            assert_eq!(fitted.len() + own, slim.len(), "one is Outrein's");
+            let own = 2 * usize::from(id == "app:gmail");
+            assert_eq!(fitted.len() + own, slim.len(), "two are Outrein's");
             for tool in &fitted {
                 let own = find(slim, &tool.tool_name).unwrap();
                 let takes = tool.input_schema["properties"].as_object().unwrap();

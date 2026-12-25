@@ -269,7 +269,7 @@ pub fn fit(server_id: &str, mut tools: Vec<McpTool>) -> Vec<McpTool> {
     match of_server(server_id) {
         Some(app) if !app.slim.is_empty() => {
             if app.id == "gmail" {
-                tools.push(gmail::tool(server_id, app.name));
+                tools.extend(gmail::tools(server_id, app.name));
             }
             google::fit(app.slim, tools)
         }
@@ -303,8 +303,8 @@ pub async fn ask(
     tool: &McpTool,
     args: &mut Value,
 ) -> Result<Ask, String> {
-    if gmail::is_archive(tool) {
-        return gmail::prepare(args).await;
+    if gmail::is_own(tool) {
+        return gmail::prepare(tool, args).await;
     }
     if let Some(name) = google::missing(app.slim, &tool.tool_name, args) {
         let one = if name == "threadId" {
