@@ -21,6 +21,7 @@ mod cli_install;
 mod compact;
 mod completion;
 mod computer;
+mod connect;
 mod context;
 mod cost;
 mod db;
@@ -1943,7 +1944,11 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         source: "Built-in".into(),
         permission: agent::permission_for(&state, imageops::TRANSFORM_TOOL)?,
     });
-    for (name, description, risk) in gitops::describe().into_iter().chain(computer::describe()) {
+    for (name, description, risk) in gitops::describe()
+        .into_iter()
+        .chain(computer::describe())
+        .chain(connect::describe())
+    {
         out.push(ToolSetting {
             name: name.into(),
             description: description.into(),
@@ -7193,6 +7198,45 @@ fn save_computer_use(
     computer::save(&state.db.lock().unwrap(), &settings)
 }
 
+/// Runs something that waits on Calendar or Reminders off the async threads.
+async fn connect_view(state: &AppState) -> AppResult<connect::View> {
+    let settings = connect::load(&state.db.lock().unwrap())?;
+    tokio::task::spawn_blocking(move || connect::view(connect::system(), &settings))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))
+}
+
+/// The Connect apps page.
+#[tauri::command]
+async fn get_connected_apps(state: State<'_, AppState>) -> AppResult<connect::View> {
+    connect_view(&state).await
+}
+
+/// Asks macOS for an app the first time, then turns it on if it said yes.
+#[tauri::command]
+async fn connect_app(state: State<'_, AppState>, app: connect::App) -> AppResult<connect::View> {
+    let access = tokio::task::spawn_blocking(move || connect::system().request(app))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?
+        .map_err(AppError::Other)?;
+    if access == connect::Access::Granted {
+        connect::set(&state.db.lock().unwrap(), app, true)?;
+    }
+    connect_view(&state).await
+}
+
+#[tauri::command]
+async fn disconnect_app(state: State<'_, AppState>, app: connect::App) -> AppResult<connect::View> {
+    connect::set(&state.db.lock().unwrap(), app, false)?;
+    connect_view(&state).await
+}
+
+/// Opens the app's list in Privacy & Security.
+#[tauri::command]
+fn open_app_privacy(app: connect::App) {
+    connect::open_privacy(app);
+}
+
 /// Shows macOS's Accessibility prompt and opens the Privacy pane.
 #[tauri::command]
 fn request_accessibility() {
@@ -7884,6 +7928,10 @@ pub fn run() {
             save_git_practices,
             get_computer_use,
             save_computer_use,
+            get_connected_apps,
+            connect_app,
+            disconnect_app,
+            open_app_privacy,
             request_accessibility,
             request_screen_recording,
             create_worktree,

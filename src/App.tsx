@@ -87,6 +87,7 @@ import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { ConnectView } from "./components/ConnectView";
 import { MemoryView } from "./components/MemoryView";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
@@ -101,6 +102,7 @@ import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
+import ConnectIcon from "@mui/icons-material/CableOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import type { ActivityNeed, ActivityRecord, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
@@ -232,6 +234,7 @@ type CommandId =
   | "retry"
   | "go-journal"
   | "go-memory"
+  | "go-connect"
   | "see-releases"
   | "settings-models"
   | "go-to-sleep"
@@ -727,6 +730,7 @@ export default function App() {
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [contextChips, setContextChips] = useState<ContextChip[]>([]);
   const [seenRecord, setSeenRecord] = useState<ContextRecord | null>(null);
@@ -1295,6 +1299,7 @@ export default function App() {
     setSearch("");
     setJournal(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setProjectPage(id);
     setProjectTab(tab);
   };
@@ -1307,6 +1312,7 @@ export default function App() {
     setSelectedId(null);
     setProjectPage(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setJournal(night);
   };
   const openMemory = (id?: string) => {
@@ -1316,7 +1322,17 @@ export default function App() {
     setProjectPage(null);
     setJournal(null);
     setMemoryFocus(id ?? null);
+    setConnectOpen(false);
     setMemoryOpen(true);
+  };
+  const openConnect = () => {
+    go("chat");
+    setView("chat");
+    setSelectedId(null);
+    setProjectPage(null);
+    setJournal(null);
+    setMemoryOpen(false);
+    setConnectOpen(true);
   };
   openJournalRef.current = openJournal;
   // The menu bar's self-improvement rows open the project.
@@ -1639,6 +1655,7 @@ export default function App() {
     setProjectPage(null);
     setJournal(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
@@ -1677,6 +1694,7 @@ export default function App() {
     setProjectPage(null);
     setJournal(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setSeenRecord(null);
     runState.seen(id);
     setJumpTo(messageId ?? null);
@@ -2175,6 +2193,7 @@ export default function App() {
     "toggle-lab": () => setLab(!lab),
     "go-journal": () => openJournal(),
     "go-memory": () => openMemory(),
+    "go-connect": openConnect,
     "see-releases": () => {
       setOpenRelease((cur) => ({ token: cur.token + 1 }));
       go("explore");
@@ -2338,6 +2357,14 @@ export default function App() {
         icon: <PersonIcon />,
         keywords: "memory remember pin scope forget",
         run: () => openMemory(),
+      },
+      {
+        id: "go-connect",
+        section: "Go",
+        title: "Connect Apps",
+        icon: <ConnectIcon />,
+        keywords: "calendar reminders connectors integrations events todo google icloud",
+        run: openConnect,
       },
       {
         id: "go-journal",
@@ -3014,6 +3041,8 @@ export default function App() {
             journalActive={section === "chat" && !!journal}
             onOpenMemory={() => openMemory()}
             memoryActive={section === "chat" && memoryOpen}
+            onOpenConnect={openConnect}
+            connectActive={section === "chat" && connectOpen}
             activityBadge={activityBadge}
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
@@ -3520,6 +3549,14 @@ export default function App() {
           <SectionHost active={!learning && section === "chat"}>
             {welcome ? null : memoryOpen ? (
               <MemoryView highlightId={memoryFocus} />
+            ) : connectOpen ? (
+              <ConnectView
+                onTry={(prompt) => {
+                  newChat();
+                  setDraft(prompt);
+                }}
+                onOpenPlugins={() => openSettings("plugins")}
+              />
             ) : journal ? (
               <DreamJournal
                 key={`${journal}-${journalTab}`}

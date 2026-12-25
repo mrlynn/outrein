@@ -21,12 +21,15 @@ import { INTERRUPTED_STEP } from "../recipes/types";
 import GitIcon from "@mui/icons-material/CallSplitOutlined";
 import AppsIcon from "@mui/icons-material/AppsOutlined";
 import TouchAppIcon from "@mui/icons-material/TouchAppOutlined";
+import CalendarIcon from "@mui/icons-material/CalendarMonthOutlined";
+import ChecklistIcon from "@mui/icons-material/ChecklistRounded";
 import KeyboardIcon from "@mui/icons-material/KeyboardOutlined";
 import {
   api,
   type AppAsk,
   type ApprovalHint,
   type BranchAsk,
+  type ConnectAsk,
   type Decision,
   type Message,
   type Permission,
@@ -187,6 +190,22 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Click", object: a.point ?? (a.x !== undefined ? `${a.x}, ${a.y}` : ""), Icon: TouchAppIcon };
     case "locate":
       return { verb: "Find", object: a.description ? `“${a.description}”` : "", Icon: AppsIcon };
+    case "calendar_read":
+      return { verb: "Read calendar", object: [a.query && `“${a.query}”`, [a.from, a.to].filter(Boolean).join(" to ")].filter(Boolean).join(" · "), Icon: CalendarIcon };
+    case "calendar_add":
+      return { verb: "Add event", object: [a.title, a.start].filter(Boolean).join(" · "), Icon: CalendarIcon };
+    case "calendar_change":
+      return { verb: "Change event", object: [a.title, a.start].filter(Boolean).join(" · "), Icon: CalendarIcon };
+    case "reminders_read":
+      return { verb: "Read reminders", object: [a.query && `“${a.query}”`, a.list, a.due_by && `due by ${a.due_by}`].filter(Boolean).join(" · "), Icon: ChecklistIcon };
+    case "reminders_add":
+      return { verb: "Add reminder", object: [a.title, a.due].filter(Boolean).join(" · "), Icon: ChecklistIcon };
+    case "reminders_change":
+      return {
+        verb: String(call.arguments.done) === "true" ? "Finish reminder" : "Change reminder",
+        object: [a.title, a.due].filter(Boolean).join(" · "),
+        Icon: ChecklistIcon,
+      };
     case "git_status":
       return { verb: "Git status", object: "", Icon: GitIcon };
     case "git_diff":
@@ -307,6 +326,36 @@ function askLine(call: ToolCall, model?: string | null): string {
     default:
       return `${who} wants to use ${call.name.replace("__", " › ")}`;
   }
+}
+
+/** The event or reminder as it will be, with the old value under a new one. */
+function ConnectDetails({ ask }: { ask: ConnectAsk }) {
+  return (
+    <>
+      {ask.details.length > 0 && (
+        <Box component="dl" className="selectable" sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 2, rowGap: 0.5, m: 0, fontSize: 15 }}>
+          {ask.details.map((d) => (
+            <Box key={d.label} sx={{ display: "contents" }}>
+              <Box component="dt" sx={{ color: "var(--oh-label-2)" }}>
+                {d.label}
+              </Box>
+              <Box component="dd" sx={{ m: 0, minWidth: 0, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                {d.value}
+                {d.was && (
+                  <Box component="span" sx={{ display: "block", fontSize: 13, color: "var(--oh-label-2)" }}>
+                    was {d.was}
+                  </Box>
+                )}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )}
+      {ask.caution && (
+        <Typography sx={{ mt: ask.details.length ? 1 : 0, fontSize: 13, color: "var(--oh-label-2)" }}>{ask.caution}</Typography>
+      )}
+    </>
+  );
 }
 
 function lineTone(line: string): { color: string } {
@@ -456,7 +505,9 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
             <Pip state="listening" size={36} />
             <Typography sx={{ fontWeight: 600, fontSize: 15 }}>
-              {approvalHint?.app
+              {approvalHint?.connect
+                ? `${model ?? "The model"} wants to ${approvalHint.connect.action}`
+                : approvalHint?.app
                 ? appAskLine(approvalHint.app, model)
                 : approvalHint?.branch
                 ? branchAskLine(approvalHint.branch, model)
@@ -556,7 +607,9 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             {call.note && (call.name === "run_shell" || call.name === "verify") && (
               <Typography sx={{ mb: 0.75, fontSize: 13, color: "var(--oh-label-2)" }}>{call.note}</Typography>
             )}
-            {typeof call.diff === "string" ? (
+            {awaitingApproval && approvalHint?.connect ? (
+              <ConnectDetails ask={approvalHint.connect} />
+            ) : typeof call.diff === "string" ? (
               <DiffBlock diff={call.diff} />
             ) : (
               <Box
@@ -718,13 +771,13 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 <Button variant="outlined" onClick={() => onDecide("deny")}>
                   Deny
                 </Button>
-                {!approvalHint?.gitSafety && (
+                {!approvalHint?.gitSafety && !approvalHint?.connect && (
                   <Button variant="outlined" onClick={() => onDecide("alwaysAllow")}>
                     Always allow
                   </Button>
                 )}
                 <Button ref={allowRef} variant="contained" onClick={() => onDecide("approve")}>
-                  Allow once
+                  {approvalHint?.connect ? "Allow" : "Allow once"}
                 </Button>
               </Box>
             )}

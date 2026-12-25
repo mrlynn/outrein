@@ -470,6 +470,9 @@ pub fn default_permission(name: &str) -> Permission {
     if crate::computer::TOOLS.contains(&name) {
         return crate::computer::default_permission(name);
     }
+    if crate::connect::TOOLS.contains(&name) {
+        return crate::connect::default_permission(name);
+    }
     if crate::poetry::TOOLS.contains(&name) {
         return crate::poetry::default_permission(name);
     }
