@@ -1,0 +1,1 @@
+- **Model lists offer only models that can chat.** Search models such as bge-small no longer show up as choices, and models in the cloud no longer claim to be "0.0 GB".

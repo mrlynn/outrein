@@ -395,12 +395,20 @@ pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration
                             }
                             m
                         })
-                        .map(|m| ModelEntry {
-                            place: if m.cloud {
+                        .map(|mut m| {
+                            let place = if m.cloud {
                                 Place::Cloud
                             } else {
                                 place::of_model(cfg, &m.name)
-                            },
+                            };
+                            // Ollama gives the size of its pointer to the model, a few hundred bytes.
+                            if place == Place::Cloud {
+                                m.size = 0;
+                            }
+                            (m, place)
+                        })
+                        .map(|(m, place)| ModelEntry {
+                            place,
                             away: away(cfg, &m),
                             key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
                             name: m.name,

@@ -14,6 +14,7 @@ import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 import { CommandLineSetting } from "./CommandLineSetting";
 import type { CliStatus } from "../cli/status";
+import { chatModels } from "../ui/place";
 
 function Setting({
   id,
@@ -62,7 +63,7 @@ function QuickAskSettingsBlock() {
       .catch(() => {});
     api
       .listModels()
-      .then((l) => setModels(l.models))
+      .then((l) => setModels(chatModels(l.models)))
       .catch(() => {});
   }, []);
   if (!view) return null;

@@ -27,6 +27,7 @@ import {
   type ModelEntry,
   type NextStepSettings,
 } from "../api";
+import { chatModels } from "../ui/place";
 
 const mono = { fontFamily: "var(--oh-mono, ui-monospace, Menlo, monospace)", fontSize: 13 };
 
@@ -91,7 +92,7 @@ export function HooksSection({ workspace, fixture, nextStepFixture, modelsFixtur
     if (modelsFixture) return;
     api
       .listModels()
-      .then((list) => setModels(list.models))
+      .then((list) => setModels(chatModels(list.models)))
       .catch(() => setModels([]));
   }, [modelsFixture]);
 

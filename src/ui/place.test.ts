@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModelEntry } from "../api";
-import { firstAtHome, nameAndPlace, placeLabel, rememberPlaces, whereItRan } from "./place";
+import { chatModels, firstAtHome, nameAndPlace, placeLabel, rememberPlaces, whereItRan } from "./place";
 
 const model = (key: string, backendName: string, place: ModelEntry["place"]) =>
   ({ key, name: key.split("::")[1], backendId: key.split("::")[0], backendName, place }) as ModelEntry;
@@ -10,6 +10,12 @@ const studio = model("studio::mid", "Studio", "network");
 const far = model("router::big", "Router", "cloud");
 
 beforeEach(() => localStorage.clear());
+
+it("offers only models that can chat", () => {
+  const bge = { ...model("engine::bge-small", "Built-in", "thisMac"), capabilities: { chat: false } } as ModelEntry;
+  const unsure = { ...studio, capabilities: { chat: null } } as unknown as ModelEntry;
+  expect(chatModels([here, bge, unsure])).toEqual([here, unsure]);
+});
 
 describe("where a model runs", () => {
   it("is still known once the server is gone", () => {

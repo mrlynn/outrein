@@ -168,7 +168,7 @@ import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
 import { dollars } from "./ui/dollars";
 import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
-import { firstAtHome, placeLabel, rememberPlaces } from "./ui/place";
+import { chatModels, firstAtHome, placeLabel, rememberPlaces } from "./ui/place";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
 const USE_TOOLS_KEY = "outrein.useTools";
@@ -560,7 +560,8 @@ export default function App() {
   const loadModels = useCallback(async () => {
     setModelsLoading(true);
     try {
-      const { models: list, unreachable } = await api.listModels();
+      const { models: found, unreachable } = await api.listModels();
+      const list = chatModels(found);
       api
         .listBackends()
         // The built-in engine always answers, so it isn't a server the welcome found.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Chip, FormControlLabel, MenuItem, Radio, RadioGroup, Switch, TextField, Typography } from "@mui/material";
 import { api, type ModelEntry, type Project, type SleepSettings } from "../api";
+import { chatModels } from "../ui/place";
 
 interface Props {
   /** Settings, models and projects without asking the app, for previews and tests. */
@@ -68,7 +69,7 @@ export function SleepSection({ fixture }: Props) {
       .catch((e) => setProblem(String(e)));
     api
       .listModels()
-      .then((l) => setModels(l.models))
+      .then((l) => setModels(chatModels(l.models)))
       .catch(() => {});
     api
       .listProjects()
