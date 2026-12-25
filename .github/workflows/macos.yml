@@ -28,6 +28,11 @@ concurrency:
   group: macos-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# No debugger runs here. Leaving its data out makes the Rust build and its cache
+# smaller, and a failing test still prints its file and line.
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
   gate:
     name: Decide whether to run
@@ -74,6 +79,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # A cache saved by a pull request is only visible to that pull
+          # request, and saving takes up to a minute. main's serves them all.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci
       # The built-in engine with Metal, and a tiny model the engine test serves.
       - name: Cache the built-in engine

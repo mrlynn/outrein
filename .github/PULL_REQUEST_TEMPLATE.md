@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] Tests: `npm test`, `cargo test --manifest-path src-tauri/Cargo.toml`, Clippy, and `cargo fmt --check` (and the site build if `site/` changed)
+- [ ] `npm run check` passes (and the site build if `site/` changed)
 - [ ] Light and dark screenshots for any UI change
 - [ ] README or docs updated if the change is user-facing
 - [ ] A note in `changes/` if people will notice the change (not in `CHANGELOG.md`)

@@ -27,14 +27,13 @@ The database for a development build is the same as a release build: `~/Library/
 
 ## Tests
 
-From the repo root:
+One command runs what a pull request must pass, and lists what failed at the end:
 
 ```sh
-npm run build                                       # type-check + bundle the UI
-npm test                                            # Vitest
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml     # needs python3
+npm run check             # everything
+npm run check -- web      # type-check and build, Vitest, the bench self-test
+npm run check -- rust     # format, Clippy, cargo test (needs python3), the recipe gallery
+npm run check -- lint     # one check: build, tests, bench, format, lint, rust-tests or gallery
 ```
 
 Site:
@@ -44,13 +43,9 @@ cd site
 npm run build
 ```
 
-Recipe gallery, if you touched `gallery/`:
+CI on Linux runs the same checks through the same script, in three jobs side by side. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It also runs the built-in engine tests with a tiny real model, which are skipped on your machine unless you set `OUTREIN_LLAMA_SERVER` and `OUTREIN_TEST_GGUF`.
 
-```sh
-npm run gallery:check
-```
-
-CI on Linux runs the frontend build, Vitest, the bench self-test, `cargo fmt`, Clippy, `cargo test`, and the gallery check. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+If a test fails now and then, fix the cause. Don't add a retry or a longer wait.
 
 ### macOS CI and the `mac-ci` label
 
