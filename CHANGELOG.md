@@ -2,6 +2,8 @@
 
 All notable changes to Outrein are written down here. Each release on GitHub uses the section for its version as its notes. Versions follow [Semantic Versioning](https://semver.org).
 
+To add a note, put a file in [changes/](changes/README.md) instead of editing this page. The release script joins them.
+
 ## [Unreleased]
 
 - **Connect Calendar and Reminders.** A new **Connect apps** page in the sidebar lets Pip see your week, find a free hour, add or move events, and add or tick off reminders. macOS asks you once and there is no account to sign in to, so a Google or Exchange calendar you already added to your Mac works too. Pip asks before every change and shows exactly what will change. Goals and threads can only read, and a model that runs on another computer or in a cloud sees nothing until you say so. See [docs/connect-apps.md](docs/connect-apps.md).

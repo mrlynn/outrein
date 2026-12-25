@@ -3,7 +3,7 @@ name: CI
 # Runs on every pull request and every merge to main, on GitHub's Linux runners,
 # which bill at about a tenth of the macOS rate. The Rust code builds on Linux
 # with the macOS-only modules switched off by cfg; those are checked on macOS
-# by macos.yml (nightly, by hand, or with the mac-ci label on a PR).
+# by macos.yml (after each merge to main, by hand, or with the mac-ci label on a PR).
 #
 # Set the repository variable RUNNER to "self-hosted" (Settings > Secrets and
 # variables > Actions > Variables) to run these jobs on our own Mac instead,

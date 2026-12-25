@@ -1,8 +1,8 @@
 name: macOS checks
 
-# macOS runners bill at about ten times the Linux rate, so this does not run on
-# every pull request. It runs:
-#   - nightly, only if main changed in the last day;
+# This takes about three times as long as the Linux checks, so it does not run
+# on every pull request. It runs:
+#   - on main after each merge, unless only docs or the site changed;
 #   - by hand from the Actions tab (Run workflow, pick a branch);
 #   - on a pull request that carries the "mac-ci" label (and on each push to it
 #     while the label stays on), for changes to macOS-only code such as
@@ -14,15 +14,19 @@ name: macOS checks
 # on GitHub's runners. See docs/self-hosted-runner.md.
 
 on:
-  schedule:
-    - cron: "0 8 * * *"
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "site/**", "changes/**", "*.md"]
   workflow_dispatch:
   pull_request:
     types: [labeled, synchronize, reopened]
 
+# A new push to a PR cancels its older run. On main a run always finishes, so
+# that merges close together can't keep cancelling it; the newest merge waits
+# and runs next.
 concurrency:
   group: macos-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   gate:
@@ -32,10 +36,6 @@ jobs:
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
-        if: github.event_name == 'schedule'
-        with:
-          fetch-depth: 50
       - id: decide
         env:
           EVENT: ${{ github.event_name }}
@@ -45,9 +45,7 @@ jobs:
         run: |
           run=false
           case "$EVENT" in
-            workflow_dispatch) run=true ;;
-            schedule)
-              if [ -n "$(git log --since='25 hours ago' --format=%H -1)" ]; then run=true; fi ;;
+            push|workflow_dispatch) run=true ;;
             pull_request)
               if [ "$ACTION" = labeled ]; then
                 [ "$LABEL" = mac-ci ] && run=true
@@ -103,9 +101,10 @@ jobs:
         run: VOICES_BUILD_DIR=~/.cache/outrein-voices scripts/build-voices.sh native
       - name: Frontend build
         run: npm run build
-      - name: Recipe gallery index
-        run: npm run gallery:check
       - name: Rust lint
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
+      # After the tests, which have already built the program this runs.
+      - name: Recipe gallery index
+        run: npm run gallery:check

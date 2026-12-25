@@ -13,7 +13,7 @@ npm run release -- 0.4.0 --publish
 
 1. Suggests the next patch when you omit a version, or accepts `X.Y.Z`, `patch`, `minor`, or `major`.
 2. Checks that you are on `main`, the working tree is clean, `main` matches origin, the `vX.Y.Z` tag is new, `gh` is installed and signed in, and `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` is not the placeholder.
-3. If `CHANGELOG.md` has no `## [X.Y.Z]` section, drafts one from the Unreleased notes, or from merged pull request titles and commits since the last tag. It opens `$EDITOR` (or `$VISUAL`) when that command is available. If neither is set, or the editor cannot be found or fails to launch, it prints one line such as `Couldn't open code --wait, so here are the notes instead`, shows the draft, and asks `Use these notes? (Y/n)`.
+3. If `CHANGELOG.md` has no `## [X.Y.Z]` section, joins the note files in [`changes/`](../changes/README.md) with anything under Unreleased, and deletes those files in the release commit. With no notes at all, it drafts from merged pull request titles and commits since the last tag. It opens `$EDITOR` (or `$VISUAL`) when that command is available. If neither is set, or the editor cannot be found or fails to launch, it prints one line such as `Couldn't open code --wait, so here are the notes instead`, shows the draft, and asks `Use these notes? (Y/n)`.
 4. Runs `npm run version:set X.Y.Z`, commits `Release X.Y.Z`, tags `vX.Y.Z`, and pushes `main` and the tag.
 5. If you pass `--publish`, or say yes when asked, watches `.github/workflows/release.yml`, checks that the draft has `Outrein.dmg`, `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig`, and `latest.json`, then publishes the release (not as a prerelease) and prints the URL.
 
@@ -51,7 +51,7 @@ Releasing Outrein
 ✓ GitHub CLI is signed in
 ✓ Updater public key is set
 ✓ CHANGELOG.md has no ## [0.3.1] section yet
-  Drafted notes from Unreleased, merged pull requests, and commits since the last tag.
+  Drafted notes from changes/ and Unreleased, or from merged pull requests and commits since the last tag.
 
 ## [0.3.1] - 2026-12-22
 
@@ -60,6 +60,7 @@ Releasing Outrein
 - Outrein can update itself with Tauri's updater. […]
 
 ✓ Would write those notes into CHANGELOG.md
+✓ Would delete 3 note files from changes/
 ✓ Would run npm run version:set 0.3.1
 ✓ Would commit "Release 0.3.1"
 ✓ Would tag v0.3.1
@@ -72,4 +73,4 @@ Releasing Outrein
 ✓ Dry run finished. Nothing changed.
 ```
 
-The Unreleased notes in a real dry run are the full section from `CHANGELOG.md`; the middle of that draft is shortened here.
+A real dry run shows every note; the middle of that draft is shortened here.
