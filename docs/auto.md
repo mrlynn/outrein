@@ -99,8 +99,14 @@ outrein route "Next" --chat CHAT_ID      # as the next message of a chat
 
 ## Known limits
 
-- The costs, the margins and the guesses from size are first settings. They
-  haven't been checked against always using your best model.
+- The costs, the margins and the guesses from size are first settings. They have
+  been checked against always using the best model on one Mac: an M4 Pro with
+  48 GB. Auto chose that model for all 60 job kit jobs and did as well, 56 passed
+  against 55 with one try each. That isn't an independent check, since the scores
+  Auto starts from come from the same kits.
+- Where one model is best at every kind of work, as there, Auto gives you that
+  model and nothing more. It helps when you don't know which one that is, when it
+  can't see a picture or take a long message, or when it isn't worth the wait.
 - Memory other apps use isn't counted, and neither is the memory a long chat
   takes.
 - Outrein can't see whether another app is using a model in Ollama. Ollama
