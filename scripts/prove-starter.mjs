@@ -5,10 +5,12 @@
 //
 // The model has to be in src-tauri/llama/recommended.json already, and the file
 // has to be the one that ran: its size and SHA-256 are kept, so a different
-// upload under the same name is noticed. See docs/starter-models.md.
+// upload under the same name is noticed. A model with a vision file needs that
+// beside it, because the size is what a person downloads. See
+// docs/starter-models.md.
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** The proof in a results file for the engine's model `gguf`. Throws when the run can't be one. */
@@ -50,13 +52,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const LIST = fileURLToPath(new URL("../src-tauri/llama/recommended.json", import.meta.url));
   const list = JSON.parse(readFileSync(LIST, "utf8"));
-  const model = list.models.find((m) => m.files.includes(basename(file)));
+  const model = list.models.find((m) => m.files[0] === basename(file));
   if (!model) {
     console.error(`${basename(file)} isn't in ${LIST}. Add the model there first.`);
     process.exit(1);
   }
   const proof = proofFrom(JSON.parse(readFileSync(results, "utf8")), model.gguf);
-  model.bytes = statSync(file).size;
+  model.bytes = model.files.reduce((sum, f) => sum + statSync(join(dirname(file), f)).size, 0);
   model.proof = { ...proof, sha256: await sha256(file) };
   writeFileSync(LIST, `${JSON.stringify(list, null, 2)}\n`);
   console.log(`${model.label}: ${proof.passed} of ${proof.tries} on ${proof.engine}, ${proof.context} tokens of context${proof.weak.length ? `; weak at ${proof.weak.join(", ")}` : ""}`);

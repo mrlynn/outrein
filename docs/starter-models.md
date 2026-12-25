@@ -21,6 +21,24 @@ Why five tries: with three, Qwen3.5 4B passed 36 of 36, then failed the note job
 
 Passing says a model is dependable at easy things. It doesn't say it is clever: the job kits do that.
 
+## What has run
+
+On an M4 Pro with 48 GB, with the settings of the smallest Mac each is offered to, on llama.cpp b13581:
+
+| Model | Passed | Middle time per try | Peak memory | Offered |
+| --- | --- | --- | --- | --- |
+| Qwen3.5 4B | 60 of 60 | 10 s | 3.6 GB | first, on every Mac |
+| Qwen3.5 9B | 60 of 60 | 18 s | 8.3 GB | as another choice, from 16 GB |
+| Gemma 4 12B | 59 of 60 | 26 s | 14.3 GB | as another choice, from 24 GB |
+| gpt-oss 20B | 58 of 60 | 6.5 s | 15.4 GB | no |
+
+Read the answers as well as the score, because the checks miss things:
+
+- gpt-oss 20B failed the short note twice, for "Thursday" where the check wants "Thursdays". That is fine for a reader. But two of its wifi passwords had a non-breaking hyphen, which looks right and is refused when pasted. With both checks put right it would still fail.
+- Two of Qwen3.5 9B's passes were wrong: a to-do page that never shows its tasks, and a wrong date added to a right answer. That makes 58 of 60, still a pass.
+
+The next version of the gate should allow the single day, refuse a changed hyphen, and notice a page that can't show its tasks. Every model then needs a new run.
+
 ## Adding a model, or renewing a proof
 
 1. Add the model to `recommended.json` with `"proof": null`.
@@ -33,7 +51,7 @@ Passing says a model is dependable at easy things. It doesn't say it is clever: 
      -m engine::Qwen3.5-9B-Q4_K_M -k starter --repeats 5 --out /tmp/gate/results
    ```
 
-3. Write the proof into the list, then run the tests:
+3. Write the proof into the list, then run the tests. A model with a vision file needs that file in the same folder:
 
    ```sh
    node scripts/prove-starter.mjs /tmp/gate/results/results.json ~/Downloads/Qwen3.5-9B-Q4_K_M.gguf

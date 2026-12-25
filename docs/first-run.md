@@ -9,7 +9,7 @@ What a person sees the first time Outrein opens, in `src/firstrun/`. Two screens
 
 On a Mac with no model, the recommended one starts downloading by itself while the person reads the first screen. They can pause it or choose another. It waits for a click when a model or a server with models is already here, the disk is short, an earlier download was left unfinished, or the first run was opened again from the app.
 
-Every model offered has passed the starter gate on the built-in engine; see [starter-models.md](starter-models.md). Which one a Mac gets is guidance from model size against its memory, not a measured speed. Today every Mac is offered Qwen3.5 4B, the only model that has passed so far, with a sentence such as "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps."
+Every model offered has passed the starter gate on the built-in engine; see [starter-models.md](starter-models.md). Which one a Mac gets is guidance from model size against its memory, not a measured speed. Every Mac is offered Qwen3.5 4B first, with a sentence such as "Your Mac has 16 GB of unified memory, so this model runs well and leaves room for your other apps." It is the smallest download and the quickest to answer. **Choose another** adds Qwen3.5 9B from 16 GB of memory, and Gemma 4 12B, which can look at pictures, from 24 GB. A Mac with 8 GB has no second choice, so the button isn't there.
 
 If a download fails, the screen names the problem in plain words and one fix: no network, not enough disk, download interrupted, or the engine didn't start.
 
