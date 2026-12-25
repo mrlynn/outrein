@@ -68,7 +68,7 @@ If people will notice the change, add a small file to [`changes/`](changes/READM
 Schema changes live in `MIGRATIONS` in [`src-tauri/src/db.rs`](src-tauri/src/db.rs). The current version is `PRAGMA user_version`, which equals the number of applied entries.
 
 - Append a new migration. Do not edit a migration that has already shipped.
-- Number it as the next `vN` in the comment (`v53` is the latest on `main` as of this writing; check the file).
+- Number it as the next `vN` in the comment (`v54` is the latest on `main` as of this writing; check the file).
 - Keep older rows readable. Prefer new tables or additive columns.
 - Add a test that opens an old file with `migrate_to` and checks that existing data still reads.
 

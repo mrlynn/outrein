@@ -981,6 +981,20 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_assistant_run_mail_seen ON assistant_run_mail(job_id, thread_id);
     CREATE INDEX idx_assistant_run_mail_back ON assistant_run_mail(address, state);
     "#,
+    // v54: emails a chat took out of the inbox (connect/gmail.rs), so that Undo
+    // can bring back exactly those. Gmail's ids only, nothing they say.
+    r#"
+    CREATE TABLE mail_moves (
+        id              TEXT PRIMARY KEY,
+        conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+        moved_at        TEXT NOT NULL,
+        emails          INTEGER NOT NULL,
+        label_id        TEXT,
+        messages        TEXT NOT NULL,
+        labelled        TEXT NOT NULL,
+        state           TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

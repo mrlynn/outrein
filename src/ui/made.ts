@@ -86,3 +86,11 @@ export function assistantsMade(messages: Message[]): string[] {
     return /\[([^\]\s]+)\]/.exec(m.content)?.[1] ?? [];
   });
 }
+
+/** The tool that archives many emails at once (`ARCHIVE` in connect/gmail.rs). */
+const ARCHIVE_STEP = "Gmail__archive_emails";
+
+/** The ids of the moves out of the inbox in these messages, also of one that broke off half way. */
+export function mailMoved(messages: Message[]): string[] {
+  return messages.flatMap((m) => (m.role === "tool" && m.toolName === ARCHIVE_STEP ? (/\[([0-9a-f-]{36})\]$/.exec(m.content.trim())?.[1] ?? []) : []));
+}

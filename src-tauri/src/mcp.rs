@@ -404,23 +404,6 @@ impl McpManager {
     }
 }
 
-impl McpManager {
-    /// Makes a change Outrein decided on itself, not a model. An app that wants
-    /// the person's word first is not answered for them.
-    pub async fn change(&self, server_id: &str, tool: &str, args: Value) -> Result<(), String> {
-        let conn = self.connections.lock().await.get(server_id).cloned();
-        let conn = conn.ok_or("the app is not connected.")?;
-        match conn.service.call_tool_once(request(tool, &args)).await {
-            Ok(CallToolResponse::Complete(res)) if res.is_error == Some(true) => {
-                Err(flat(server_id, &res).1)
-            }
-            Ok(CallToolResponse::Complete(_)) => Ok(()),
-            Ok(_) => Err("The app wants a yes from you for this, each time.".into()),
-            Err(e) => Err(e.to_string()),
-        }
-    }
-}
-
 /// What came of a call to a server that may ask the person something.
 pub enum Told {
     Done(bool, String),

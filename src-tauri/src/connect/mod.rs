@@ -17,6 +17,7 @@
 pub mod device;
 #[cfg(test)]
 pub mod fake;
+pub mod gmail;
 pub mod google;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -663,6 +664,19 @@ pub struct Detail {
     pub was: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Email {
+    pub from: String,
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Emails {
+    pub list: Vec<Email>,
+    /// How many there are besides the ones listed.
+    pub more: usize,
+}
+
 /// What the approval card shows: the outcome in plain words, with dates
 /// worked out, instead of the model's arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -672,6 +686,9 @@ pub struct Ask {
     /// Such as "add an event to your calendar".
     pub action: String,
     pub details: Vec<Detail>,
+    /// The emails a yes is about, when it is about many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emails: Option<Emails>,
     /// Something to know before saying yes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caution: Option<String>,
@@ -718,6 +735,7 @@ pub fn ask_to_share(app: &'static str, name: &str, action: &str, place: &str) ->
         app,
         action: action.into(),
         details: Vec::new(),
+        emails: None,
         caution: Some(leaves(name, place)),
     }
 }
@@ -856,6 +874,7 @@ pub fn prepare(
             app: app.id(),
             action: action.into(),
             details,
+            emails: None,
             caution,
         },
         action: act,
