@@ -772,6 +772,35 @@ export interface AppAsk {
   bundleId: string;
 }
 
+export type ConnectedAppId = "calendar" | "reminders";
+
+/** One app on the Connect apps page. */
+export interface ConnectedApp {
+  app: ConnectedAppId;
+  /** The person connected it here. */
+  on: boolean;
+  /** What macOS allows. */
+  access: "notAsked" | "granted" | "denied";
+  /** Its calendars or lists, once connected. */
+  places: { name: string; account: string; writable: boolean }[];
+}
+
+export interface ConnectedApps {
+  supported: boolean;
+  apps: ConnectedApp[];
+}
+
+/** What a call to a connected app would do, for the approval card. */
+export interface ConnectAsk {
+  app: ConnectedAppId;
+  /** Such as "add an event to your calendar". */
+  action: string;
+  /** `was` is set for something that changes. */
+  details: { label: string; value: string; was?: string }[];
+  /** Something to know before saying yes. */
+  caution?: string;
+}
+
 /** A running Mac app. */
 export interface MacApp {
   name: string;
@@ -887,6 +916,8 @@ export interface ApprovalHint {
   branch?: BranchAsk;
   /** Set before the agent first uses a Mac app in this chat. */
   app?: AppAsk;
+  /** Set for a call to a connected app that needs a yes each time. */
+  connect?: ConnectAsk;
 }
 
 export interface SubagentAsk {
@@ -4162,6 +4193,10 @@ export const api = {
   gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
   getGitPractices: () => invoke<GitPractices>("get_git_practices"),
   saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
+  getConnectedApps: () => invoke<ConnectedApps>("get_connected_apps"),
+  connectApp: (app: ConnectedAppId) => invoke<ConnectedApps>("connect_app", { app }),
+  disconnectApp: (app: ConnectedAppId) => invoke<ConnectedApps>("disconnect_app", { app }),
+  openAppPrivacy: (app: ConnectedAppId) => invoke<void>("open_app_privacy", { app }),
   getComputerUse: () => invoke<ComputerUseView>("get_computer_use"),
   saveComputerUse: (settings: ComputerUseSettings) => invoke<ComputerUseSettings>("save_computer_use", { settings }),
   requestAccessibility: () => invoke<void>("request_accessibility"),

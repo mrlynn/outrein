@@ -74,6 +74,19 @@ pub enum Away {
     Cloud,
 }
 
+/// Where a model runs when that isn't this Mac, in words for a sentence.
+/// Unlike [`Away`], a server the person let Auto use still counts.
+pub fn leaves_this_mac(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    let (id, name) = split_key(key);
+    if ollama::named_as_cloud(name) {
+        return Ok(Some("Ollama's cloud".into()));
+    }
+    Ok(load(conn)?
+        .into_iter()
+        .find(|c| c.id == id && !c.is_on_this_mac())
+        .map(|c| c.name))
+}
+
 fn away(cfg: &BackendConfig, model: &ollama::ModelInfo) -> Option<Away> {
     if model.cloud || ollama::named_as_cloud(&model.name) {
         Some(Away::Cloud)

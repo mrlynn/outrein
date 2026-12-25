@@ -99,6 +99,9 @@ pub enum ChatEvent {
         /// offers once, for this chat, or always.
         #[serde(skip_serializing_if = "Option::is_none")]
         app: Option<crate::computer::AppAsk>,
+        /// Set for a call to a connected app: what will change, in plain words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        connect: Option<crate::connect::Ask>,
     },
     /// A tool call finished (or was denied) and its result is saved.
     ToolResult { message: Message },
@@ -591,6 +594,11 @@ fn extra_folders(state: &AppState, conv: &str) -> AppResult<Vec<std::path::PathB
 /// with nobody watching.
 fn folder_asks_possible() -> bool {
     unattended().is_none() && goal_guard().is_none()
+}
+
+/// Whether someone can answer a card in this chat. Threads run on their own.
+fn watched(conn: &rusqlite::Connection, conv: &str) -> AppResult<bool> {
+    Ok(folder_asks_possible() && crate::threads::get(conn, conv)?.is_none())
 }
 
 fn goal_guard() -> Option<Arc<GoalGuard>> {
@@ -1157,6 +1165,20 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             tool_defs.extend(crate::computer::tool_defs(&settings, format));
         }
     }
+    // Connected Mac apps. With nobody watching (a goal, a thread) they can only
+    // be read; an unattended run gets none.
+    if use_tools && !crate::runtime::terminal_mode() && unattended().is_none() {
+        let (settings, writes) = {
+            let conn = state.db.lock().unwrap();
+            (crate::connect::load(&conn)?, watched(&conn, &conv)?)
+        };
+        tool_defs.extend(crate::connect::tool_defs(
+            crate::connect::system(),
+            &settings,
+            writes,
+            chrono::Local::now().naive_local(),
+        ));
+    }
     if use_tools {
         tool_defs.push(crate::dreams::tool_def());
     }
@@ -1260,9 +1282,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let subagent_tools: Vec<Value> = tool_defs
         .iter()
         .filter(|d| {
-            !d["function"]["name"]
-                .as_str()
-                .is_some_and(|n| crate::computer::TOOLS.contains(&n))
+            !d["function"]["name"].as_str().is_some_and(|n| {
+                crate::computer::TOOLS.contains(&n) || crate::connect::TOOLS.contains(&n)
+            })
         })
         .cloned()
         .collect();
@@ -1868,6 +1890,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     trace_key: &conv,
                     delegation: delegation.as_ref(),
                     subagent: None,
+                    model: &model,
                 };
                 for call in stored {
                     let previous = shell_recovery.previous_failure(&call.name, &call.arguments).map(str::to_owned);
@@ -2051,6 +2074,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                         trace_key: &conv,
                         delegation: None,
                         subagent: None,
+                        model: &model,
                     };
                     match run_verify(
                         state,
@@ -2383,6 +2407,8 @@ struct ToolCtx<'a> {
     delegation: Option<&'a Delegation<'a>>,
     /// The subagent making these calls, if one is.
     subagent: Option<&'a str>,
+    /// The chat's model, as a model key.
+    model: &'a str,
 }
 
 /// What a delegate call needs from the main agent's run.
@@ -3244,6 +3270,7 @@ async fn review_round(
             trace_key: conv,
             delegation: None,
             subagent: None,
+            model: "",
         };
         let verdict =
             run_verify(state, &ctx, command, 1, 1, overlay, false, on_event, cancel).await?;
@@ -3421,6 +3448,7 @@ async fn plan_phase(
         trace_key: p.conv,
         delegation: None,
         subagent: None,
+        model: p.chat_model,
     };
     send(
         p.on_event,
@@ -3859,8 +3887,10 @@ async fn run_one(
     let image_call = transform_call || crate::imagegen::is_image_tool(&call.name);
     let git_call = crate::gitops::TOOLS.contains(&call.name.as_str());
     let computer_call = crate::computer::TOOLS.contains(&call.name.as_str());
+    let connect_call = crate::connect::TOOLS.contains(&call.name.as_str());
     let builtin = verify
         || git_call
+        || connect_call
         || computer_call
         || delegate
         || skill_call
@@ -4131,6 +4161,86 @@ async fn run_one(
         }
         computer_app = Some(app);
     }
+    // Connected apps: work out what the call would do before asking, so the
+    // card can say it. Changing something always asks, whatever is set.
+    let mut connected = None;
+    let mut connect_ask = None;
+    let mut share_with = None;
+    if connect_call && permission != Permission::Deny {
+        let watched = {
+            let conn = state.db.lock().unwrap();
+            if !crate::connect::load(&conn)?.on(crate::connect::App::of_tool(&call.name)) {
+                return Ok((
+                    false,
+                    format!(
+                        "Error: {} isn't connected. Tell the user they can connect it on the Connect apps page.",
+                        crate::connect::App::of_tool(&call.name).name()
+                    ),
+                ));
+            }
+            watched(&conn, ctx.conv)?
+        };
+        if ctx.subagent.is_some() || unattended().is_some() {
+            return Ok((false, "Error: connected apps aren't available here.".into()));
+        }
+        let mac = crate::connect::system();
+        let (conv, name, args) = (
+            ctx.conv.to_string(),
+            call.name.clone(),
+            call.arguments.clone(),
+        );
+        let now = chrono::Local::now().naive_local();
+        let prepared = tokio::task::spawn_blocking(move || {
+            crate::connect::prepare(mac, &conv, &name, &args, now)
+        })
+        .await
+        .map_err(|e| AppError::Other(format!("connected apps: {e}")))?;
+        let prepared = match prepared {
+            Ok(p) => p,
+            Err(e) => return Ok((false, format!("Error: {e}"))),
+        };
+        if prepared.writes {
+            if !watched {
+                return Ok((
+                    false,
+                    "Error: nobody is here to approve this, so connected apps can only be read. Say what you would change instead.".into(),
+                ));
+            }
+            permission = Permission::Ask;
+            connect_ask = Some(prepared.ask.clone());
+        }
+        // A step may go to any of these, and each sees the whole chat.
+        let away = {
+            let conn = state.db.lock().unwrap();
+            let routed = ctx
+                .profile
+                .into_iter()
+                .flat_map(|p| [p.fast_model.as_deref(), p.heavy_model.as_deref()]);
+            let mut place = None;
+            for key in std::iter::once(Some(ctx.model)).chain(routed).flatten() {
+                place = place.or(backend::leaves_this_mac(&conn, key)?);
+            }
+            place
+        };
+        if !prepared.writes
+            && let Some(place) = away
+            && !crate::connect::shared(ctx.conv, prepared.app, &place)
+        {
+            if !watched {
+                return Ok((
+                    false,
+                    format!(
+                        "Error: this chat can use a model on {place}, and nobody is here to let {} go there.",
+                        prepared.app.name()
+                    ),
+                ));
+            }
+            permission = Permission::Ask;
+            connect_ask = Some(prepared.ask_to_share(&place));
+            share_with = Some(place);
+        }
+        connected = Some(prepared);
+    }
     match permission {
         Permission::Deny if rule_match.is_some() => {
             let patterns = rule_match
@@ -4195,7 +4305,10 @@ async fn run_one(
                 Pending {
                     conversation_id: ctx.conv.into(),
                     tx,
-                    label: ask_label(&call.name, shell_command),
+                    label: connect_ask.as_ref().map_or_else(
+                        || ask_label(&call.name, shell_command),
+                        |a| format!("Let it {}?", a.action),
+                    ),
                     kind: AskKind::Tool,
                 },
             );
@@ -4213,6 +4326,7 @@ async fn run_one(
                     git_safety: git_ask.clone(),
                     branch: None,
                     app: None,
+                    connect: connect_ask.clone(),
                     subagent: ctx.subagent.map(|agent| SubagentAsk {
                         agent: agent.to_string(),
                         call: call.clone(),
@@ -4243,7 +4357,7 @@ async fn run_one(
                     return Ok((false, msg.into()));
                 }
                 // "Always" never covers a command the guardrails stopped.
-                Decision::AlwaysAllow if git_ask.is_none() => {
+                Decision::AlwaysAllow if git_ask.is_none() && connect_ask.is_none() => {
                     let conn = state.db.lock().unwrap();
                     db::set_setting(&conn, &permission_key(perm_name), "allow")?;
                 }
@@ -4271,7 +4385,18 @@ async fn run_one(
         }
     }
     clock.begin_exec();
-    let (ok, output) = if let Some(app) = computer_app {
+    let (ok, output) = if let Some(prepared) = connected {
+        if let Some(place) = share_with {
+            crate::connect::share(ctx.conv, prepared.app, &place);
+        }
+        let mac = crate::connect::system();
+        let conv = ctx.conv.to_string();
+        let now = chrono::Local::now().naive_local();
+        tokio::task::spawn_blocking(move || crate::connect::run(mac, &conv, &prepared, now))
+            .await
+            .map_err(|e| AppError::Other(format!("connected apps: {e}")))?
+            .map_or_else(|e| (false, format!("Error: {e}")), |out| (true, out))
+    } else if let Some(app) = computer_app {
         run_computer(state, ctx, call, app, on_event).await?
     } else if delegate {
         run_subagent(state, ctx, call, overlay, review, on_event, cancel).await?
@@ -4509,6 +4634,7 @@ fn run_subagent<'a>(
             trace_key: &key,
             delegation: None,
             subagent: Some(&agent.name),
+            model: ctx.model,
         };
         let started = std::time::Instant::now();
         let mut brief = ChatMessage::text("user", task.clone());
@@ -5026,6 +5152,7 @@ async fn maybe_branch(
                     changed: repo.changes.len() as u32,
                 }),
                 app: None,
+                connect: None,
             },
         )?;
         match rx.await.unwrap_or(Decision::Deny) {
@@ -5132,6 +5259,7 @@ async fn ask_folder(
             git_safety: None,
             branch: None,
             app: None,
+            connect: None,
         },
     )?;
     let wait_started = Instant::now();
@@ -5214,6 +5342,7 @@ async fn ask_app(
                 name: app.name.clone(),
                 bundle_id: app.bundle_id.clone(),
             }),
+            connect: None,
         },
     )?;
     let wait_started = Instant::now();
@@ -8525,6 +8654,156 @@ mod tests {
             responder
         );
         res.unwrap();
+    }
+
+    /// Answers each approval card in turn, and returns the hints it saw.
+    async fn answer_cards(
+        state: &AppState,
+        events: &Mutex<Vec<Value>>,
+        answers: &[Decision],
+    ) -> Vec<Value> {
+        let mut seen = Vec::new();
+        for answer in answers {
+            loop {
+                let card = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e["event"] == "approvalNeeded")
+                    .nth(seen.len())
+                    .cloned();
+                if let Some(card) = card {
+                    let id = card["data"]["callId"].as_str().unwrap();
+                    let p = state.pending.lock().unwrap().remove(id).unwrap();
+                    p.tx.send(*answer).unwrap();
+                    seen.push(card["data"]["connect"].clone());
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }
+        seen
+    }
+
+    fn calls(name: &str, arguments: Value) -> String {
+        let call = serde_json::json!({ "function": { "name": name, "arguments": arguments } });
+        let message =
+            serde_json::json!({ "role": "assistant", "content": "", "tool_calls": [call] });
+        format!(
+            "{}\n",
+            serde_json::json!({ "message": message, "done": true })
+        )
+    }
+
+    /// A chat with Calendar connected and a made-up calendar behind it.
+    fn with_calendar(url: &str) -> (AppState, String, &'static crate::connect::fake::Fake) {
+        let state = state_for(url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::connect::set(&conn, crate::connect::App::Calendar, true).unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        (state, conv, Box::leak(Box::default()))
+    }
+
+    fn calendar_turn(conv: &str, model: &str) -> RunArgs {
+        RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.into(),
+            model: model.into(),
+            content: "Put lunch in my calendar".into(),
+            use_tools: true,
+            images: Vec::new(),
+        }
+    }
+
+    const DONE: &str =
+        "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n";
+
+    #[tokio::test]
+    async fn a_calendar_change_asks_every_time() {
+        let lunch = || {
+            calls(
+                "calendar_add",
+                serde_json::json!({ "title": "Lunch", "start": "2027-03-01 12:00" }),
+            )
+        };
+        let (url, seen) = fake_ollama(vec![lunch(), lunch(), DONE.into()]).await;
+        let (state, conv, mac) = with_calendar(&url);
+        // Set to Allow, and answered with Always: it still asks.
+        db::set_setting(
+            &state.db.lock().unwrap(),
+            &permission_key("calendar_add"),
+            "allow",
+        )
+        .unwrap();
+        let (ch, events) = recording_channel();
+        let (res, cards) = tokio::join!(
+            crate::connect::FAKE.scope(mac, run(&state, calendar_turn(&conv, "m"), &ch)),
+            answer_cards(&state, &events, &[Decision::AlwaysAllow, Decision::Deny])
+        );
+        res.unwrap();
+        assert_eq!(cards[0]["action"], "add an event to your calendar");
+        assert_eq!(
+            cards[1]["details"][1]["value"],
+            "Mon 1 Mar 2027, 12:00 PM to 1:00 PM"
+        );
+        assert_eq!(
+            mac.events.lock().unwrap().len(),
+            4,
+            "added once, denied once"
+        );
+        assert!(seen.lock().unwrap()[0].contains("Today is "));
+    }
+
+    #[tokio::test]
+    async fn a_model_elsewhere_sees_the_calendar_after_one_yes() {
+        let read = || calls("calendar_read", serde_json::json!({ "from": "2026-12-29" }));
+        let (url, _) = fake_ollama(vec![read(), read(), DONE.into()]).await;
+        let (state, conv, mac) = with_calendar(&url);
+        let (ch, events) = recording_channel();
+        let (res, cards) = tokio::join!(
+            crate::connect::FAKE.scope(mac, run(&state, calendar_turn(&conv, "m:cloud"), &ch)),
+            answer_cards(&state, &events, &[Decision::Approve])
+        );
+        res.unwrap();
+        assert!(
+            cards[0]["caution"]
+                .as_str()
+                .unwrap()
+                .contains("would leave this Mac")
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        let read = msgs.iter().filter(|m| m.content.contains("Dentist"));
+        assert_eq!(read.count(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_unattended_run_gets_no_connected_apps() {
+        let (url, seen) = fake_ollama(vec![
+            calls("calendar_read", serde_json::json!({})),
+            DONE.into(),
+        ])
+        .await;
+        let (state, conv, mac) = with_calendar(&url);
+        let (ch, _) = recording_channel();
+        let policy = Unattended {
+            ask: AskPolicy::Allow,
+            edits: EditsPolicy::Apply,
+        };
+        crate::connect::FAKE
+            .scope(
+                mac,
+                run_unattended(&state, calendar_turn(&conv, "m"), policy, &ch),
+            )
+            .await
+            .unwrap();
+        assert!(!seen.lock().unwrap()[0].contains("calendar_read"));
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        assert!(
+            msgs.iter()
+                .any(|m| m.content.contains("aren't available here"))
+        );
     }
 
     #[tokio::test]

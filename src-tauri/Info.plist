@@ -6,5 +6,13 @@
   <string>When you ask Pip to listen to a call, Outrein writes down what you say. The sound stays on this Mac and isn't kept.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>When you ask Pip to listen to a call, Outrein writes down what the others say. The sound stays on this Mac and isn't kept.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>So Pip can tell you what's on your calendar, and add or change events when you say yes.</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>So Pip can tell you what's on your calendar, and add or change events when you say yes.</string>
+  <key>NSRemindersFullAccessUsageDescription</key>
+  <string>So Pip can tell you what you need to do, and add or finish reminders when you say yes.</string>
+  <key>NSRemindersUsageDescription</key>
+  <string>So Pip can tell you what you need to do, and add or finish reminders when you say yes.</string>
 </dict>
 </plist>
