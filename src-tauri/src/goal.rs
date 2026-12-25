@@ -1305,6 +1305,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             goal.status.label()
         )));
     }
+    state.check_place(&opts.model)?;
     let slot = StopSlot::claim(&goal.conversation_id)?;
     let ws = PathBuf::from(&goal.workspace);
     if !ws.is_dir() {

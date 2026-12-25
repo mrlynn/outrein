@@ -1366,6 +1366,7 @@ mod tests {
                 modified_at: None,
                 family: None,
                 capabilities: Default::default(),
+                place: crate::place::Place::ThisMac,
                 away: None,
             });
         }

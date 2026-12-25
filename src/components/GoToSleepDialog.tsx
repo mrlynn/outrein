@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import type { ModelEntry, SleepSettings, StartSleep } from "../api";
+import { firstAtHome } from "../ui/place";
 
 interface Props {
   open: boolean;
@@ -48,7 +49,7 @@ export function GoToSleepDialog({ open, models, settings, running, firstNight, o
 
   useEffect(() => {
     if (!open) return;
-    const saved = settings?.model && models.some((m) => m.key === settings.model) ? settings.model : models[0]?.key ?? "";
+    const saved = settings?.model && models.some((m) => m.key === settings.model) ? settings.model : firstAtHome(models);
     setModel(saved);
     setMinutes(settings?.maxMinutes ?? 60);
     setForce(false);

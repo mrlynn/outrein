@@ -13,9 +13,9 @@ their model, as do projects and assistants with a model of their own.
 Auto only picks models that run on this Mac.
 
 - **A server on another computer**, at home or on the internet, is left alone
-  until you turn on **Let Auto use** it in Settings › Models. Outrein can't tell
-  whose computer an address belongs to, so it asks about them all. Changing the
-  address turns it off again.
+  until you turn on **Let Outrein use it by itself** in Settings › Models. The
+  same switch lets goals and sleep use a cloud server. Changing the address
+  turns it off again. See [Where models run](where-models-run.md).
 - **Ollama's cloud models** are never picked, even though Ollama lists them
   beside your own.
 

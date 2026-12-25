@@ -85,6 +85,7 @@ mod night;
 mod ollama;
 mod openai;
 mod packs;
+mod place;
 mod plan;
 mod plugins;
 mod poetry;
@@ -253,13 +254,35 @@ impl AppState {
 
     /// Resolves a `backend::model` key to a client and the backend's own model name.
     pub(crate) fn client_for(&self, model_key: &str) -> AppResult<(backend::Client, String)> {
+        let (cfg, name) = self.server_of(model_key)?;
+        place::check(&cfg, &name)?;
+        Ok((backend::Client::for_config(&cfg), name))
+    }
+
+    /// Like [`Self::client_for`], to ask the server about the model. It doesn't
+    /// check that a chat may be sent there, so never send one with it.
+    pub(crate) fn client_about(&self, model_key: &str) -> AppResult<(backend::Client, String)> {
+        let (cfg, name) = self.server_of(model_key)?;
+        Ok((backend::Client::for_config(&cfg), name))
+    }
+
+    /// Stops work that goes on without a person before it starts, when its
+    /// model is in the cloud.
+    pub(crate) fn check_place(&self, model_key: &str) -> AppResult<()> {
+        // A server that is gone isn't a matter of place. The run says so itself.
+        match self.server_of(model_key) {
+            Ok((cfg, name)) => place::check(&cfg, &name),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn server_of(&self, model_key: &str) -> AppResult<(backend::BackendConfig, String)> {
         let (id, name) = backend::split_key(model_key);
-        let configs = backend::load(&self.db.lock().unwrap())?;
-        let cfg = configs
-            .iter()
+        let cfg = backend::load(&self.db.lock().unwrap())?
+            .into_iter()
             .find(|c| c.id == id)
             .ok_or_else(|| AppError::Other(format!("no backend named `{id}`; check Settings")))?;
-        Ok((backend::Client::for_config(cfg), name.to_string()))
+        Ok((cfg, name.to_string()))
     }
 }
 
@@ -939,7 +962,7 @@ pub(crate) async fn auto_window(state: &AppState, model: &str) -> (u32, Option<u
     if !context::AUTO_CTX_IN_TESTS.try_with(|v| *v).unwrap_or(false) {
         return (context::DEFAULT_NUM_CTX, None);
     }
-    let Ok((client, name)) = state.client_for(model) else {
+    let Ok((client, name)) = state.client_about(model) else {
         return (context::DEFAULT_NUM_CTX, None);
     };
     let ollama = match &client {
@@ -1449,7 +1472,8 @@ fn set_chat_archived(state: State<'_, AppState>, id: String, archived: bool) -> 
 /// Asks the chat's model for a short title after its first reply.
 #[tauri::command]
 async fn write_chat_title(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
-    search::write_title(&state, &id).await
+    // On the chat's own model, which has read this chat already.
+    place::asked(search::write_title(&state, &id)).await
 }
 
 /// Whether macOS Low Power Mode is on, so the plates on Home can hold still.
@@ -3671,7 +3695,7 @@ async fn start_bakeoff(
     use_tools: bool,
     on_event: Channel<bakeoff::BakeoffEvent>,
 ) -> AppResult<bakeoff::BakeoffDetail> {
-    bakeoff::execute(
+    place::asked(bakeoff::execute(
         &state,
         bakeoff::Spec {
             prompt,
@@ -3681,7 +3705,7 @@ async fn start_bakeoff(
             use_tools,
         },
         &on_event,
-    )
+    ))
     .await
 }
 
@@ -3777,7 +3801,7 @@ async fn quick_ask(
     )
     .model(&model)
     .stop_flag(cancel.clone());
-    let result = async {
+    let result = place::asked(async {
         let (client, name) = state.client_for(&model)?;
         let personal = memory::prompt_from(&state.db.lock().unwrap())?;
         let (wire, params) = match &assistant {
@@ -3818,7 +3842,7 @@ async fn quick_ask(
                 Ok(())
             })
             .await
-    }
+    })
     .await;
     quickask::end_stream(&id);
     drop(listed);
@@ -3984,7 +4008,7 @@ async fn kickoff_project(
     )
     .project(&id)
     .model(&model);
-    let k = starters::suggest(&state, &model, &project).await?;
+    let k = place::asked(starters::suggest(&state, &model, &project)).await?;
     let conn = state.db.lock().unwrap();
     if !wiki::enabled(&conn, &id)? {
         wiki::set_enabled(&conn, &state.data_dir, &id, true)?;
@@ -4023,7 +4047,7 @@ async fn ratchet_begin(
     rough: String,
     model: Option<String>,
 ) -> AppResult<charter::Ratchet> {
-    charter::begin(&state, &project, &rough, model).await
+    place::asked(charter::begin(&state, &project, &rough, model)).await
 }
 
 #[tauri::command]
@@ -4051,7 +4075,7 @@ async fn ratchet_draft(
         in_project(&state, "Drafting Ratchet's charter for", &project),
     )
     .project(&project);
-    charter::draft_saved(&state, &project, model, &models).await
+    place::asked(charter::draft_saved(&state, &project, model, &models)).await
 }
 
 #[tauri::command]
@@ -4371,7 +4395,7 @@ async fn desk_send(
         in_project(&state, "Answering in", &project),
     )
     .project(&project);
-    let turn = desk::turn(&state, &project, &text, model.as_deref()).await?;
+    let turn = place::asked(desk::turn(&state, &project, &text, model.as_deref())).await?;
     for id in &turn.stop {
         cancel_generation(state.clone(), id.clone());
     }
@@ -4465,7 +4489,8 @@ fn finish_thread(
         let id = t.id.clone();
         tauri::async_runtime::spawn(async move {
             let st = app.state::<AppState>();
-            if let Ok(lines) = threads::learn(&st, &id).await
+            // On the thread's own model, which has read it already.
+            if let Ok(lines) = place::asked(threads::learn(&st, &id)).await
                 && !lines.is_empty()
             {
                 let _ = app.emit("thread-learned", project);
@@ -5237,7 +5262,12 @@ async fn draft_recipe_from_description(
     model: Option<String>,
 ) -> AppResult<recipe_builder::RecipeDocument> {
     let model = model.unwrap_or_default();
-    recipe_builder::draft_from_description(&state, &description, &model).await
+    place::asked(recipe_builder::draft_from_description(
+        &state,
+        &description,
+        &model,
+    ))
+    .await
 }
 
 #[tauri::command]
@@ -5493,7 +5523,7 @@ async fn send_message(
         if let Some(on) = auto {
             db::set_auto_model(&state.db.lock().unwrap(), &chat, on)?;
         }
-        auto::run(&state, args, auto, &on_event).await
+        place::asked(auto::run(&state, args, auto, &on_event)).await
     });
     match guest {
         Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,
@@ -5737,7 +5767,7 @@ async fn run_probes(
     models: Vec<String>,
     on_event: Channel<probes::ProbeEvent>,
 ) -> AppResult<probes::ProbeSession> {
-    execute_probes(&state, probe_ids, models, &on_event).await
+    place::asked(execute_probes(&state, probe_ids, models, &on_event)).await
 }
 
 pub(crate) async fn execute_probes(
@@ -6168,7 +6198,7 @@ async fn run_lab(
     spec: lab::LabSpec,
     on_event: Channel<lab::LabEvent>,
 ) -> AppResult<lab::ExperimentView> {
-    execute_lab(&state, spec, &on_event).await
+    place::asked(execute_lab(&state, spec, &on_event)).await
 }
 
 #[tauri::command]
@@ -6178,7 +6208,7 @@ async fn rerun_lab(
     on_event: Channel<lab::LabEvent>,
 ) -> AppResult<lab::ExperimentView> {
     let spec = rerun_spec(&state, id)?;
-    execute_lab(&state, spec, &on_event).await
+    place::asked(execute_lab(&state, spec, &on_event)).await
 }
 
 /// Clears an experiment's trials and returns its spec, ready to run again.
@@ -6319,7 +6349,7 @@ async fn fork_trace(
     edits: fork::ForkEdits,
 ) -> AppResult<trace::TraceView> {
     let _listed = activity::begin(activity::Kind::Replay, "Trying a step again");
-    fork::run(&state, &trace_id, step_index, edits).await
+    place::asked(fork::run(&state, &trace_id, step_index, edits)).await
 }
 
 #[tauri::command]
@@ -6392,7 +6422,7 @@ async fn run_recall_map(
         .get(RECALL_KEY)
         .cloned()
         .ok_or_else(|| AppError::Other("recall map was cancelled before it started".into()))?;
-    let (client, model_name) = state.client_for(&model)?;
+    let (client, model_name) = place::asked(async { state.client_for(&model) }).await?;
     let fact = tokens::fresh_fact();
     let plan = tokens::recall_plan(&fact);
     let total = plan.len() as u32;
@@ -6526,9 +6556,9 @@ async fn run_prove(
         resume,
         skip_bench: false,
     };
-    let result = prove::run(&state, spec, cancel, |event| {
+    let result = place::asked(prove::run(&state, spec, cancel, |event| {
         let _ = on_event.send(event);
-    })
+    }))
     .await;
     state.running.lock().unwrap().remove(PROVE_KEY);
     result
@@ -6883,12 +6913,12 @@ pub(crate) struct RerunReport {
 
 #[tauri::command]
 async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<RerunReport> {
-    rerun_card_with(
+    place::asked(rerun_card_with(
         &state,
         &id,
         &Channel::new(|_| Ok(())),
         &Channel::new(|_| Ok(())),
-    )
+    ))
     .await
 }
 

@@ -27,8 +27,10 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::db;
+use crate::backend;
+use crate::db::{self, Message};
 use crate::error::{AppError, AppResult};
+use crate::place;
 use crate::tools::Permission;
 use when::{When, show_day, show_time};
 
@@ -584,6 +586,52 @@ pub fn share(conv: &str, app: App, place: &str) {
         .lock()
         .unwrap()
         .insert((conv.to_string(), app, place.to_string()));
+}
+
+/// Where a model runs when that isn't this Mac, in words for a sentence.
+pub fn runs_at(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    let (id, name) = backend::split_key(key);
+    let Some(server) = backend::load(conn)?.into_iter().find(|c| c.id == id) else {
+        return Ok(None);
+    };
+    Ok(match place::of_model(&server, name) {
+        place::Place::ThisMac => None,
+        // Ollama passes it on, wherever Ollama itself is.
+        there if there != place::of_server(&server) => Some("Ollama's cloud".into()),
+        _ => Some(server.name),
+    })
+}
+
+/// Takes what was read from an app out of the history a model elsewhere gets,
+/// unless the person said yes to that. A chat can move to such a model long
+/// after a model on this Mac did the reading.
+pub fn hold_back(
+    conn: &Connection,
+    conv: &str,
+    key: &str,
+    history: &mut [Message],
+) -> AppResult<()> {
+    let is_read = |m: &Message| {
+        m.role == "tool"
+            && m.tool_name
+                .as_deref()
+                .is_some_and(|n| READ_TOOLS.contains(&n))
+    };
+    if !history.iter().any(is_read) {
+        return Ok(());
+    }
+    let Some(place) = runs_at(conn, key)? else {
+        return Ok(());
+    };
+    for m in history.iter_mut().filter(|m| is_read(m)) {
+        let name = m.tool_name.as_deref().unwrap_or_default();
+        if !shared(conv, App::of_tool(name), &place) {
+            m.content = format!(
+                "[Held back: this was read by a model on this Mac. If you need it, call {name} again and the user will be asked.]"
+            );
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

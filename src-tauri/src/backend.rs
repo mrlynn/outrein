@@ -11,6 +11,7 @@ use crate::db;
 use crate::error::AppResult;
 use crate::ollama::{self, ChatChunk, ChatMessage, Ollama};
 use crate::openai::OpenAiCompat;
+use crate::place::{self, Place};
 
 const SETTING_BACKENDS: &str = "backends";
 const LEGACY_OLLAMA_URL: &str = "ollama_base_url";
@@ -35,13 +36,19 @@ pub struct BackendConfig {
     pub name: String,
     pub kind: Kind,
     pub base_url: String,
+    /// A key on its way in: typed in Settings, or saved here by an older
+    /// version. [`save`] and [`load`] move it to the Keychain.
     #[serde(default)]
     pub api_key: Option<String>,
+    /// The Keychain account that holds this server's key.
+    #[serde(default)]
+    pub key_ref: Option<String>,
     pub enabled: bool,
     /// Built-in presets can be edited and disabled but not removed.
     #[serde(default)]
     pub builtin: bool,
-    /// The person lets Auto use this server although it isn't on this Mac.
+    /// The person lets Outrein use this server by itself although it isn't on
+    /// this Mac: Auto may pick it, and work nobody is watching may use it.
     #[serde(default)]
     pub auto: bool,
 }
@@ -49,18 +56,12 @@ pub struct BackendConfig {
 impl BackendConfig {
     /// The models run on this Mac, so its memory is what limits them.
     pub fn is_on_this_mac(&self) -> bool {
-        if self.kind == Kind::Engine {
-            return true;
-        }
-        reqwest::Url::parse(&self.base_url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_string))
-            .is_some_and(|host| {
-                matches!(
-                    host.as_str(),
-                    "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0"
-                )
-            })
+        place::of_server(self) == Place::ThisMac
+    }
+
+    fn key(&self) -> Option<String> {
+        let typed = self.api_key.clone().filter(|k| !k.trim().is_empty());
+        typed.or_else(|| crate::secrets::get(self.key_ref.as_deref()?))
     }
 }
 
@@ -72,19 +73,6 @@ pub enum Away {
     Server,
     /// Ollama passes it on to a cloud, whichever computer Ollama is on.
     Cloud,
-}
-
-/// Where a model runs when that isn't this Mac, in words for a sentence.
-/// Unlike [`Away`], a server the person let Auto use still counts.
-pub fn leaves_this_mac(conn: &Connection, key: &str) -> AppResult<Option<String>> {
-    let (id, name) = split_key(key);
-    if ollama::named_as_cloud(name) {
-        return Ok(Some("Ollama's cloud".into()));
-    }
-    Ok(load(conn)?
-        .into_iter()
-        .find(|c| c.id == id && !c.is_on_this_mac())
-        .map(|c| c.name))
 }
 
 fn away(cfg: &BackendConfig, model: &ollama::ModelInfo) -> Option<Away> {
@@ -104,6 +92,7 @@ fn omlx_preset() -> BackendConfig {
         kind: Kind::Omlx,
         base_url: "http://localhost:8000/v1".into(),
         api_key: None,
+        key_ref: None,
         enabled: false,
         builtin: true,
         auto: false,
@@ -117,6 +106,7 @@ fn engine_preset() -> BackendConfig {
         kind: Kind::Engine,
         base_url: String::new(),
         api_key: None,
+        key_ref: None,
         enabled: true,
         builtin: true,
         auto: false,
@@ -132,6 +122,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             kind: Kind::Ollama,
             base_url: ollama_url.unwrap_or_else(|| ollama::DEFAULT_BASE_URL.into()),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,
@@ -142,6 +133,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             kind: Kind::OpenAi,
             base_url: "http://localhost:1234/v1".into(),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,
@@ -152,6 +144,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             kind: Kind::OpenAi,
             base_url: "http://localhost:8080/v1".into(),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,
@@ -169,6 +162,17 @@ pub fn load(conn: &Connection) -> AppResult<Vec<BackendConfig>> {
         if !list.iter().any(|c| c.id == "omlx") {
             list.push(omlx_preset());
         }
+        for c in &mut list {
+            c.api_key.take_if(|k| k.trim().is_empty());
+        }
+        // A Keychain that says no leaves the key where it was, still working.
+        if list.iter().any(|c| c.api_key.is_some()) {
+            let mut moved = list.clone();
+            if keep_keys(&mut moved).is_ok() {
+                list = moved;
+                write(conn, &list)?;
+            }
+        }
         // The built-in engine goes first, on, for lists saved before it existed.
         if !list.iter().any(|c| c.kind == Kind::Engine) {
             list.insert(0, engine_preset());
@@ -178,7 +182,51 @@ pub fn load(conn: &Connection) -> AppResult<Vec<BackendConfig>> {
     Ok(defaults(db::get_setting(conn, LEGACY_OLLAMA_URL)?))
 }
 
+/// Moves typed keys to the Keychain. An empty one asks for the saved key to go.
+fn keep_keys(list: &mut [BackendConfig]) -> AppResult<()> {
+    for c in list {
+        let Some(key) = c.api_key.take() else {
+            continue;
+        };
+        if key.trim().is_empty() {
+            c.key_ref = None;
+            continue;
+        }
+        // Named by chance, not by server: every data folder on this Mac shares
+        // one Keychain, and most of them have a server called `lmstudio`.
+        let account = format!("server.{}", uuid::Uuid::new_v4());
+        crate::secrets::set(&account, key.trim())?;
+        c.key_ref = Some(account);
+    }
+    Ok(())
+}
+
+/// The servers with a key in the Keychain, by name, and its account.
+pub fn saved_keys(conn: &Connection) -> AppResult<Vec<(String, String)>> {
+    let saved = db::get_setting(conn, SETTING_BACKENDS)?;
+    let list: Vec<BackendConfig> = saved
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
+    Ok(list
+        .into_iter()
+        .filter_map(|c| Some((c.name, c.key_ref?)))
+        .collect())
+}
+
 pub fn save(conn: &Connection, list: &[BackendConfig]) -> AppResult<()> {
+    let before = load(conn)?;
+    let mut list = list.to_vec();
+    keep_keys(&mut list)?;
+    write(conn, &list)?;
+    for old in before.iter().filter_map(|c| c.key_ref.as_ref()) {
+        if !list.iter().any(|c| c.key_ref.as_ref() == Some(old)) {
+            crate::secrets::delete(old);
+        }
+    }
+    Ok(())
+}
+
+fn write(conn: &Connection, list: &[BackendConfig]) -> AppResult<()> {
     let json = serde_json::to_string(list).unwrap_or_default();
     db::set_setting(conn, SETTING_BACKENDS, &json)
 }
@@ -197,8 +245,8 @@ impl Client {
     pub fn for_config(c: &BackendConfig) -> Self {
         match c.kind {
             Kind::Ollama => Client::Ollama(Ollama::new(&c.base_url)),
-            Kind::OpenAi => Client::OpenAi(OpenAiCompat::new(&c.base_url, c.api_key.clone())),
-            Kind::Omlx => Client::OpenAi(OpenAiCompat::omlx(&c.base_url, c.api_key.clone())),
+            Kind::OpenAi => Client::OpenAi(OpenAiCompat::new(&c.base_url, c.key())),
+            Kind::Omlx => Client::OpenAi(OpenAiCompat::omlx(&c.base_url, c.key())),
             Kind::Engine => Client::OpenAi(OpenAiCompat::engine()),
         }
     }
@@ -273,6 +321,8 @@ pub struct ModelEntry {
     /// Model family from the server, used to group the library.
     pub family: Option<String>,
     pub capabilities: ModelCapabilities,
+    /// Where it runs, as the app shows it.
+    pub place: Place,
     /// Set when Auto must not pick it by itself.
     pub away: Option<Away>,
 }
@@ -332,6 +382,11 @@ pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration
                             m
                         })
                         .map(|m| ModelEntry {
+                            place: if m.cloud {
+                                Place::Cloud
+                            } else {
+                                place::of_model(cfg, &m.name)
+                            },
                             away: away(cfg, &m),
                             key: format!("{}{KEY_SEP}{}", cfg.id, m.name),
                             name: m.name,
@@ -489,6 +544,7 @@ mod tests {
             kind: Kind::OpenAi,
             base_url: "http://127.0.0.1:9/v1".into(),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: false,
             auto: false,
@@ -514,6 +570,7 @@ mod tests {
             modified_at: None,
             family: None,
             capabilities: ModelCapabilities::default(),
+            place: Place::ThisMac,
             away: None,
         }
     }
@@ -567,6 +624,8 @@ mod tests {
         old[2].api_key = Some("saved-key".into());
         old[2].enabled = false;
         save(&conn, &old).unwrap();
+        old[2].key_ref = load(&conn).unwrap()[3].key_ref.clone();
+        old[2].api_key = None;
         let migrated = load(&conn).unwrap();
         // The built-in engine is added first, the OMLX preset last; the rest is untouched.
         assert_eq!(migrated[0], engine_preset());
@@ -582,7 +641,47 @@ mod tests {
         existing.base_url = "http://existing:9000/v1".into();
         existing.api_key = Some("existing-key".into());
         save(&conn, &[existing.clone()]).unwrap();
-        assert_eq!(load(&conn).unwrap(), vec![engine_preset(), existing]);
+        let now = load(&conn).unwrap();
+        assert_eq!(now[1].key().as_deref(), Some("existing-key"));
+        existing.api_key = None;
+        existing.key_ref.clone_from(&now[1].key_ref);
+        assert_eq!(now, vec![engine_preset(), existing]);
+    }
+
+    #[test]
+    fn server_keys_live_in_the_keychain() {
+        let conn = db::open_in_memory().unwrap();
+        let raw = || db::get_setting(&conn, SETTING_BACKENDS).unwrap().unwrap();
+        // Saved in the settings by an older version.
+        let old = r#"[{"id":"box","name":"Box","kind":"openai","baseUrl":"http://box/v1","apiKey":"old-key","enabled":true}]"#;
+        db::set_setting(&conn, SETTING_BACKENDS, old).unwrap();
+        let find = || {
+            let list = load(&conn).unwrap();
+            list.into_iter().find(|c| c.id == "box").unwrap()
+        };
+        let moved = find();
+        assert_eq!(moved.key().as_deref(), Some("old-key"));
+        assert!(moved.api_key.is_none() && !raw().contains("old-key"));
+
+        // Saving the settings without typing a key keeps the one there is.
+        save(&conn, &load(&conn).unwrap()).unwrap();
+        assert_eq!(find(), moved);
+
+        let mut list = load(&conn).unwrap();
+        let at = list.iter().position(|c| c.id == "box").unwrap();
+        list[at].api_key = Some(" new-key ".into());
+        save(&conn, &list).unwrap();
+        assert_eq!(find().key().as_deref(), Some("new-key"));
+        assert!(!raw().contains("new-key"));
+        let first = moved.key_ref.unwrap();
+        assert!(crate::secrets::get(&first).is_none(), "the old key is left");
+
+        // An empty key, or no server, takes the key away.
+        let second = find().key_ref.unwrap();
+        list = load(&conn).unwrap();
+        list[at].api_key = Some(String::new());
+        save(&conn, &list).unwrap();
+        assert!(find().key().is_none() && crate::secrets::get(&second).is_none());
     }
 
     #[test]
@@ -607,6 +706,7 @@ mod tests {
             kind: Kind::Ollama,
             base_url: format!("http://{addr}"),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: false,
             auto: false,

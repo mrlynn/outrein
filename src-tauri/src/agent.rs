@@ -2587,10 +2587,9 @@ async fn stream_once(
     let prompt_mode = env.use_tools && mode == ToolMode::Prompt;
     let (history, call) = {
         let conn = env.state.db.lock().unwrap();
-        (
-            db::list_messages(&conn, env.conv)?,
-            crate::listen::meeting::get(&conn, env.conv)?,
-        )
+        let mut history = db::list_messages(&conn, env.conv)?;
+        crate::connect::hold_back(&conn, env.conv, model_key, &mut history)?;
+        (history, crate::listen::meeting::get(&conn, env.conv)?)
     };
     let fewer = (tuned.fewer_tools && env.may_narrow).then(|| {
         let has_images = history
@@ -4165,7 +4164,7 @@ async fn run_one(
     // card can say it. Changing something always asks, whatever is set.
     let mut connected = None;
     let mut connect_ask = None;
-    let mut share_with = None;
+    let mut share_with = Vec::new();
     if connect_call && permission != Permission::Deny {
         let watched = {
             let conn = state.db.lock().unwrap();
@@ -4210,34 +4209,36 @@ async fn run_one(
             connect_ask = Some(prepared.ask.clone());
         }
         // A step may go to any of these, and each sees the whole chat.
-        let away = {
+        let mut away: Vec<String> = Vec::new();
+        if !prepared.writes {
             let conn = state.db.lock().unwrap();
             let routed = ctx
                 .profile
                 .into_iter()
                 .flat_map(|p| [p.fast_model.as_deref(), p.heavy_model.as_deref()]);
-            let mut place = None;
             for key in std::iter::once(Some(ctx.model)).chain(routed).flatten() {
-                place = place.or(backend::leaves_this_mac(&conn, key)?);
+                if let Some(place) = crate::connect::runs_at(&conn, key)?
+                    && !away.contains(&place)
+                    && !crate::connect::shared(ctx.conv, prepared.app, &place)
+                {
+                    away.push(place);
+                }
             }
-            place
-        };
-        if !prepared.writes
-            && let Some(place) = away
-            && !crate::connect::shared(ctx.conv, prepared.app, &place)
-        {
+        }
+        if !away.is_empty() {
+            let places = away.join(" and ");
             if !watched {
                 return Ok((
                     false,
                     format!(
-                        "Error: this chat can use a model on {place}, and nobody is here to let {} go there.",
+                        "Error: this chat can use a model on {places}, and nobody is here to let {} go there.",
                         prepared.app.name()
                     ),
                 ));
             }
             permission = Permission::Ask;
-            connect_ask = Some(prepared.ask_to_share(&place));
-            share_with = Some(place);
+            connect_ask = Some(prepared.ask_to_share(&places));
+            share_with = away;
         }
         connected = Some(prepared);
     }
@@ -4386,7 +4387,7 @@ async fn run_one(
     }
     clock.begin_exec();
     let (ok, output) = if let Some(prepared) = connected {
-        if let Some(place) = share_with {
+        for place in share_with {
             crate::connect::share(ctx.conv, prepared.app, &place);
         }
         let mac = crate::connect::system();
@@ -4620,6 +4621,14 @@ fn run_subagent<'a>(
             Err(message) => return Ok((false, message)),
         };
         let model_key = subagent::resolve_model(agent, ctx.profile, delegation.chat_model);
+        // An agent can come with a plugin, so a cloud model it names isn't the
+        // person's choice the way the chat's and the assistant's are.
+        if agent.model == model_key
+            && model_key != delegation.chat_model
+            && let Err(e) = crate::place::unasked(|| state.check_place(&model_key))
+        {
+            return Ok((false, format!("Error: {e}")));
+        }
         let defs = subagent::tools_for(agent, delegation.tool_defs);
         let instructions = delegation.workspace.and_then(project_instructions);
         let system = subagent::system_prompt(agent, delegation.workspace, instructions.as_deref());
@@ -8763,7 +8772,10 @@ mod tests {
         let (state, conv, mac) = with_calendar(&url);
         let (ch, events) = recording_channel();
         let (res, cards) = tokio::join!(
-            crate::connect::FAKE.scope(mac, run(&state, calendar_turn(&conv, "m:cloud"), &ch)),
+            crate::connect::FAKE.scope(
+                mac,
+                crate::place::asked(run(&state, calendar_turn(&conv, "m:cloud"), &ch))
+            ),
             answer_cards(&state, &events, &[Decision::Approve])
         );
         res.unwrap();
@@ -8776,6 +8788,31 @@ mod tests {
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
         let read = msgs.iter().filter(|m| m.content.contains("Dentist"));
         assert_eq!(read.count(), 2);
+    }
+
+    #[tokio::test]
+    async fn moving_a_chat_elsewhere_holds_the_calendar_back() {
+        let read = || calls("calendar_read", serde_json::json!({ "from": "2026-12-29" }));
+        let (url, seen) =
+            fake_ollama(vec![read(), DONE.into(), DONE.into(), read(), DONE.into()]).await;
+        let (state, conv, mac) = with_calendar(&url);
+        let (ch, events) = recording_channel();
+        let (res, _) = tokio::join!(
+            crate::connect::FAKE.scope(mac, async {
+                // Here, then twice elsewhere. The last one asks and gets a yes.
+                for model in ["m", "m:cloud", "m:cloud"] {
+                    let turn = run(&state, calendar_turn(&conv, model), &ch);
+                    crate::place::asked(turn).await?;
+                }
+                AppResult::Ok(())
+            }),
+            answer_cards(&state, &events, &[Decision::Approve])
+        );
+        res.unwrap();
+        let seen = seen.lock().unwrap();
+        assert!(seen[1].contains("Dentist"), "a model here sees it");
+        assert!(!seen[2].contains("Dentist") && seen[2].contains("Held back"));
+        assert!(seen.last().unwrap().contains("Dentist"), "after a yes");
     }
 
     #[tokio::test]
@@ -12481,6 +12518,7 @@ mod tests {
             kind: crate::backend::Kind::OpenAi,
             base_url: format!("{url}/v1"),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: false,
             auto: false,
@@ -12511,6 +12549,55 @@ mod tests {
         assert!(seen[1].contains(thought), "{}", seen[1]);
         let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
         assert!(!msgs.iter().any(|m| m.content.contains("I should")));
+    }
+
+    /// A chat someone sends may use the cloud model they picked. The same model
+    /// is refused, before anything is sent, for work that goes on without them.
+    #[tokio::test]
+    async fn work_nobody_is_watching_never_reaches_the_cloud() {
+        let state = state_for("http://127.0.0.1:1");
+        let config = crate::backend::BackendConfig {
+            id: "far".into(),
+            name: "Far".into(),
+            kind: crate::backend::Kind::OpenAi,
+            // Reserved for tests like this one: it never resolves.
+            base_url: "https://far.invalid/v1".into(),
+            api_key: None,
+            key_ref: None,
+            enabled: true,
+            builtin: false,
+            auto: false,
+        };
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::backend::save(&conn, &[config]).unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        let ask = || RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.clone(),
+            model: "far::big".into(),
+            content: "hi".into(),
+            use_tools: false,
+            images: Vec::new(),
+        };
+        let refused = |e: AppError| e.to_string().contains("runs in the cloud");
+        let (ch, _) = recording_channel();
+        let alone = run_unattended(&state, ask(), Unattended::BAKEOFF, &ch).await;
+        assert!(refused(alone.unwrap_err()));
+        let asked = crate::place::asked(run(&state, ask(), &ch)).await;
+        assert!(!refused(asked.unwrap_err()), "it was the person's pick");
+
+        let night = crate::night::run(
+            &state,
+            crate::night::StartOptions {
+                model: Some("far::big".into()),
+                allow_battery: true,
+                ..Default::default()
+            },
+            &|_| {},
+        );
+        assert!(refused(night.await.unwrap_err()));
     }
 
     #[test]
@@ -12570,6 +12657,7 @@ mod tests {
                 kind: crate::backend::Kind::OpenAi,
                 base_url: format!("{url}/v1"),
                 api_key: None,
+                key_ref: None,
                 enabled: true,
                 builtin: false,
                 auto: false,
@@ -12632,6 +12720,7 @@ mod tests {
             kind: crate::backend::Kind::Omlx,
             base_url: url,
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,

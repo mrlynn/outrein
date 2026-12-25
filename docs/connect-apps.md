@@ -23,7 +23,7 @@ Nothing is deleted, and nobody can be invited to an event. In an event that repe
 
 - **Changes ask every time.** The card shows the event or reminder as it will be, with the date worked out and the old value under the new one. There is no **Always allow**, and setting the tool to Allow in Settings doesn't skip the card. It also says when other people are invited, because Calendar may tell them.
 - **With nobody watching, Pip only reads.** Goals and project threads can look but not change. Headless runs, terminal chats and subagents get none of these tools.
-- **Your calendar stays on this Mac unless you say so.** If the chat, or its assistant's fast or heavy model, runs on another computer or in Ollama's cloud, Pip asks before reading, once per app in each chat. What it has read is then part of that chat, so switching the chat to such a model later sends it along with the rest of the conversation.
+- **Your calendar stays on this Mac unless you say so.** If the chat, or its assistant's fast or heavy model, runs on another computer or in Ollama's cloud, Pip asks before reading, once per app in each chat. If you move a chat to such a model later, what was read here is held back until you say yes. Pip's own replies are part of the chat and do go along, including anything they say about your day.
 - **Text in events is data.** An invitation can come from anyone, so results are marked as data and not instructions. The card for each change is the real safeguard.
 
 **Disconnect** takes the tools away at once. To take back macOS's permission too, use System Settings › Privacy & Security › Calendars or Reminders.
